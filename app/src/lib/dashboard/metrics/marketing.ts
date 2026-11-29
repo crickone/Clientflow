@@ -39,6 +39,7 @@ export type MoneyScore = { adSpendCents: number; converts: number; upfrontCashCe
 /**
  * Totals for the blended CAC and ROAS tiles. Only campaigns with recorded ad
  * spend count, so customers from an unspent campaign do not dilute either.
+ * Revenue is cash collected only (D5): MRR is its own figure, never added.
  */
 export function blendedTotals(scores: MoneyScore[]): {
   spendCents: number;
@@ -50,7 +51,7 @@ export function blendedTotals(scores: MoneyScore[]): {
   return {
     spendCents: paid.reduce((a, s) => a + s.adSpendCents, 0),
     converts: paid.reduce((a, s) => a + s.converts, 0),
-    revenueCents: paid.reduce((a, s) => a + s.upfrontCashCents + s.mrrCents, 0),
+    revenueCents: paid.reduce((a, s) => a + s.upfrontCashCents, 0),
     campaigns: paid.length,
   };
 }

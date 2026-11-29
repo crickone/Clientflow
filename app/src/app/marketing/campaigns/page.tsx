@@ -86,9 +86,10 @@ export default async function MarketingCampaignsPage() {
       const assets = listAssets(c.id);
       const approved = assets.filter((a) => a.status === "approved").length;
 
-      const [rev, spend] = await Promise.all([gatherCampaignRevenue(c.name, c.startsOn), campaignAdSpend(c)]);
+      const [rev, spend] = await Promise.all([gatherCampaignRevenue(c), campaignAdSpend(c)]);
       const sb = computeCampaignScoreboard({
         leads: rev.leads,
+        sales: rev.sales,
         converts: rev.converts,
         // Meta spend for this campaign's ads + any other spend typed in by hand.
         adSpendCents: spend.totalCents,
@@ -115,7 +116,7 @@ export default async function MarketingCampaignsPage() {
 
       const derived = computePanelMetrics({
         leads: sb.leads,
-        converts: sb.converts,
+        sales: sb.sales,
         adSpendCents: sb.adSpendCents,
         upfrontCashCents: sb.upfrontCashCents,
         landingViews: c.landingViews,
@@ -132,6 +133,7 @@ export default async function MarketingCampaignsPage() {
         endsOn: c.endsOn,
         landingViews: c.landingViews,
         leads: sb.leads,
+        sales: sb.sales,
         converts: sb.converts,
         conversionRatePct: sb.conversionRatePct,
         adSpendCents: sb.adSpendCents,

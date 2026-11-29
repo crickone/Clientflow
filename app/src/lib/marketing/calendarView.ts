@@ -167,7 +167,7 @@ export async function buildCalendarView(
       .filter((c) => c.status === "active" || c.status === "complete")
       .map(async (c) => {
         try {
-          const r = await gatherCampaignRevenue(c.name, c.startsOn);
+          const r = await gatherCampaignRevenue(c);
           results.set(c.id, resultLine(r));
         } catch {
           results.set(c.id, null);

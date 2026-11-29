@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { computePanelMetrics } from "./panelMetrics";
 
-const base = { leads: 13, converts: 4, adSpendCents: 10000, upfrontCashCents: 18000, landingViews: 200 };
+const base = { leads: 13, sales: 4, adSpendCents: 10000, upfrontCashCents: 18000, landingViews: 200 };
 
 test("normal case: exact cents + percentages", () => {
   const d = computePanelMetrics(base);
@@ -25,8 +25,8 @@ test("0 ad spend → costPerLeadCents AND cfaRatioPct null, even with leads/upfr
   assert.equal(d.cfaRatioPct, null);
 });
 
-test("0 converts → revenuePerSaleCents null regardless of upfront cash", () => {
-  const d = computePanelMetrics({ ...base, converts: 0 });
+test("0 sales → revenuePerSaleCents null regardless of upfront cash", () => {
+  const d = computePanelMetrics({ ...base, sales: 0 });
   assert.equal(d.revenuePerSaleCents, null);
 });
 
@@ -35,15 +35,15 @@ test("0 landing views → viewToLeadPct null regardless of leads", () => {
   assert.equal(d.viewToLeadPct, null);
 });
 
-test("0 upfront cash with real spend/converts → real zero values, not null", () => {
+test("0 upfront cash with real spend/sales → real zero values, not null", () => {
   const d = computePanelMetrics({ ...base, upfrontCashCents: 0 });
-  assert.equal(d.revenuePerSaleCents, 0); // converts>0 guard only — upfront=0 is a genuine 0
+  assert.equal(d.revenuePerSaleCents, 0); // sales>0 guard only — upfront=0 is a genuine 0
   assert.equal(d.cfaRatioPct, 0); // adSpend>0 guard only — 0% of spend covered, not null
   assert.equal(d.totalUpfrontCents, 0);
 });
 
 test("everything zero → every derived metric is null or 0, never NaN/Infinity", () => {
-  const d = computePanelMetrics({ leads: 0, converts: 0, adSpendCents: 0, upfrontCashCents: 0, landingViews: 0 });
+  const d = computePanelMetrics({ leads: 0, sales: 0, adSpendCents: 0, upfrontCashCents: 0, landingViews: 0 });
   assert.equal(d.costPerLeadCents, null);
   assert.equal(d.revenuePerSaleCents, null);
   assert.equal(d.viewToLeadPct, null);
@@ -52,4 +52,9 @@ test("everything zero → every derived metric is null or 0, never NaN/Infinity"
   for (const [key, v] of Object.entries(d)) {
     if (typeof v === "number") assert.ok(Number.isFinite(v), `${key} should be finite, got ${v}`);
   }
+});
+
+test("revenue per sale divides cash by sales: one buyer with two orders is two sales", () => {
+  const d = computePanelMetrics({ ...base, sales: 2, upfrontCashCents: 8000 });
+  assert.equal(d.revenuePerSaleCents, 4000);
 });

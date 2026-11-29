@@ -16,7 +16,7 @@ import type { CampaignEmailMetrics } from "./emailMetrics";
  */
 export interface PanelMetricsInput {
   leads: number;
-  converts: number;
+  sales: number;
   adSpendCents: number;
   upfrontCashCents: number;
   landingViews: number;
@@ -25,7 +25,7 @@ export interface PanelMetricsInput {
 export interface PanelMetricsDerived {
   /** Ad spend / leads, in cents. Null unless there are BOTH leads and recorded spend. */
   costPerLeadCents: number | null;
-  /** Upfront cash / converts, in cents. Null unless there's at least one convert. */
+  /** Cash collected / sales, in cents. Null unless there's at least one sale. */
   revenuePerSaleCents: number | null;
   /** leads / landingViews * 100. Null only when there are 0 landing views (nothing to rate against). */
   viewToLeadPct: number | null;
@@ -36,10 +36,10 @@ export interface PanelMetricsDerived {
 }
 
 export function computePanelMetrics(input: PanelMetricsInput): PanelMetricsDerived {
-  const { leads, converts, adSpendCents, upfrontCashCents, landingViews } = input;
+  const { leads, sales, adSpendCents, upfrontCashCents, landingViews } = input;
   return {
     costPerLeadCents: leads > 0 && adSpendCents > 0 ? Math.round(adSpendCents / leads) : null,
-    revenuePerSaleCents: converts > 0 ? Math.round(upfrontCashCents / converts) : null,
+    revenuePerSaleCents: sales > 0 ? Math.round(upfrontCashCents / sales) : null,
     viewToLeadPct: landingViews > 0 ? (leads / landingViews) * 100 : null,
     cfaRatioPct: adSpendCents > 0 ? (upfrontCashCents / adSpendCents) * 100 : null,
     totalUpfrontCents: upfrontCashCents,
@@ -73,6 +73,8 @@ export interface CampaignMetrics extends PanelMetricsDerived {
   // Scoreboard (computeCampaignScoreboard's own field names, unchanged — this
   // stays a drop-in superset of it rather than a parallel/renamed copy).
   leads: number;
+  /** Paid orders plus offline converts (campaignMoney.ts). The list tile and the campaign page KPI both read this. */
+  sales: number;
   converts: number;
   conversionRatePct: number | null;
   adSpendCents: number;

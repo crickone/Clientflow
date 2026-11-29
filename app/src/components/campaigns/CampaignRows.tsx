@@ -158,13 +158,13 @@ function CampaignPanel({ m }: { m: CampaignMetrics }) {
         />
         <HeroTile
           label="Sales"
-          value={m.converts.toLocaleString()}
+          value={m.sales.toLocaleString()}
           sub={m.conversionRatePct === null ? undefined : `${m.conversionRatePct.toFixed(1)}% of leads convert`}
         />
         <HeroTile
           label="Cash collected"
           value={formatCentsEur(m.totalUpfrontCents)}
-          sub={m.converts > 0 ? `from ${m.converts} sale${m.converts === 1 ? "" : "s"}` : undefined}
+          sub={m.sales > 0 ? `from ${m.sales} sale${m.sales === 1 ? "" : "s"}` : undefined}
         />
       </div>
 

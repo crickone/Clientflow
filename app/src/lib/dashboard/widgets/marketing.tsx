@@ -82,7 +82,7 @@ export const MARKETING_WIDGETS = {
         Customers: s.converts,
         Conversion: s.conversionRatePct === null ? null : `${Math.round(s.conversionRatePct * 10) / 10}%`,
         "Cost per customer": s.cacCents === null ? null : eur(s.cacCents),
-        ROAS: (r => (r === null ? null : `${r}x`))(roasRatio(s.upfrontCashCents + s.mrrCents, s.adSpendCents)),
+        ROAS: (r => (r === null ? null : `${r}x`))(roasRatio(s.upfrontCashCents, s.adSpendCents)),
       }));
     },
     render: (rows: Record<string, string | number | null>[]) => (

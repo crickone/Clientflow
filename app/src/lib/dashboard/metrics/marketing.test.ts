@@ -30,12 +30,12 @@ assert.equal(mergeUpcoming(posts, emails, 2).length, 2);
 const withSpend = { adSpendCents: 10_000, converts: 2, upfrontCashCents: 20_000, mrrCents: 10_000 };
 const noSpend = { adSpendCents: 0, converts: 5, upfrontCashCents: 50_000, mrrCents: 5_000 };
 const bt = blendedTotals([withSpend, noSpend]);
-assert.deepEqual(bt, { spendCents: 10_000, converts: 2, revenueCents: 30_000, campaigns: 1 }, "no-spend campaign does not dilute");
+assert.deepEqual(bt, { spendCents: 10_000, converts: 2, revenueCents: 20_000, campaigns: 1 }, "no-spend campaign does not dilute; MRR is not revenue");
 assert.equal(cacCents(bt.spendCents, bt.converts), 5000);
-assert.equal(roasRatio(bt.revenueCents, bt.spendCents), 3);
-// Single-campaign set: the KPI ROAS equals that campaign's row ROAS.
+assert.equal(roasRatio(bt.revenueCents, bt.spendCents), 2, "ROAS = cash / spend");
+// Single-campaign set: the KPI ROAS equals that campaign's row ROAS (cash / spend, as on the campaign page).
 const one = blendedTotals([withSpend]);
-assert.equal(roasRatio(one.revenueCents, one.spendCents), roasRatio(withSpend.upfrontCashCents + withSpend.mrrCents, withSpend.adSpendCents));
+assert.equal(roasRatio(one.revenueCents, one.spendCents), roasRatio(withSpend.upfrontCashCents, withSpend.adSpendCents));
 assert.deepEqual(blendedTotals([noSpend]), { spendCents: 0, converts: 0, revenueCents: 0, campaigns: 0 });
 
 console.log("marketing.test.ts: ok");

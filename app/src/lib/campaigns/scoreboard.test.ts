@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { computeCampaignScoreboard } from "./scoreboard";
 
-const base = { leads: 20, converts: 4, adSpendCents: 10000, aiBuildCents: 15, upfrontCashCents: 18000, mrrCents: 9000 };
+const base = { leads: 20, sales: 5, converts: 4, adSpendCents: 10000, aiBuildCents: 15, upfrontCashCents: 18000, mrrCents: 9000 };
 
 test("happy path: rates, CAC, CFA covered, ROAS", () => {
   const s = computeCampaignScoreboard(base);
@@ -11,6 +11,17 @@ test("happy path: rates, CAC, CFA covered, ROAS", () => {
   assert.equal(s.cfaCovered, true);           // 18000 >= 10000
   assert.equal(s.roas, 1.8);                  // 18000/10000
   assert.equal(s.aiBuildCents, 15);           // informational, unchanged
+  assert.equal(s.sales, 5);                   // passed through
+});
+
+test("ROAS is cash over spend; MRR is never added in", () => {
+  const s = computeCampaignScoreboard({ ...base, mrrCents: 1_000_000 });
+  assert.equal(s.roas, 1.8);
+  assert.equal(s.cfaCovered, true);
+  assert.equal(s.mrrCents, 1_000_000, "shown beside");
+  const noCash = computeCampaignScoreboard({ ...base, upfrontCashCents: 0, mrrCents: 50_000 });
+  assert.equal(noCash.roas, 0);
+  assert.equal(noCash.cfaCovered, false);
 });
 
 test("CFA not covered when upfront < ad spend", () => {

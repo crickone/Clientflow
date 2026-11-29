@@ -83,6 +83,8 @@ const requireLocal = createRequire(import.meta.url);
       const spring = scored.find((s) => s.campaign.name === "Spring")!;
       assert.equal(spring.score.leads, 2);
       assert.equal(spring.score.adSpendCents, 10_000);
+      assert.equal(spring.score.sales, 0, "no orders and no won leads");
+      assert.equal(spring.score.roas, 0, "cash / spend");
 
       assert.equal(q.landingViewsIn("spring", from, to), 5);
       assert.equal(q.landingViewsIn("spring", from - 30 * DAY, from - 20 * DAY), 0);

@@ -1,33 +1,17 @@
 // Run: npm test -- src/lib/campaigns/scoreboardData.test.ts
 //
-// Pure tests for aggregateConvertRevenue + startedOnOrAfter (Campaign Engine
-// Slice 5, Task 2 + the campaign-launch date-window fix deferred from the
-// Slice-5 final review). The aggregateConvertRevenue cases are the money-math
-// contract Task 3/4 build on: active-only MRR, upfront = non-cancelled
-// memberships' first month (active + expired both collected a first payment;
-// only cancelled gives it back) + non-cancelled packages + clinic packages,
-// and empty input never throws. The startedOnOrAfter cases are the testable
-// core of the date-window fix: only a membership/package that started on/
-// after the campaign's own launch date should count toward that campaign's
-// revenue (see its doc comment in ./scoreboardData for the full rationale).
-//
-// ./scoreboardData also holds gatherCampaignRevenue (the DB half, untested
-// here) with `import "server-only"` + `@/lib/db` (the ambient db proxy) and
-// `@/lib/leads` — both of which pull in @/lib/db/tenant (react `cache`) ->
-// @/lib/tenants -> @/lib/auth -> next/navigation, which throws on a plain
-// static import under this runner's `--conditions=react-server` (npm's react
-// "react-server" entry throws on load, so `cache` needs stubbing). Same
-// two-part shim as src/lib/campaigns/store.test.ts / src/lib/forms.test.ts /
-// src/lib/cms/blog.test.ts, for the same reason. Installed via a dynamic
-// require (below) rather than a static import, since a static `import
-// { aggregateConvertRevenue } from "./scoreboardData"` would be hoisted and
-// evaluated before this shim runs — aggregateConvertRevenue itself has zero
-// DB/server-only imports, but loading the module it lives in still means
-// loading its whole file, including gatherCampaignRevenue's imports.
-import { test } from "node:test";
+// gatherCampaignRevenue against a scratch tenant (D3, D4): leads and won
+// leads from the campaign's own board, orders from its offers net of refunds,
+// offline converts' money received in the campaign window, and the name
+// fallback for a campaign with no board. The rules themselves are tested
+// pure in campaignMoney.test.ts. Same Module._load shim as the other
+// tenant-backed tests (react `cache` + next/navigation under the runner's
+// --conditions=react-server).
 import assert from "node:assert/strict";
 import Module from "node:module";
 import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
 
 type Loader = (request: string, ...rest: unknown[]) => unknown;
 const mod = Module as unknown as { _load: Loader };
@@ -35,93 +19,123 @@ const realLoad = mod._load;
 mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
   if (request === "react") return { cache: (fn: unknown) => fn };
   if (request === "next/navigation") {
-    return {
-      redirect: () => {
-        throw new Error("next/navigation.redirect() stub called unexpectedly in scoreboardData.test.ts");
-      },
-    };
+    return { redirect: () => { throw new Error("next/navigation.redirect() stub called unexpectedly in scoreboardData.test.ts"); } };
   }
+  if (request === "next/cache") return { revalidatePath: () => {} };
   return realLoad.call(this, request, ...rest);
 };
-
 const requireLocal = createRequire(import.meta.url);
-const { aggregateConvertRevenue, startedOnOrAfter } = requireLocal("./scoreboardData") as typeof import("./scoreboardData");
 
-test("MRR = active memberships' monthly price; cancelled/expired excluded", () => {
-  const r = aggregateConvertRevenue({
-    memberships: [
-      { priceCents: 5000, status: "active" },
-      { priceCents: 4000, status: "active" },
-      { priceCents: 9999, status: "cancelled" },
-      { priceCents: 8888, status: "expired" },
-    ],
-    packages: [], clinicPackagesCents: [],
-  });
-  assert.equal(r.mrrCents, 9000); // 5000 + 4000
-});
+(async () => {
+  const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
+  const { getTenantDbById, runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
+  const { db, schema } = requireLocal("../db") as typeof import("../db");
+  const { createCampaign } = requireLocal("./store") as typeof import("./store");
+  const { pipelineForCampaign } = requireLocal("../pipeline/pipelineRepo") as typeof import("../pipeline/pipelineRepo");
+  const { resolveStageIdByRole, resolveEntryStageId } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
+  const { gatherCampaignRevenue, getCampaignScoreboard } = requireLocal("./scoreboardData") as typeof import("./scoreboardData");
 
-test("upfront = active memberships' first month + non-cancelled packages + clinic packages", () => {
-  const r = aggregateConvertRevenue({
-    memberships: [{ priceCents: 5000, status: "active" }],       // first month 5000
-    packages: [
-      { priceCents: 12000, status: "active" },                    // counts
-      { priceCents: 3000, status: "expired" },                    // counts (paid, now expired)
-      { priceCents: 9999, status: "cancelled" },                  // excluded (refunded)
-    ],
-    clinicPackagesCents: [7500, 2500],                            // 10000
-  });
-  assert.equal(r.upfrontCashCents, 5000 + 12000 + 3000 + 10000); // 30000
-});
+  const slug = "scoreboard-data-test";
+  controlSqlite.prepare("DELETE FROM tenants WHERE slug = ?").run(slug);
+  const t = controlSqlite
+    .prepare("INSERT INTO tenants (slug, name, db_file, is_active) VALUES (?, ?, ?, 1) RETURNING id")
+    .get(slug, "Scoreboard Data Test", `tenants/${slug}/${slug}.db`) as { id: number };
+  const cleanup = () => {
+    controlSqlite.prepare("DELETE FROM tenants WHERE id = ?").run(t.id);
+    try {
+      fs.rmSync(path.join(process.cwd(), "data", "tenants", slug), { recursive: true, force: true });
+    } catch {
+      // best effort
+    }
+  };
 
-test("expired memberships keep their upfront first-month credit; only cancelled is dropped", () => {
-  const r = aggregateConvertRevenue({
-    memberships: [
-      { priceCents: 5000, status: "active" },                     // still recurring: counts in MRR + upfront
-      { priceCents: 4000, status: "expired" },                    // lapsed, but its first month was collected: upfront only
-      { priceCents: 9999, status: "cancelled" },                  // refunded/never collected: excluded from both
-    ],
-    packages: [], clinicPackagesCents: [],
-  });
-  assert.equal(r.mrrCents, 5000); // active only — the lapsed membership isn't still paying
-  assert.equal(r.upfrontCashCents, 9000); // 5000 (active) + 4000 (expired) first months; cancelled's 9999 excluded
-});
+  const at = (iso: string) => new Date(iso);
+  const NOW = Date.parse("2026-11-29T12:00:00Z");
 
-test("empty → zeros, never throws", () => {
-  const r = aggregateConvertRevenue({ memberships: [], packages: [], clinicPackagesCents: [] });
-  assert.deepEqual(r, { upfrontCashCents: 0, mrrCents: 0 });
-});
+  try {
+    getTenantDbById(t.id);
+    await runWithTenant(t.id, async () => {
+      const client = (n: number) =>
+        db.insert(schema.clients).values({ firstName: `Test${n}`, lastName: "Client", phone: `0000000${n}`, email: `c${n}@example.com` }).returning().get().id;
 
-// ── startedOnOrAfter (campaign-launch date-window fix, deferred from the
-// Slice-5 final review) ─────────────────────────────────────────────────
-//
-// gatherCampaignRevenue summed a convert's CURRENT memberships/packages with
-// no time relation to the campaign, so a client already paying for a year
-// who later re-converts on a brand-new campaign had that pre-existing
-// membership's revenue over-attributed to the new campaign. This predicate
-// is the testable core of the fix: only a record that started on/after the
-// campaign's own launch date should count.
+      // Two campaigns with the same name, each with its own board.
+      const a = createCampaign({ name: "Spring", slug: "spring", startsOn: "2026-01-01", endsOn: "2026-01-31", offer: "x", skipCalendarNote: true });
+      const b = createCampaign({ name: "Spring", slug: "spring-2", startsOn: "2026-01-01", endsOn: "2026-01-31", offer: "x", skipCalendarNote: true });
+      const pa = pipelineForCampaign(a.id)!.id;
+      const pb = pipelineForCampaign(b.id)!.id;
+      const wonA = resolveStageIdByRole("won", pa)!;
+      const entryA = resolveEntryStageId(pa)!;
+      const entryB = resolveEntryStageId(pb)!;
 
-test("startedOnOrAfter: a pre-campaign record date is excluded", () => {
-  assert.equal(startedOnOrAfter("2025-01-01", "2026-08-01"), false);
-});
+      const buyer = client(1);
+      const offline = client(2);
+      const refunded = client(3);
 
-test("startedOnOrAfter: an on/after record date is included (on-the-day and after)", () => {
-  assert.equal(startedOnOrAfter("2026-08-01", "2026-08-01"), true); // exactly on launch day
-  assert.equal(startedOnOrAfter("2026-08-15", "2026-08-01"), true); // after launch day
-});
+      const offer = db
+        .insert(schema.offers)
+        .values({ campaignId: a.id, title: "Intro pack", priceCents: 5000, useByDate: "2026-12-31", createdAt: NOW, updatedAt: NOW })
+        .returning()
+        .get();
+      const orderPay = db.insert(schema.payments).values({ clientId: buyer, amountEur: 50, paymentMethod: "card", createdAt: at("2026-01-10T10:00:00Z") }).returning().get();
+      const base = { offerId: offer.id, stripeAccountId: "acct_test", currency: "eur", createdAt: NOW };
+      db.insert(schema.offerOrders).values([
+        { ...base, amountCents: 5000, status: "paid", clientId: buyer, paymentId: orderPay.id, paidAt: NOW },
+        { ...base, amountCents: 5000, refundedCents: 2000, status: "paid", clientId: buyer, paidAt: NOW },
+        { ...base, amountCents: 5000, refundedCents: 5000, status: "refunded", clientId: refunded, paidAt: NOW },
+        { ...base, amountCents: 5000, status: "pending" },
+      ]).run();
 
-test("startedOnOrAfter: null campaignStartsOn (no window) includes everything", () => {
-  assert.equal(startedOnOrAfter("2020-01-01", null), true); // even a very old record
-  assert.equal(startedOnOrAfter(null, null), true);
-});
+      // The offline convert paid by card in the window, by card after it, and with a voucher.
+      db.insert(schema.payments).values([
+        { clientId: offline, amountEur: 80, paymentMethod: "card", createdAt: at("2026-01-20T10:00:00Z") },
+        { clientId: offline, amountEur: 70, paymentMethod: "cash", createdAt: at("2026-06-01T10:00:00Z") },
+        { clientId: offline, amountEur: 30, paymentMethod: "voucher", createdAt: at("2026-01-21T10:00:00Z") },
+      ]).run();
+      db.insert(schema.clientMemberships).values([
+        { clientId: offline, membershipName: "Monthly", priceCents: 4500, status: "active", startDate: "2026-01-25" },
+        { clientId: offline, membershipName: "Old", priceCents: 9900, status: "active", startDate: "2025-05-01" },
+      ]).run();
 
-test("startedOnOrAfter: null recordStartDate is excluded (defensive — real rows are NOT NULL)", () => {
-  assert.equal(startedOnOrAfter(null, "2026-08-01"), false);
-});
+      db.insert(schema.leads).values([
+        { source: "offer", campaign: "Spring", pipelineId: pa, stageId: wonA, clientId: buyer },
+        { source: "form", campaign: "Spring", pipelineId: pa, stageId: wonA, clientId: offline },
+        { source: "form", campaign: "Spring", pipelineId: pa, stageId: entryA, email: "lead@example.com" },
+        { source: "checkout", campaign: "Spring", pipelineId: pa, stageId: entryA, email: "gone@example.com" },
+        { source: "whatsapp", campaign: "Spring", pipelineId: pa, stageId: entryA, inboxOnly: true },
+        { source: "form", campaign: "Spring", pipelineId: pb, stageId: entryB, email: "other@example.com" },
+      ]).run();
 
-test("startedOnOrAfter: compares only the date part, ignoring a stray time component", () => {
-  // Guards against a future write-path drift to a datetime string — same-day
-  // record with a time component still counts as "on" the campaign's launch day.
-  assert.equal(startedOnOrAfter("2026-08-01T23:59:59.000Z", "2026-08-01"), true);
-  assert.equal(startedOnOrAfter("2026-07-31T23:59:59.000Z", "2026-08-01"), false);
+      const rev = await gatherCampaignRevenue(a, NOW);
+      assert.equal(rev.sales, 3, "two paid orders + one offline convert; the full refund and the pending checkout are not sales");
+      assert.equal(rev.converts, 2, "the buyer once, the offline convert once");
+      assert.equal(rev.upfrontCashCents, 5000 + 3000 + 8000, "orders net of refunds + the in-window card payment");
+      assert.equal(rev.mrrCents, 4500, "only the membership started in the window");
+      assert.equal(rev.leads, 3, "buyer, offline convert, form lead; not the checkout or the Inbox-only row, nor campaign B's lead");
+
+      const revB = await gatherCampaignRevenue(b, NOW);
+      assert.deepEqual(revB, { leads: 1, sales: 0, converts: 0, upfrontCashCents: 0, mrrCents: 0 }, "a same-named campaign keeps its own figures");
+
+      const sb = await getCampaignScoreboard(a, 0);
+      assert.equal(sb.sales, rev.sales);
+      assert.equal(sb.upfrontCashCents, rev.upfrontCashCents);
+
+      // A campaign made before boards existed falls back to its name.
+      const legacy = db.insert(schema.campaigns).values({ name: "Legacy", slug: "legacy", status: "complete", createdAt: new Date(NOW - 86_400_000) }).returning().get();
+      const defaultWon = resolveStageIdByRole("won")!;
+      const legacyClient = client(4);
+      db.insert(schema.leads).values([
+        { source: "form", campaign: "Legacy", stageId: defaultWon, clientId: legacyClient },
+        { source: "form", campaign: "Legacy", inboxOnly: true },
+      ]).run();
+      db.insert(schema.payments).values({ clientId: legacyClient, amountEur: 25, paymentMethod: "bank_transfer", createdAt: new Date(NOW - 60_000) }).run();
+      const revL = await gatherCampaignRevenue(legacy, NOW);
+      assert.deepEqual(revL, { leads: 1, sales: 1, converts: 1, upfrontCashCents: 2500, mrrCents: 0 });
+    });
+    console.log("scoreboardData.test.ts: ok");
+  } finally {
+    cleanup();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
 });

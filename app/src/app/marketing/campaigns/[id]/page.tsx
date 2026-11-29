@@ -24,7 +24,6 @@ import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { getBlogPost } from "@/lib/blog/posts";
 import { getSiteById } from "@/lib/cms/sites";
 import { parseEmailBody, parseLandingBody, parseSocialBody } from "@/lib/campaigns/assetBody";
-import { countLeadsByCampaign } from "@/lib/leads";
 import { pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
 import { formatDate } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -196,7 +195,7 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
   // build cost" line above — same model, same estimate, one call.
   const [scoreboard, spend] = await Promise.all([getCampaignScoreboard(campaign, estimateCents), campaignAdSpend(campaign)]);
   // Gated on converts, not on roas/cfaCovered directly: gatherCampaignRevenue
-  // always reports upfrontCashCents=0 when there are no converts yet, so if
+  // reports upfrontCashCents=0 when there are no converts yet, so if
   // ad spend is already set the plain roas/cfaCovered math below would render
   // a misleading "short of covering" message for a campaign that simply hasn't had
   // time to convert anyone — the empty state (below, in the render) replaces
@@ -222,7 +221,8 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
   // only ever displayed alongside the gated block below.
   const landingAsset = findApprovedLandingAsset(campaign.status, assets);
   const landingUrl = landingAsset ? await getCampaignLandingUrl(campaign.slug) : null;
-  const signupCount = countLeadsByCampaign(campaign.name);
+  // Same figure as the scoreboard's Leads (its own board, D4).
+  const signupCount = scoreboard.leads;
   // The campaign's own board (one per campaign, created with it).
   const pipeline = pipelineForCampaign(campaign.id);
 
@@ -243,8 +243,6 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
       : null;
   const subtitle = [campaign.season, dateRange].filter(Boolean).join(" · ") || undefined;
 
-  const orderCount = campaignOrders.filter((o) => o.status === "paid").length;
-  const takenCents = campaignOrders.filter((o) => o.status === "paid").reduce((sum, o) => sum + o.amountCents, 0);
   const statusLabel = campaign.status.charAt(0).toUpperCase() + campaign.status.slice(1);
 
   return (
@@ -296,8 +294,8 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
         <Card className="ch-kpi">
           <CardLabel>Sales</CardLabel>
           <CardValue>
-            {orderCount}
-            <span className="ch-kpi-of"> · {formatCentsEur(takenCents)}</span>
+            {scoreboard.sales}
+            <span className="ch-kpi-of"> · {formatCentsEur(scoreboard.upfrontCashCents)}</span>
           </CardValue>
         </Card>
       </div>
