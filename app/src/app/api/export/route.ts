@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { and, gte, lte, sql } from "drizzle-orm";
+import { and, gte, lte } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { formatDate, formatEur } from "@/lib/utils";
 import { guard } from "@/lib/api/guard";
 import { csvEscape } from "@/lib/csv";
+import { isMoneyReceived } from "@/lib/dashboard/metrics/finance";
+import { receivedRowsForDays } from "@/lib/money/received";
 
 export const dynamic = "force-dynamic";
 
@@ -84,24 +86,21 @@ export async function GET(req: NextRequest) {
     );
     filename = `clients.csv`;
   } else if (type === "revenue") {
-    const series = db
-      .select({
-        day: sql<string>`date(${schema.payments.createdAt} / 1000, 'unixepoch')`,
-        method: schema.payments.paymentMethod,
-        total: sql<number>`coalesce(sum(${schema.payments.amountEur}),0)`,
-      })
-      .from(schema.payments)
-      .where(
-        sql`date(${schema.payments.createdAt} / 1000, 'unixepoch') BETWEEN ${start} AND ${end}`,
-      )
-      .groupBy(
-        sql`date(${schema.payments.createdAt} / 1000, 'unixepoch')`,
-        schema.payments.paymentMethod,
-      )
-      .all();
+    // Money received: cash, card and bank payments plus gift vouchers sold, on Irish days.
+    const isoDay = /^\d{4}-\d{2}-\d{2}$/;
+    const received = isoDay.test(start) && isoDay.test(end) ? receivedRowsForDays(start, end).filter((r) => isMoneyReceived(r.method)) : [];
+    const totals = new Map<string, { day: string; method: string; total: number }>();
+    for (const r of received) {
+      const day = new Date(r.atMs).toISOString().slice(0, 10);
+      const key = `${day}|${r.method}`;
+      const cur = totals.get(key) ?? { day, method: r.method, total: 0 };
+      cur.total += r.amount;
+      totals.set(key, cur);
+    }
+    const series = [...totals.values()].sort((x, y) => x.day.localeCompare(y.day) || x.method.localeCompare(y.method));
     body = rows(
       ["Date", "Payment method", "Total"],
-      series.map((r) => [r.day, r.method, formatEur(r.total)]),
+      series.map((r) => [r.day, r.method, formatEur(Math.round(r.total * 100) / 100)]),
     );
   } else {
     return new Response("Unknown type", { status: 400 });

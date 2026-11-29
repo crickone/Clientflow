@@ -34,10 +34,12 @@ export type MoneyReceived = {
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-const inDays = (ms: number, startIso: string, endIso: string) => {
+/** True when the instant falls on an Irish day from startIso to endIso (inclusive). */
+export const inDublinDays = (ms: number, startIso: string, endIso: string): boolean => {
   const d = dublinDay(ms);
   return d >= startIso && d <= endIso;
 };
+const inDays = inDublinDays;
 
 /** Voucher sales as payment-shaped rows (method VOUCHER_SALE). Cancelled vouchers are dropped. */
 export function voucherSaleRows(sales: VoucherSale[]): PaymentRow[] {

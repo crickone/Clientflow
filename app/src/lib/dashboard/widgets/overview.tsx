@@ -101,7 +101,7 @@ export const OVERVIEW_WIDGETS = {
   "overview.cashToday": {
     href: moneyHref("cash"),
     async load(ctx) {
-      return { value: formatEur(todayCash(ctx)), sub: "All payments today, including vouchers and packages" };
+      return { value: formatEur(todayCash(ctx)), sub: "All payments today, including vouchers and packages, and gift vouchers sold" };
     },
     render: kpi,
   },
@@ -175,7 +175,7 @@ export const OVERVIEW_WIDGETS = {
       const k = await kpis(ctx);
       return [
         { label: "Earnings", sub: "Sessions completed today", value: formatEur(k.todaysEarnings), href: "/dashboard/money/services?range=today" },
-        { label: "Cash taken", sub: "Today, incl. vouchers and packages", value: formatEur(todayCash(ctx)), href: "/dashboard/money/cash?range=today" },
+        { label: "Cash taken", sub: "Today, incl. vouchers, packages and vouchers sold", value: formatEur(todayCash(ctx)), href: "/dashboard/money/cash?range=today" },
         { label: "Deferred revenue", sub: "Unused credits and open vouchers", value: formatEur(prepaidOutstanding(dublinIso(ctx.now.getTime()))), href: "/dashboard/money/deferred" },
       ];
     },

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { count, eq, gte } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 
 import { controlSqlite } from "@/lib/db/control";
 import { getTenantDbById, type TenantDb } from "@/lib/db/tenant";
@@ -10,11 +10,11 @@ import {
   clients,
   leads,
   membershipPlans,
-  payments,
   settings,
 } from "@/lib/db/schema";
 import { getMonthlyPriceCents } from "@/lib/billing/settings";
 import { addDays, dublinToday } from "@/lib/billing/dates";
+import { moneyReceivedBetween } from "@/lib/money/received";
 import { mrrAnalysis, type MrrEvent, type MrrMovement } from "./mrr";
 
 /**
@@ -58,17 +58,6 @@ function dublinParts(ms: number) {
 function dublinMonthOf(ms: number): string {
   const { y, mo } = dublinParts(ms);
   return `${y}-${mo}`;
-}
-
-/** UTC-ms instant of Dublin-midnight on the 1st of `month` ("YYYY-MM"). */
-function dublinMonthStartMs(month: string): number {
-  const y = Number(month.slice(0, 4));
-  const m = Number(month.slice(5, 7));
-  const guess = Date.UTC(y, m - 1, 1, 0, 0, 0);
-  const p = dublinParts(guess);
-  const asUtc = Date.UTC(Number(p.y), Number(p.mo) - 1, Number(p.d), Number(p.h), Number(p.mi), Number(p.s));
-  const offset = asUtc - guess; // ms Dublin is ahead of UTC at that instant
-  return guess - offset;
 }
 
 /** The last 12 Dublin months (oldest→newest) ending at (and including) `currentMonth`. */
@@ -199,13 +188,12 @@ function readMembershipStats(tdb: TenantDb): { gmvCents: number; activeMembers: 
   }
 }
 
-/** Sum of payments (in cents) whose created_at falls in the current Dublin month. */
-function readRevenueThisMonthCents(tdb: TenantDb, monthStart: Date): number {
-  return safeNum(() => {
-    const rows = tdb.select({ amount: payments.amountEur }).from(payments).where(gte(payments.createdAt, monthStart)).all();
-    const eur = rows.reduce((s, p) => s + p.amount, 0);
-    return Math.round(eur * 100);
-  });
+/**
+ * Money received (in cents) on the Irish days from monthStartIso to todayIso:
+ * the same figure the gym's own dashboard and Reports show (lib/money/received).
+ */
+function readRevenueThisMonthCents(tdb: TenantDb, monthStartIso: string, todayIso: string): number {
+  return safeNum(() => Math.round(moneyReceivedBetween(monthStartIso, todayIso, tdb).total * 100));
 }
 
 /**
@@ -351,7 +339,6 @@ export function getPlatformAnalytics(): PlatformAnalytics {
   const today = dublinToday();
   const currentMonth = today.slice(0, 7);
   const months = last12Months(currentMonth);
-  const monthStart = new Date(dublinMonthStartMs(currentMonth));
 
   const platform = platformBilling(months);
 
@@ -388,7 +375,7 @@ export function getPlatformAnalytics(): PlatformAnalytics {
 
     const gymMembers = safeNum(() => (tdb.select({ c: count() }).from(clients).get()?.c ?? 0));
     const { gmvCents, activeMembers: gymActive } = readMembershipStats(tdb);
-    const gymRevenue = readRevenueThisMonthCents(tdb, monthStart);
+    const gymRevenue = readRevenueThisMonthCents(tdb, `${currentMonth}-01`, today);
     const gymLeads = safeNum(() => (tdb.select({ c: count() }).from(leads).get()?.c ?? 0));
     const gymClasses = readClassesNext7Days(tdb, today);
 

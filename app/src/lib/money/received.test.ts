@@ -30,7 +30,7 @@ const requireLocal = createRequire(import.meta.url);
   const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
   const { runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
   const { db, schema } = requireLocal("../db") as typeof import("../db");
-  const { receivedIn } = requireLocal("../dashboard/metrics/financeQueries") as typeof import("../dashboard/metrics/financeQueries");
+  const { receivedIn, voucherStats } = requireLocal("../dashboard/metrics/financeQueries") as typeof import("../dashboard/metrics/financeQueries");
   const { revenueSummary } = requireLocal("../dashboard/metrics/finance") as typeof import("../dashboard/metrics/finance");
   const { paymentLines } = requireLocal("../dashboard/metrics/breakdownQueries") as typeof import("../dashboard/metrics/breakdownQueries");
   const { revenueLines, sumAmounts } = requireLocal("../dashboard/metrics/breakdown") as typeof import("../dashboard/metrics/breakdown");
@@ -56,7 +56,8 @@ const requireLocal = createRequire(import.meta.url);
 
   const DAY = 86_400_000;
   const now = Date.now();
-  const recent = now - 60_000;
+  // Noon (UTC) on today's Irish day: the same Irish day all year, whatever the clock says.
+  const recent = Date.parse(`${dublinDay(now)}T12:00:00Z`);
   const today = dublinDay(now);
   const monthStart = `${today.slice(0, 7)}-01`;
   const last30 = dublinDay(now - 29 * DAY);
@@ -116,6 +117,15 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(tile.total, EXPECTED, "dashboard Payments received tile");
       assert.equal(tile.count, 5, "three payments and two vouchers sold");
       assert.equal(sumAmounts(revenueLines(paymentLines(today, today))), EXPECTED, "breakdown adds up to the tile");
+
+      const soldLines = paymentLines(today, today).filter((l) => l.method === "voucher_sale");
+      assert.equal(soldLines.length, 2);
+      assert.equal(new Set(soldLines.map((l) => l.id)).size, 2, "each voucher sold line has its own id");
+
+      // The gift voucher tile reads the same sales
+      const vt = voucherStats(today, today, today);
+      assert.equal(vt.soldValue, 110, "voucher tile: the desk and online vouchers sold, not the cancelled ones");
+      assert.equal(vt.soldCount, 2);
 
       // Same days, month to date: gym dashboard, Adonis overview, Reports
       const month = (await cashReport(monthStart, today)).total;

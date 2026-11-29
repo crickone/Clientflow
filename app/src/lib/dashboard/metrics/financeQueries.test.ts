@@ -105,7 +105,7 @@ const requireLocal = createRequire(import.meta.url);
         [[null, 100]],
         "the desk voucher sold in range is money received; the older ones are outside the range",
       );
-      const v = q.voucherStats(from, to, today);
+      const v = q.voucherStats(day(-10), day(0), today);
       assert.deepEqual(
         v,
         { outstanding: 80, soldCount: 1, soldValue: 100, redeemedCount: 1, redeemedValue: 20 },

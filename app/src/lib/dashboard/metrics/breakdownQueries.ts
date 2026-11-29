@@ -5,8 +5,9 @@ import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { formatDate } from "@/lib/utils";
 import type { PackageCredit, PaymentLine, ServiceLine } from "./breakdown";
-import { dublinDay, rangeBoundsMs } from "@/lib/cashModel";
+import { rangeBoundsMs } from "@/lib/cashModel";
 import { voucherSalesIn } from "@/lib/money/received";
+import { inDublinDays } from "@/lib/money/receivedModel";
 import { METHOD_LABELS, VOUCHER_SALE, parseTherapyIds, splitAcrossTherapies } from "./finance";
 
 /**
@@ -52,10 +53,7 @@ function servicesLabel(ids: number[], therapies: Map<number, string>): string {
 export function paymentLines(fromIso: string, toIso: string): PaymentLine[] {
   const { from: fromMs, to } = rangeBoundsMs(fromIso, toIso);
   const toMs = to + 1;
-  const onDays = (ms: number) => {
-    const d = dublinDay(ms);
-    return d >= fromIso && d <= toIso;
-  };
+  const onDays = (ms: number) => inDublinDays(ms, fromIso, toIso);
   const sales = voucherSalesIn(fromMs, toMs).filter((v) => !v.cancelled && onDays(v.atMs));
   const rows = db
     .select({
@@ -112,7 +110,7 @@ export function paymentLines(fromIso: string, toIso: string): PaymentLine[] {
   });
   // A voucher sold writes no payment row; it is listed as one (method VOUCHER_SALE).
   const sold = sales.map((v): PaymentLine => ({
-    id: v.voucherId ?? 0,
+    id: v.id,
     atMs: v.atMs,
     clientId: v.buyerClientId,
     clientName: (v.buyerClientId !== null && names.get(v.buyerClientId)) || v.buyerName,

@@ -23,7 +23,13 @@ import { moneyReceived, onDublinDays, voucherSaleRows, type MoneyReceived, type 
  */
 
 /** A voucher sale with what a list of payments shows for it. */
-export type VoucherSaleLine = VoucherSale & { voucherId: number | null; code: string | null; buyerName: string };
+export type VoucherSaleLine = VoucherSale & {
+  /** Unique per sale: the gift voucher id for a desk sale, the voucher order id negated for an online sale. */
+  id: number;
+  voucherId: number | null;
+  code: string | null;
+  buyerName: string;
+};
 
 /** Every gift voucher sold in [fromMs, toMs): desk sales, then paid online orders. */
 export function voucherSalesIn(fromMs: number, toMs: number, h: TenantDb = ambientDb): VoucherSaleLine[] {
@@ -54,6 +60,7 @@ export function voucherSalesIn(fromMs: number, toMs: number, h: TenantDb = ambie
         channel: "desk",
         buyerClientId: v.buyer ?? null,
         cancelled: v.cancelledAt != null,
+        id: v.id,
         voucherId: v.id,
         code: v.code,
         buyerName: v.name,
@@ -62,6 +69,7 @@ export function voucherSalesIn(fromMs: number, toMs: number, h: TenantDb = ambie
   const paidAt = sql<number>`coalesce(${voucherOrders.paidAt}, ${voucherOrders.createdAt})`;
   const online = h
     .select({
+      orderId: voucherOrders.id,
       cents: voucherOrders.valueCents,
       at: paidAt,
       name: voucherOrders.buyerName,
@@ -81,6 +89,7 @@ export function voucherSalesIn(fromMs: number, toMs: number, h: TenantDb = ambie
         channel: "online",
         buyerClientId: null,
         cancelled: o.cancelledAt != null,
+        id: -o.orderId,
         voucherId: o.voucherId ?? null,
         code: o.code ?? null,
         buyerName: o.name,

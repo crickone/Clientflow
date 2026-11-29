@@ -3,7 +3,9 @@ import "server-only";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
-import { receivedRowsForDays } from "@/lib/money/received";
+import { rangeBoundsMs } from "@/lib/cashModel";
+import { receivedRowsForDays, voucherSalesIn } from "@/lib/money/received";
+import { inDublinDays } from "@/lib/money/receivedModel";
 import { packageUtilization } from "@/lib/queries";
 import { parseTherapyIds, splitAcrossTherapies, topSpenders as topSpendersOf, type PaymentRow } from "./finance";
 
@@ -45,32 +47,33 @@ export type VoucherStats = {
 };
 
 /**
- * Gift voucher position: open balance now, plus vouchers sold (not
- * cancelled, by created_at) and money used off vouchers (voucher_redemptions
- * by created_at, one row per use) in [fromMs, toMs).
+ * Gift voucher position: open balance now, plus vouchers sold and money used
+ * off vouchers (voucher_redemptions, one row per use) on the Irish days from
+ * fromIso to toIso. Vouchers sold are the same sales Payments received counts
+ * (lib/money/received: desk and paid online, cancelled ones left out), so the
+ * two figures agree for the same days.
  */
-export function voucherStats(fromMs: number, toMs: number, todayIso: string): VoucherStats {
+export function voucherStats(fromIso: string, toIso: string, todayIso: string): VoucherStats {
   const open = db
     .select({ total: sql<number>`coalesce(sum(${V.balanceEur}), 0)` })
     .from(V)
     .where(and(eq(V.isRedeemed, false), gte(V.expiryDate, todayIso)))
     .get();
-  const sold = db
-    .select({ n: sql<number>`count(*)`, total: sql<number>`coalesce(sum(${V.valueEur}), 0)` })
-    .from(V)
-    .where(and(isNull(V.cancelledAt), gte(V.createdAt, new Date(fromMs)), lt(V.createdAt, new Date(toMs))))
-    .get();
-  const redeemed = db
-    .select({ n: sql<number>`count(*)`, total: sql<number>`coalesce(sum(${R.amountEur}), 0)` })
+  const { from, to } = rangeBoundsMs(fromIso, toIso);
+  const sold = voucherSalesIn(from, to + 1).filter((v) => !v.cancelled && inDublinDays(v.atMs, fromIso, toIso));
+  const used = db
+    .select({ amount: R.amountEur, at: R.createdAt })
     .from(R)
-    .where(and(gte(R.createdAt, fromMs), lt(R.createdAt, toMs)))
-    .get();
+    .where(and(gte(R.createdAt, from), lt(R.createdAt, to + 1)))
+    .all()
+    .filter((r) => inDublinDays(r.at, fromIso, toIso));
+  const round2 = (n: number) => Math.round(n * 100) / 100;
   return {
     outstanding: Number(open?.total ?? 0),
-    soldCount: Number(sold?.n ?? 0),
-    soldValue: Number(sold?.total ?? 0),
-    redeemedCount: Number(redeemed?.n ?? 0),
-    redeemedValue: Number(redeemed?.total ?? 0),
+    soldCount: sold.length,
+    soldValue: round2(sold.reduce((s, v) => s + v.amount, 0)),
+    redeemedCount: used.length,
+    redeemedValue: round2(used.reduce((s, r) => s + r.amount, 0)),
   };
 }
 

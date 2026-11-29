@@ -111,7 +111,7 @@ export default async function ReportsPage(props: Props) {
           gap: 16,
         }}
       >
-        <Stat label="Cash taken" value={formatEur(cash.total)} detail="Every payment in this period" />
+        <Stat label="Cash taken" value={formatEur(cash.total)} detail="Cash, card and bank payments, and gift vouchers sold" />
         <Stat
           label="Online sales"
           value={formatEur(cash.onlineTotal)}

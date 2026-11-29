@@ -29,7 +29,7 @@ export const NO_RANGE_VIEWS: readonly MoneyView[] = ["deferred", "packages"];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** A payment, or a gift voucher sold (method VOUCHER_SALE, id = the voucher's id, clientId null when no client is on file). */
+/** A payment, or a gift voucher sold (method VOUCHER_SALE, id = the sale's own id (negative for an online sale), clientId null when no client is on file). */
 export type PaymentLine = {
   id: number;
   atMs: number;

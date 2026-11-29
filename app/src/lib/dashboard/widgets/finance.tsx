@@ -43,7 +43,7 @@ export const FINANCE_WIDGETS = {
       const prev = revenueSummary(await payments(ctx, true));
       return {
         value: formatEur(cur.total),
-        sub: `${plural(cur.count, "payment", "payments")}, excluding voucher and package redemptions`,
+        sub: `${plural(cur.count, "payment or voucher sale", "payments and voucher sales")}, excluding redemptions`,
         delta: deltaPct(cur.total, prev.total),
         accent: cur.total > 0,
       };
@@ -113,7 +113,7 @@ export const FINANCE_WIDGETS = {
   "finance.vouchers": {
     href: "/vouchers",
     async load(ctx) {
-      return voucherStats(ctx.range.fromMs, ctx.range.toMs, dublinIso(ctx.now.getTime()));
+      return voucherStats(ctx.range.fromIso, ctx.range.toIso, dublinIso(ctx.now.getTime()));
     },
     render: (v: Awaited<ReturnType<typeof voucherStats>>) => {
       if (v.outstanding === 0 && v.soldCount === 0 && v.redeemedCount === 0) return noData("No gift vouchers outstanding, sold or redeemed.");
