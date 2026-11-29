@@ -1,0 +1,118 @@
+// Run: npm test -- src/lib/pipeline/waitingModel.test.ts
+//
+// One "waiting" rule for the board's speed-to-lead timer and the sidebar's
+// Leads badge: nobody has messaged them (a lead message or a follow-up flow
+// message), and they were neither imported from GoHighLevel nor in before
+// the business started running leads here (lead_figures_since). The badge
+// counts the entry-stage leads the board shows as waiting.
+import assert from "node:assert/strict";
+import Module from "node:module";
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
+import { figuresSinceMs, isBeforeFigures, isWaiting, waitingMs } from "./waitingModel";
+
+// --- the pure rule ---------------------------------------------------------
+const now = Date.parse("2026-11-29T12:00:00Z");
+const base = { firstOutboundAt: null, source: "form", createdAtMs: now - 30 * 60_000 };
+assert.equal(isWaiting(base), true, "a fresh lead nobody has messaged is waiting");
+assert.equal(waitingMs(base, now), 30 * 60_000, "waiting since it came in");
+assert.equal(isWaiting({ ...base, firstOutboundAt: now - 60_000 }), false, "messaged: not waiting");
+assert.equal(waitingMs({ ...base, firstOutboundAt: now - 60_000 }, now), null);
+assert.equal(isWaiting({ ...base, source: "gohighlevel" }), false, "imported from GoHighLevel: contacted there");
+assert.equal(isWaiting({ ...base, beforeFigures: true }), false, "came in before lead_figures_since");
+
+assert.equal(figuresSinceMs(null), null);
+assert.equal(figuresSinceMs("not a day"), null, "a malformed setting is no cut-off");
+const since = figuresSinceMs("2026-11-01");
+assert.equal(since, Date.parse("2026-11-01T00:00:00Z"), "midnight Irish time (GMT in November)");
+assert.equal(isBeforeFigures(Date.parse("2026-10-31T23:00:00Z"), since), true);
+assert.equal(isBeforeFigures(Date.parse("2026-11-01T09:00:00Z"), since), false);
+assert.equal(isBeforeFigures(Date.parse("2026-10-31T23:00:00Z"), null), false, "no setting: nothing is before");
+
+// --- the sidebar badge, against a scratch tenant ---------------------------
+type Loader = (request: string, ...rest: unknown[]) => unknown;
+const mod = Module as unknown as { _load: Loader };
+const realLoad = mod._load;
+mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
+  if (request === "react") return { cache: (fn: unknown) => fn };
+  if (request === "next/navigation") return { redirect: () => { throw new Error("redirect stub called unexpectedly"); } };
+  if (request === "next/cache") return { revalidatePath: () => {} };
+  if (request === "next/headers") {
+    return { headers: () => { throw new Error("no request"); }, cookies: () => { throw new Error("no request"); } };
+  }
+  return realLoad.call(this, request, ...rest);
+};
+const requireLocal = createRequire(import.meta.url);
+
+(async () => {
+  const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
+  const { runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
+  const { db, schema } = requireLocal("../db") as typeof import("../db");
+  const { countLeadsInEntryStage } = requireLocal("../leads") as typeof import("../leads");
+  const { resolveEntryStageId, listStages } = requireLocal("./stageRepo") as typeof import("./stageRepo");
+  const { defaultPipelineId } = requireLocal("./pipelineRepo") as typeof import("./pipelineRepo");
+  const { setKey } = requireLocal("../settings") as typeof import("../settings");
+
+  const slug = "waiting-badge-test";
+  controlSqlite.prepare("DELETE FROM tenants WHERE slug = ?").run(slug);
+  const t = controlSqlite
+    .prepare("INSERT INTO tenants (slug, name, db_file, is_active) VALUES (?, ?, ?, 1) RETURNING id")
+    .get(slug, "waiting-badge-test", `tenants/${slug}/${slug}.db`) as { id: number };
+  const cleanup = () => {
+    controlSqlite.prepare("DELETE FROM tenants WHERE id = ?").run(t.id);
+    try {
+      fs.rmSync(path.join(process.cwd(), "data", "tenants", slug), { recursive: true, force: true });
+    } catch {
+      // best effort
+    }
+  };
+
+  const DAY = 86_400_000;
+  const nowMs = Date.now();
+  try {
+    await runWithTenant(t.id, async () => {
+      const pid = defaultPipelineId();
+      const entry = resolveEntryStageId(pid);
+      assert.ok(entry != null, "the scratch board has an entry column");
+      const other = listStages(pid).find((s) => s.id !== entry)!;
+
+      const mk = (first: string, o: { source?: string; createdMs?: number; stageId?: number; inboxOnly?: boolean } = {}) =>
+        db.insert(schema.leads).values({
+          firstName: first, source: o.source ?? "form", stageId: o.stageId ?? entry, pipelineId: pid,
+          inboxOnly: o.inboxOnly ?? false,
+          createdAt: new Date(o.createdMs ?? nowMs - DAY), updatedAt: new Date(o.createdMs ?? nowMs - DAY),
+        } as never).returning().get();
+
+      mk("Waiting");
+      const messaged = mk("Messaged");
+      const flowed = mk("Flowed");
+      const draftOnly = mk("Draft only");
+      mk("Imported", { source: "gohighlevel" });
+      mk("Old", { createdMs: nowMs - 60 * DAY });
+      mk("Worked", { stageId: other.id });
+      mk("Dm", { inboxOnly: true });
+
+      db.insert(schema.leadMessages).values([
+        { leadId: messaged.id, direction: "outbound", channel: "sms", content: "hi", sentAt: new Date(nowMs - DAY / 2) },
+        { leadId: draftOnly.id, direction: "outbound", channel: "sms", content: "draft" },
+      ]).run();
+      db.insert(schema.automationQueue).values({
+        triggerKey: "new_lead", channel: "whatsapp", body: "hi", kind: "message", status: "sent",
+        leadId: flowed.id, sentAt: new Date(nowMs - DAY / 2), dueAt: new Date(nowMs - DAY / 2),
+      }).run();
+
+      // No lead_figures_since: the old lead still waits.
+      assert.equal(countLeadsInEntryStage(), 3, "waiting, draft only and old; not messaged, flow-messaged, imported, other column or a DM");
+
+      setKey("lead_figures_since", new Date(nowMs - 30 * DAY).toISOString().slice(0, 10));
+      assert.equal(countLeadsInEntryStage(), 2, "a lead from before lead_figures_since is not waiting");
+    });
+    console.log("waitingModel.test.ts: ok");
+  } finally {
+    cleanup();
+  }
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

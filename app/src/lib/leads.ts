@@ -13,6 +13,8 @@ import { getCurrentTenantDb } from "./db/tenant";
 import { getCallFlow } from "./voice/flow";
 import { enqueueCall } from "./voice/queue";
 import type { StageRole } from "./pipeline/roles";
+import { figuresSinceMs, isBeforeFigures, isWaiting } from "./pipeline/waitingModel";
+import { readKey } from "./settings";
 import { notifyNewLead } from "./notifications/notify";
 import { setLeadMarketingConsent } from "./leadFlows/consent";
 import { defaultAssigneeForNewLead } from "./leadFlows/assignment";
@@ -402,10 +404,11 @@ export function leadCounts() {
 }
 
 /**
- * Cheap COUNT of leads currently sitting in the pipeline's entry stage (where
- * fresh leads land — see resolveEntryStageId) — i.e. new/unworked leads.
- * Powers the sidebar's Leads nav badge; two small per-tenant queries (stage
- * list + a single indexed-by-FK count), safe to run on every page load.
+ * The sidebar's Leads badge: leads in a board's entry stage (where fresh
+ * leads land, see resolveEntryStageId) that the board shows as waiting
+ * (lib/pipeline/waitingModel: nobody has messaged them, not imported from
+ * GoHighLevel, not from before lead_figures_since). Runs on every page load:
+ * the stage list plus one query over the entry-stage leads.
  */
 export function countLeadsInEntryStage(): number {
   // Each board has its own entry stage; a campaign's new sign-ups count too.
@@ -413,13 +416,26 @@ export function countLeadsInEntryStage(): number {
     .map((p) => resolveEntryStageId(p.id))
     .filter((id): id is number => id != null);
   if (entryIds.length === 0) return 0;
-  return (
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(leads)
-      .where(inArray(leads.stageId, entryIds))
-      .get()?.n ?? 0
-  );
+  const since = figuresSinceMs(readKey<string | null>("lead_figures_since", null));
+  const rows = db
+    .select({
+      source: leads.source,
+      createdAt: leads.createdAt,
+      // The same first contact the board reads (listLeadsForBoard): a sent lead message or a sent flow message.
+      // Spelled out: drizzle leaves column names unqualified in a one-table select, which a subquery would misread.
+      firstMessage: sql<number | null>`(SELECT min(lm.sent_at) FROM lead_messages lm WHERE lm.lead_id = "leads"."id" AND lm.direction = 'outbound' AND lm.sent_at IS NOT NULL)`,
+      firstFlow: sql<number | null>`(SELECT min(aq.sent_at) FROM automation_queue aq WHERE aq.lead_id = "leads"."id" AND aq.kind = 'message' AND aq.status = 'sent' AND aq.sent_at IS NOT NULL)`,
+    })
+    .from(leads)
+    .where(and(onBoard, inArray(leads.stageId, entryIds)))
+    .all();
+  return rows.filter((r) =>
+    isWaiting({
+      firstOutboundAt: r.firstMessage ?? r.firstFlow ?? null,
+      source: r.source,
+      beforeFigures: isBeforeFigures(r.createdAt.getTime(), since),
+    }),
+  ).length;
 }
 
 /** A board lead: the full row plus the epoch-ms of its first *sent* outbound message (or null). */
