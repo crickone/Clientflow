@@ -19,7 +19,20 @@ import { getPreferredPostingPageId } from "@/lib/social/publisher";
 import { postableRenders } from "@/lib/social/schedule";
 import { renderFilePath } from "@/lib/image/renderStore";
 import { logActivity } from "@/lib/queries";
-import { reviewStateOf } from "@/lib/ads/accountInsightsModel";
+import { actionCount, resultKindFor, RESULT_LABEL, reviewStateOf } from "@/lib/ads/accountInsightsModel";
+import {
+  adSetIndexOf,
+  checkEndDate,
+  checkOwnership,
+  dropAd,
+  dropAdSet,
+  META_STATUS,
+  sameAdAccount,
+  statusWord,
+  type MetaLevel,
+  type MetaObjectInfo,
+  type MetaStatusChange,
+} from "./controlsModel";
 import {
   AD_URL_TAGS,
   PIXEL_OBJECTIVES,
@@ -749,6 +762,204 @@ export async function setCampaignBudget(id: number, dailyBudget: number): Promis
   update(id, { spec: JSON.stringify(c.spec) });
   await logActivity("ads.budget", `Campaign "${c.name}" budget set to ${dailyBudget} a day`, { adCampaignId: id });
   return getAdCampaign(id)!;
+}
+
+// ── Single ads, ad sets and campaigns, by Meta id ─────────────────────────
+//
+// Adonis can pause, resume or delete any one ad, ad set or campaign on the
+// business's ad account, and move ad set end dates. Objects are named by
+// Meta id, so this covers campaigns made in Meta Ads Manager too; every id is
+// checked against the connected ad accounts first (all or nothing). Where the
+// object is in an AdonisAgent campaign, the saved plan is kept in step.
+
+type MetaAdSetRow = { id: string; name?: string; status?: string; effective_status?: string; daily_budget?: string; start_time?: string; end_time?: string };
+type MetaAdRow = { id: string; name?: string; status?: string; effective_status?: string; adset_id?: string };
+type MetaAdInsightRow = { ad_id?: string; spend?: string; impressions?: string; inline_link_clicks?: string; actions?: Array<{ action_type: string; value: string }> };
+
+export interface LiveCampaignAds {
+  adonisCampaignId: number | null;
+  metaCampaignId: string;
+  name: string;
+  status: string;
+  objective: string | null;
+  resultLabel: string;
+  adSets: Array<{
+    metaAdSetId: string;
+    adSetIndex: number | null;
+    name: string;
+    status: string;
+    dailyBudget: number | null;
+    startsAt: string | null;
+    endsAt: string | null;
+    ads: Array<{ metaAdId: string; name: string; status: string; spend: number; impressions: number; linkClicks: number; results: number }>;
+  }>;
+}
+
+function connectedAdAccountIds(): string[] {
+  return listAdAccounts(getCurrentTenant().id).map((a) => a.adAccountId);
+}
+
+/** The AdonisAgent campaign (if any) that holds this Meta campaign. */
+function rowForMetaCampaign(metaCampaignId: string): AdCampaignRow | null {
+  return listAdCampaigns().find((c) => c.metaIds.campaignId === metaCampaignId) ?? null;
+}
+
+/** Every ad set and ad in one campaign, live from Meta, with lifetime numbers per ad. Read-only. */
+export async function listCampaignAdsLive(ref: { campaignId?: number; metaCampaignId?: string }): Promise<LiveCampaignAds> {
+  const token = requireToken();
+  let metaCampaignId = ref.metaCampaignId ? String(ref.metaCampaignId).trim() : "";
+  let row: AdCampaignRow | null = null;
+  if (ref.campaignId) {
+    row = launched(Number(ref.campaignId));
+    metaCampaignId = row.metaIds.campaignId!;
+  }
+  if (!/^\d{3,30}$/.test(metaCampaignId)) throw new AdsError("Give campaignId (an AdonisAgent campaign) or metaCampaignId (from get_ad_account_performance).");
+  const camp = await graph<{ id: string; name?: string; objective?: string; account_id?: string; effective_status?: string }>("GET", metaCampaignId, token, { fields: "id,name,objective,account_id,effective_status" });
+  if (!connectedAdAccountIds().some((a) => sameAdAccount(a, camp.account_id))) throw new AdsError("That campaign is not on this business's ad account.");
+  row ??= rowForMetaCampaign(metaCampaignId);
+  const [sets, ads, insights] = await Promise.all([
+    graph<{ data?: MetaAdSetRow[] }>("GET", `${metaCampaignId}/adsets`, token, { fields: "id,name,status,effective_status,daily_budget,start_time,end_time", limit: "100" }),
+    graph<{ data?: MetaAdRow[] }>("GET", `${metaCampaignId}/ads`, token, { fields: "id,name,status,effective_status,adset_id", limit: "300" }),
+    graph<{ data?: MetaAdInsightRow[] }>("GET", `${metaCampaignId}/insights`, token, { fields: "ad_id,spend,impressions,inline_link_clicks,actions", level: "ad", date_preset: "maximum", limit: "300" }).catch(() => ({ data: [] as MetaAdInsightRow[] })),
+  ]);
+  const byAd = new Map((insights.data ?? []).map((r) => [String(r.ad_id ?? ""), r]));
+  const kind = resultKindFor(camp.objective);
+  const resultsOfAd = (r: MetaAdInsightRow | undefined): number => {
+    if (!r) return 0;
+    const k = resultKindFor(camp.objective, r.actions);
+    return k === "reach" ? Number(r.impressions ?? 0) || 0 : actionCount(r.actions, k);
+  };
+  return {
+    adonisCampaignId: row?.id ?? null,
+    metaCampaignId,
+    name: camp.name ?? row?.name ?? metaCampaignId,
+    status: statusWord(camp.effective_status),
+    objective: camp.objective ?? null,
+    resultLabel: kind === "reach" ? "Impressions" : RESULT_LABEL[kind],
+    adSets: (sets.data ?? []).map((s) => {
+      const idx = row ? adSetIndexOf(row.metaIds, s.id) : -1;
+      return {
+        metaAdSetId: s.id,
+        adSetIndex: idx >= 0 ? idx : null,
+        name: s.name ?? s.id,
+        status: statusWord(s.effective_status ?? s.status),
+        dailyBudget: s.daily_budget ? Number(s.daily_budget) / 100 : null,
+        startsAt: s.start_time ?? null,
+        endsAt: s.end_time ?? null,
+        ads: (ads.data ?? [])
+          .filter((a) => a.adset_id === s.id)
+          .map((a) => {
+            const r = byAd.get(a.id);
+            return {
+              metaAdId: a.id,
+              name: a.name ?? a.id,
+              status: statusWord(a.effective_status ?? a.status),
+              spend: Number(r?.spend ?? 0) || 0,
+              impressions: Number(r?.impressions ?? 0) || 0,
+              linkClicks: Number(r?.inline_link_clicks ?? 0) || 0,
+              results: resultsOfAd(r),
+            };
+          }),
+      };
+    }),
+  };
+}
+
+/** Ask Meta what each id is and whose it is, then check them all before anything changes. */
+async function checkedObjects(level: MetaLevel, ids: string[], token: string): Promise<MetaObjectInfo[]> {
+  const infos = await Promise.all(
+    ids.map(async (id) => {
+      try {
+        // Each list names a field only that kind of object has (objective,
+        // optimization_goal, adset_id), so Meta refuses an id of another kind.
+        const fields = level === "campaign" ? "id,name,account_id,objective" : level === "ad_set" ? "id,name,account_id,campaign_id,optimization_goal" : "id,name,account_id,campaign_id,adset_id";
+        const r = await graph<{ id: string; name?: string; account_id?: string; campaign_id?: string; adset_id?: string }>("GET", id, token, { fields });
+        return { id: r.id, name: r.name ?? id, accountId: r.account_id ?? null, campaignId: r.campaign_id ?? null, adSetId: r.adset_id ?? null } satisfies MetaObjectInfo;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const ok = checkOwnership(level, infos, ids, connectedAdAccountIds());
+  if (!ok.ok) throw new AdsError(ok.error);
+  return infos as MetaObjectInfo[];
+}
+
+export interface StatusChangeResult {
+  done: Array<{ id: string; name: string }>;
+  failed: Array<{ id: string; name: string; error: string }>;
+}
+
+/**
+ * Pause, resume or delete ads, ad sets or campaigns by Meta id. Resuming
+ * starts spending again; deleting cannot be undone on Meta. An AdonisAgent
+ * campaign's saved plan follows: a deleted ad or ad set leaves the plan (the
+ * ad set has room again), and a campaign's own status is updated.
+ */
+export async function setMetaStatus(level: MetaLevel, ids: string[], change: MetaStatusChange): Promise<StatusChangeResult> {
+  const token = requireToken();
+  const infos = await checkedObjects(level, ids, token);
+  const result: StatusChangeResult = { done: [], failed: [] };
+  for (const info of infos) {
+    try {
+      await graph("POST", info.id, token, { status: META_STATUS[change] });
+      result.done.push({ id: info.id, name: info.name });
+    } catch (e) {
+      result.failed.push({ id: info.id, name: info.name, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  // Keep AdonisAgent's saved campaigns in step with what changed.
+  const doneIds = new Set(result.done.map((d) => d.id));
+  for (const info of infos.filter((i) => doneIds.has(i.id))) {
+    if (level === "campaign") {
+      const row = rowForMetaCampaign(info.id);
+      if (row) update(row.id, { status: change === "active" ? "active" : change === "paused" ? "paused" : "archived" });
+      continue;
+    }
+    if (change !== "deleted" || !info.campaignId) continue;
+    const row = rowForMetaCampaign(info.campaignId);
+    if (!row) continue;
+    const next = level === "ad" ? dropAd(row.spec, row.metaIds, info.id) : dropAdSet(row.spec, row.metaIds, info.id);
+    if (next) update(row.id, { spec: JSON.stringify(next.spec), metaIds: JSON.stringify(next.metaIds) });
+  }
+  const what = level === "ad_set" ? "ad set" : level;
+  const verb = change === "active" ? "resumed" : change;
+  if (result.done.length) {
+    await logActivity(`ads.${level}.${change}`, `${result.done.length} ${what}${result.done.length === 1 ? "" : "s"} ${verb}: ${result.done.map((d) => `"${d.name}"`).join(", ")}`.slice(0, 500), { metaIds: result.done.map((d) => d.id) });
+  }
+  return result;
+}
+
+/** Move the end date of ad sets on Meta (and in the saved plan, for AdonisAgent campaigns). */
+export async function setAdSetsEndDate(adSetIds: string[], endAt: string): Promise<StatusChangeResult & { endsAt: string }> {
+  const token = requireToken();
+  const infos = await checkedObjects("ad_set", adSetIds, token);
+  const first = checkEndDate(endAt, Date.now());
+  if (!first.ok) throw new AdsError(first.error);
+  const result: StatusChangeResult = { done: [], failed: [] };
+  for (const info of infos) {
+    try {
+      const cur = await graph<{ start_time?: string }>("GET", info.id, token, { fields: "start_time" });
+      const ok = checkEndDate(endAt, Date.now(), cur.start_time ?? null);
+      if (!ok.ok) throw new AdsError(ok.error);
+      await graph("POST", info.id, token, { end_time: ok.iso });
+      result.done.push({ id: info.id, name: info.name });
+    } catch (e) {
+      result.failed.push({ id: info.id, name: info.name, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  const doneIds = new Set(result.done.map((d) => d.id));
+  for (const info of infos.filter((i) => doneIds.has(i.id) && i.campaignId)) {
+    const row = rowForMetaCampaign(info.campaignId!);
+    const idx = row ? adSetIndexOf(row.metaIds, info.id) : -1;
+    if (!row || idx < 0 || !row.spec.adSets[idx]) continue;
+    row.spec.adSets[idx].endAt = first.iso;
+    update(row.id, { spec: JSON.stringify(row.spec) });
+  }
+  if (result.done.length) {
+    await logActivity("ads.ad_set.end_date", `End date moved to ${first.iso.slice(0, 10)} on ${result.done.map((d) => `"${d.name}"`).join(", ")}`.slice(0, 500), { metaIds: result.done.map((d) => d.id) });
+  }
+  return { ...result, endsAt: first.iso };
 }
 
 // ── Results ───────────────────────────────────────────────────────────────

@@ -7,6 +7,9 @@ import {
   createAdDraft,
   getAdCampaign,
   launchAdCampaign,
+  listCampaignAdsLive,
+  setAdSetsEndDate,
+  setMetaStatus,
   listAdCampaigns,
   refreshAdInsights,
   searchAdCities,
@@ -28,6 +31,7 @@ import { titleFrom } from "@/lib/content-studio/title";
 import { AiCapError, assertAiAllowed } from "@/lib/ai/usage";
 import { listCarousels } from "@/lib/image/carousels";
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
+import { cleanMetaIds, type MetaLevel, type MetaStatusChange } from "@/lib/ads/controlsModel";
 
 /**
  * Adonis's ads tools (the ads manager, lib/ads). Reads run freely: listing
@@ -264,6 +268,47 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
       type: "object",
       properties: { campaignId: { type: "integer" }, platforms: { type: "string", enum: [...PLATFORMS] } },
       required: ["campaignId", "platforms"],
+    },
+  },
+  {
+    name: "list_campaign_ads",
+    description:
+      "Every ad set and every single ad in one campaign, live from Meta: Meta ids, names, status (running, paused, in review, rejected), daily budgets, start and end dates, and each ad's lifetime spend, impressions, link clicks and results. Works for AdonisAgent campaigns (campaignId) and for campaigns made in Meta Ads Manager (metaCampaignId, from get_ad_account_performance). Call it before changing single ads or ad sets, to get their ids.",
+    input_schema: {
+      type: "object",
+      properties: {
+        campaignId: { type: "integer", description: "An AdonisAgent campaign id (list_ad_campaigns)." },
+        metaCampaignId: { type: "string", description: "A Meta campaign id, for a campaign made in Meta Ads Manager." },
+      },
+    },
+  },
+  {
+    name: "set_ads_status",
+    description:
+      "Pause, resume or delete single ads, whole ad sets, or campaigns on Meta, by their Meta ids from list_campaign_ads (or get_ad_account_performance for campaigns). Works on any campaign on the business's ad account, including ones made in Meta Ads Manager. Several ids of the same level go in one call, so the operator approves once. Resuming starts spending again. Deleting cannot be undone on Meta; prefer paused unless the operator asks to delete. In an AdonisAgent campaign a deleted ad also leaves the plan, which frees a place in its ad set (the plan allows 6 ads per ad set; paused ads still count).",
+    input_schema: {
+      type: "object",
+      properties: {
+        level: { type: "string", enum: ["ad", "ad_set", "campaign"] },
+        ids: { type: "array", items: { type: "string" }, description: "Meta ids, all of the same level, at most 50." },
+        status: { type: "string", enum: ["active", "paused", "deleted"] },
+        names: { type: "array", items: { type: "string" }, description: "The same objects' names, in the same order, for the approval card." },
+      },
+      required: ["level", "ids", "status"],
+    },
+  },
+  {
+    name: "set_ad_end_date",
+    description:
+      "Move the end date of one or more ad sets on Meta (Meta ids from list_campaign_ads), e.g. to run a sale longer. The date must be in the future. This changes only the ads; a sale's offer dates on the campaign page are separate.",
+    input_schema: {
+      type: "object",
+      properties: {
+        adSetIds: { type: "array", items: { type: "string" } },
+        endAt: { type: "string", description: "ISO date and time with offset, e.g. 2026-12-07T23:59:00+00:00 (Irish time)." },
+        names: { type: "array", items: { type: "string" }, description: "The ad sets' names, same order, for the approval card." },
+      },
+      required: ["adSetIds", "endAt"],
     },
   },
   {
@@ -506,4 +551,60 @@ export function createAdTool(ctx: ToolContext, input: Record<string, unknown>): 
       url: `/content-studio/ads/${row.id}`,
     }),
   };
+}
+
+/** READ (a Meta read): every ad set and ad in one campaign, live. */
+export async function listCampaignAdsTool(_ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
+  try {
+    const campaignId = input.campaignId === undefined || input.campaignId === null || input.campaignId === "" ? undefined : Number(input.campaignId);
+    const metaCampaignId = typeof input.metaCampaignId === "string" ? input.metaCampaignId : undefined;
+    const live = await listCampaignAdsLive({ campaignId, metaCampaignId });
+    return { text: fenceUntrusted(JSON.stringify(live)) };
+  } catch (e) {
+    return err(e);
+  }
+}
+
+const LEVELS: readonly MetaLevel[] = ["ad", "ad_set", "campaign"];
+const CHANGES: readonly MetaStatusChange[] = ["active", "paused", "deleted"];
+
+/** WRITE: resuming spends money; deleting cannot be undone on Meta. */
+export async function setAdsStatusTool(_ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
+  const level = input.level as MetaLevel;
+  const status = input.status as MetaStatusChange;
+  if (!LEVELS.includes(level)) return { text: JSON.stringify({ error: "level must be ad, ad_set or campaign." }) };
+  if (!CHANGES.includes(status)) return { text: JSON.stringify({ error: "status must be active, paused or deleted." }) };
+  const ids = cleanMetaIds(input.ids);
+  if (!ids.ok) return { text: JSON.stringify({ error: ids.error }) };
+  try {
+    const r = await setMetaStatus(level, ids.ids, status);
+    const verb = status === "active" ? "resumed" : status;
+    return {
+      text: JSON.stringify({
+        result: `${r.done.length} ${verb}${r.failed.length ? `, ${r.failed.length} not changed` : ""}.`,
+        changed: r.done,
+        notChanged: r.failed,
+      }),
+    };
+  } catch (e) {
+    return err(e);
+  }
+}
+
+/** WRITE: a later end date keeps ads spending for longer. */
+export async function setAdEndDateTool(_ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
+  const ids = cleanMetaIds(input.adSetIds);
+  if (!ids.ok) return { text: JSON.stringify({ error: ids.error }) };
+  try {
+    const r = await setAdSetsEndDate(ids.ids, String(input.endAt ?? ""));
+    return {
+      text: JSON.stringify({
+        result: `End date set to ${r.endsAt} on ${r.done.length} ad set${r.done.length === 1 ? "" : "s"}${r.failed.length ? `, ${r.failed.length} not changed` : ""}.`,
+        changed: r.done,
+        notChanged: r.failed,
+      }),
+    };
+  } catch (e) {
+    return err(e);
+  }
 }

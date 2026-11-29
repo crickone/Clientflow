@@ -108,7 +108,11 @@ import {
   addAdToCampaignTool,
   setAdPlacementsTool,
   createAdTool,
+  listCampaignAdsTool,
+  setAdsStatusTool,
+  setAdEndDateTool,
 } from "@/lib/agents/tools.ads";
+import { OFFERS_TOOLS, listCampaignOffersTool, setOfferSaleDatesTool, setOffersOnSaleTool } from "@/lib/agents/tools.offers";
 import { SOCIAL_METRICS_TOOLS, getSocialMetricsTool } from "@/lib/agents/tools.social";
 import { GOOGLE_TOOLS, getGoogleMetricsTool, listGoogleReviewsTool, replyToGoogleReviewTool } from "@/lib/agents/tools.google";
 import {
@@ -266,6 +270,10 @@ const WRITE_TOOL_META: Record<string, WriteToolMeta> = {
   create_ad: { label: "Make a new ad", summarize: ({ v }) => `Make a new image ad in Content Studio${v("versions") ? ` with ${v("versions")} versions` : ""}${v("goal") ? ` (${v("goal")})` : ""}${v("offer") ? `: ${String(v("offer")).slice(0, 80)}` : ""}` },
   add_ad_to_campaign: { label: "Add an ad to a campaign", summarize: ({ v, input }) => { const ad = (input.ad ?? {}) as { name?: string }; return `Add the ad ${ad.name ? `"${ad.name}"` : "(unnamed)"} to ad set ${Number(v("adSetIndex") || 0) + 1} of ad campaign #${v("campaignId") || "?"} (on a live campaign it runs once Meta approves it)`; } },
   set_ad_placements: { label: "Change where ads show", summarize: ({ v }) => `Show ad campaign #${v("campaignId") || "?"} on ${v("platforms") === "facebook" ? "Facebook only" : v("platforms") === "instagram" ? "Instagram only" : v("platforms") === "both" ? "Facebook and Instagram" : "?"}` },
+  set_ads_status: { label: "Change ads on Meta", summarize: ({ v, input }) => { const ids = Array.isArray(input.ids) ? input.ids : []; const names = Array.isArray(input.names) ? input.names.map(String).filter(Boolean) : []; const level = v("level"); const noun = level === "ad_set" ? "ad set" : level === "campaign" ? "campaign" : "ad"; const n = ids.length; const verb = v("status") === "active" ? "Resume (starts spending)" : v("status") === "deleted" ? "Delete (cannot be undone)" : "Pause"; const list = names.length ? `: ${names.slice(0, 6).map((x: string) => `"${x}"`).join(", ")}${names.length > 6 ? ` and ${names.length - 6} more` : ""}` : ""; return `${verb} ${n} ${noun}${n === 1 ? "" : "s"} on Meta${list}`; } },
+  set_ad_end_date: { label: "Change ad end date", summarize: ({ v, input }) => { const n = Array.isArray(input.adSetIds) ? input.adSetIds.length : 0; const names = Array.isArray(input.names) ? input.names.map(String).filter(Boolean) : []; const when = parseWhen(v("endAt")); return `End ${n} ad set${n === 1 ? "" : "s"}${names.length ? ` (${names.slice(0, 4).map((x: string) => `"${x}"`).join(", ")}${names.length > 4 ? " and more" : ""})` : ""} on ${when ? formatDublin(when.getTime()) : v("endAt") || "?"}`; } },
+  set_offer_sale_dates: { label: "Change sale dates", summarize: ({ v }) => { const parts: string[] = []; const end = parseWhen(v("saleEndsAt")); const start = parseWhen(v("saleStartsAt")); if (start) parts.push(`starts ${formatDublin(start.getTime())}`); if (end) parts.push(`ends ${formatDublin(end.getTime())}`); if (v("useByDate")) parts.push(`use by ${v("useByDate")}`); return `Change the sale on campaign #${v("campaignId") || "?"}: ${parts.join(", ") || "?"}`; } },
+  set_offers_on_sale: { label: "Offers on or off sale", summarize: ({ v, input }) => `${input.onSale === true ? "Put" : "Take"} every offer on campaign #${v("campaignId") || "?"} ${input.onSale === true ? "on sale" : "off sale"}` },
   cancel_scheduled_item: { label: "Cancel scheduled item", summarize: ({ v }) => `Cancel the scheduled ${v("kind") || "item"}${v("name") ? ` "${v("name")}"` : ""}` },
 
   // Operations agent (Operations Task 1): WhatsApp send to a CLIENT (distinct
@@ -866,6 +874,7 @@ export const TOOLS: Anthropic.Tool[] = [
 
   // ── Ads manager: Facebook/Instagram ads on the business's own ad account. ──
   ...ADS_TOOLS,
+  ...OFFERS_TOOLS,
   ...GOOGLE_TOOLS,
   ...SOCIAL_METRICS_TOOLS,
 
@@ -1077,6 +1086,18 @@ export async function executeTool(
         return await addAdToCampaignTool(ctx, input);
       case "set_ad_placements":
         return await setAdPlacementsTool(ctx, input);
+      case "list_campaign_ads":
+        return await listCampaignAdsTool(ctx, input);
+      case "set_ads_status":
+        return await setAdsStatusTool(ctx, input);
+      case "set_ad_end_date":
+        return await setAdEndDateTool(ctx, input);
+      case "list_campaign_offers":
+        return listCampaignOffersTool(ctx, input);
+      case "set_offer_sale_dates":
+        return setOfferSaleDatesTool(ctx, input);
+      case "set_offers_on_sale":
+        return setOffersOnSaleTool(ctx, input);
       case "read_attached_file":
         return await readAttachedFileTool(ctx, input);
       case "draft_program_from_file":

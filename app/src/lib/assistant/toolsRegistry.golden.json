@@ -81,6 +81,10 @@
     "create_ad",
     "add_ad_to_campaign",
     "set_ad_placements",
+    "set_ads_status",
+    "set_ad_end_date",
+    "set_offer_sale_dates",
+    "set_offers_on_sale",
     "cancel_scheduled_item",
     "send_client_whatsapp"
   ],
@@ -296,6 +300,22 @@
     "create_ad": [
       "Make a new image ad in Content Studio",
       "Make a new image ad in Content Studio"
+    ],
+    "set_ads_status": [
+      "Pause 0 ads on Meta",
+      "Pause 0 ads on Meta"
+    ],
+    "set_ad_end_date": [
+      "End 0 ad sets on ?",
+      "End 0 ad sets on ?"
+    ],
+    "set_offer_sale_dates": [
+      "Change the sale on campaign #4: ?",
+      "Change the sale on campaign #?: ?"
+    ],
+    "set_offers_on_sale": [
+      "Take every offer on campaign #4 off sale",
+      "Take every offer on campaign #? off sale"
     ]
   },
   "readSamplesAllFalse": [
