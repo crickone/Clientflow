@@ -108,6 +108,12 @@ const requireLocal = createRequire(import.meta.url);
         const c = listConversations().find((x) => x.kind === kind && x.contactId === id);
         return c ? { unread: c.unread, needsReply: c.needsReply } : null;
       };
+      // The scratch tenant's tracking start is its creation time, after the seeded messages.
+      // Backlog rule first: chats from before tracking began are not unread but still need a reply.
+      assert.ok(reads.readTrackingStartedAt() > 0, "the boot migration recorded when tracking started");
+      assert.equal(reads.countUnreadChats(), 0, "chats from before tracking began are not unread");
+      assert.deepEqual(flagsOf("client", client.id), { unread: false, needsReply: true }, "before tracking: not unread, still needs a reply");
+      reads.setReadTrackingStartedAt(now - 30 * DAY);
       assert.equal(reads.countUnreadChats(), 3, "never opened: every conversation with an inbound message");
       assert.deepEqual(q.unreadMessages(), { emails: 1, chats: 3, total: 4 });
       assert.deepEqual(flagsOf("client", client.id), { unread: true, needsReply: true }, "untriaged inbound still shows");
@@ -127,6 +133,15 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(reads.countUnreadChats(), 0, "read time is the latest across channels");
       db.insert(schema.leadMessages).values({ leadId: lead.id, direction: "inbound", channel: "whatsapp", content: "again", createdAt: at(now + H) }).run();
       assert.equal(reads.countUnreadChats(), 1, "a new message after the open is unread again");
+
+      // A chat that arrives after tracking started is unread; one from before is not.
+      reads.setReadTrackingStartedAt(now + 2 * H);
+      assert.equal(reads.countUnreadChats(), 0, "all inbound messages are before the new start");
+      db.insert(schema.leadMessages).values({ leadId: answered.id, direction: "inbound", channel: "whatsapp", content: "after start", createdAt: at(now + 3 * H) }).run();
+      assert.equal(reads.countUnreadChats(), 1, "inbound after tracking started is unread");
+      assert.deepEqual(flagsOf("lead", answered.id), { unread: true, needsReply: true });
+      assert.equal(listConversations().filter((c) => c.unread).length, 1, "the list agrees with the count");
+      assert.deepEqual(flagsOf("client", client.id), { unread: false, needsReply: true });
 
       assert.deepEqual(q.triageReplyCounts(from, to), { triaged: 2, autoSent: 1, forReview: 1 });
       assert.deepEqual(q.topTags(from, to, 8), [{ label: "Pricing", value: 2 }]);

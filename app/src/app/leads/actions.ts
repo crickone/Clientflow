@@ -17,6 +17,7 @@ import {
 } from "@/lib/leads";
 import { logActivity } from "@/lib/queries";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
+import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
 import { isEmailConfigured, renderEmailShell, sendEmail, textToParagraphs } from "@/lib/email";
 import { loadAttachments } from "@/lib/attachments/load";
 import { emailAttachmentsFrom, emailAttachmentsRefusal } from "@/lib/email/attachments";
@@ -221,6 +222,7 @@ export async function sendLeadEmailAction(
       .get().id;
   }
   setSentEmailMedia(res.id, media);
+  tryMarkConversationRead("lead", leadId, "email");
   setLeadStatus(leadId, "contacted");
   await rescore(leadId);
   revalidatePath(`/leads/${leadId}`);
@@ -255,6 +257,7 @@ export async function sendLeadWhatsAppAction(
         .where(eq(leadMessages.id, replaceMessageId))
         .run();
     }
+    tryMarkConversationRead("lead", leadId, "whatsapp");
     setLeadStatus(leadId, "contacted");
     await rescore(leadId);
     revalidatePath(`/leads/${leadId}`);

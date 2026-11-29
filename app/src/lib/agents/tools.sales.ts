@@ -10,6 +10,7 @@ import { listStages, listAllStagesOnConn } from "@/lib/pipeline/stageRepo";
 import { leadPipelineId } from "@/lib/pipeline/pipelineRepo";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
 import { sendDm } from "@/lib/social/dm";
+import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
 import { draftFollowup } from "@/lib/ai/draftFollowup";
 import { offerableSlots } from "@/lib/scheduling/availability";
 import { bookConsultation } from "@/lib/scheduling/bookConsultation";
@@ -326,6 +327,7 @@ export async function sendWhatsappTool(ctx: ToolContext, input: Record<string, u
   if (!leadId || !text) return { text: JSON.stringify({ error: "leadId and text are required." }) };
   try {
     await sendWhatsApp({ subjectType: "lead", subjectId: leadId, text, aiGenerated: true });
+    tryMarkConversationRead("lead", leadId, "whatsapp");
     return { text: JSON.stringify({ result: "WhatsApp message sent." }) };
   } catch (e) { return { text: JSON.stringify({ error: e instanceof Error ? e.message : "Send failed." }) }; }
 }
@@ -341,6 +343,7 @@ export async function sendDmReplyTool(ctx: ToolContext, input: Record<string, un
   if (!contactId || !text) return { text: JSON.stringify({ error: "contactId and text are required." }) };
   try {
     const sent = await sendDm({ subjectType: contactType, subjectId: contactId, text });
+    tryMarkConversationRead(contactType, contactId, sent.channel);
     return { text: JSON.stringify({ result: `${sent.channel === "messenger" ? "Messenger" : "Instagram"} reply sent.` }) };
   } catch (e) { return { text: JSON.stringify({ error: e instanceof Error ? e.message : "Send failed." }) }; }
 }

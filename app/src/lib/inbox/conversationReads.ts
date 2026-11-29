@@ -3,6 +3,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
+import { readKey, setKey } from "@/lib/settings";
 import { conversationReads } from "@/lib/db/schema";
 import { inboxChannel } from "./chatFlags";
 
@@ -27,6 +28,35 @@ export function markConversationRead(kind: Kind, contactId: number, channel: str
     .run();
 }
 
+/**
+ * Staff replied to (or opened) this conversation. Never throws: the send or the
+ * open it rides on has already happened.
+ */
+export function tryMarkConversationRead(kind: Kind, contactId: number, channel: string | null): void {
+  try {
+    markConversationRead(kind, contactId, channel);
+  } catch (err) {
+    console.error("[inbox] could not mark the conversation read", err);
+  }
+}
+
+const TRACKING_KEY = "chat_read_tracking_started_at";
+
+/**
+ * When read tracking began for this tenant (ms): set by the boot migration the
+ * first time conversation_reads is created. Chats whose latest inbound message
+ * is older are not unread. 0 when unset, which means no floor.
+ */
+export function readTrackingStartedAt(): number {
+  const v = Number(readKey<number | null>(TRACKING_KEY, null));
+  return Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+/** Tests only: move the start instant. */
+export function setReadTrackingStartedAt(at: number): void {
+  setKey(TRACKING_KEY, at);
+}
+
 /** "lead:<id>" / "client:<id>" to the latest read time (ms) across channels. */
 export function readMarkers(): Map<string, number> {
   const rows = db
@@ -47,6 +77,7 @@ export function readMarkers(): Map<string, number> {
  * badge and the dashboard never load the message list.
  */
 export function countUnreadChats(): number {
+  const since = readTrackingStartedAt();
   const count = (table: "lead_messages" | "client_messages", ownerCol: "lead_id" | "client_id", owners: "leads" | "clients", kind: Kind) => {
     const row = db.get<{ n: number }>(
       sql.raw(`
@@ -61,7 +92,7 @@ export function countUnreadChats(): number {
           SELECT owner_id, max(read_at) AS read_at FROM conversation_reads
           WHERE owner_type = '${kind}' GROUP BY owner_id
         ) r ON r.owner_id = i.owner_id
-        WHERE r.read_at IS NULL OR i.last_in > r.read_at
+        WHERE i.last_in > max(coalesce(r.read_at, 0), ${since})
       `),
     );
     return Number(row?.n ?? 0);

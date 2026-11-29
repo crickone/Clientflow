@@ -39,6 +39,17 @@ assert.deepEqual(
   { needsReply: true, unread: true },
 );
 
+// Read tracking started after the last inbound message: not unread, still needs a reply.
+assert.deepEqual(chatFlags({ lastDirection: "inbound", lastInboundAt: T }, null, T + 10), { needsReply: true, unread: false });
+// Inbound at the start instant counts as before it.
+assert.deepEqual(chatFlags({ lastDirection: "inbound", lastInboundAt: T }, null, T), { needsReply: true, unread: false });
+// Inbound after tracking started and never opened: unread.
+assert.deepEqual(chatFlags({ lastDirection: "inbound", lastInboundAt: T + 11 }, null, T + 10), { needsReply: true, unread: true });
+// The later of the read time and the start decides.
+assert.deepEqual(chatFlags({ lastDirection: "inbound", lastInboundAt: T + 20 }, T + 30, T + 10), { needsReply: true, unread: false });
+assert.deepEqual(chatFlags({ lastDirection: "inbound", lastInboundAt: T + 20 }, T + 5, T + 10), { needsReply: true, unread: true });
+assert.deepEqual(chatFlags({ lastDirection: "inbound", lastInboundAt: T + 20 }, T + 15, new Date(T + 10)), { needsReply: true, unread: true });
+
 // The inbox's channel for a conversation: Messenger and Instagram as they are, everything else WhatsApp.
 assert.equal(inboxChannel("messenger"), "messenger");
 assert.equal(inboxChannel("instagram"), "instagram");

@@ -14,7 +14,7 @@ import { parseMedia } from "@/lib/inbox/mediaModel";
 import { lastInboundChannel, type ReplyChannel } from "@/lib/messaging/reply";
 import { getDmTarget, humanAgentApproved, lateReplyMessage, META_INBOX_URL } from "@/lib/social/dm";
 import { chatFlags } from "@/lib/inbox/chatFlags";
-import { readMarkers } from "@/lib/inbox/conversationReads";
+import { readMarkers, readTrackingStartedAt } from "@/lib/inbox/conversationReads";
 
 export interface ConvTag {
   label: string;
@@ -112,6 +112,7 @@ export function listConversations(): ConversationSummary[] {
   }
 
   const reads = readMarkers();
+  const trackingSince = readTrackingStartedAt();
   const out: ConversationSummary[] = [];
 
   const push = (
@@ -131,6 +132,7 @@ export function listConversations(): ConversationSummary[] {
     const flags = chatFlags(
       { lastDirection: last.direction, lastInboundAt: inbound?.createdAt ?? null },
       reads.get(`${kind}:${id}`) ?? null,
+      trackingSince,
     );
     const aiDraftWaiting =
       last.direction === "inbound" &&

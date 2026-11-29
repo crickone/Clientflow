@@ -13,6 +13,7 @@ import { clients } from "@/lib/db/schema";
 import { logActivity } from "@/lib/queries";
 import { fireTrigger } from "@/lib/automations";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
+import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
 import { loadAttachments } from "@/lib/attachments/load";
 import { forgetImportedPerson } from "@/lib/ghlImport/store";
 
@@ -31,6 +32,7 @@ export async function sendClientWhatsAppAction(
       text,
       ...(attachments.length ? { attachments } : {}),
     });
+    tryMarkConversationRead("client", clientId, "whatsapp");
     revalidatePath(`/clients/${clientId}`);
     return { ok: true, messageId, failed, failedFiles };
   } catch (err) {

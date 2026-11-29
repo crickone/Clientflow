@@ -8,6 +8,7 @@ import { getSchedulingMode } from "@/lib/settings";
 import { clientActivity, listBookings } from "@/lib/attendance";
 import { listClients } from "@/lib/queries";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
+import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
 import { tdb, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
 
 /**
@@ -277,6 +278,7 @@ export async function sendClientWhatsappTool(ctx: ToolContext, input: Record<str
 
   try {
     await sendWhatsApp({ subjectType: "client", subjectId: clientId, text, aiGenerated: true });
+    tryMarkConversationRead("client", clientId, "whatsapp");
     return { text: JSON.stringify({ result: `WhatsApp message sent to ${name}.` }) };
   } catch (e) {
     return { text: JSON.stringify({ error: e instanceof Error ? e.message : "Send failed." }) };

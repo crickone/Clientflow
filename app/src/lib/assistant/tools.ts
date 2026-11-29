@@ -49,6 +49,7 @@ import {
 import { uploadFilesToDrive } from "@/lib/google/drive";
 import { saveDownload } from "@/lib/assistant/downloadStore";
 import { sendClientEmail } from "@/lib/clientEmail";
+import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
 import { listExercisesForTenant, saveExercise } from "@/lib/exerciseLibrary";
 import { saveProgram } from "@/lib/workout";
 import { checkProgramLimits, cleanLoad, type ProgramInput, type Section } from "@/lib/workoutModel";
@@ -1585,6 +1586,7 @@ async function sendClientEmailTool(ctx: ToolContext, input: Record<string, unkno
   const body = String(input.body || "").trim();
   if (!subject || !body) return { text: JSON.stringify({ error: "subject and body are required." }) };
   const res = await sendClientEmail(c.id, { subject, body, sentByUserId: ctx.userId });
+  if (res.ok) tryMarkConversationRead("client", c.id, "email");
   return {
     text: res.ok
       ? JSON.stringify({ result: `Email sent to ${c.name} (${c.email}).` })

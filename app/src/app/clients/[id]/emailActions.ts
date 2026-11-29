@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { requireUser } from "@/lib/auth";
 import { sendClientEmail, type SendClientEmailResult } from "@/lib/clientEmail";
+import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
 import { loadAttachments } from "@/lib/attachments/load";
 
 export async function sendClientEmailAction(
@@ -23,6 +24,7 @@ export async function sendClientEmailAction(
     sentByUserId: me.id,
     ...(files.length ? { attachments: files } : {}),
   });
+  if (res.ok) tryMarkConversationRead("client", clientId, "email");
   revalidatePath(`/clients/${clientId}`);
   return res;
 }

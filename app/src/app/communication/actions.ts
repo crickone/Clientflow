@@ -14,7 +14,7 @@ import {
   clearConversationDraft,
   retriageConversation,
 } from "@/lib/inbox/triagePipeline";
-import { markConversationRead } from "@/lib/inbox/conversationReads";
+import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
 import {
   getEmailMessage,
   listThreadMessages,
@@ -165,15 +165,6 @@ export async function loadEmailThreadAction(
   return { ok: true, messages };
 }
 
-/** Staff have seen this conversation. Never blocks the open or the send it rides on. */
-function noteRead(kind: Kind, contactId: number, channel: string | null) {
-  try {
-    markConversationRead(kind, contactId, channel);
-  } catch (err) {
-    console.error("[inbox] could not mark the conversation read", err);
-  }
-}
-
 /** Load a contact's full thread for the inbox right pane, and mark it read. */
 export async function loadThreadAction(
   kind: Kind,
@@ -185,7 +176,7 @@ export async function loadThreadAction(
     await requireUser();
     const detail = getConversationThread(kind, contactId);
     if (!detail) return { ok: false, error: "Conversation not found." };
-    noteRead(kind, contactId, detail.messages[detail.messages.length - 1]?.channel ?? null);
+    tryMarkConversationRead(kind, contactId, detail.messages[detail.messages.length - 1]?.channel ?? null);
     // No revalidate, as with email threads: the inbox clears the row in place.
     return { ok: true, detail };
   } catch {
@@ -217,7 +208,7 @@ export async function sendInboxMessageAction(
     // reappear when the thread reloads. A fresh draft is created on the next
     // inbound message via triage.
     clearConversationDraft(kind, contactId);
-    noteRead(kind, contactId, channel);
+    tryMarkConversationRead(kind, contactId, channel);
     // Mirror the per-contact pages' side effects.
     if (kind === "lead") {
       setLeadStatus(contactId, "contacted");
