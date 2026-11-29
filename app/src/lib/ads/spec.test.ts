@@ -45,6 +45,9 @@ const base = (over: Partial<CampaignSpec> = {}): CampaignSpec => ({
 });
 
 check("a complete traffic plan validates", validateSpec(base()).length === 0);
+// No cap on ads per ad set or ad sets per campaign (user, 2026-11-29): Meta's own limits speak for themselves.
+check("12 ads in one ad set validates", validateSpec(base({ adSets: [{ ...base().adSets[0], ads: Array.from({ length: 12 }, (_, i) => ({ ...base().adSets[0].ads[0], name: `ad ${i + 1}` })) }] })).length === 0);
+check("15 ad sets validate", validateSpec(base({ adSets: Array.from({ length: 15 }, (_, i) => ({ ...base().adSets[0], name: `set ${i + 1}` })) })).length === 0);
 check("traffic without a link is rejected", validateSpec(base({ adSets: [{ ...base().adSets[0], ads: [{ name: "x", creative: { designId: 1, format: "single", primaryText: "a", headline: "b", cta: "LEARN_MORE" } }] }] })).some((e) => e.includes("website link")));
 check("leads without a form is rejected", validateSpec(base({ objective: "leads" })).some((e) => e.includes("instant form")));
 check("budget below 1 is rejected", validateSpec(base({ adSets: [{ ...base().adSets[0], dailyBudget: 0.5 }] })).some((e) => e.includes("at least")));

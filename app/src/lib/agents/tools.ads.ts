@@ -82,7 +82,7 @@ const AD_SCHEMA = {
 const SPEC_SCHEMA = {
   type: "object",
   description:
-    "The whole campaign plan. One campaign, 1-10 ad sets (each with its own dates and audience, and its own daily budget unless the campaign has a campaignBudget), each holding 1-6 ads built from a Content Studio design.",
+    "The whole campaign plan. One campaign, one or more ad sets (each with its own dates and audience, and its own daily budget unless the campaign has a campaignBudget), each holding one or more ads.",
   properties: {
     name: { type: "string" },
     objective: { type: "string", enum: [...OBJECTIVES] },
@@ -249,7 +249,7 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
   {
     name: "add_ad_to_campaign",
     description:
-      "Add one ad to an ad set of an existing campaign. On a draft it joins the plan. On a LIVE or paused campaign it is created on Meta straight away inside that ad set and, once Meta approves it, shows and spends from that ad set's existing budget. Show the operator the ad (design, texts, button) first. Same copy house rules as draft_ad_campaign. An ad set takes at most 6 ads.",
+      "Add one ad to an ad set of an existing campaign. On a draft it joins the plan. On a LIVE or paused campaign it is created on Meta straight away inside that ad set and, once Meta approves it, shows and spends from that ad set's existing budget. Show the operator the ad (design, texts, button) first. Same copy house rules as draft_ad_campaign.",
     input_schema: {
       type: "object",
       properties: {
@@ -285,7 +285,7 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
   {
     name: "set_ads_status",
     description:
-      "Pause, resume or delete single ads, whole ad sets, or campaigns on Meta, by their Meta ids from list_campaign_ads (or get_ad_account_performance for campaigns). Works on any campaign on the business's ad account, including ones made in Meta Ads Manager. Several ids of the same level go in one call, so the operator approves once. Resuming starts spending again. Deleting cannot be undone on Meta; prefer paused unless the operator asks to delete. In an AdonisAgent campaign a deleted ad also leaves the plan, which frees a place in its ad set (the plan allows 6 ads per ad set; paused ads still count).",
+      "Pause, resume or delete single ads, whole ad sets, or campaigns on Meta, by their Meta ids from list_campaign_ads (or get_ad_account_performance for campaigns). Works on any campaign on the business's ad account, including ones made in Meta Ads Manager. Several ids of the same level go in one call, so the operator approves once. Resuming starts spending again. Deleting cannot be undone on Meta; prefer paused unless the operator asks to delete. In an AdonisAgent campaign a deleted ad or ad set also leaves the saved plan.",
     input_schema: {
       type: "object",
       properties: {

@@ -650,9 +650,6 @@ export async function addAdsToCampaign(id: number, adSetIndex: number, ads: AdSp
   const set = current.spec.adSets[adSetIndex];
   if (!set) throw new AdsError("That ad set is not in this campaign.");
   if (ads.length === 0) throw new AdsError("There is nothing to add.");
-  if (set.ads.length + ads.length > 6) {
-    throw new AdsError(`"${set.name}" already has ${set.ads.length} ad${set.ads.length === 1 ? "" : "s"}; an ad set takes at most 6. Pick another ad set or start a new campaign.`);
-  }
   const names = new Set(set.ads.map((a) => a.name));
   const fresh = ads.map((a) => {
     let name = a.name;

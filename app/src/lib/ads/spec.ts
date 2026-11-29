@@ -217,8 +217,6 @@ export function usesCampaignBudget(spec: Pick<CampaignSpec, "campaignBudget">): 
   return typeof spec.campaignBudget === "number" && spec.campaignBudget > 0;
 }
 
-const MAX_AD_SETS = 10;
-const MAX_ADS_PER_SET = 6;
 const MIN_DAILY_BUDGET = 1;
 const MAX_DAILY_BUDGET = 1000;
 
@@ -237,7 +235,6 @@ export function validateSpec(spec: CampaignSpec): string[] {
   if (!spec.name?.trim()) errors.push("The campaign needs a name.");
   if (!OBJECTIVES.includes(spec.objective)) errors.push("Pick an objective.");
   if (!spec.adSets?.length) errors.push("Add at least one ad set.");
-  if (spec.adSets?.length > MAX_AD_SETS) errors.push(`At most ${MAX_AD_SETS} ad sets per campaign.`);
   errors.push(...placementProblems(spec));
 
   const sharedBudget = usesCampaignBudget(spec);
@@ -275,7 +272,6 @@ export function validateSpec(spec: CampaignSpec): string[] {
       if (loc.kind === "point" && !(Math.abs(loc.lat) <= 90 && Math.abs(loc.lng) <= 180)) errors.push(`${where}: the pin "${loc.name}" is not a real place.`);
     }
     if (!set.ads?.length) errors.push(`${where} needs at least one ad.`);
-    if (set.ads?.length > MAX_ADS_PER_SET) errors.push(`${where}: at most ${MAX_ADS_PER_SET} ads per ad set.`);
     (set.ads ?? []).forEach((ad, j) => {
       const at = `${where}, ad ${j + 1}`;
       const c = ad.creative;

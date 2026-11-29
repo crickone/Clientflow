@@ -79,8 +79,7 @@ export function checkOwnership(
 type MetaIds = { campaignId?: string; leadFormId?: string; adSets?: Array<{ adSetId: string; adIds: string[] }> };
 
 /**
- * A deleted ad comes out of the saved plan too, so the ad set has room again
- * (the plan allows 6 ads per ad set) and indexes stay lined up: the plan's
+ * A deleted ad comes out of the saved plan too, so indexes stay lined up: the plan's
  * ads and the Meta ad ids are kept in the same order. Returns null when the
  * ad is not in this campaign's plan.
  */

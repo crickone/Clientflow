@@ -52,7 +52,6 @@ const STATUS: Record<ChooserCampaign["status"], { label: string; tone: string }>
   active: { label: "Live", tone: "live" },
   paused: { label: "Paused", tone: "paused" },
 };
-const MAX_ADS = 6;
 
 const money = (n: number, currency: string) => {
   try {
@@ -102,7 +101,6 @@ export function UseAdChooser({
   const campaign = campaigns.find((c) => c.id === campaignId) ?? null;
   const set = campaign?.adSets[setIndex] ?? null;
   const live = campaign?.status === "active" || campaign?.status === "paused";
-  const full = set ? set.ads + adCount > MAX_ADS : false;
 
   const summary = useMemo(() => {
     if (!campaign || !set) return null;
@@ -287,11 +285,10 @@ export function UseAdChooser({
                       <div className="use-ad-sets-label">Ad set</div>
                       <div className="use-ad-sets-row" role="radiogroup" aria-label="Ad set">
                         {campaign.adSets.map((s, i) => {
-                          const tooMany = s.ads + adCount > MAX_ADS;
                           return (
-                            <button key={i} type="button" role="radio" aria-checked={i === setIndex} data-on={i === setIndex} data-full={tooMany} onClick={() => setSetIndex(i)}>
+                            <button key={i} type="button" role="radio" aria-checked={i === setIndex} data-on={i === setIndex} onClick={() => setSetIndex(i)}>
                               <span>{s.name}</span>
-                              <em>{s.ads} of {MAX_ADS} ads</em>
+                              <em>{s.ads} ad{s.ads === 1 ? "" : "s"}</em>
                             </button>
                           );
                         })}
@@ -299,13 +296,12 @@ export function UseAdChooser({
                       {campaign.objective !== ad.goalObjective && (
                         <p className="use-ad-note">This campaign is for {OBJECTIVE_SHORT[campaign.objective].toLowerCase()}; the ads take its goal and button behaviour.</p>
                       )}
-                      {full && <p className="use-ad-note is-warn">That ad set has room for {Math.max(0, MAX_ADS - (set?.ads ?? 0))} more. Pick another ad set or start a new campaign.</p>}
                     </div>
                   )}
 
                   <div className="use-ad-foot">
                     <span>{summary}{live ? " It goes to Meta straight away." : ""}</span>
-                    <Button onClick={add} loading={pending} disabled={!campaign || !set || full}>
+                    <Button onClick={add} loading={pending} disabled={!campaign || !set}>
                       Add to campaign
                     </Button>
                   </div>
