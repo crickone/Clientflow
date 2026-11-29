@@ -26,12 +26,14 @@ import { Button } from "@/components/ui/Button";
 import { ChannelIcon } from "@/components/messaging/ChannelIcon";
 import {
   contactContextAction,
+  markConversationsReadAction,
   markReviewReadAction,
   markThreadsReadAction,
   refreshInboxAction,
   syncReviewsAction,
   type ContactContext,
 } from "@/app/communication/actions";
+import { inUnreadView } from "@/lib/inbox/emailDisplay";
 import type { InboxChannel, InboxItem } from "@/lib/inbox/unified";
 import { ContactPanel, ContactStrip, InboxAvatar } from "./ContactCard";
 import { ConversationReader } from "./ConversationReader";
@@ -61,7 +63,7 @@ type View = {
 
 const PRIMARY: View[] = [
   { key: "inbox", label: "Inbox", icon: InboxIcon, test: (i) => i.bucket === "people" },
-  { key: "unread", label: "Unread", icon: Mail, test: (i) => i.unread && i.bucket === "people", countAll: true },
+  { key: "unread", label: "Unread", icon: Mail, test: inUnreadView, countAll: true },
   { key: "needs", label: "Needs reply", icon: CornerDownLeft, test: (i) => i.needsReply, countAll: true },
   { key: "all", label: "All messages", icon: Layers, test: () => true },
 ];
@@ -226,12 +228,22 @@ export function UnifiedInbox({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openItem?.key]);
 
+  /** Email threads and chats can be marked read in bulk. */
+  const markable = (i: InboxItem) => i.unread && ((i.type === "email" && !!i.threadId) || (i.type === "conversation" && !!i.conv));
+
   async function markRead(keys: string[]) {
-    const targets = items.filter((i) => keys.includes(i.key) && i.type === "email" && i.unread && i.threadId);
+    const targets = items.filter((i) => keys.includes(i.key) && markable(i));
     if (targets.length === 0) return;
     setItems((all) => all.map((i) => (targets.some((t) => t.key === i.key) ? { ...i, unread: false } : i)));
-    const res = await markThreadsReadAction(targets.map((t) => t.threadId!));
-    if (!res.ok) toast.error(res.error);
+    const threads = targets.filter((t) => t.type === "email").map((t) => t.threadId!);
+    const chats = targets
+      .filter((t) => t.type === "conversation")
+      .map((t) => ({ kind: t.conv!.kind, contactId: t.conv!.contactId, channel: t.channel, at: t.at }));
+    const results = await Promise.all([
+      threads.length ? markThreadsReadAction(threads) : null,
+      chats.length ? markConversationsReadAction(chats) : null,
+    ]);
+    for (const res of results) if (res && !res.ok) toast.error(res.error);
   }
 
   function refresh() {
@@ -308,8 +320,8 @@ export function UnifiedInbox({
     return GROUP_ORDER.filter((g) => by.has(g)).map((g) => [g, by.get(g)!] as const);
   }, [visible]);
 
-  const selectedEmailsUnread = items.filter((i) => selected.has(i.key) && i.type === "email" && i.unread).length;
-  const viewUnreadEmails = visible.filter((i) => i.type === "email" && i.unread);
+  const selectedUnread = items.filter((i) => selected.has(i.key) && markable(i)).length;
+  const viewUnread = visible.filter(markable);
 
   function setView(key: string) {
     setViewKey(key);
@@ -378,7 +390,7 @@ export function UnifiedInbox({
                 <X size={15} />
               </button>
               <span>{selected.size} selected</span>
-              <Button size="sm" variant="outline" disabled={!selectedEmailsUnread} onClick={() => { markRead([...selected]); setSelected(new Set()); }}>
+              <Button size="sm" variant="outline" disabled={!selectedUnread} onClick={() => { markRead([...selected]); setSelected(new Set()); }}>
                 <MailOpen size={14} /> Mark read
               </Button>
             </div>
@@ -410,8 +422,8 @@ export function UnifiedInbox({
               ))}
             </select>
             <span className="inbox-list-title">{query ? "Search results" : view.label}</span>
-            {viewUnreadEmails.length > 0 && !query && (
-              <button type="button" className="inbox-text-btn" onClick={() => markRead(viewUnreadEmails.map((i) => i.key))}>
+            {viewUnread.length > 0 && !query && (
+              <button type="button" className="inbox-text-btn" onClick={() => markRead(viewUnread.map((i) => i.key))}>
                 <CheckCheck size={14} /> Mark all read
               </button>
             )}

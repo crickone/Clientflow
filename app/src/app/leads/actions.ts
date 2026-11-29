@@ -271,6 +271,8 @@ export async function logInboundReplyAction(
     content,
     sentAt: new Date(),
   });
+  // Staff logged it, so they have seen it: the chat is not unread.
+  tryMarkConversationRead("lead", leadId, channel);
   setLeadStatus(leadId, "replied");
   await rescore(leadId);
   revalidatePath(`/leads/${leadId}`);

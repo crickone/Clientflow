@@ -13,6 +13,8 @@
  * that arrives while the AI allowance is used up still shows.
  */
 
+import type { InboxBucket } from "./emailDisplay";
+
 export type ChatChannel = "whatsapp" | "messenger" | "instagram";
 
 type At = number | Date | null | undefined;
@@ -36,4 +38,9 @@ export function chatFlags(
 /** The inbox's channel for a conversation, from its latest message's channel. */
 export function inboxChannel(channel: string | null | undefined): ChatChannel {
   return channel === "messenger" || channel === "instagram" ? channel : "whatsapp";
+}
+
+/** The pile a chat goes in: spam (AI category) sits with promotions, the rest with people. */
+export function chatBucket(aiCategory: string | null | undefined): InboxBucket {
+  return aiCategory === "spam" ? "promotions" : "people";
 }

@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 
-import { chatFlags, inboxChannel } from "./chatFlags";
+import { chatBucket, chatFlags, inboxChannel } from "./chatFlags";
 
 const T = 1_700_000_000_000;
 
@@ -56,5 +56,10 @@ assert.equal(inboxChannel("instagram"), "instagram");
 assert.equal(inboxChannel("whatsapp"), "whatsapp");
 assert.equal(inboxChannel("sms"), "whatsapp");
 assert.equal(inboxChannel(null), "whatsapp");
+
+// The pile a chat sits in: spam with promotions, everything else with people.
+assert.equal(chatBucket("spam"), "promotions");
+assert.equal(chatBucket("new_lead"), "people");
+assert.equal(chatBucket(null), "people");
 
 console.log("chatFlags.test.ts: ok");

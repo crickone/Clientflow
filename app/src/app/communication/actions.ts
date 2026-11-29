@@ -14,7 +14,7 @@ import {
   clearConversationDraft,
   retriageConversation,
 } from "@/lib/inbox/triagePipeline";
-import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
+import { markConversationRead, tryMarkConversationRead } from "@/lib/inbox/conversationReads";
 import {
   getEmailMessage,
   listThreadMessages,
@@ -174,9 +174,12 @@ export async function loadThreadAction(
 > {
   try {
     await requireUser();
+    // Read time is taken before the thread loads: a message that lands during
+    // the load is newer than the mark, so it stays unread until staff see it.
+    const readAt = Date.now();
     const detail = getConversationThread(kind, contactId);
     if (!detail) return { ok: false, error: "Conversation not found." };
-    tryMarkConversationRead(kind, contactId, detail.messages[detail.messages.length - 1]?.channel ?? null);
+    tryMarkConversationRead(kind, contactId, detail.messages[detail.messages.length - 1]?.channel ?? null, readAt);
     // No revalidate, as with email threads: the inbox clears the row in place.
     return { ok: true, detail };
   } catch {
@@ -256,6 +259,37 @@ export async function markThreadsReadAction(
     .set({ isRead: true })
     .where(and(inArray(emailMessages.gmailThreadId, ids.data), eq(emailMessages.direction, "in")))
     .run();
+  return { ok: true };
+}
+
+/**
+ * Mark several chats read at once (the inbox's Mark read / Mark all read).
+ * Each mark is at the chat's latest message as the inbox listed it, never
+ * later than now, so a message that came in after the list loaded stays unread.
+ */
+export async function markConversationsReadAction(
+  chats: { kind: Kind; contactId: number; channel: string | null; at: number }[],
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireUser();
+  const parsed = z
+    .array(
+      z.object({
+        kind: z.enum(["lead", "client"]),
+        contactId: z.number().int().positive(),
+        channel: z.string().nullable(),
+        at: z.number().finite(),
+      }),
+    )
+    .max(500)
+    .safeParse(chats);
+  if (!parsed.success || parsed.data.length === 0) return { ok: false, error: "Nothing selected." };
+  const now = Date.now();
+  try {
+    for (const c of parsed.data) markConversationRead(c.kind, c.contactId, c.channel, Math.min(c.at, now));
+  } catch (err) {
+    console.error("[inbox] could not mark chats read", err);
+    return { ok: false, error: "Could not mark the chats read." };
+  }
   return { ok: true };
 }
 

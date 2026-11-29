@@ -162,6 +162,33 @@ export function classifyEmail(input: {
   return "people";
 }
 
+/**
+ * The pile an email thread goes in, from its latest inbound message. The inbox
+ * list (lib/inbox/unified) and the unread count share it.
+ */
+export function inboundEmailBucket(lastIn: {
+  fromName: string | null;
+  fromEmail: string | null;
+  hasUnsubscribe: boolean | number;
+}): InboxBucket {
+  const party = displaySender(lastIn.fromName, lastIn.fromEmail);
+  return classifyEmail({
+    direction: "in",
+    fromEmail: party.email,
+    fromName: lastIn.fromName,
+    hasUnsubscribe: !!lastIn.hasUnsubscribe,
+  });
+}
+
+/**
+ * The inbox's Unread view: unread, and in the people pile. Automated mail,
+ * promotions and spam chats are not counted. The Inbox nav badge and the
+ * dashboard's "Unread messages" count by the same rule.
+ */
+export function inUnreadView(item: { unread: boolean; bucket: InboxBucket }): boolean {
+  return item.unread && item.bucket === "people";
+}
+
 /** Readable text from an email's HTML, for the AI draft prompt. */
 export function htmlToText(html: string): string {
   return decodeEntities(

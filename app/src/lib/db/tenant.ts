@@ -3587,9 +3587,6 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
   // Inbox read markers (lib/inbox/conversationReads): when staff last opened a
   // chat. Additive and idempotent. NOT swallowed: the inbox list and the nav
   // badge read it on every page.
-  const readsTableExisted = !!sqlite
-    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'conversation_reads'")
-    .get();
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS conversation_reads (
       owner_type TEXT NOT NULL,
@@ -3598,14 +3595,17 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       read_at INTEGER NOT NULL,
       PRIMARY KEY (owner_type, owner_id, channel)
     );
+    -- The unread-chats count (nav badge, dashboard) takes the latest inbound
+    -- message per person; these let it read the index alone.
+    CREATE INDEX IF NOT EXISTS idx_lead_messages_lead_dir_created ON lead_messages(lead_id, direction, created_at);
+    CREATE INDEX IF NOT EXISTS idx_client_messages_client_dir_created ON client_messages(client_id, direction, created_at);
   `);
   // When read tracking began. Chats whose latest inbound message is older than
   // this are not unread (lib/inbox/chatFlags), so the first deploy does not
-  // flag every past chat. Stored once, when the table is first created; the
-  // settings table holds it as a JSON number, like the other small per-tenant values.
-  if (!readsTableExisted) {
-    sqlite
-      .prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('chat_read_tracking_started_at', ?)")
-      .run(JSON.stringify(Date.now()));
-  }
+  // flag every past chat. INSERT OR IGNORE on every boot: the first boot that
+  // runs this code sets it, later boots leave it. The settings table holds it
+  // as a JSON number, like the other small per-tenant values.
+  sqlite
+    .prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('chat_read_tracking_started_at', ?)")
+    .run(JSON.stringify(Date.now()));
 }

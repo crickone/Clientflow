@@ -87,9 +87,9 @@ import "./globals.css";
 const PLATFORM_ICONS: Metadata["icons"] = { icon: { url: "/icon.svg", type: "image/svg+xml" } };
 
 /** The Inbox nav badge. A failed count shows no badge; it never breaks the page. */
-function inboxBadge(): number {
+function inboxBadge(tenantId: number): number {
   try {
-    return unreadMessages().total;
+    return unreadMessages(tenantId).total;
   } catch (err) {
     console.error("[nav] inbox badge count failed", err);
     return 0;
@@ -431,7 +431,8 @@ export default async function RootLayout({
         "/leads": countLeadsInEntryStage(),
         "/cms": user?.role === "admin" ? countPendingRequests() : 0,
         // Same count as the dashboard's "Unread messages": unread email + unread chats.
-        "/communication": inboxBadge(),
+        // Only when the Inbox is in the sidebar: the module is on (every role sees it).
+        "/communication": pathAllowed(featureFlags, "/communication") ? inboxBadge(current.tenant.id) : 0,
       }
     : {};
   return (

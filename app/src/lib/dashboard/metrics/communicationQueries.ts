@@ -3,7 +3,10 @@ import "server-only";
 import { and, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
+import { getGmailConnection } from "@/lib/gmail";
+import { getImapConnection } from "@/lib/imapEmail";
 import { countUnreadChats } from "@/lib/inbox/conversationReads";
+import { countUnreadEmailThreads } from "@/lib/inbox/unified";
 import { PENDING_STATUSES } from "@/lib/leadFlows/flowModel";
 import type { MsgRow } from "./communication";
 
@@ -19,14 +22,23 @@ export function unreadEmails(): number {
 }
 
 /**
- * Unread in the inbox: inbound emails nobody has opened, plus WhatsApp /
- * Messenger / Instagram conversations with a message newer than the last time
- * staff opened them. The dashboard's "Unread messages" and the Inbox nav badge.
+ * What the inbox's Unread view lists: email threads with an unopened inbound
+ * message from a person (only when email is two-way, since the sent log has
+ * nothing unread), plus WhatsApp / Messenger / Instagram chats with a message
+ * newer than the last time staff opened them. Automated mail, promotions and
+ * spam chats are left out, as in the view (lib/inbox/emailDisplay inUnreadView).
  */
-export function unreadMessages(): { emails: number; chats: number; total: number } {
-  const emails = unreadEmails();
+export function countUnreadInbox(opts: { twoWayEmail: boolean }): { emails: number; chats: number; total: number } {
+  const emails = opts.twoWayEmail ? countUnreadEmailThreads() : 0;
   const chats = countUnreadChats();
   return { emails, chats, total: emails + chats };
+}
+
+/** The dashboard's "Unread messages" and the Inbox nav badge, for this tenant. */
+export function unreadMessages(tenantId: number): { emails: number; chats: number; total: number } {
+  // Same test as the Inbox page: Gmail or IMAP connected means two-way email.
+  const twoWayEmail = !!(getGmailConnection(tenantId) ?? getImapConnection(tenantId));
+  return countUnreadInbox({ twoWayEmail });
 }
 
 type Triaged = {

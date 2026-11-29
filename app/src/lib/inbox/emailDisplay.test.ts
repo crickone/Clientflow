@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 
-import { brandFromDomain, classifyEmail, cleanSnippet, decodeEntities, displaySender, splitAddress } from "./emailDisplay";
+import { brandFromDomain, classifyEmail, cleanSnippet, decodeEntities, displaySender, inboundEmailBucket, inUnreadView, splitAddress } from "./emailDisplay";
 
 // Entities
 assert.equal(decodeEntities("there&#39;s still time"), "there's still time");
@@ -46,5 +46,16 @@ assert.equal(classifyEmail({ direction: "out", fromEmail: "noreply@x.com", fromN
 
 assert.equal(classifyEmail({ direction: "in", fromEmail: "failed-payments+acct_1s2c@stripe.com", fromName: "Post It Local", hasUnsubscribe: false }), "notifications");
 assert.equal(classifyEmail({ direction: "in", fromEmail: "sarah.payne@gmail.com", fromName: "Sarah", hasUnsubscribe: false }), "people");
+
+// A thread's pile from its latest inbound message (SQL gives 0/1 for the unsubscribe check).
+assert.equal(inboundEmailBucket({ fromName: "Sarah", fromEmail: "sarah@example.com", hasUnsubscribe: 0 }), "people");
+assert.equal(inboundEmailBucket({ fromName: "Shop", fromEmail: "news@example.com", hasUnsubscribe: 1 }), "promotions");
+assert.equal(inboundEmailBucket({ fromName: null, fromEmail: "noreply@example.com", hasUnsubscribe: false }), "notifications");
+
+// The Unread view: unread and in the people pile.
+assert.equal(inUnreadView({ unread: true, bucket: "people" }), true);
+assert.equal(inUnreadView({ unread: false, bucket: "people" }), false);
+assert.equal(inUnreadView({ unread: true, bucket: "promotions" }), false);
+assert.equal(inUnreadView({ unread: true, bucket: "notifications" }), false);
 
 console.log("emailDisplay: all checks passed.");

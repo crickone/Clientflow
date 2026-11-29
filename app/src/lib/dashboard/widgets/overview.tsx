@@ -46,6 +46,8 @@ function todayCash(ctx: WidgetCtx): number {
   return sumAmounts(paymentLines(r.fromIso, r.toIso));
 }
 const gym = (ctx: WidgetCtx) => cached(ctx, "gymDashboard", getGymDashboard);
+/** Once per dashboard render: the People row and the KPI tile both show it. */
+const unread = (ctx: WidgetCtx) => cached(ctx, "unreadMessages", () => unreadMessages(ctx.tenantId));
 
 function countLeads(fromMs: number, toMs: number): number {
   const row = db
@@ -175,11 +177,11 @@ export const OVERVIEW_WIDGETS = {
   },
   "overview.people": {
     async load(ctx): Promise<StatRow[]> {
-      const k = await kpis(ctx);
+      const [k, u] = await Promise.all([kpis(ctx), unread(ctx)]);
       return [
         { label: "New leads", sub: ctx.range.label, value: String(countLeads(ctx.range.fromMs, ctx.range.toMs)), href: "/leads" },
         { label: `Active ${ctx.vocab.members.toLowerCase()}`, sub: "Visited in the last 90 days", value: String(k.activeClients), href: "/clients" },
-        { label: "Unread messages", sub: "Email and chats", value: String(unreadMessages().total), href: "/communication" },
+        { label: "Unread messages", sub: "Email and chats", value: String(u.total), href: "/communication" },
         { label: `${ctx.vocab.plans} expiring`, sub: "Next 30 days", value: String(k.expiringSoon), href: "/packages" },
       ];
     },
@@ -247,8 +249,8 @@ export const OVERVIEW_WIDGETS = {
   },
   "overview.unreadMessages": {
     href: "/communication",
-    async load() {
-      const n = unreadMessages().total;
+    async load(ctx) {
+      const n = (await unread(ctx)).total;
       return { value: String(n), sub: n === 1 ? "Unread email or chat" : "Unread emails and chats", accent: n > 0 };
     },
     render: kpi,

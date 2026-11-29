@@ -5,10 +5,10 @@ import { desc, eq, isNotNull, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { emailMessages } from "@/lib/db/schema";
 import { listConversations, type ConvTag } from "@/lib/conversations";
-import { inboxChannel } from "./chatFlags";
+import { chatBucket, inboxChannel } from "./chatFlags";
 import { listRecentClientEmails } from "@/lib/clientEmail";
 import { listStoredReviews } from "@/lib/google/business";
-import { classifyEmail, cleanSnippet, decodeEntities, displaySender, type InboxBucket } from "./emailDisplay";
+import { cleanSnippet, decodeEntities, displaySender, inboundEmailBucket, inUnreadView, type InboxBucket } from "./emailDisplay";
 
 /**
  * One list for the whole inbox: email threads (two-way when Gmail/IMAP is
@@ -109,14 +109,7 @@ function emailItems(index: ReturnType<typeof contactIndex>, maxThreads: number):
     const party = lastIn
       ? displaySender(lastIn.fromName, lastIn.fromEmail)
       : displaySender(null, latest.toEmail);
-    const bucket = lastIn
-      ? classifyEmail({
-          direction: "in",
-          fromEmail: party.email,
-          fromName: lastIn.fromName,
-          hasUnsubscribe: !!lastIn.hasUnsubscribe,
-        })
-      : "people";
+    const bucket = lastIn ? inboundEmailBucket(lastIn) : "people";
     const unread = msgs.some((m) => m.direction === "in" && !m.isRead);
     const matched = latest.clientId
       ? { type: "client" as const, id: latest.clientId }
@@ -142,6 +135,29 @@ function emailItems(index: ReturnType<typeof contactIndex>, maxThreads: number):
     });
   }
   return out;
+}
+
+/**
+ * Email threads the Unread view lists: the thread has an inbound message
+ * nobody opened, and its latest inbound message is from a person (the same
+ * inboundEmailBucket as emailItems). Only the latest inbound message of each
+ * unread thread leaves the database, so the nav badge never loads the list.
+ */
+export function countUnreadEmailThreads(): number {
+  const thread = sql.raw("coalesce(gmail_thread_id, 'm' || id)");
+  const rows = db.all<{ fromEmail: string | null; fromName: string | null; hasUnsubscribe: number }>(sql`
+    WITH latest AS (
+      SELECT id, row_number() OVER (PARTITION BY ${thread} ORDER BY internal_date DESC) AS rn
+      FROM email_messages
+      WHERE direction = 'in'
+        AND ${thread} IN (SELECT ${thread} FROM email_messages WHERE direction = 'in' AND is_read = 0)
+    )
+    SELECT e.from_email AS fromEmail, e.from_name AS fromName,
+      (instr(lower(coalesce(e.body_html, '')), 'unsubscribe') > 0 or instr(lower(coalesce(e.body_text, '')), 'unsubscribe') > 0) AS hasUnsubscribe
+    FROM latest l JOIN email_messages e ON e.id = l.id
+    WHERE l.rn = 1
+  `);
+  return rows.filter((r) => inUnreadView({ unread: true, bucket: inboundEmailBucket(r) })).length;
 }
 
 function sentLogItems(): InboxItem[] {
@@ -185,7 +201,7 @@ function conversationItems(): InboxItem[] {
       at: new Date(c.lastAt).getTime(),
       unread: c.unread,
       needsReply: c.needsReply,
-      bucket: c.aiCategory === "spam" ? ("promotions" as const) : ("people" as const),
+      bucket: chatBucket(c.aiCategory),
       outbound: c.lastDirection === "outbound",
       messageCount: 0,
       threadId: null,
