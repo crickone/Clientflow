@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, gte, inArray, isNotNull, lt, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { receivedRowsForDays } from "@/lib/money/received";
@@ -8,6 +8,7 @@ import { packageUtilization } from "@/lib/queries";
 import { parseTherapyIds, splitAcrossTherapies, topSpenders as topSpendersOf, type PaymentRow } from "./finance";
 
 const V = schema.giftVouchers;
+const R = schema.voucherRedemptions;
 const A = schema.appointments;
 const M = schema.clientMemberships;
 
@@ -43,7 +44,11 @@ export type VoucherStats = {
   redeemedValue: number;
 };
 
-/** Gift voucher position: open balance now, plus sold and redeemed in [fromMs, toMs). */
+/**
+ * Gift voucher position: open balance now, plus vouchers sold (not
+ * cancelled, by created_at) and money used off vouchers (voucher_redemptions
+ * by created_at, one row per use) in [fromMs, toMs).
+ */
 export function voucherStats(fromMs: number, toMs: number, todayIso: string): VoucherStats {
   const open = db
     .select({ total: sql<number>`coalesce(sum(${V.balanceEur}), 0)` })
@@ -53,12 +58,12 @@ export function voucherStats(fromMs: number, toMs: number, todayIso: string): Vo
   const sold = db
     .select({ n: sql<number>`count(*)`, total: sql<number>`coalesce(sum(${V.valueEur}), 0)` })
     .from(V)
-    .where(and(gte(V.createdAt, new Date(fromMs)), lt(V.createdAt, new Date(toMs))))
+    .where(and(isNull(V.cancelledAt), gte(V.createdAt, new Date(fromMs)), lt(V.createdAt, new Date(toMs))))
     .get();
   const redeemed = db
-    .select({ n: sql<number>`count(*)`, total: sql<number>`coalesce(sum(${V.valueEur}), 0)` })
-    .from(V)
-    .where(and(isNotNull(V.redeemedAt), gte(V.redeemedAt, new Date(fromMs)), lt(V.redeemedAt, new Date(toMs))))
+    .select({ n: sql<number>`count(*)`, total: sql<number>`coalesce(sum(${R.amountEur}), 0)` })
+    .from(R)
+    .where(and(gte(R.createdAt, fromMs), lt(R.createdAt, toMs)))
     .get();
   return {
     outstanding: Number(open?.total ?? 0),

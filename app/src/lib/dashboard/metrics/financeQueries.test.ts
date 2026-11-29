@@ -77,17 +77,27 @@ const requireLocal = createRequire(import.meta.url);
       const top = await q.topSpenders(rows, 8);
       assert.deepEqual(top.map((x) => [x.name, x.total]), [["Ann Test", 150], ["Bob Test", 30]], "voucher and package excluded from spend");
 
-      db.insert(schema.giftVouchers).values({
-        code: "V1", purchaserName: "P", valueEur: 100, balanceEur: 60, isRedeemed: false,
+      // V1: a EUR 100 voucher sold in range with EUR 20 used in range.
+      const v1 = db.insert(schema.giftVouchers).values({
+        code: "V1", purchaserName: "P", valueEur: 100, balanceEur: 80, isRedeemed: false,
         purchaseDate: day(-2), expiryDate: day(100), createdAt: at(-2),
-      } as never).run();
-      db.insert(schema.giftVouchers).values({
-        code: "V2", purchaserName: "P", valueEur: 50, balanceEur: 0, isRedeemed: true, redeemedAt: at(-1),
+      } as never).returning().get();
+      db.insert(schema.voucherRedemptions).values({ voucherId: v1.id, amountEur: 20, createdAt: at(-1).getTime() }).run();
+      // V2: sold and used up long before the range.
+      const v2 = db.insert(schema.giftVouchers).values({
+        code: "V2", purchaserName: "P", valueEur: 50, balanceEur: 0, isRedeemed: true, redeemedAt: at(-30),
         purchaseDate: day(-40), expiryDate: day(100), createdAt: at(-40),
-      } as never).run();
+      } as never).returning().get();
+      db.insert(schema.voucherRedemptions).values({ voucherId: v2.id, amountEur: 50, createdAt: at(-30).getTime() }).run();
+      // V3: expired, never used.
       db.insert(schema.giftVouchers).values({
         code: "V3", purchaserName: "P", valueEur: 70, balanceEur: 70, isRedeemed: false,
         purchaseDate: day(-300), expiryDate: day(-5), createdAt: at(-300),
+      } as never).run();
+      // V4: made in range, then cancelled.
+      db.insert(schema.giftVouchers).values({
+        code: "V4", purchaserName: "P", valueEur: 70, balanceEur: 0, isRedeemed: true,
+        purchaseDate: day(-1), expiryDate: day(100), createdAt: at(-1), cancelledAt: at(-1).getTime(),
       } as never).run();
       const withSale = q.receivedIn(day(-10), day(0));
       assert.deepEqual(
@@ -96,7 +106,11 @@ const requireLocal = createRequire(import.meta.url);
         "the desk voucher sold in range is money received; the older ones are outside the range",
       );
       const v = q.voucherStats(from, to, today);
-      assert.deepEqual(v, { outstanding: 60, soldCount: 1, soldValue: 100, redeemedCount: 1, redeemedValue: 50 }, "expired voucher is not outstanding");
+      assert.deepEqual(
+        v,
+        { outstanding: 80, soldCount: 1, soldValue: 100, redeemedCount: 1, redeemedValue: 20 },
+        "redeemed is the EUR 20 used, not the voucher's value; the cancelled voucher is not sold; the expired one is not outstanding",
+      );
 
       const appt = (clientId: number, date: string, status: string, price: number, ids: number[]) =>
         db.insert(schema.appointments).values({ clientId, date, startTime: "10:00", endTime: "11:00", status, totalPriceEur: price, therapyIds: JSON.stringify(ids) } as never).run();
