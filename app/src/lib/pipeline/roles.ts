@@ -29,7 +29,9 @@ export const OUT_OF_BAND: ReadonlySet<StageRole> = new Set<StageRole>(["lapsed",
 
 // Role sets consumed by boardMetrics (Task 7).
 export const WON_ROLES: ReadonlySet<StageRole> = new Set<StageRole>(["won", "repeat"]);
-export const INACTIVE_ROLES: ReadonlySet<StageRole> = new Set<StageRole>(["won", "repeat", "lost"]);
+/** A lead that got as far as a booking: Reports' "Lead conversion" counts these as booked. */
+export const CONVERTED_ROLES: ReadonlySet<StageRole> = new Set<StageRole>(["booked", "attended", "won", "repeat"]);
+export const INACTIVE_ROLES:ReadonlySet<StageRole> = new Set<StageRole>(["won", "repeat", "lost"]);
 export const STALE_SUPPRESSED_ROLES: ReadonlySet<StageRole> = new Set<StageRole>(["won", "repeat", "lost"]);
 
 /** The 9 canonical stages seeded for every tenant — matches today's STAGES record verbatim. */

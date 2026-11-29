@@ -17,6 +17,7 @@ import { dublinDay } from "@/lib/cashModel";
 import { moneyReceivedBetween } from "@/lib/money/received";
 import { connectionProblems } from "@/lib/facebook/health";
 import { stuckLeadCounts } from "@/lib/facebook/leadQueue";
+import { uncontactedEntryLeadCount } from "@/lib/dashboard/metrics/salesQueries";
 
 const DAY = 86_400_000;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -156,7 +157,8 @@ export function getNeedsAttention(): AttentionItem[] {
     items.push({ key: "email", label: unreadEmails === 1 ? "unread email" : "unread emails", count: unreadEmails, href: "/communication", tone: "alert" });
   }
 
-  const newLeads = db.select({ id: leads.id }).from(leads).where(and(eq(leads.status, "new"), eq(leads.inboxOnly, false))).all().length;
+  // Entry stage, nobody has messaged them yet (the pipeline stage, not leads.status).
+  const newLeads = uncontactedEntryLeadCount();
   if (newLeads > 0) {
     items.push({ key: "leads", label: newLeads === 1 ? "new lead to follow up" : "new leads to follow up", count: newLeads, href: "/leads", tone: "alert" });
   }

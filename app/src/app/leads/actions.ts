@@ -13,7 +13,6 @@ import {
   setLeadStatus,
   upsertLead,
   addToPipeline,
-  type LeadStatus,
 } from "@/lib/leads";
 import { logActivity } from "@/lib/queries";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
@@ -122,18 +121,6 @@ export async function createManualLeadAction(
   await rescore(lead.id);
   revalidatePath("/leads");
   redirect(`/leads/${lead.id}`);
-}
-
-export async function updateLeadStatusAction(
-  id: number,
-  status: LeadStatus,
-) {
-  await requireUser();
-  setLeadStatus(id, status);
-  await logActivity("lead.status", `Lead #${id} → ${status}`, { leadId: id });
-  await rescore(id);
-  revalidatePath(`/leads/${id}`);
-  revalidatePath("/leads");
 }
 
 /**

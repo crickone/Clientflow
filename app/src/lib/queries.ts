@@ -13,10 +13,12 @@ import {
   offerOrders,
   packages,
   payments,
+  pipelineStages,
   sessions,
   therapies,
   type Therapy,
 } from "./db/schema";
+import { CONVERTED_ROLES, type StageRole } from "./pipeline/roles";
 
 export async function listTherapies(): Promise<Therapy[]> {
   return db.select().from(therapies).where(eq(therapies.isActive, true)).all();
@@ -761,32 +763,49 @@ export async function packageUtilization() {
 
 /**
  * Lead conversion grouped by therapy_interest. Range is by lead createdAt.
- * "Converted" means the lead reached status = 'booked'.
+ * Read from each lead's pipeline stage: "booked" means the stage role is
+ * booked, attended, won or repeat; "lost" means the lost role. The old
+ * leads.status column is not used (nothing sets it to booked).
  */
 export async function leadConversionByTherapy(
   startIso: string,
   endIso: string,
 ) {
   const rows = db
-    .select({
-      therapyInterest: leads.therapyInterest,
-      n: sql<number>`count(*)`,
-      booked: sql<number>`sum(case when ${leads.status} = 'booked' then 1 else 0 end)`,
-      lost: sql<number>`sum(case when ${leads.status} = 'lost' then 1 else 0 end)`,
-    })
+    .select({ therapyInterest: leads.therapyInterest, role: pipelineStages.role })
     .from(leads)
+    .leftJoin(pipelineStages, eq(pipelineStages.id, leads.stageId))
     .where(
       and(
         sql`date(${leads.createdAt} / 1000, 'unixepoch') BETWEEN ${startIso} AND ${endIso}`,
         eq(leads.inboxOnly, false),
       ),
     )
-    .groupBy(leads.therapyInterest)
     .all();
 
-  const totals = rows.reduce(
+  const groups = new Map<string, { total: number; booked: number; lost: number }>();
+  for (const r of rows) {
+    const key = r.therapyInterest ?? "Unspecified";
+    const g = groups.get(key) ?? { total: 0, booked: 0, lost: 0 };
+    g.total += 1;
+    if (r.role != null && CONVERTED_ROLES.has(r.role as StageRole)) g.booked += 1;
+    if (r.role === "lost") g.lost += 1;
+    groups.set(key, g);
+  }
+
+  const byTherapy = [...groups.entries()]
+    .map(([therapy, g]) => ({
+      therapy,
+      total: g.total,
+      booked: g.booked,
+      lost: g.lost,
+      conversionPct: g.total > 0 ? g.booked / g.total : 0,
+    }))
+    .sort((a, b) => b.total - a.total);
+
+  const totals = byTherapy.reduce(
     (acc, r) => ({
-      total: acc.total + r.n,
+      total: acc.total + r.total,
       booked: acc.booked + r.booked,
       lost: acc.lost + r.lost,
     }),
@@ -794,16 +813,6 @@ export async function leadConversionByTherapy(
   );
   const overallConversion =
     totals.total > 0 ? totals.booked / totals.total : 0;
-
-  const byTherapy = rows
-    .map((r) => ({
-      therapy: r.therapyInterest ?? "Unspecified",
-      total: r.n,
-      booked: r.booked,
-      lost: r.lost,
-      conversionPct: r.n > 0 ? r.booked / r.n : 0,
-    }))
-    .sort((a, b) => b.total - a.total);
 
   return { ...totals, overallConversion, byTherapy };
 }

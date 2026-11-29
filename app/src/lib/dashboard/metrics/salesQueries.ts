@@ -260,8 +260,12 @@ export function staleLeads(nowMs: number, limit = 10) {
     .all();
 }
 
-/** Uncontacted entry-stage leads that have waited past the red SLA threshold. */
-export function slaBreachCount(nowMs: number): number {
+/**
+ * Uncontacted entry-stage leads (no sent outbound message), optionally only
+ * those created before `createdBeforeMs`. The daily strip's "new leads to
+ * follow up" counts all of them; slaBreachCount only the ones past the SLA.
+ */
+export function uncontactedEntryLeadCount(createdBeforeMs?: number): number {
   const row = db
     .select({ n: sql<number>`count(*)` })
     .from(schema.leads)
@@ -271,13 +275,18 @@ export function slaBreachCount(nowMs: number): number {
         // A null role is a lead with no stage yet, or a column without a role; the
         // five follow-up columns (system_key set) are worked leads, not uncontacted ones.
         sql`(${schema.pipelineStages.role} = 'new' OR (${schema.pipelineStages.role} IS NULL AND ${schema.pipelineStages.systemKey} IS NULL))`,
-        lt(schema.leads.createdAt, d(nowMs - SLA_RED_MS)),
+        createdBeforeMs == null ? undefined : lt(schema.leads.createdAt, d(createdBeforeMs)),
         eq(schema.leads.inboxOnly, false),
         sql`NOT EXISTS (SELECT 1 FROM ${schema.leadMessages} WHERE ${schema.leadMessages.leadId} = ${schema.leads.id} AND ${schema.leadMessages.direction} = 'outbound' AND ${schema.leadMessages.sentAt} IS NOT NULL)`,
       ),
     )
     .get();
   return Number(row?.n ?? 0);
+}
+
+/** Uncontacted entry-stage leads that have waited past the red SLA threshold. */
+export function slaBreachCount(nowMs: number): number {
+  return uncontactedEntryLeadCount(nowMs - SLA_RED_MS);
 }
 
 export { isWon };
