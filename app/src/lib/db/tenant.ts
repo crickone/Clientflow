@@ -3197,6 +3197,16 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     }
   }
 
+  // Refunds of online orders (lib/offers/refundModel.ts): how much came off,
+  // and the payment row the order wrote, so a refund can lower or remove it. Additive.
+  try {
+    const cols = sqlite.prepare("PRAGMA table_info(offer_orders)").all() as Array<{ name: string }>;
+    if (cols.length && !cols.some((c) => c.name === "refunded_cents")) sqlite.exec("ALTER TABLE offer_orders ADD COLUMN refunded_cents INTEGER NOT NULL DEFAULT 0");
+    if (cols.length && !cols.some((c) => c.name === "payment_id")) sqlite.exec("ALTER TABLE offer_orders ADD COLUMN payment_id INTEGER");
+  } catch (err) {
+    console.error("[db] offer_orders refund columns migration failed:", err);
+  }
+
   // Where an outbound WhatsApp came from ("phone" = the business's own WhatsApp, not Adonis). Additive.
   for (const table of ["lead_messages", "client_messages"]) {
     try {

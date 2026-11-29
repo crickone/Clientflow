@@ -427,7 +427,7 @@ export async function cashReport(startIso: string, endIso: string) {
     .map((r) => ({ at: r.at.getTime(), amount: r.amount }));
   const days = bucketByDay(pays, startIso, endIso);
   const orders = db
-    .select({ at: offerOrders.paidAt, cents: offerOrders.amountCents })
+    .select({ at: offerOrders.paidAt, cents: sql<number>`${offerOrders.amountCents} - ${offerOrders.refundedCents}` })
     .from(offerOrders)
     .where(and(eq(offerOrders.status, "paid"), gte(offerOrders.paidAt, from), lte(offerOrders.paidAt, to)))
     .all()

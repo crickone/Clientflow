@@ -3901,6 +3901,10 @@ export const offerOrders = sqliteTable("offer_orders", {
   refundedAt: integer("refunded_at"),
   /** JSON Arrival from the checkout page, handed to the lead on payment. */
   arrival: text("arrival"),
+  /** What Stripe has refunded so far (lib/offers/refundModel.ts); the payment row is lowered by it. */
+  refundedCents: integer("refunded_cents").notNull().default(0),
+  /** The payments row written for this order. Null for orders paid before it was kept. */
+  paymentId: integer("payment_id"),
 });
 export type OfferOrder = typeof offerOrders.$inferSelect;
 

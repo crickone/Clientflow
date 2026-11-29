@@ -100,7 +100,7 @@ export function getFleetActivity(now: number = Date.now()): ActivityResponse {
       // Paid orders by when they were paid (created time for any row with no paid time).
       row.salesCents7d =
         tdb
-          .select({ s: sql<number>`COALESCE(SUM(${offerOrders.amountCents}), 0)` })
+          .select({ s: sql<number>`COALESCE(SUM(${offerOrders.amountCents} - ${offerOrders.refundedCents}), 0)` })
           .from(offerOrders)
           .where(
             and(

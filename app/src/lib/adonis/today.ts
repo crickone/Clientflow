@@ -22,7 +22,7 @@ export function getTodayCounts(o: { tenantId: number; withSales: boolean; now?: 
   if (!conn) return { ...inbox, salesCents: 0, salesCount: 0 };
   const since = weekStartDublin(o.now ?? Date.now());
   const offers = db
-    .select({ n: sql<number>`count(*)`, cents: sql<number>`coalesce(sum(${offerOrders.amountCents}), 0)` })
+    .select({ n: sql<number>`count(*)`, cents: sql<number>`coalesce(sum(${offerOrders.amountCents} - ${offerOrders.refundedCents}), 0)` })
     .from(offerOrders)
     .where(
       sql`${offerOrders.status} = 'paid' and ${offerOrders.stripeAccountId} = ${conn.accountId} and coalesce(${offerOrders.paidAt}, ${offerOrders.createdAt}) >= ${since}`,

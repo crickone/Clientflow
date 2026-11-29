@@ -7,7 +7,7 @@ import { listAdCampaigns } from "@/lib/ads/service";
 import { getTenantDbById } from "@/lib/db/tenant";
 import { leads, offerOrders } from "@/lib/db/schema";
 import { parseArrival } from "@/lib/arrival";
-import { and, eq, gte, lt } from "drizzle-orm";
+import { and, eq, gte, lt, sql } from "drizzle-orm";
 import {
   costPer,
   numbersOf,
@@ -254,7 +254,7 @@ export function ownResults(tenantId: number, bounds: { from: number; to: number 
   try {
     const tdb = getTenantDbById(tenantId);
     const orders = tdb
-      .select({ arrival: offerOrders.arrival, amountCents: offerOrders.amountCents })
+      .select({ arrival: offerOrders.arrival, amountCents: sql<number>`${offerOrders.amountCents} - ${offerOrders.refundedCents}` })
       .from(offerOrders)
       .where(and(eq(offerOrders.status, "paid"), gte(offerOrders.paidAt, bounds.from), lt(offerOrders.paidAt, bounds.to)))
       .all();

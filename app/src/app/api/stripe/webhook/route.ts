@@ -4,6 +4,7 @@ import { verifyStripeSignature } from "@/lib/stripe/encode";
 import { tenantForStripeAccount, updateStripeAccountStatus, removeStripeConnection } from "@/lib/stripe/connection";
 import { stripeEnv, type CheckoutSession, type StripeAccount } from "@/lib/stripe/api";
 import { expireOrder, fulfilCheckout, recoverAbandonedCheckout, refundOrder } from "@/lib/offers/fulfil";
+import { stripeRefundedCents } from "@/lib/offers/refundModel";
 import { expireVoucherOrder, fulfilVoucherCheckout, refundVoucherOrder } from "@/lib/vouchers/fulfil";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +59,11 @@ export async function POST(req: NextRequest) {
         const pi = typeof obj.payment_intent === "string" ? obj.payment_intent : "";
         // A charge may not carry the payment's metadata, so a voucher order is
         // found by its payment id; anything that isn't one is an offer order.
-        if (pi && obj.refunded === true && !refundVoucherOrder(tenantId, pi)) refundOrder(tenantId, pi);
+        // Vouchers act on a full refund only; an offer order on partial ones
+        // too, by the charge's total refunded so far.
+        if (!pi) break;
+        if (obj.refunded === true && refundVoucherOrder(tenantId, pi)) break;
+        refundOrder(tenantId, pi, stripeRefundedCents(obj));
         break;
       }
       case "account.updated":

@@ -180,12 +180,12 @@ export function setOrderStatus(orderId: number, status: OfferOrder["status"], on
   return db.update(offerOrders).set(patch).where(where).run().changes > 0;
 }
 
-/** Sales totals per offer for the campaign hub. */
+/** Sales totals per offer for the campaign hub. Revenue is net of any partial refund. */
 export function offerTotals(offerId: number): { sold: number; revenueCents: number; refunded: number } {
   const r = db
     .select({
       sold: sql<number>`sum(case when ${offerOrders.status} = 'paid' then 1 else 0 end)`,
-      revenue: sql<number>`sum(case when ${offerOrders.status} = 'paid' then ${offerOrders.amountCents} else 0 end)`,
+      revenue: sql<number>`sum(case when ${offerOrders.status} = 'paid' then ${offerOrders.amountCents} - ${offerOrders.refundedCents} else 0 end)`,
       refunded: sql<number>`sum(case when ${offerOrders.status} = 'refunded' then 1 else 0 end)`,
     })
     .from(offerOrders)

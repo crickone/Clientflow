@@ -20,6 +20,7 @@ import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { getThemeForTenant } from "@/lib/settings";
 import type { CheckoutSession } from "@/lib/stripe/api";
 import { expiryFor, formatEur, formatUseByDate, splitPrice } from "./model";
+import { refundPlan } from "./refundModel";
 import { getOffer, getOrder, orderForPaymentIntent, orderForSession, setOrderStatus } from "./store";
 
 /**
@@ -106,7 +107,8 @@ export async function fulfilCheckout(
     // One payment for the order: the pipeline counts payments (one = won,
     // two = repeat customer), and one purchase is one payment. The per-bundle
     // split lives on each bundle's price_paid_eur.
-    db.insert(payments)
+    const [payment] = db
+      .insert(payments)
       .values({
         clientId: client.id,
         packageId: packageIds[0] ?? null,
@@ -114,10 +116,11 @@ export async function fulfilCheckout(
         paymentMethod: "card",
         notes: `Online: ${offer?.title ?? "offer"} (Stripe ${session.payment_intent ?? session.id})`,
       })
-      .run();
+      .returning({ id: payments.id })
+      .all();
 
     db.update(offerOrders)
-      .set({ clientId: client.id, email, name: fullName || null, phone: phone || null, packageIdsJson: JSON.stringify(packageIds) })
+      .set({ clientId: client.id, email, name: fullName || null, phone: phone || null, packageIdsJson: JSON.stringify(packageIds), paymentId: payment.id })
       .where(eq(offerOrders.id, order.id))
       .run();
 
@@ -205,17 +208,106 @@ export async function fulfilCheckout(
   });
 }
 
-/** Stripe refunded the payment: the order is refunded and its bundles stop being usable. */
-export function refundOrder(tenantId: number, paymentIntentId: string): boolean {
+/**
+ * Stripe refunded some or all of the payment. `amountRefundedCents` is the
+ * charge's total refunded so far (Stripe's `amount_refunded`), so a repeat
+ * webhook changes nothing (lib/offers/refundModel.ts).
+ *  - Full: the order is refunded, its bundles stop being usable and its
+ *    payment row is deleted, so the sale is in no revenue figure.
+ *  - Partial: the order stays paid with `refunded_cents` set, its payment is
+ *    lowered to what was kept, and its bundles stay on.
+ * Returns whether anything changed.
+ */
+export function refundOrder(tenantId: number, paymentIntentId: string, amountRefundedCents: number): boolean {
   return runWithTenant(tenantId, () => {
     const order = orderForPaymentIntent(paymentIntentId);
     if (!order || order.status !== "paid") return false;
-    setOrderStatus(order.id, "refunded", ["paid"]);
-    const ids: number[] = JSON.parse(order.packageIdsJson ?? "[]");
-    for (const id of ids) db.update(packages).set({ isActive: false }).where(eq(packages.id, id)).run();
-    void logActivity("offer_refund", `Online order #${order.id} was refunded in Stripe; its session bundles were switched off.`, { orderId: order.id });
+    const plan = refundPlan(order.amountCents, order.refundedCents, amountRefundedCents);
+    if (plan.kind === "none") return false;
+    const outcome = db.transaction((tx) => {
+      // Claim this step: only one caller moves refunded_cents on from what it read.
+      const claimed = tx
+        .update(offerOrders)
+        .set(plan.kind === "full" ? { status: "refunded", refundedAt: Date.now(), refundedCents: plan.refundedCents } : { refundedCents: plan.refundedCents })
+        .where(and(eq(offerOrders.id, order.id), eq(offerOrders.status, "paid"), eq(offerOrders.refundedCents, order.refundedCents)))
+        .run().changes;
+      if (claimed !== 1) return null;
+      const payment = orderPayment(order);
+      if (payment) {
+        if (plan.kind === "full") tx.delete(payments).where(eq(payments.id, payment.id)).run();
+        else tx.update(payments).set({ amountEur: plan.paymentAmountCents / 100 }).where(eq(payments.id, payment.id)).run();
+        if (order.paymentId !== payment.id && plan.kind === "partial") {
+          tx.update(offerOrders).set({ paymentId: payment.id }).where(eq(offerOrders.id, order.id)).run();
+        }
+      }
+      if (plan.kind === "full") {
+        const ids: number[] = JSON.parse(order.packageIdsJson ?? "[]");
+        for (const id of ids) tx.update(packages).set({ isActive: false }).where(eq(packages.id, id)).run();
+      }
+      return { payment };
+    });
+    if (!outcome) return false;
+    const { payment } = outcome;
+    const off = formatEur(plan.refundedCents - order.refundedCents);
+    const meta = { orderId: order.id, paymentId: payment?.id ?? null, refundedCents: plan.refundedCents };
+    if (plan.kind === "full") {
+      void logActivity(
+        "offer_refund",
+        payment
+          ? `Online order #${order.id} was refunded in Stripe; its payment #${payment.id} (${formatEur(Math.round(payment.amountEur * 100))}) was removed and its session bundles were switched off.`
+          : `Online order #${order.id} was refunded in Stripe; its session bundles were switched off. No payment row was found for it.`,
+        meta,
+      );
+      // Forward-only: this can move a lead on, never back out of won.
+      if (order.clientId) {
+        try {
+          onPaymentRecorded(order.clientId);
+        } catch (err) {
+          console.error("[offers] lead re-evaluation after refund failed", err);
+        }
+      }
+    } else {
+      void logActivity(
+        "offer_refund_partial",
+        payment
+          ? `${off} of online order #${order.id} was refunded in Stripe; its payment #${payment.id} is now ${formatEur(plan.paymentAmountCents)}.`
+          : `${off} of online order #${order.id} was refunded in Stripe. No payment row was found for it.`,
+        meta,
+      );
+    }
     return true;
   });
+}
+
+/**
+ * The payments row an order wrote: by its kept id, else (orders paid before
+ * the id was kept) the buyer's "Online:" payment for the order amount, the
+ * one nearest the time the order was paid.
+ */
+function orderPayment(order: { id: number; paymentId: number | null; clientId: number | null; amountCents: number; refundedCents: number; paidAt: number | null }) {
+  if (order.paymentId) {
+    const byId = db.select().from(payments).where(eq(payments.id, order.paymentId)).get();
+    if (byId) return byId;
+  }
+  if (!order.clientId) return null;
+  // An older order has never had a refund recorded against it, so its payment is still the full amount.
+  const amountCents = order.amountCents - order.refundedCents;
+  const candidates = db
+    .select()
+    .from(payments)
+    .where(
+      and(
+        eq(payments.clientId, order.clientId),
+        sql`${payments.notes} like 'Online:%'`,
+        sql`round(${payments.amountEur} * 100) = ${amountCents}`,
+        // Never another order's own payment.
+        sql`not exists (select 1 from offer_orders o where o.payment_id = ${payments.id} and o.id <> ${order.id})`,
+      ),
+    )
+    .all();
+  if (candidates.length === 0) return null;
+  const at = order.paidAt ?? 0;
+  return candidates.reduce((best, p) => (Math.abs(p.createdAt.getTime() - at) < Math.abs(best.createdAt.getTime() - at) ? p : best));
 }
 
 export function expireOrder(tenantId: number, sessionId: string): void {

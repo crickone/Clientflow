@@ -47,6 +47,7 @@ export interface OfferOrderRow {
   email: string | null;
   phone: string | null;
   amountCents: number;
+  refundedCents: number;
   status: string;
   clientId: number | null;
   offerTitle: string;
@@ -267,8 +268,8 @@ export function OfferPanel({
                         {o.phone && <div className="op-muted">{o.phone}</div>}
                       </td>
                       <td>{shortTitle(o.offerTitle)}</td>
-                      <td>{formatEur(o.amountCents)}</td>
-                      <td>{o.status === "refunded" ? "Refunded" : "Paid"}</td>
+                      <td>{formatEur(o.amountCents - o.refundedCents)}</td>
+                      <td>{o.status === "refunded" ? "Refunded" : o.refundedCents > 0 ? "Part refunded" : "Paid"}</td>
                     </tr>
                   ))}
                 </tbody>

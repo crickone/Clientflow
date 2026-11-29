@@ -326,7 +326,7 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
                 left: offer.left,
                 revenueCents: offerTotals(offer.id).revenueCents,
               }))}
-              orders={campaignOrders.map((o) => ({ id: o.id, createdAt: o.paidAt ?? o.createdAt, name: o.name, email: o.email, phone: o.phone, amountCents: o.amountCents, status: o.status, clientId: o.clientId, offerTitle: o.offerTitle }))}
+              orders={campaignOrders.map((o) => ({ id: o.id, createdAt: o.paidAt ?? o.createdAt, name: o.name, email: o.email, phone: o.phone, amountCents: o.amountCents, refundedCents: o.refundedCents, status: o.status, clientId: o.clientId, offerTitle: o.offerTitle }))}
               services={services}
               stripeConnected={stripeConnected}
               landingUrl={landingUrl}
