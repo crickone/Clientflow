@@ -205,17 +205,19 @@ const requireLocal = createRequire(import.meta.url);
     assert.equal(campaignRow?.offer, offerText, "the persisted campaign row's offer matches what was passed");
     assert.equal(campaignRow?.status, "building", "a freshly created campaign starts in status building");
 
-    // Determinism: slugifying the SAME name again produces the SAME slug (no
-    // random/timestamp suffix) — dedupe isn't required for v1, but the slug
-    // itself must be a pure function of the name.
+    // Same name again: the slug is taken, so the new campaign gets the first
+    // free number (slugs are public URLs and must not clash). The first
+    // campaign keeps its slug.
     const created2 = JSON.parse(
       (await runWithTenant(tid, async () => createCampaignTool(ctx, { name: "Summer Shape Up 2026!", offer: "x" }))).text,
     );
+    assert.equal(created2.slug, "summer-shape-up-2026-2", "the reply carries the numbered slug");
     assert.equal(
       runWithTenant(tid, () => getCampaign(created2.campaignId as number))?.slug,
-      "summer-shape-up-2026",
-      "slugify(name) is deterministic across two separate create_campaign calls with the same name",
+      "summer-shape-up-2026-2",
+      "a second campaign with the same name gets a numbered slug",
     );
+    assert.equal(runWithTenant(tid, () => getCampaign(campaignId))?.slug, "summer-shape-up-2026", "the first campaign keeps its slug");
 
     // THIS TENANT HAS NO CMS SITE (see the header comment), and a landing
     // page and a blog post are pages ON a site. They used to be seeded

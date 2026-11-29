@@ -435,8 +435,9 @@ export async function createCampaignTool(
   }
   assetDefs = buildable;
 
-  // Deterministic, no random/timestamp suffix — two campaigns with the exact
-  // same name land on the exact same slug (dedupe is not required for v1).
+  // Deterministic, no random/timestamp suffix. A slug another campaign
+  // already has is numbered (-2, -3, ...) by createCampaign; the reply reads
+  // the slug back from the created row.
   const slug = slugify(name) || "campaign";
 
   const campaign = createCampaign({ name, slug, season, startsOn, endsOn, offer });

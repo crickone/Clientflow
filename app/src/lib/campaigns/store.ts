@@ -1,6 +1,6 @@
 import "server-only";
 
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, like, or, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { createPipeline } from "@/lib/pipeline/pipelineRepo";
@@ -27,6 +27,7 @@ import {
   type SiteAvailability,
 } from "./plan";
 import { buildCampaignLandingUrl } from "./landingUrl";
+import { pickFreeSlug } from "./campaignSlug";
 
 /**
  * Campaign store — drizzle CRUD for `campaigns` + `campaign_assets`
@@ -97,11 +98,20 @@ export interface CreateCampaignInput {
  * a caller can build a custom asset plan instead of the default one).
  */
 export function createCampaign(input: CreateCampaignInput): Campaign {
+  // A slug another campaign already has gets the first free number (-2, -3, ...):
+  // the slug is the landing page's public URL. Existing rows are never renamed.
+  const base = input.slug.trim() || "campaign";
+  const taken = db
+    .select({ slug: schema.campaigns.slug })
+    .from(schema.campaigns)
+    .where(or(eq(schema.campaigns.slug, base), like(schema.campaigns.slug, `${base}-%`)))
+    .all()
+    .map((r) => r.slug);
   const campaign = db
     .insert(schema.campaigns)
     .values({
       name: input.name.trim(),
-      slug: input.slug.trim(),
+      slug: pickFreeSlug(base, taken),
       season: input.season ?? null,
       startsOn: input.startsOn ?? null,
       endsOn: input.endsOn ?? null,
