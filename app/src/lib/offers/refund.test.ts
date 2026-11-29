@@ -10,7 +10,10 @@
 //     the order and switches its bundles off;
 //   - an older order with no payment id finds its payment by client, the
 //     "Online:" note and the amount, the one nearest the time it was paid;
-//   - the webhook passes amount_refunded and acts on a partial refund.
+//   - the webhook passes amount_refunded and acts on a partial refund;
+//   - a full refund moves the buyer's won lead to lost when they have no other
+//     money received, and leaves it in won when they do;
+//   - a partial refund on an older order with no payment id backfills it.
 // paymentsIn, cashReport().total and offerTotals are checked at each step.
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -116,6 +119,12 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
       const packageActive = (o: { packageIdsJson: string | null }) =>
         (JSON.parse(o.packageIdsJson ?? "[]") as number[]).map((id) => tdb.select().from(schema.packages).where(eq(schema.packages.id, id)).get()!.isActive);
 
+      const leadRole = (clientId: number) => {
+        const lead = tdb.select().from(schema.leads).where(eq(schema.leads.clientId, clientId)).get()!;
+        const stage = tdb.select().from(schema.pipelineStages).where(eq(schema.pipelineStages.id, lead.stageId!)).get();
+        return { role: stage?.role, events: tdb.select().from(schema.leadStageEvents).where(eq(schema.leadStageEvents.leadId, lead.id)).all() };
+      };
+
       // ── pay ──
       const a = await buy("cs_refund_a", "a@example.test");
       assert.ok(a.paymentId, "the order keeps the id of its payment row");
@@ -123,6 +132,7 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
       const payA = tdb.select().from(schema.payments).where(eq(schema.payments.id, a.paymentId!)).get()!;
       eq_(payA.amountEur, 64, "the payment is the order amount");
       eq_(await totals(), { paymentsIn: 64, cash: 64, offerRevenueCents: 6400 }, "the sale is in every figure");
+      eq_(leadRole(a.clientId!).role, "won", "the buyer's lead is in won");
 
       // ── partial refund ──
       eq_(fulfil.refundOrder(tid, a.paymentIntentId!, 1400), true, "a partial refund acts");
@@ -131,6 +141,7 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
       eq_(tdb.select().from(schema.payments).where(eq(schema.payments.id, a.paymentId!)).get()!.amountEur, 50, "the payment is lowered");
       eq_(packageActive(after), [true], "bundles stay on");
       eq_(await totals(), { paymentsIn: 50, cash: 50, offerRevenueCents: 5000 }, "the refunded part is out of every figure");
+      eq_(leadRole(a.clientId!).role, "won", "a partial refund leaves the lead in won");
 
       // ── repeat webhook ──
       eq_(fulfil.refundOrder(tid, a.paymentIntentId!, 1400), false, "the same figure again does nothing");
@@ -144,6 +155,10 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
       eq_(packageActive(after), [false], "bundles are switched off");
       eq_(await totals(), { paymentsIn: 0, cash: 0, offerRevenueCents: 0 }, "the sale is in no figure");
       eq_(store.offerTotals(offerId).refunded, 1, "and it counts as a refunded order");
+      const aLead = leadRole(a.clientId!);
+      eq_(aLead.role, "lost", "a full refund with no other payment moves the lead to lost");
+      assert.ok(aLead.events.some((e) => e.actor === "system"), "the move is in the stage history, by the system");
+      checks++;
       eq_(fulfil.refundOrder(tid, a.paymentIntentId!, 6400), false, "a late webhook after a full refund does nothing");
       const logged = tdb.select().from(schema.activityLog).where(eq(schema.activityLog.type, "offer_refund")).all();
       assert.ok(logged.some((l) => l.message.includes("payment")), "the removed payment is logged");
@@ -180,7 +195,25 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
       eq_((await post({ payment_intent: c.paymentIntentId, refunded: true, amount_refunded: 6400 })).status, 200, "webhook ok");
       eq_(store.getOrder(c.id)!.status, "refunded", "a full refund through the webhook");
       eq_(tdb.select().from(schema.payments).where(eq(schema.payments.id, c.paymentId!)).get(), undefined, "its payment is gone");
-      eq_(store.listCampaignOrders(campaign.id).map((o) => o.refundedCents).sort(), [6400, 6400, 6400], "the list carries what was refunded");
+
+      // ── a buyer with another card payment stays in won ──
+      const d = await buy("cs_refund_d", "d@example.test");
+      tdb.insert(schema.payments).values({ clientId: d.clientId!, amountEur: 10, paymentMethod: "card", notes: "Front desk" }).run();
+      eq_(fulfil.refundOrder(tid, d.paymentIntentId!, 6400), true, "the order is refunded");
+      eq_(store.getOrder(d.id)!.status, "refunded", "refunded");
+      eq_(leadRole(d.clientId!).role, "won", "a client with other money received stays in won");
+
+      // ── an older order with no payment id, partly refunded ──
+      const e = await buy("cs_refund_e", "e@example.test");
+      const ePay = e.paymentId!;
+      tdb.update(schema.offerOrders).set({ paymentId: null }).where(eq(schema.offerOrders.id, e.id)).run();
+      eq_(fulfil.refundOrder(tid, e.paymentIntentId!, 1400), true, "a partial refund on an older order acts");
+      after = store.getOrder(e.id)!;
+      eq_([after.status, after.refundedCents, after.paymentId], ["paid", 1400, ePay], "its payment id is saved on the order");
+      eq_(tdb.select().from(schema.payments).where(eq(schema.payments.id, ePay)).get()!.amountEur, 50, "found by the fallback and lowered");
+      eq_(leadRole(e.clientId!).role, "won", "the lead stays in won");
+
+      eq_(store.listCampaignOrders(campaign.id).map((o) => o.refundedCents).sort(), [1400, 6400, 6400, 6400, 6400], "the list carries what was refunded");
     });
     console.log(`offers refund: ${checks} checks passed.`);
   } finally {

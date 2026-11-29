@@ -268,7 +268,7 @@ export function OfferPanel({
                         {o.phone && <div className="op-muted">{o.phone}</div>}
                       </td>
                       <td>{shortTitle(o.offerTitle)}</td>
-                      <td>{formatEur(o.amountCents - o.refundedCents)}</td>
+                      <td>{formatEur(o.status === "refunded" ? 0 : o.amountCents - o.refundedCents)}</td>
                       <td>{o.status === "refunded" ? "Refunded" : o.refundedCents > 0 ? "Part refunded" : "Paid"}</td>
                     </tr>
                   ))}

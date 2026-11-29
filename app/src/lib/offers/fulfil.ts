@@ -11,7 +11,10 @@ import { ACCESS_PARAM, getOfferAccessKey } from "./access";
 import { cancelSequences, enrolLeadInSequence } from "@/lib/automations/nurture";
 import { addToPipeline, upsertLead } from "@/lib/leads";
 import { defaultPipelineId, pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
-import { onPaymentRecorded } from "@/lib/pipeline/stage";
+import { currentStageRecord, onPaymentRecorded, writeStageId } from "@/lib/pipeline/stage";
+import { resolveStageIdByRole } from "@/lib/pipeline/stageRepo";
+import { WON_ROLES } from "@/lib/pipeline/roles";
+import { isRevenueMethod } from "@/lib/dashboard/metrics/finance";
 import { splitFullName } from "@/lib/humanName";
 import { logActivity } from "@/lib/queries";
 import { notifyOfferSale } from "@/lib/notifications/notify";
@@ -232,7 +235,7 @@ export function refundOrder(tenantId: number, paymentIntentId: string, amountRef
         .where(and(eq(offerOrders.id, order.id), eq(offerOrders.status, "paid"), eq(offerOrders.refundedCents, order.refundedCents)))
         .run().changes;
       if (claimed !== 1) return null;
-      const payment = orderPayment(order);
+      const payment = orderPayment(tx, order);
       if (payment) {
         if (plan.kind === "full") tx.delete(payments).where(eq(payments.id, payment.id)).run();
         else tx.update(payments).set({ amountEur: plan.paymentAmountCents / 100 }).where(eq(payments.id, payment.id)).run();
@@ -258,12 +261,11 @@ export function refundOrder(tenantId: number, paymentIntentId: string, amountRef
           : `Online order #${order.id} was refunded in Stripe; its session bundles were switched off. No payment row was found for it.`,
         meta,
       );
-      // Forward-only: this can move a lead on, never back out of won.
       if (order.clientId) {
         try {
-          onPaymentRecorded(order.clientId);
+          moveLostBuyerOutOfWon(order);
         } catch (err) {
-          console.error("[offers] lead re-evaluation after refund failed", err);
+          console.error("[offers] lead move after refund failed", err);
         }
       }
     } else {
@@ -280,19 +282,50 @@ export function refundOrder(tenantId: number, paymentIntentId: string, amountRef
 }
 
 /**
+ * After a full refund: a buyer left with no money received (cash, card or bank
+ * transfer) leaves Won for Lost on the campaign's board. Only a card sitting in
+ * a won role moves; a client who still has another payment stays where they
+ * are. A board with no Lost column is left alone.
+ */
+function moveLostBuyerOutOfWon(order: { offerId: number; clientId: number | null }): void {
+  if (!order.clientId) return;
+  const left = db
+    .select({ method: payments.paymentMethod })
+    .from(payments)
+    .where(and(eq(payments.clientId, order.clientId), sql`${payments.amountEur} > 0`))
+    .all();
+  if (left.some((p) => isRevenueMethod(p.method))) return;
+  const offer = getOffer(order.offerId);
+  const campaign = offer?.campaignId ? getCampaign(offer.campaignId) : null;
+  const pipelineId = (campaign ? pipelineForCampaign(campaign.id)?.id ?? null : null) ?? defaultPipelineId();
+  const lead = db
+    .select({ id: leads.id })
+    .from(leads)
+    .where(and(eq(leads.pipelineId, pipelineId), eq(leads.clientId, order.clientId)))
+    .orderBy(desc(leads.id))
+    .get();
+  if (!lead) return;
+  const cur = currentStageRecord(lead.id);
+  if (!cur?.role || !WON_ROLES.has(cur.role)) return;
+  const lostId = resolveStageIdByRole("lost", pipelineId);
+  if (lostId == null) return;
+  writeStageId(lead.id, lostId, "Lead moved to Lost: the online order was refunded", "system");
+}
+
+/**
  * The payments row an order wrote: by its kept id, else (orders paid before
  * the id was kept) the buyer's "Online:" payment for the order amount, the
  * one nearest the time the order was paid.
  */
-function orderPayment(order: { id: number; paymentId: number | null; clientId: number | null; amountCents: number; refundedCents: number; paidAt: number | null }) {
+function orderPayment(conn: Pick<typeof db, "select">, order: { id: number; paymentId: number | null; clientId: number | null; amountCents: number; refundedCents: number; paidAt: number | null }) {
   if (order.paymentId) {
-    const byId = db.select().from(payments).where(eq(payments.id, order.paymentId)).get();
+    const byId = conn.select().from(payments).where(eq(payments.id, order.paymentId)).get();
     if (byId) return byId;
   }
   if (!order.clientId) return null;
   // An older order has never had a refund recorded against it, so its payment is still the full amount.
   const amountCents = order.amountCents - order.refundedCents;
-  const candidates = db
+  const candidates = conn
     .select()
     .from(payments)
     .where(
