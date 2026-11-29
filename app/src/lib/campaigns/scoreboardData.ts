@@ -9,7 +9,7 @@ import { listCampaignOrders } from "@/lib/offers/store";
 import { WON_ROLES, type StageRole } from "@/lib/pipeline/roles";
 import { pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
 import { normalizePhone } from "@/lib/whatsapp/phone";
-import { campaignLeadCount, campaignMoney, campaignWindow, convertMrrCents, type ConvertPayment } from "./campaignMoney";
+import { campaignLeadCount, campaignMoney, campaignWindow, convertMrrCents, offlineConvertIds, type ConvertPayment } from "./campaignMoney";
 import { computeCampaignScoreboard, type Scoreboard } from "./scoreboard";
 import { campaignAdSpend } from "./metaSpend";
 
@@ -74,9 +74,12 @@ function resolveClientId(row: { clientId: number | null; email: string | null; p
  * come from the campaign's offers (`offers.campaign_id`). Offline converts'
  * payments count on the Irish days of `campaignWindow`.
  *
- * Never throws: any unexpected failure degrades to all-zero.
+ * Never throws: if the revenue side fails, the lead count is kept and the
+ * money figures are zero.
  */
 export async function gatherCampaignRevenue(campaign: CampaignRef, nowMs = Date.now()): Promise<CampaignRevenue> {
+  // Kept outside the try so a failure on the revenue side still reports the lead count.
+  let leadCount = 0;
   try {
     const pipeline = pipelineForCampaign(campaign.id);
     const scope: SQL = pipeline ? eq(leads.pipelineId, pipeline.id) : eq(leads.campaign, campaign.name);
@@ -104,6 +107,10 @@ export async function gatherCampaignRevenue(campaign: CampaignRef, nowMs = Date.
       paymentId: o.paymentId,
     }));
 
+    const window = campaignWindow(campaign, nowMs);
+    // Buyers come from the orders alone, so leads are known before any payment is read.
+    leadCount = campaignLeadCount(leadRows, campaignMoney({ orders, offlineConverts: [], offlinePayments: [], window }).buyerClientIds);
+
     const wonClientIds = new Set<number>();
     for (const row of leadRows) {
       if (row.inboxOnly || row.role == null || !WON_ROLES.has(row.role as StageRole)) continue;
@@ -111,22 +118,20 @@ export async function gatherCampaignRevenue(campaign: CampaignRef, nowMs = Date.
       if (id != null) wonClientIds.add(id);
     }
 
-    const window = campaignWindow(campaign, nowMs);
-    // Payments only for the won clients who have no paid order: buyers' own
-    // payments never count as offline cash (campaignMoney drops them too).
-    const first = campaignMoney({ orders, offlineConverts: [...wonClientIds], offlinePayments: [], window });
-    const offlineIds = first.offlineConverts;
+    // Payments only for the won clients who have no paid or fully refunded
+    // order: buyers' own payments never count as offline cash.
+    const offlineIds = offlineConvertIds(orders, wonClientIds);
 
     let offlinePayments: ConvertPayment[] = [];
     let orderPaymentIds: number[] = [];
     if (offlineIds.length > 0) {
       const { from, to } = rangeBoundsMs(window.startIso, window.endIso);
       offlinePayments = db
-        .select({ id: payments.id, clientId: payments.clientId, amountEur: payments.amountEur, method: payments.paymentMethod, at: payments.createdAt })
+        .select({ id: payments.id, clientId: payments.clientId, amountEur: payments.amountEur, method: payments.paymentMethod, notes: payments.notes, at: payments.createdAt })
         .from(payments)
         .where(and(inArray(payments.clientId, offlineIds), gte(payments.createdAt, new Date(from)), lt(payments.createdAt, new Date(to + 1))))
         .all()
-        .map((p) => ({ id: p.id, clientId: p.clientId, amountEur: p.amountEur, method: p.method, atMs: p.at.getTime() }));
+        .map((p) => ({ id: p.id, clientId: p.clientId, amountEur: p.amountEur, method: p.method, notes: p.notes, atMs: p.at.getTime() }));
       if (offlinePayments.length > 0) {
         orderPaymentIds = db
           .select({ id: offerOrders.paymentId })
@@ -150,7 +155,7 @@ export async function gatherCampaignRevenue(campaign: CampaignRef, nowMs = Date.
             .all();
 
     return {
-      leads: campaignLeadCount(leadRows, money.buyerClientIds),
+      leads: leadCount,
       sales: money.sales,
       converts: money.converts,
       upfrontCashCents: money.cashCents,
@@ -158,7 +163,7 @@ export async function gatherCampaignRevenue(campaign: CampaignRef, nowMs = Date.
     };
   } catch (err) {
     console.error("[scoreboardData] gatherCampaignRevenue failed:", err);
-    return { leads: 0, sales: 0, converts: 0, upfrontCashCents: 0, mrrCents: 0 };
+    return { leads: leadCount, sales: 0, converts: 0, upfrontCashCents: 0, mrrCents: 0 };
   }
 }
 

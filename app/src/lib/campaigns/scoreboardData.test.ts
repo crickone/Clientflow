@@ -90,6 +90,10 @@ const requireLocal = createRequire(import.meta.url);
         { clientId: offline, amountEur: 80, paymentMethod: "card", createdAt: at("2026-01-20T10:00:00Z") },
         { clientId: offline, amountEur: 70, paymentMethod: "cash", createdAt: at("2026-06-01T10:00:00Z") },
         { clientId: offline, amountEur: 30, paymentMethod: "voucher", createdAt: at("2026-01-21T10:00:00Z") },
+        // An online offer payment from before payment_id was kept: only its note marks it.
+        { clientId: offline, amountEur: 55, paymentMethod: "card", notes: "Online: Intro pack", createdAt: at("2026-01-22T10:00:00Z") },
+        // A refunded buyer who is also a won lead: not an offline convert, so this payment is not counted.
+        { clientId: refunded, amountEur: 45, paymentMethod: "card", createdAt: at("2026-01-23T10:00:00Z") },
       ]).run();
       db.insert(schema.clientMemberships).values([
         { clientId: offline, membershipName: "Monthly", priceCents: 4500, status: "active", startDate: "2026-01-25" },
@@ -99,6 +103,7 @@ const requireLocal = createRequire(import.meta.url);
       db.insert(schema.leads).values([
         { source: "offer", campaign: "Spring", pipelineId: pa, stageId: wonA, clientId: buyer },
         { source: "form", campaign: "Spring", pipelineId: pa, stageId: wonA, clientId: offline },
+        { source: "form", campaign: "Spring", pipelineId: pa, stageId: wonA, clientId: refunded },
         { source: "form", campaign: "Spring", pipelineId: pa, stageId: entryA, email: "lead@example.com" },
         { source: "checkout", campaign: "Spring", pipelineId: pa, stageId: entryA, email: "gone@example.com" },
         { source: "whatsapp", campaign: "Spring", pipelineId: pa, stageId: entryA, inboxOnly: true },
@@ -108,9 +113,9 @@ const requireLocal = createRequire(import.meta.url);
       const rev = await gatherCampaignRevenue(a, NOW);
       assert.equal(rev.sales, 3, "two paid orders + one offline convert; the full refund and the pending checkout are not sales");
       assert.equal(rev.converts, 2, "the buyer once, the offline convert once");
-      assert.equal(rev.upfrontCashCents, 5000 + 3000 + 8000, "orders net of refunds + the in-window card payment");
+      assert.equal(rev.upfrontCashCents, 5000 + 3000 + 8000, "orders net of refunds + the in-window card payment; the Online: payment and the refunded buyer's payment are not offline cash");
       assert.equal(rev.mrrCents, 4500, "only the membership started in the window");
-      assert.equal(rev.leads, 3, "buyer, offline convert, form lead; not the checkout or the Inbox-only row, nor campaign B's lead");
+      assert.equal(rev.leads, 4, "buyer, offline convert, refunded buyer, form lead; not the checkout or the Inbox-only row, nor campaign B's lead");
 
       const revB = await gatherCampaignRevenue(b, NOW);
       assert.deepEqual(revB, { leads: 1, sales: 0, converts: 0, upfrontCashCents: 0, mrrCents: 0 }, "a same-named campaign keeps its own figures");

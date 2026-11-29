@@ -9,8 +9,10 @@
  * refunds, plus the offline converts' money received (cash, card or bank
  * transfer payments) on the Irish days of the campaign window. A payment
  * row written for an offer order is never counted as offline cash, so an
- * online sale is counted once. MRR is its own figure and is never added to
- * cash.
+ * online sale is counted once (by payment_id, or by its "Online:" note for
+ * orders paid before payment_id was kept). A client whose order for this
+ * campaign was refunded in full is a refunded buyer, not an offline convert.
+ * MRR is its own figure and is never added to cash.
  */
 import { dublinDay } from "@/lib/cashModel";
 import { isRevenueMethod } from "@/lib/dashboard/metrics/finance";
@@ -30,7 +32,15 @@ export type CampaignOrder = {
   paymentId: number | null;
 };
 
-export type ConvertPayment = { id: number; clientId: number; amountEur: number; method: string; atMs: number };
+export type ConvertPayment = {
+  id: number;
+  clientId: number;
+  amountEur: number;
+  method: string;
+  atMs: number;
+  /** The payment's note; "Online: ..." marks a payment written for an online offer order. */
+  notes?: string | null;
+};
 
 export type CampaignLeadRow = { id: number; clientId: number | null; source: string; inboxOnly: boolean };
 
@@ -71,9 +81,37 @@ export function orderKeptCents(o: CampaignOrder): number {
   return isSale(o) ? Math.max(0, o.amountCents - o.refundedCents) : 0;
 }
 
+/** A payment row written for an online offer order (note starts "Online:"). */
+export function isOnlineOfferPayment(p: Pick<ConvertPayment, "notes">): boolean {
+  return (p.notes ?? "").trimStart().toLowerCase().startsWith("online:");
+}
+
+/** An order that was refunded in full: status refunded, or a paid order refunded up to its amount. */
+export function isFullyRefunded(o: CampaignOrder): boolean {
+  if (o.status === "refunded") return true;
+  return o.status === "paid" && o.refundedCents > 0 && o.refundedCents >= o.amountCents;
+}
+
+/** Clients with an order for the campaign that was refunded in full. */
+export function refundedClientIds(orders: CampaignOrder[]): number[] {
+  return [...new Set(orders.filter((o) => o.clientId != null && isFullyRefunded(o)).map((o) => o.clientId as number))];
+}
+
+/**
+ * Offline converts: won-lead clients with no paid order for the campaign and
+ * no order refunded in full for it. Used by campaignMoney and by the loader
+ * (to know whose payments to read).
+ */
+export function offlineConvertIds(orders: CampaignOrder[], wonClientIds: Iterable<number>): number[] {
+  const buyers = new Set<number>();
+  for (const o of orders) if (isSale(o) && o.clientId != null) buyers.add(o.clientId);
+  const refunded = new Set(refundedClientIds(orders));
+  return [...new Set(wonClientIds)].filter((id) => !buyers.has(id) && !refunded.has(id));
+}
+
 export function campaignMoney(input: {
   orders: CampaignOrder[];
-  /** Clients of won leads on the campaign's board. Any with a paid order are dropped. */
+  /** Clients of won leads on the campaign's board. Any with a paid or fully refunded order are dropped. */
   offlineConverts: number[];
   /** Those clients' payments (any method, any date); filtered here. */
   offlinePayments: ConvertPayment[];
@@ -88,7 +126,7 @@ export function campaignMoney(input: {
     if (o.clientId == null) anonymousBuyers++;
     else buyers.add(o.clientId);
   }
-  const offline = [...new Set(input.offlineConverts)].filter((id) => !buyers.has(id));
+  const offline = offlineConvertIds(input.orders, input.offlineConverts);
   const offlineSet = new Set(offline);
 
   const owned = new Set<number>(input.orderPaymentIds ?? []);
@@ -100,6 +138,7 @@ export function campaignMoney(input: {
       (p) =>
         offlineSet.has(p.clientId) &&
         !owned.has(p.id) &&
+        !isOnlineOfferPayment(p) &&
         isRevenueMethod(p.method) &&
         inDublinDays(p.atMs, input.window.startIso, input.window.endIso),
     )

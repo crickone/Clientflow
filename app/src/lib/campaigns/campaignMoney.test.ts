@@ -7,6 +7,7 @@ import {
   campaignMoney,
   campaignWindow,
   convertMrrCents,
+  offlineConvertIds,
   type CampaignOrder,
   type ConvertPayment,
 } from "./campaignMoney";
@@ -21,12 +22,13 @@ const order = (clientId: number | null, amountCents: number, o: Partial<Campaign
   ...o,
 });
 let payId = 1;
-const pay = (clientId: number, amountEur: number, method: string, atIso: string, id = payId++): ConvertPayment => ({
+const pay = (clientId: number, amountEur: number, method: string, atIso: string, id = payId++, notes: string | null = null): ConvertPayment => ({
   id,
   clientId,
   amountEur,
   method,
   atMs: Date.parse(atIso),
+  notes,
 });
 
 test("one buyer, two orders: two sales, one convert, both amounts in cash", () => {
@@ -80,6 +82,66 @@ test("a payment outside the window is left out", () => {
 test("payment days are Irish days: 23:30 UTC on 31 Dec is 31 Dec in Dublin (winter, UTC+0)", () => {
   const r = campaignMoney({ orders: [], offlineConverts: [7], offlinePayments: [pay(7, 10, "card", "2026-12-31T23:30:00Z")], window });
   assert.equal(r.cashCents, 1000);
+});
+
+test("summer Dublin day: 23:30 UTC on 31 Jul is 1 Aug in Dublin (UTC+1), so it falls outside a window ending 31 Jul", () => {
+  const summer = { startIso: "2026-07-01", endIso: "2026-07-31" };
+  const r = campaignMoney({
+    orders: [],
+    offlineConverts: [7],
+    offlinePayments: [
+      pay(7, 10, "card", "2026-07-31T23:30:00Z"), // 1 Aug in Dublin: out
+      pay(7, 20, "card", "2026-07-30T23:30:00Z"), // 31 Jul in Dublin: in
+    ],
+    window: summer,
+  });
+  assert.equal(r.cashCents, 2000);
+});
+
+test("a payment noted Online: with no payment_id link is an online sale, never offline cash", () => {
+  const r = campaignMoney({
+    orders: [],
+    offlineConverts: [7],
+    offlinePayments: [pay(7, 50, "card", "2026-11-10T10:00:00Z", 601, "Online: Intro pack"), pay(7, 30, "card", "2026-11-11T10:00:00Z", 602, "Front desk")],
+    window,
+  });
+  assert.equal(r.sales, 1, "still an offline convert");
+  assert.equal(r.cashCents, 3000);
+});
+
+test("a won lead whose only payment is noted Online: contributes no offline cash", () => {
+  const r = campaignMoney({
+    orders: [],
+    offlineConverts: [7],
+    offlinePayments: [pay(7, 50, "card", "2026-11-10T10:00:00Z", 603, "Online: Intro pack")],
+    window,
+  });
+  assert.equal(r.cashCents, 0);
+});
+
+test("a client with a refunded order for the campaign is a refunded buyer, not an offline convert", () => {
+  const r = campaignMoney({
+    orders: [order(5, 5000, { status: "refunded", refundedCents: 5000 })],
+    offlineConverts: [5],
+    offlinePayments: [pay(5, 40, "card", "2026-11-10T10:00:00Z")],
+    window,
+  });
+  assert.deepEqual([r.sales, r.converts, r.cashCents], [0, 0, 0]);
+  assert.deepEqual(r.offlineConverts, []);
+});
+
+test("offlineConvertIds: drops buyers and fully refunded clients, keeps the rest once", () => {
+  const ids = offlineConvertIds(
+    [
+      order(1, 5000),
+      order(2, 5000, { status: "refunded", refundedCents: 5000 }),
+      order(3, 5000, { refundedCents: 5000 }),
+      order(4, 5000, { refundedCents: 1000 }),
+      order(5, 5000, { status: "pending" }),
+    ],
+    [1, 2, 3, 4, 5, 6, 6],
+  );
+  assert.deepEqual(ids, [5, 6]);
 });
 
 test("a voucher-method payment is a redemption and is left out", () => {
