@@ -257,7 +257,7 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
       `Walk-in added during booking: ${walkInFirstName} ${input.walkIn?.lastName ?? ""}`.trim(),
       { clientId: createdWalkInId, walkIn: true },
     );
-    await fireTrigger("new_client_created", createdWalkInId);
+    void fireTrigger("new_client_created", createdWalkInId);
   }
   await logActivity("appointment.new", `Appointment booked for ${input.date} ${input.startTime}`, {
     appointmentId: apptId,

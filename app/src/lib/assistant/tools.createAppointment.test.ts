@@ -44,6 +44,7 @@ const requireLocal = createRequire(import.meta.url);
   const schema = requireLocal("../db/schema") as typeof import("@/lib/db/schema");
   const { eq } = requireLocal("drizzle-orm") as typeof import("drizzle-orm");
   const { executeTool, summarizeToolAction } = requireLocal("./tools") as typeof import("./tools");
+  const { checkBookingSlot } = requireLocal("../schedule") as typeof import("@/lib/schedule");
   const { usablePackages } = requireLocal("../packageBalance") as typeof import("@/lib/packageBalance");
   const { resolveEntryStageId } = requireLocal("../pipeline/stageRepo") as typeof import("@/lib/pipeline/stageRepo");
   const { currentStageRecord } = requireLocal("../pipeline/stage") as typeof import("@/lib/pipeline/stage");
@@ -118,6 +119,10 @@ const requireLocal = createRequire(import.meta.url);
       const before = apptCount();
       const clash = await call({ clientName: "Test Client", treatments: [massage.id], date: "2030-01-07", startTime: "09:30" });
       assert.ok(clash.error && clash.error.startsWith("Cannot book 2030-01-07 at 09:30:"), `a clash is refused: ${JSON.stringify(clash)}`);
+      const slotCheck = checkBookingSlot("2030-01-07", "09:30", 60, [massage.id]);
+      assert.equal(slotCheck.ok, false, "the slot check itself refuses the overlap");
+      assert.ok(slotCheck.reason, "the slot check gives a reason");
+      assert.equal(clash.error, `Cannot book 2030-01-07 at 09:30: ${slotCheck.reason}`, "the refusal carries the slot check's reason");
       assert.equal(apptCount(), before, "nothing written for the clash");
       assert.equal(left(), 1, "the refused booking holds no session");
 

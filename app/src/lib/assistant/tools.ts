@@ -60,6 +60,7 @@ import { checkProgramLimits, cleanLoad, type ProgramInput, type Section } from "
 import { dailyTarget, mealsBetween, targetSource } from "@/lib/meals";
 import { summarisePeriod } from "@/lib/mealsModel";
 import { runWithTenant } from "@/lib/db/tenant";
+import { db as scopedDb } from "@/lib/db";
 import { dublinDay } from "@/lib/cashModel";
 import { isMoneyReceived } from "@/lib/dashboard/metrics/finance";
 import { moneyReceivedBetween, receivedRowsForDays } from "@/lib/money/received";
@@ -192,13 +193,62 @@ export type { ToolArtifact, ToolResult, ToolContext };
  * Insertion order is preserved into WRITE_TOOLS; keep new tools grouped with
  * their agent.
  */
+/** "paid by card" / "paid by bank transfer" / "paid in cash"; anything else reads as cash, as the booking default does. */
+function methodName(method: string): string {
+  return method === "bank_transfer" ? "bank transfer" : method === "card" ? "card" : "cash";
+}
+function paidWords(method: string): string {
+  return method === "card" ? "paid by card" : method === "bank_transfer" ? "paid by bank transfer" : "paid in cash";
+}
+
+/** Scheduling mode for an Approve card. The card is built inside the tenant's run; with no tenant in scope it is unknown. */
+function packageSaleMode(): "appointments" | "timetable" | null {
+  try {
+    return getSchedulingMode();
+  } catch {
+    return null;
+  }
+}
+/** The list price of the clinic package template the name resolves to, or null when it does not resolve to one. */
+function packageTemplatePrice(term: string): number | null {
+  try {
+    const rows = scopedDb
+      .select()
+      .from(packageTemplates)
+      .where(and(eq(packageTemplates.isActive, true), like(packageTemplates.name, `%${term}%`)))
+      .limit(6)
+      .all();
+    const matched = findByTitle(rows.map((r) => ({ id: r.id, title: r.name })), term);
+    if (!matched || "ambiguous" in matched) return null;
+    return rows.find((r) => r.id === matched.id)?.priceEur ?? null;
+  } catch {
+    return null;
+  }
+}
+
 type SummarizeArgs = { v: (k: string) => string; who: string; input: Record<string, unknown> };
 type WriteToolMeta = { label: string; summarize?: (a: SummarizeArgs) => string };
 
 const WRITE_TOOL_META: Record<string, WriteToolMeta> = {
   create_calendar_event: { label: "Add calendar event", summarize: ({ v }) => `Add “${v("title")}” to the calendar${v("date") ? ` on ${v("date")}` : ""}` },
   create_client: { label: "Create client", summarize: ({ v, who }) => `Create client “${[v("firstName"), v("lastName")].filter(Boolean).join(" ") || who}”` },
-  create_appointment: { label: "Book appointment", summarize: ({ v, who, input }) => { const list = (Array.isArray(input.treatments) ? input.treatments : input.treatments != null ? [input.treatments] : []).map((t) => String(t).trim()).filter(Boolean); const names = list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0] ?? ""; const paid = v("paymentMethod") === "card" ? "paid by card" : v("paymentMethod") === "bank_transfer" ? "paid by bank transfer" : "paid in cash"; const pay = input.usePackage === false ? `, ${paid}${v("priceEur") ? ` (€${v("priceEur")})` : ""}` : ", using 1 prepaid session"; return `Book ${who || "an appointment"}${names ? ` for ${names}` : ""}${v("date") ? ` on ${v("date")}` : ""}${v("startTime") ? ` at ${v("startTime")}` : ""}${pay}`; } },
+  create_appointment: {
+    label: "Book appointment",
+    summarize: ({ v, who, input }) => {
+      const list = (Array.isArray(input.treatments) ? input.treatments : input.treatments != null ? [input.treatments] : []).map((t) => String(t).trim()).filter(Boolean);
+      const names = list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0] ?? "";
+      const pay = input.usePackage === false
+        ? `, ${paidWords(v("paymentMethod"))} ${v("priceEur") ? `(€${v("priceEur")})` : "(list price)"}`
+        : ", using 1 prepaid session";
+      return [
+        `Book ${who || "an appointment"}`,
+        names ? ` for ${names}` : "",
+        v("date") ? ` on ${v("date")}` : "",
+        v("startTime") ? ` at ${v("startTime")}` : "",
+        pay,
+      ].join("");
+    },
+  },
   log_payment: { label: "Log payment", summarize: ({ v, who }) => `Log a payment${v("amountEur") ? ` of €${v("amountEur")}` : ""}${who ? ` for ${who}` : ""}` },
   send_client_email: { label: "Send email", summarize: ({ v, who }) => `Send an email to ${who || "a client"}${v("subject") ? ` — “${v("subject")}”` : ""}` },
   add_food: { label: "Add food to library", summarize: ({ v }) => `Add food “${v("name")}” to the library` },
@@ -217,7 +267,19 @@ const WRITE_TOOL_META: Record<string, WriteToolMeta> = {
   cancel_class: { label: "Cancel class", summarize: ({ v }) => `Cancel a class${v("date") ? ` on ${v("date")}` : ""}` },
   cancel_booking: { label: "Cancel booking", summarize: ({ who }) => `Cancel ${who ? `${who}'s` : "a"} booking` },
   cancel_membership: { label: "Cancel membership", summarize: ({ who }) => `Cancel ${who ? `${who}'s` : "a"} membership` },
-  assign_package: { label: "Assign package", summarize: ({ v, who }) => `Give ${who || "a client"} the ${v("packageName") || "package"}${v("paymentMethod") === "card" ? ", paid by card" : v("paymentMethod") === "cash" ? ", paid in cash" : v("paymentMethod") === "bank_transfer" ? ", paid by bank transfer" : ""}` },
+  assign_package: {
+    label: "Assign package",
+    summarize: ({ v, who }) => {
+      const pkg = v("packageName") || "package";
+      const method = v("paymentMethod");
+      // A clinic sells the package and records the sale; a gym just gives the session package.
+      if (method && packageSaleMode() !== "timetable") {
+        const price = packageTemplatePrice(pkg);
+        return `Sell ${pkg} to ${who || "a client"} and record the sale (${methodName(method)}${price != null ? `, ${eur(price)}` : ""})`;
+      }
+      return `Give ${who || "a client"} the ${pkg}`;
+    },
+  },
   create_form: { label: "Create form", summarize: ({ v }) => `Create a form${v("title") ? ` “${v("title")}”` : ""}` },
   upload_invoices_to_drive: { label: "Upload invoices to Google Drive", summarize: () => "Upload the invoices to your Google Drive" },
 
@@ -496,7 +558,7 @@ export const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: "log_payment",
-    description: "Record a payment taken from a client. Confirm the amount and method first.",
+    description: "Record a payment taken from a client. Confirm the amount and method first. Selling a package with assign_package already records its payment; do not also log_payment for it.",
     input_schema: {
       type: "object",
       properties: {
@@ -833,13 +895,13 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "assign_package",
     description:
-      "Give a client a package from the catalogue, as the Packages screen does. On an appointments (clinic) account it sells them prepaid sessions of one treatment from a package template, with an expiry date, and records the sale as a payment of the package price. On a timetable (gym) account it gives them a session package, with its end date and activation from the plan.",
+      "Give a client a package from the catalogue, as the Packages screen does. On an appointments (clinic) account it sells them prepaid sessions of one treatment from a package template, with an expiry date, and records the sale as a payment of the package price, so paymentMethod is required there. Selling a package with assign_package already records the payment; do not also call log_payment for it. On a timetable (gym) account it gives them a session package, with its end date and activation from the plan, and takes no payment method.",
     input_schema: {
       type: "object",
       properties: {
         clientName: { type: "string" },
         packageName: { type: "string", description: "Name of an existing package (template or plan)." },
-        paymentMethod: { type: "string", enum: ["cash", "card", "bank_transfer"], description: "Clinic accounts: how the package was paid for (default card)." },
+        paymentMethod: { type: "string", enum: ["cash", "card", "bank_transfer"], description: "Clinic accounts only (required there): how the package was paid for. Leave out on timetable accounts." },
       },
       required: ["clientName", "packageName"],
     },
@@ -1647,7 +1709,7 @@ async function createAppointment(ctx: ToolContext, input: Record<string, unknown
     if (!res.ok) return JSON.stringify({ error: `Cannot book ${date} at ${start}: ${res.error}` });
     const paidWith = pkg
       ? `using 1 prepaid session from ${pkg.packageName} (${pkg.available - 1} left)`
-      : `${eur(res.totalPriceEur)} ${method === "bank_transfer" ? "bank transfer" : method}`;
+      : `${paidWords(method)} (${eur(res.totalPriceEur)})`;
     return JSON.stringify({
       result: `Booked ${c.name} for ${names} on ${date}, ${start} to ${res.endTime}, ${paidWith}.`,
       appointmentId: res.id,
@@ -2267,7 +2329,10 @@ async function assignPackage(ctx: ToolContext, input: Record<string, unknown>): 
     }
     if ("ambiguous" in matched) return JSON.stringify({ error: `Multiple packages match: ${matched.ambiguous.join(", ")}.` });
     const tpl = rows.find((r) => r.id === matched.id)!;
-    const method = (["cash", "card", "bank_transfer"] as const).find((m) => m === input.paymentMethod) ?? "card";
+    const method = (["cash", "card", "bank_transfer"] as const).find((m) => m === input.paymentMethod);
+    if (!method) {
+      return JSON.stringify({ error: `How was "${tpl.name}" paid for? Set paymentMethod to cash, card or bank_transfer (price ${eur(tpl.priceEur)}). It records the sale.` });
+    }
     return runWithTenant(ctx.tenantId, async () => {
       const packageId = createPackage({
         clientId: c.id,
@@ -2289,7 +2354,7 @@ async function assignPackage(ctx: ToolContext, input: Record<string, unknown>): 
         console.error("[pipeline] package payment hook failed:", err);
       }
       return JSON.stringify({
-        result: `Gave ${c.name} the "${tpl.name}" package (${tpl.totalSessions} sessions, use by ${expiryFromMonths(tpl.validityMonths)})${tpl.priceEur > 0 ? `, ${eur(tpl.priceEur)} ${method === "bank_transfer" ? "bank transfer" : method} recorded` : ""}.`,
+        result: `Gave ${c.name} the "${tpl.name}" package (${tpl.totalSessions} sessions, use by ${expiryFromMonths(tpl.validityMonths)})${tpl.priceEur > 0 ? `, ${paidWords(method)} (${eur(tpl.priceEur)}) recorded` : ""}.`,
       });
     });
   }

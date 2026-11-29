@@ -57,7 +57,7 @@ const requireLocal = createRequire(import.meta.url);
   const { db } = requireLocal("../db") as typeof import("@/lib/db");
   const schema = requireLocal("../db/schema") as typeof import("@/lib/db/schema");
   const { and, eq } = requireLocal("drizzle-orm") as typeof import("drizzle-orm");
-  const { executeTool } = requireLocal("./tools") as typeof import("./tools");
+  const { executeTool, summarizeToolAction } = requireLocal("./tools") as typeof import("./tools");
   const { resolveEntryStageId } = requireLocal("../pipeline/stageRepo") as typeof import("@/lib/pipeline/stageRepo");
   const { currentStageRecord } = requireLocal("../pipeline/stage") as typeof import("@/lib/pipeline/stage");
   const { setSchedulingMode } = requireLocal("../settings") as typeof import("@/lib/settings");
@@ -127,6 +127,17 @@ const requireLocal = createRequire(import.meta.url);
         .returning()
         .all();
       db.insert(schema.packageTemplates).values({ name: "Five pack", therapyId: massage.id, totalSessions: 5, priceEur: 350, validityMonths: 6 }).run();
+      // No payment method: refused, nothing written, so the approval card can always name the method.
+      const noMethod = await call("assign_package", { clientName: "Agent Made", packageName: "five PACK" });
+      assert.ok(noMethod.error?.includes("paymentMethod"), `a clinic sale without a method is refused: ${JSON.stringify(noMethod)}`);
+      assert.equal(db.select().from(schema.packages).where(eq(schema.packages.clientId, newId)).all().length, 0, "nothing sold on the refusal");
+      assert.equal(db.select().from(schema.payments).where(eq(schema.payments.clientId, newId)).all().length, 0, "no payment on the refusal");
+      // A lead for the client, to watch the sale move it.
+      const [saleLead] = db
+        .insert(schema.leads)
+        .values({ firstName: "Agent", lastName: "Made", source: "manual", clientId: newId, stageId: resolveEntryStageId() ?? undefined })
+        .returning()
+        .all();
       const clinicPkg = await call("assign_package", { clientName: "Agent Made", packageName: "five PACK", paymentMethod: "cash" });
       assert.ok(!clinicPkg.error, clinicPkg.error);
       const pk = db.select().from(schema.packages).where(eq(schema.packages.clientId, newId)).all();
@@ -135,6 +146,13 @@ const requireLocal = createRequire(import.meta.url);
       assert.ok(pk[0].expiryDate > pk[0].purchaseDate, "with an expiry date");
       const sale = db.select().from(schema.payments).where(and(eq(schema.payments.clientId, newId), eq(schema.payments.packageId, pk[0].id))).all();
       assert.deepEqual(sale.map((p) => [p.amountEur, p.paymentMethod]), [[350, "cash"]], "the sale is recorded");
+      assert.equal(db.select().from(schema.payments).where(eq(schema.payments.clientId, newId)).all().length, 1, "exactly one payment for the sale");
+      assert.equal(currentStageRecord(saleLead.id)?.role, "won", "the sale moves the lead card to won (onPaymentRecorded)");
+      assert.equal(
+        summarizeToolAction("assign_package", { clientName: "Agent Made", packageName: "five PACK", paymentMethod: "cash" }),
+        "Sell five PACK to Agent Made and record the sale (cash, €350.00)",
+        "the clinic card names the method and the price",
+      );
       assert.equal(db.select().from(schema.clientPackages).where(eq(schema.clientPackages.clientId, newId)).all().length, 0, "no gym package for a clinic");
 
       // ── assign_package, gym (timetable mode): a session package from the catalogue ──
@@ -142,13 +160,19 @@ const requireLocal = createRequire(import.meta.url);
       db.insert(schema.packagePlans)
         .values({ name: "Ten class pass", priceCents: 9000, sessionsQuantity: 10, expirationCount: 3, expirationInterval: "month", activateOnFirstBooking: true } as typeof schema.packagePlans.$inferInsert)
         .run();
-      const gymPkg = await call("assign_package", { clientName: "Agent Made", packageName: "Ten class" });
+      assert.equal(
+        summarizeToolAction("assign_package", { clientName: "Agent Made", packageName: "Ten class", paymentMethod: "card" }),
+        "Give Agent Made the Ten class",
+        "a gym card does not mention a payment method",
+      );
+      const gymPkg = await call("assign_package", { clientName: "Agent Made", packageName: "Ten class", paymentMethod: "card" });
       assert.ok(!gymPkg.error, gymPkg.error);
       const cp = db.select().from(schema.clientPackages).where(eq(schema.clientPackages.clientId, newId)).all();
       assert.equal(cp.length, 1, "a gym package row");
       assert.ok(cp[0].endDate && cp[0].endDate > cp[0].startDate, "with an end date");
       assert.equal(cp[0].activated, false, "activated on the first booking");
       assert.equal(db.select().from(schema.packages).where(eq(schema.packages.clientId, newId)).all().length, 1, "no new clinic package for a gym");
+      assert.equal(db.select().from(schema.payments).where(eq(schema.payments.clientId, newId)).all().length, 1, "a gym package adds no payment row");
 
       // ── assign_nutrition_plan / assign_workout_program ──
       db.insert(schema.nutritionPlans).values({ title: "Lean plan", type: "macro", status: "active" }).run();
