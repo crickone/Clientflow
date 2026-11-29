@@ -75,7 +75,7 @@ export async function fulfilCheckout(
     if (!client) {
       [client] = db
         .insert(clients)
-        .values({ firstName: firstName || "Online", lastName: lastName || "buyer", email, phone })
+        .values({ firstName: firstName || "Online", lastName: lastName || "", email, phone })
         .returning()
         .all();
     } else if (!client.phone && phone) {
