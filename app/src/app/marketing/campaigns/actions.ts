@@ -29,7 +29,7 @@ import { getCampaign, setCampaignAdSpend } from "@/lib/campaigns/store";
  * setCampaignBuildModel (Task 1) throws on any id outside CAMPAIGN_MODEL_CHOICES
  * (@/lib/campaigns/buildModel — the native-Anthropic Haiku/Sonnet/Opus subset
  * meteredCreate can actually run, NOT the full agent-chat MODEL_CATALOG).
- * Caught here — rather than left to propagate, as saveModel/saveCapEur do in
+ * Caught here — rather than left to propagate, as saveModel does in
  * agents/actions.ts — because those are called from CLIENT components that
  * wrap the call in try/catch and toast the error; this hub's selector is a
  * plain server-rendered `<form action={...}>` with no client JS to catch a

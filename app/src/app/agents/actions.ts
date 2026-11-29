@@ -5,7 +5,6 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin, getCurrentMembership } from "@/lib/auth";
 import { AGENT_CATALOG, updateAgentInstructions, updateAgentModel, updateAgentDisabledTools } from "@/lib/agents/registry";
 import { SPECIALISTS } from "@/lib/agents/specialists";
-import { setTenantCapCents } from "@/lib/ai/usage";
 import { candidateUrls, parseSkillMarkdown } from "@/lib/agents/skillImport";
 import { MAX_SKILL_BODY, type SkillLoadMode } from "@/lib/agents/skills.parse";
 import {
@@ -75,23 +74,6 @@ export async function saveDisabledTools(key: string, disabled: string[]): Promis
   updateAgentDisabledTools(tenantId, key, clean);
   revalidatePath(`/agents/${key}`);
 }
-
-/**
- * Batch 3bc (C4): the one admin control for the per-tenant monthly AI spend
- * cap — the agent pages' usage copy has long promised "raise the cap in
- * Settings" with nothing actually behind it (see AiCapError in
- * @/lib/ai/usage). `eur` is whatever the CapEditor's number input holds;
- * `setTenantCapCents` does the real bounds validation (€1-€1000, whole cents)
- * and its thrown error is left to propagate to the client's catch, same
- * pattern as `saveModel` above letting "Unsupported model" propagate.
- */
-export async function saveCapEur(eur: number): Promise<void> {
-  await requireAdmin();
-  const tenantId = getCurrentMembership()!.tenant.id;
-  setTenantCapCents(tenantId, Math.round(eur * 100));
-  revalidatePath("/agents");
-}
-
 
 /**
  * Which skills this agent is given.

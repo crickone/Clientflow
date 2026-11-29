@@ -49,7 +49,7 @@ const MAX_AI_AUTO_TOPUP_CENTS = 1_000_000;
 /** Thrown when a tenant is over its free tranche AND has no credits to cover further AI usage. */
 export class AiCreditsError extends Error {
   constructor(
-    message = "Your monthly free AI allowance is used up and there are no AI credits left. Top up your AI credits, or an admin can add some.",
+    message = "This month's AI allowance is used up and there are no AI credits left. Ask AdonisAgent to add more.",
   ) {
     super(message);
     this.name = "AiCreditsError";

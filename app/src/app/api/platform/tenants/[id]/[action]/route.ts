@@ -20,6 +20,7 @@ import {
 } from "@/lib/billing/engine";
 import { grantCredits, setMarketingSuspended } from "@/lib/email/credits";
 import { grantAiCredits, setAiSuspended } from "@/lib/ai/creditsLedger";
+import { MAX_CAP_CENTS, MIN_CAP_CENTS, setTenantCapCents } from "@/lib/ai/usage";
 import { clearTenantIncludedSends, setTenantIncludedSends } from "@/lib/email/included";
 import { ADDON_KEYS, isAddonKey, setAddonStatus, type AddonKey } from "@/lib/billing/addons";
 import { grantVoiceCredits, setVoiceSuspended } from "@/lib/voice/credits";
@@ -130,6 +131,14 @@ export async function POST(
           .parse(body);
         grantAiCredits(id, b.cents, actor);
         logEvent(id, "ai_credits_granted", { cents: b.cents }, actor);
+        break;
+      }
+      case "ai-cap": {
+        // The monthly free AI allowance the platform absorbs. Set here only:
+        // a business cannot change its own (2026-11-29).
+        const b = z.object({ capCents: z.number().int().min(MIN_CAP_CENTS).max(MAX_CAP_CENTS) }).parse(body);
+        setTenantCapCents(id, b.capCents);
+        logEvent(id, "ai_cap_changed", { capCents: b.capCents }, actor);
         break;
       }
       case "addon": {

@@ -81,7 +81,7 @@ function readLandscapeCache(): LandscapeCache | null {
  * to this page's own `requireAdminPage()` call — that call already redirects
  * any non-admin away before ANY of this component's JSX renders, so
  * `isAdmin` is always true in practice (same "admin-only by construction" as
- * marketing/campaigns/page.tsx and CapEditor on /agents); it's threaded
+ * marketing/campaigns/page.tsx); it's threaded
  * through explicitly anyway so the gate is legible at the component that
  * actually renders the write controls, matching the two new actions'
  * (./actions.ts) own `requireAdmin()` defence-in-depth.

@@ -36,7 +36,7 @@ export class AiCapError extends Error {
   // (429 / friendly message / best-effort null) keep working UNCHANGED now that
   // the model has moved from a hard cap to free-tranche-then-prepaid-credits.
   constructor(
-    message = "Your monthly free AI allowance is used up and there are no AI credits left. Top up your AI credits, or an admin can add some.",
+    message = "This month's AI allowance is used up and there are no AI credits left. Ask AdonisAgent to add more.",
   ) {
     super(message);
     this.name = "AiCapError";
@@ -129,7 +129,7 @@ export function getTenantCapCents(tenantId: number): number {
 
 /**
  * Admin-only setter — called from the Agents page's cap editor action (see
- * `saveCapEur` in @/app/agents/actions). Validates bounds itself, the same
+ * the console's ai-cap action in @/app/api/platform/tenants/[id]/[action]; a business cannot change its own allowance). Validates bounds itself, the same
  * reasoning as `updateAgentModel`'s allowlist living in the registry rather
  * than its action: every caller gets the guarantee, not just the one button
  * that happens to call it today.

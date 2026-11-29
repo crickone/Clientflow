@@ -20,6 +20,7 @@ export type TenantActionName =
   | "suspend-marketing"
   | "resume-marketing"
   | "grant-ai-credits"
+  | "ai-cap"
   | "suspend-ai"
   | "resume-ai"
   | "addon"
@@ -97,16 +98,16 @@ export async function grantCreditsAction(id: number, formData: FormData): Promis
   const euros = parseFloat(eurosRaw);
 
   if (!Number.isFinite(euros) || euros <= 0) {
-    redirect(`/gyms/${id}?error=${encodeURIComponent("Enter a valid, positive credit amount.")}`);
+    redirect(`/gyms/${id}/money?error=${encodeURIComponent("Enter a valid, positive credit amount.")}`);
   }
 
   const cents = Math.round(euros * 100);
   const r = await tenantAction(id, "grant-credits", { cents });
   if (!r.ok) {
-    redirect(`/gyms/${id}?error=${encodeURIComponent(r.error ?? "Failed to grant credits.")}`);
+    redirect(`/gyms/${id}/money?error=${encodeURIComponent(r.error ?? "Failed to grant credits.")}`);
   }
 
-  redirect(`/gyms/${id}?granted=1`);
+  redirect(`/gyms/${id}/money?granted=1`);
 }
 
 /**
@@ -120,16 +121,16 @@ export async function grantAiCreditsAction(id: number, formData: FormData): Prom
   const euros = parseFloat(eurosRaw);
 
   if (!Number.isFinite(euros) || euros <= 0) {
-    redirect(`/gyms/${id}?aiError=${encodeURIComponent("Enter a valid, positive credit amount.")}`);
+    redirect(`/gyms/${id}/money?aiError=${encodeURIComponent("Enter a valid, positive credit amount.")}`);
   }
 
   const cents = Math.round(euros * 100);
   const r = await tenantAction(id, "grant-ai-credits", { cents });
   if (!r.ok) {
-    redirect(`/gyms/${id}?aiError=${encodeURIComponent(r.error ?? "Failed to grant AI credits.")}`);
+    redirect(`/gyms/${id}/money?aiError=${encodeURIComponent(r.error ?? "Failed to grant AI credits.")}`);
   }
 
-  redirect(`/gyms/${id}?aiGranted=1`);
+  redirect(`/gyms/${id}/money?aiGranted=1`);
 }
 
 /**
@@ -142,16 +143,36 @@ export async function grantVoiceCreditsAction(id: number, formData: FormData): P
   const euros = parseFloat(eurosRaw);
 
   if (!Number.isFinite(euros) || euros <= 0) {
-    redirect(`/gyms/${id}?voiceError=${encodeURIComponent("Enter a valid, positive credit amount.")}`);
+    redirect(`/gyms/${id}/money?voiceError=${encodeURIComponent("Enter a valid, positive credit amount.")}`);
   }
 
   const cents = Math.round(euros * 100);
   const r = await tenantAction(id, "grant-voice-credits", { cents });
   if (!r.ok) {
-    redirect(`/gyms/${id}?voiceError=${encodeURIComponent(r.error ?? "Failed to grant voice credits.")}`);
+    redirect(`/gyms/${id}/money?voiceError=${encodeURIComponent(r.error ?? "Failed to grant voice credits.")}`);
   }
 
-  redirect(`/gyms/${id}?voiceGranted=1`);
+  redirect(`/gyms/${id}/money?voiceGranted=1`);
+}
+
+/**
+ * Set this tenant's monthly free AI allowance (euros in the form, cents on the
+ * wire): the AI usage the platform absorbs each month before prepaid credits
+ * are drawn. Only the console sets it; a business cannot change its own.
+ */
+export async function setAiCapAction(id: number, formData: FormData): Promise<void> {
+  const euros = parseFloat(String(formData.get("euros") ?? ""));
+
+  if (!Number.isFinite(euros) || euros < 1 || euros > 1000) {
+    redirect(`/gyms/${id}/money?aiError=${encodeURIComponent("Enter an allowance between 1 and 1000 euros.")}`);
+  }
+
+  const r = await tenantAction(id, "ai-cap", { capCents: Math.round(euros * 100) });
+  if (!r.ok) {
+    redirect(`/gyms/${id}/money?aiError=${encodeURIComponent(r.error ?? "Failed to set the AI allowance.")}`);
+  }
+
+  redirect(`/gyms/${id}/money?aiSaved=1`);
 }
 
 /**
@@ -163,13 +184,13 @@ export async function setVoiceCapAction(id: number, formData: FormData): Promise
   const euros = parseFloat(eurosRaw);
 
   if (!Number.isFinite(euros) || euros < 0) {
-    redirect(`/gyms/${id}?voiceError=${encodeURIComponent("Enter a valid, non-negative cap.")}`);
+    redirect(`/gyms/${id}/money?voiceError=${encodeURIComponent("Enter a valid, non-negative cap.")}`);
   }
 
   const r = await tenantAction(id, "voice-cap", { capCents: Math.round(euros * 100) });
   if (!r.ok) {
-    redirect(`/gyms/${id}?voiceError=${encodeURIComponent(r.error ?? "Failed to set the voice cap.")}`);
+    redirect(`/gyms/${id}/money?voiceError=${encodeURIComponent(r.error ?? "Failed to set the voice cap.")}`);
   }
 
-  redirect(`/gyms/${id}?voiceSaved=1`);
+  redirect(`/gyms/${id}/money?voiceSaved=1`);
 }

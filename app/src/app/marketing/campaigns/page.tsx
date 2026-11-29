@@ -42,7 +42,7 @@ export default async function MarketingCampaignsPage() {
   // below. requireAdminPage() above already redirects any non-admin away
   // before this line runs, so everything the rest of this component renders
   // — selector included — is admin-only by construction; no extra isAdmin
-  // check is needed here (same reasoning as CapEditor on /agents).
+  // check is needed here (same reasoning as the /agents page).
   const buildModel = await getCampaignBuildModel();
 
   // OpenRouter build models (DeepSeek / GLM) only run with OPENROUTER_API_KEY —

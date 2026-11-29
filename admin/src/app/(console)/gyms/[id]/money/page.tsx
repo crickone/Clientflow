@@ -12,6 +12,7 @@ import {
   tenantAction,
   grantCreditsAction,
   grantAiCreditsAction,
+  setAiCapAction,
   grantVoiceCreditsAction,
   setVoiceCapAction,
 } from "../actions";
@@ -43,6 +44,7 @@ export default async function GymMoneyPage(
       granted?: string;
       aiError?: string;
       aiGranted?: string;
+      aiSaved?: string;
       voiceError?: string;
       voiceGranted?: string;
       voiceSaved?: string;
@@ -316,6 +318,29 @@ export default async function GymMoneyPage(
 
           <GrantCreditsForm action={grantAiCreditsAction.bind(null, tenant.id)} noun="AI credits" />
 
+          <form
+            action={setAiCapAction.bind(null, tenant.id)}
+            style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}
+          >
+            <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Monthly free allowance (EUR)</span>
+              <input
+                className="input"
+                type="number"
+                step="1"
+                min="1"
+                max="1000"
+                name="euros"
+                defaultValue={(data.ai.freeTrancheCents / 100).toFixed(0)}
+                required
+                style={{ width: 140 }}
+              />
+            </label>
+            <button className="btn btn--sm" type="submit">
+              Set allowance
+            </button>
+          </form>
+
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             {data.ai.suspended ? (
               <ConfirmButton
@@ -342,6 +367,9 @@ export default async function GymMoneyPage(
           )}
           {searchParams.aiGranted && !searchParams.aiError && (
             <p style={{ margin: 0, color: "var(--green)", fontSize: 13 }}>AI credits granted.</p>
+          )}
+          {searchParams.aiSaved && !searchParams.aiError && (
+            <p style={{ margin: 0, color: "var(--green)", fontSize: 13 }}>AI allowance saved.</p>
           )}
 
           {data.ai.ledger.length > 0 && (

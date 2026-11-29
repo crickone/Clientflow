@@ -76,7 +76,7 @@ export function AiCreditsCard({
 
       <p style={{ margin: 0, fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
         Your first {eur(freeTrancheCents)} of AI usage each month is free. Beyond that, it draws down prepaid credits
-        {overTranche && balanceCents <= 0 ? " — you're out, so an admin can add credits (self-serve top-up is coming)." : "."}
+        {overTranche && balanceCents <= 0 ? ". You have none left. Ask AdonisAgent to add more." : "."}
       </p>
 
       {ledger.length > 0 && (
