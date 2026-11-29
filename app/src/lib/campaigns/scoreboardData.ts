@@ -8,6 +8,7 @@ import { countLeadsByCampaign } from "@/lib/leads";
 import { WON_ROLES, type StageRole } from "@/lib/pipeline/roles";
 import { normalizePhone } from "@/lib/whatsapp/phone";
 import { computeCampaignScoreboard, type Scoreboard } from "./scoreboard";
+import { campaignAdSpend } from "./metaSpend";
 
 // ── pure aggregation ────────────────────────────────────────────────────
 //
@@ -253,14 +254,15 @@ export async function gatherCampaignRevenue(
  * cost" can never disagree with the estimate line shown just above it.
  */
 export async function getCampaignScoreboard(
-  campaign: Pick<Campaign, "name" | "adSpendCents" | "startsOn">,
+  campaign: Pick<Campaign, "name" | "slug" | "adSpendCents" | "startsOn">,
   aiBuildCents: number,
 ): Promise<Scoreboard> {
-  const rev = await gatherCampaignRevenue(campaign.name, campaign.startsOn);
+  // Ad spend = what Meta says the campaign's ads spent + any other spend typed in by hand.
+  const [rev, spend] = await Promise.all([gatherCampaignRevenue(campaign.name, campaign.startsOn), campaignAdSpend(campaign)]);
   return computeCampaignScoreboard({
     leads: rev.leads,
     converts: rev.converts,
-    adSpendCents: campaign.adSpendCents,
+    adSpendCents: spend.totalCents,
     aiBuildCents,
     upfrontCashCents: rev.upfrontCashCents,
     mrrCents: rev.mrrCents,

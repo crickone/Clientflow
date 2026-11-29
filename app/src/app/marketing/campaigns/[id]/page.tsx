@@ -20,6 +20,7 @@ import type { CampaignAsset } from "@/lib/campaigns/store";
 import { getCampaignBuildModel, campaignModelLabel } from "@/lib/campaigns/buildModel";
 import { estimateCampaignTotalCents, formatCentsEur } from "@/lib/campaigns/costEstimate";
 import { getCampaignScoreboard } from "@/lib/campaigns/scoreboardData";
+import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { getBlogPost } from "@/lib/blog/posts";
 import { getSiteById } from "@/lib/cms/sites";
 import { parseEmailBody, parseLandingBody, parseSocialBody } from "@/lib/campaigns/assetBody";
@@ -193,7 +194,7 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
   // rather than letting getCampaignScoreboard recompute it, so the "AI build
   // cost" figure shown in the scoreboard can never disagree with the "Est.
   // build cost" line above — same model, same estimate, one call.
-  const scoreboard = await getCampaignScoreboard(campaign, estimateCents);
+  const [scoreboard, spend] = await Promise.all([getCampaignScoreboard(campaign, estimateCents), campaignAdSpend(campaign)]);
   // Gated on converts, not on roas/cfaCovered directly: gatherCampaignRevenue
   // always reports upfrontCashCents=0 when there are no converts yet, so if
   // ad spend is already set the plain roas/cfaCovered math below would render
@@ -467,7 +468,7 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
             <form action={setCampaignAdSpendAction} className="ch-spend">
               <input type="hidden" name="campaignId" value={campaign.id} />
               <label>
-                <span>Ad spend</span>
+                <span>Other ad spend (not on Meta)</span>
                 <span className="ch-spend-field">
                   €
                   <input type="number" name="adSpend" step="0.01" min="0" defaultValue={(campaign.adSpendCents / 100).toFixed(2)} />
@@ -477,6 +478,13 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
                 Save
               </Button>
             </form>
+            <p className="ch-note">
+              {spend.metaNote
+                ? `Meta ad spend: ${spend.metaNote}`
+                : spend.metaAds > 0
+                  ? `Meta ad spend ${formatCentsEur(spend.metaCents)} from ${spend.metaAds} ad${spend.metaAds === 1 ? "" : "s"} linking to this campaign's page, read from your ad account.`
+                  : "No Meta ads link to this campaign's page yet."}
+            </p>
             <p className="ch-note">
               AI build cost about {formatCentsEur(estimateCents)} on {modelLabel} · created {formatDate(campaign.createdAt)}
             </p>

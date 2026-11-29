@@ -5,6 +5,7 @@ import { requireAdminPage } from "@/lib/auth";
 import { findApprovedLandingAsset, getCampaignLandingUrl, listAssets, listCampaigns } from "@/lib/campaigns/store";
 import { getCampaignBuildModel, CAMPAIGN_MODEL_CHOICES } from "@/lib/campaigns/buildModel";
 import { gatherCampaignRevenue } from "@/lib/campaigns/scoreboardData";
+import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { computeCampaignScoreboard } from "@/lib/campaigns/scoreboard";
 import { estimateCampaignTotalCents } from "@/lib/campaigns/costEstimate";
 import { getCampaignEmailMetrics } from "@/lib/campaigns/emailMetrics";
@@ -85,11 +86,12 @@ export default async function MarketingCampaignsPage() {
       const assets = listAssets(c.id);
       const approved = assets.filter((a) => a.status === "approved").length;
 
-      const rev = await gatherCampaignRevenue(c.name, c.startsOn);
+      const [rev, spend] = await Promise.all([gatherCampaignRevenue(c.name, c.startsOn), campaignAdSpend(c)]);
       const sb = computeCampaignScoreboard({
         leads: rev.leads,
         converts: rev.converts,
-        adSpendCents: c.adSpendCents,
+        // Meta spend for this campaign's ads + any other spend typed in by hand.
+        adSpendCents: spend.totalCents,
         // Unused by this roll-up's OWN CFA/CAC/ROAS math (that derives from
         // ad spend/converts, not aiBuild) — the real estimate is computed
         // separately below and is what actually reaches CampaignMetrics.

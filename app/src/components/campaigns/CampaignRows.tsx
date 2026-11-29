@@ -177,7 +177,7 @@ function CampaignPanel({ m }: { m: CampaignMetrics }) {
           span={2}
           label="CAC"
           value={m.cacCents === null ? "—" : formatCentsEur(m.cacCents)}
-          subNote={m.cacCents === null ? "No sale yet" : undefined}
+          subNote={m.cacCents === null ? (m.converts > 0 ? "No ad spend yet" : "No sale yet") : undefined}
         />
         <BentoTile
           span={2}
