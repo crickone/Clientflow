@@ -2,6 +2,8 @@ import "server-only";
 import { and, desc, eq, gte, inArray, like, lte, or, sql } from "drizzle-orm";
 import { db } from "./db";
 import { bucketByDay, dublinDay, rangeBoundsMs } from "./cashModel";
+import { topSpenders } from "./dashboard/metrics/finance";
+import { clientMoneyReceived, moneyReceivedBetween, receivedRowsForDays } from "./money/received";
 import {
   activityLog,
   appointments,
@@ -80,11 +82,10 @@ export async function getClientStats(id: number) {
     .where(eq(sessions.clientId, id))
     .get()?.c ?? 0;
 
-  const totalSpend = db
-    .select({ s: sql<number>`coalesce(sum(${payments.amountEur}), 0)` })
-    .from(payments)
-    .where(eq(payments.clientId, id))
-    .get()?.s ?? 0;
+  // Money received from this client: cash, card and bank transfer payments plus
+  // vouchers they bought at the desk. Voucher and package payments are
+  // redemptions of money counted when sold (lib/money/received).
+  const totalSpend = clientMoneyReceived(id);
 
   const firstVisit = db
     .select({ d: sql<string>`min(${appointments.date})` })
@@ -259,7 +260,7 @@ export async function dashboardKpis() {
 
   // ─── REVENUE — three views ───────────────────────────────────────────
   // earnings (accrual): completed sessions today
-  // cash:               payments recorded today regardless of session date
+  // cash:               money received today (Irish day), regardless of session date
   // deferred:           prepaid obligations — unused package credits +
   //                     unredeemed vouchers
   const todaysEarnings = db
@@ -273,13 +274,8 @@ export async function dashboardKpis() {
     )
     .get()?.s ?? 0;
 
-  const todaysCash = db
-    .select({ s: sql<number>`coalesce(sum(${payments.amountEur}),0)` })
-    .from(payments)
-    .where(
-      sql`date(${payments.createdAt} / 1000, 'unixepoch') = ${today}`,
-    )
-    .get()?.s ?? 0;
+  const todayIrish = dublinDay(Date.now());
+  const todaysCash = moneyReceivedBetween(todayIrish, todayIrish).total;
 
   const deferredRevenue = prepaidOutstanding(today);
 
@@ -412,20 +408,15 @@ export function prepaidOutstanding(today: string = dublinDay(Date.now())): numbe
 }
 
 /**
- * Money taken in a period, by Irish day: every recorded payment (desk,
- * packages, vouchers and online sales alike), plus the online-sales part on
- * its own (paid campaign orders). Beside reportsSummary's earned revenue,
- * which only counts sessions done.
+ * Money taken in a period, by Irish day: money received (lib/money/received:
+ * cash, card and bank transfer payments plus gift vouchers sold), plus the
+ * online-sales part on its own (paid campaign orders less refunds, and paid
+ * voucher store orders). Beside reportsSummary's earned revenue, which only
+ * counts sessions done.
  */
 export async function cashReport(startIso: string, endIso: string) {
   const { from, to } = rangeBoundsMs(startIso, endIso);
-  const pays = db
-    .select({ at: payments.createdAt, amount: payments.amountEur })
-    .from(payments)
-    .where(and(gte(payments.createdAt, new Date(from)), lte(payments.createdAt, new Date(to))))
-    .all()
-    .map((r) => ({ at: r.at.getTime(), amount: r.amount }));
-  const days = bucketByDay(pays, startIso, endIso);
+  const received = moneyReceivedBetween(startIso, endIso);
   const orders = db
     .select({ at: offerOrders.paidAt, cents: sql<number>`${offerOrders.amountCents} - ${offerOrders.refundedCents}` })
     .from(offerOrders)
@@ -434,14 +425,16 @@ export async function cashReport(startIso: string, endIso: string) {
     .filter((o) => o.at !== null)
     .map((o) => ({ at: o.at as number, amount: o.cents / 100 }));
   const online = bucketByDay(orders, startIso, endIso);
+  const offerTotal = online.reduce((s, d) => s + d.total, 0);
   return {
-    days,
-    total: Math.round(days.reduce((s, d) => s + d.total, 0) * 100) / 100,
-    onlineTotal: Math.round(online.reduce((s, d) => s + d.total, 0) * 100) / 100,
-    onlineCount: orders.filter((o) => {
-      const d = dublinDay(o.at);
-      return d >= startIso && d <= endIso;
-    }).length,
+    days: received.days,
+    total: received.total,
+    onlineTotal: Math.round((offerTotal + received.onlineVoucherTotal) * 100) / 100,
+    onlineCount:
+      orders.filter((o) => {
+        const d = dublinDay(o.at);
+        return d >= startIso && d <= endIso;
+      }).length + received.onlineVoucherCount,
   };
 }
 
@@ -816,19 +809,8 @@ export async function leadConversionByTherapy(
 }
 
 export async function topClientsBySpend(startIso: string, endIso: string, limit = 10) {
-  const rows = db
-    .select({
-      clientId: payments.clientId,
-      total: sql<number>`coalesce(sum(${payments.amountEur}),0)`,
-    })
-    .from(payments)
-    .where(
-      sql`date(${payments.createdAt} / 1000, 'unixepoch') BETWEEN ${startIso} AND ${endIso}`,
-    )
-    .groupBy(payments.clientId)
-    .orderBy(desc(sql`sum(${payments.amountEur})`))
-    .limit(limit)
-    .all();
+  // Money received by Irish day (lib/money/received), so the totals match Reports' cash figure.
+  const rows = topSpenders(receivedRowsForDays(startIso, endIso), limit);
   if (!rows.length) return [];
   const cs = db
     .select()

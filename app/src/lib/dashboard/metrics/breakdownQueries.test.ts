@@ -96,22 +96,24 @@ const requireLocal = createRequire(import.meta.url);
       pay({ clientId: c.id, amountEur: 25, paymentMethod: "cash", notes: "Water bottle", createdAt: at(-1) });
       pay({ clientId: c.id, amountEur: 500, paymentMethod: "card", createdAt: at(-60) });
 
-      const from = at(-10).getTime();
-      const to = now + 1000;
-
-      const lines = q.paymentLines(from, to);
-      assert.equal(lines.length, 4, "the old payment is outside the range");
-      assert.deepEqual(lines.map((l) => l.clientName), ["Cat Test", "Cat Test", "Ann Test", "Ann Test"], "newest first, with names");
+      const lines = q.paymentLines(day(-10), day(0));
+      assert.equal(lines.length, 5, "four payments and the voucher sold; the old payment is outside the range");
+      assert.deepEqual(lines.map((l) => l.clientName).sort(), ["Ann Test", "Ann Test", "Cat Test", "Cat Test", "Pat"], "with names; a voucher bought with no client shows the buyer");
+      assert.deepEqual(lines.slice(0, 2).map((l) => l.clientName), ["Cat Test", "Cat Test"], "newest first");
       const forOf = (amount: number) => lines.find((l) => l.amount === amount)!.forWhat;
       assert.match(forOf(120), /^HBOT, PEMF on /, "an appointment payment names its services");
       assert.equal(forOf(300), "Five pack");
       assert.equal(forOf(40), "Gift voucher BV1");
       assert.equal(forOf(25), "Water bottle");
+      assert.equal(forOf(100), "Gift voucher BV1 sold at the desk", "a voucher sold is a line of its own");
+      assert.equal(lines.find((l) => l.amount === 100)!.clientId, null);
 
-      const tile = revenueSummary(fq.paymentsIn(from, to));
+      const tile = revenueSummary(fq.receivedIn(day(-10), day(0)));
       assert.equal(b.sumAmounts(b.revenueLines(lines)), tile.total, "Payments received rows add up to the tile");
       assert.equal(b.spendByClient(lines).length, tile.clients, "Spend per client lists the clients the average divides by");
-      assert.equal(b.sumAmounts(lines), 485, "All payments includes redemptions");
+      assert.equal(tile.total, 545, "card 120 + bank transfer 300 + cash 25 + voucher sold 100");
+      assert.equal(b.sumAmounts(b.spendByClient(lines).map((c) => ({ amount: c.total }))), tile.clientTotal, "Spend per client adds up to what the average divides");
+      assert.equal(b.sumAmounts(lines), 585, "All payments includes redemptions and the voucher sold");
 
       const pkgs = q.packagesWithCredit(today);
       assert.deepEqual(pkgs.map((p) => p.packageName), ["Five pack"], "expired and used-up packages are not owed");

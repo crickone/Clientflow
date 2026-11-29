@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   churnPct,
   gainedLostByBucket,
+  isMoneyReceived,
   isRevenueMethod,
   methodTotals,
   parseTherapyIds,
@@ -12,6 +13,7 @@ import {
   topSpenders,
   windowEndIso,
   wasActiveAt,
+  VOUCHER_SALE,
   type PaymentRow,
 } from "./finance";
 import { seriesBuckets } from "./stats";
@@ -23,8 +25,16 @@ assert.ok(isRevenueMethod("cash") && isRevenueMethod("card") && isRevenueMethod(
 assert.ok(!isRevenueMethod("voucher") && !isRevenueMethod("package"));
 
 const rows = [p(1, 50, "cash"), p(1, 30, "card"), p(2, 20.5, "bank_transfer"), p(3, 99, "voucher"), p(3, 40, "package")];
-assert.deepEqual(revenueSummary(rows), { total: 100.5, count: 3, clients: 2 }, "voucher and package are not revenue");
-assert.deepEqual(revenueSummary([]), { total: 0, count: 0, clients: 0 });
+assert.deepEqual(revenueSummary(rows), { total: 100.5, count: 3, clients: 2, clientTotal: 100.5 }, "voucher and package are not revenue");
+assert.deepEqual(revenueSummary([]), { total: 0, count: 0, clients: 0, clientTotal: 0 });
+
+// A gift voucher sold is money received; one with no client is in the total, not the per-client part.
+assert.ok(isMoneyReceived(VOUCHER_SALE) && isMoneyReceived("card") && !isMoneyReceived("voucher") && !isMoneyReceived("package"));
+assert.ok(!isRevenueMethod(VOUCHER_SALE), "a voucher sale is not a payment method");
+const withSales = [...rows, p(1, 25, VOUCHER_SALE), { clientId: null, amount: 60, method: VOUCHER_SALE, atMs: 0 }];
+assert.deepEqual(revenueSummary(withSales), { total: 185.5, count: 5, clients: 2, clientTotal: 125.5 });
+assert.deepEqual(topSpenders(withSales, 8), [{ clientId: 1, total: 105 }, { clientId: 2, total: 20.5 }], "a sale with no client is left out");
+assert.deepEqual(methodTotals([{ clientId: null, amount: 60, method: VOUCHER_SALE, atMs: 0 }]), [{ label: "Gift voucher sold", value: 60 }]);
 
 assert.deepEqual(topSpenders(rows, 8), [{ clientId: 1, total: 80 }, { clientId: 2, total: 20.5 }]);
 assert.equal(topSpenders(rows, 1).length, 1);

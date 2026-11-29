@@ -3,25 +3,24 @@ import "server-only";
 import { and, asc, eq, gte, inArray, isNotNull, lt, lte, ne, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
+import { receivedRowsForDays } from "@/lib/money/received";
 import { packageUtilization } from "@/lib/queries";
 import { parseTherapyIds, splitAcrossTherapies, topSpenders as topSpendersOf, type PaymentRow } from "./finance";
 
-const P = schema.payments;
 const V = schema.giftVouchers;
 const A = schema.appointments;
 const M = schema.clientMemberships;
 
-/** Payments created in [fromMs, toMs), only the columns the widgets need. */
-export function paymentsIn(fromMs: number, toMs: number): PaymentRow[] {
-  return db
-    .select({ clientId: P.clientId, amount: P.amountEur, method: P.paymentMethod, at: P.createdAt })
-    .from(P)
-    .where(and(gte(P.createdAt, new Date(fromMs)), lt(P.createdAt, new Date(toMs))))
-    .all()
-    .map((r) => ({ clientId: r.clientId, amount: r.amount, method: r.method, atMs: r.at.getTime() }));
+/**
+ * Every payment plus every gift voucher sold on the Irish days from
+ * fromIso to toIso (lib/money/received), each dated noon UTC of its Irish
+ * day. Sum money received with the finance.ts helpers (isMoneyReceived).
+ */
+export function receivedIn(fromIso: string, toIso: string): PaymentRow[] {
+  return receivedRowsForDays(fromIso, toIso);
 }
 
-/** Top spenders by revenue methods only (voucher and package redemptions excluded), with names. */
+/** Top spenders by money received (voucher and package redemptions excluded), with names. */
 export async function topSpenders(rows: PaymentRow[], limit: number): Promise<{ clientId: number; name: string; total: number }[]> {
   const top = topSpendersOf(rows, limit);
   if (top.length === 0) return [];

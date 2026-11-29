@@ -115,7 +115,7 @@ export default async function ReportsPage(props: Props) {
         <Stat
           label="Online sales"
           value={formatEur(cash.onlineTotal)}
-          detail={cash.onlineCount === 0 ? "None in this period" : `${cash.onlineCount} paid ${cash.onlineCount === 1 ? "order" : "orders"} from campaign pages`}
+          detail={cash.onlineCount === 0 ? "None in this period" : `${cash.onlineCount} paid ${cash.onlineCount === 1 ? "order" : "orders"} from campaign pages and gift vouchers`}
         />
         <Stat label="Earned" value={formatEur(summary.totalRevenue)} detail="From sessions done" />
         <Stat label="Prepaid, not yet used" value={formatEur(prepaid)} detail="Owed in sessions and vouchers, today" />

@@ -55,6 +55,9 @@ import { checkProgramLimits, cleanLoad, type ProgramInput, type Section } from "
 import { dailyTarget, mealsBetween, targetSource } from "@/lib/meals";
 import { summarisePeriod } from "@/lib/mealsModel";
 import { runWithTenant } from "@/lib/db/tenant";
+import { dublinDay } from "@/lib/cashModel";
+import { isMoneyReceived } from "@/lib/dashboard/metrics/finance";
+import { moneyReceivedBetween, receivedRowsForDays } from "@/lib/money/received";
 import { dateKey } from "@/lib/trainingProgress";
 import {
   SALES_TOOLS,
@@ -382,7 +385,7 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "financial_summary",
     description:
-      "The business's OWN recorded income (client payments) over the last N months — totals by month and by payment method. This is money taken in, not supplier invoices.",
+      "The business's OWN money received over the last N months: cash, card and bank transfer payments plus gift vouchers sold (voucher_sale), totals by month and by method. Voucher and package redemptions are listed apart and not counted. This is money taken in, not supplier invoices.",
     input_schema: {
       type: "object",
       properties: {
@@ -1149,11 +1152,9 @@ function businessOverview(ctx: ToolContext): string {
     .where(and(gte(appointments.date, today), lte(appointments.date, in7), ne(appointments.status, "cancelled")))
     .all();
 
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
-  const monthPays = db.select().from(payments).where(gte(payments.createdAt, monthStart)).all();
-  const monthRevenue = monthPays.reduce((s, p) => s + p.amountEur, 0);
+  // Money received this Irish calendar month to today (lib/money/received).
+  const todayIrish = dublinDay(now);
+  const month = moneyReceivedBetween(`${todayIrish.slice(0, 7)}-01`, todayIrish, db);
 
   const unreadEmails = db
     .select({ id: emailMessages.id })
@@ -1169,8 +1170,8 @@ function businessOverview(ctx: ToolContext): string {
     date: today,
     clients: clientCount,
     upcomingAppointments7d: upcoming.length,
-    revenueThisMonthEur: Number(monthRevenue.toFixed(2)),
-    paymentsThisMonth: monthPays.length,
+    revenueThisMonthEur: month.total,
+    paymentsThisMonth: month.count,
     unreadEmails,
     inboundWhatsApp7d: inbLead + inbClient,
   });
@@ -1332,19 +1333,40 @@ async function uploadInvoicesToDrive(ctx: ToolContext, months: number, extra: st
 
 function financialSummary(ctx: ToolContext, months: number): string {
   const db = tdb(ctx);
-  const since = new Date(Date.now() - Math.round(months * 30) * DAY);
-  const rows = db.select().from(payments).where(gte(payments.createdAt, since)).all();
+  // Money received (lib/money/received): cash, card and bank transfer payments
+  // plus gift vouchers sold, by Irish day. Voucher and package payments are
+  // redemptions of money counted when sold, so they are listed apart.
+  const endIso = dublinDay(Date.now());
+  const startIso = dublinDay(Date.now() - (Math.round(months * 30) - 1) * DAY);
+  // Each row is dated noon UTC of its Irish day, so its ISO month is the Irish month.
+  const rows = receivedRowsForDays(startIso, endIso, db);
   const byMonth: Record<string, number> = {};
   const byMethod: Record<string, number> = {};
+  const redemptions: Record<string, number> = {};
   let total = 0;
+  let count = 0;
   for (const p of rows) {
-    total += p.amountEur;
-    const m = p.createdAt.toISOString().slice(0, 7);
-    byMonth[m] = (byMonth[m] ?? 0) + p.amountEur;
-    byMethod[p.paymentMethod] = (byMethod[p.paymentMethod] ?? 0) + p.amountEur;
+    if (!isMoneyReceived(p.method)) {
+      redemptions[p.method] = (redemptions[p.method] ?? 0) + p.amount;
+      continue;
+    }
+    total += p.amount;
+    count++;
+    const m = new Date(p.atMs).toISOString().slice(0, 7);
+    byMonth[m] = (byMonth[m] ?? 0) + p.amount;
+    byMethod[p.method] = (byMethod[p.method] ?? 0) + p.amount;
   }
   const round = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Number(v.toFixed(2))]));
-  return JSON.stringify({ months, totalEur: Number(total.toFixed(2)), payments: rows.length, byMonth: round(byMonth), byMethod: round(byMethod) });
+  return JSON.stringify({
+    months,
+    from: startIso,
+    to: endIso,
+    totalEur: Number(total.toFixed(2)),
+    payments: count,
+    byMonth: round(byMonth),
+    byMethod: round(byMethod),
+    redemptionsNotCountedEur: round(redemptions),
+  });
 }
 
 function listAppointments(ctx: ToolContext, days: number): string {

@@ -5,7 +5,9 @@ import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { formatDate } from "@/lib/utils";
 import type { PackageCredit, PaymentLine, ServiceLine } from "./breakdown";
-import { METHOD_LABELS, parseTherapyIds, splitAcrossTherapies } from "./finance";
+import { dublinDay, rangeBoundsMs } from "@/lib/cashModel";
+import { voucherSalesIn } from "@/lib/money/received";
+import { METHOD_LABELS, VOUCHER_SALE, parseTherapyIds, splitAcrossTherapies } from "./finance";
 
 /**
  * The rows behind the money tiles. Each loader uses the same filters as the
@@ -42,8 +44,19 @@ function servicesLabel(ids: number[], therapies: Map<number, string>): string {
   return ids.map((id) => therapies.get(id) ?? "Removed service").join(", ");
 }
 
-/** Every payment created in [fromMs, toMs), newest first, with who paid and what for. */
-export function paymentLines(fromMs: number, toMs: number): PaymentLine[] {
+/**
+ * Every payment and every gift voucher sold on the Irish days from fromIso
+ * to toIso (the days lib/money/received counts), newest first, with who
+ * paid and what for.
+ */
+export function paymentLines(fromIso: string, toIso: string): PaymentLine[] {
+  const { from: fromMs, to } = rangeBoundsMs(fromIso, toIso);
+  const toMs = to + 1;
+  const onDays = (ms: number) => {
+    const d = dublinDay(ms);
+    return d >= fromIso && d <= toIso;
+  };
+  const sales = voucherSalesIn(fromMs, toMs).filter((v) => !v.cancelled && onDays(v.atMs));
   const rows = db
     .select({
       id: P.id,
@@ -59,10 +72,11 @@ export function paymentLines(fromMs: number, toMs: number): PaymentLine[] {
     .from(P)
     .where(and(gte(P.createdAt, new Date(fromMs)), lt(P.createdAt, new Date(toMs))))
     .orderBy(desc(P.createdAt), desc(P.id))
-    .all();
-  if (rows.length === 0) return [];
+    .all()
+    .filter((r) => onDays(r.at.getTime()));
+  if (rows.length === 0 && sales.length === 0) return [];
 
-  const names = clientNames(rows.map((r) => r.clientId));
+  const names = clientNames([...rows.map((r) => r.clientId), ...sales.flatMap((v) => (v.buyerClientId === null ? [] : [v.buyerClientId]))]);
   const therapies = therapyNames();
   const apptIds = rows.flatMap((r) => (r.appointmentId ? [r.appointmentId] : []));
   const pkgIds = rows.flatMap((r) => (r.packageId ? [r.packageId] : []));
@@ -79,7 +93,7 @@ export function paymentLines(fromMs: number, toMs: number): PaymentLine[] {
     voucherIds.length ? db.select({ id: V.id, code: V.code }).from(V).where(inArray(V.id, voucherIds)).all().map((v) => [v.id, v.code] as const) : [],
   );
 
-  return rows.map((r) => {
+  const paid = rows.map((r): PaymentLine => {
     let forWhat = "";
     const appt = r.appointmentId ? appts.get(r.appointmentId) : undefined;
     if (appt) forWhat = `${servicesLabel(parseTherapyIds(appt.ids), therapies)} on ${formatDate(`${appt.date}T12:00:00Z`)}`;
@@ -96,6 +110,17 @@ export function paymentLines(fromMs: number, toMs: number): PaymentLine[] {
       forWhat,
     };
   });
+  // A voucher sold writes no payment row; it is listed as one (method VOUCHER_SALE).
+  const sold = sales.map((v): PaymentLine => ({
+    id: v.voucherId ?? 0,
+    atMs: v.atMs,
+    clientId: v.buyerClientId,
+    clientName: (v.buyerClientId !== null && names.get(v.buyerClientId)) || v.buyerName,
+    method: VOUCHER_SALE,
+    amount: v.amount,
+    forWhat: [v.code ? `Gift voucher ${v.code}` : "Gift voucher", v.channel === "online" ? "sold online" : "sold at the desk"].join(" "),
+  }));
+  return [...paid, ...sold].sort((a, b) => b.atMs - a.atMs || b.id - a.id);
 }
 
 export const methodLabel = (m: string) => METHOD_LABELS[m] ?? m;

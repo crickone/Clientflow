@@ -4,7 +4,7 @@
  * Every total here is worked out the same way as the tile it opens from, so
  * the rows always add up to the number that was clicked.
  */
-import { isRevenueMethod } from "./finance";
+import { isMoneyReceived } from "./finance";
 
 /** One breakdown page per kind of money tile. */
 export const MONEY_VIEWS = ["payments", "cash", "clients", "deferred", "services", "packages"] as const;
@@ -29,19 +29,20 @@ export const NO_RANGE_VIEWS: readonly MoneyView[] = ["deferred", "packages"];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/** A payment, or a gift voucher sold (method VOUCHER_SALE, id = the voucher's id, clientId null when no client is on file). */
 export type PaymentLine = {
   id: number;
   atMs: number;
-  clientId: number;
+  clientId: number | null;
   clientName: string;
   method: string;
   amount: number;
   forWhat: string;
 };
 
-/** Only money received (cash, card, bank transfer), as the Payments received tile counts it. */
+/** Only money received (cash, card, bank transfer, gift vouchers sold), as the Payments received tile counts it. */
 export function revenueLines(lines: PaymentLine[]): PaymentLine[] {
-  return lines.filter((l) => isRevenueMethod(l.method));
+  return lines.filter((l) => isMoneyReceived(l.method));
 }
 
 export function sumAmounts(lines: Array<{ amount: number }>): number {
@@ -50,10 +51,11 @@ export function sumAmounts(lines: Array<{ amount: number }>): number {
 
 export type ClientSpend = { clientId: number; clientName: string; payments: number; total: number };
 
-/** Money received per client, largest first. */
+/** Money received per client, largest first. Lines with no client on file are left out. */
 export function spendByClient(lines: PaymentLine[]): ClientSpend[] {
   const by = new Map<number, ClientSpend>();
   for (const l of revenueLines(lines)) {
+    if (l.clientId === null) continue;
     const cur = by.get(l.clientId) ?? { clientId: l.clientId, clientName: l.clientName, payments: 0, total: 0 };
     cur.payments++;
     cur.total += l.amount;

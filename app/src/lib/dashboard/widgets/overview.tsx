@@ -39,10 +39,10 @@ export { fillDays };
 
 const kpis = (ctx: WidgetCtx) => cached(ctx, "dashboardKpis", dashboardKpis);
 
-/** Every payment on the Irish day, as the Cash today breakdown lists them. */
+/** Every payment and voucher sold on the day, as the Cash today breakdown lists them. */
 function todayCash(ctx: WidgetCtx): number {
   const r = resolveRange("today", ctx.now);
-  return sumAmounts(paymentLines(r.fromMs, r.toMs));
+  return sumAmounts(paymentLines(r.fromIso, r.toIso));
 }
 const gym = (ctx: WidgetCtx) => cached(ctx, "gymDashboard", getGymDashboard);
 

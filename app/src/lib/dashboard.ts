@@ -9,11 +9,12 @@ import {
   emailMessages,
   leads,
   membershipPlans,
-  payments,
   scheduledPosts,
   sessionBookings,
 } from "@/lib/db/schema";
 import { getCurrentTenant } from "@/lib/db/tenant";
+import { dublinDay } from "@/lib/cashModel";
+import { moneyReceivedBetween } from "@/lib/money/received";
 import { connectionProblems } from "@/lib/facebook/health";
 import { stuckLeadCounts } from "@/lib/facebook/leadQueue";
 
@@ -99,8 +100,9 @@ export function getGymDashboard(): GymDashboard {
     .where(and(gte(leads.createdAt, monthStart), eq(leads.inboxOnly, false)))
     .all().length;
 
-  const monthPays = db.select({ amount: payments.amountEur }).from(payments).where(gte(payments.createdAt, monthStart)).all();
-  const revenueThisMonthEur = monthPays.reduce((s, p) => s + p.amount, 0);
+  // Money received this Irish calendar month to today (lib/money/received).
+  const todayIrish = dublinDay(Date.now());
+  const revenueThisMonthEur = moneyReceivedBetween(`${todayIrish.slice(0, 7)}-01`, todayIrish).total;
 
   // Today's classes with booked counts.
   const rows = db

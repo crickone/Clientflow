@@ -13,37 +13,58 @@ export function isRevenueMethod(method: string): boolean {
   return (REVENUE_METHODS as readonly string[]).includes(method);
 }
 
+/**
+ * Not a payments row: a gift voucher sold (at the desk or online), shaped as a
+ * row by lib/money/receivedModel so the same helpers can sum it. A sale writes
+ * no payment row; its money is counted here, on the day it was sold.
+ */
+export const VOUCHER_SALE = "voucher_sale";
+
+/** Money received: a revenue-method payment or a gift voucher sold. */
+export function isMoneyReceived(method: string): boolean {
+  return isRevenueMethod(method) || method === VOUCHER_SALE;
+}
+
 export const METHOD_LABELS: Record<string, string> = {
   cash: "Cash",
   card: "Card",
   bank_transfer: "Bank transfer",
   voucher: "Voucher redeemed",
   package: "Package credit",
+  [VOUCHER_SALE]: "Gift voucher sold",
 };
 
-export type PaymentRow = { clientId: number; amount: number; method: string; atMs: number };
+/** clientId is null for a gift voucher sold with no client on file. */
+export type PaymentRow = { clientId: number | null; amount: number; method: string; atMs: number };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Sum and count of revenue payments, plus distinct paying clients. */
-export function revenueSummary(rows: PaymentRow[]): { total: number; count: number; clients: number } {
+/**
+ * Sum and count of money received, plus distinct paying clients and the part
+ * paid by them (`clientTotal`, so an average per client leaves out voucher
+ * sales with no client on file).
+ */
+export function revenueSummary(rows: PaymentRow[]): { total: number; count: number; clients: number; clientTotal: number } {
   let total = 0;
+  let clientTotal = 0;
   let count = 0;
   const clients = new Set<number>();
   for (const r of rows) {
-    if (!isRevenueMethod(r.method)) continue;
+    if (!isMoneyReceived(r.method)) continue;
     total += r.amount;
     count++;
+    if (r.clientId === null) continue;
+    clientTotal += r.amount;
     clients.add(r.clientId);
   }
-  return { total: round2(total), count, clients: clients.size };
+  return { total: round2(total), count, clients: clients.size, clientTotal: round2(clientTotal) };
 }
 
-/** Revenue per bucket, in bucket order. */
+/** Money received per bucket, in bucket order. */
 export function revenueByBucket(rows: PaymentRow[], buckets: Bucket[]): number[] {
   const out = new Array<number>(buckets.length).fill(0);
   for (const r of rows) {
-    if (!isRevenueMethod(r.method)) continue;
+    if (!isMoneyReceived(r.method)) continue;
     const i = bucketIndex(buckets, r.atMs);
     if (i >= 0) out[i] += r.amount;
   }
@@ -59,11 +80,11 @@ export function methodTotals(rows: PaymentRow[]): { label: string; value: number
     .sort((a, b) => b.value - a.value);
 }
 
-/** Revenue per client, largest first, capped at `limit`. */
+/** Money received per client, largest first, capped at `limit`. Rows with no client are left out. */
 export function topSpenders(rows: PaymentRow[], limit: number): { clientId: number; total: number }[] {
   const by = new Map<number, number>();
   for (const r of rows) {
-    if (isRevenueMethod(r.method)) by.set(r.clientId, (by.get(r.clientId) ?? 0) + r.amount);
+    if (r.clientId !== null && isMoneyReceived(r.method)) by.set(r.clientId, (by.get(r.clientId) ?? 0) + r.amount);
   }
   return [...by]
     .map(([clientId, total]) => ({ clientId, total: round2(total) }))

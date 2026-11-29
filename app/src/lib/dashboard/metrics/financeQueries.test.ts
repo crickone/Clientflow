@@ -70,7 +70,7 @@ const requireLocal = createRequire(import.meta.url);
       const from = at(-10).getTime();
       const to = now + 1000;
 
-      const rows = q.paymentsIn(from, to);
+      const rows = q.receivedIn(day(-10), day(0));
       assert.equal(rows.length, 5, "five payments in range, the old one excluded");
       assert.equal(rows.filter((r) => ["cash", "card", "bank_transfer"].includes(r.method)).reduce((s, r) => s + r.amount, 0), 180);
 
@@ -89,6 +89,12 @@ const requireLocal = createRequire(import.meta.url);
         code: "V3", purchaserName: "P", valueEur: 70, balanceEur: 70, isRedeemed: false,
         purchaseDate: day(-300), expiryDate: day(-5), createdAt: at(-300),
       } as never).run();
+      const withSale = q.receivedIn(day(-10), day(0));
+      assert.deepEqual(
+        withSale.filter((r) => r.method === "voucher_sale").map((r) => [r.clientId, r.amount]),
+        [[null, 100]],
+        "the desk voucher sold in range is money received; the older ones are outside the range",
+      );
       const v = q.voucherStats(from, to, today);
       assert.deepEqual(v, { outstanding: 60, soldCount: 1, soldValue: 100, redeemedCount: 1, redeemedValue: 50 }, "expired voucher is not outstanding");
 

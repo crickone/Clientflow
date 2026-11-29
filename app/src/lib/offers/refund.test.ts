@@ -14,7 +14,7 @@
 //   - a full refund moves the buyer's won lead to lost when they have no other
 //     money received, and leaves it in won when they do;
 //   - a partial refund on an older order with no payment id backfills it.
-// paymentsIn, cashReport().total and offerTotals are checked at each step.
+// receivedIn (the dashboard rows), cashReport().total and offerTotals are checked at each step.
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -48,7 +48,7 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
   const { saveStripeConnection, removeStripeConnection } = requireLocal("../stripe/connection") as typeof import("../stripe/connection");
   const store = requireLocal("./store") as typeof import("./store");
   const fulfil = requireLocal("./fulfil") as typeof import("./fulfil");
-  const { paymentsIn } = requireLocal("../dashboard/metrics/financeQueries") as typeof import("../dashboard/metrics/financeQueries");
+  const { receivedIn } = requireLocal("../dashboard/metrics/financeQueries") as typeof import("../dashboard/metrics/financeQueries");
   const { cashReport } = requireLocal("../queries") as typeof import("../queries");
   const webhook = requireLocal("../../app/api/stripe/webhook/route") as typeof import("../../app/api/stripe/webhook/route");
 
@@ -108,8 +108,7 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
       };
       const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
       const totals = async () => {
-        const now = Date.now();
-        const pays = paymentsIn(now - 86_400_000, now + 60_000);
+        const pays = receivedIn(today, today);
         return {
           paymentsIn: Math.round(pays.reduce((s, p) => s + p.amount, 0) * 100) / 100,
           cash: (await cashReport(today, today)).total,

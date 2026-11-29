@@ -11,7 +11,7 @@ import {
   churnCounts,
   membershipEvents,
   packageUse,
-  paymentsIn,
+  receivedIn,
   renewalsBetween,
   revenueByService,
   topSpenders,
@@ -26,7 +26,7 @@ import { moneyHref } from "../moneyHref";
 
 const payments = (ctx: WidgetCtx, previous = false) => {
   const r = previous ? ctx.previous : ctx.range;
-  return cached(ctx, `finance.payments:${r.fromMs}:${r.toMs}`, () => paymentsIn(r.fromMs, r.toMs));
+  return cached(ctx, `finance.payments:${r.fromIso}:${r.toIso}`, () => receivedIn(r.fromIso, r.toIso));
 };
 
 const noData = (text: string) => (
@@ -56,8 +56,8 @@ export const FINANCE_WIDGETS = {
       const cur = revenueSummary(await payments(ctx));
       const prev = revenueSummary(await payments(ctx, true));
       if (cur.clients === 0) return { value: "No payments", sub: ctx.range.label };
-      const avg = cur.total / cur.clients;
-      const prevAvg = prev.clients > 0 ? prev.total / prev.clients : 0;
+      const avg = cur.clientTotal / cur.clients;
+      const prevAvg = prev.clients > 0 ? prev.clientTotal / prev.clients : 0;
       return {
         value: formatEur(avg),
         sub: `across ${plural(cur.clients, "client", "clients")}`,

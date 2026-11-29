@@ -83,8 +83,8 @@ function Section({ title, note, children }: { title: string; note?: string; chil
   );
 }
 
-function ClientLink({ id, name }: { id: number; name: string }) {
-  return <Link href={`/clients/${id}`}>{name}</Link>;
+function ClientLink({ id, name }: { id: number | null; name: string }) {
+  return id === null ? <>{name}</> : <Link href={`/clients/${id}`}>{name}</Link>;
 }
 
 function PaymentsTable({ lines, empty }: { lines: PaymentLine[]; empty: string }) {
@@ -107,7 +107,7 @@ function PaymentsTable({ lines, empty }: { lines: PaymentLine[]; empty: string }
             </tr>
           ) : (
             lines.map((l) => (
-              <tr key={l.id}>
+              <tr key={`${l.method}:${l.id}`}>
                 <td className="dt-nowrap">
                   <div className="dt-cell">
                     <span className="dt-title">{dayFmt.format(new Date(l.atMs))}</span>
@@ -165,10 +165,10 @@ export default async function MoneyBreakdownPage(props: {
 
   let body: React.ReactNode;
   if (view === "payments" || view === "cash") {
-    const all = paymentLines(range.fromMs, range.toMs);
+    const all = paymentLines(range.fromIso, range.toIso);
     const lines = view === "payments" ? revenueLines(all) : all;
     const total = sumAmounts(lines);
-    const clients = new Set(lines.map((l) => l.clientId)).size;
+    const clients = new Set(lines.flatMap((l) => (l.clientId === null ? [] : [l.clientId]))).size;
     const summary = [
       { label: "Total", value: formatEur(total) },
       { label: "Payments", value: String(lines.length) },
@@ -203,7 +203,7 @@ export default async function MoneyBreakdownPage(props: {
       </>
     );
   } else if (view === "clients") {
-    const rows = spendByClient(paymentLines(range.fromMs, range.toMs));
+    const rows = spendByClient(paymentLines(range.fromIso, range.toIso));
     const total = sumAmounts(rows.map((r) => ({ amount: r.total })));
     body = (
       <>
