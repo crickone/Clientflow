@@ -24,7 +24,6 @@ import {
   clientMessages,
   clientNutritionPlans,
   clientWorkoutPrograms,
-  clientPackages,
   clients,
   emailMessages,
   foodLibrary,
@@ -34,6 +33,7 @@ import {
   leads,
   membershipPlans,
   packagePlans,
+  packageTemplates,
   nutritionDays,
   nutritionFoods,
   nutritionMeals,
@@ -149,8 +149,14 @@ import {
   listNoShowsTool,
   sendClientWhatsappTool,
 } from "@/lib/agents/tools.operations";
-import { resolveEntryStageId } from "@/lib/pipeline/stageRepo";
-import { recordStageEvent } from "@/lib/pipeline/stageEvents";
+import { fireTrigger } from "@/lib/automations";
+import { logActivity } from "@/lib/queries";
+import { upsertLead } from "@/lib/leads";
+import { assignMembership as assignMembershipPlan } from "@/lib/memberships";
+import { assignPackage as assignSessionPackage } from "@/lib/sessionPackages";
+import { createPackage, expiryFromMonths } from "@/lib/packages";
+import { getSchedulingMode } from "@/lib/settings";
+import { onPaymentRecorded } from "@/lib/pipeline/stage";
 import { appointmentStatusDates, membershipStatusDates } from "@/lib/statusDates";
 
 // `ToolArtifact`/`ToolResult`/`ToolContext` (incl. the `pendingWrites`/
@@ -211,7 +217,7 @@ const WRITE_TOOL_META: Record<string, WriteToolMeta> = {
   cancel_class: { label: "Cancel class", summarize: ({ v }) => `Cancel a class${v("date") ? ` on ${v("date")}` : ""}` },
   cancel_booking: { label: "Cancel booking", summarize: ({ who }) => `Cancel ${who ? `${who}'s` : "a"} booking` },
   cancel_membership: { label: "Cancel membership", summarize: ({ who }) => `Cancel ${who ? `${who}'s` : "a"} membership` },
-  assign_package: { label: "Assign package", summarize: ({ v, who }) => `Give ${who || "a client"} the ${v("packageName") || "package"}` },
+  assign_package: { label: "Assign package", summarize: ({ v, who }) => `Give ${who || "a client"} the ${v("packageName") || "package"}${v("paymentMethod") === "card" ? ", paid by card" : v("paymentMethod") === "cash" ? ", paid in cash" : v("paymentMethod") === "bank_transfer" ? ", paid by bank transfer" : ""}` },
   create_form: { label: "Create form", summarize: ({ v }) => `Create a form${v("title") ? ` “${v("title")}”` : ""}` },
   upload_invoices_to_drive: { label: "Upload invoices to Google Drive", summarize: () => "Upload the invoices to your Google Drive" },
 
@@ -689,7 +695,7 @@ export const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: "assign_membership",
-    description: "Give a client a membership from the plan catalogue (creates their membership record).",
+    description: "Give a client a membership from the plan catalogue, as the Memberships screen does: it sets the next billing date and refuses a second active copy of the same plan.",
     input_schema: {
       type: "object",
       properties: {
@@ -826,12 +832,14 @@ export const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: "assign_package",
-    description: "Give a client a session package/bundle from the package catalogue (creates their package record).",
+    description:
+      "Give a client a package from the catalogue, as the Packages screen does. On an appointments (clinic) account it sells them prepaid sessions of one treatment from a package template, with an expiry date, and records the sale as a payment of the package price. On a timetable (gym) account it gives them a session package, with its end date and activation from the plan.",
     input_schema: {
       type: "object",
       properties: {
         clientName: { type: "string" },
-        packageName: { type: "string", description: "Name of an existing package plan." },
+        packageName: { type: "string", description: "Name of an existing package (template or plan)." },
+        paymentMethod: { type: "string", enum: ["cash", "card", "bank_transfer"], description: "Clinic accounts: how the package was paid for (default card)." },
       },
       required: ["clientName", "packageName"],
     },
@@ -966,11 +974,11 @@ export async function executeTool(
       case "create_calendar_event":
         return { text: createCalendarEvent(ctx, input) };
       case "create_client":
-        return { text: createClientRecord(ctx, input) };
+        return { text: await createClientRecord(ctx, input) };
       case "create_appointment":
         return { text: await createAppointment(ctx, input) };
       case "log_payment":
-        return { text: logPayment(ctx, input) };
+        return { text: await logPayment(ctx, input) };
       case "send_client_email":
         return await sendClientEmailTool(ctx, input);
       case "add_food":
@@ -982,13 +990,13 @@ export async function executeTool(
       case "create_workout_program":
         return { text: createWorkoutProgram(ctx, input) };
       case "assign_nutrition_plan":
-        return { text: assignNutritionPlan(ctx, input) };
+        return { text: await assignNutritionPlan(ctx, input) };
       case "assign_workout_program":
-        return { text: assignWorkoutProgram(ctx, input) };
+        return { text: await assignWorkoutProgram(ctx, input) };
       case "create_lead":
-        return { text: createLead(ctx, input) };
+        return { text: await createLead(ctx, input) };
       case "assign_membership":
-        return { text: assignMembership(ctx, input) };
+        return { text: await assignMembership(ctx, input) };
       case "list_classes":
         return { text: listClasses(ctx, Number(input.days) || 14) };
       case "create_class":
@@ -1008,7 +1016,7 @@ export async function executeTool(
       case "cancel_membership":
         return { text: cancelMembership(ctx, input) };
       case "assign_package":
-        return { text: assignPackage(ctx, input) };
+        return { text: await assignPackage(ctx, input) };
       case "create_form":
         return { text: createForm(ctx, input) };
       case "list_leads":
@@ -1537,7 +1545,7 @@ function createCalendarEvent(ctx: ToolContext, input: Record<string, unknown>): 
   });
 }
 
-function createClientRecord(ctx: ToolContext, input: Record<string, unknown>): string {
+async function createClientRecord(ctx: ToolContext, input: Record<string, unknown>): Promise<string> {
   const db = tdb(ctx);
   const firstName = String(input.firstName || "").trim();
   const lastName = String(input.lastName || "").trim();
@@ -1552,6 +1560,11 @@ function createClientRecord(ctx: ToolContext, input: Record<string, unknown>): s
     })
     .returning({ id: clients.id })
     .get();
+  // As the New client form does: the activity log and the "New client" automation.
+  await runWithTenant(ctx.tenantId, async () => {
+    await logActivity("client.new", `New client added: ${firstName} ${lastName}`, { clientId: row.id });
+    await fireTrigger("new_client_created", row.id);
+  });
   return JSON.stringify({ result: `Created client ${firstName} ${lastName}.`, clientId: row.id });
 }
 
@@ -1642,7 +1655,7 @@ async function createAppointment(ctx: ToolContext, input: Record<string, unknown
   });
 }
 
-function logPayment(ctx: ToolContext, input: Record<string, unknown>): string {
+async function logPayment(ctx: ToolContext, input: Record<string, unknown>): Promise<string> {
   const db = tdb(ctx);
   const c = findOneClient(db, String(input.clientName || ""));
   if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}".` });
@@ -1654,6 +1667,14 @@ function logPayment(ctx: ToolContext, input: Record<string, unknown>): string {
     ? (String(input.method) as (typeof allowed)[number])
     : "card";
   db.insert(payments).values({ clientId: c.id, amountEur: amount, paymentMethod: method }).run();
+  // A payment moves the client's lead card (won, then repeat customer), as on the screens.
+  runWithTenant(ctx.tenantId, () => {
+    try {
+      onPaymentRecorded(c.id);
+    } catch (err) {
+      console.error("[pipeline] payment hook failed:", err);
+    }
+  });
   return JSON.stringify({ result: `Logged ${eur(amount)} (${method}) for ${c.name}.` });
 }
 
@@ -1895,7 +1916,7 @@ function findByTitle(
   return { id: rows[0].id, title: rows[0].title };
 }
 
-function assignNutritionPlan(ctx: ToolContext, input: Record<string, unknown>): string {
+async function assignNutritionPlan(ctx: ToolContext, input: Record<string, unknown>): Promise<string> {
   const db = tdb(ctx);
   const c = findOneClient(db, String(input.clientName || ""));
   if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}".` });
@@ -1917,10 +1938,11 @@ function assignNutritionPlan(ctx: ToolContext, input: Record<string, unknown>): 
     .get();
   if (existing) return JSON.stringify({ result: `${c.name} already has "${p.title}" assigned.` });
   db.insert(clientNutritionPlans).values({ clientId: c.id, planId: p.id }).run();
+  await runWithTenant(ctx.tenantId, () => fireTrigger("nutrition_plan_added", c.id));
   return JSON.stringify({ result: `Assigned "${p.title}" to ${c.name}.` });
 }
 
-function assignWorkoutProgram(ctx: ToolContext, input: Record<string, unknown>): string {
+async function assignWorkoutProgram(ctx: ToolContext, input: Record<string, unknown>): Promise<string> {
   const db = tdb(ctx);
   const c = findOneClient(db, String(input.clientName || ""));
   if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}".` });
@@ -1942,31 +1964,28 @@ function assignWorkoutProgram(ctx: ToolContext, input: Record<string, unknown>):
     .get();
   if (existing) return JSON.stringify({ result: `${c.name} already has "${p.title}" assigned.` });
   db.insert(clientWorkoutPrograms).values({ clientId: c.id, programId: p.id }).run();
+  await runWithTenant(ctx.tenantId, () => fireTrigger("workout_plan_added", c.id));
   return JSON.stringify({ result: `Assigned "${p.title}" to ${c.name}.` });
 }
 
-function createLead(ctx: ToolContext, input: Record<string, unknown>): string {
-  const db = tdb(ctx);
+async function createLead(ctx: ToolContext, input: Record<string, unknown>): Promise<string> {
   const first = str(input.firstName);
   const last = str(input.lastName);
   if (!first && !last) return JSON.stringify({ error: "A lead name is required." });
-  const row = db
-    .insert(leads)
-    .values({
+  // The same intake every lead goes through: board, entry stage and its
+  // history, assignee, call flow, follow-ups and the new-lead alert.
+  const { lead } = runWithTenant(ctx.tenantId, () =>
+    upsertLead({
       firstName: first,
       lastName: last,
       email: str(input.email),
       phone: str(input.phone),
       source: str(input.source) ?? "manual",
       notes: str(input.notes),
-      stageId: resolveEntryStageId() ?? undefined,
-    })
-    .returning({ id: leads.id, pipelineId: leads.pipelineId, stageId: leads.stageId })
-    .get();
-  if (row.stageId != null) {
-    recordStageEvent(db, { leadId: row.id, pipelineId: row.pipelineId, fromStageId: null, toStageId: row.stageId, actor: "agent" });
-  }
-  return JSON.stringify({ result: `Added lead ${[first, last].filter(Boolean).join(" ") || "(unnamed)"}.`, leadId: row.id });
+      actor: "agent",
+    }),
+  );
+  return JSON.stringify({ result: `Added lead ${[first, last].filter(Boolean).join(" ") || "(unnamed)"}.`, leadId: lead.id });
 }
 
 // ── Memberships + timetable ──────────────────────────────────────────────────
@@ -1977,7 +1996,7 @@ function addMinutes(hm: string, min: number): string {
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
 
-function assignMembership(ctx: ToolContext, input: Record<string, unknown>): string {
+async function assignMembership(ctx: ToolContext, input: Record<string, unknown>): Promise<string> {
   const db = tdb(ctx);
   const c = findOneClient(db, String(input.clientName || ""));
   if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}".` });
@@ -1994,9 +2013,9 @@ function assignMembership(ctx: ToolContext, input: Record<string, unknown>): str
   if ("ambiguous" in matched) return JSON.stringify({ error: `Multiple plans match: ${matched.ambiguous.join(", ")}.` });
   const plan = rows.find((r) => r.id === matched.id)!;
   const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(input.startDate || "")) ? String(input.startDate) : iso(new Date());
-  db.insert(clientMemberships)
-    .values({ membershipId: plan.id, clientId: c.id, membershipName: plan.name, priceCents: plan.priceCents, startDate, status: "active" })
-    .run();
+  // lib/memberships: refuses a second active copy and sets the next billing date.
+  const res = runWithTenant(ctx.tenantId, () => assignMembershipPlan({ membershipId: plan.id, clientId: c.id, startDate }));
+  if (!res.ok) return JSON.stringify({ error: `${c.name}: ${res.error}` });
   return JSON.stringify({ result: `Gave ${c.name} the "${plan.name}" membership (from ${startDate}).` });
 }
 
@@ -2224,14 +2243,60 @@ function cancelMembership(ctx: ToolContext, input: Record<string, unknown>): str
 
 // ── Packages + forms ─────────────────────────────────────────────────────────
 
-function assignPackage(ctx: ToolContext, input: Record<string, unknown>): string {
+async function assignPackage(ctx: ToolContext, input: Record<string, unknown>): Promise<string> {
   const db = tdb(ctx);
   const c = findOneClient(db, String(input.clientName || ""));
   if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}".` });
   if ("ambiguous" in c) return JSON.stringify({ error: `Multiple clients match: ${c.ambiguous.join(", ")}.` });
   const term = String(input.packageName || "").trim();
+  const mode = runWithTenant(ctx.tenantId, () => getSchedulingMode());
+  const today = iso(new Date());
+
+  if (mode === "appointments") {
+    // A clinic sells prepaid sessions of one treatment (Packages > Sell package): the package and its sale.
+    const rows = db
+      .select()
+      .from(packageTemplates)
+      .where(and(eq(packageTemplates.isActive, true), like(packageTemplates.name, `%${term}%`)))
+      .limit(6)
+      .all();
+    const matched = findByTitle(rows.map((r) => ({ id: r.id, title: r.name })), term);
+    if (!matched) {
+      const all = db.select({ name: packageTemplates.name }).from(packageTemplates).where(eq(packageTemplates.isActive, true)).all();
+      return JSON.stringify({ error: `No package matching "${term}". The packages are: ${all.map((r) => r.name).join(", ") || "none set up"}.` });
+    }
+    if ("ambiguous" in matched) return JSON.stringify({ error: `Multiple packages match: ${matched.ambiguous.join(", ")}.` });
+    const tpl = rows.find((r) => r.id === matched.id)!;
+    const method = (["cash", "card", "bank_transfer"] as const).find((m) => m === input.paymentMethod) ?? "card";
+    return runWithTenant(ctx.tenantId, async () => {
+      const packageId = createPackage({
+        clientId: c.id,
+        therapyId: tpl.therapyId,
+        packageName: tpl.name,
+        totalSessions: tpl.totalSessions,
+        pricePaidEur: tpl.priceEur,
+        expiryDate: expiryFromMonths(tpl.validityMonths),
+      });
+      if (tpl.priceEur > 0) {
+        db.insert(payments)
+          .values({ clientId: c.id, packageId, amountEur: tpl.priceEur, paymentMethod: method, notes: `Package: ${tpl.name}` })
+          .run();
+      }
+      await logActivity("package.sold", `Package sold: ${tpl.name}`, { packageId, clientId: c.id, voucherId: null });
+      try {
+        onPaymentRecorded(c.id);
+      } catch (err) {
+        console.error("[pipeline] package payment hook failed:", err);
+      }
+      return JSON.stringify({
+        result: `Gave ${c.name} the "${tpl.name}" package (${tpl.totalSessions} sessions, use by ${expiryFromMonths(tpl.validityMonths)})${tpl.priceEur > 0 ? `, ${eur(tpl.priceEur)} ${method === "bank_transfer" ? "bank transfer" : method} recorded` : ""}.`,
+      });
+    });
+  }
+
+  // A gym's session packages (Products > Packages): end date and activation from the plan.
   const rows = db
-    .select({ id: packagePlans.id, name: packagePlans.name, priceCents: packagePlans.priceCents, sessionsQuantity: packagePlans.sessionsQuantity, unlimitedSessions: packagePlans.unlimitedSessions })
+    .select({ id: packagePlans.id, name: packagePlans.name, sessionsQuantity: packagePlans.sessionsQuantity, unlimitedSessions: packagePlans.unlimitedSessions })
     .from(packagePlans)
     .where(like(packagePlans.name, `%${term}%`))
     .limit(6)
@@ -2240,18 +2305,8 @@ function assignPackage(ctx: ToolContext, input: Record<string, unknown>): string
   if (!matched) return JSON.stringify({ error: `No package matching "${term}". Check the name.` });
   if ("ambiguous" in matched) return JSON.stringify({ error: `Multiple packages match: ${matched.ambiguous.join(", ")}.` });
   const plan = rows.find((r) => r.id === matched.id)!;
-  db.insert(clientPackages)
-    .values({
-      packageId: plan.id,
-      clientId: c.id,
-      packageName: plan.name,
-      priceCents: plan.priceCents,
-      sessionsTotal: plan.unlimitedSessions ? 0 : plan.sessionsQuantity,
-      unlimitedSessions: plan.unlimitedSessions,
-      startDate: iso(new Date()),
-      status: "active",
-    })
-    .run();
+  const res = runWithTenant(ctx.tenantId, () => assignSessionPackage({ packageId: plan.id, clientId: c.id, startDate: today }));
+  if (!res.ok) return JSON.stringify({ error: `${c.name}: ${res.error}` });
   return JSON.stringify({ result: `Gave ${c.name} the "${plan.name}" package${plan.unlimitedSessions ? " (unlimited sessions)" : ` (${plan.sessionsQuantity} sessions)`}.` });
 }
 

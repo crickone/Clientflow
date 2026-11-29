@@ -11,6 +11,7 @@ import { logActivity } from "@/lib/queries";
 import { appointmentStatusDates } from "@/lib/statusDates";
 import { checkBookingSlot } from "@/lib/schedule";
 import { onAppointmentBooked, onPaymentRecorded } from "@/lib/pipeline/stage";
+import { fireTrigger } from "@/lib/automations";
 import { createPackage, expiryFromMonths } from "@/lib/packages";
 import { formatDate } from "@/lib/utils";
 
@@ -256,6 +257,7 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
       `Walk-in added during booking: ${walkInFirstName} ${input.walkIn?.lastName ?? ""}`.trim(),
       { clientId: createdWalkInId, walkIn: true },
     );
+    await fireTrigger("new_client_created", createdWalkInId);
   }
   await logActivity("appointment.new", `Appointment booked for ${input.date} ${input.startTime}`, {
     appointmentId: apptId,

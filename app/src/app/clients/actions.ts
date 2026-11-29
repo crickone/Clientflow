@@ -199,6 +199,7 @@ export async function quickAddClientAction(formData: FormData) {
   await logActivity("client.new", `New client added: ${parsed.firstName} ${parsed.lastName}`, {
     clientId: created.id,
   });
+  await fireTrigger("new_client_created", created.id);
   revalidatePath("/clients");
   revalidatePath("/packages/new");
   return created;

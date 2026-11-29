@@ -14,12 +14,18 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 
+// fireTrigger is spied on (the real one sends email): a first purchase by a new buyer fires "new client".
+const fired: Array<[string, number]> = [];
 type Loader = (request: string, ...rest: unknown[]) => unknown;
 const mod = Module as unknown as { _load: Loader };
 const realLoad = mod._load;
 mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
   if (request === "react") return { cache: (fn: unknown) => fn };
   if (request === "next/navigation") return { redirect: () => { throw new Error("redirect stub"); } };
+  if (request === "@/lib/automations") {
+    const real = realLoad.call(this, request, ...rest) as Record<string, unknown>;
+    return { ...real, fireTrigger: async (key: string, clientId: number) => { fired.push([key, clientId]); } };
+  }
   return realLoad.call(this, request, ...rest);
 };
 
@@ -133,6 +139,8 @@ const requireLocal = createRequire(import.meta.url);
       const stage = tdb.select().from(schema.pipelineStages).where(eq(schema.pipelineStages.id, cards[0].stageId!)).get();
       assert.equal(stage?.role, "repeat", "and it moved to Repeat customer");
       assert.equal((cards[0].notes ?? "").split("Bought").length - 1, 2, "both purchases on the card");
+      const twiceClient = cards[0].clientId!;
+      assert.equal(fired.filter(([k, id]) => k === "new_client_created" && id === twiceClient).length, 1, "the new client automation fires on the first purchase only");
       // The unfinished-checkout card for the same person becomes the sale, not a second card.
       await buy("cs_maeve", "maeve@example.ie");
       assert.equal(tdb.select().from(schema.leads).where(sql`lower(${schema.leads.email}) = 'maeve@example.ie'`).all().length, 1, "the checkout card is the buyer's card");

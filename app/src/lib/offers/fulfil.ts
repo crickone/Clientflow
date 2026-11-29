@@ -17,6 +17,7 @@ import { WON_ROLES } from "@/lib/pipeline/roles";
 import { isRevenueMethod } from "@/lib/dashboard/metrics/finance";
 import { splitFullName } from "@/lib/humanName";
 import { logActivity } from "@/lib/queries";
+import { fireTrigger } from "@/lib/automations";
 import { notifyOfferSale } from "@/lib/notifications/notify";
 import { renderEmailShell, sendEmailForTenant, textToParagraphs } from "@/lib/email";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
@@ -72,6 +73,7 @@ export async function fulfilCheckout(
     let client = email
       ? db.select().from(clients).where(sql`lower(${clients.email}) = ${email}`).get()
       : undefined;
+    const newClient = !client;
     if (!client) {
       [client] = db
         .insert(clients)
@@ -192,6 +194,8 @@ export async function fulfilCheckout(
       person: { email, phone: phone || null, firstName: firstName || null, lastName: lastName || null },
       contentName: offer?.title ?? "Offer",
     });
+    // A buyer who was not a client yet gets the "New client" automation, as a client added on the screen does.
+    if (newClient) await fireTrigger("new_client_created", client.id);
     await logActivity("offer_sale", `${fullName || email || "Someone"} bought ${offer?.title ?? "an offer"} online (${formatEur(order.amountCents)})`, { orderId: order.id, clientId: client.id });
     // Only this caller won the claim above, so the admins hear about it once.
     notifyOfferSale({

@@ -6,6 +6,7 @@ import { appointments, clients, leads } from "@/lib/db/schema";
 import { checkBookingSlot } from "@/lib/schedule";
 import { appointmentStatusDates } from "@/lib/statusDates";
 import { onAppointmentBooked } from "@/lib/pipeline/stage";
+import { fireTrigger } from "@/lib/automations";
 import { consultationConfig } from "./availability";
 import { hmToMin, minToHm } from "./freeSlots";
 
@@ -59,6 +60,7 @@ export function bookConsultation(input: BookInput): BookResult {
   }
 
   let result: BookResult;
+  let createdClient = false;
   try {
     result = db.transaction((tx) => {
       // Re-validate against the live diary, inside the transaction.
@@ -84,6 +86,7 @@ export function bookConsultation(input: BookInput): BookResult {
           .returning({ id: clients.id })
           .all();
         clientId = inserted[0]!.id;
+        createdClient = true;
         tx.update(leads).set({ clientId, updatedAt: new Date() }).where(eq(leads.id, lead.id)).run();
       }
 
@@ -129,6 +132,9 @@ export function bookConsultation(input: BookInput): BookResult {
     } catch {
       // Best-effort. The appointment is the thing that matters.
     }
+    // A lead that became a client here gets the "New client" automation, as
+    // a client added on the screen does. fireTrigger never throws.
+    if (createdClient) void fireTrigger("new_client_created", result.clientId);
   }
   return result;
 }
