@@ -7,7 +7,9 @@ import { getCampaign, listContactTags, resolveAudience } from "@/lib/marketing/c
 import { getSendingDomain } from "@/lib/marketing/domains";
 import { lastScheduleError } from "@/lib/marketing/schedule";
 import { ScheduleSendCard } from "@/components/campaigns/ScheduleSendCard";
-import { getCampaignSendCounts } from "@/lib/marketing/events";
+import { getSendStats } from "@/lib/marketing/sendStats";
+import type { SendStats } from "@/lib/marketing/sendStatsModel";
+import { getTenantDbById } from "@/lib/db/tenant";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { CampaignEditor } from "@/components/campaigns/CampaignEditor";
 import { Button } from "@/components/ui/Button";
@@ -15,11 +17,9 @@ import { Card, CardLabel, CardValue } from "@/components/ui/Card";
 
 export const dynamic = "force-dynamic";
 
-// Delivery-stats tiles, in funnel order. Keyed to campaign_sends.status
-// (schema.ts) — 'queued' is omitted deliberately: the send pipeline (Task 5)
-// never actually inserts a row with that status (every insert is 'sent' or
-// 'failed' at send time), so it would only ever read 0.
-const STAT_ITEMS: { key: string; label: string }[] = [
+// Delivery-stats tiles, in funnel order. Cumulative by send (sendStatsModel):
+// an email that was opened and clicked counts in Delivered, Opened and Clicked.
+const STAT_ITEMS: { key: keyof SendStats; label: string }[] = [
   { key: "sent", label: "Sent" },
   { key: "delivered", label: "Delivered" },
   { key: "opened", label: "Opened" },
@@ -51,12 +51,11 @@ export default async function CampaignDetailPage(
   // (already parsed) audience field.
   const recipientCount = resolveAudience(campaign).emails.length;
 
-  // Live delivery stats (Task 7) — queried fresh from campaign_sends every
-  // render rather than trusting the campaign's persisted `stats` JSON, so
-  // this never shows numbers staler than the DB itself. Only meaningful once
-  // a campaign has left 'draft' (nothing has been sent yet before that).
+  // Live delivery stats, read fresh from campaign_sends + email_events every
+  // render rather than the campaign's persisted `stats` JSON. Only meaningful
+  // once a campaign has left 'draft' (nothing has been sent yet before that).
   const showStats = campaign.status !== "draft";
-  const counts = showStats ? getCampaignSendCounts(tenantId, id) : null;
+  const counts = showStats ? getSendStats(getTenantDbById(tenantId), [id]) : null;
 
   return (
     <div className="app-page" style={{ maxWidth: 900 }}>
@@ -97,7 +96,7 @@ export default async function CampaignDetailPage(
           >
             {STAT_ITEMS.map(({ key, label }) => (
               <div key={key}>
-                <CardValue style={{ fontSize: 28 }}>{(counts[key] ?? 0).toLocaleString()}</CardValue>
+                <CardValue style={{ fontSize: 28 }}>{counts[key].toLocaleString()}</CardValue>
                 <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 4 }}>{label}</div>
               </div>
             ))}

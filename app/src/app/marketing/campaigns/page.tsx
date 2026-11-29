@@ -8,7 +8,7 @@ import { gatherCampaignRevenue } from "@/lib/campaigns/scoreboardData";
 import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { computeCampaignScoreboard } from "@/lib/campaigns/scoreboard";
 import { estimateCampaignTotalCents } from "@/lib/campaigns/costEstimate";
-import { getCampaignEmailMetrics } from "@/lib/campaigns/emailMetrics";
+import { campaignFollowUpEmailsSent, getCampaignEmailMetrics } from "@/lib/campaigns/emailMetrics";
 import { campaignPageViews, computePanelMetrics, type CampaignMetrics } from "@/lib/campaigns/panelMetrics";
 import { landingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -149,6 +149,7 @@ export default async function MarketingCampaignsPage() {
         assets: { approved, total: assets.length },
         aiBuildCents,
         email,
+        followUpEmailsSent: campaignFollowUpEmailsSent(c),
         landingUrl,
         ...derived,
       } satisfies CampaignMetrics;

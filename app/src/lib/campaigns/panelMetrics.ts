@@ -103,6 +103,8 @@ export interface CampaignMetrics extends PanelMetricsDerived {
 
   /** Null when no campaign email has been sent yet for this campaign. */
   email: CampaignEmailMetrics | null;
+  /** Sign-up follow-up emails sent to this campaign's leads (campaignFollowUpEmailsSent). */
+  followUpEmailsSent: number;
 
   /** Best-effort public landing-page URL (buildCampaignLandingUrl) — null pre-launch or with no CMS site yet. */
   landingUrl: string | null;

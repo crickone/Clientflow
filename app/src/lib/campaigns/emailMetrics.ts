@@ -1,7 +1,15 @@
 import "server-only";
 
+import { and, eq, inArray } from "drizzle-orm";
+
+import { db, schema } from "@/lib/db";
+import type { Campaign } from "@/lib/db/schema";
+import { NURTURE_TRIGGER_KEY } from "@/lib/automations/nurture";
 import { getCampaign as getEmailCampaign } from "@/lib/marketing/campaigns";
+import { getSendStats } from "@/lib/marketing/sendStats";
+import { clickRatePct, openRatePct } from "@/lib/marketing/sendStatsModel";
 import type { CampaignAsset } from "@/lib/campaigns/store";
+import { campaignLeadScope } from "@/lib/campaigns/scoreboardData";
 
 /**
  * Send/open/click metrics for a Campaign-Engine campaign's EMAIL asset(s),
@@ -11,7 +19,9 @@ import type { CampaignAsset } from "@/lib/campaigns/store";
  * email campaign (materialiseAsset -> materialiseEmail,
  * lib/campaigns/materialise.ts:171-190, which stamps `externalKind =
  * "email_campaign"` / `externalId = <email campaign id>` back onto the
- * asset) — this is the read side of that link.
+ * asset) — this is the read side of that link. Counts are cumulative by
+ * send (lib/marketing/sendStatsModel): an email opened and clicked counts in
+ * delivered, opened and clicked. Sent leaves out failed sends.
  */
 export interface CampaignEmailMetrics {
   sent: number;
@@ -22,50 +32,6 @@ export interface CampaignEmailMetrics {
   openRatePct: number | null;
   /** null when nothing has delivered yet (divide-by-zero guard) — UI shows "—". */
   clickRatePct: number | null;
-}
-
-/**
- * Pull `{counts}` out of a marketing CampaignRecord's `stats` field — the
- * JSON blob recomputeCampaignStats (lib/marketing/events.ts) writes as
- * `{counts: Record<status, number>, note?: string}` every time a Mailgun
- * event lands. `stats` is already parsed to `Record<string, unknown> | null`
- * by lib/marketing/campaigns.ts's own toRecord/parseStats, so this just reads
- * the nested `counts` object defensively — `null` (never sent), a malformed
- * blob, or a missing `counts` key all degrade to `{}` rather than throwing.
- */
-function extractCounts(stats: Record<string, unknown> | null): Record<string, unknown> {
-  if (!stats) return {};
-  const counts = (stats as { counts?: unknown }).counts;
-  return counts && typeof counts === "object" && !Array.isArray(counts) ? (counts as Record<string, unknown>) : {};
-}
-
-function numAt(counts: Record<string, unknown>, key: string): number {
-  const v = counts[key];
-  return typeof v === "number" && Number.isFinite(v) ? v : 0;
-}
-
-/**
- * Sum every bucket in a `campaign_sends` status-counts object — i.e. every
- * row that was ever created for this email campaign, regardless of which
- * status it currently sits in. This is what "sent" means here (total
- * recipients attempted), NOT the literal `counts.sent` bucket: a
- * `campaign_sends` row is a SINGLE mutable status field that moves forward
- * through the funnel (sent -> delivered -> opened -> clicked, or sideways
- * into bounced/complained/unsubscribed/failed — see events.ts's
- * shouldApplyStatus/PROGRESS_RANK), so a fully-opened send has already left
- * the `sent` bucket entirely. Reading `counts.sent` alone would make "Sent"
- * shrink toward 0 as a campaign performs BETTER, which reads as broken next
- * to a healthy open/click rate. Summing every bucket instead gives a stable
- * total that only grows, matching how "Sent" reads on the /campaigns email
- * list itself (every bucket on that page's own stat grid is a subset of the
- * same total universe of rows).
- */
-function totalSent(counts: Record<string, unknown>): number {
-  let total = 0;
-  for (const v of Object.values(counts)) {
-    if (typeof v === "number" && Number.isFinite(v)) total += v;
-  }
-  return total;
 }
 
 /**
@@ -88,33 +54,43 @@ export function getCampaignEmailMetrics(campaignAssets: CampaignAsset[]): Campai
     );
     if (emailAssets.length === 0) return null;
 
-    let sent = 0;
-    let delivered = 0;
-    let opened = 0;
-    let clicked = 0;
+    // Dangling links (deleted email campaign) contribute nothing.
+    const ids = emailAssets.map((a) => a.externalId).filter((id) => getEmailCampaign(id) != null);
+    const stats = getSendStats(db, ids);
 
-    for (const asset of emailAssets) {
-      const emailCampaign = getEmailCampaign(asset.externalId);
-      if (!emailCampaign) continue; // dangling link (deleted email campaign) — contributes nothing
-      const counts = extractCounts(emailCampaign.stats);
-      sent += totalSent(counts);
-      delivered += numAt(counts, "delivered");
-      opened += numAt(counts, "opened");
-      clicked += numAt(counts, "clicked");
-    }
-
-    if (sent === 0) return null; // materialised but never actually sent — same "—" treatment as not-materialised
+    if (stats.sent === 0) return null; // materialised but never actually sent — same "—" treatment as not-materialised
 
     return {
-      sent,
-      delivered,
-      opened,
-      clicked,
-      openRatePct: delivered > 0 ? (opened / delivered) * 100 : null,
-      clickRatePct: delivered > 0 ? (clicked / delivered) * 100 : null,
+      sent: stats.sent,
+      delivered: stats.delivered,
+      opened: stats.opened,
+      clicked: stats.clicked,
+      openRatePct: openRatePct(stats),
+      clickRatePct: clickRatePct(stats),
     };
   } catch (err) {
     console.error("[emailMetrics] getCampaignEmailMetrics failed:", err);
     return null;
+  }
+}
+
+/**
+ * Sign-up follow-up emails sent for a campaign: automation_queue email rows
+ * of the campaign sign-up sequence marked sent, for leads on the campaign's
+ * board (else, made before boards, leads labelled with its name). One queue
+ * row is one email. Never throws.
+ */
+export function campaignFollowUpEmailsSent(campaign: Pick<Campaign, "id" | "name">): number {
+  try {
+    const leadIds = db.select({ id: schema.leads.id }).from(schema.leads).where(campaignLeadScope(campaign));
+    const q = schema.automationQueue;
+    return db
+      .select({ id: q.id })
+      .from(q)
+      .where(and(eq(q.triggerKey, NURTURE_TRIGGER_KEY), eq(q.channel, "email"), eq(q.kind, "message"), eq(q.status, "sent"), inArray(q.leadId, leadIds)))
+      .all().length;
+  } catch (err) {
+    console.error("[emailMetrics] campaignFollowUpEmailsSent failed:", err);
+    return 0;
   }
 }

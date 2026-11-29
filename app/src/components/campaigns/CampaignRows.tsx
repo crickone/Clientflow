@@ -196,6 +196,7 @@ function CampaignPanel({ m }: { m: CampaignMetrics }) {
       <div style={{ marginTop: 24 }}>
         <CardLabel style={{ marginBottom: 10 }}>Email</CardLabel>
         <EmailRow email={m.email} />
+        <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: "10px 0 0" }}>Follow-up emails: {m.followUpEmailsSent.toLocaleString()} sent</p>
       </div>
 
       <MetaLine m={m} />
