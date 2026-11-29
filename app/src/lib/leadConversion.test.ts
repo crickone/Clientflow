@@ -29,7 +29,7 @@ const requireLocal = createRequire(import.meta.url);
   const { runWithTenant } = requireLocal("./db/tenant") as typeof import("./db/tenant");
   const { db, schema } = requireLocal("./db") as typeof import("./db");
   const { leadConversionByTherapy } = requireLocal("./queries") as typeof import("./queries");
-  const { getNeedsAttention } = requireLocal("./dashboard") as typeof import("./dashboard");
+  const { getClinicBrief, getNeedsAttention } = requireLocal("./dashboard") as typeof import("./dashboard");
   const { allStages } = requireLocal("./dashboard/metrics/salesQueries") as typeof import("./dashboard/metrics/salesQueries");
 
   const slug = "lead-conversion-test";
@@ -98,6 +98,13 @@ const requireLocal = createRequire(import.meta.url);
       const leadsItem = getNeedsAttention().find((i) => i.key === "leads");
       assert.ok(leadsItem, "an uncontacted entry-stage lead shows on the strip");
       assert.equal(leadsItem!.count, 1, "only the uncontacted entry-stage lead: the won lead and the replied one are not new");
+
+      // The clinic daily brief reads the same rule, against the real tables.
+      const clinic = await getClinicBrief();
+      assert.equal(clinic.leadsWaiting, 1, "the brief's leads waiting matches the strip");
+      assert.equal(clinic.bookingsToday, 0);
+      assert.equal(clinic.googleReviewsWithNoReply, 0, "no reviews synced");
+      assert.equal(typeof clinic.moneyReceivedThisMonthEur, "number");
     });
     console.log("leadConversion.test.ts: ok");
   } finally {

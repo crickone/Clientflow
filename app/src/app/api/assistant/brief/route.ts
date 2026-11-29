@@ -1,6 +1,7 @@
 import { requireUser, getCurrentMembership } from "@/lib/auth";
 import { getBusinessProfile } from "@/lib/businessProfile";
-import { getGymDashboard, getNeedsAttention } from "@/lib/dashboard";
+import { getClinicBrief, getGymDashboard, getNeedsAttention } from "@/lib/dashboard";
+import { briefData } from "@/lib/dashboard/briefData";
 import { getSchedulingMode } from "@/lib/settings";
 import {
   getGmailConnection,
@@ -76,7 +77,6 @@ export async function GET() {
 
   const business = getBusinessProfile().businessName;
   const mode = getSchedulingMode();
-  const gym = getGymDashboard();
   const attention = getNeedsAttention();
 
   // Campaign Engine Slice 3 (Task 4): fold the same AI campaign radar
@@ -96,28 +96,14 @@ export async function GET() {
   // defensive regardless.
   const radar = await getCampaignRadar(tenantId).catch(() => []);
 
-  const data = {
-    business,
-    date: new Date().toISOString().slice(0, 10),
-    activeMembers: gym.activeMembers,
-    monthlyRecurringRevenueEur: Math.round(gym.mrrCents / 100),
-    classesThisWeek: gym.classesThisWeek,
-    attendanceRatePct: gym.attendanceRatePct,
-    newLeadsThisMonth: gym.newLeadsThisMonth,
-    revenueThisMonthEur: gym.revenueThisMonthEur,
-    todaysClasses: gym.todayClasses.map((c) => `${c.time} ${c.name} — ${c.booked}/${c.capacity} booked`),
-    needsAttention: attention.map((a) => `${a.count} ${a.label}`),
-    // Only present when the radar actually returned something — keeps the
-    // system prompt's existing "if a value is 0 or empty, don't dwell on
-    // it" rule from ever having to reason about an empty/absent block.
-    ...(radar.length > 0
-      ? {
-          upcomingMarketingOpportunities: radar
-            .slice(0, 3)
-            .map((r) => `${r.dateName} (in ${r.daysAway} days): ${r.suggestionName} — ${r.suggestionHook}`),
-        }
-      : {}),
-  };
+  // Each venue gets its own numbers (lib/dashboard/briefData): a clinic has
+  // no members, MRR or classes, so it gets its bookings, chats, leads,
+  // reviews and money received instead.
+  const common = { business, date: new Date().toISOString().slice(0, 10), attention, radar };
+  const data =
+    mode === "timetable"
+      ? briefData({ ...common, mode, gym: getGymDashboard() })
+      : briefData({ ...common, mode, clinic: await getClinicBrief() });
 
   try {
     // meteredCreate re-checks the cap and records the "brief"/opus spend; the
@@ -133,7 +119,7 @@ export async function GET() {
       system: `You pick TODAY'S PRIORITIES for the owner of ${business}, a ${mode === "timetable" ? "gym/studio" : "clinic"}: what is worth acting on today, shown as cards on their dashboard.
 Return ONLY a JSON array of 0 to 3 items, most important first:
 [{"kind": "...", "title": "...", "detail": "..."}]
-- kind is one of: "leads" (new leads to contact), "messages" (unread or unanswered messages), "schedule" (today's or this week's bookings/classes), "members" (members to check on), "money" (revenue or payments), "campaign" (an upcoming date to promote).
+- kind is one of: "leads" (new leads to contact), "messages" (unread or unanswered messages, and Google reviews with no reply), "schedule" (today's or this week's bookings/classes), "members" (members to check on), "money" (revenue or payments), "campaign" (an upcoming date to promote).
 - title: at most 6 words, usually a number and a noun, e.g. "10 new leads", "Bank holiday in 20 days", "3 classes today".
 - detail: one plain sentence of at most 8 words that adds something the title doesn't say, e.g. "Not contacted yet.", "Autumn Reset offer is ready to promote." Never restate the title. If there is nothing to add, use "".
 - Only include something the owner can act on today. Use only the numbers given; never invent data. Skip anything that is 0 or empty.

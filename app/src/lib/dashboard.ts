@@ -18,6 +18,10 @@ import { moneyReceivedBetween } from "@/lib/money/received";
 import { connectionProblems } from "@/lib/facebook/health";
 import { stuckLeadCounts } from "@/lib/facebook/leadQueue";
 import { uncontactedEntryLeadCount } from "@/lib/dashboard/metrics/salesQueries";
+import { awaitingReply } from "@/lib/dashboard/metrics/communicationQueries";
+import { listStoredReviews } from "@/lib/google/business";
+import { dashboardKpis } from "@/lib/queries";
+import type { ClinicBriefSource } from "@/lib/dashboard/briefData";
 
 const DAY = 86_400_000;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -133,6 +137,41 @@ export function getGymDashboard(): GymDashboard {
     newLeadsThisMonth,
     revenueThisMonthEur: Number(revenueThisMonthEur.toFixed(2)),
     todayClasses,
+  };
+}
+
+/**
+ * A clinic's (appointments mode) own numbers for the daily brief: today's
+ * bookings and earnings, chats whose last message came in, leads waiting
+ * (entry stage, nobody has messaged them), Google reviews with no reply and
+ * money received this Irish month. The chat and review reads are fail-soft.
+ */
+export async function getClinicBrief(): Promise<ClinicBriefSource> {
+  const kpis = await dashboardKpis();
+  const todayIrish = dublinDay(Date.now());
+  const moneyThisMonth = moneyReceivedBetween(`${todayIrish.slice(0, 7)}-01`, todayIrish).total;
+
+  let chatsAwaitingReply = 0;
+  try {
+    chatsAwaitingReply = awaitingReply(100).length;
+  } catch (err) {
+    console.error("[dashboard] awaiting-reply read failed:", err);
+  }
+  let googleReviewsWithNoReply: number | null = null;
+  try {
+    googleReviewsWithNoReply = listStoredReviews(getCurrentTenant().id).filter((r) => !r.reply).length;
+  } catch (err) {
+    console.error("[dashboard] google reviews read failed:", err);
+  }
+
+  return {
+    bookingsToday: kpis.todaysCount,
+    confirmedToday: kpis.confirmed,
+    earningsTodayEur: Number(Number(kpis.todaysEarnings).toFixed(2)),
+    chatsAwaitingReply,
+    leadsWaiting: uncontactedEntryLeadCount(),
+    googleReviewsWithNoReply,
+    moneyReceivedThisMonthEur: Number(moneyThisMonth.toFixed(2)),
   };
 }
 
