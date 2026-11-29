@@ -111,7 +111,7 @@ export const MARKETING_WIDGETS = {
       const leads = campaignLeadCountsIn(ctx.range.fromMs, ctx.range.toMs);
       return set.map(({ campaign: c }) => {
         const views = landingViewsIn(c.slug, ctx.range.fromMs, ctx.range.toMs);
-        const l = leads.get(c.name) ?? 0;
+        const l = leads.get(c.id) ?? 0;
         const rate = pct(l, views);
         return { id: c.id, Campaign: c.name, Views: views, Leads: l, "View to lead": rate === null ? null : `${rate}%` };
       });

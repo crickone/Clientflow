@@ -1,11 +1,14 @@
 import "server-only";
 
-import { and, eq, gte, isNotNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, lt, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
 
+import { campaignLeadCount, isSale, type CampaignLeadRow } from "@/lib/campaigns/campaignMoney";
 import { listCampaigns } from "@/lib/campaigns/store";
-import { getCampaignScoreboard } from "@/lib/campaigns/scoreboardData";
+import { campaignLeadScope, getCampaignScoreboard } from "@/lib/campaigns/scoreboardData";
 import type { Scoreboard } from "@/lib/campaigns/scoreboard";
 import { db, schema } from "@/lib/db";
+import type { Campaign } from "@/lib/db/schema";
+import { listCampaignOrders } from "@/lib/offers/store";
 import { upcomingDates } from "@/lib/marketing/seasonalCalendar";
 import { getSelfCompetitor, latestMetric, listCompetitors } from "@/lib/research/store";
 import { mergeUpcoming, type UpcomingItem } from "./marketing";
@@ -24,24 +27,67 @@ export function campaignsByStatus(): { active: number; ready: number } {
   return { active: all.filter((c) => c.status === "active").length, ready: all.filter((c) => c.status === "ready").length };
 }
 
-export function countCampaignLeadsIn(fromMs: number, toMs: number): number {
-  const row = db
-    .select({ n: sql<number>`count(*)` })
+const inRange = (fromMs: number, toMs: number) =>
+  and(gte(schema.leads.createdAt, d(fromMs)), lt(schema.leads.createdAt, d(toMs)));
+
+const leadRowsWhere = (where: SQL | undefined): CampaignLeadRow[] =>
+  db
+    .select({ id: schema.leads.id, clientId: schema.leads.clientId, source: schema.leads.source, inboxOnly: schema.leads.inboxOnly })
     .from(schema.leads)
-    .where(and(isNotNull(schema.leads.campaign), gte(schema.leads.createdAt, d(fromMs)), lt(schema.leads.createdAt, d(toMs))))
-    .get();
-  return Number(row?.n ?? 0);
+    .where(where)
+    .all();
+
+/**
+ * People who came in through one campaign in [fromMs, toMs), by the
+ * scoreboard's rule (campaignLeadCount): its board's leads (else, made before
+ * boards, leads labelled with its name) made in range, plus buyers whose
+ * order was paid in range. Inbox-only rows and unfinished checkouts never count.
+ */
+export function campaignLeadsIn(c: Pick<Campaign, "id" | "name">, fromMs: number, toMs: number): number {
+  const rows = leadRowsWhere(and(campaignLeadScope(c), inRange(fromMs, toMs)));
+  const buyers = listCampaignOrders(c.id)
+    .filter((o) => {
+      const at = o.paidAt ?? o.createdAt;
+      return isSale(o) && o.clientId != null && at >= fromMs && at < toMs;
+    })
+    .map((o) => o.clientId as number);
+  return campaignLeadCount(rows, buyers);
 }
 
-/** Leads in range per campaign name. */
-export function campaignLeadCountsIn(fromMs: number, toMs: number): Map<string, number> {
-  const rows = db
-    .select({ name: schema.leads.campaign, n: sql<number>`count(*)` })
-    .from(schema.leads)
-    .where(and(isNotNull(schema.leads.campaign), gte(schema.leads.createdAt, d(fromMs)), lt(schema.leads.createdAt, d(toMs))))
-    .groupBy(schema.leads.campaign)
+/** Leads in range per campaign id (campaignLeadsIn for each campaign). */
+export function campaignLeadCountsIn(fromMs: number, toMs: number): Map<number, number> {
+  return new Map(listCampaigns().map((c) => [c.id, campaignLeadsIn(c, fromMs, toMs)]));
+}
+
+/**
+ * All campaign leads in range: every campaign's leads (campaignLeadsIn), plus
+ * leads with a campaign label that belongs to no campaign here (a lead-ad
+ * label sent by an intake integration) and that sit on no campaign's board.
+ * Inbox-only rows never count.
+ */
+export function countCampaignLeadsIn(fromMs: number, toMs: number): number {
+  const campaigns = listCampaigns();
+  let total = 0;
+  for (const c of campaigns) total += campaignLeadsIn(c, fromMs, toMs);
+
+  const boards = db
+    .select({ id: schema.pipelines.id, campaignId: schema.pipelines.campaignId })
+    .from(schema.pipelines)
+    .where(isNotNull(schema.pipelines.campaignId))
     .all();
-  return new Map(rows.map((r) => [r.name as string, Number(r.n)]));
+  const boardIds = boards.map((b) => b.id);
+  const boardCampaignIds = new Set(boards.map((b) => b.campaignId as number));
+  // Names counted by the name fallback above (campaigns with no board).
+  const fallbackNames = campaigns.filter((c) => !boardCampaignIds.has(c.id)).map((c) => c.name);
+  const unmatched = leadRowsWhere(
+    and(
+      isNotNull(schema.leads.campaign),
+      inRange(fromMs, toMs),
+      fallbackNames.length ? notInArray(schema.leads.campaign, fallbackNames) : undefined,
+      boardIds.length ? notInArray(schema.leads.pipelineId, boardIds) : undefined,
+    ),
+  );
+  return total + campaignLeadCount(unmatched, []);
 }
 
 export type ScoredCampaign = { campaign: CampaignRow; score: Scoreboard };
@@ -56,24 +102,28 @@ export async function scoredCampaigns(): Promise<ScoredCampaign[]> {
   return Promise.all(set.map(async (c) => ({ campaign: c, score: await getCampaignScoreboard(c, 0) })));
 }
 
-/** Landing-page views in range for a campaign slug (production host path or dev mount path). */
+/** Tracker rows for a campaign slug's landing page (production host path or dev mount path). */
+const landingPath = (slug: string) =>
+  or(eq(schema.sitePageViewsDaily.path, `/c/${slug}`), sql`${schema.sitePageViewsDaily.path} LIKE ${`/site/%/c/${slug}`}`);
+
+const sumViews = (where: SQL | undefined): number =>
+  Number(
+    db
+      .select({ n: sql<number>`coalesce(sum(${schema.sitePageViewsDaily.views}), 0)` })
+      .from(schema.sitePageViewsDaily)
+      .where(where)
+      .get()?.n ?? 0,
+  );
+
+/** Landing-page views in range for a campaign slug (bot-filtered site tracker). */
 export function landingViewsIn(slug: string, fromMs: number, toMs: number): number {
   const { from, to } = dayRange(fromMs, toMs);
-  const row = db
-    .select({ n: sql<number>`coalesce(sum(${schema.sitePageViewsDaily.views}), 0)` })
-    .from(schema.sitePageViewsDaily)
-    .where(
-      and(
-        gte(schema.sitePageViewsDaily.day, from),
-        lte(schema.sitePageViewsDaily.day, to),
-        or(
-          eq(schema.sitePageViewsDaily.path, `/c/${slug}`),
-          sql`${schema.sitePageViewsDaily.path} LIKE ${`/site/%/c/${slug}`}`,
-        ),
-      ),
-    )
-    .get();
-  return Number(row?.n ?? 0);
+  return sumViews(and(gte(schema.sitePageViewsDaily.day, from), lte(schema.sitePageViewsDaily.day, to), landingPath(slug)));
+}
+
+/** Every landing-page view the bot-filtered site tracker has counted for a campaign slug. */
+export function landingViewsAllTime(slug: string): number {
+  return sumViews(landingPath(slug));
 }
 
 /** Unique visitors summed across the tenant's sites, per series bucket. */

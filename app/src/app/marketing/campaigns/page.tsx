@@ -9,7 +9,8 @@ import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { computeCampaignScoreboard } from "@/lib/campaigns/scoreboard";
 import { estimateCampaignTotalCents } from "@/lib/campaigns/costEstimate";
 import { getCampaignEmailMetrics } from "@/lib/campaigns/emailMetrics";
-import { computePanelMetrics, type CampaignMetrics } from "@/lib/campaigns/panelMetrics";
+import { campaignPageViews, computePanelMetrics, type CampaignMetrics } from "@/lib/campaigns/panelMetrics";
+import { landingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -61,7 +62,7 @@ export default async function MarketingCampaignsPage() {
   // Full per-campaign metrics roll-up (this task, extending the CFA/ROAS
   // roll-up that already lived here) — one CampaignMetrics object per
   // campaign, folding together: the campaign row itself (incl. the new
-  // landingViews counter), its Scoreboard (gatherCampaignRevenue +
+  // landing-page views from the bot-filtered tracker), its Scoreboard (gatherCampaignRevenue +
   // computeCampaignScoreboard — the same call the original roll-up made),
   // the build-progress tally (approved/total, previously its own separate
   // sync map), the REAL Slice-4 build estimate (estimateCampaignTotalCents —
@@ -114,12 +115,15 @@ export default async function MarketingCampaignsPage() {
       const landingAsset = findApprovedLandingAsset(c.status, assets);
       const landingUrl = landingAsset ? await getCampaignLandingUrl(c.slug) : null;
 
+      // Bot-filtered site tracker; the old render counter only for a campaign from before it.
+      const landingViews = campaignPageViews({ tracked: landingViewsAllTime(c.slug), legacy: c.landingViews });
+
       const derived = computePanelMetrics({
         leads: sb.leads,
         sales: sb.sales,
         adSpendCents: sb.adSpendCents,
         upfrontCashCents: sb.upfrontCashCents,
-        landingViews: c.landingViews,
+        landingViews,
       });
 
       return {
@@ -131,7 +135,7 @@ export default async function MarketingCampaignsPage() {
         offer: c.offer,
         startsOn: c.startsOn,
         endsOn: c.endsOn,
-        landingViews: c.landingViews,
+        landingViews,
         leads: sb.leads,
         sales: sb.sales,
         converts: sb.converts,

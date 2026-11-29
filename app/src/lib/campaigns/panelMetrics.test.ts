@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computePanelMetrics } from "./panelMetrics";
+import { campaignPageViews, computePanelMetrics } from "./panelMetrics";
 
 const base = { leads: 13, sales: 4, adSpendCents: 10000, upfrontCashCents: 18000, landingViews: 200 };
 
@@ -57,4 +57,17 @@ test("everything zero → every derived metric is null or 0, never NaN/Infinity"
 test("revenue per sale divides cash by sales: one buyer with two orders is two sales", () => {
   const d = computePanelMetrics({ ...base, sales: 2, upfrontCashCents: 8000 });
   assert.equal(d.revenuePerSaleCents, 4000);
+});
+
+test("page views: the bot-filtered tracker wins whenever it has counted anything", () => {
+  assert.equal(campaignPageViews({ tracked: 12, legacy: 300 }), 12);
+  assert.equal(campaignPageViews({ tracked: 12, legacy: 0 }), 12);
+});
+
+test("page views: a campaign from before the tracker (tracker 0, old counter > 0) shows the old counter", () => {
+  assert.equal(campaignPageViews({ tracked: 0, legacy: 41 }), 41);
+});
+
+test("page views: nothing counted anywhere is 0", () => {
+  assert.equal(campaignPageViews({ tracked: 0, legacy: 0 }), 0);
 });

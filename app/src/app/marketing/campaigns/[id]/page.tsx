@@ -20,6 +20,8 @@ import type { CampaignAsset } from "@/lib/campaigns/store";
 import { getCampaignBuildModel, campaignModelLabel } from "@/lib/campaigns/buildModel";
 import { estimateCampaignTotalCents, formatCentsEur } from "@/lib/campaigns/costEstimate";
 import { getCampaignScoreboard } from "@/lib/campaigns/scoreboardData";
+import { campaignPageViews } from "@/lib/campaigns/panelMetrics";
+import { landingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
 import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { getBlogPost } from "@/lib/blog/posts";
 import { getSiteById } from "@/lib/cms/sites";
@@ -285,7 +287,7 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
         </Card>
         <Card className="ch-kpi">
           <CardLabel>Page views</CardLabel>
-          <CardValue>{campaign.landingViews}</CardValue>
+          <CardValue>{campaignPageViews({ tracked: landingViewsAllTime(campaign.slug), legacy: campaign.landingViews })}</CardValue>
         </Card>
         <Card className="ch-kpi">
           <CardLabel>Enquiries</CardLabel>

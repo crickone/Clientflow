@@ -53,16 +53,34 @@ const requireLocal = createRequire(import.meta.url);
         { name: "Spring", slug: "spring", status: "active", adSpendCents: 10_000 },
         { name: "Summer", slug: "summer", status: "ready" },
         { name: "Old", slug: "old", status: "complete", adSpendCents: 5_000 },
+        { name: "Autumn", slug: "autumn", status: "active" },
       ]).run();
+      const camp = (name: string) => db.select().from(schema.campaigns).all().find((c) => c.name === name)!;
+      const springId = camp("Spring").id;
+      const autumnId = camp("Autumn").id;
+      // Autumn has its own board; Spring was made before boards (name label only).
+      const board = db.insert(schema.pipelines).values({ name: "Autumn", campaignId: autumnId }).returning().get();
       db.insert(schema.leads).values([
         { source: "form", campaign: "Spring" },
         { source: "form", campaign: "Spring" },
+        { source: "whatsapp", campaign: "Spring", inboxOnly: true },
         { source: "manual" },
+        // On Autumn's board with no label: counts for Autumn.
+        { source: "form", pipelineId: board.id },
+        { source: "whatsapp", pipelineId: board.id, inboxOnly: true },
+        // Unfinished checkout on Autumn's board: not a lead.
+        { source: "checkout", pipelineId: board.id },
+        // A lead-ad label that matches no campaign: counts in the total only.
+        { source: "inbound", campaign: "Lead ad April" },
+        { source: "inbound", campaign: "Lead ad April", inboxOnly: true },
       ]).run();
       db.insert(schema.sitePageViewsDaily).values([
         { siteId: 1, day: today, path: "/c/spring", referrerDomain: "", utmSource: "facebook", views: 5, uniques: 4 },
         { siteId: 1, day: today, path: "/", referrerDomain: "google.com", utmSource: "", views: 3, uniques: 3 },
         { siteId: 1, day: today, path: "/", referrerDomain: "", utmSource: "", views: 2, uniques: 2 },
+        { siteId: 1, day: "2025-01-10", path: "/c/spring", referrerDomain: "", utmSource: "", views: 3, uniques: 3 },
+        { siteId: 1, day: "2025-01-11", path: "/site/demo/c/spring", referrerDomain: "", utmSource: "", views: 1, uniques: 1 },
+        { siteId: 1, day: "2025-01-11", path: "/c/spring-sale", referrerDomain: "", utmSource: "", views: 9, uniques: 9 },
       ]).run();
       db.insert(schema.siteVisitorsDaily).values([{ siteId: 1, day: today, uniques: 7 }]).run();
       const form = db.insert(schema.forms).values({ type: "contact", title: "Contact" }).returning().get();
@@ -74,12 +92,16 @@ const requireLocal = createRequire(import.meta.url);
         audience: '{"kind":"all_subscribed"}', status: "scheduled", scheduledAt: new Date(now + DAY),
       }).run();
 
-      assert.deepEqual(q.campaignsByStatus(), { active: 1, ready: 1 });
-      assert.equal(q.countCampaignLeadsIn(from, to), 2);
-      assert.equal(q.campaignLeadCountsIn(from, to).get("Spring"), 2);
+      assert.deepEqual(q.campaignsByStatus(), { active: 2, ready: 1 });
+      assert.equal(q.countCampaignLeadsIn(from, to), 4, "Spring 2 + Autumn 1 + unmatched label 1, inbox-only left out");
+      const perCampaign = q.campaignLeadCountsIn(from, to);
+      assert.equal(perCampaign.get(springId), 2, "name fallback, inbox-only left out");
+      assert.equal(perCampaign.get(autumnId), 1, "board leads, inbox-only and unfinished checkout left out");
+      assert.equal(q.campaignLeadsIn(camp("Autumn"), from, to), 1);
+      assert.equal(q.countCampaignLeadsIn(from - 30 * DAY, from - 20 * DAY), 0, "range applies");
 
       const scored = await q.scoredCampaigns();
-      assert.deepEqual(scored.map((s) => s.campaign.name).sort(), ["Old", "Spring"], "active + complete only");
+      assert.deepEqual(scored.map((s) => s.campaign.name).sort(), ["Autumn", "Old", "Spring"], "active + complete only");
       const spring = scored.find((s) => s.campaign.name === "Spring")!;
       assert.equal(spring.score.leads, 2);
       assert.equal(spring.score.adSpendCents, 10_000);
@@ -88,6 +110,8 @@ const requireLocal = createRequire(import.meta.url);
 
       assert.equal(q.landingViewsIn("spring", from, to), 5);
       assert.equal(q.landingViewsIn("spring", from - 30 * DAY, from - 20 * DAY), 0);
+      assert.equal(q.landingViewsAllTime("spring"), 9, "every day, both path forms, not a longer slug");
+      assert.equal(q.landingViewsAllTime("summer"), 0);
 
       const vs = q.visitorsSeries(from, to);
       assert.equal(vs.labels.length, vs.values.length);

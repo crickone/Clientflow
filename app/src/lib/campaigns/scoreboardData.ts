@@ -66,6 +66,16 @@ function resolveClientId(row: { clientId: number | null; email: string | null; p
 }
 
 /**
+ * Where a campaign's leads live (D4): its own board (`pipelineForCampaign`),
+ * else, for a campaign made before boards existed, leads whose `campaign`
+ * label is its name. Count the rows with `campaignLeadCount`.
+ */
+export function campaignLeadScope(campaign: Pick<Campaign, "id" | "name">): SQL {
+  const pipeline = pipelineForCampaign(campaign.id);
+  return pipeline ? eq(leads.pipelineId, pipeline.id) : eq(leads.campaign, campaign.name);
+}
+
+/**
  * A campaign's leads, sales, converts, cash collected and MRR (D3, D4).
  *
  * Leads and won leads come from the campaign's own board
@@ -81,8 +91,7 @@ export async function gatherCampaignRevenue(campaign: CampaignRef, nowMs = Date.
   // Kept outside the try so a failure on the revenue side still reports the lead count.
   let leadCount = 0;
   try {
-    const pipeline = pipelineForCampaign(campaign.id);
-    const scope: SQL = pipeline ? eq(leads.pipelineId, pipeline.id) : eq(leads.campaign, campaign.name);
+    const scope = campaignLeadScope(campaign);
 
     const leadRows = db
       .select({

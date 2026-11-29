@@ -47,6 +47,17 @@ export function computePanelMetrics(input: PanelMetricsInput): PanelMetricsDeriv
 }
 
 /**
+ * A campaign's landing-page views. `tracked` is the bot-filtered site tracker
+ * (site_page_views_daily, landingViewsAllTime); `legacy` is the old
+ * campaigns.landing_views counter, bumped on every server render. The
+ * tracker wins whenever it has counted anything; the old counter is shown
+ * only for a campaign from before the tracker (tracker 0, counter above 0).
+ */
+export function campaignPageViews(input: { tracked: number; legacy: number }): number {
+  return input.tracked === 0 && input.legacy > 0 ? input.legacy : input.tracked;
+}
+
+/**
  * The full per-campaign payload the expandable metrics panel renders — one
  * object per campaign, computed entirely server-side (src/app/marketing/
  * campaigns/page.tsx) from the campaign row + its Scoreboard (./scoreboard +
