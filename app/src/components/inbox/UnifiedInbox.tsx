@@ -576,6 +576,7 @@ export function UnifiedInbox({
                   kind={openItem.conv.kind}
                   contactId={openItem.conv.contactId}
                   focusReplyToken={replyToken}
+                  onLoaded={() => patch(openItem.key, { unread: false })}
                   onSent={(text, channel) =>
                     patch(openItem.key, { snippet: `You: ${text}`, outbound: true, at: Date.now(), unread: false, needsReply: false, channel })
                   }

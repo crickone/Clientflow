@@ -21,11 +21,14 @@ export function ConversationReader({
   kind,
   contactId,
   onSent,
+  onLoaded,
   focusReplyToken,
 }: {
   kind: "lead" | "client";
   contactId: number;
   onSent: (text: string, channel: "whatsapp" | "messenger" | "instagram") => void;
+  /** The thread loaded, which marks it read on the server. */
+  onLoaded?: () => void;
   focusReplyToken: number;
 }) {
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
@@ -34,6 +37,8 @@ export function ConversationReader({
   const [draftDismissed, setDraftDismissed] = useState(false);
   const [seedText, setSeedText] = useState<string | undefined>(undefined);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const loadedRef = useRef(onLoaded);
+  loadedRef.current = onLoaded;
 
   useEffect(() => {
     let cancelled = false;
@@ -42,8 +47,10 @@ export function ConversationReader({
     setSeedText(undefined);
     loadThreadAction(kind, contactId).then((res) => {
       if (cancelled) return;
-      if (res.ok) setDetail(res.detail);
-      else toast.error(res.error);
+      if (res.ok) {
+        setDetail(res.detail);
+        loadedRef.current?.();
+      } else toast.error(res.error);
     });
     return () => {
       cancelled = true;

@@ -3583,4 +3583,17 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     `);
     // Later lead-flow columns go here.
   }
+
+  // Inbox read markers (lib/inbox/conversationReads): when staff last opened a
+  // chat. Additive and idempotent. NOT swallowed: the inbox list and the nav
+  // badge read it on every page.
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS conversation_reads (
+      owner_type TEXT NOT NULL,
+      owner_id INTEGER NOT NULL,
+      channel TEXT NOT NULL,
+      read_at INTEGER NOT NULL,
+      PRIMARY KEY (owner_type, owner_id, channel)
+    );
+  `);
 }

@@ -5,6 +5,7 @@ import { desc, eq, isNotNull, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { emailMessages } from "@/lib/db/schema";
 import { listConversations, type ConvTag } from "@/lib/conversations";
+import { inboxChannel } from "./chatFlags";
 import { listRecentClientEmails } from "@/lib/clientEmail";
 import { listStoredReviews } from "@/lib/google/business";
 import { classifyEmail, cleanSnippet, decodeEntities, displaySender, type InboxBucket } from "./emailDisplay";
@@ -171,7 +172,7 @@ function conversationItems(): InboxItem[] {
     db.select({ id: schema.leads.id }).from(schema.leads).where(eq(schema.leads.inboxOnly, true)).all().map((r) => r.id),
   );
   return listConversations().map((c) => {
-    const channel: InboxChannel = c.channel === "messenger" || c.channel === "instagram" ? c.channel : "whatsapp";
+    const channel: InboxChannel = inboxChannel(c.channel);
     const text = c.lastDirection === "outbound" ? `You: ${c.lastMessage}` : c.lastMessage;
     return {
       key: `conv:${c.kind}-${c.contactId}`,
@@ -182,8 +183,8 @@ function conversationItems(): InboxItem[] {
       subject: null,
       snippet: cleanSnippet(text),
       at: new Date(c.lastAt).getTime(),
-      unread: c.needsAttention,
-      needsReply: c.needsAttention,
+      unread: c.unread,
+      needsReply: c.needsReply,
       bucket: c.aiCategory === "spam" ? ("promotions" as const) : ("people" as const),
       outbound: c.lastDirection === "outbound",
       messageCount: 0,

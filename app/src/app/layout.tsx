@@ -38,6 +38,7 @@ import { isSetupDismissed } from "@/lib/setup/steps";
 import { getBilling } from "@/lib/billing/engine";
 import { countLeadsInEntryStage } from "@/lib/leads";
 import { countPendingRequests } from "@/lib/cms/requests";
+import { unreadMessages } from "@/lib/dashboard/metrics/communicationQueries";
 import { PastDueBanner } from "@/components/billing/PastDueBanner";
 import { FacebookProblemBanner } from "@/components/settings/FacebookProblemBanner";
 import { connectionProblems } from "@/lib/facebook/health";
@@ -84,6 +85,16 @@ import "./globals.css";
 // the platform's mark on every client website (site/[siteSlug]/layout.tsx and
 // app/layout.tsx set theirs).
 const PLATFORM_ICONS: Metadata["icons"] = { icon: { url: "/icon.svg", type: "image/svg+xml" } };
+
+/** The Inbox nav badge. A failed count shows no badge; it never breaks the page. */
+function inboxBadge(): number {
+  try {
+    return unreadMessages().total;
+  } catch (err) {
+    console.error("[nav] inbox badge count failed", err);
+    return 0;
+  }
+}
 
 export async function generateMetadata(): Promise<Metadata> {
   // No resolvable tenant (logged out, mid-account-selection) → platform brand.
@@ -419,6 +430,8 @@ export default async function RootLayout({
     ? {
         "/leads": countLeadsInEntryStage(),
         "/cms": user?.role === "admin" ? countPendingRequests() : 0,
+        // Same count as the dashboard's "Unread messages": unread email + unread chats.
+        "/communication": inboxBadge(),
       }
     : {};
   return (

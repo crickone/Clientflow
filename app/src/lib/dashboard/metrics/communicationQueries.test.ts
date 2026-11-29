@@ -101,6 +101,33 @@ const requireLocal = createRequire(import.meta.url);
       ], "oldest wait first; answered and note/system-only excluded");
       assert.equal(q.awaitingReply(1).length, 1);
 
+      // Unread chats (D6): latest inbound newer than the read marker; AI status plays no part.
+      const reads = requireLocal("../../inbox/conversationReads") as typeof import("../../inbox/conversationReads");
+      const { listConversations } = requireLocal("../../conversations") as typeof import("../../conversations");
+      const flagsOf = (kind: "lead" | "client", id: number) => {
+        const c = listConversations().find((x) => x.kind === kind && x.contactId === id);
+        return c ? { unread: c.unread, needsReply: c.needsReply } : null;
+      };
+      assert.equal(reads.countUnreadChats(), 3, "never opened: every conversation with an inbound message");
+      assert.deepEqual(q.unreadMessages(), { emails: 1, chats: 3, total: 4 });
+      assert.deepEqual(flagsOf("client", client.id), { unread: true, needsReply: true }, "untriaged inbound still shows");
+      assert.deepEqual(flagsOf("lead", answered.id), { unread: true, needsReply: false });
+
+      reads.markConversationRead("lead", lead.id, "whatsapp", now);
+      reads.markConversationRead("client", client.id, null, now - 3 * DAY);
+      reads.markConversationRead("lead", answered.id, "messenger", now);
+      assert.equal(reads.countUnreadChats(), 1, "opened before the inbound message stays unread");
+      assert.deepEqual(flagsOf("lead", lead.id), { unread: false, needsReply: true }, "opened, still waiting on a reply");
+      assert.deepEqual(flagsOf("client", client.id), { unread: true, needsReply: true });
+      assert.equal(listConversations().filter((c) => c.unread).length, 1, "the list agrees with the count");
+
+      reads.markConversationRead("lead", lead.id, "whatsapp", now - 10 * DAY);
+      assert.equal(reads.countUnreadChats(), 1, "an older mark never moves the read time back");
+      reads.markConversationRead("client", client.id, "sms", now);
+      assert.equal(reads.countUnreadChats(), 0, "read time is the latest across channels");
+      db.insert(schema.leadMessages).values({ leadId: lead.id, direction: "inbound", channel: "whatsapp", content: "again", createdAt: at(now + H) }).run();
+      assert.equal(reads.countUnreadChats(), 1, "a new message after the open is unread again");
+
       assert.deepEqual(q.triageReplyCounts(from, to), { triaged: 2, autoSent: 1, forReview: 1 });
       assert.deepEqual(q.topTags(from, to, 8), [{ label: "Pricing", value: 2 }]);
       assert.deepEqual(q.automationCounts(from, to), { sent: 1, failed: 1, queued: 1 });

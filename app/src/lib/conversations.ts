@@ -13,6 +13,8 @@ import type { ThreadMessage } from "@/components/messaging/ConversationThread";
 import { parseMedia } from "@/lib/inbox/mediaModel";
 import { lastInboundChannel, type ReplyChannel } from "@/lib/messaging/reply";
 import { getDmTarget, humanAgentApproved, lateReplyMessage, META_INBOX_URL } from "@/lib/social/dm";
+import { chatFlags } from "@/lib/inbox/chatFlags";
+import { readMarkers } from "@/lib/inbox/conversationReads";
 
 export interface ConvTag {
   label: string;
@@ -35,8 +37,12 @@ export interface ConversationSummary {
   aiSummary: string | null;
   autoReplyStatus: string | null;
   tags: ConvTag[];
-  /** True when the latest message is an unresolved inbound (drafted/held). */
-  needsAttention: boolean;
+  /** The latest message came in (lib/inbox/chatFlags). */
+  needsReply: boolean;
+  /** The latest inbound message is newer than the last time staff opened the conversation. */
+  unread: boolean;
+  /** The latest message is inbound and has an AI draft waiting (drafted or held). AI only; decides neither flag above. */
+  aiDraftWaiting: boolean;
 }
 
 const PRIORITY_RANK: Record<string, number> = { high: 0, normal: 1, low: 2 };
@@ -105,6 +111,7 @@ export function listConversations(): ConversationSummary[] {
     tagsByOwner.set(key, arr);
   }
 
+  const reads = readMarkers();
   const out: ConversationSummary[] = [];
 
   const push = (
@@ -119,9 +126,13 @@ export function listConversations(): ConversationSummary[] {
       direction: "outbound" | "inbound" | "note";
       createdAt: Date;
     },
-    inbound: Triageish | undefined,
+    inbound: (Triageish & { createdAt: Date }) | undefined,
   ) => {
-    const needsAttention =
+    const flags = chatFlags(
+      { lastDirection: last.direction, lastInboundAt: inbound?.createdAt ?? null },
+      reads.get(`${kind}:${id}`) ?? null,
+    );
+    const aiDraftWaiting =
       last.direction === "inbound" &&
       !!inbound &&
       last.id === inbound.id &&
@@ -142,7 +153,8 @@ export function listConversations(): ConversationSummary[] {
       aiSummary: inbound?.aiSummary ?? null,
       autoReplyStatus: inbound?.autoReplyStatus ?? null,
       tags: tagsByOwner.get(`${kind}:${id}`) ?? [],
-      needsAttention,
+      ...flags,
+      aiDraftWaiting,
     });
   };
 

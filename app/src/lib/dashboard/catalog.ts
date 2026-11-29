@@ -201,7 +201,7 @@ export const CATALOG = [
   {
     key: "overview.unreadMessages",
     title: "Unread messages",
-    description: "Inbound emails nobody has opened yet.",
+    description: "Emails and chats nobody has opened yet.",
     domain: "overview",
     sizes: ["S", "M"],
     defaultSize: "S",

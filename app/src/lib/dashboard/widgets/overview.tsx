@@ -32,6 +32,7 @@ import { fillDays } from "../series";
 import { bucketIndex, dublinIso, seriesBuckets } from "../metrics/stats";
 import { sumAmounts } from "../metrics/breakdown";
 import { paymentLines } from "../metrics/breakdownQueries";
+import { unreadMessages } from "../metrics/communicationQueries";
 import { moneyHref } from "../moneyHref";
 import type { WidgetCtx, WidgetImpl } from "../types";
 
@@ -69,15 +70,6 @@ function leadSpark(fromMs: number, toMs: number): number[] {
     if (i >= 0) out[i]++;
   }
   return out;
-}
-
-function countUnread(): number {
-  const row = db
-    .select({ n: sql<number>`count(*)` })
-    .from(schema.emailMessages)
-    .where(and(eq(schema.emailMessages.direction, "in"), eq(schema.emailMessages.isRead, false)))
-    .get();
-  return Number(row?.n ?? 0);
 }
 
 export const OVERVIEW_WIDGETS = {
@@ -187,7 +179,7 @@ export const OVERVIEW_WIDGETS = {
       return [
         { label: "New leads", sub: ctx.range.label, value: String(countLeads(ctx.range.fromMs, ctx.range.toMs)), href: "/leads" },
         { label: `Active ${ctx.vocab.members.toLowerCase()}`, sub: "Visited in the last 90 days", value: String(k.activeClients), href: "/clients" },
-        { label: "Unread messages", sub: "Email inbox", value: String(countUnread()), href: "/communication" },
+        { label: "Unread messages", sub: "Email and chats", value: String(unreadMessages().total), href: "/communication" },
         { label: `${ctx.vocab.plans} expiring`, sub: "Next 30 days", value: String(k.expiringSoon), href: "/packages" },
       ];
     },
@@ -256,8 +248,8 @@ export const OVERVIEW_WIDGETS = {
   "overview.unreadMessages": {
     href: "/communication",
     async load() {
-      const n = countUnread();
-      return { value: String(n), sub: n === 1 ? "Unread email" : "Unread emails", accent: n > 0 };
+      const n = unreadMessages().total;
+      return { value: String(n), sub: n === 1 ? "Unread email or chat" : "Unread emails and chats", accent: n > 0 };
     },
     render: kpi,
   },

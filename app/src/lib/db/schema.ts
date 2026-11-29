@@ -715,6 +715,23 @@ export const conversationTags = sqliteTable("conversation_tags", {
 });
 
 /**
+ * Inbox: when staff last opened (or replied to) a WhatsApp / Messenger /
+ * Instagram conversation. A conversation is unread while its latest inbound
+ * message is newer than this (lib/inbox/chatFlags). Same owner key as
+ * conversation_tags; a conversation's read time is the latest across channels.
+ */
+export const conversationReads = sqliteTable(
+  "conversation_reads",
+  {
+    ownerType: text("owner_type", { enum: ["lead", "client"] }).notNull(),
+    ownerId: integer("owner_id").notNull(),
+    channel: text("channel").notNull(),
+    readAt: integer("read_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.ownerType, t.ownerId, t.channel] }) }),
+);
+
+/**
  * Control-plane: the registry of businesses (tenants). Lives in control.db, not
  * a tenant DB. Each tenant's business data lives in its own SQLite file at
  * `dbFile`.

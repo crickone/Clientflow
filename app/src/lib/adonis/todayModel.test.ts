@@ -15,11 +15,11 @@ assert.equal(weekStartDublin(Date.UTC(2026, 5, 28, 23, 30)), Date.UTC(2026, 5, 2
 
 assert.deepEqual(
   countInbox([
-    { kind: "lead", lastDirection: "inbound", needsAttention: true },
-    { kind: "lead", lastDirection: "outbound", needsAttention: false },
-    { kind: "client", lastDirection: "inbound", needsAttention: true },
-    { kind: "lead", lastDirection: "inbound", needsAttention: false },
-    { kind: "lead", lastDirection: "note", needsAttention: false },
+    { kind: "lead", lastDirection: "inbound", aiDraftWaiting: true },
+    { kind: "lead", lastDirection: "outbound", aiDraftWaiting: false },
+    { kind: "client", lastDirection: "inbound", aiDraftWaiting: true },
+    { kind: "lead", lastDirection: "inbound", aiDraftWaiting: false },
+    { kind: "lead", lastDirection: "note", aiDraftWaiting: false },
   ]),
   { leadsWaiting: 2, draftsToApprove: 2 },
 );

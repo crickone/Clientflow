@@ -1,0 +1,70 @@
+import "server-only";
+
+import { sql } from "drizzle-orm";
+
+import { db } from "@/lib/db";
+import { conversationReads } from "@/lib/db/schema";
+import { inboxChannel } from "./chatFlags";
+
+/**
+ * Read markers for WhatsApp / Messenger / Instagram conversations (D6). Staff
+ * opening a conversation in the inbox, or replying to it, writes `read_at`;
+ * lib/inbox/chatFlags decides unread from it. Keyed like conversation_tags
+ * (lead or client, id) plus the channel; a conversation's read time is the
+ * latest across its channels, since the inbox shows one row per person.
+ */
+
+type Kind = "lead" | "client";
+
+export function markConversationRead(kind: Kind, contactId: number, channel: string | null, at: number = Date.now()): void {
+  const readAt = new Date(at);
+  db.insert(conversationReads)
+    .values({ ownerType: kind, ownerId: contactId, channel: inboxChannel(channel), readAt })
+    .onConflictDoUpdate({
+      target: [conversationReads.ownerType, conversationReads.ownerId, conversationReads.channel],
+      set: { readAt: sql`max(${conversationReads.readAt}, excluded.read_at)` },
+    })
+    .run();
+}
+
+/** "lead:<id>" / "client:<id>" to the latest read time (ms) across channels. */
+export function readMarkers(): Map<string, number> {
+  const rows = db
+    .select({
+      ownerType: conversationReads.ownerType,
+      ownerId: conversationReads.ownerId,
+      at: sql<number>`max(${conversationReads.readAt})`,
+    })
+    .from(conversationReads)
+    .groupBy(conversationReads.ownerType, conversationReads.ownerId)
+    .all();
+  return new Map(rows.map((r) => [`${r.ownerType}:${r.ownerId}`, Number(r.at)]));
+}
+
+/**
+ * Conversations whose latest inbound message is newer than their read marker:
+ * the same rule as chatFlags().unread, in one SQL count per source so the nav
+ * badge and the dashboard never load the message list.
+ */
+export function countUnreadChats(): number {
+  const count = (table: "lead_messages" | "client_messages", ownerCol: "lead_id" | "client_id", owners: "leads" | "clients", kind: Kind) => {
+    const row = db.get<{ n: number }>(
+      sql.raw(`
+        SELECT count(*) AS n FROM (
+          SELECT m.${ownerCol} AS owner_id, max(m.created_at) AS last_in
+          FROM ${table} m
+          JOIN ${owners} o ON o.id = m.${ownerCol}
+          WHERE m.direction = 'inbound'
+          GROUP BY m.${ownerCol}
+        ) i
+        LEFT JOIN (
+          SELECT owner_id, max(read_at) AS read_at FROM conversation_reads
+          WHERE owner_type = '${kind}' GROUP BY owner_id
+        ) r ON r.owner_id = i.owner_id
+        WHERE r.read_at IS NULL OR i.last_in > r.read_at
+      `),
+    );
+    return Number(row?.n ?? 0);
+  };
+  return count("lead_messages", "lead_id", "leads", "lead") + count("client_messages", "client_id", "clients", "client");
+}

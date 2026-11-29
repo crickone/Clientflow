@@ -25,13 +25,13 @@ export function weekStartDublin(now: number): number {
   return dublinToMs(monday, "00:00");
 }
 
-export function countInbox(rows: { kind: "lead" | "client"; lastDirection: string; needsAttention: boolean }[]): {
+export function countInbox(rows: { kind: "lead" | "client"; lastDirection: string; aiDraftWaiting: boolean }[]): {
   leadsWaiting: number;
   draftsToApprove: number;
 } {
   return {
     leadsWaiting: rows.filter((r) => r.kind === "lead" && r.lastDirection === "inbound").length,
-    draftsToApprove: rows.filter((r) => r.needsAttention).length,
+    draftsToApprove: rows.filter((r) => r.aiDraftWaiting).length,
   };
 }
 
