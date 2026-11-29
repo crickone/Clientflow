@@ -1,0 +1,282 @@
+import "server-only";
+
+import { eq } from "drizzle-orm";
+
+import { db } from "@/lib/db";
+import { appointments, clients, packages, packageTemplates, payments } from "@/lib/db/schema";
+import { packageRefusal, perSessionValue } from "@/lib/packageBalanceModel";
+import { bookedByPackage } from "@/lib/packageBalance";
+import { redeemAtBooking } from "@/lib/vouchers/redeem";
+import { logActivity } from "@/lib/queries";
+import { appointmentStatusDates } from "@/lib/statusDates";
+import { checkBookingSlot } from "@/lib/schedule";
+import { onAppointmentBooked, onPaymentRecorded } from "@/lib/pipeline/stage";
+import { createPackage, expiryFromMonths } from "@/lib/packages";
+import { formatDate } from "@/lib/utils";
+
+/**
+ * Booking a 1:1 appointment: the one function the booking screen
+ * (POST /api/appointments) and Adonis's create_appointment both call, so a
+ * booking made either way checks the same slot rules, pays the same way and
+ * moves the same lead card.
+ *
+ * In order: the slot check (opening hours, block-outs, rooms and machines,
+ * the rota) with the real treatments; a prepaid package (the client's, active,
+ * usable on the date, a session left once booked sessions are held, valued at
+ * what it cost per session); the walk-in client; the appointment; a new
+ * package sold at booking; the voucher or the payment row; the activity log;
+ * the pipeline hooks. A failure after the first write removes what it wrote.
+ * Runs on the ambient tenant db (inside a request, or runWithTenant).
+ */
+
+export type BookingPaymentMethod = "cash" | "card" | "package" | "voucher" | "bank_transfer";
+export type BookingStatus = "scheduled" | "confirmed" | "completed" | "cancelled" | "no_show";
+
+export interface NewPackageAtBooking {
+  /** A package template, or 0 for a custom package. */
+  templateId: number;
+  name: string;
+  sessions: number;
+  priceEur: number;
+  expiry: string;
+  paymentMethod: "cash" | "card" | "bank_transfer";
+}
+
+export interface BookAppointmentInput {
+  /** An existing client, or a walk-in below. */
+  clientId?: number | null;
+  walkIn?: { firstName?: string; lastName?: string; email?: string; phone?: string } | null;
+  date: string;
+  startTime: string;
+  durationMinutes: number;
+  therapyIds: number[];
+  totalPriceEur: number;
+  paymentMethod: BookingPaymentMethod;
+  /** The prepaid package that pays (paymentMethod "package", packageMode "existing"). */
+  packageId?: number | null;
+  packageMode?: "existing" | "new";
+  newPackage?: NewPackageAtBooking | null;
+  voucherCode?: string;
+  secondaryPaymentMethod?: string | null;
+  notes?: string | null;
+  status?: BookingStatus;
+  /** Who redeems a voucher (the staff member, or null). */
+  userId?: number | null;
+}
+
+export type BookAppointmentResult =
+  | {
+      ok: true;
+      id: number;
+      clientId: number;
+      endTime: string;
+      /** The package the session is paid from, if any. */
+      packageId: number | null;
+      /** What the booking is worth: the price, or the package's per-session value. */
+      totalPriceEur: number;
+      /** A walk-in client row was created. */
+      createdClient: boolean;
+    }
+  | { ok: false; error: string; status: 400 | 409 };
+
+function addMinutes(time: string, mins: number): string {
+  const [h, m] = time.split(":").map(Number);
+  const total = h * 60 + m + mins;
+  const hh = Math.floor(total / 60) % 24;
+  const mm = total % 60;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+export async function bookAppointment(input: BookAppointmentInput): Promise<BookAppointmentResult> {
+  const therapyIds = input.therapyIds.filter((n) => Number.isFinite(n) && n > 0);
+  if (therapyIds.length === 0) return { ok: false, error: "Select at least one therapy.", status: 400 };
+  const walkInFirstName = input.walkIn?.firstName;
+  if (!input.clientId && !walkInFirstName) {
+    return { ok: false, error: "Pick a client or enter a walk-in name.", status: 400 };
+  }
+
+  const status: BookingStatus = input.status ?? "scheduled";
+  const notes = input.notes || null;
+  const packageMode = input.packageMode ?? "existing";
+  let packageId = input.packageId ?? null;
+  const voucherCode = input.voucherCode ?? "";
+  const endTime = addMinutes(input.startTime, input.durationMinutes);
+
+  // Slot check before any DB writes — saves us from rolling back a fresh
+  // walk-in client if the time happens to be invalid.
+  const check = checkBookingSlot(input.date, input.startTime, input.durationMinutes, therapyIds);
+  if (!check.ok) return { ok: false, error: check.reason ?? "That time is not free.", status: 409 };
+
+  // Paying with an existing prepaid package (e.g. a Black Friday bundle):
+  // it must be this client's, still active, usable on the booking's date,
+  // and have a session left once the sessions already booked on it are held.
+  let packageSessionValue: number | null = null;
+  if (input.paymentMethod === "package" && packageId && packageMode !== "new") {
+    const pkg = db.select().from(packages).where(eq(packages.id, packageId)).get();
+    if (!pkg || (input.clientId && pkg.clientId !== input.clientId)) {
+      return { ok: false, error: "That package doesn't belong to this client.", status: 400 };
+    }
+    const refusal = packageRefusal(pkg, bookedByPackage([pkg.id]).get(pkg.id) ?? 0, input.date, formatDate);
+    if (refusal) return { ok: false, error: refusal, status: 409 };
+    // The session is worth what the package cost per session, not the list price.
+    packageSessionValue = perSessionValue(pkg);
+  }
+
+  // Resolve client (existing or walk-in) only after the slot is valid.
+  let resolvedClientId: number;
+  let createdWalkInId: number | null = null;
+  let createdPackageId: number | null = null;
+  if (input.clientId) {
+    resolvedClientId = input.clientId;
+  } else {
+    const inserted = db
+      .insert(clients)
+      .values({
+        firstName: walkInFirstName!.trim(),
+        lastName: (input.walkIn?.lastName ?? "").trim() || "—",
+        email: (input.walkIn?.email ?? "").trim() || null,
+        phone: (input.walkIn?.phone ?? "").trim() || "—",
+      })
+      .returning({ id: clients.id })
+      .all();
+    resolvedClientId = inserted[0].id;
+    createdWalkInId = resolvedClientId;
+  }
+
+  // Tear down everything written so far and return the error.
+  const rollback = (apptId: number | null, error: string): BookAppointmentResult => {
+    if (apptId != null) {
+      db.delete(payments).where(eq(payments.appointmentId, apptId)).run();
+      db.delete(appointments).where(eq(appointments.id, apptId)).run();
+    }
+    if (createdPackageId != null) db.delete(packages).where(eq(packages.id, createdPackageId)).run();
+    if (createdWalkInId != null) db.delete(clients).where(eq(clients.id, createdWalkInId)).run();
+    return { ok: false, error, status: 400 };
+  };
+
+  const totalPriceEur = packageSessionValue ?? input.totalPriceEur;
+  const insert = db
+    .insert(appointments)
+    .values({
+      clientId: resolvedClientId,
+      date: input.date,
+      startTime: input.startTime,
+      endTime,
+      status,
+      ...appointmentStatusDates(null, status, new Date()),
+      therapyIds: JSON.stringify(therapyIds),
+      totalPriceEur,
+      notes,
+    })
+    .returning({ id: appointments.id })
+    .all();
+  const apptId = insert[0].id;
+
+  // Sign up for a NEW package as part of this booking: create the package +
+  // record the sale, then attach it to this appointment so the session books
+  // at €0 and the credit decrements on completion (like redeeming one).
+  if (input.paymentMethod === "package" && packageMode === "new") {
+    const np = input.newPackage;
+    let pkgName: string;
+    let pkgSessions: number;
+    let pkgPrice: number;
+    let pkgExpiry: string;
+    if (np?.templateId) {
+      const tpl = db.select().from(packageTemplates).where(eq(packageTemplates.id, np.templateId)).get();
+      if (!tpl) return rollback(apptId, "Package template not found.");
+      pkgName = tpl.name;
+      pkgSessions = tpl.totalSessions;
+      pkgPrice = tpl.priceEur;
+      pkgExpiry = expiryFromMonths(tpl.validityMonths);
+    } else {
+      if (!np || !np.name || np.sessions <= 0 || !np.expiry) {
+        return rollback(apptId, "Fill in the new package's name, sessions and expiry.");
+      }
+      pkgName = np.name;
+      pkgSessions = np.sessions;
+      pkgPrice = np.priceEur;
+      pkgExpiry = np.expiry;
+    }
+    createdPackageId = createPackage({
+      clientId: resolvedClientId,
+      therapyId: therapyIds[0],
+      packageName: pkgName,
+      totalSessions: pkgSessions,
+      pricePaidEur: pkgPrice,
+      expiryDate: pkgExpiry,
+    });
+    packageId = createdPackageId; // this session attaches to the new package
+    // Record the package sale (the revenue). Trips the `sale` pipeline stage.
+    db.insert(payments)
+      .values({
+        clientId: resolvedClientId,
+        appointmentId: apptId,
+        packageId: createdPackageId,
+        voucherId: null,
+        amountEur: pkgPrice,
+        paymentMethod: np?.paymentMethod ?? "card",
+        notes: `Package signup at booking: ${pkgName}`,
+      })
+      .run();
+  }
+
+  if (input.paymentMethod === "voucher" && voucherCode.trim()) {
+    // The voucher pays what it can and any rest is a second payment, with
+    // one voucher_redemptions row and the new balance (lib/vouchers/redeem).
+    // An expired voucher is still taken: staff saw the warning on the form.
+    const used = redeemAtBooking({
+      code: voucherCode,
+      clientId: resolvedClientId,
+      appointmentId: apptId,
+      priceEur: input.totalPriceEur,
+      therapyIds,
+      secondaryMethod: input.secondaryPaymentMethod || null,
+      userId: input.userId ?? null,
+    });
+    if (!used.ok) return rollback(apptId, used.error);
+  } else {
+    // No voucher, or a paper voucher with no code (the old desk path): a
+    // single payment row for the full session.
+    db.insert(payments)
+      .values({
+        clientId: resolvedClientId,
+        appointmentId: apptId,
+        packageId,
+        voucherId: null,
+        amountEur: input.paymentMethod === "package" ? 0 : input.totalPriceEur,
+        paymentMethod: input.paymentMethod,
+        notes: null,
+      })
+      .run();
+  }
+
+  if (createdWalkInId != null) {
+    await logActivity(
+      "client.new",
+      `Walk-in added during booking: ${walkInFirstName} ${input.walkIn?.lastName ?? ""}`.trim(),
+      { clientId: createdWalkInId, walkIn: true },
+    );
+  }
+  await logActivity("appointment.new", `Appointment booked for ${input.date} ${input.startTime}`, {
+    appointmentId: apptId,
+    clientId: resolvedClientId,
+  });
+
+  // Pipeline: advance the originating lead (no-op for walk-ins / non-lead clients).
+  try {
+    onAppointmentBooked(resolvedClientId, status);
+    onPaymentRecorded(resolvedClientId);
+  } catch (err) {
+    console.error("[pipeline] booking hook failed:", err);
+  }
+
+  return {
+    ok: true,
+    id: apptId,
+    clientId: resolvedClientId,
+    endTime,
+    packageId,
+    totalPriceEur,
+    createdClient: createdWalkInId != null,
+  };
+}

@@ -124,14 +124,17 @@ const scratch = makeScratchTenant("staff-rule-test");
       // ── Adonis's booking tools go through the same check.
       const { executeTool } = await import("@/lib/assistant/tools");
       const ctx = { tenantId: scratch.tid };
-      const refused = JSON.parse((await executeTool("create_appointment", { clientName: "Test Client", date: "2030-01-08", startTime: "10:00" }, ctx)).text);
+      const refused = JSON.parse((await executeTool("create_appointment", { clientName: "Test Client", treatments: ["HBOT"], usePackage: false, date: "2030-01-08", startTime: "10:00" }, ctx)).text);
       assert.match(refused.error ?? "", /Nobody is on the rota then/, "Adonis cannot book a day nobody is on");
-      const booked = JSON.parse((await executeTool("create_appointment", { clientName: "Test Client", date: "2030-01-07", startTime: "12:00" }, ctx)).text);
+      const booked = JSON.parse((await executeTool("create_appointment", { clientName: "Test Client", treatments: ["HBOT"], usePackage: false, date: "2030-01-07", startTime: "12:00" }, ctx)).text);
       assert.ok(booked.result, "Adonis books a time the rota covers");
       const made = db.select().from(schema.appointments).where(eq(schema.appointments.startTime, "12:00")).get();
-      assert.equal(made?.endTime, "13:00", "an hour when no end is given");
+      assert.equal(made?.endTime, "13:00", "the treatment's length sets the end");
       const moved = JSON.parse((await executeTool("reschedule_appointment", { clientName: "Test Client", date: "2030-01-07", startTime: "12:00", newDate: "2030-01-08", newStartTime: "12:00" }, ctx)).text);
       assert.match(moved.error ?? "", /Nobody is on the rota then/, "Adonis cannot move a booking to a day nobody is on");
+      // Adonis's booking is a real HBOT booking now (it holds the machine): take it out before comparing with the baseline.
+      db.delete(schema.payments).where(eq(schema.payments.appointmentId, made!.id)).run();
+      db.delete(schema.appointments).where(eq(schema.appointments.id, made!.id)).run();
 
       // ── Switched off: exactly the baseline again, rota data and all.
       repo.setRotaOn(false);

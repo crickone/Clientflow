@@ -98,8 +98,8 @@
       "Create client “”"
     ],
     "create_appointment": [
-      "Book an appointment for Jane Doe on 2026-09-01 at 10:00",
-      "Book an appointment"
+      "Book Jane Doe on 2026-09-01 at 10:00, using 1 prepaid session",
+      "Book an appointment, using 1 prepaid session"
     ],
     "log_payment": [
       "Log a payment of €50 for Jane Doe",

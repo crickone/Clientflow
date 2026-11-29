@@ -1,8 +1,6 @@
 import { guard } from "@/lib/api/guard";
 import { NextResponse, type NextRequest } from "next/server";
-import { listPackagesForClient } from "@/lib/queries";
-import { bookedByPackage } from "@/lib/packageBalance";
-import { sessionsLeft, usableOn } from "@/lib/packageBalanceModel";
+import { usablePackages } from "@/lib/packageBalance";
 
 export const dynamic = "force-dynamic";
 
@@ -19,12 +17,5 @@ export async function GET(req: NextRequest) {
   const rawDate = req.nextUrl.searchParams.get("date") ?? "";
   const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : new Date().toISOString().slice(0, 10);
   if (!clientId) return NextResponse.json([]);
-  const rows = await listPackagesForClient(clientId, therapyId || undefined);
-  const booked = bookedByPackage(rows.map((r) => r.id));
-  return NextResponse.json(
-    rows
-      .filter((r) => r.isActive !== false && usableOn(r.expiryDate, date))
-      .map((r) => ({ ...r, booked: booked.get(r.id) ?? 0, available: sessionsLeft(r, booked.get(r.id) ?? 0) }))
-      .filter((r) => r.available > 0),
-  );
+  return NextResponse.json(usablePackages(clientId, date, therapyId || undefined));
 }

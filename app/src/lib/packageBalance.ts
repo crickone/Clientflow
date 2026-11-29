@@ -1,9 +1,10 @@
 import "server-only";
 
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { appointments, payments } from "@/lib/db/schema";
+import { appointments, packages, payments } from "@/lib/db/schema";
+import { sessionsLeft, usableOn } from "@/lib/packageBalanceModel";
 
 /**
  * Sessions booked on each package that haven't happened yet (scheduled or
@@ -28,4 +29,22 @@ export function bookedByPackage(packageIds: number[], excludeAppointmentId?: num
     out.set(r.packageId, (out.get(r.packageId) ?? 0) + 1);
   }
   return out;
+}
+
+/**
+ * The client's prepaid packages that can pay for a booking on `date`
+ * (YYYY-MM-DD): active, not expired by then, and with a session left once
+ * the sessions already booked on them are held. Newest purchase first. Each
+ * row carries `booked` and `available`. The booking screen's list
+ * (GET /api/packages) and Adonis's create_appointment both read this.
+ */
+export function usablePackages(clientId: number, date: string, therapyId?: number) {
+  const where = [eq(packages.clientId, clientId), eq(packages.isActive, true)];
+  if (therapyId) where.push(eq(packages.therapyId, therapyId));
+  const rows = db.select().from(packages).where(and(...where)).orderBy(desc(packages.purchaseDate)).all();
+  const booked = bookedByPackage(rows.map((r) => r.id));
+  return rows
+    .filter((r) => r.isActive !== false && usableOn(r.expiryDate, date))
+    .map((r) => ({ ...r, booked: booked.get(r.id) ?? 0, available: sessionsLeft(r, booked.get(r.id) ?? 0) }))
+    .filter((r) => r.available > 0);
 }

@@ -1,6 +1,9 @@
 import "server-only";
 import { voidBookingPayments } from "@/lib/bookingPayments";
 import { checkBookingSlot } from "@/lib/schedule";
+import { bookAppointment } from "@/lib/appointments/book";
+import { usablePackages } from "@/lib/packageBalance";
+import { perSessionValue } from "@/lib/packageBalanceModel";
 
 import type Anthropic from "@anthropic-ai/sdk";
 import JSZip from "jszip";
@@ -37,6 +40,7 @@ import {
   nutritionPlans,
   payments,
   sessionBookings,
+  therapies,
   workoutPrograms,
 } from "@/lib/db/schema";
 import {
@@ -188,7 +192,7 @@ type WriteToolMeta = { label: string; summarize?: (a: SummarizeArgs) => string }
 const WRITE_TOOL_META: Record<string, WriteToolMeta> = {
   create_calendar_event: { label: "Add calendar event", summarize: ({ v }) => `Add “${v("title")}” to the calendar${v("date") ? ` on ${v("date")}` : ""}` },
   create_client: { label: "Create client", summarize: ({ v, who }) => `Create client “${[v("firstName"), v("lastName")].filter(Boolean).join(" ") || who}”` },
-  create_appointment: { label: "Book appointment", summarize: ({ v, who }) => `Book an appointment${who ? ` for ${who}` : ""}${v("date") ? ` on ${v("date")}` : ""}${v("startTime") ? ` at ${v("startTime")}` : ""}` },
+  create_appointment: { label: "Book appointment", summarize: ({ v, who, input }) => { const list = (Array.isArray(input.treatments) ? input.treatments : input.treatments != null ? [input.treatments] : []).map((t) => String(t).trim()).filter(Boolean); const names = list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0] ?? ""; const paid = v("paymentMethod") === "card" ? "paid by card" : v("paymentMethod") === "bank_transfer" ? "paid by bank transfer" : "paid in cash"; const pay = input.usePackage === false ? `, ${paid}${v("priceEur") ? ` (€${v("priceEur")})` : ""}` : ", using 1 prepaid session"; return `Book ${who || "an appointment"}${names ? ` for ${names}` : ""}${v("date") ? ` on ${v("date")}` : ""}${v("startTime") ? ` at ${v("startTime")}` : ""}${pay}`; } },
   log_payment: { label: "Log payment", summarize: ({ v, who }) => `Log a payment${v("amountEur") ? ` of €${v("amountEur")}` : ""}${who ? ` for ${who}` : ""}` },
   send_client_email: { label: "Send email", summarize: ({ v, who }) => `Send an email to ${who || "a client"}${v("subject") ? ` — “${v("subject")}”` : ""}` },
   add_food: { label: "Add food to library", summarize: ({ v }) => `Add food “${v("name")}” to the library` },
@@ -407,7 +411,7 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "get_client",
     description:
-      "Look up a client by name and return their contact details, recent payments, and upcoming appointments.",
+      "Look up a client by name and return their contact details, recent payments, upcoming appointments, and the prepaid sessions they have left to book.",
     input_schema: {
       type: "object",
       properties: { name: { type: "string", description: "Full or partial client name." } },
@@ -464,17 +468,24 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "create_appointment",
     description:
-      "Book a 1:1 appointment for an existing client (appointments-mode accounts only). Confirm the client, date and time first.",
+      "Book a 1:1 appointment for an existing client (appointments-mode accounts only), the same way the booking screen does. The treatments set the length. By default one of the client's prepaid sessions for the treatment pays (get_client lists them). If the client has none for it, set usePackage to false: it is then paid at the treatment's list price, or priceEur. Confirm the client, treatment, date and time first.",
     input_schema: {
       type: "object",
       properties: {
         clientName: { type: "string" },
+        treatments: {
+          type: "array",
+          items: { type: "string" },
+          description: "The treatments, by name or id (from the treatment list). A prepaid session pays for one treatment.",
+        },
         date: { type: "string", description: "YYYY-MM-DD" },
         startTime: { type: "string", description: "HH:mm (24h)" },
-        endTime: { type: "string", description: "HH:mm (24h), optional." },
+        usePackage: { type: "boolean", description: "Pay with one of the client's prepaid sessions for the treatment (default true)." },
+        priceEur: { type: "number", description: "Only with usePackage false: the price, if not the list price." },
+        paymentMethod: { type: "string", enum: ["cash", "card", "bank_transfer"], description: "Only with usePackage false (default cash)." },
         notes: { type: "string" },
       },
-      required: ["clientName", "date", "startTime"],
+      required: ["clientName", "treatments", "date", "startTime"],
     },
   },
   {
@@ -957,7 +968,7 @@ export async function executeTool(
       case "create_client":
         return { text: createClientRecord(ctx, input) };
       case "create_appointment":
-        return { text: createAppointment(ctx, input) };
+        return { text: await createAppointment(ctx, input) };
       case "log_payment":
         return { text: logPayment(ctx, input) };
       case "send_client_email":
@@ -1399,8 +1410,11 @@ function getClient(ctx: ToolContext, name: string): string {
     .all();
   if (matches.length === 0) return JSON.stringify({ result: `No client matching "${name}".` });
   const today = iso(new Date());
+  const treatmentName = new Map(db.select({ id: therapies.id, name: therapies.name }).from(therapies).all().map((t) => [t.id, t.name]));
   const out = matches.map((c) => {
     const pays = db.select().from(payments).where(eq(payments.clientId, c.id)).orderBy(desc(payments.createdAt)).limit(5).all();
+    // What create_appointment can pay with by default: sessions left once booked ones are held.
+    const prepaid = runWithTenant(ctx.tenantId, () => usablePackages(c.id, today));
     const appts = db.select().from(appointments).where(and(eq(appointments.clientId, c.id), gte(appointments.date, today), ne(appointments.status, "cancelled"))).orderBy(appointments.date).limit(5).all();
     return {
       name: clientName(c),
@@ -1408,6 +1422,7 @@ function getClient(ctx: ToolContext, name: string): string {
       phone: c.phone,
       recentPayments: pays.map((p) => ({ amount: eur(p.amountEur), method: p.paymentMethod, at: p.createdAt.toISOString().slice(0, 10) })),
       upcomingAppointments: appts.map((a) => ({ date: a.date, time: a.startTime })),
+      prepaidSessions: prepaid.map((p) => ({ treatment: treatmentName.get(p.therapyId) ?? `#${p.therapyId}`, package: p.packageName, left: p.available, useBy: p.expiryDate })),
     };
   });
   return JSON.stringify({ clients: out });
@@ -1540,7 +1555,34 @@ function createClientRecord(ctx: ToolContext, input: Record<string, unknown>): s
   return JSON.stringify({ result: `Created client ${firstName} ${lastName}.`, clientId: row.id });
 }
 
-function createAppointment(ctx: ToolContext, input: Record<string, unknown>): string {
+type TherapyRow = typeof therapies.$inferSelect;
+
+/** Treatments by id or name (case-insensitive, exact first, else one partial match). Retired treatments cannot be booked. */
+function resolveTreatments(db: ReturnType<typeof tdb>, raw: unknown): { rows: TherapyRow[] } | { error: string } {
+  const terms = (Array.isArray(raw) ? raw : raw != null && raw !== "" ? [raw] : []).map((t) => String(t).trim()).filter(Boolean);
+  const active = db.select().from(therapies).where(eq(therapies.isActive, true)).all();
+  const options = active.map((t) => t.name).join(", ") || "none set up";
+  if (terms.length === 0) return { error: `Name the treatment to book. The treatments are: ${options}.` };
+  const rows: TherapyRow[] = [];
+  for (const term of terms) {
+    let hit: TherapyRow | undefined;
+    if (/^\d+$/.test(term)) {
+      hit = active.find((t) => t.id === Number(term));
+      if (!hit) return { error: `No treatment with id ${term}. The treatments are: ${options}.` };
+    } else {
+      const lower = term.toLowerCase();
+      const exact = active.filter((t) => t.name.trim().toLowerCase() === lower);
+      const partial = exact.length > 0 ? exact : active.filter((t) => t.name.toLowerCase().includes(lower));
+      if (partial.length === 0) return { error: `No treatment called "${term}". The treatments are: ${options}.` };
+      if (partial.length > 1) return { error: `"${term}" matches several treatments: ${partial.map((t) => `${t.name} (id ${t.id})`).join(", ")}. Which one?` };
+      hit = partial[0];
+    }
+    if (!rows.some((r) => r.id === hit!.id)) rows.push(hit);
+  }
+  return { rows };
+}
+
+async function createAppointment(ctx: ToolContext, input: Record<string, unknown>): Promise<string> {
   const db = tdb(ctx);
   const c = findOneClient(db, String(input.clientName || ""));
   if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}". Create the client first.` });
@@ -1549,16 +1591,55 @@ function createAppointment(ctx: ToolContext, input: Record<string, unknown>): st
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return JSON.stringify({ error: "date must be YYYY-MM-DD." });
   const start = String(input.startTime || "");
   if (!/^\d{2}:\d{2}$/.test(start)) return JSON.stringify({ error: "startTime must be HH:mm." });
-  const endRaw = String(input.endTime || "");
-  // No end given: an hour, not a zero-length booking the diary cannot check.
-  const end = /^\d{2}:\d{2}$/.test(endRaw) && minutesBetween(start, endRaw) > 0 ? endRaw : addMinutes(start, 60);
-  // The same check as the booking screen: opening hours, block-outs, rooms and machines, and who is on the rota.
-  const slot = runWithTenant(ctx.tenantId, () => checkBookingSlot(date, start, minutesBetween(start, end), []));
-  if (!slot.ok) return JSON.stringify({ error: `Cannot book ${date} at ${start}: ${slot.reason}` });
-  db.insert(appointments)
-    .values({ clientId: c.id, date, startTime: start, endTime: end, notes: input.notes ? String(input.notes) : null, ...appointmentStatusDates(null, "scheduled", new Date()) })
-    .run();
-  return JSON.stringify({ result: `Booked ${c.name} on ${date} at ${start}.` });
+  const resolved = resolveTreatments(db, input.treatments);
+  if ("error" in resolved) return JSON.stringify({ error: resolved.error });
+  const treatments = resolved.rows;
+  const names = treatments.map((t) => t.name).join(", ");
+  // The treatments set the length, as on the booking screen.
+  const durationMinutes = treatments.reduce((sum, t) => sum + t.defaultDurationMinutes, 0);
+  const usePackage = input.usePackage !== false;
+
+  return runWithTenant(ctx.tenantId, async () => {
+    // Bookings default to a prepaid session: the newest usable package for the treatment, as the screen picks.
+    let pkg: ReturnType<typeof usablePackages>[number] | null = null;
+    if (usePackage) {
+      if (treatments.length > 1) {
+        return JSON.stringify({ error: "A prepaid session pays for one treatment. Book the treatments one at a time, or set usePackage to false." });
+      }
+      pkg = usablePackages(c.id, date, treatments[0].id)[0] ?? null;
+      if (!pkg) {
+        return JSON.stringify({
+          error: `${c.name} has no prepaid session for ${names} on ${date}. Set usePackage to false to book it paid (list price ${eur(treatments[0].defaultPriceEur)}).`,
+        });
+      }
+    }
+    const listPrice = treatments.reduce((sum, t) => sum + t.defaultPriceEur, 0);
+    const priceRaw = Number(input.priceEur);
+    const price = !usePackage && input.priceEur != null && isFinite(priceRaw) && priceRaw >= 0 ? priceRaw : listPrice;
+    const method = (["cash", "card", "bank_transfer"] as const).find((m) => m === input.paymentMethod) ?? "cash";
+    const res = await bookAppointment({
+      clientId: c.id,
+      date,
+      startTime: start,
+      durationMinutes,
+      therapyIds: treatments.map((t) => t.id),
+      totalPriceEur: pkg ? perSessionValue(pkg) : price,
+      paymentMethod: pkg ? "package" : method,
+      packageId: pkg?.id ?? null,
+      packageMode: "existing",
+      notes: input.notes ? String(input.notes) : null,
+      status: "scheduled",
+      userId: ctx.userId ?? null,
+    });
+    if (!res.ok) return JSON.stringify({ error: `Cannot book ${date} at ${start}: ${res.error}` });
+    const paidWith = pkg
+      ? `using 1 prepaid session from ${pkg.packageName} (${pkg.available - 1} left)`
+      : `${eur(res.totalPriceEur)} ${method === "bank_transfer" ? "bank transfer" : method}`;
+    return JSON.stringify({
+      result: `Booked ${c.name} for ${names} on ${date}, ${start} to ${res.endTime}, ${paidWith}.`,
+      appointmentId: res.id,
+    });
+  });
 }
 
 function logPayment(ctx: ToolContext, input: Record<string, unknown>): string {
