@@ -140,13 +140,18 @@ export function moveDmConversation(input: { fromLeadId: number; toLeadId: number
   return result;
 }
 
-/** The lead from the last 24 hours that is the same enquiry as `want`, or null. */
+/**
+ * The lead from the last 24 hours that is the same enquiry as `want`, or null.
+ * A lead the GoHighLevel import wrote is never a match: the import stamps
+ * createdAt with the import time when a row has none, so an old contact could
+ * look recent.
+ */
 export function findSameEnquiryLead(want: EnquiryContact, opts: Omit<SameEnquiryOptions, "now"> & { now?: number } = {}): EnquiryCandidate | null {
   const now = opts.now ?? Date.now();
   const rows = db
     .select({ id: leads.id, email: leads.email, phone: leads.phone, inboxOnly: leads.inboxOnly, createdAt: leads.createdAt, source: leads.source })
     .from(leads)
-    .where(gte(leads.createdAt, new Date(now - SAME_ENQUIRY_WINDOW_MS)))
+    .where(and(gte(leads.createdAt, new Date(now - SAME_ENQUIRY_WINDOW_MS)), sql`NOT EXISTS (SELECT 1 FROM ghl_import_people WHERE ghl_import_people.lead_id = ${leads.id})`))
     .all();
   return sameEnquiryLead(want, rows, { ...opts, now });
 }

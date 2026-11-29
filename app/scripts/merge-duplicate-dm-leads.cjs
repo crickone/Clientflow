@@ -114,6 +114,18 @@ function keepReasons(lead) {
   return out;
 }
 
+/** Why a pair may not be merged (empty when it may). Run before the plan and again inside the apply transaction. */
+function checkPair(keep, drop) {
+  const why = [];
+  if (!String(keep.source || "").startsWith("facebook")) why.push(`keep #${keep.id} is source "${keep.source}", not a lead-ad lead`);
+  if (!DM_SOURCES.includes(drop.source)) why.push(`drop #${drop.id} is source "${drop.source}", not a Messenger / Instagram lead`);
+  const sameEmail = emailKey(keep.email) !== "" && emailKey(keep.email) === emailKey(drop.email);
+  const samePhone = phoneKey(keep.phone) !== "" && phoneKey(keep.phone) === phoneKey(drop.phone);
+  if (!sameEmail && !samePhone) why.push("they share no email or phone");
+  why.push(...keepReasons(drop).map((r) => `drop #${drop.id}: ${r}`));
+  return { why, sameEmail, samePhone };
+}
+
 const stageName = (id) => (id == null ? "(none, Inbox only)" : (db.prepare("SELECT name FROM pipeline_stages WHERE id = ?").get(id) || {}).name || `#${id}`);
 const when = (ms) => (ms ? new Date(Number(ms)).toISOString() : "?");
 
@@ -128,13 +140,7 @@ for (const { keepId, dropId } of pairs) {
     refusals.push(`${label}: lead #${keep ? dropId : keepId} not found`);
     continue;
   }
-  const why = [];
-  if (!String(keep.source || "").startsWith("facebook")) why.push(`keep #${keepId} is source "${keep.source}", not a lead-ad lead`);
-  if (!DM_SOURCES.includes(drop.source)) why.push(`drop #${dropId} is source "${drop.source}", not a Messenger / Instagram lead`);
-  const sameEmail = emailKey(keep.email) !== "" && emailKey(keep.email) === emailKey(drop.email);
-  const samePhone = phoneKey(keep.phone) !== "" && phoneKey(keep.phone) === phoneKey(drop.phone);
-  if (!sameEmail && !samePhone) why.push("they share no email or phone");
-  why.push(...keepReasons(drop).map((r) => `drop #${dropId}: ${r}`));
+  const { why, sameEmail, samePhone } = checkPair(keep, drop);
   if (why.length) {
     refusals.push(`${label}: ${why.join("; ")}`);
     continue;
@@ -206,7 +212,18 @@ console.log(`backup written: ${backupFile}`);
 // ── apply, all pairs in one transaction ──
 const empty = (v) => v == null || String(v).trim() === "";
 const run = db.transaction(() => {
-  for (const { keep, drop } of plan) {
+  for (const { keep: plannedKeep, drop: plannedDrop } of plan) {
+    // Re-read both leads inside the transaction: a webhook, a person or the
+    // ticker may have touched them since the plan was made. Anything changed
+    // refuses the pair, and the throw rolls every pair back.
+    const keep = db.prepare("SELECT * FROM leads WHERE id = ?").get(plannedKeep.id);
+    const drop = db.prepare("SELECT * FROM leads WHERE id = ?").get(plannedDrop.id);
+    const label = `${plannedKeep.id}:${plannedDrop.id}`;
+    if (!keep || !drop) throw new Error(`${label}: a lead is gone since the plan was made`);
+    if (JSON.stringify(keep) !== JSON.stringify(plannedKeep) || JSON.stringify(drop) !== JSON.stringify(plannedDrop))
+      throw new Error(`${label}: a lead changed since the plan was made`);
+    const again = checkPair(keep, drop).why;
+    if (again.length) throw new Error(`${label}: ${again.join("; ")}`);
     const from = drop.id;
     const to = keep.id;
     db.prepare("UPDATE social_contacts SET owner_id = ? WHERE owner_type = 'lead' AND owner_id = ?").run(to, from);
@@ -250,6 +267,11 @@ const run = db.transaction(() => {
     );
   }
 });
-run();
+try {
+  run();
+} catch (err) {
+  db.close();
+  fail(`${err instanceof Error ? err.message : "the merge failed"}; nothing written (the backup file above is unused)`);
+}
 console.log(`merged ${plan.length} pair(s).`);
 db.close();

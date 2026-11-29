@@ -212,7 +212,13 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
       // A lead ad sends the same form as a lead too: when that lead (or another
       // from the last 24 hours with this email or phone) is on the board, the
       // conversation joins it instead of becoming a second card.
-      const joined = joinFormCopyToEnquiry(owner.ownerId, form, { createdNow: created });
+      let joined: ReturnType<typeof joinFormCopyToEnquiry> = null;
+      try {
+        joined = joinFormCopyToEnquiry(owner.ownerId, form, { createdNow: created });
+      } catch (err) {
+        // A failed join must never cost the enquiry: fall through to the old path (on the board, notifications fire).
+        console.error(`[dm] joining lead #${owner.ownerId} to an earlier enquiry failed:`, err instanceof Error ? err.message : "error");
+      }
       if (joined) {
         owner = { ownerType: "lead", ownerId: joined.toLeadId };
         formCopy = true;

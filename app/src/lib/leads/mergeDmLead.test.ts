@@ -9,6 +9,8 @@
 //     the board, moved to Hot lead automatically) is removed with its history;
 //   - an old (over 24 hours) GoHighLevel lead with the same email is not
 //     merged into;
+//   - a lead the GoHighLevel import wrote is never joined, even when it looks recent;
+//   - once the Messenger side has merged, joining from the form lead does nothing;
 //   - a different person stays separate;
 //   - a DM lead a person has already moved on the board is left alone;
 //   - a DM conversation that existed before the form copy joins the form lead
@@ -80,6 +82,9 @@ const DAY = 24 * 60 * 60 * 1000;
       const r1b = await dm("psid-1", "Is Saturday ok?");
       ok(r1b.ownerId === form1.id && r1b.formCopy === false && messagesOf(form1.id).length === 2, "a later message threads on the form lead");
 
+      // The Messenger side has already merged: the form lead has nothing left to join.
+      ok(joinRecentDmLead(form1) === null && messagesOf(form1.id).length === 2 && contactOwner("psid-1") === form1.id, "joining again after the Messenger side merged does nothing");
+
       // ── Messenger first, then the form ──
       const r2 = await dm("psid-2", formText("Second Person", "second@example.test", "087 000 0022"));
       const dm2 = row(r2.ownerId)!;
@@ -108,6 +113,15 @@ const DAY = 24 * 60 * 60 * 1000;
       const r3 = await dm("psid-3", formText("Old Person", "old.person@example.test", "087 000 0023"));
       ok(r3.ownerId !== ghl.id && r3.formCopy === false && row(r3.ownerId)!.inboxOnly === false, "a new enquiry, on the board as its own lead");
       ok(messagesOf(ghl.id).length === 0 && contactOwner("psid-3") === r3.ownerId, "the old lead is untouched");
+
+      // ── an imported lead that looks recent ──
+      // The import stamps createdAt with the import time when a row has none, so
+      // this lead is inside the 24 hours. A lead the import wrote is never joined.
+      const { lead: imported } = leads.upsertLead({ source: "gohighlevel", sourceLeadId: "ghl-2", fullName: "Imported Person", email: "imported.person@example.test" });
+      tdb.insert(schema.ghlImportPeople).values({ ghlContactId: "ghl-contact-2", leadId: imported.id, outcome: "create", importedAt: new Date() }).run();
+      const r3b = await dm("psid-3b", formText("Imported Person", "imported.person@example.test", "087 000 0026"));
+      ok(r3b.ownerId !== imported.id && r3b.formCopy === false && row(r3b.ownerId)!.inboxOnly === false, "an imported lead is not joined, the enquiry is its own lead");
+      ok(messagesOf(imported.id).length === 0 && contactOwner("psid-3b") === r3b.ownerId, "the imported lead is untouched");
 
       // ── a different person ──
       const r4 = await dm("psid-4", formText("Other Person", "other@example.test", "087 000 0024"));

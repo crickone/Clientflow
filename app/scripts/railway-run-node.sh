@@ -4,6 +4,8 @@
 #
 #   bash scripts/railway-run-node.sh scripts/merge-renova-into-optimal-health.cjs
 #   DRY_RUN=1 bash scripts/railway-run-node.sh scripts/merge-renova-into-optimal-health.cjs
+#   TENANT_SLUG=optimal-health PAIRS="12:34" bash scripts/railway-run-node.sh scripts/merge-duplicate-dm-leads.cjs   (dry run)
+#   APPLY=1 TENANT_SLUG=optimal-health PAIRS="12:34" bash scripts/railway-run-node.sh scripts/merge-duplicate-dm-leads.cjs   (writes)
 #
 # Why this exists: `railway run` injects env vars into a LOCAL process (it
 # reads the local data/ copy, not the volume), and the deployed standalone
@@ -16,11 +18,11 @@ set -euo pipefail
 file="${1:?usage: railway-run-node.sh <script.cjs>}"
 [[ -f "$file" ]] || { echo "no such file: $file" >&2; exit 1; }
 remote="/app/$file"
-PASS=(DRY_RUN)
+PASS=(DRY_RUN TENANT_SLUG PAIRS APPLY)
 
 env_prefix=""
 for v in "${PASS[@]}"; do
-  if [[ -n "${!v:-}" ]]; then env_prefix+="$v=${!v} "; fi
+  if [[ -n "${!v:-}" ]]; then env_prefix+="$v=$(printf %q "${!v}") "; fi
 done
 
 cmd="$(python3 - "$file" "$remote" "$env_prefix" <<'PY'
