@@ -49,7 +49,9 @@ const requireLocal = createRequire(import.meta.url);
   const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
   const { runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
   const { db, schema } = requireLocal("../db") as typeof import("../db");
-  const { countLeadsInEntryStage } = requireLocal("../leads") as typeof import("../leads");
+  const { countLeadsInEntryStage, listLeadsForBoard } = requireLocal("../leads") as typeof import("../leads");
+  const { uncontactedEntryLeadCount } = requireLocal("../dashboard/metrics/salesQueries") as typeof import("../dashboard/metrics/salesQueries");
+  const { readKey } = requireLocal("../settings") as typeof import("../settings");
   const { resolveEntryStageId, listStages } = requireLocal("./stageRepo") as typeof import("./stageRepo");
   const { defaultPipelineId } = requireLocal("./pipelineRepo") as typeof import("./pipelineRepo");
   const { setKey } = requireLocal("../settings") as typeof import("../settings");
@@ -102,11 +104,24 @@ const requireLocal = createRequire(import.meta.url);
         leadId: flowed.id, sentAt: new Date(nowMs - DAY / 2), dueAt: new Date(nowMs - DAY / 2),
       }).run();
 
+      // The documented rule (waitingModel) applied to the board's own cards: the SQL count must equal it.
+      const modelCount = () => {
+        const since = figuresSinceMs(readKey<string | null>("lead_figures_since", null));
+        return listLeadsForBoard().filter((l) =>
+          l.stageId === entry &&
+          isWaiting({ firstOutboundAt: l.firstOutboundAt, source: l.source, beforeFigures: isBeforeFigures(l.createdAt.getTime(), since) }),
+        ).length;
+      };
+
       // No lead_figures_since: the old lead still waits.
       assert.equal(countLeadsInEntryStage(), 3, "waiting, draft only and old; not messaged, flow-messaged, imported, other column or a DM");
+      assert.equal(modelCount(), 3, "the model marks the same three cards waiting");
+      assert.equal(uncontactedEntryLeadCount(), 3, "the SLA count applies the same exclusions");
 
       setKey("lead_figures_since", new Date(nowMs - 30 * DAY).toISOString().slice(0, 10));
       assert.equal(countLeadsInEntryStage(), 2, "a lead from before lead_figures_since is not waiting");
+      assert.equal(modelCount(), 2, "the model agrees once lead_figures_since is set");
+      assert.equal(uncontactedEntryLeadCount(), 2, "the SLA count agrees too");
     });
     console.log("waitingModel.test.ts: ok");
   } finally {

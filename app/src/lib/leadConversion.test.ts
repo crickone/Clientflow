@@ -85,8 +85,7 @@ const requireLocal = createRequire(import.meta.url);
         leadId: replied.id, direction: "outbound", channel: "sms", content: "hi", sentAt: new Date(now - DAY),
       }).run();
 
-      const conv = leadConversionByTherapy(iso(now - 7 * DAY), iso(now));
-      const r = await conv;
+      const r = await leadConversionByTherapy(iso(now - 7 * DAY), iso(now));
       assert.equal(r.total, 7, "inbox-only DMs are not leads");
       assert.equal(r.booked, 4, "booked, attended, won and repeat stages count as converted");
       assert.equal(r.lost, 1, "the lost stage counts as lost");

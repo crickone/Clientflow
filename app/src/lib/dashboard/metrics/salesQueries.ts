@@ -3,6 +3,9 @@ import "server-only";
 import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
+import { readKey } from "@/lib/settings";
+import { figuresSinceMs } from "@/lib/pipeline/waitingModel";
+import { waitingConditions } from "@/lib/pipeline/waitingSql";
 import { SLA_RED_MS, STALE_MS } from "@/lib/pipeline/boardMetrics";
 import { defaultPipelineId, listPipelines } from "@/lib/pipeline/pipelineRepo";
 import { wonLostCounts } from "./sales";
@@ -261,9 +264,11 @@ export function staleLeads(nowMs: number, limit = 10) {
 }
 
 /**
- * Uncontacted entry-stage leads (no sent outbound message), optionally only
- * those created before `createdBeforeMs`. The daily strip's "new leads to
- * follow up" counts all of them; slaBreachCount only the ones past the SLA.
+ * Waiting entry-stage leads, optionally only those created before
+ * `createdBeforeMs`. "Waiting" is the board's rule (pipeline/waitingModel):
+ * no sent lead or flow message, not a GoHighLevel import, not from before
+ * lead_figures_since. Used by slaBreachCount; the strip, the brief and the
+ * sidebar badge count the all-ages version with leads.ts countLeadsInEntryStage.
  */
 export function uncontactedEntryLeadCount(createdBeforeMs?: number): number {
   const row = db
@@ -277,7 +282,7 @@ export function uncontactedEntryLeadCount(createdBeforeMs?: number): number {
         sql`(${schema.pipelineStages.role} = 'new' OR (${schema.pipelineStages.role} IS NULL AND ${schema.pipelineStages.systemKey} IS NULL))`,
         createdBeforeMs == null ? undefined : lt(schema.leads.createdAt, d(createdBeforeMs)),
         eq(schema.leads.inboxOnly, false),
-        sql`NOT EXISTS (SELECT 1 FROM ${schema.leadMessages} WHERE ${schema.leadMessages.leadId} = ${schema.leads.id} AND ${schema.leadMessages.direction} = 'outbound' AND ${schema.leadMessages.sentAt} IS NOT NULL)`,
+        ...waitingConditions(figuresSinceMs(readKey<string | null>("lead_figures_since", null))),
       ),
     )
     .get();

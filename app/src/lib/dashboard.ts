@@ -17,7 +17,7 @@ import { dublinDay } from "@/lib/cashModel";
 import { moneyReceivedBetween } from "@/lib/money/received";
 import { connectionProblems } from "@/lib/facebook/health";
 import { stuckLeadCounts } from "@/lib/facebook/leadQueue";
-import { uncontactedEntryLeadCount } from "@/lib/dashboard/metrics/salesQueries";
+import { countLeadsInEntryStage } from "@/lib/leads";
 import { awaitingReply } from "@/lib/dashboard/metrics/communicationQueries";
 import { listStoredReviews } from "@/lib/google/business";
 import { dashboardKpis } from "@/lib/queries";
@@ -169,7 +169,7 @@ export async function getClinicBrief(): Promise<ClinicBriefSource> {
     confirmedToday: kpis.confirmed,
     earningsTodayEur: Number(Number(kpis.todaysEarnings).toFixed(2)),
     chatsAwaitingReply,
-    leadsWaiting: uncontactedEntryLeadCount(),
+    leadsWaiting: countLeadsInEntryStage(),
     googleReviewsWithNoReply,
     moneyReceivedThisMonthEur: Number(moneyThisMonth.toFixed(2)),
   };
@@ -196,8 +196,8 @@ export function getNeedsAttention(): AttentionItem[] {
     items.push({ key: "email", label: unreadEmails === 1 ? "unread email" : "unread emails", count: unreadEmails, href: "/communication", tone: "alert" });
   }
 
-  // Entry stage, nobody has messaged them yet (the pipeline stage, not leads.status).
-  const newLeads = uncontactedEntryLeadCount();
+  // The leads the board and the sidebar badge show as waiting (not leads.status).
+  const newLeads = countLeadsInEntryStage();
   if (newLeads > 0) {
     items.push({ key: "leads", label: newLeads === 1 ? "new lead to follow up" : "new leads to follow up", count: newLeads, href: "/leads", tone: "alert" });
   }

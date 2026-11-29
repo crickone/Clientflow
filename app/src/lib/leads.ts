@@ -13,7 +13,8 @@ import { getCurrentTenantDb } from "./db/tenant";
 import { getCallFlow } from "./voice/flow";
 import { enqueueCall } from "./voice/queue";
 import type { StageRole } from "./pipeline/roles";
-import { figuresSinceMs, isBeforeFigures, isWaiting } from "./pipeline/waitingModel";
+import { figuresSinceMs } from "./pipeline/waitingModel";
+import { waitingConditions } from "./pipeline/waitingSql";
 import { readKey } from "./settings";
 import { notifyNewLead } from "./notifications/notify";
 import { setLeadMarketingConsent } from "./leadFlows/consent";
@@ -379,36 +380,12 @@ export function appendLeadNotes(leadId: number, line: string): void {
   db.update(leads).set({ notes, updatedAt: new Date() }).where(eq(leads.id, leadId)).run();
 }
 
-export function leadCounts() {
-  const rows = db
-    .select({
-      status: leads.status,
-      n: sql<number>`count(*)`,
-    })
-    .from(leads)
-    .groupBy(leads.status)
-    .all();
-  const out: Record<LeadStatus | "all", number> = {
-    all: 0,
-    new: 0,
-    contacted: 0,
-    replied: 0,
-    booked: 0,
-    lost: 0,
-  };
-  for (const r of rows) {
-    out[r.status as LeadStatus] = r.n;
-    out.all += r.n;
-  }
-  return out;
-}
-
 /**
  * The sidebar's Leads badge: leads in a board's entry stage (where fresh
- * leads land, see resolveEntryStageId) that the board shows as waiting
- * (lib/pipeline/waitingModel: nobody has messaged them, not imported from
- * GoHighLevel, not from before lead_figures_since). Runs on every page load:
- * the stage list plus one query over the entry-stage leads.
+ * leads land, see resolveEntryStageId) that the board shows as waiting. The
+ * rule is lib/pipeline/waitingModel (nobody has messaged them, not imported
+ * from GoHighLevel, not from before lead_figures_since), counted in SQL by
+ * waitingSql. Runs on every page load: the stage list plus one COUNT.
  */
 export function countLeadsInEntryStage(): number {
   // Each board has its own entry stage; a campaign's new sign-ups count too.
@@ -417,25 +394,12 @@ export function countLeadsInEntryStage(): number {
     .filter((id): id is number => id != null);
   if (entryIds.length === 0) return 0;
   const since = figuresSinceMs(readKey<string | null>("lead_figures_since", null));
-  const rows = db
-    .select({
-      source: leads.source,
-      createdAt: leads.createdAt,
-      // The same first contact the board reads (listLeadsForBoard): a sent lead message or a sent flow message.
-      // Spelled out: drizzle leaves column names unqualified in a one-table select, which a subquery would misread.
-      firstMessage: sql<number | null>`(SELECT min(lm.sent_at) FROM lead_messages lm WHERE lm.lead_id = "leads"."id" AND lm.direction = 'outbound' AND lm.sent_at IS NOT NULL)`,
-      firstFlow: sql<number | null>`(SELECT min(aq.sent_at) FROM automation_queue aq WHERE aq.lead_id = "leads"."id" AND aq.kind = 'message' AND aq.status = 'sent' AND aq.sent_at IS NOT NULL)`,
-    })
+  const row = db
+    .select({ n: sql<number>`count(*)` })
     .from(leads)
-    .where(and(onBoard, inArray(leads.stageId, entryIds)))
-    .all();
-  return rows.filter((r) =>
-    isWaiting({
-      firstOutboundAt: r.firstMessage ?? r.firstFlow ?? null,
-      source: r.source,
-      beforeFigures: isBeforeFigures(r.createdAt.getTime(), since),
-    }),
-  ).length;
+    .where(and(onBoard, inArray(leads.stageId, entryIds), ...waitingConditions(since)))
+    .get();
+  return Number(row?.n ?? 0);
 }
 
 /** A board lead: the full row plus the epoch-ms of its first *sent* outbound message (or null). */
