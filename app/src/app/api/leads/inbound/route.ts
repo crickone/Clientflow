@@ -5,6 +5,7 @@ import { verifyApiKey } from "@/lib/apiKeys";
 import { runWithTenant } from "@/lib/db/tenant";
 import { logActivity } from "@/lib/queries";
 import { upsertLead } from "@/lib/leads";
+import { joinRecentDmLead } from "@/lib/leads/mergeDmLead";
 import { isConsentYes } from "@/lib/leadFlows/consentModel";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
 
@@ -153,6 +154,15 @@ export async function POST(req: NextRequest) {
           (lead.therapyInterest ? ` · ${lead.therapyInterest}` : ""),
         { leadId: lead.id },
       );
+      // A Facebook lead ad (through Make/Zapier) also arrives as a Messenger
+      // message. When that came in first it is a lead of its own: it joins this one.
+      if (lead.source === "facebook") {
+        try {
+          joinRecentDmLead(lead);
+        } catch (err) {
+          console.error(`[leads inbound] lead #${lead.id}: joining its Messenger lead failed:`, err);
+        }
+      }
     }
 
     return { leadId: lead.id, created };

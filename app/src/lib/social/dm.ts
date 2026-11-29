@@ -14,7 +14,8 @@ import { GRAPH_BASE, metaApiError } from "@/lib/facebook/graph";
 import { notePageRefusal } from "@/lib/facebook/health";
 import { getPageTokenForTenant } from "@/lib/facebook/pages";
 import type { MessagingEvent } from "@/lib/facebook/webhook";
-import { addMessage, addToPipeline, fillLeadContact, findLeadMessageByProviderId, setLeadStatus, upsertLead } from "@/lib/leads";
+import { addMessage, addToPipeline, fillLeadContact, findLeadMessageByProviderId, isInboxOnly, setLeadStatus, upsertLead } from "@/lib/leads";
+import { joinFormCopyToEnquiry } from "@/lib/leads/mergeDmLead";
 import { hasFormDetails, parseFormDetails } from "./formDetails";
 import { participantName } from "./participant";
 import { addClientMessage, findClientMessageByProviderId } from "@/lib/clientMessages";
@@ -133,6 +134,12 @@ function storeMessage(
 export interface RecordedInbound extends Owner {
   messageId: number;
   created: boolean;
+  /**
+   * Meta's Messenger copy of a lead-ad form that is already a lead: the
+   * conversation joined that lead. It is not the person replying, so the
+   * caller does not treat it as a reply (no Hot lead move).
+   */
+  formCopy: boolean;
 }
 
 /**
@@ -176,7 +183,7 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
     if (!contact) return null;
   }
 
-  const owner: Owner = { ownerType: contact.ownerType, ownerId: contact.ownerId };
+  let owner: Owner = { ownerType: contact.ownerType, ownerId: contact.ownerId };
   const sentAt = new Date(ev.timestamp);
   const stored = storeMessage(owner, {
     direction: ev.isEcho ? "outbound" : "inbound",
@@ -196,14 +203,29 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
 
   db.update(socialContacts).set({ lastInboundAt: sentAt }).where(eq(socialContacts.id, contact.id)).run();
   let senderName = contact.name ?? contact.username ?? null;
+  let formCopy = false;
+  let leadRemoved = false;
   if (owner.ownerType === "lead") {
-    setLeadStatus(owner.ownerId, "replied");
     // A click-to-Messenger ad form arrives as "Full name: ... / Email: ... / Phone number: ..." in the message itself.
     const form = parseFormDetails(ev.text);
-    if (hasFormDetails(form)) {
-      fillLeadContact(owner.ownerId, form);
-      // An ad's Messenger form is an enquiry: it goes on the board as a lead.
-      addToPipeline(owner.ownerId, "system");
+    if (hasFormDetails(form) && isInboxOnly(owner.ownerId)) {
+      // A lead ad sends the same form as a lead too: when that lead (or another
+      // from the last 24 hours with this email or phone) is on the board, the
+      // conversation joins it instead of becoming a second card.
+      const joined = joinFormCopyToEnquiry(owner.ownerId, form, { createdNow: created });
+      if (joined) {
+        owner = { ownerType: "lead", ownerId: joined.toLeadId };
+        formCopy = true;
+        leadRemoved = joined.dropped;
+      }
+    }
+    if (!formCopy) {
+      setLeadStatus(owner.ownerId, "replied");
+      if (hasFormDetails(form)) {
+        fillLeadContact(owner.ownerId, form);
+        // An ad's Messenger form is an enquiry: it goes on the board as a lead.
+        addToPipeline(owner.ownerId, "system");
+      }
     }
     // The first profile lookup can fail (Meta's name access, a slow API): try again while we still have no name.
     if (!contact.name && !created) {
@@ -231,7 +253,7 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
     messageId: stored.id,
     providerMessageId: ev.messageId,
   });
-  return { ...owner, messageId: stored.id, created };
+  return { ...owner, messageId: stored.id, created: created && !leadRemoved, formCopy };
 }
 
 export interface DmTarget {

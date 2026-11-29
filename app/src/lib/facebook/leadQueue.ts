@@ -3,6 +3,7 @@ import "server-only";
 import { controlSqlite } from "@/lib/db/control";
 import { runWithTenant } from "@/lib/db/tenant";
 import { upsertLead } from "@/lib/leads";
+import { joinRecentDmLead } from "@/lib/leads/mergeDmLead";
 import { logActivity } from "@/lib/queries";
 import { alertTenantAdmins } from "@/lib/alerts/tenantAlerts";
 import { fetchLeadAsInput, getFacebookPageByPageId } from "./pages";
@@ -92,6 +93,13 @@ async function processOne(row: QueueRow, now: number): Promise<boolean> {
       if (created) {
         const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || lead.email || lead.phone || "anonymous";
         await logActivity("lead.new", `New lead via facebook: ${name}`, { leadId: lead.id });
+        // Meta also sends the form as a Messenger message. When that came in
+        // first it is a lead of its own: it joins this one. Never costs the lead.
+        try {
+          joinRecentDmLead(lead);
+        } catch (err) {
+          console.error(`[meta leads] lead #${lead.id}: joining its Messenger lead failed:`, err);
+        }
       }
     });
     controlSqlite
