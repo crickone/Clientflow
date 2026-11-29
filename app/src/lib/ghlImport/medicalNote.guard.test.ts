@@ -31,6 +31,8 @@ const ALLOWED = new Set(
     "lib/pipeline/lapse.ts",
     // The platform console (inside the admin): a person's subject access export and delete.
     "lib/platform/data.ts",
+    // Lead-ad duplicate merge: counts import rows to leave imported leads alone; never reads the note.
+    "lib/leads/mergeDmLead.ts",
   ].map((p) => path.join(SRC, p)),
 );
 const NEVER = ["lib/ai/", "lib/agents/", "lib/inbox/", "lib/adonisMap/", "lib/leadFlows/", "lib/marketing/", "lib/email", "lib/assistant/", "app/api/agents/"];
