@@ -10,6 +10,7 @@ import {
   sendEmailForTenant,
   sendPlatformEmail,
   textToParagraphs,
+  type EmailAttachment,
   type SendResult,
 } from "@/lib/email";
 import { formatEuro, formatLongDate, type Colourway, type DeliverTo, type GiftChannel } from "./model";
@@ -28,6 +29,8 @@ export interface VoucherMail {
   to: string;
   subject: string;
   html: string;
+  /** The buyer's receipt PDF (lib/receipts), on the buyer's email only. */
+  attachments?: EmailAttachment[];
 }
 
 export type VoucherMailer = (tenantId: number, mail: VoucherMail) => Promise<SendResult>;

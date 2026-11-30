@@ -15,6 +15,7 @@ import path from "node:path";
 
 import * as schema from "./schema";
 import { runMigrations, TENANT_MIGRATIONS } from "./migrations";
+import { healReceipts } from "@/lib/receipts/backfill";
 import { RECORDER_START_SQL } from "@/lib/recorders/started";
 import { CLIENT_SESSION_COOKIE, controlDb, controlSqlite, SESSION_COOKIE } from "./control";
 import { tokenKey } from "@/lib/security/tokenKey";
@@ -132,6 +133,10 @@ export function openTenantDb(dbFile: string): TenantConn {
     // schema EVOLUTION (non-additive changes), run after the additive
     // bootstrap above. See migrations/index.ts for the division of labour.
     runMigrations(sqlite, TENANT_MIGRATIONS);
+    // Receipts: number any receipt-worthy row still without one (a backfill
+    // that failed, a payment written by a path with no receipt hook). Never
+    // throws; skips rows that have a receipt (lib/receipts/backfill.ts).
+    healReceipts(sqlite);
   } catch (err) {
     // Nothing is cached on failure, so the next open retries the bootstrap;
     // close this handle so a retry does not leak one per attempt.
@@ -3445,6 +3450,25 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_voucher_redemptions_voucher ON voucher_redemptions(voucher_id, created_at);
+    CREATE TABLE IF NOT EXISTS receipts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      number TEXT NOT NULL UNIQUE,
+      payment_id INTEGER,
+      offer_order_id INTEGER,
+      voucher_order_id INTEGER,
+      gift_voucher_id INTEGER,
+      client_id INTEGER,
+      issued_at INTEGER NOT NULL,
+      total_cents INTEGER NOT NULL,
+      voided_at INTEGER,
+      emailed_at INTEGER,
+      paid_at INTEGER
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_payment ON receipts(payment_id) WHERE payment_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_offer_order ON receipts(offer_order_id) WHERE offer_order_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_voucher_order ON receipts(voucher_order_id) WHERE voucher_order_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_gift_voucher ON receipts(gift_voucher_id) WHERE gift_voucher_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_receipts_client ON receipts(client_id);
     CREATE TABLE IF NOT EXISTS notifications (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
       kind        TEXT NOT NULL,
@@ -3495,6 +3519,11 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     addGiftColumn("colourway", "colourway TEXT");
     addGiftColumn("view_token", "view_token TEXT");
     addGiftColumn("cancelled_at", "cancelled_at INTEGER");
+    addGiftColumn("payment_method", "payment_method TEXT");
+    // receipts.emailed_at: in the CREATE above for new files; added here for a file made before it.
+    const receiptCols = sqlite.prepare("PRAGMA table_info(receipts)").all() as Array<{ name: string }>;
+    if (receiptCols.length && !receiptCols.some((c) => c.name === "emailed_at")) sqlite.exec("ALTER TABLE receipts ADD COLUMN emailed_at INTEGER");
+    if (receiptCols.length && !receiptCols.some((c) => c.name === "paid_at")) sqlite.exec("ALTER TABLE receipts ADD COLUMN paid_at INTEGER");
     // Vouchers are tracked by phone: a buyer always has the recipient's number.
     addGiftColumn("purchaser_phone", "purchaser_phone TEXT");
     addGiftColumn("recipient_phone", "recipient_phone TEXT");

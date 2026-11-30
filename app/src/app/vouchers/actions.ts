@@ -9,6 +9,7 @@ import { getBusinessProfile } from "@/lib/businessProfile";
 import { logActivity } from "@/lib/queries";
 import { codePrefix, dublinDate, expiryDate as minExpiryDate, MIN_EXPIRY_YEARS } from "@/lib/vouchers/model";
 import { createDeskVoucher } from "@/lib/vouchers/store";
+import { currentTenantIdOrNull, receiptsForRecordedMoney } from "@/lib/receipts/email";
 
 const voucherSchema = z.object({
   purchaserName: z.string().min(1),
@@ -21,6 +22,7 @@ const voucherSchema = z.object({
   therapyId: z.string().optional(),
   valueEur: z.coerce.number().positive(),
   expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  paymentMethod: z.enum(["cash", "card", "bank_transfer"]).optional(),
 });
 
 function optionalId(raw: FormDataEntryValue | null) {
@@ -45,6 +47,7 @@ export async function createVoucherAction(formData: FormData): Promise<{ ok: fal
     therapyId: optionalText(formData.get("therapyId")),
     valueEur: formData.get("valueEur"),
     expiryDate: formData.get("expiryDate"),
+    paymentMethod: optionalId(formData.get("paymentMethod")),
   });
   if (!parsed.success) return { ok: false, error: "Add the buyer's name, a value and an expiry date." };
   const p = parsed.data;
@@ -68,8 +71,11 @@ export async function createVoucherAction(formData: FormData): Promise<{ ok: fal
     valueEur: p.valueEur,
     purchaseDate,
     expiryDate: expiry,
+    paymentMethod: p.paymentMethod ?? null,
   });
   if (!made.ok) return made;
+  // The sale's receipt, emailed to the buyer when the business has automatic receipts on.
+  receiptsForRecordedMoney(currentTenantIdOrNull(), [{ kind: "gift_voucher", id: made.voucher.id }]);
 
   await logActivity("voucher.new", `Voucher ${made.voucher.code} sold to ${p.purchaserName}`, { code: made.voucher.code });
 

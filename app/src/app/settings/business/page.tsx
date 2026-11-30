@@ -7,6 +7,9 @@ import { requireAdminPage } from "@/lib/auth";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getBrandImageStyle } from "@/lib/settings";
 import { BusinessProfileForm } from "@/components/settings/BusinessProfileForm";
+import { ReceiptSettings } from "@/components/settings/ReceiptSettings";
+import { getCurrentTenant } from "@/lib/db/tenant";
+import { receiptsAutoEmailOn } from "@/lib/receipts/email";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +24,9 @@ export default async function BusinessProfileSettingsPage() {
         title="Business profile"
         subtitle="Who you are and how you sound. Adonis reads all of this before it writes anything for you."
       />
-      <BusinessProfileForm initial={profile} imageStyle={getBrandImageStyle() ?? ""} />
+      <BusinessProfileForm initial={profile} imageStyle={getBrandImageStyle() ?? ""}>
+        <ReceiptSettings initialOn={receiptsAutoEmailOn(getCurrentTenant().id)} />
+      </BusinessProfileForm>
     </div>
   );
 }

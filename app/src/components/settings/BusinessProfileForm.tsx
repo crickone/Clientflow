@@ -11,7 +11,7 @@ import type { BusinessProfile } from "@/lib/businessProfile";
 import { SaveStatus } from "./SaveStatus";
 import { useAutosave } from "./useAutosave";
 
-export function BusinessProfileForm({ initial, imageStyle = "" }: { initial: BusinessProfile; imageStyle?: string }) {
+export function BusinessProfileForm({ initial, imageStyle = "", children }: { initial: BusinessProfile; imageStyle?: string; children?: React.ReactNode }) {
   const [profile, setProfile] = useState<BusinessProfile>(initial);
   // What the server last had from this form: each save sends only the fields
   // that differ from it, so nothing this form didn't change is overwritten.
@@ -195,6 +195,8 @@ export function BusinessProfileForm({ initial, imageStyle = "" }: { initial: Bus
             </Link>
           </div>
         </section>
+
+        {children}
 
         <SaveStatus autosave={autosave} />
       </div>

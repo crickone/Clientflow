@@ -322,6 +322,8 @@ export const giftVouchers = sqliteTable("gift_vouchers", {
   /** The unguessable /v/<token> link. Unique when set (partial index in tenant.ts). */
   viewToken: text("view_token"),
   cancelledAt: integer("cancelled_at"),
+  /** How a desk sale was paid: cash, card or bank_transfer. Null for online sales and older desk sales. */
+  paymentMethod: text("payment_method"),
 });
 
 export const payments = sqliteTable(
@@ -4042,6 +4044,33 @@ export const voucherRedemptions = sqliteTable("voucher_redemptions", {
   createdAt: integer("created_at").notNull(),
 });
 export type VoucherRedemption = typeof voucherRedemptions.$inferSelect;
+
+/**
+ * A receipt for money received (lib/receipts). One per source row: a cash,
+ * card or bank transfer payment, an online offer order, an online voucher
+ * order, or a gift voucher sold at the desk. `number` (R-000123) is made from
+ * the AUTOINCREMENT id when the receipt is first issued, so it is sequential
+ * per business and never reused. No foreign keys: a full refund deletes the
+ * order's payment row and the receipt stays, marked refunded or void.
+ */
+export const receipts = sqliteTable("receipts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  number: text("number").notNull().unique(),
+  paymentId: integer("payment_id"),
+  offerOrderId: integer("offer_order_id"),
+  voucherOrderId: integer("voucher_order_id"),
+  giftVoucherId: integer("gift_voucher_id"),
+  clientId: integer("client_id"),
+  issuedAt: integer("issued_at").notNull(),
+  totalCents: integer("total_cents").notNull(),
+  /** Set when the payment it was for was removed (a cancelled booking, a deleted client). */
+  voidedAt: integer("voided_at"),
+  /** The last time it was emailed; automatic sends skip a receipt already emailed. */
+  emailedAt: integer("emailed_at"),
+  /** When the money was paid (ms), kept so a void receipt still shows the payment's date. */
+  paidAt: integer("paid_at"),
+});
+export type Receipt = typeof receipts.$inferSelect;
 
 /** The member's own training days for one assigned programme ("1,3,5" = Mon, Wed, Fri). */
 export const trainingPlans = sqliteTable("training_plans", {

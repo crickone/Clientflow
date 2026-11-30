@@ -3,6 +3,7 @@ import { DEFAULT_STAGES, LEGACY_KEY_TO_ROLE, type StageRole } from "@/lib/pipeli
 import { isFollowUpKey, planFollowUpColumns, type ColumnSlot } from "@/lib/pipeline/followUpColumns";
 import { runExerciseLibraryBootstrap } from "./exerciseLibraryBootstrap";
 import { dropWorkoutExerciseIdForeignKeys } from "./dropExerciseIdFk";
+import { healReceipts } from "@/lib/receipts/backfill";
 
 /**
  * Versioned, transactional migration runner (Batch 6b —
@@ -386,6 +387,16 @@ export const TENANT_MIGRATIONS: Migration[] = [
       for (const id of new Set(rows.filter((r) => SETUP_RESOURCE_PATTERN.test(r.name)).map((r) => r.id))) {
         setSetup.run(id);
       }
+    },
+  },
+  {
+    id: "0013-receipts-backfill",
+    description:
+      "Receipts: number everything paid before receipts existed, once, in the order it was paid (lib/receipts/backfill.ts): cash, card and bank transfer payments (not an online order's own payment row), paid or refunded online offer and voucher orders, and gift vouchers sold at the desk. Vouchers and packages used to pay get none. From then on a receipt is issued when the money is recorded.",
+    up: (sqlite) => {
+      // Fail-soft, in its own savepoint: a failure never stops the business's
+      // DB opening, and the same check runs again on every open (tenant.ts).
+      healReceipts(sqlite);
     },
   },
 ];

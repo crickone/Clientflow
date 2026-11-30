@@ -7,6 +7,7 @@ import { getCurrentMembership, requireAdmin } from "@/lib/auth";
 import { authDb } from "@/lib/db/control";
 import { tenants } from "@/lib/db/schema";
 import { getBusinessProfile, setBusinessProfile, type BusinessProfile } from "@/lib/businessProfile";
+import { setReceiptsAutoEmail } from "@/lib/receipts/email";
 
 /**
  * Save ONLY the fields that changed, merged into what is stored now.
@@ -65,4 +66,16 @@ export async function updateBusinessProfile(patch: Partial<BusinessProfile>, opt
   // Identity feeds the chrome (metadata, sidebar, login) resolved in the layout.
   revalidatePath("/", "layout");
   return { ok: true as const };
+}
+
+/** "Email receipts automatically" (lib/receipts/email.ts), admin only. */
+export async function setReceiptsAutoEmailAction(on: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await requireAdmin();
+  } catch {
+    return { ok: false, error: "Only an admin can change this." };
+  }
+  setReceiptsAutoEmail(on === true);
+  revalidatePath("/settings/business");
+  return { ok: true };
 }

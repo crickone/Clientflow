@@ -215,6 +215,28 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
               required
             />
           </div>
+          <div>
+            <Label htmlFor="paymentMethod">Paid by</Label>
+            <select
+              id="paymentMethod"
+              name="paymentMethod"
+              style={{
+                width: "100%",
+                background: "var(--bg)",
+                border: "1px solid var(--hairline)",
+                borderRadius: "var(--radius)",
+                padding: "10px 14px",
+                color: "var(--text-primary)",
+                fontSize: 14,
+                fontFamily: "inherit",
+              }}
+              defaultValue="card"
+            >
+              <option value="card">Card</option>
+              <option value="cash">Cash</option>
+              <option value="bank_transfer">Bank transfer</option>
+            </select>
+          </div>
         </div>
       </Card>
 

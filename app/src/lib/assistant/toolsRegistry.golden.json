@@ -43,6 +43,10 @@
       "copyFromAdId": "1001",
       "copyFromAdName": "BF square",
       "videoAssetId": 12
+    },
+    "email_receipt": {
+      "receiptNumber": "R-000123",
+      "clientName": "Jane Doe"
     }
   },
   "frozenWriteTools": [
@@ -104,7 +108,8 @@
     "set_offer_sale_dates",
     "set_offers_on_sale",
     "cancel_scheduled_item",
-    "send_client_whatsapp"
+    "send_client_whatsapp",
+    "email_receipt"
   ],
   "golden": {
     "create_calendar_event": [
@@ -342,6 +347,10 @@
     "send_client_whatsapp": [
       "Send a WhatsApp to Jane Doe — “Hi there”",
       "Send a WhatsApp to client #?"
+    ],
+    "email_receipt": [
+      "Email receipt R-000123 to Jane Doe",
+      "Email receipt to the client"
     ]
   },
   "readSamplesAllFalse": [

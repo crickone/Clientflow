@@ -18,6 +18,7 @@ import {
   therapyName,
 } from "./store";
 import { renderGiftEmail, renderReceiptEmail, sendVoucherEmail, voucherBrand, type VoucherMailer } from "./email";
+import { receiptAttachment } from "@/lib/receipts/email";
 
 /**
  * Gifts to recipients. Sent at once when the buyer chose "now", and otherwise
@@ -194,7 +195,9 @@ export async function sendReceipt(
       channel: order.deliverTo === "recipient" ? giftChannel(order, order.recipientEmail ? false : whatsapp.connected(tenantId)) : null,
       deliverOn: order.deliverOn,
     });
-    const r = await send(tenantId, { to: order.buyerEmail, subject, html });
+    // With automatic receipts on, the buyer's receipt PDF rides on this email (lib/receipts).
+    const pdf = await receiptAttachment(tenantId, { kind: "voucher_order", id: order.id });
+    const r = await send(tenantId, { to: order.buyerEmail, subject, html, ...(pdf ? { attachments: [pdf] } : {}) });
     if (!r.ok) console.error(`[vouchers] receipt for order ${order.id} failed:`, r.error);
     return r;
   } catch (err) {

@@ -21,7 +21,9 @@ import { firstNamesCompatible } from "@/lib/people/samePersonModel";
 import { logActivity } from "@/lib/queries";
 import { fireTrigger } from "@/lib/automations";
 import { notifyOfferSale } from "@/lib/notifications/notify";
-import { renderEmailShell, sendEmailForTenant, textToParagraphs } from "@/lib/email";
+import { renderEmailShell, sendEmailForTenant, textToParagraphs, type EmailAttachment } from "@/lib/email";
+import { receiptAttachment } from "@/lib/receipts/email";
+import { ensureReceipt } from "@/lib/receipts/store";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { getThemeForTenant } from "@/lib/settings";
 import type { CheckoutSession } from "@/lib/stripe/api";
@@ -216,10 +218,17 @@ export async function fulfilCheckout(
       clientId: client.id,
     });
 
+    // The receipt is issued now; with automatic receipts on, its PDF rides on the confirmation.
+    try {
+      ensureReceipt(db, { kind: "offer_order", id: order.id });
+    } catch (err) {
+      console.error("[offers] receipt failed", err);
+    }
+    // The PDF is only made when there is a confirmation email to attach it to.
     if (email && offer) {
-      void sendConfirmation(tenantId, email, firstName || fullName || "", offer.title, offer.items, expiryFor(offer, paidAtMs), order.amountCents).catch((err) =>
-        console.error("[offers] confirmation email failed", err),
-      );
+      void receiptAttachment(tenantId, { kind: "offer_order", id: order.id })
+        .then((pdf) => sendConfirmation(tenantId, email, firstName || fullName || "", offer.title, offer.items, expiryFor(offer, paidAtMs), order.amountCents, pdf))
+        .catch((err) => console.error("[offers] confirmation email failed", err));
     }
     return { status: "fulfilled" as const, orderId: order.id };
   });
@@ -455,6 +464,7 @@ async function sendConfirmation(
   items: { sessions: number; name: string }[],
   expiry: string,
   amountCents: number,
+  receipt: EmailAttachment | null = null,
 ) {
   const business = getBusinessProfileForTenant(tenantId);
   const accent = getThemeForTenant(tenantId).accent;
@@ -465,9 +475,10 @@ async function sendConfirmation(
     ${textToParagraphs(`${firstName ? `Hi ${firstName}, thanks` : "Thanks"} for buying ${title}. You paid ${formatEur(amountCents)}.`)}
     <p style="margin:0 0 6px;font-weight:600;">What's included</p>
     <ul style="margin:0 0 16px;padding-left:18px;">${list}</ul>
-    ${textToParagraphs(`Use your sessions by ${useBy}.${contact ? ` To book, ${contact}.` : ""}`)}`;
+    ${textToParagraphs(`Use your sessions by ${useBy}.${contact ? ` To book, ${contact}.` : ""}`)}
+    ${receipt ? textToParagraphs("Your receipt is attached.") : ""}`;
   const html = renderEmailShell({ businessName: business.businessName, accent, heading: "Your purchase", bodyHtml, footer: `Sent by ${business.businessName}.` });
-  return sendEmailForTenant(tenantId, { to, subject: `Your ${title}`, html });
+  return sendEmailForTenant(tenantId, { to, subject: `Your ${title}`, html, ...(receipt ? { attachments: [receipt] } : {}) });
 }
 
 function escapeHtml(s: string): string {

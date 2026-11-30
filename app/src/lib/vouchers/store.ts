@@ -330,6 +330,8 @@ export interface DeskVoucherInput {
   valueEur: number;
   purchaseDate: string;
   expiryDate: string;
+  /** How it was paid (printed on the receipt): cash, card or bank_transfer. */
+  paymentMethod?: "cash" | "card" | "bank_transfer" | null;
 }
 
 /**
@@ -365,6 +367,7 @@ export function createDeskVoucher(i: DeskVoucherInput): { ok: true; voucher: Vou
       isRedeemed: false,
       purchaseDate: i.purchaseDate,
       expiryDate: i.expiryDate,
+      paymentMethod: i.paymentMethod ?? null,
     })
     .returning()
     .all();

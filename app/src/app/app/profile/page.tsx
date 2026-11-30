@@ -86,6 +86,16 @@ export default async function ClientProfilePage(props: { searchParams: Promise<{
         </Card>
       </Link>
 
+      <Link href="/app/receipts">
+        <Card style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>Receipts</div>
+            <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Download your receipts for insurance claims and tax relief</div>
+          </div>
+          <ChevronRight size={18} style={{ color: "var(--text-tertiary)" }} />
+        </Card>
+      </Link>
+
       <Link href="/app/cycle">
         <Card style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ flex: 1 }}>
