@@ -136,12 +136,19 @@ export function seedGym(tenantId: number, today: string): GymKnown {
   addLead({ first: "Sean", last: "Byrne", phone: "0875550142", email: "sean.byrne@example.com", source: "walk-in", daysAgo: 10 });
 
   // ── lapsed, with scored Facebook leads ──
+  // Lapsed is the shared activity rule (lib/clientVisits, 90 days): each one's
+  // last class is 13 to 15 weeks back, before the timetable above starts.
   const lapsed = (first: string, last: string, score: number, week: number, slot: number) => {
     const email = `${first.toLowerCase()}.${last.toLowerCase().replace(/'/g, "")}@example.com`;
     const id = addClient(first, last, `086${String(3000000 + score).padStart(7, "0")}`, email, 120);
     addLead({ first, last, email, source: "facebook", campaign: "Spring", score, daysAgo: 125 });
     addMembership(id, "Monthly", 60, "expired", 120, null, 35);
-    book(sess(week, slot), id);
+    const s = SLOTS[slot];
+    const oldClass = db.insert(classSessions).values({
+      date: addDays(w0, (week - 8) * 7 + s.day), startTime: s.time, endTime: s.end, name: s.name,
+      category: s.name === "Yoga" ? "Mind and body" : "Cardio", capacity: 12, instructor: s.instructor, status: "scheduled",
+    }).returning({ id: classSessions.id }).get().id;
+    db.insert(sessionBookings).values({ sessionId: oldClass, clientId: id, status: "attended" }).run();
     return id;
   };
   lapsed("Aoife", "Kelly", 82, -8, 0);
