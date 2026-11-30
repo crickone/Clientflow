@@ -3482,7 +3482,17 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     addGiftColumn("colourway", "colourway TEXT");
     addGiftColumn("view_token", "view_token TEXT");
     addGiftColumn("cancelled_at", "cancelled_at INTEGER");
+    // Vouchers are tracked by phone: a buyer always has the recipient's number.
+    addGiftColumn("purchaser_phone", "purchaser_phone TEXT");
+    addGiftColumn("recipient_phone", "recipient_phone TEXT");
     sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_gift_vouchers_view_token ON gift_vouchers(view_token) WHERE view_token IS NOT NULL");
+    const orderCols = sqlite.prepare("PRAGMA table_info(voucher_orders)").all() as Array<{ name: string }>;
+    const addOrderColumn = (column: string, ddl: string) => {
+      if (orderCols.length && !orderCols.some((c) => c.name === column)) sqlite.exec(`ALTER TABLE voucher_orders ADD COLUMN ${ddl}`);
+    };
+    addOrderColumn("buyer_phone", "buyer_phone TEXT");
+    addOrderColumn("recipient_phone", "recipient_phone TEXT");
+    addOrderColumn("delivered_via", "delivered_via TEXT");
   }
 
   // Dashboard slice 2: stamp each event recorder's start date once.

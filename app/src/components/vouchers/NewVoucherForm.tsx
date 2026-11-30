@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import type { Client, Therapy } from "@/lib/db/schema";
 import { Button } from "@/components/ui/Button";
@@ -26,6 +26,7 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
 
   const [recipientMode, setRecipientMode] = useState<Mode>("guest");
   const [recipientClientId, setRecipientClientId] = useState<number | null>(null);
+  const [saving, startSaving] = useTransition();
 
   function handleClientCreated(c: Client) {
     setClients((prev) => [c, ...prev]);
@@ -56,6 +57,7 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
         `${purchaserClient.firstName} ${purchaserClient.lastName}`,
       );
       fd.set("purchaserEmail", purchaserClient.email ?? "");
+      fd.set("purchaserPhone", purchaserClient.phone ?? "");
     }
 
     if (recipientMode === "client") {
@@ -68,11 +70,15 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
         "recipientName",
         `${recipientClient.firstName} ${recipientClient.lastName}`,
       );
+      fd.set("recipientPhone", recipientClient.phone ?? "");
     } else {
       fd.delete("recipientClientId");
     }
 
-    void createVoucherAction(fd);
+    startSaving(async () => {
+      const r = await createVoucherAction(fd);
+      if (r && !r.ok) toast.error(r.error);
+    });
   }
 
   return (
@@ -94,16 +100,25 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
             }}
           />
         ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-            <div>
-              <Label htmlFor="purchaserName" srOnly>Name</Label>
-              <Input id="purchaserName" name="purchaserName" placeholder="Name" required />
+          <>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+              <div style={{ gridColumn: "1 / -1" }}>
+                <Label htmlFor="purchaserName" srOnly>Name</Label>
+                <Input id="purchaserName" name="purchaserName" placeholder="Name" required />
+              </div>
+              <div>
+                <Label htmlFor="purchaserPhone" srOnly>Mobile</Label>
+                <Input id="purchaserPhone" name="purchaserPhone" type="tel" inputMode="tel" placeholder="Mobile" />
+              </div>
+              <div>
+                <Label htmlFor="purchaserEmail" srOnly>Email</Label>
+                <Input id="purchaserEmail" name="purchaserEmail" type="email" placeholder="Email" />
+              </div>
             </div>
-            <div>
-              <Label htmlFor="purchaserEmail" srOnly>Email</Label>
-              <Input id="purchaserEmail" name="purchaserEmail" type="email" placeholder="Email" />
-            </div>
-          </div>
+            <p style={{ fontSize: 12, color: "var(--text-tertiary)", margin: "8px 0 0" }}>
+              Add a mobile or an email.
+            </p>
+          </>
         )}
       </Card>
 
@@ -117,7 +132,8 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
           }}
         >
           If you link a {vocab.member.toLowerCase()} here, only that{" "}
-          {vocab.member.toLowerCase()} can redeem the voucher.
+          {vocab.member.toLowerCase()} can redeem the voucher. With a mobile
+          number, the voucher shows up when they book.
         </p>
         <ModeToggle
           value={recipientMode}
@@ -135,10 +151,16 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
             }}
           />
         ) : (
-          <>
-            <Label htmlFor="recipientName" srOnly>Recipient name (optional)</Label>
-            <Input id="recipientName" name="recipientName" placeholder="Recipient name (optional)" />
-          </>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+            <div>
+              <Label htmlFor="recipientName" srOnly>Recipient name (optional)</Label>
+              <Input id="recipientName" name="recipientName" placeholder="Recipient name (optional)" />
+            </div>
+            <div>
+              <Label htmlFor="recipientPhone" srOnly>Recipient mobile (optional)</Label>
+              <Input id="recipientPhone" name="recipientPhone" type="tel" inputMode="tel" placeholder="Recipient mobile (optional)" />
+            </div>
+          </div>
         )}
       </Card>
 
@@ -206,7 +228,7 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
         <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>
           A unique code will be generated automatically.
         </span>
-        <Button type="submit">Create voucher</Button>
+        <Button type="submit" loading={saving}>Create voucher</Button>
       </div>
     </form>
   );

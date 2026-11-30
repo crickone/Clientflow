@@ -71,9 +71,11 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
       colourwayId: colourway.id,
       deliverTo: "recipient",
       recipientEmail: "aoife@example.ie",
+      recipientPhone: "353870000001",
       deliverOn: null,
       buyerName: "Sean Walsh",
       buyerEmail: "sean@example.ie",
+      buyerPhone: null,
     };
     let n = 0;
     const order = (o: Partial<import("./model").ValidOrder> = {}) =>

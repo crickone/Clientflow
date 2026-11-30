@@ -30,11 +30,14 @@ import {
   colourways,
   dublinDate,
   formatLongDate,
+  giftChannel,
   parseColourway,
   voucherTitle,
   type Colourway,
   type DeliverTo,
+  type GiftChannel,
 } from "@/lib/vouchers/model";
+import { voucherWhatsApp } from "@/lib/vouchers/deliver";
 import {
   brandPaletteForTenant,
   getStoreSettings,
@@ -116,6 +119,8 @@ interface Thanks {
   deliverTo: DeliverTo;
   recipientEmail: string | null;
   deliverOn: string | null;
+  /** How the gift reaches the recipient (or went); null when it goes to the buyer. */
+  channel: GiftChannel | null;
   code: string | null;
   expiry: string | null;
   revealUrl: string | null;
@@ -151,6 +156,7 @@ async function purchaseState(tenantId: number, sp: Awaited<Props["searchParams"]
       deliverTo: o.deliverTo,
       recipientEmail: o.recipientEmail,
       deliverOn: o.deliverOn,
+      channel: o.deliverTo === "recipient" ? (o.deliveredVia ?? giftChannel(o, !o.recipientEmail && voucherWhatsApp.connected(tenantId))) : null,
       code: v?.code ?? null,
       expiry: v?.expiryDate ?? null,
       revealUrl: v?.viewToken ? `${o.siteUrl}/v/${v.viewToken}` : null,
@@ -219,9 +225,13 @@ export default async function VoucherStorePage(props: Props) {
                   <p>
                     {purchase.deliverTo === "buyer"
                       ? "The voucher is in that email. You can open it now too."
-                      : purchase.deliverOn
-                        ? `We will email it to ${purchase.toName} on ${formatLongDate(purchase.deliverOn)} at 9am.`
-                        : `We have emailed it to ${purchase.toName}.`}
+                      : purchase.channel === "buyer"
+                        ? purchase.deliverOn
+                          ? `We will email it to you on ${formatLongDate(purchase.deliverOn)} at 9am to pass on to ${purchase.toName}.`
+                          : `We have no email for ${purchase.toName}. Please pass the voucher on to them.`
+                        : purchase.deliverOn
+                          ? `We will ${purchase.channel === "whatsapp" ? "send it by WhatsApp" : "email it"} to ${purchase.toName} on ${formatLongDate(purchase.deliverOn)} at 9am.`
+                          : `We have ${purchase.channel === "whatsapp" ? "sent it by WhatsApp" : "emailed it"} to ${purchase.toName}.`}
                   </p>
                   {purchase.revealUrl && (
                     <p>
@@ -249,6 +259,7 @@ export default async function VoucherStorePage(props: Props) {
             treatments={store.treatments}
             colourways={store.palette}
             today={dublinDate(Date.now())}
+            whatsapp={voucherWhatsApp.connected(tid)}
           />
         )}
       </main>

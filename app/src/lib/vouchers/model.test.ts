@@ -7,6 +7,7 @@ import {
   balanceFrom,
   balanceLabel,
   checkAmount,
+  checkDeskContacts,
   codePrefix,
   colourways,
   contrast,
@@ -16,9 +17,12 @@ import {
   dublinTimeToUtc,
   expiryDate,
   findColourway,
+  firstWord,
   formatCode,
   formatEuro,
   formatLongDate,
+  giftChannel,
+  giftWhatsAppText,
   isDeliveryDue,
   latestDeliveryDate,
   normaliseCode,
@@ -26,9 +30,12 @@ import {
   parseColourway,
   parseOrderDraft,
   parseStoreSettings,
+  phoneForDisplay,
+  phoneMatchesQuery,
   splitPayment,
   validateOrder,
   validateStoreSettings,
+  voucherPhone,
   voucherState,
   voucherTitle,
   type OrderDraft,
@@ -189,9 +196,11 @@ const draft: OrderDraft = {
   colourwayId: "signature",
   deliverTo: "recipient",
   recipientEmail: "Aoife@Example.ie",
+  recipientPhone: "087 000 0001",
   deliverOn: "2026-12-24",
   buyerName: "Sean Walsh",
   buyerEmail: "sean@example.ie",
+  buyerPhone: "",
 };
 const ok = validateOrder(draft, ctx);
 assert.ok(ok.ok);
@@ -199,6 +208,8 @@ if (ok.ok) {
   assert.equal(ok.order.valueCents, 5000);
   assert.equal(ok.order.toName, "Aoife");
   assert.equal(ok.order.recipientEmail, "aoife@example.ie");
+  assert.equal(ok.order.recipientPhone, "353870000001", "the phone is stored as digits");
+  assert.equal(ok.order.buyerPhone, null);
   assert.equal(ok.order.deliverOn, "2026-12-24");
 }
 const t = validateOrder({ ...draft, kind: "treatment", amountEur: null, therapyId: 3 }, ctx);
@@ -214,6 +225,14 @@ assert.equal(fail({ fromName: "" }), "fromName");
 assert.equal(fail({ message: "x".repeat(201) }), "message");
 assert.equal(fail({ colourwayId: "gold" }), "colourwayId");
 assert.equal(fail({ recipientEmail: "aoife" }), "recipientEmail");
+assert.equal(fail({ recipientEmail: "" }), null, "their email is optional");
+assert.equal(fail({ recipientPhone: "" }), "recipientPhone", "their phone is required when it goes to them");
+assert.equal(fail({ recipientPhone: "—" }), "recipientPhone", "no digits is no phone");
+assert.equal(fail({ recipientPhone: "12345" }), "recipientPhone", "too short to be a phone");
+assert.equal(fail({ buyerPhone: "123" }), "buyerPhone", "a buyer phone, when given, must be a phone");
+assert.equal(fail({ buyerPhone: "+44 7700 900000" }), null);
+const phoneOnly = validateOrder({ ...draft, recipientEmail: "  ", recipientPhone: "+353 87 000 0001" }, ctx);
+assert.ok(phoneOnly.ok && phoneOnly.order.recipientEmail === null && phoneOnly.order.recipientPhone === "353870000001", "phone only: any format, same digits");
 assert.equal(fail({ deliverOn: "2026-11-22" }), "deliverOn", "not in the past");
 assert.equal(fail({ deliverOn: "2027-11-24" }), "deliverOn", "not over 12 months ahead");
 assert.equal(fail({ deliverOn: "2027-11-23" }), null, "12 months ahead exactly is fine");
@@ -228,8 +247,8 @@ const nanCtx = { ...ctx, treatments: [{ id: 3, name: "Swedish massage", priceEur
 const nanOrder = validateOrder({ ...draft, kind: "treatment", amountEur: null, therapyId: 3 }, nanCtx);
 assert.ok(!nanOrder.ok && nanOrder.field === "therapyId", "a NaN treatment price cannot be bought");
 assert.equal(fail({ buyerName: "" }), "buyerName");
-const toMe = validateOrder({ ...draft, deliverTo: "buyer", recipientEmail: "", deliverOn: "2026-12-24" }, ctx);
-assert.ok(toMe.ok && toMe.order.recipientEmail === null && toMe.order.deliverOn === null, "sent to me: no recipient email, no date");
+const toMe = validateOrder({ ...draft, deliverTo: "buyer", recipientEmail: "", recipientPhone: "", deliverOn: "2026-12-24" }, ctx);
+assert.ok(toMe.ok && toMe.order.recipientEmail === null && toMe.order.recipientPhone === null && toMe.order.deliverOn === null, "sent to me: no recipient email or phone, no date");
 
 const parsed = parseOrderDraft({ kind: "treatment", amountEur: "50", therapyId: 3, toName: 7, deliverTo: "elsewhere", deliverOn: "" });
 assert.equal(parsed.kind, "treatment");
@@ -246,6 +265,46 @@ assert.deepEqual(ds({ deliveredAt: 1 }), { label: "Emailed to the recipient", to
 assert.deepEqual(ds({ deliverTo: "buyer", deliveredAt: 1 }), { label: "Sent to the buyer", tone: "green" });
 assert.deepEqual(ds({ deliverOn: "2026-12-24" }), { label: "Sends 24 December 2026 at 9am", tone: "amber" });
 assert.deepEqual(ds({ deliveryError: "bounced" }), { label: "Email failed: bounced", tone: "red" });
+assert.deepEqual(ds({ deliveryError: "not on WhatsApp", deliveredVia: "whatsapp" }), { label: "WhatsApp failed: not on WhatsApp", tone: "red" });
+assert.deepEqual(ds({ deliveredAt: 1, deliveredVia: "whatsapp" }), { label: "Sent to the recipient by WhatsApp", tone: "green" });
+assert.deepEqual(ds({ deliveredAt: 1, deliveredVia: "buyer" }), { label: "Emailed to the buyer to pass on", tone: "green" });
+
+// ── phones ────────────────────────────────────────────────────────────────
+assert.equal(voucherPhone("087 000 0001"), "353870000001");
+assert.equal(voucherPhone("+353 (87) 000-0001"), "353870000001");
+assert.equal(voucherPhone(""), "");
+assert.equal(voucherPhone("—"), "", "the app's no-phone dash is nothing typed");
+assert.equal(voucherPhone("0870"), null);
+assert.equal(phoneForDisplay("353870000001"), "087 000 0001");
+assert.equal(phoneForDisplay("447700900000"), "+447700900000");
+assert.equal(phoneForDisplay(null), "");
+for (const q of ["087 000 0001", "0870000001", "+353870000001", "87 000 0001", "000 0001"]) {
+  assert.ok(phoneMatchesQuery("353870000001", q), `"${q}" finds it`);
+}
+assert.ok(!phoneMatchesQuery("353870000001", "087 999"), "another number");
+assert.ok(!phoneMatchesQuery("353870000001", "0001"), "too few digits to be a phone search");
+assert.ok(!phoneMatchesQuery("353870000001", "Aoife 087"), "words are not a phone search");
+assert.ok(!phoneMatchesQuery(null, "0870000001"));
+
+// ── how a gift reaches the recipient ──────────────────────────────────────
+assert.equal(giftChannel({ recipientEmail: "a@x.ie", recipientPhone: "353870000001" }, true), "email", "an email wins");
+assert.equal(giftChannel({ recipientEmail: null, recipientPhone: "353870000001" }, true), "whatsapp");
+assert.equal(giftChannel({ recipientEmail: null, recipientPhone: "353870000001" }, false), "buyer", "no WhatsApp: to the buyer to pass on");
+assert.equal(
+  giftWhatsAppText({ fromName: "Sean", businessName: "Glow Clinic", revealUrl: "https://www.glow.ie/v/abc" }),
+  "Sean sent you a gift voucher for Glow Clinic: https://www.glow.ie/v/abc",
+);
+
+// ── a sale at the desk ────────────────────────────────────────────────────
+assert.deepEqual(checkDeskContacts({ purchaserEmail: "", purchaserPhone: "087 000 0002", recipientPhone: "" }), {
+  ok: true,
+  value: { purchaserEmail: null, purchaserPhone: "353870000002", recipientPhone: null },
+});
+assert.ok(!checkDeskContacts({ purchaserEmail: "", purchaserPhone: "", recipientPhone: "087 000 0001" }).ok, "the buyer needs an email or a phone");
+assert.ok(checkDeskContacts({ purchaserEmail: "Sean@Example.ie", purchaserPhone: "—" }).ok, "an email alone is enough");
+assert.ok(!checkDeskContacts({ purchaserEmail: "sean", purchaserPhone: "087 000 0002" }).ok, "a bad email is refused");
+assert.ok(!checkDeskContacts({ purchaserPhone: "087 000 0002", recipientPhone: "12" }).ok, "a bad recipient phone is refused");
+assert.equal(firstWord("  Mary  Byrne "), "Mary");
 assert.equal(ds({ status: "refunded", deliveredAt: 1 }).label, "Refunded in Stripe");
 assert.equal(ds({}).label, "Not sent yet");
 

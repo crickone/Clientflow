@@ -77,9 +77,11 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       colourwayId: "signature",
       deliverTo: "recipient" as const,
       recipientEmail: "aoife@example.ie",
+      recipientPhone: "087 000 0001",
       deliverOn: null,
       buyerName: "Sean Walsh",
       buyerEmail: "sean@example.ie",
+      buyerPhone: "",
     };
 
     // Switched off in settings: nothing opens.
@@ -104,6 +106,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     assert.equal(order!.stripeSessionId, "cs_test_v1");
     assert.equal(order!.valueCents, 5000);
     assert.equal(order!.siteUrl, "https://www.glow.ie");
+    assert.equal(order!.recipientPhone, "353870000001", "the recipient's phone is kept as digits");
+    assert.equal(order!.buyerPhone, null, "no buyer phone given");
     assert.equal(JSON.parse(order!.colourway).id, "signature", "the card's colours are kept on the order");
     assert.equal(calls.length, 1);
     const call = calls[0]!;

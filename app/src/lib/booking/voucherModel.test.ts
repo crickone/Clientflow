@@ -1,7 +1,7 @@
 // Run: npm test -- src/lib/booking/voucherModel.test.ts
 import assert from "node:assert/strict";
 
-import { voucherCoverage, voucherInfoFrom, type VoucherInfo } from "./voucherModel";
+import { clientVoucherLines, voucherCoverage, voucherInfoFrom, type VoucherInfo } from "./voucherModel";
 
 // ------------------------------------------------------------ lookup mapping
 assert.deepEqual(voucherInfoFrom({ ok: false }), { state: "invalid" });
@@ -47,5 +47,22 @@ assert.deepEqual(voucherCoverage(forTreatment(17), 17, 80, 0), { covers: 0, wron
 assert.deepEqual(voucherCoverage(money(30), 17, 0, 0), { covers: 0, wrongTreatment: false, noPrice: false, needsSplit: false }, "a free session needs no split");
 assert.deepEqual(voucherCoverage({ state: "invalid" }, 17, 80, 80), { covers: 0, wrongTreatment: false, noPrice: false, needsSplit: false });
 assert.deepEqual(voucherCoverage({ state: "idle" }, 17, 80, 80).needsSplit, false);
+
+// ------------------------------------------------------------ the client's vouchers
+const eurFmt = (n: number) => `€${n}`;
+assert.deepEqual(
+  clientVoucherLines(
+    { code: "GC-2026-AAAA", kind: "amount", therapyName: null, recipientName: "Mary", recipientPhone: "087 000 0101", balanceEur: 40, expiryDate: "2031-11-30", expired: false, matchedBy: "phone" },
+    eurFmt,
+  ),
+  { name: "GC-2026-AAAA · €40 left", sub: "For Mary · 087 000 0101 · found by phone · use by 2031-11-30" },
+);
+assert.deepEqual(
+  clientVoucherLines(
+    { code: "GC-2026-BBBB", kind: "treatment", therapyName: "Massage", recipientName: null, recipientPhone: null, balanceEur: 80, expiryDate: "2025-01-01", expired: true, matchedBy: "client" },
+    eurFmt,
+  ),
+  { name: "GC-2026-BBBB · One Massage", sub: "past its date (2025-01-01)" },
+);
 
 console.log("booking voucherModel: all checks passed.");

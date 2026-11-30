@@ -66,6 +66,11 @@ import { dublinDay } from "@/lib/cashModel";
 import { isMoneyReceived } from "@/lib/dashboard/metrics/finance";
 import { moneyReceivedBetween, receivedRowsForDays } from "@/lib/money/received";
 import { dateKey } from "@/lib/trainingProgress";
+import { personPhoneKey, phoneTail } from "@/lib/people/samePersonModel";
+import { deliveryStatus, dublinDate, phoneForDisplay } from "@/lib/vouchers/model";
+import { filterVouchers, voucherState as voucherListState } from "@/lib/vouchers/listModel";
+import { vouchersForClient } from "@/lib/vouchers/redeem";
+import { listVoucherRows } from "@/lib/vouchers/store";
 import {
   SALES_TOOLS,
   draftLeadReplyTool,
@@ -485,11 +490,21 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "get_client",
     description:
-      "Look up a client by name and return their contact details, recent payments, upcoming appointments, and the prepaid sessions they have left to book.",
+      "Look up a client by name or phone number and return their contact details, recent payments, upcoming appointments, the prepaid sessions they have left to book, and the gift vouchers they can use (linked to them, or bought for their phone number).",
     input_schema: {
       type: "object",
-      properties: { name: { type: "string", description: "Full or partial client name." } },
+      properties: { name: { type: "string", description: "Full or partial client name, or their phone number in any format." } },
       required: ["name"],
+    },
+  },
+  {
+    name: "find_gift_vouchers",
+    description:
+      "Find gift vouchers by code, name, email or phone number (any format: 087 123 4567, +353871234567). Returns each voucher's code, who it is for and from with their phone numbers, what is left, its status, expiry, and how an online gift was delivered (email, WhatsApp or to the buyer).",
+    input_schema: {
+      type: "object",
+      properties: { query: { type: "string", description: "A voucher code, a name, an email or a phone number." } },
+      required: ["query"],
     },
   },
   {
@@ -1038,6 +1053,8 @@ export async function executeTool(
         return { text: listAppointments(ctx, Number(input.days) || 7) };
       case "get_client":
         return { text: getClient(ctx, String(input.name || "")) };
+      case "find_gift_vouchers":
+        return { text: findGiftVouchers(ctx, String(input.query || "")) };
       case "get_client_nutrition":
         return { text: getClientNutrition(ctx, input) };
       case "create_calendar_event":
@@ -1519,12 +1536,23 @@ function listAppointments(ctx: ToolContext, days: number): string {
 function getClient(ctx: ToolContext, name: string): string {
   const db = tdb(ctx);
   const q = `%${name}%`;
-  const matches = db
-    .select()
-    .from(clients)
-    .where(or(like(clients.firstName, q), like(clients.lastName, q), sql`(${clients.firstName} || ' ' || ${clients.lastName}) LIKE ${q}`))
-    .limit(5)
-    .all();
+  // A phone number in any format finds the client by phone; anything else by name.
+  const phoneTailDigits = /^[\d\s+\-().]+$/.test(name.trim()) ? phoneTail(name) : "";
+  const phoneKeyWanted = personPhoneKey(name);
+  const matches = phoneTailDigits
+    ? db
+        .select()
+        .from(clients)
+        .where(sql`replace(replace(replace(replace(replace(coalesce(${clients.phone}, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '.', '') like ${`%${phoneTailDigits}`}`)
+        .all()
+        .filter((c) => personPhoneKey(c.phone) === phoneKeyWanted)
+        .slice(0, 5)
+    : db
+        .select()
+        .from(clients)
+        .where(or(like(clients.firstName, q), like(clients.lastName, q), sql`(${clients.firstName} || ' ' || ${clients.lastName}) LIKE ${q}`))
+        .limit(5)
+        .all();
   if (matches.length === 0) return JSON.stringify({ result: `No client matching "${name}".` });
   const today = iso(new Date());
   const treatmentName = new Map(db.select({ id: therapies.id, name: therapies.name }).from(therapies).all().map((t) => [t.id, t.name]));
@@ -1540,9 +1568,54 @@ function getClient(ctx: ToolContext, name: string): string {
       recentPayments: pays.map((p) => ({ amount: eur(p.amountEur), method: p.paymentMethod, at: p.createdAt.toISOString().slice(0, 10) })),
       upcomingAppointments: appts.map((a) => ({ date: a.date, time: a.startTime })),
       prepaidSessions: prepaid.map((p) => ({ treatment: treatmentName.get(p.therapyId) ?? `#${p.therapyId}`, package: p.packageName, left: p.available, useBy: p.expiryDate })),
+      giftVouchers: runWithTenant(ctx.tenantId, () => vouchersForClient(c.id)).map((v) => ({
+        code: v.code,
+        left: v.kind === "treatment" ? `one ${v.therapyName ?? "session"}` : eur(v.balanceEur),
+        for: v.recipientName,
+        forPhone: v.recipientPhone,
+        validUntil: v.expiryDate,
+        pastItsDate: v.expired,
+        foundBy: v.matchedBy === "phone" ? "their phone number" : "their client record",
+      })),
     };
   });
   return JSON.stringify({ clients: out });
+}
+
+/** find_gift_vouchers: the Gift vouchers list's own search (lib/vouchers/listModel), phones in any format. */
+function findGiftVouchers(ctx: ToolContext, query: string): string {
+  const q = query.trim();
+  if (!q) return JSON.stringify({ error: "Give a voucher code, a name, an email or a phone number." });
+  return runWithTenant(ctx.tenantId, () => {
+    const today = dublinDate(Date.now());
+    const rows = listVoucherRows().map((v) => ({
+      ...v,
+      createdAt: v.createdAt.getTime(),
+      buyerName: v.order?.buyerName ?? null,
+      recipientEmail: v.order?.recipientEmail ?? null,
+      recipientPhone: v.recipientPhone ?? v.order?.recipientPhone ?? null,
+      purchaserPhone: v.purchaserPhone ?? v.order?.buyerPhone ?? null,
+    }));
+    const hits = filterVouchers(rows, { today, q });
+    if (hits.length === 0) return JSON.stringify({ result: `No gift voucher matching "${q}".` });
+    const treatmentName = new Map(scopedDb.select({ id: therapies.id, name: therapies.name }).from(therapies).all().map((t) => [t.id, t.name]));
+    const out = hits.slice(0, 10).map((v) => ({
+      code: v.code,
+      for: v.recipientName,
+      forPhone: v.recipientPhone ? phoneForDisplay(v.recipientPhone) : null,
+      forEmail: v.recipientEmail,
+      from: v.buyerName ?? v.purchaserName,
+      fromPhone: v.purchaserPhone ? phoneForDisplay(v.purchaserPhone) : null,
+      kind: v.kind === "treatment" ? `one ${(v.therapyId && treatmentName.get(v.therapyId)) || "treatment"}` : "money",
+      value: eur(v.valueEur),
+      left: v.kind === "treatment" ? (v.balanceEur > 0 ? "not used yet" : "used") : eur(Math.max(0, v.balanceEur)),
+      status: voucherListState(v, today),
+      validUntil: v.expiryDate,
+      sold: v.source === "online" ? "online" : "at the desk",
+      delivery: v.order ? deliveryStatus(v.order).label : null,
+    }));
+    return JSON.stringify({ vouchers: out, ...(hits.length > 10 ? { more: hits.length - 10 } : {}) });
+  });
 }
 
 function getClientNutrition(ctx: ToolContext, input: Record<string, unknown>): string {

@@ -1,12 +1,55 @@
 // app/src/lib/vouchers/model.ts
 /**
- * The voucher store's rules, pure. No imports: the public builder (a client
- * component) runs the same checks the server runs, so a buyer sees the same
- * message in the browser that the checkout route would give.
+ * The voucher store's rules, pure. Pure imports only: the public builder (a
+ * client component) runs the same checks the server runs, so a buyer sees the
+ * same message in the browser that the checkout route would give.
  *
  * Money is held in cents wherever it is added or compared, and euros only at
  * the edges (the gift_vouchers columns are REAL euros, as they always were).
+ *
+ * Phones are stored as normalizePhone gives them (digits only, Irish default:
+ * "087 123 4567" is "353871234567"), so the same number typed any way matches.
  */
+import { normalizePhone } from "@/lib/whatsapp/phone";
+
+// ---- phones --------------------------------------------------------------------
+
+/**
+ * A typed phone as stored: digits only with the country code, "" when nothing
+ * was typed (no digits at all), null when it can't be a phone number (under 8
+ * or over 15 digits).
+ */
+export function voucherPhone(raw: string | null | undefined): string | null {
+  // No digits at all ("", or the "—" the app writes for no phone) is nothing typed.
+  if (!raw || !/\d/.test(raw)) return "";
+  const digits = normalizePhone(raw);
+  return digits.length >= 8 && digits.length <= 15 ? digits : null;
+}
+
+/** "353871234567" -> "087 123 4567"; another country keeps its "+". Anything else as it was. */
+export function phoneForDisplay(stored: string | null | undefined): string {
+  const s = (stored ?? "").trim();
+  if (!/^\d{8,15}$/.test(s)) return s;
+  if (s.startsWith("353")) {
+    const n = `0${s.slice(3)}`;
+    return n.length === 10 ? `${n.slice(0, 3)} ${n.slice(3, 6)} ${n.slice(6)}` : n;
+  }
+  return `+${s}`;
+}
+
+/**
+ * True when a search box query is a phone (6 or more digits, nothing but
+ * digits, spaces, +, -, brackets and dots) that is part of this stored number,
+ * however it was typed: "087 123", "+353 87 1234567" and "871234567" all find
+ * "353871234567".
+ */
+export function phoneMatchesQuery(stored: string | null | undefined, q: string): boolean {
+  if (!stored || !/^[\d\s+\-().]+$/.test(q)) return false;
+  const digits = q.replace(/\D/g, "");
+  if (digits.length < 6) return false;
+  const s = normalizePhone(stored);
+  return s.includes(normalizePhone(q)) || s.includes(digits.replace(/^0+/, ""));
+}
 
 // ---- limits ------------------------------------------------------------------
 
@@ -525,10 +568,14 @@ export interface OrderDraft {
   colourwayId: string;
   deliverTo: DeliverTo;
   recipientEmail: string;
+  /** Required when it goes to the recipient. Any format; stored as digits. */
+  recipientPhone: string;
   /** YYYY-MM-DD, or null for "now". Only for deliverTo "recipient". */
   deliverOn: string | null;
   buyerName: string;
   buyerEmail: string;
+  /** Optional. */
+  buyerPhone: string;
 }
 
 export type OrderDraftField = keyof OrderDraft;
@@ -548,9 +595,11 @@ export function parseOrderDraft(raw: unknown): OrderDraft {
     colourwayId: str(r.colourwayId),
     deliverTo: r.deliverTo === "recipient" ? "recipient" : "buyer",
     recipientEmail: str(r.recipientEmail),
+    recipientPhone: str(r.recipientPhone),
     deliverOn: typeof r.deliverOn === "string" && r.deliverOn ? r.deliverOn : null,
     buyerName: str(r.buyerName),
     buyerEmail: str(r.buyerEmail),
+    buyerPhone: str(r.buyerPhone),
   };
 }
 
@@ -565,9 +614,13 @@ export interface ValidOrder {
   colourwayId: string;
   deliverTo: DeliverTo;
   recipientEmail: string | null;
+  /** Digits only (voucherPhone); set whenever it goes to the recipient. */
+  recipientPhone: string | null;
   deliverOn: string | null;
   buyerName: string;
   buyerEmail: string;
+  /** Digits only, or null. */
+  buyerPhone: string | null;
 }
 
 export interface StoreTreatment {
@@ -629,10 +682,17 @@ export function validateOrder(draft: OrderDraft, ctx: OrderContext): OrderCheck 
   if (!ctx.colourwayIds.includes(draft.colourwayId)) return { ok: false, field: "colourwayId", error: "Choose a colour." };
 
   let recipientEmail: string | null = null;
+  let recipientPhone: string | null = null;
   let deliverOn: string | null = null;
   if (draft.deliverTo === "recipient") {
-    recipientEmail = clean(draft.recipientEmail).toLowerCase();
-    if (!isEmail(recipientEmail)) return { ok: false, field: "recipientEmail", error: "Add their email address." };
+    // The phone is how the voucher is tracked: a buyer always has it. The email is optional.
+    const phone = voucherPhone(draft.recipientPhone);
+    if (phone === "") return { ok: false, field: "recipientPhone", error: "Add their mobile number." };
+    if (phone === null) return { ok: false, field: "recipientPhone", error: "Check their mobile number." };
+    recipientPhone = phone;
+    const email = clean(draft.recipientEmail).toLowerCase();
+    if (email && !isEmail(email)) return { ok: false, field: "recipientEmail", error: "Check their email address." };
+    recipientEmail = email || null;
     if (draft.deliverOn !== null) {
       if (!isYmd(draft.deliverOn) || draft.deliverOn < ctx.today || draft.deliverOn > latestDeliveryDate(ctx.today)) {
         return { ok: false, field: "deliverOn", error: "Choose a date in the next 12 months." };
@@ -648,6 +708,8 @@ export function validateOrder(draft: OrderDraft, ctx: OrderContext): OrderCheck 
   const buyerName = clean(draft.buyerName);
   if (!buyerName) return { ok: false, field: "buyerName", error: "Add your name." };
   if (buyerName.length > MAX_NAME) return { ok: false, field: "buyerName", error: `Keep the name to ${MAX_NAME} characters.` };
+  const buyerPhone = voucherPhone(draft.buyerPhone);
+  if (buyerPhone === null) return { ok: false, field: "buyerPhone", error: "Check your mobile number." };
 
   return {
     ok: true,
@@ -662,11 +724,43 @@ export function validateOrder(draft: OrderDraft, ctx: OrderContext): OrderCheck 
       colourwayId: draft.colourwayId,
       deliverTo: draft.deliverTo,
       recipientEmail,
+      recipientPhone,
       deliverOn,
       buyerName,
       buyerEmail,
+      buyerPhone: buyerPhone || null,
     },
   };
+}
+
+// ---- a sale at the desk ----------------------------------------------------------
+
+export interface DeskContacts {
+  purchaserEmail: string | null;
+  purchaserPhone: string | null;
+  recipientPhone: string | null;
+}
+
+/**
+ * The contact details on a voucher sold at the desk. Staff hand it to the
+ * buyer, so the buyer needs an email or a phone. The recipient's phone is
+ * optional, and stored as digits when given so the voucher is found when
+ * they book.
+ */
+export function checkDeskContacts(input: { purchaserEmail?: string | null; purchaserPhone?: string | null; recipientPhone?: string | null }): Checked<DeskContacts> {
+  const email = clean(input.purchaserEmail).toLowerCase();
+  if (email && !isEmail(email)) return { ok: false, error: "Check the buyer's email address." };
+  const buyerPhone = voucherPhone(input.purchaserPhone);
+  if (buyerPhone === null) return { ok: false, error: "Check the buyer's mobile number." };
+  if (!email && !buyerPhone) return { ok: false, error: "Add the buyer's email or mobile number." };
+  const recipientPhone = voucherPhone(input.recipientPhone);
+  if (recipientPhone === null) return { ok: false, error: "Check the recipient's mobile number." };
+  return { ok: true, value: { purchaserEmail: email || null, purchaserPhone: buyerPhone || null, recipientPhone: recipientPhone || null } };
+}
+
+/** "Mary Byrne" -> "Mary": the first name the same-person rule compares. */
+export function firstWord(name: string | null | undefined): string {
+  return (name ?? "").trim().split(/\s+/)[0] ?? "";
 }
 
 /** The big line on the card: "€50", or the treatment's name. */
@@ -686,17 +780,41 @@ export interface DeliveryInfo {
   tone: "green" | "amber" | "red";
 }
 
-/** How an online voucher's email stands, for the staff list and detail page. */
+/** How a gift reaches its recipient: their email, WhatsApp, or the buyer's email to pass on. */
+export type GiftChannel = "email" | "whatsapp" | "buyer";
+
+/**
+ * Their email when there is one. Else WhatsApp to their phone, when the
+ * business has WhatsApp connected. Else it goes to the buyer to pass on.
+ */
+export function giftChannel(o: { recipientEmail: string | null; recipientPhone: string | null }, whatsappConnected: boolean): GiftChannel {
+  if (o.recipientEmail) return "email";
+  if (o.recipientPhone && whatsappConnected) return "whatsapp";
+  return "buyer";
+}
+
+/** The one WhatsApp message a gift goes out as. Transactional: who it is from, the business, the link. */
+export function giftWhatsAppText(i: { fromName: string; businessName: string; revealUrl: string }): string {
+  return `${i.fromName} sent you a gift voucher for ${i.businessName}: ${i.revealUrl}`;
+}
+
+/** How an online voucher's delivery stands, for the staff list and detail page. */
 export function deliveryStatus(o: {
   deliverTo: DeliverTo;
   deliverOn: string | null;
   deliveredAt: number | null;
   deliveryError: string | null;
+  deliveredVia?: GiftChannel | null;
   status: string;
 }): DeliveryInfo {
   if (o.status === "refunded") return { label: "Refunded in Stripe", tone: "red" };
-  if (o.deliveryError) return { label: `Email failed: ${o.deliveryError}`, tone: "red" };
-  if (o.deliveredAt) return { label: o.deliverTo === "buyer" ? "Sent to the buyer" : "Emailed to the recipient", tone: "green" };
+  if (o.deliveryError) return { label: `${o.deliveredVia === "whatsapp" ? "WhatsApp" : "Email"} failed: ${o.deliveryError}`, tone: "red" };
+  if (o.deliveredAt) {
+    if (o.deliverTo === "buyer") return { label: "Sent to the buyer", tone: "green" };
+    if (o.deliveredVia === "whatsapp") return { label: "Sent to the recipient by WhatsApp", tone: "green" };
+    if (o.deliveredVia === "buyer") return { label: "Emailed to the buyer to pass on", tone: "green" };
+    return { label: "Emailed to the recipient", tone: "green" };
+  }
   if (o.deliverTo === "recipient" && o.deliverOn) return { label: `Sends ${formatLongDate(o.deliverOn)} at 9am`, tone: "amber" };
   return { label: "Not sent yet", tone: "amber" };
 }

@@ -38,7 +38,7 @@ import { ClientCard, type WalkIn } from "./ClientCard";
 import { PaymentCard } from "./PaymentCard";
 import { TreatmentCard } from "./TreatmentCard";
 import { WhenCard } from "./WhenCard";
-import { useVoucherLookup } from "./useVoucherLookup";
+import { useClientVouchers, useVoucherLookup } from "./useVoucherLookup";
 import s from "./booking.module.css";
 
 interface Props {
@@ -126,6 +126,7 @@ export function NewBooking({
   }, [therapyId, packageTemplates]);
   const [voucherCode, setVoucherCode] = useState(defaultVoucherCode ?? "");
   const voucherInfo = useVoucherLookup(voucherCode, choice.paymentMethod === "voucher");
+  const clientVouchers = useClientVouchers(clientMode === "existing" ? clientId : null, choice.paymentMethod === "voucher");
   const [secondary, setSecondary] = useState<SecondaryMethod>("card");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -303,6 +304,7 @@ export function NewBooking({
             voucherCode={voucherCode}
             onVoucherCode={setVoucherCode}
             voucherInfo={voucherInfo}
+            clientVouchers={clientVouchers}
             coverage={coverage}
             secondary={secondary}
             onSecondary={setSecondary}

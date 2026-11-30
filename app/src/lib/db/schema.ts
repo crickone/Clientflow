@@ -289,8 +289,12 @@ export const giftVouchers = sqliteTable("gift_vouchers", {
   code: text("code").notNull().unique(),
   purchaserName: text("purchaser_name").notNull(),
   purchaserEmail: text("purchaser_email"),
+  /** Digits only, as normalizePhone gives it (lib/whatsapp/phone): "353871234567". */
+  purchaserPhone: text("purchaser_phone"),
   purchaserClientId: integer("purchaser_client_id").references(() => clients.id),
   recipientName: text("recipient_name"),
+  /** Digits only, as normalizePhone gives it. How a voucher is found when its recipient books. */
+  recipientPhone: text("recipient_phone"),
   recipientClientId: integer("recipient_client_id").references(() => clients.id),
   therapyId: integer("therapy_id").references(() => therapies.id),
   valueEur: real("value_eur").notNull(),
@@ -3974,8 +3978,12 @@ export const voucherOrders = sqliteTable("voucher_orders", {
   therapyId: integer("therapy_id").references(() => therapies.id, { onDelete: "set null" }),
   buyerName: text("buyer_name").notNull(),
   buyerEmail: text("buyer_email").notNull(),
+  /** Digits only, as normalizePhone gives it (lib/whatsapp/phone). */
+  buyerPhone: text("buyer_phone"),
   recipientName: text("recipient_name").notNull(),
   recipientEmail: text("recipient_email"),
+  /** Digits only. Required when the gift goes to the recipient; their email is optional. */
+  recipientPhone: text("recipient_phone"),
   fromName: text("from_name").notNull(),
   message: text("message"),
   colourway: text("colourway").notNull(),
@@ -3991,6 +3999,8 @@ export const voucherOrders = sqliteTable("voucher_orders", {
   siteUrl: text("site_url").notNull(),
   deliveredAt: integer("delivered_at"),
   deliveryError: text("delivery_error"),
+  /** How the gift went or was tried: by email, by WhatsApp, or to the buyer's email to pass on. */
+  deliveredVia: text("delivered_via", { enum: ["email", "whatsapp", "buyer"] }),
   createdAt: integer("created_at").notNull(),
   paidAt: integer("paid_at"),
 });

@@ -67,3 +67,25 @@ export function voucherCoverage(info: VoucherInfo, therapyId: number | null, pri
   const needsSplit = !wrongTreatment && !noPrice && price > 0 && covers < price;
   return { covers, wrongTreatment, noPrice, needsSplit };
 }
+
+/** GET /api/vouchers?clientId=<id>: one of the client's vouchers, by their record or their phone. */
+export interface ClientVoucherOption {
+  code: string;
+  kind: "amount" | "treatment";
+  therapyName: string | null;
+  recipientName: string | null;
+  /** For display, or null. */
+  recipientPhone: string | null;
+  balanceEur: number;
+  expiryDate: string;
+  expired: boolean;
+  matchedBy: "client" | "phone";
+}
+
+/** The two lines staff see for a client's voucher: what it pays, then who it is for and how it was found. */
+export function clientVoucherLines(v: ClientVoucherOption, euro: (n: number) => string): { name: string; sub: string } {
+  const what = v.kind === "treatment" ? `One ${v.therapyName ?? "session"}` : `${euro(v.balanceEur)} left`;
+  const who = [v.recipientName ? `For ${v.recipientName}` : null, v.recipientPhone, v.matchedBy === "phone" ? "found by phone" : null].filter(Boolean).join(" · ");
+  const when = v.expired ? `past its date (${v.expiryDate})` : `use by ${v.expiryDate}`;
+  return { name: `${v.code} · ${what}`, sub: [who, when].filter(Boolean).join(" · ") };
+}
