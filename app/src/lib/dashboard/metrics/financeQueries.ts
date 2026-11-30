@@ -4,7 +4,7 @@ import { and, eq, gte, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-
 
 import { db, schema } from "@/lib/db";
 import { rangeBoundsMs } from "@/lib/cashModel";
-import { receivedRowsForDays, voucherSalesIn } from "@/lib/money/received";
+import { moneyReceivedBetween, receivedRowsForDays, voucherSalesIn } from "@/lib/money/received";
 import { inDublinDays } from "@/lib/money/receivedModel";
 import { nextBillingFor } from "@/lib/membershipsModel";
 import { packageUtilization } from "@/lib/queries";
@@ -22,6 +22,15 @@ const M = schema.clientMemberships;
  */
 export function receivedIn(fromIso: string, toIso: string): PaymentRow[] {
   return receivedRowsForDays(fromIso, toIso);
+}
+
+/**
+ * Money received per Irish day from fromIso to toIso (inclusive, zero-filled)
+ * and in total: the same loader and rules as the figures above.
+ */
+export function receivedByDay(fromIso: string, toIso: string): { series: { day: string; total: number }[]; total: number } {
+  const m = moneyReceivedBetween(fromIso, toIso);
+  return { series: m.days, total: m.total };
 }
 
 /** Top spenders by money received (voucher and package redemptions excluded), with names. */

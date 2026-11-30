@@ -1,7 +1,7 @@
 // Run: npm test -- src/lib/dashboard/range.test.ts
 //
-// Dashboard date ranges: every window is whole UTC days, toMs is exclusive,
-// toIso inclusive; the previous period is the same length immediately
+// Dashboard date ranges: every window is whole days ending on the Dublin
+// date, toMs is exclusive, toIso inclusive; the previous period is the same length immediately
 // before; a bad custom range falls back to 30 days rather than throwing.
 import assert from "node:assert/strict";
 import { deltaPct, MAX_CUSTOM_RANGE_DAYS, parseRangeKey, previousRange, resolveRange } from "./range";
@@ -57,6 +57,17 @@ assert.equal(parseRangeKey("7d"), "7d");
 assert.equal(parseRangeKey("custom"), "custom");
 assert.equal(parseRangeKey("bogus"), null);
 assert.equal(parseRangeKey(undefined), null);
+
+// "Today" is the Dublin date: 00:30 in Dublin on 2 July is still 1 July in UTC.
+const lateUtc = new Date("2026-07-01T23:30:00Z");
+assert.equal(resolveRange("today", lateUtc).fromIso, "2026-07-02", "today is the Dublin date");
+assert.equal(resolveRange("today", lateUtc).toIso, "2026-07-02");
+assert.equal(resolveRange("7d", lateUtc).toIso, "2026-07-02", "a window ends on the Dublin date");
+const newMonth = resolveRange("month", new Date("2026-06-30T23:30:00Z"));
+assert.equal(newMonth.fromIso, "2026-07-01", "this month is the Dublin month");
+assert.equal(newMonth.days, 1);
+// In winter Dublin is on UTC, so nothing moves.
+assert.equal(resolveRange("today", new Date("2026-12-01T23:30:00Z")).fromIso, "2026-12-01");
 
 assert.equal(deltaPct(12, 10), 20);
 assert.equal(deltaPct(5, 10), -50);

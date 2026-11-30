@@ -7,6 +7,7 @@ import "server-only";
  * Hidden fields (medical notes, addresses, Stripe ids, raw payloads ...) are
  * never selected.
  */
+import { isFullyRefunded } from "@/lib/campaigns/campaignMoney";
 import { getTenantDbById } from "@/lib/db/tenant";
 import { nextBillingFor, type Interval } from "@/lib/membershipsModel";
 import { loadLedger } from "@/lib/sessionPackages";
@@ -268,10 +269,12 @@ function loadOrders(lc: LoadCtx): Row[] {
   const out: Row[] = rows.map((r) => {
     const personId = orderPerson(p, r);
     const refunded = Math.min(r.amount_cents, Math.max(0, r.refunded_cents ?? 0));
-    const kept = r.status === "refunded" ? 0 : r.amount_cents - refunded;
+    // A paid order refunded in full is refunded (lib/campaigns/campaignMoney isFullyRefunded).
+    const status = isFullyRefunded({ clientId: r.client_id, amountCents: r.amount_cents, refundedCents: r.refunded_cents ?? 0, status: r.status, paymentId: null }) ? "refunded" : r.status;
+    const kept = status === "refunded" ? 0 : r.amount_cents - refunded;
     return {
       id: `o:${r.id}`, kind: "offer", offer: r.title ?? "Offer", amountEur: kept / 100,
-      refundedEur: (r.status === "refunded" ? r.amount_cents : refunded) / 100, status: r.status,
+      refundedEur: (status === "refunded" ? r.amount_cents : refunded) / 100, status,
       createdAt: dublinDateTime(r.created_at), paidAt: msDateTime(r.paid_at), personId,
       personName: personId ? nameOf(lc, personId) : r.name, email: r.email,
     };
@@ -289,17 +292,19 @@ function loadOrders(lc: LoadCtx): Row[] {
 }
 
 // ── Conversation ──
+// A chat row with no channel is from before rows carried one: legacy WhatsApp
+// (Adonis's message tools read it the same way).
 
 function loadConversations(lc: LoadCtx): Row[] {
   const p = people(lc);
   const sql = `
-    SELECT 'c' AS k, client_id AS rid, COALESCE(channel, 'manual') AS channel, COUNT(*) AS n, MAX(created_at) AS last_at,
+    SELECT 'c' AS k, client_id AS rid, COALESCE(channel, 'whatsapp') AS channel, COUNT(*) AS n, MAX(created_at) AS last_at,
            MAX(CASE WHEN direction = 'outbound' THEN created_at END) AS last_out, MAX(CASE WHEN direction = 'inbound' THEN created_at END) AS last_in
-      FROM client_messages WHERE direction != 'note' GROUP BY client_id, COALESCE(channel, 'manual')
+      FROM client_messages WHERE direction != 'note' GROUP BY client_id, COALESCE(channel, 'whatsapp')
     UNION ALL
-    SELECT 'l', lead_id, COALESCE(channel, 'manual'), COUNT(*), MAX(created_at),
+    SELECT 'l', lead_id, COALESCE(channel, 'whatsapp'), COUNT(*), MAX(created_at),
            MAX(CASE WHEN direction = 'outbound' THEN created_at END), MAX(CASE WHEN direction = 'inbound' THEN created_at END)
-      FROM lead_messages WHERE direction != 'note' GROUP BY lead_id, COALESCE(channel, 'manual')
+      FROM lead_messages WHERE direction != 'note' GROUP BY lead_id, COALESCE(channel, 'whatsapp')
     UNION ALL
     SELECT 'c', client_id, 'email', COUNT(*), MAX(COALESCE(internal_date, created_at)),
            MAX(CASE WHEN direction = 'out' THEN COALESCE(internal_date, created_at) END), MAX(CASE WHEN direction = 'in' THEN COALESCE(internal_date, created_at) END)
@@ -338,12 +343,12 @@ export function conversationMessages(lc: LoadCtx, conversationId: string): { at:
   const dir = (d: string): "in" | "out" => (d === "inbound" || d === "in" ? "in" : "out");
   type M = { at: number; direction: string; content: string };
   if (clientId !== null) {
-    for (const m of lc.sq.prepare("SELECT created_at AS at, direction, content FROM client_messages WHERE client_id = ? AND COALESCE(channel, 'manual') = ? AND direction != 'note' ORDER BY created_at DESC LIMIT 10").all(clientId, channel) as M[]) {
+    for (const m of lc.sq.prepare("SELECT created_at AS at, direction, content FROM client_messages WHERE client_id = ? AND COALESCE(channel, 'whatsapp') = ? AND direction != 'note' ORDER BY created_at DESC LIMIT 10").all(clientId, channel) as M[]) {
       msgs.push({ at: m.at, direction: dir(m.direction), text: m.content });
     }
   }
   if (leadIds.length) {
-    const sql = `SELECT created_at AS at, direction, content FROM lead_messages WHERE lead_id IN (${leadIds.map(() => "?").join(", ")}) AND COALESCE(channel, 'manual') = ? AND direction != 'note' ORDER BY created_at DESC LIMIT 10`;
+    const sql = `SELECT created_at AS at, direction, content FROM lead_messages WHERE lead_id IN (${leadIds.map(() => "?").join(", ")}) AND COALESCE(channel, 'whatsapp') = ? AND direction != 'note' ORDER BY created_at DESC LIMIT 10`;
     for (const m of lc.sq.prepare(sql).all(...leadIds, channel) as M[]) msgs.push({ at: m.at, direction: dir(m.direction), text: m.content });
   }
   if (channel === "email" && clientId !== null) {

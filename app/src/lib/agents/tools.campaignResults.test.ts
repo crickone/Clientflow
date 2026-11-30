@@ -9,7 +9,9 @@
 //   2. leads, sales, cash, ad spend (Meta + other), CAC, ROAS, page views and
 //      email stats equal what the page functions return;
 //   3. ROAS is cash / ad spend, and MRR is reported beside it;
-//   4. a campaign can be found by name, and an unknown id is a clean error.
+//   4. a campaign can be found by name, and an unknown id is a clean error;
+//   5. the figures come back fenced as untrusted content, like the other
+//      read tools (campaign names are typed by people).
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import Module from "node:module";
@@ -28,6 +30,15 @@ mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
   return realLoad.call(this, request, ...rest);
 };
 const requireLocal = createRequire(import.meta.url);
+
+function unfence(text: string) {
+  const open = "<untrusted_external_content>";
+  const close = "</untrusted_external_content>";
+  const a = text.indexOf(open);
+  const b = text.indexOf(close);
+  assert.ok(a !== -1 && b > a, "the result is fenced as untrusted content");
+  return JSON.parse(text.slice(a + open.length, b).trim());
+}
 
 (async () => {
   const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
@@ -105,7 +116,7 @@ const requireLocal = createRequire(import.meta.url);
       assert.ok(emailStats, "the seeded email has stats");
 
       // 2 + 3. The tool returns the same figures.
-      const r = JSON.parse((await executeTool("get_campaign_results", { campaignId: c.id }, ctx)).text);
+      const r = unfence((await executeTool("get_campaign_results", { campaignId: c.id }, ctx)).text);
       assert.equal(r.campaign.id, c.id);
       assert.equal(r.leads, score.leads, "leads as the page shows them");
       assert.equal(r.leads, 2, "the Inbox-only DM row is not a lead");
@@ -126,7 +137,7 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(r.followUpEmailsSent, campaignFollowUpEmailsSent(campaign));
 
       // 4. By name, and an unknown id.
-      const byName = JSON.parse((await executeTool("get_campaign_results", { name: "winter" }, ctx)).text);
+      const byName = unfence((await executeTool("get_campaign_results", { name: "winter" }, ctx)).text);
       assert.equal(byName.campaign?.id, c.id, "found by part of its name");
       const missing = JSON.parse((await executeTool("get_campaign_results", { campaignId: 999_999 }, ctx)).text);
       assert.ok(missing.error, "an unknown id is a clean error");

@@ -121,6 +121,15 @@ const requireLocal = createRequire(import.meta.url);
       const svc = await q.revenueByService(day(-10), day(0), 8);
       assert.deepEqual(svc, [{ label: "HBOT", value: 130 }, { label: "PEMF", value: 50 }]);
 
+      // Revenue trend (overview): money received per Irish day, the same loader
+      // as the figures above. Completed sessions are not money received.
+      const trend = q.receivedByDay(day(-10), day(0));
+      assert.equal(trend.series.length, 11, "every day in the window, zero-filled");
+      assert.equal(trend.series[0].day, day(-10));
+      assert.equal(trend.total, 280, "card, cash and bank transfer plus the voucher sold; redemptions and sessions left out");
+      assert.equal(trend.series.find((d) => d.day === day(-1))!.total, 30, "the package and voucher payments that day are redemptions");
+      assert.equal(trend.series.find((d) => d.day === day(-2))!.total, 150, "EUR 50 cash plus the EUR 100 voucher sold");
+
       db.insert(schema.packages).values({
         clientId: a.id, therapyId: hbot.id, packageName: "Five pack", totalSessions: 5, sessionsUsed: 2,
         pricePaidEur: 300, purchaseDate: day(-20), expiryDate: day(10),

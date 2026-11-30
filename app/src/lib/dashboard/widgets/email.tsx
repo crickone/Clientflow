@@ -9,7 +9,8 @@ import { TableView } from "@/components/dashboard/views/TableView";
 import { getEmailBalanceCents, isMarketingSuspended } from "@/lib/email/credits";
 import { getSentThisMonth, getTenantIncludedSends } from "@/lib/email/included";
 import { formatEur } from "@/lib/utils";
-import { campaignRates, linkLabel, netDeltaPct, sumCounts } from "../metrics/email";
+import { EMPTY_SEND_STATS, addSendStats, type SendStats } from "@/lib/marketing/sendStatsModel";
+import { campaignRates, linkLabel, netDeltaPct } from "../metrics/email";
 import {
   campaignsSentIn,
   contactSourceCounts,
@@ -36,7 +37,8 @@ const sentPrev = (ctx: WidgetCtx) => cached(ctx, "email.sentCampaignsPrev", () =
 const events = (ctx: WidgetCtx, event: "opened" | "clicked") =>
   cached(ctx, `email.events:${event}:${ctx.range.fromMs}:${ctx.range.toMs}`, () => eventsIn(event, ctx.range.fromMs, ctx.range.toMs));
 
-const rates = (cs: { counts: Record<string, number> }[]) => campaignRates(sumCounts(cs.map((c) => c.counts)));
+const totalStats = (cs: { stats: SendStats }[]) => cs.reduce((t, c) => addSendStats(t, c.stats), EMPTY_SEND_STATS);
+const rates = (cs: { stats: SendStats }[]) => campaignRates(totalStats(cs));
 const fmtPct = (v: number | null) => (v === null ? null : `${v}%`);
 const num = (n: number) => n.toLocaleString("en-IE");
 const dubDate = (ms: number) =>
@@ -119,12 +121,12 @@ export const EMAIL_WIDGETS = {
     href: "/campaigns",
     async load(ctx) {
       return (await sentIn(ctx)).slice(0, 12).map((c) => {
-        const r = campaignRates(c.counts);
+        const r = campaignRates(c.stats);
         return {
           id: c.id,
           Campaign: c.name,
           Sent: dubDate(c.sentAtMs),
-          Recipients: Object.values(c.counts).reduce((a, b) => a + b, 0),
+          Recipients: c.stats.sent + c.stats.failed,
           Delivered: fmtPct(r.deliveredRate),
           Open: fmtPct(r.openRate),
           Click: fmtPct(r.clickRate),
@@ -196,7 +198,7 @@ export const EMAIL_WIDGETS = {
       const cur = await sentIn(ctx);
       const r = rates(cur);
       return {
-        any: r.reached > 0 || (sumCounts(cur.map((c) => c.counts)).bounced ?? 0) > 0,
+        any: r.reached > 0 || totalStats(cur).bounced > 0,
         rows: [
           { label: "Bounce rate", rate: r.bounceRate, limit: THRESHOLDS.bounce },
           { label: "Complaint rate", rate: r.complaintRate, limit: THRESHOLDS.complaint },

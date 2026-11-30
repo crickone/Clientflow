@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, like, lte, or, sql } from "drizzle-orm";
 import { db } from "./db";
 import { bucketByDay, dublinDay, rangeBoundsMs } from "./cashModel";
 import { topSpenders } from "./dashboard/metrics/finance";
+import { addDaysIso } from "./dashboard/metrics/stats";
 import { clientMoneyReceived, moneyReceivedBetween, receivedRowsForDays } from "./money/received";
 import {
   activityLog,
@@ -217,11 +218,8 @@ export async function listPackages(filter?: "active" | "expiring" | "expired" | 
     .orderBy(desc(packages.purchaseDate))
     .all();
   if (!filter || filter === "all") return all;
-  const today = new Date();
-  const todayIso = today.toISOString().slice(0, 10);
-  const in30 = new Date(today);
-  in30.setDate(today.getDate() + 30);
-  const in30Iso = in30.toISOString().slice(0, 10);
+  const todayIso = dublinDay(Date.now());
+  const in30Iso = addDaysIso(todayIso, 30);
   return all.filter((p) => {
     if (filter === "expired") return p.expiryDate < todayIso;
     if (filter === "expiring")
@@ -265,8 +263,12 @@ export async function getVoucherByCode(code: string) {
 
 /* -------------------- dashboard -------------------- */
 
-export async function dashboardKpis() {
-  const today = new Date().toISOString().slice(0, 10);
+/**
+ * The overview KPIs. "Today" is the Dublin date at `now` (dublinDay), the
+ * same day the dashboard ranges and money loaders use.
+ */
+export async function dashboardKpis(now: Date = new Date()) {
+  const today = dublinDay(now.getTime());
   const todays = db
     .select()
     .from(appointments)
@@ -292,23 +294,19 @@ export async function dashboardKpis() {
     )
     .get()?.s ?? 0;
 
-  const todayIrish = dublinDay(Date.now());
-  const todaysCash = moneyReceivedBetween(todayIrish, todayIrish).total;
+  const todaysCash = moneyReceivedBetween(today, today).total;
 
   const deferredRevenue = prepaidOutstanding(today);
 
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - 90);
-  const cutoffIso = cutoff.toISOString().slice(0, 10);
+  const cutoffIso = addDaysIso(today, -90);
   const activeClients = db
     .select({ c: sql<number>`count(distinct ${appointments.clientId})` })
     .from(appointments)
     .where(gte(appointments.date, cutoffIso))
     .get()?.c ?? 0;
 
-  const in30 = new Date();
-  in30.setDate(in30.getDate() + 30);
-  const in30Iso = in30.toISOString().slice(0, 10);
+  // Same rule as the front-desk "credits expiring" tile: a fully used package is not expiring.
+  const in30Iso = addDaysIso(today, 30);
   const expiringSoon = db
     .select({ c: sql<number>`count(*)` })
     .from(packages)
@@ -317,6 +315,7 @@ export async function dashboardKpis() {
         eq(packages.isActive, true),
         gte(packages.expiryDate, today),
         lte(packages.expiryDate, in30Iso),
+        sql`${packages.sessionsUsed} < ${packages.totalSessions}`,
       ),
     )
     .get()?.c ?? 0;

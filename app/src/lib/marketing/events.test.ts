@@ -19,9 +19,7 @@
 //   6. Replaying the exact same event is idempotent: no duplicate row, no
 //      duplicate suppression, status unchanged, stats unchanged.
 //   7. The campaign's `stats` JSON recomputes correctly as a fresh aggregate
-//      over campaign_sends (matches lib/marketing/events.ts's exported
-//      getCampaignSendCounts — the same function the campaigns/[id] stats
-//      view reads).
+//      over campaign_sends.
 //   8. An event with no matching campaign_sends row still suppresses (the
 //      hard do-not-email gate holds even if the specific send record can't
 //      be found) and never throws.
@@ -93,7 +91,6 @@ import type { MailgunEvent } from "./sender/types";
     applyEvent,
     resolveTenantIdForMailgunEvent,
     findTenantIdBySendingDomain,
-    getCampaignSendCounts,
     shouldApplyStatus,
   } = requireLocal("./events") as typeof import("./events");
 
@@ -281,14 +278,11 @@ import type { MailgunEvent } from "./sender/types";
 
     // ── 7. stats recompute correctly: a fresh aggregate over all six rows
     // — delivered(alice) / bounced(bob) / complained(cara) /
-    // unsubscribed(dave) / failed(erin, finn). Matches
-    // getCampaignSendCounts exactly (the same function the campaigns/[id]
-    // page reads for its live stats view). ──
+    // unsubscribed(dave) / failed(erin, finn). ──
     const expectedCounts = { delivered: 1, bounced: 1, complained: 1, unsubscribed: 1, failed: 2 };
     const statsBeforePause = campaignStats(c1.id);
     assert.deepEqual(statsBeforePause.counts, expectedCounts);
     assert.equal(statsBeforePause.note, undefined, "no pause has happened yet — no note");
-    assert.deepEqual(getCampaignSendCounts(tid, c1.id), expectedCounts);
 
     // ── 8. an event with NO matching campaign_sends row still suppresses
     // (the hard gate holds even without a locatable send record) and never

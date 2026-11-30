@@ -1,27 +1,28 @@
 // Run: npm test -- src/lib/dashboard/metrics/email.test.ts
 import assert from "node:assert/strict";
-import { campaignRates, countsFromStats, linkGroup, linkLabel, netDeltaPct, sumCounts } from "./email";
+import { campaignRates, linkGroup, linkLabel, netDeltaPct } from "./email";
+import { EMPTY_SEND_STATS, addSendStats, type SendStats } from "../../marketing/sendStatsModel";
 
-const c = { queued: 0, sent: 5, delivered: 60, opened: 20, clicked: 10, unsubscribed: 5, complained: 5, bounced: 20, failed: 3 };
-// reached = 60+20+10+5+5 = 100; opens = 30; bounced 20 -> denominator 120
+// Cumulative stats (lib/marketing/sendStats): each send counts in every stage
+// it reached, so an opened email is also delivered.
+const stats = (s: Partial<SendStats>): SendStats => ({ ...EMPTY_SEND_STATS, ...s });
+const c = stats({ sent: 120, delivered: 100, opened: 30, clicked: 10, unsubscribed: 5, complained: 5, bounced: 20, failed: 3 });
 const r = campaignRates(c);
-assert.equal(r.reached, 100);
-assert.equal(r.openRate, 30);
-assert.equal(r.clickRate, 10);
-assert.equal(r.deliveredRate, 83.3, "reached / (reached + bounced)");
+assert.equal(r.reached, 100, "reached = delivered");
+assert.equal(r.openRate, 30, "opened / delivered, as the campaign page");
+assert.equal(r.clickRate, 10, "clicked / delivered, as the campaign page");
+assert.equal(r.deliveredRate, 83.3, "delivered / (delivered + bounced)");
 assert.equal(r.bounceRate, 16.7);
 assert.equal(r.complaintRate, 4.2);
 assert.equal(r.unsubscribeRate, 5);
-assert.equal(campaignRates({}).openRate, null, "nothing reached");
-assert.equal(campaignRates({}).bounceRate, null);
-assert.equal(campaignRates({ bounced: 2 }).bounceRate, 100);
-
-assert.deepEqual(sumCounts([{ delivered: 2, opened: 1 }, { delivered: 3, bounced: 1 }]), { delivered: 5, opened: 1, bounced: 1 });
-assert.equal(campaignRates(sumCounts([{ delivered: 9, opened: 1 }, { delivered: 90, opened: 0 }])).openRate, 1, "recipient-weighted");
-
-assert.deepEqual(countsFromStats(null), {});
-assert.deepEqual(countsFromStats({ counts: { sent: 3, junk: "x", opened: 2 } }), { sent: 3, opened: 2 });
-assert.deepEqual(countsFromStats({ other: 1 }), {});
+assert.equal(campaignRates(EMPTY_SEND_STATS).openRate, null, "nothing delivered");
+assert.equal(campaignRates(EMPTY_SEND_STATS).bounceRate, null);
+assert.equal(campaignRates(stats({ bounced: 2 })).bounceRate, 100);
+assert.equal(
+  campaignRates(addSendStats(stats({ delivered: 10, opened: 1 }), stats({ delivered: 90, opened: 0 }))).openRate,
+  1,
+  "recipient-weighted across campaigns",
+);
 
 assert.equal(linkGroup("https://example.com/book?utm=1#x"), "https://example.com/book");
 assert.equal(linkGroup("not a url?x=1"), "not a url");

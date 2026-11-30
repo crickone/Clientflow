@@ -7,7 +7,10 @@
 //   2. both tools report the row's own channel (messenger, instagram,
 //      whatsapp), never a blanket "whatsapp";
 //   3. list_recent_messages filters by a real channel;
-//   4. the output stays fenced as untrusted content.
+//   4. the output stays fenced as untrusted content;
+//   5. a row with no channel is legacy WhatsApp: shown and filtered as
+//      "whatsapp", as the business map reads it;
+//   6. search_messages leaves out staff notes.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import Module from "node:module";
@@ -66,22 +69,33 @@ function unfence(text: string): { matches?: Msg[]; messages?: Msg[] } {
     db.insert(schema.clientMessages).values({ clientId: client.id, direction: "inbound", channel: "whatsapp", content: "Is the sauna open on Sunday?" }).run();
     db.insert(schema.leadMessages).values({ leadId: boardLead.id, direction: "inbound", channel: "messenger", content: "What does the sauna cost?" }).run();
     db.insert(schema.leadMessages).values({ leadId: dmContact.id, direction: "inbound", channel: "instagram", content: "Do you have a sauna?" }).run();
+    const legacy = db.insert(schema.clients).values({ firstName: "Legacy", lastName: "Client", phone: "0800 000 002" }).returning().get();
+    db.insert(schema.clientMessages).values({ clientId: legacy.id, direction: "inbound", channel: null, content: "Booking for Tuesday please" }).run();
+    db.insert(schema.leadMessages).values({ leadId: boardLead.id, direction: "note", channel: "manual", content: "Note: asked about the sauna price on the phone" }).run();
 
     // 1 + 2: search reaches lead_messages (board lead and Inbox-only contact) and reports real channels.
     const search = unfence((await executeTool("search_messages", { query: "sauna" }, ctx)).text);
     const found = (search.matches ?? []).map((m) => `${m.who}|${m.channel}`).sort();
-    assert.deepEqual(found, ["Board Lead|messenger", "Dm Contact|instagram", "Test Client|whatsapp"], "search_messages covers client and lead messages, each with its own channel");
+    assert.deepEqual(found, ["Board Lead|messenger", "Dm Contact|instagram", "Test Client|whatsapp"], "search_messages covers client and lead messages, each with its own channel, and leaves out notes");
 
     // 2: list_recent_messages reports real channels.
     const recent = unfence((await executeTool("list_recent_messages", { days: 7 }, ctx)).text);
     const channels = (recent.messages ?? []).map((m) => `${m.who}|${m.channel}`).sort();
-    assert.deepEqual(channels, ["Board Lead|messenger", "Dm Contact|instagram", "Test Client|whatsapp"], "list_recent_messages labels each row with its own channel");
+    assert.deepEqual(
+      channels,
+      ["Board Lead|manual", "Board Lead|messenger", "Dm Contact|instagram", "Legacy Client|whatsapp", "Test Client|whatsapp"],
+      "list_recent_messages labels each row with its own channel; a row with none is legacy WhatsApp",
+    );
 
     // 3: a channel filter returns only that channel.
     const ig = unfence((await executeTool("list_recent_messages", { days: 7, channel: "instagram" }, ctx)).text);
     assert.deepEqual((ig.messages ?? []).map((m) => m.who), ["Dm Contact"], "the instagram filter keeps only Instagram messages");
     const wa = unfence((await executeTool("list_recent_messages", { days: 7, channel: "whatsapp" }, ctx)).text);
-    assert.deepEqual((wa.messages ?? []).map((m) => m.who), ["Test Client"], "the whatsapp filter no longer includes Messenger or Instagram");
+    assert.deepEqual((wa.messages ?? []).map((m) => m.who).sort(), ["Legacy Client", "Test Client"], "the whatsapp filter keeps legacy rows with no channel, not Messenger or Instagram");
+
+    // 5: search finds the legacy row as WhatsApp.
+    const legacySearch = unfence((await executeTool("search_messages", { query: "Tuesday" }, ctx)).text);
+    assert.deepEqual((legacySearch.matches ?? []).map((m) => `${m.who}|${m.channel}`), ["Legacy Client|whatsapp"]);
 
     console.log("tools.messages.test.ts: all assertions passed");
   } finally {

@@ -223,7 +223,7 @@ export const CATALOG = [
   {
     key: "overview.revenueTrend",
     title: "Revenue trend",
-    description: "Revenue per day from completed sessions, against the previous period.",
+    description: "Money received per day, against the previous period.",
     domain: "overview",
     sizes: ["L", "XL"],
     defaultSize: "XL",

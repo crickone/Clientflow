@@ -61,11 +61,17 @@ const requireLocal = createRequire(import.meta.url);
         { email: "c@example.com", reason: "unsubscribe" },
         { email: "d@example.com", reason: "bounce" },
       ]).run();
+      // The stored stats JSON is stale on purpose: the dashboard reads the sends and their events.
       const camp = db.insert(schema.emailCampaigns).values({
         name: "Autumn news", subject: "s", fromName: "f", fromEmail: "f@example.com", bodyHtml: "<p>x</p>",
         audience: '{"kind":"all_subscribed"}', status: "sent", sentAt: new Date(now - 2 * DAY),
-        stats: JSON.stringify({ counts: { delivered: 5, opened: 3, clicked: 1, bounced: 1 } }),
+        stats: JSON.stringify({ counts: { delivered: 50, opened: 30 } }),
       }).returning().get();
+      // Send 1 opened and clicked (status moved on to clicked), send 2 opened
+      // (status still delivered: the event log has the open), send 3 bounced.
+      for (const [id, email, status] of [[1, "a@example.com", "clicked"], [2, "b@example.com", "delivered"], [3, "d@example.com", "bounced"]] as const) {
+        db.insert(schema.campaignSends).values({ id, campaignId: camp.id, email, status } as never).run();
+      }
       db.insert(schema.emailCampaigns).values({
         name: "Old", subject: "s", fromName: "f", fromEmail: "f@example.com", bodyHtml: "<p>x</p>",
         audience: '{"kind":"all_subscribed"}', status: "sent", sentAt: new Date(now - 90 * DAY),
@@ -91,7 +97,11 @@ const requireLocal = createRequire(import.meta.url);
 
       const sent = q.campaignsSentIn(from, to);
       assert.deepEqual(sent.map((c) => c.name), ["Autumn news"]);
-      assert.equal(sent[0].counts.delivered, 5);
+      assert.deepEqual(
+        sent[0].stats,
+        { sent: 3, delivered: 2, opened: 2, clicked: 2, bounced: 1, complained: 0, unsubscribed: 0, failed: 0 },
+        "cumulative stats from campaign_sends and email_events, the same as the campaign page",
+      );
 
       const es = q.engagementSeries(from, to);
       assert.equal(es.reduce((s, r) => s + r.Opens, 0), 3);

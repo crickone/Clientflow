@@ -22,23 +22,20 @@ import {
   listAppointmentsForDate,
   prepaidOutstanding,
   recentActivity,
-  revenueSeries,
 } from "@/lib/queries";
 import { formatEur, relativeTime } from "@/lib/utils";
 import type { OverviewKey } from "./keys";
 import { cached } from "./cache";
 import { deltaPct, resolveRange } from "../range";
-import { fillDays } from "../series";
 import { bucketIndex, dublinIso, seriesBuckets } from "../metrics/stats";
 import { sumAmounts } from "../metrics/breakdown";
 import { paymentLines } from "../metrics/breakdownQueries";
+import { receivedByDay } from "../metrics/financeQueries";
 import { unreadMessages } from "../metrics/communicationQueries";
 import { moneyHref } from "../moneyHref";
 import type { WidgetCtx, WidgetImpl } from "../types";
 
-export { fillDays };
-
-const kpis = (ctx: WidgetCtx) => cached(ctx, "dashboardKpis", dashboardKpis);
+const kpis = (ctx: WidgetCtx) => cached(ctx, "dashboardKpis", () => dashboardKpis(ctx.now));
 
 /** Every payment and voucher sold on the day, as the Cash today breakdown lists them. */
 function todayCash(ctx: WidgetCtx): number {
@@ -127,7 +124,7 @@ export const OVERVIEW_WIDGETS = {
   "overview.todaysSchedule": {
     href: "/appointments/new",
     async load(ctx) {
-      const today = ctx.now.toISOString().slice(0, 10);
+      const today = dublinIso(ctx.now.getTime());
       const [todays, therapyMap] = await Promise.all([listAppointmentsForDate(today), getTherapyMap()]);
       const ids = [...new Set(todays.map((a) => a.clientId))];
       const clients = new Map(
@@ -265,18 +262,14 @@ export const OVERVIEW_WIDGETS = {
   "overview.revenueTrend": {
     href: "/reports",
     async load(ctx) {
-      const [cur, prev] = await Promise.all([
-        revenueSeries(ctx.range.fromIso, ctx.range.toIso),
-        revenueSeries(ctx.previous.fromIso, ctx.previous.toIso),
-      ]);
-      const series = fillDays(cur, ctx.range.fromIso, ctx.range.days);
-      const total = series.reduce((s, d) => s + d.total, 0);
-      const prevTotal = prev.reduce((s, d) => s + Number(d.total || 0), 0);
-      return { series, total, delta: deltaPct(total, prevTotal) };
+      // Money received (lib/money/received), as the finance widgets count it.
+      const cur = receivedByDay(ctx.range.fromIso, ctx.range.toIso);
+      const prev = receivedByDay(ctx.previous.fromIso, ctx.previous.toIso);
+      return { series: cur.series, total: cur.total, delta: deltaPct(cur.total, prev.total) };
     },
     render: (d, ctx) =>
       d.total === 0 ? (
-        <WidgetEmpty text="No revenue recorded in this period." icon={Euro} />
+        <WidgetEmpty text="No money received in this period." icon={Euro} />
       ) : (
         <>
           <KpiTile value={formatEur(d.total)} sub={ctx.range.label} delta={d.delta} />

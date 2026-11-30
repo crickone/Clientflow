@@ -1287,14 +1287,17 @@ function listRecentMessages(ctx: ToolContext, days: number, channel: string): st
   }
 
   if (channel !== "email") {
-    // Chat rows carry their own channel; a filter other than "all" keeps only that channel.
+    // Chat rows carry their own channel; a filter other than "all" keeps only
+    // that channel (a row with none is legacy WhatsApp, see chatChannel).
     const chatFilter = channel === "all" ? undefined : channel;
+    const onChannel = (col: typeof leadMessages.channel | typeof clientMessages.channel) =>
+      chatFilter === "whatsapp" ? sql`coalesce(${col}, 'whatsapp') = 'whatsapp'` : sql`${col} = ${chatFilter}`;
     const clientMap = new Map(db.select().from(clients).all().map((c) => [c.id, clientName(c)]));
     const leadMap = leadNameMap(db);
     const lm = db
       .select()
       .from(leadMessages)
-      .where(chatFilter ? and(gte(leadMessages.createdAt, since), sql`${leadMessages.channel} = ${chatFilter}`) : gte(leadMessages.createdAt, since))
+      .where(chatFilter ? and(gte(leadMessages.createdAt, since), onChannel(leadMessages.channel)) : gte(leadMessages.createdAt, since))
       .orderBy(desc(leadMessages.createdAt))
       .limit(40)
       .all();
@@ -1302,7 +1305,7 @@ function listRecentMessages(ctx: ToolContext, days: number, channel: string): st
     const cm = db
       .select()
       .from(clientMessages)
-      .where(chatFilter ? and(gte(clientMessages.createdAt, since), sql`${clientMessages.channel} = ${chatFilter}`) : gte(clientMessages.createdAt, since))
+      .where(chatFilter ? and(gte(clientMessages.createdAt, since), onChannel(clientMessages.channel)) : gte(clientMessages.createdAt, since))
       .orderBy(desc(clientMessages.createdAt))
       .limit(40)
       .all();
@@ -1330,7 +1333,7 @@ function searchMessages(ctx: ToolContext, query: string, days: number): string {
   const fromClients = db
     .select()
     .from(clientMessages)
-    .where(and(gte(clientMessages.createdAt, since), like(clientMessages.content, q)))
+    .where(and(gte(clientMessages.createdAt, since), like(clientMessages.content, q), ne(clientMessages.direction, "note")))
     .orderBy(desc(clientMessages.createdAt))
     .limit(30)
     .all()
@@ -1341,7 +1344,7 @@ function searchMessages(ctx: ToolContext, query: string, days: number): string {
   const fromLeads = db
     .select()
     .from(leadMessages)
-    .where(and(gte(leadMessages.createdAt, since), like(leadMessages.content, q)))
+    .where(and(gte(leadMessages.createdAt, since), like(leadMessages.content, q), ne(leadMessages.direction, "note")))
     .orderBy(desc(leadMessages.createdAt))
     .limit(30)
     .all()
@@ -1351,9 +1354,9 @@ function searchMessages(ctx: ToolContext, query: string, days: number): string {
   return fenceUntrusted(JSON.stringify({ query, matches: [...emails, ...chats] }));
 }
 
-/** A chat row's channel as stored; an old row with none is "unknown", never guessed. */
+/** A chat row's channel as stored. A row with none is legacy WhatsApp (from before rows carried a channel), as the business map reads it. */
 function chatChannel(channel: string | null): string {
-  return channel ?? "unknown";
+  return channel ?? "whatsapp";
 }
 
 function leadNameMap(db: ReturnType<typeof tdb>): Map<number, string> {

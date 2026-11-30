@@ -1,11 +1,15 @@
 /**
- * Dashboard date ranges. Every window is a run of whole UTC days (the same
- * day boundary lib/dashboard.ts and the appointment `date` column use).
- * `toMs` is exclusive so it can feed `lt()` on timestamp columns; `toIso`
- * is inclusive so it can feed `lte()` on ISO `date` text columns.
+ * Dashboard date ranges. Every window is a run of whole days ending on the
+ * Dublin date of `now` (lib/cashModel dublinDay), so "today" is the Irish
+ * day the appointment `date` column and the money loaders use. The ms bounds
+ * are the UTC midnights of those dates. `toMs` is exclusive so it can feed
+ * `lt()` on timestamp columns; `toIso` is inclusive so it can feed `lte()` on
+ * ISO `date` text columns.
  *
  * Pure: no DB, no server imports.
  */
+import { dublinDay } from "@/lib/cashModel";
+
 export type RangeKey = "today" | "7d" | "30d" | "90d" | "month" | "custom";
 
 /** The keys a tab may persist. `custom` lives only in the URL. */
@@ -39,7 +43,8 @@ const DAY = 86_400_000;
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const isoOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-const dayStart = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+/** UTC midnight of the Dublin date at `d`. */
+const dayStart = (d: Date) => Date.parse(`${dublinDay(d.getTime())}T00:00:00Z`);
 
 function build(key: RangeKey, label: string, fromMs: number, toMs: number): ResolvedRange {
   return {
@@ -78,7 +83,7 @@ export function resolveRange(
     case "90d":
       return build(key, RANGE_LABELS["90d"], start - 89 * DAY, end);
     case "month":
-      return build(key, RANGE_LABELS.month, Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1), end);
+      return build(key, RANGE_LABELS.month, Date.parse(`${isoOf(start).slice(0, 7)}-01T00:00:00Z`), end);
     case "custom": {
       const from = custom?.from;
       const to = custom?.to;

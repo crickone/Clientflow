@@ -244,12 +244,6 @@ function recomputeCampaignStats(tdb: TenantDb, campaignId: number, note?: string
   tdb.update(emailCampaigns).set({ stats: JSON.stringify(stats) }).where(eq(emailCampaigns.id, campaignId)).run();
 }
 
-/** Live per-status send counts for a campaign — powers the campaigns/[id] stats view. Explicit-tenant (page.tsx already knows the current tenant id). */
-export function getCampaignSendCounts(tenantId: number, campaignId: number): Record<string, number> {
-  const tdb = getTenantDbById(tenantId);
-  return countsByStatus(tdb, campaignId);
-}
-
 // ─── reputation guard ───────────────────────────────────────────────────────
 
 // "Recent" = the tenant's last N campaign_sends rows (across every

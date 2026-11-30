@@ -14,6 +14,7 @@ import {
 } from "@/lib/db/schema";
 import { getCurrentTenant } from "@/lib/db/tenant";
 import { dublinDay } from "@/lib/cashModel";
+import { addDaysIso, weekBounds } from "@/lib/dashboard/metrics/stats";
 import { moneyReceivedBetween } from "@/lib/money/received";
 import { connectionProblems } from "@/lib/facebook/health";
 import { stuckLeadCounts } from "@/lib/facebook/leadQueue";
@@ -24,15 +25,6 @@ import { dashboardKpis } from "@/lib/queries";
 import type { ClinicBriefSource } from "@/lib/dashboard/briefData";
 
 const DAY = 86_400_000;
-const iso = (d: Date) => d.toISOString().slice(0, 10);
-
-function weekBounds(): { start: string; end: string } {
-  const now = new Date();
-  const dow = (now.getUTCDay() + 6) % 7; // Mon = 0
-  const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - dow));
-  const sunday = new Date(monday.getTime() + 6 * DAY);
-  return { start: iso(monday), end: iso(sunday) };
-}
 
 export type TodayClass = {
   id: number;
@@ -54,8 +46,9 @@ export type GymDashboard = {
 };
 
 export function getGymDashboard(): GymDashboard {
-  const today = iso(new Date());
-  const week = weekBounds();
+  // "Today" is the Dublin date, as everywhere on the dashboard.
+  const today = dublinDay(Date.now());
+  const week = weekBounds(today);
 
   // Active memberships → member count + MRR (normalised to a monthly figure).
   const active = db
@@ -82,11 +75,11 @@ export function getGymDashboard(): GymDashboard {
   const classesThisWeek = db
     .select({ id: classSessions.id })
     .from(classSessions)
-    .where(and(gte(classSessions.date, week.start), lte(classSessions.date, week.end), eq(classSessions.status, "scheduled")))
+    .where(and(gte(classSessions.date, week.mon), lte(classSessions.date, week.sun), eq(classSessions.status, "scheduled")))
     .all().length;
 
   // Attendance rate over the last 30 days (of past, non-cancelled bookings).
-  const since = iso(new Date(Date.now() - 30 * DAY));
+  const since = addDaysIso(today, -30);
   const pastBookings = db
     .select({ status: sessionBookings.status })
     .from(sessionBookings)
@@ -106,8 +99,7 @@ export function getGymDashboard(): GymDashboard {
     .all().length;
 
   // Money received this Irish calendar month to today (lib/money/received).
-  const todayIrish = dublinDay(Date.now());
-  const revenueThisMonthEur = moneyReceivedBetween(`${todayIrish.slice(0, 7)}-01`, todayIrish).total;
+  const revenueThisMonthEur = moneyReceivedBetween(`${today.slice(0, 7)}-01`, today).total;
 
   // Today's classes with booked counts.
   const rows = db

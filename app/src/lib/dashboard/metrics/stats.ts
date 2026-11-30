@@ -1,4 +1,6 @@
-/** Pure statistics helpers for dashboard widgets. No imports beyond types. */
+/** Pure statistics helpers for dashboard widgets. No DB or server imports. */
+
+import { dublinDay } from "@/lib/cashModel";
 
 const DAY = 86_400_000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -130,11 +132,9 @@ export function shortDay(iso: string): string {
   return `${WEEKDAY_SHORT[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 }
 
-const dublinDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Dublin", year: "numeric", month: "2-digit", day: "2-digit" });
-
-/** The Dublin calendar date ("YYYY-MM-DD") at an instant. */
+/** The Dublin calendar date ("YYYY-MM-DD") at an instant: lib/cashModel dublinDay, the one "today" the dashboard uses. */
 export function dublinIso(ms: number): string {
-  return dublinDayFmt.format(new Date(ms));
+  return dublinDay(ms);
 }
 
 /** Add whole days to an ISO date. */

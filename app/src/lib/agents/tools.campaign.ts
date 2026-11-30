@@ -34,7 +34,7 @@ import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { campaignPageViews, computePanelMetrics } from "@/lib/campaigns/panelMetrics";
 import { campaignFollowUpEmailsSent, getCampaignEmailMetrics } from "@/lib/campaigns/emailMetrics";
 import { landingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
-import type { ToolContext, ToolResult } from "@/lib/agents/toolKit";
+import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
 
 /**
  * Marketing-agent tools (Campaign Engine Slice 1, Tasks 3-4): the five tools
@@ -319,8 +319,9 @@ const eur = (cents: number | null): number | null => (cents === null ? null : Ma
  * and the campaigns list show, from the same functions: getCampaignScoreboard
  * (leads, sales, converts, cash, MRR, CAC, ROAS = cash / ad spend),
  * campaignAdSpend (Meta + other), campaignPageViews over landingViewsAllTime,
- * getCampaignEmailMetrics and campaignFollowUpEmailsSent. Figures only: no
- * customer-written text, so nothing to fence.
+ * getCampaignEmailMetrics and campaignFollowUpEmailsSent. Fenced as
+ * untrusted content like the other read tools: the campaign name is typed
+ * by people and metaNote can carry Meta's own error text.
  */
 export async function getCampaignResultsTool(_ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
   const resolved = resolveCampaignId(input);
@@ -341,7 +342,7 @@ export async function getCampaignResultsTool(_ctx: ToolContext, input: Record<st
   });
 
   return {
-    text: JSON.stringify({
+    text: fenceUntrusted(JSON.stringify({
       campaign: { id: campaign.id, name: campaign.name, status: campaign.status, startsOn: campaign.startsOn, endsOn: campaign.endsOn },
       pageViews,
       leads: score.leads,
@@ -369,7 +370,7 @@ export async function getCampaignResultsTool(_ctx: ToolContext, input: Record<st
       notes:
         "ROAS = cash collected / ad spend; null when there is no ad spend. MRR is shown beside cash and never added in. " +
         "Sales are paid offer orders plus won leads with no order. email is null until a campaign email has been sent.",
-    }),
+    })),
   };
 }
 

@@ -2,29 +2,11 @@
  * Email preset pure helpers (no DB, no server imports; tested in
  * email.test.ts). The loaders live in emailQueries.ts.
  */
+import type { SendStats } from "@/lib/marketing/sendStatsModel";
 import { pct } from "./stats";
 
-export type SendCounts = Record<string, number>;
-
-/** Safe read of `email_campaigns.stats`: only numeric entries of `counts` survive. */
-export function countsFromStats(stats: Record<string, unknown> | null): SendCounts {
-  const raw = stats?.counts;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const out: SendCounts = {};
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
-  }
-  return out;
-}
-
-export function sumCounts(all: SendCounts[]): SendCounts {
-  const out: SendCounts = {};
-  for (const c of all) for (const [k, v] of Object.entries(c)) out[k] = (out[k] ?? 0) + v;
-  return out;
-}
-
 export type CampaignRates = {
-  /** Recipients the message reached (statuses are exclusive and forward-only). */
+  /** Sends that were delivered. */
   reached: number;
   openRate: number | null;
   clickRate: number | null;
@@ -34,18 +16,22 @@ export type CampaignRates = {
   unsubscribeRate: number | null;
 };
 
-export function campaignRates(counts: SendCounts): CampaignRates {
-  const n = (k: string) => counts[k] ?? 0;
-  const reached = n("delivered") + n("opened") + n("clicked") + n("unsubscribed") + n("complained");
-  const attempted = reached + n("bounced");
+/**
+ * Rates from cumulative send stats (lib/marketing/sendStats: each send counts
+ * in every stage it reached), so the dashboard agrees with the campaign page.
+ * Opens, clicks and unsubscribes are of delivered email; delivered, bounces
+ * and complaints are of delivered plus bounced.
+ */
+export function campaignRates(s: SendStats): CampaignRates {
+  const attempted = s.delivered + s.bounced;
   return {
-    reached,
-    openRate: pct(n("opened") + n("clicked"), reached),
-    clickRate: pct(n("clicked"), reached),
-    deliveredRate: pct(reached, attempted),
-    bounceRate: pct(n("bounced"), attempted),
-    complaintRate: pct(n("complained"), attempted),
-    unsubscribeRate: pct(n("unsubscribed"), reached),
+    reached: s.delivered,
+    openRate: pct(s.opened, s.delivered),
+    clickRate: pct(s.clicked, s.delivered),
+    deliveredRate: pct(s.delivered, attempted),
+    bounceRate: pct(s.bounced, attempted),
+    complaintRate: pct(s.complained, attempted),
+    unsubscribeRate: pct(s.unsubscribed, s.delivered),
   };
 }
 
