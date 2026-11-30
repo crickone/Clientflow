@@ -15,6 +15,7 @@ import {
 } from "@/lib/db/schema";
 import { addDaysIso, materializeWeek, todayIso, weekStartMonday } from "@/lib/timetable";
 import { nextBillingFor } from "@/lib/membershipsModel";
+import { memberCanSeeClass } from "@/lib/timetableModel";
 import { getPlan } from "@/lib/nutrition";
 import type { PlanInput } from "@/lib/nutritionModel";
 import { getProgram } from "@/lib/workout";
@@ -92,7 +93,9 @@ export function clientWeek(clientId: number, weekStartIso: string): { weekStart:
     .from(classSessions)
     .where(and(gte(classSessions.date, weekStart), lte(classSessions.date, end)))
     .orderBy(asc(classSessions.date), asc(classSessions.startTime))
-    .all();
+    .all()
+    // Private classes are staff only.
+    .filter((s) => memberCanSeeClass(s.visibility));
   const ids = sessions.map((s) => s.id);
   const filled = filledMap(ids);
   const myBookings = ids.length

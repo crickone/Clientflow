@@ -10,6 +10,7 @@ import {
   clients,
   type ClassSession,
 } from "@/lib/db/schema";
+import { memberCanSeeClass } from "@/lib/timetableModel";
 
 // ── date/time helpers (local, string-based YYYY-MM-DD / HH:mm) ────────────────
 
@@ -304,6 +305,25 @@ export function bookClient(
     })
     .run();
   return { ok: true, newBooking: !alreadyBooked };
+}
+
+/**
+ * A member booking themselves from the member app. A private class is staff
+ * only (lib/timetableModel): it reads as not found. A cancelled class cannot
+ * be booked. Everything else is bookClient.
+ */
+export function bookClientAsMember(
+  sessionId: number,
+  clientId: number,
+): { ok: true; newBooking: boolean } | { ok: false; error: string } {
+  const session = db
+    .select({ visibility: classSessions.visibility, status: classSessions.status })
+    .from(classSessions)
+    .where(eq(classSessions.id, sessionId))
+    .get();
+  if (!session || !memberCanSeeClass(session.visibility)) return { ok: false, error: "Class not found." };
+  if (session.status === "cancelled") return { ok: false, error: "This class is cancelled." };
+  return bookClient(sessionId, clientId);
 }
 
 /** Attendance / check-in: flip a booking between booked / attended / no_show. */
