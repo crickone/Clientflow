@@ -745,14 +745,9 @@ function PackageDetailSheet({
           <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 14, display: "flex", gap: 10 }}>
             {d.status === "active" ? (
               <Button size="sm" variant="outline" onClick={() => setStatus("cancelled")} disabled={pending}>Cancel package</Button>
-            ) : (
+            ) : d.status === "cancelled" ? (
               <Button size="sm" variant="outline" onClick={() => setStatus("active")} disabled={pending}>Reactivate</Button>
-            )}
-          </div>
-
-          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", borderTop: "1px solid var(--hairline)", paddingTop: 14, lineHeight: 1.6 }}>
-            Credits are adjusted manually with +/− for now. When the payments layer lands, bookings will draw
-            down credits automatically and card purchases will create packages here.
+            ) : null}
           </div>
         </div>
       </SheetContent>

@@ -15,17 +15,8 @@ import {
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-const pad = (n: number) => String(n).padStart(2, "0");
-function toIso(d: Date) {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-export function addInterval(iso: string, interval: "week" | "month" | "year", count: number) {
-  const d = new Date(`${iso}T00:00:00`);
-  if (interval === "week") d.setDate(d.getDate() + 7 * count);
-  else if (interval === "month") d.setMonth(d.getMonth() + count);
-  else d.setFullYear(d.getFullYear() + count);
-  return toIso(d);
-}
+export { addInterval } from "@/lib/membershipsModel";
+import { addInterval } from "@/lib/membershipsModel";
 
 export interface MembershipInput {
   name: string;

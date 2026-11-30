@@ -1,10 +1,24 @@
 import "server-only";
 
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { clientPackages, clients, packagePlans, type PackagePlan } from "@/lib/db/schema";
-import { addInterval } from "@/lib/memberships";
+import {
+  classSessions,
+  clientPackages,
+  clients,
+  packagePlans,
+  sessionBookings,
+  type ClientPackage,
+  type PackagePlan,
+} from "@/lib/db/schema";
+import { addInterval } from "@/lib/membershipsModel";
+import {
+  nextAdjustment,
+  packageLedger,
+  type PackageStatus,
+  type PackageUse,
+} from "@/lib/sessionPackagesModel";
 import { todayIso } from "@/lib/timetable";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -70,13 +84,13 @@ export function listPackagePlans(): PackageWithStats[] {
     .orderBy(desc(packagePlans.createdAt))
     .all();
 
-  const counts = db
-    .select({ packageId: clientPackages.packageId, n: sql<number>`count(*)` })
-    .from(clientPackages)
-    .where(eq(clientPackages.status, "active"))
-    .groupBy(clientPackages.packageId)
-    .all();
-  const countMap = new Map(counts.map((c) => [c.packageId, Number(c.n)]));
+  // Active = read-time status (a package past its end date no longer counts).
+  const { rows: held, use } = loadLedger();
+  const countMap = new Map<number | null, number>();
+  for (const cp of held) {
+    if (use.get(cp.id)?.status !== "active") continue;
+    countMap.set(cp.packageId, (countMap.get(cp.packageId) ?? 0) + 1);
+  }
 
   return rows.map((p) => ({ ...p, activePayments: countMap.get(p.id) ?? 0 }));
 }
@@ -104,6 +118,69 @@ export function deletePackagePlan(id: number) {
     .run();
 }
 
+// ── credits from bookings (D8) ────────────────────────────────────────────────
+
+/**
+ * Every client package (optionally one client's) with its credits worked out
+ * from class bookings: see lib/sessionPackagesModel. The stored sessions_used
+ * is the manual +/- adjustment; status, start, end and activated are read here.
+ */
+function loadLedger(clientId?: number): { rows: ClientPackage[]; use: Map<number, PackageUse> } {
+  const rows = db
+    .select()
+    .from(clientPackages)
+    .where(clientId === undefined ? undefined : eq(clientPackages.clientId, clientId))
+    .all();
+  if (rows.length === 0) return { rows, use: new Map() };
+
+  const planIds = [...new Set(rows.flatMap((r) => (r.packageId === null ? [] : [r.packageId])))];
+  const plans = new Map(
+    (planIds.length
+      ? db.select().from(packagePlans).where(inArray(packagePlans.id, planIds)).all()
+      : []
+    ).map((p) => [p.id, p]),
+  );
+
+  const bookings = db
+    .select({
+      id: sessionBookings.id,
+      clientId: sessionBookings.clientId,
+      status: sessionBookings.status,
+      date: classSessions.date,
+      startTime: classSessions.startTime,
+    })
+    .from(sessionBookings)
+    .innerJoin(classSessions, eq(classSessions.id, sessionBookings.sessionId))
+    .where(
+      and(
+        clientId === undefined ? undefined : eq(sessionBookings.clientId, clientId),
+        inArray(sessionBookings.status, ["booked", "attended"]),
+      ),
+    )
+    .all();
+
+  const use = packageLedger(
+    rows.map((r) => {
+      const plan = r.packageId === null ? undefined : plans.get(r.packageId);
+      return {
+        id: r.id,
+        clientId: r.clientId,
+        status: r.status as PackageStatus,
+        startDate: r.startDate,
+        endDate: r.endDate,
+        activated: r.activated,
+        sessionsTotal: r.sessionsTotal,
+        unlimitedSessions: r.unlimitedSessions,
+        adjustment: r.sessionsUsed,
+        validity: plan ? { interval: plan.expirationInterval, count: plan.expirationCount } : null,
+      };
+    }),
+    bookings,
+    todayIso(),
+  );
+  return { rows, use };
+}
+
 // ── purchased packages ────────────────────────────────────────────────────────
 
 export interface PurchasedPackageRow {
@@ -123,63 +200,53 @@ export interface PurchasedPackageRow {
   pace: Pace;
 }
 
+function toRow(cp: ClientPackage, u: PackageUse, clientName: string, today: string): PurchasedPackageRow {
+  return {
+    id: cp.id,
+    clientId: cp.clientId,
+    clientName,
+    packageId: cp.packageId,
+    packageName: cp.packageName,
+    priceCents: cp.priceCents,
+    status: u.status,
+    startDate: u.startDate,
+    endDate: u.endDate,
+    sessionsUsed: u.sessionsUsed,
+    sessionsTotal: cp.sessionsTotal,
+    unlimitedSessions: cp.unlimitedSessions,
+    activated: u.activated,
+    pace: expectedUsage({
+      startDate: u.startDate,
+      endDate: u.endDate,
+      sessionsTotal: cp.sessionsTotal,
+      sessionsUsed: u.sessionsUsed,
+      unlimitedSessions: cp.unlimitedSessions,
+      today,
+    }),
+  };
+}
+
 export function listPurchasedPackages(opts: {
   status?: string;
   q?: string;
   pace?: string;
 }): PurchasedPackageRow[] {
-  const conds = [] as ReturnType<typeof eq>[];
-  if (opts.status && opts.status !== "all") {
-    conds.push(eq(clientPackages.status, opts.status as "active"));
-  }
-  const rows = db
-    .select({
-      id: clientPackages.id,
-      clientId: clientPackages.clientId,
-      firstName: clients.firstName,
-      lastName: clients.lastName,
-      packageId: clientPackages.packageId,
-      packageName: clientPackages.packageName,
-      priceCents: clientPackages.priceCents,
-      status: clientPackages.status,
-      startDate: clientPackages.startDate,
-      endDate: clientPackages.endDate,
-      sessionsUsed: clientPackages.sessionsUsed,
-      sessionsTotal: clientPackages.sessionsTotal,
-      unlimitedSessions: clientPackages.unlimitedSessions,
-      activated: clientPackages.activated,
-    })
-    .from(clientPackages)
-    .innerJoin(clients, eq(clients.id, clientPackages.clientId))
-    .where(conds.length ? and(...conds) : undefined)
-    .orderBy(desc(clientPackages.startDate))
-    .all();
+  const { rows, use } = loadLedger();
+  const names = new Map(
+    db
+      .select({ id: clients.id, firstName: clients.firstName, lastName: clients.lastName })
+      .from(clients)
+      .all()
+      .map((c) => [c.id, `${c.firstName} ${c.lastName ?? ""}`.trim()]),
+  );
 
   const today = todayIso();
-  let out: PurchasedPackageRow[] = rows.map((r) => ({
-    id: r.id,
-    clientId: r.clientId,
-    clientName: `${r.firstName} ${r.lastName ?? ""}`.trim(),
-    packageId: r.packageId,
-    packageName: r.packageName,
-    priceCents: r.priceCents,
-    status: r.status,
-    startDate: r.startDate,
-    endDate: r.endDate,
-    sessionsUsed: r.sessionsUsed,
-    sessionsTotal: r.sessionsTotal,
-    unlimitedSessions: r.unlimitedSessions,
-    activated: r.activated,
-    pace: expectedUsage({
-      startDate: r.startDate,
-      endDate: r.endDate,
-      sessionsTotal: r.sessionsTotal,
-      sessionsUsed: r.sessionsUsed,
-      unlimitedSessions: r.unlimitedSessions,
-      today,
-    }),
-  }));
+  let out: PurchasedPackageRow[] = rows
+    .filter((r) => names.has(r.clientId))
+    .map((r) => toRow(r, use.get(r.id)!, names.get(r.clientId)!, today))
+    .sort((a, b) => b.startDate.localeCompare(a.startDate) || b.id - a.id);
 
+  if (opts.status && opts.status !== "all") out = out.filter((r) => r.status === opts.status);
   const q = opts.q?.trim().toLowerCase();
   if (q) {
     out = out.filter(
@@ -239,13 +306,17 @@ export function setClientPackageStatus(id: number, status: "active" | "expired" 
   db.update(clientPackages).set({ status }).where(eq(clientPackages.id, id)).run();
 }
 
-/** Manual credit adjustment (+1 / −1), clamped to ≥ 0. */
+/**
+ * Manual credit adjustment (+1 / -1) on top of the bookings counted. The
+ * stored sessions_used is the adjustment; total used never goes below 0.
+ */
 export function adjustPackageCredits(id: number, delta: number) {
   const cp = db.select().from(clientPackages).where(eq(clientPackages.id, id)).get();
   if (!cp) return;
-  const next = Math.max(0, cp.sessionsUsed + delta);
+  const booked = loadLedger(cp.clientId).use.get(id)?.booked ?? 0;
+  const next = nextAdjustment(cp.sessionsUsed, booked, delta);
   db.update(clientPackages)
-    .set({ sessionsUsed: next, activated: cp.activated || next > 0 })
+    .set({ sessionsUsed: next, activated: cp.activated || delta > 0 })
     .where(eq(clientPackages.id, id))
     .run();
 }
@@ -262,30 +333,10 @@ export function getPurchasedPackage(id: number): PurchasedPackageDetail | null {
     .from(clients)
     .where(eq(clients.id, cp.clientId))
     .get();
-  const today = todayIso();
+  const u = loadLedger(cp.clientId).use.get(cp.id)!;
   return {
-    id: cp.id,
-    clientId: cp.clientId,
-    clientName: `${client?.first ?? ""} ${client?.last ?? ""}`.trim(),
+    ...toRow(cp, u, `${client?.first ?? ""} ${client?.last ?? ""}`.trim(), todayIso()),
     clientEmail: client?.email ?? null,
-    packageId: cp.packageId,
-    packageName: cp.packageName,
-    priceCents: cp.priceCents,
-    status: cp.status,
-    startDate: cp.startDate,
-    endDate: cp.endDate,
-    sessionsUsed: cp.sessionsUsed,
-    sessionsTotal: cp.sessionsTotal,
-    unlimitedSessions: cp.unlimitedSessions,
-    activated: cp.activated,
-    pace: expectedUsage({
-      startDate: cp.startDate,
-      endDate: cp.endDate,
-      sessionsTotal: cp.sessionsTotal,
-      sessionsUsed: cp.sessionsUsed,
-      unlimitedSessions: cp.unlimitedSessions,
-      today,
-    }),
   };
 }
 
