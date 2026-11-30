@@ -4,6 +4,8 @@ import { and, asc, eq, gte, lte, ne, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { classSessions, sessionBookings, staff, type Staff } from "@/lib/db/schema";
+import { shiftMinutesByStaff } from "@/lib/scheduling/rotaRepo";
+import { grossPay } from "@/lib/staffPayModel";
 
 function hm2min(hm: string) {
   const [h, m] = hm.split(":").map(Number);
@@ -45,6 +47,8 @@ export function deleteStaff(id: number) {
 }
 
 // ── per-instructor aggregation (sessions matched by instructor name) ──────────
+// class_sessions has no staff id, only the free-text instructor, so classes
+// are matched to a person by name (trimmed, any case).
 
 interface InstructorAgg {
   sessions: number;
@@ -114,19 +118,21 @@ export interface PayrollRow {
   payRateCents: number;
   sessions: number;
   hours: number;
+  /** Where the hours came from: their rota shifts, or the classes they taught. */
+  hoursFrom: "rota" | "classes";
   grossCents: number;
 }
 
+/** Pay for the range. The rules (rota hours first, fixed pay prorated) are in lib/staffPayModel. */
 export function payrollMetrics(from: string, to: string): PayrollRow[] {
   const agg = aggregateByInstructor(from, to);
+  const rota = shiftMinutesByStaff(from, to);
   return listStaff().map((s) => {
     const a = agg.get(s.name.trim().toLowerCase());
     const sessions = a?.sessions ?? 0;
-    const hours = a?.hours ?? 0;
-    let grossCents = 0;
-    if (s.payType === "per_session") grossCents = sessions * s.payRateCents;
-    else if (s.payType === "per_hour") grossCents = Math.round(hours * s.payRateCents);
-    else grossCents = s.payRateCents; // fixed for the period
+    const rotaMinutes = rota.get(s.id) ?? 0;
+    const hoursFrom = rotaMinutes > 0 ? "rota" : "classes";
+    const hours = hoursFrom === "rota" ? rotaMinutes / 60 : a?.hours ?? 0;
     return {
       staffId: s.id,
       name: s.name,
@@ -134,7 +140,8 @@ export function payrollMetrics(from: string, to: string): PayrollRow[] {
       payRateCents: s.payRateCents,
       sessions,
       hours: Math.round(hours * 10) / 10,
-      grossCents,
+      hoursFrom,
+      grossCents: grossPay({ payType: s.payType, rateCents: s.payRateCents, sessions, hours, fromIso: from, toIso: to }),
     };
   });
 }

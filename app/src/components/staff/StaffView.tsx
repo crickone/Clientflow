@@ -130,9 +130,6 @@ export function StaffView({
                     {s.isActive
                       ? <Badge tone="green">Active</Badge>
                       : <Badge tone="neutral">Inactive</Badge>}
-                    {s.isApproved
-                      ? <Badge tone="green">Approved</Badge>
-                      : <Badge tone="amber">Pending</Badge>}
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 10 }}>
                     {PAY_TYPE_LABEL[s.payType]} · {euros(s.payRateCents)}
@@ -232,8 +229,9 @@ export function StaffView({
           </div>
         </div>
         <p style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 10, lineHeight: 1.6 }}>
-          Metrics are matched to timetable sessions by instructor name. Set a staff member&apos;s name to match the
-          instructor on their classes.
+          Classes are matched to staff by instructor name. Set a staff member&apos;s name to match the instructor on
+          their classes. Hourly pay uses rota shifts when the person has any in the dates, otherwise their classes.
+          Fixed pay is a monthly amount, prorated to the dates.
         </p>
       </div>
 
@@ -272,13 +270,13 @@ function PayrollRowEditor({
     });
   };
 
-  const unit = payType === "per_session" ? "/session" : payType === "per_hour" ? "/hour" : "fixed";
+  const unit = payType === "per_session" ? "/session" : payType === "per_hour" ? "/hour" : "/month";
   const basis =
     row.payType === "per_session"
       ? `${row.sessions} session${row.sessions === 1 ? "" : "s"}`
       : row.payType === "per_hour"
-        ? `${row.hours} hr${row.hours === 1 ? "" : "s"}`
-        : "flat rate";
+        ? `${row.hours} hr${row.hours === 1 ? "" : "s"} ${row.hoursFrom === "rota" ? "on the rota" : "of classes"}`
+        : "prorated to the dates";
 
   return (
     <div style={{ ...payRow, opacity: pending ? 0.6 : 1 }}>
@@ -362,6 +360,7 @@ function StaffSheet({
   const [phone, setPhone] = useState("");
   const [payType, setPayType] = useState<PayType>("per_session");
   const [price, setPrice] = useState("0");
+  // "Approved" gates nothing yet, so the switch is hidden; the stored value is kept as it is.
   const [isApproved, setIsApproved] = useState(true);
   const [isActive, setIsActive] = useState(true);
   const [notes, setNotes] = useState("");
@@ -454,7 +453,6 @@ function StaffSheet({
           </div>
 
           <Toggle on={isActive} onChange={setIsActive} label="Active" hint="Currently teaching" />
-          <Toggle on={isApproved} onChange={setIsApproved} label="Approved" hint="Cleared to run classes" />
 
           <div>
             <Label htmlFor="s-notes" srOnly>Notes</Label>

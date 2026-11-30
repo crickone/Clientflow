@@ -16,6 +16,7 @@ import {
   type ShiftRow,
   type TreatmentStaffing,
 } from "./rotaModel";
+import { hmToMin } from "./freeSlots";
 import { staffingOf, type DayCover, type Staffing } from "./staffDemand";
 
 /**
@@ -66,6 +67,24 @@ export function shiftsBetween(fromIso: string, toIso: string): ShiftRow[] {
     .where(and(gte(staffShifts.date, fromIso), lte(staffShifts.date, toIso), eq(staff.isActive, true)))
     .orderBy(asc(staffShifts.date), asc(staffShifts.start), asc(staffShifts.id))
     .all();
+}
+
+/**
+ * Rota minutes per person between two dates (inclusive), for payroll. Every
+ * person, active or not: a shift worked is paid even after they leave.
+ */
+export function shiftMinutesByStaff(fromIso: string, toIso: string): Map<number, number> {
+  const rows = db
+    .select({ staffId: staffShifts.staffId, start: staffShifts.start, end: staffShifts.end })
+    .from(staffShifts)
+    .where(and(gte(staffShifts.date, fromIso), lte(staffShifts.date, toIso)))
+    .all();
+  const out = new Map<number, number>();
+  for (const r of rows) {
+    const mins = Math.max(0, hmToMin(r.end) - hmToMin(r.start));
+    out.set(r.staffId, (out.get(r.staffId) ?? 0) + mins);
+  }
+  return out;
 }
 
 export type RotaResult = { ok: true; id?: number } | { ok: false; error: string };
