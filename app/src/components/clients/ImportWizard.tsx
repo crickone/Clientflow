@@ -9,7 +9,6 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
-  dedupeKey,
   mapRow,
   normalizeDate,
   parseCsv,
@@ -21,22 +20,20 @@ import {
   type MemberField,
   type ParsedCsv,
 } from "@/lib/memberImport";
+import { classifyImportRows, type ExistingPerson, type ImportRowStatus } from "@/lib/people/importPreview";
 import { importMembersAction, type ImportResult } from "@/app/clients/import/actions";
 import { bulkInviteMembersAction } from "@/app/clients/appAccessActions";
 
-type RowStatus = "new" | "duplicate" | "invalid";
 const PREVIEW_LIMIT = 100;
 
 export function ImportWizard({
   availablePlans,
-  existingEmails,
-  existingPhones,
+  existingPeople,
   emailReady,
   membersLabel,
 }: {
   availablePlans: string[];
-  existingEmails: string[];
-  existingPhones: string[];
+  existingPeople: ExistingPerson[];
   emailReady: boolean;
   membersLabel: string;
 }) {
@@ -80,44 +77,32 @@ export function ImportWizard({
   const nameMapped = mapping.firstName !== undefined || mapping.lastName !== undefined;
   const contactMapped = mapping.email !== undefined || mapping.phone !== undefined;
 
-  // ── preview: validate + dedupe (mirrors the server; existing keys are props) ──
+  // ── preview: validate + match people by the import's own rule (lib/people/importPreview) ──
   const preview = useMemo(() => {
     if (!parsed) return null;
-    const emailSet = new Set(existingEmails);
-    const phoneSet = new Set(existingPhones);
     const planSet = new Set(availablePlans.map((p) => p.trim().toLowerCase()));
+    const mapped = parsed.rows.map((row) => mapRow(row, mapping));
+    const statuses = classifyImportRows(mapped, existingPeople);
     let nNew = 0;
-    let nDup = 0;
+    let nExisting = 0;
+    let nRepeat = 0;
     let nInvalid = 0;
     let nPlans = 0;
-    const view = parsed.rows.map((row) => {
-      const m = mapRow(row, mapping);
+    const view = mapped.map((m, i) => {
       const v = validateRow(m);
-      let status: RowStatus;
-      if (!v.ok) {
-        status = "invalid";
-        nInvalid++;
-      } else {
-        const key = dedupeKey(m);
-        let dup = false;
-        if (key.email && emailSet.has(key.email)) dup = true;
-        if (!dup && key.phone && phoneSet.has(key.phone)) dup = true;
-        if (dup) {
-          status = "duplicate";
-          nDup++;
-        } else {
-          status = "new";
-          nNew++;
-          if (key.email) emailSet.add(key.email);
-          if (key.phone) phoneSet.add(key.phone);
-          if (createMemberships && m.membershipPlan && planSet.has(m.membershipPlan.trim().toLowerCase()))
-            nPlans++;
-        }
+      const status = statuses[i];
+      if (status === "invalid") nInvalid++;
+      else if (status === "existing") nExisting++;
+      else if (status === "repeat") nRepeat++;
+      else {
+        nNew++;
+        if (createMemberships && m.membershipPlan && planSet.has(m.membershipPlan.trim().toLowerCase())) nPlans++;
       }
       return { m, status, warnings: v.warnings, errors: v.errors };
     });
-    return { view, nNew, nDup, nInvalid, nPlans, total: parsed.rows.length };
-  }, [parsed, mapping, existingEmails, existingPhones, availablePlans, createMemberships]);
+    return { view, nNew, nExisting, nRepeat, nInvalid, nPlans, total: parsed.rows.length };
+  }, [parsed, mapping, existingPeople, availablePlans, createMemberships]);
+  const memberWord = membersLabel.replace(/s$/, "");
 
   const runImport = () =>
     startImport(async () => {
@@ -232,13 +217,15 @@ export function ImportWizard({
           <SectionTitle>Preview</SectionTitle>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "2px 0 6px" }}>
             <Stat tone="good" label={`${preview.nNew} new`} />
-            <Stat tone="muted" label={`${preview.nDup} duplicate`} />
+            <Stat tone="muted" label={`${preview.nExisting} already a ${memberWord}`} />
+            {preview.nRepeat > 0 && <Stat tone="muted" label={`${preview.nRepeat} repeated in the file`} />}
             <Stat tone="bad" label={`${preview.nInvalid} invalid`} />
             {createMemberships && hasPlans && <Stat tone="accent" label={`${preview.nPlans} membership match`} />}
           </div>
           <p style={hint}>
-            Duplicates (matching an existing {membersLabel.replace(/s$/, "")} by email, then phone) and
-            invalid rows are skipped. Showing the first {Math.min(PREVIEW_LIMIT, preview.total)} of {preview.total}.
+            A row for someone who is already a {memberWord} (same email or phone and first name) fills their
+            empty details. A different first name on a shared email or phone is a new {memberWord}. Invalid
+            rows are skipped. Showing the first {Math.min(PREVIEW_LIMIT, preview.total)} of {preview.total}.
           </p>
 
           {hasPlans && (
@@ -261,7 +248,7 @@ export function ImportWizard({
                 {preview.view.slice(0, PREVIEW_LIMIT).map((r, i) => (
                   <tr key={i}>
                     <td className="dt-nowrap">
-                      <StatusPill status={r.status} />
+                      <StatusPill status={r.status} memberWord={memberWord} />
                     </td>
                     <td className="dt-nowrap">{[r.m.firstName, r.m.lastName].filter(Boolean).join(" ") || <Dim>—</Dim>}</td>
                     <td className="dt-nowrap">{r.m.email || <Dim>—</Dim>}</td>
@@ -278,8 +265,8 @@ export function ImportWizard({
             <Button variant="ghost" size="sm" onClick={() => setStep(2)}>
               Back
             </Button>
-            <Button size="sm" onClick={runImport} loading={importing} disabled={preview.nNew === 0} style={{ marginLeft: "auto" }}>
-              <Upload size={14} /> Import {preview.nNew} {membersLabel}
+            <Button size="sm" onClick={runImport} loading={importing} disabled={preview.nInvalid === preview.total} style={{ marginLeft: "auto" }}>
+              <Upload size={14} /> {preview.nNew > 0 ? `Import ${preview.nNew} ${membersLabel}` : `Update ${preview.nExisting + preview.nRepeat} existing`}
             </Button>
           </div>
         </div>
@@ -368,10 +355,11 @@ function Stepper({ step }: { step: number }) {
   );
 }
 
-function StatusPill({ status }: { status: RowStatus }) {
-  const map: Record<RowStatus, { label: string; tone: "neutral" | "amber" | "green" | "red" }> = {
+function StatusPill({ status, memberWord }: { status: ImportRowStatus; memberWord: string }) {
+  const map: Record<ImportRowStatus, { label: string; tone: "neutral" | "amber" | "green" | "red" }> = {
     new: { label: "New", tone: "green" },
-    duplicate: { label: "Duplicate", tone: "neutral" },
+    existing: { label: `Already a ${memberWord}`, tone: "neutral" },
+    repeat: { label: "Repeat in file", tone: "neutral" },
     invalid: { label: "Invalid", tone: "red" },
   };
   const m = map[status];

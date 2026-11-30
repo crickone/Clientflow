@@ -5,7 +5,7 @@ import { asc, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { clients, type Client } from "@/lib/db/schema";
 import type { TenantDb } from "@/lib/db/tenant";
-import { emailKey, firstNameKey, findSamePerson, personPhoneKey, phoneTail, type PersonKeys } from "./samePersonModel";
+import { emailKey, firstNameKey, findSamePerson, personIndex, personPhoneKey, phoneTail, type PersonIndex, type PersonKeys } from "./samePersonModel";
 
 /**
  * One client record per person. Every place that adds a client goes through
@@ -152,36 +152,6 @@ export function findOrCreateClient(d: ClientDraft, q: ClientQ = db): { client: C
  * would mean thousands of table scans otherwise). Clients added during the
  * import are added to the set, so a person twice in one file is one client.
  */
-export function clientIndex(q: ClientQ = db): { find(want: PersonKeys): Client | undefined; add(c: Client): void; replace(c: Client): void } {
-  const byEmail = new Map<string, Client[]>();
-  const byPhone = new Map<string, Client[]>();
-  const put = (c: Client) => {
-    const e = emailKey(c.email);
-    const p = personPhoneKey(c.phone);
-    if (e) byEmail.set(e, [...(byEmail.get(e) ?? []), c]);
-    if (p) byPhone.set(p, [...(byPhone.get(p) ?? []), c]);
-  };
-  for (const c of q.select().from(clients).orderBy(asc(clients.id)).all()) put(c);
-  const swap = (map: Map<string, Client[]>, c: Client) => {
-    for (const [k, list] of map) map.set(k, list.map((x) => (x.id === c.id ? c : x)));
-  };
-  return {
-    find(want) {
-      const e = emailKey(want.email);
-      const p = personPhoneKey(want.phone);
-      const pool = [...(e ? byEmail.get(e) ?? [] : []), ...(p ? byPhone.get(p) ?? [] : [])];
-      const seen = new Set<number>();
-      const unique = pool.filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true))).sort((a, b) => a.id - b.id);
-      return findSamePerson(want, unique) ?? undefined;
-    },
-    add: put,
-    replace(c) {
-      swap(byEmail, c);
-      swap(byPhone, c);
-      const e = emailKey(c.email);
-      const p = personPhoneKey(c.phone);
-      if (e && !(byEmail.get(e) ?? []).some((x) => x.id === c.id)) byEmail.set(e, [...(byEmail.get(e) ?? []), c]);
-      if (p && !(byPhone.get(p) ?? []).some((x) => x.id === c.id)) byPhone.set(p, [...(byPhone.get(p) ?? []), c]);
-    },
-  };
+export function clientIndex(q: ClientQ = db): PersonIndex<Client> {
+  return personIndex(q.select().from(clients).orderBy(asc(clients.id)).all());
 }

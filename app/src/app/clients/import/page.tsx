@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { ArrowLeft } from "lucide-react";
 
 import { requireAdminPage } from "@/lib/auth";
@@ -8,7 +8,6 @@ import { clients, membershipPlans } from "@/lib/db/schema";
 import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
 import { isEmailConfigured } from "@/lib/email";
-import { normalizeEmail, normalizePhone } from "@/lib/memberImport";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { ImportWizard } from "@/components/clients/ImportWizard";
@@ -26,13 +25,14 @@ export default async function ImportMembersPage() {
     .all();
   const availablePlans = planRows.map((p) => p.name);
 
-  const existing = db.select({ email: clients.email, phone: clients.phone }).from(clients).all();
-  const existingEmails = [
-    ...new Set(existing.map((e) => normalizeEmail(e.email ?? "")).filter(Boolean)),
-  ];
-  const existingPhones = [
-    ...new Set(existing.map((e) => normalizePhone(e.phone ?? "")).filter(Boolean)),
-  ];
+  // In id order, as the import loads them (lib/people clientIndex), so the
+  // preview matches people the way the import will.
+  const existingPeople = db
+    .select({ firstName: clients.firstName, email: clients.email, phone: clients.phone })
+    .from(clients)
+    .orderBy(asc(clients.id))
+    .all()
+    .filter((c) => (c.email ?? "").trim() || (c.phone ?? "").trim());
 
   return (
     <div className="app-page">
@@ -50,8 +50,7 @@ export default async function ImportMembersPage() {
       />
       <ImportWizard
         availablePlans={availablePlans}
-        existingEmails={existingEmails}
-        existingPhones={existingPhones}
+        existingPeople={existingPeople}
         emailReady={isEmailConfigured()}
         membersLabel={vocab.members.toLowerCase()}
       />

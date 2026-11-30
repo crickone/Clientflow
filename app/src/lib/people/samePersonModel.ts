@@ -112,3 +112,47 @@ export function phoneTail(raw: string | null | undefined): string {
   const key = personPhoneKey(raw);
   return key ? key.slice(-7) : "";
 }
+
+export interface PersonIndex<T extends PersonKeys & { id: number }> {
+  /** The record that is the same person as `want` (findSamePerson over those sharing its email or phone, lowest id first). */
+  find(want: PersonKeys): T | undefined;
+  add(item: T): void;
+  /** Swap in a changed copy of a record (same id), indexed under its new details too. */
+  replace(item: T): void;
+}
+
+/**
+ * The rule over a set held in memory, looked up by email and phone key: the
+ * CSV import (lib/people/clients.ts clientIndex) and its preview in the
+ * import wizard use it, so both decide alike.
+ */
+export function personIndex<T extends PersonKeys & { id: number }>(items: readonly T[] = []): PersonIndex<T> {
+  const byEmail = new Map<string, T[]>();
+  const byPhone = new Map<string, T[]>();
+  const put = (c: T) => {
+    const e = emailKey(c.email);
+    const p = personPhoneKey(c.phone);
+    if (e && !(byEmail.get(e) ?? []).some((x) => x.id === c.id)) byEmail.set(e, [...(byEmail.get(e) ?? []), c]);
+    if (p && !(byPhone.get(p) ?? []).some((x) => x.id === c.id)) byPhone.set(p, [...(byPhone.get(p) ?? []), c]);
+  };
+  const swap = (map: Map<string, T[]>, c: T) => {
+    for (const [k, list] of map) map.set(k, list.map((x) => (x.id === c.id ? c : x)));
+  };
+  for (const c of items) put(c);
+  return {
+    find(want) {
+      const e = emailKey(want.email);
+      const p = personPhoneKey(want.phone);
+      const pool = [...(e ? byEmail.get(e) ?? [] : []), ...(p ? byPhone.get(p) ?? [] : [])];
+      const seen = new Set<number>();
+      const unique = pool.filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true))).sort((a, b) => a.id - b.id);
+      return findSamePerson(want, unique) ?? undefined;
+    },
+    add: put,
+    replace(c) {
+      swap(byEmail, c);
+      swap(byPhone, c);
+      put(c);
+    },
+  };
+}
