@@ -12,8 +12,21 @@ import Module from "node:module";
 type Loader = (request: string, ...rest: unknown[]) => unknown;
 const mod = Module as unknown as { _load: Loader };
 const realLoad = mod._load;
+// Counts how often the daily limits are read, so the test can see the
+// free-slot screen and the lead engine load them once per search.
+let limitLoads = 0;
 mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
   if (request === "@/lib/api/guard") return { guard: async () => null };
+  if (request === "@/lib/scheduling/dayLimitRepo") {
+    const real = realLoad.call(this, request, ...rest) as typeof import("./dayLimitRepo");
+    return {
+      ...real,
+      listDayLimits: () => {
+        limitLoads++;
+        return real.listDayLimits();
+      },
+    };
+  }
   return realLoad.call(this, request, ...rest);
 };
 
@@ -29,10 +42,6 @@ import { db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
 import { makeScratchTenant } from "@/lib/leadFlows/testing/harness";
 import { setKey } from "@/lib/settings";
-import { checkBookingSlot } from "@/lib/schedule";
-
-import { findFreeSlots } from "./availability";
-import { saveDayLimit } from "./dayLimitRepo";
 
 interface Slot { time: string; free: boolean; reason?: string; canOverride?: boolean }
 interface Body { ok: boolean; slots: Slot[] }
@@ -47,6 +56,11 @@ const FRI = "2030-01-11";
 const NOW = new Date("2030-01-09T12:00:00Z");
 
 (async () => {
+  // Loaded here, after the load counter above is in place.
+  const { checkBookingSlot } = await import("@/lib/schedule");
+  const { findFreeSlots } = await import("./availability");
+  const { saveDayLimit, saveDayLimitFromForm } = await import("./dayLimitRepo");
+  const { reopenCheck } = await import("@/lib/appointments/reopen");
   const { GET } = await import("@/app/api/appointments/free-slots/route");
   const route = async (date: string, duration: number, ids: number[]) => {
     const res = await GET({ nextUrl: new URL(`http://localhost/api/appointments/free-slots?date=${date}&duration=${duration}&therapyIds=${ids.join(",")}`) } as never);
@@ -137,6 +151,39 @@ const NOW = new Date("2030-01-09T12:00:00Z");
       const consult = await tool("book_consultation", { leadId: lead.id, date: THU, startTime: "15:00" });
       assert.equal(consult.error, "slot_taken", JSON.stringify(consult));
       assert.match(consult.reason ?? "", /Day limit reached/);
+
+      // ── Reopening a cancelled booking on the full day: the same warning, then Book anyway.
+      const [cancelledSports] = db.select().from(schema.appointments).where(eq(schema.appointments.id, anyway.ok ? anyway.id : 0)).all();
+      const reopen = reopenCheck(cancelledSports);
+      assert.equal(reopen.ok, false);
+      assert.ok(!reopen.ok && reopen.canOverride === true, JSON.stringify(reopen));
+      assert.match(!reopen.ok ? reopen.error : "", /^It no longer fits: Day limit reached/);
+      assert.deepEqual(reopenCheck(cancelledSports, true), { ok: true }, "staff confirmed Book anyway");
+      // The cancelled 16:00 massage now clashes with the one moved to 17:00: never overridable.
+      const [cancelledDeep] = db.select().from(schema.appointments).where(eq(schema.appointments.startTime, "16:00")).all();
+      const clashReopen = reopenCheck(cancelledDeep, true);
+      assert.equal(clashReopen.ok, false);
+      assert.ok(!clashReopen.ok && clashReopen.canOverride === undefined, JSON.stringify(clashReopen));
+
+      // ── The limits are read once per search, not once per candidate time.
+      limitLoads = 0;
+      checkBookingSlot(THU, "15:00", 60, [sports.id]);
+      assert.equal(limitLoads, 1, "the counter sees checkBookingSlot's own load");
+      limitLoads = 0;
+      const screen = await route(THU, 60, [deep.id]);
+      assert.ok(screen.slots.length > 20);
+      assert.equal(limitLoads, 1, "the booking screen's free times");
+      limitLoads = 0;
+      findFreeSlots({ limit: 1000, now: NOW });
+      assert.equal(limitLoads, 1, "the lead engine search and its re-check");
+
+      // ── The settings save checks the treatments are real and never throws.
+      assert.deepEqual(saveDayLimitFromForm({ id: null, weekday: 2, date: null, therapyIds: [deep.id, 99999], maxBookings: 2 }), { ok: false, error: "Pick treatments from the list." });
+      assert.deepEqual(saveDayLimitFromForm({ id: 99999, weekday: 2, date: null, therapyIds: [deep.id], maxBookings: 2 }), { ok: false, error: "That limit no longer exists. Reload the page." });
+      assert.deepEqual(saveDayLimitFromForm({ id: null, weekday: "", date: null, therapyIds: [deep.id], maxBookings: 2 }), { ok: false, error: "Pick a weekday." });
+      const tue = saveDayLimitFromForm({ id: null, weekday: 2, date: null, therapyIds: [deep.id], maxBookings: 2 });
+      assert.ok(tue.ok);
+      assert.ok(saveDayLimitFromForm({ id: tue.ok ? tue.id : 0, weekday: 2, date: null, therapyIds: [deep.id], maxBookings: 4 }).ok, "an edit");
 
       // ── A limit on that date replaces the weekly one: 5 massages on this Thursday.
       saveDayLimit(null, { weekday: null, date: THU, therapyIds: [deep.id, sports.id], maxBookings: 5 });

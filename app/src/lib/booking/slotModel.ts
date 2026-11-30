@@ -124,3 +124,17 @@ export function groupByPeriod<T extends { time: string }>(slots: T[]): { period:
 export function onGrid(hm: string, stepMinutes = BOOKING_STEP_MINUTES): boolean {
   return /^\d{2}:\d{2}$/.test(hm) && hmToMin(hm) % stepMinutes === 0;
 }
+
+/**
+ * The short label on a time staff can still book past a rule
+ * (checkBookingSlot `canOverride`): a full daily limit or the closing rule.
+ */
+export function overrideLabel(code: string | undefined): string {
+  return code === "near_closing" ? "Too close to closing" : "Over limit";
+}
+
+/** What the hint under the times adds about free times, given how many are free and how many can be booked anyway. */
+export function freeTimesNote(freeCount: number, overridableCount: number): string {
+  if (freeCount > 0) return "";
+  return overridableCount > 0 ? " No free times. Times past a limit can still be booked." : " Nothing free for this length.";
+}

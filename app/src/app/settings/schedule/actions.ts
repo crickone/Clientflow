@@ -3,8 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { setKey, type OpeningHour } from "@/lib/settings";
 import { requireAdmin } from "@/lib/auth";
-import { parseDayLimit } from "@/lib/scheduling/dayLimits";
-import { deleteDayLimit, saveDayLimit } from "@/lib/scheduling/dayLimitRepo";
+import { deleteDayLimit, saveDayLimitFromForm } from "@/lib/scheduling/dayLimitRepo";
 
 export interface SchedulePayload {
   openingHours: { dow: number; closed: boolean; open: string; close: string }[];
@@ -54,16 +53,20 @@ export interface DayLimitPayload {
 /** Add or change a daily treatment limit (lib/scheduling/dayLimits). */
 export async function saveDayLimitAction(payload: DayLimitPayload): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
   await requireAdmin();
-  const parsed = parseDayLimit(payload);
-  if (!parsed.ok) return parsed;
-  const id = saveDayLimit(payload.id != null && Number.isInteger(payload.id) && payload.id > 0 ? payload.id : null, parsed.value);
-  revalidatePath("/settings/schedule");
-  return { ok: true, id };
+  // Validates the payload and the treatment ids; never throws.
+  const res = saveDayLimitFromForm(payload);
+  if (res.ok) revalidatePath("/settings/schedule");
+  return res;
 }
 
-export async function deleteDayLimitAction(id: number): Promise<{ ok: true }> {
+export async function deleteDayLimitAction(id: number): Promise<{ ok: true } | { ok: false; error: string }> {
   await requireAdmin();
-  if (Number.isInteger(id) && id > 0) deleteDayLimit(id);
+  try {
+    if (typeof id === "number" && Number.isInteger(id) && id > 0) deleteDayLimit(id);
+  } catch (err) {
+    console.error("[day-limits] remove failed:", err);
+    return { ok: false, error: "Could not remove the limit." };
+  }
   revalidatePath("/settings/schedule");
   return { ok: true };
 }

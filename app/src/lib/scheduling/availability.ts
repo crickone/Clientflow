@@ -10,7 +10,7 @@ import { allResourceIds, demandForTherapies, demandResolver, resourceLimits } fr
 import { staffCoverResolver, staffingForTherapies, staffingResolver } from "./rotaRepo";
 import { gapResolver, patternForTherapies } from "./slotPatternRepo";
 import { firstFullLimit, limitsForDay, parseIds } from "./dayLimits";
-import { listDayLimits } from "./dayLimitRepo";
+import { listDayLimits } from "@/lib/scheduling/dayLimitRepo";
 
 /**
  * "What times can I offer this lead?" — the diary side of the lead engine.
@@ -244,7 +244,7 @@ export function findFreeSlots(
   const slots = (
     opts.recheck === false
       ? candidates
-      : candidates.filter((s) => checkBookingSlot(s.date, s.startTime, config.durationMinutes, config.therapyIds).ok)
+      : candidates.filter((s) => checkBookingSlot(s.date, s.startTime, config.durationMinutes, config.therapyIds, undefined, { dayLimits: allDayLimits }).ok)
   ).slice(0, limit);
 
   return { slots, config };

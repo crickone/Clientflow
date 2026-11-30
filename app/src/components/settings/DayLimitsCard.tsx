@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { Card, CardLabel } from "@/components/ui/Card";
 import { Input, Label } from "@/components/ui/Input";
 import { useVocab } from "@/components/providers/VocabProvider";
@@ -36,6 +37,7 @@ const row: React.CSSProperties = { display: "flex", alignItems: "center", gap: 8
  */
 export function DayLimitsCard({ limits: initial, therapies }: Props) {
   const vocab = useVocab();
+  const confirm = useConfirm();
   const [limits, setLimits] = useState(initial);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -47,29 +49,52 @@ export function DayLimitsCard({ limits: initial, therapies }: Props) {
   async function save() {
     if (!draft) return;
     setSaving(true);
-    const res = await saveDayLimitAction({
-      id: draft.id,
-      weekday: draft.weekday,
-      date: draft.date,
-      therapyIds: draft.therapyIds,
-      maxBookings: draft.max.trim() === "" ? NaN : Number(draft.max),
-    });
-    setSaving(false);
-    if (!res.ok) {
-      toast.error(res.error);
-      return;
+    try {
+      const res = await saveDayLimitAction({
+        id: draft.id,
+        weekday: draft.weekday,
+        date: draft.date,
+        therapyIds: draft.therapyIds,
+        maxBookings: draft.max.trim() === "" ? NaN : Number(draft.max),
+      });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      const saved: DayLimit = { id: res.id, weekday: draft.weekday, date: draft.date, therapyIds: draft.therapyIds, maxBookings: Number(draft.max) };
+      setLimits((prev) => (draft.id != null ? prev.map((l) => (l.id === draft.id ? saved : l)) : [...prev, saved]));
+      setDraft(null);
+      toast.success("Limit saved.");
+    } catch {
+      toast.error("Could not save the limit.");
+    } finally {
+      setSaving(false);
     }
-    const saved: DayLimit = { id: res.id, weekday: draft.weekday, date: draft.date, therapyIds: draft.therapyIds, maxBookings: Number(draft.max) };
-    setLimits((prev) => (draft.id != null ? prev.map((l) => (l.id === draft.id ? saved : l)) : [...prev, saved]));
-    setDraft(null);
-    toast.success("Limit saved.");
   }
 
-  async function remove(id: number) {
-    await deleteDayLimitAction(id);
-    setLimits((prev) => prev.filter((l) => l.id !== id));
-    if (draft?.id === id) setDraft(null);
-    toast.success("Limit removed.");
+  async function remove(l: DayLimit) {
+    const ok = await confirm({
+      title: "Remove this limit?",
+      body: limitSentence(l, names(l.therapyIds), dateLabel(l.date)),
+      confirmLabel: "Remove",
+      destructive: true,
+    });
+    if (!ok) return;
+    setSaving(true);
+    try {
+      const res = await deleteDayLimitAction(l.id);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setLimits((prev) => prev.filter((x) => x.id !== l.id));
+      if (draft?.id === l.id) setDraft(null);
+      toast.success("Limit removed.");
+    } catch {
+      toast.error("Could not remove the limit.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   const edit = (l: DayLimit) => setDraft({ id: l.id, weekday: l.weekday, date: l.date, therapyIds: l.therapyIds, max: String(l.maxBookings) });
@@ -141,7 +166,7 @@ export function DayLimitsCard({ limits: initial, therapies }: Props) {
           <Button size="sm" variant="ghost" onClick={() => edit(l)} disabled={saving}>
             Edit
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => remove(l.id)} disabled={saving}>
+          <Button size="sm" variant="ghost" onClick={() => remove(l)} disabled={saving}>
             Remove
           </Button>
         </span>

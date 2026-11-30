@@ -9,7 +9,9 @@ import { firstStaffShortfall, staffShortfallReason } from "./scheduling/staffDem
 import { staffCoverFor, staffingForTherapies, staffingResolver } from "./scheduling/rotaRepo";
 import { gapResolver, patternForTherapies } from "./scheduling/slotPatternRepo";
 import { endsTooCloseToClosing } from "./scheduling/slotPattern";
-import { dayLimitRefusal } from "./scheduling/dayLimitRepo";
+// Imported by its @/ path so a test can count the loads (dayLimitsTenant.test.ts).
+import { dayLimitRefusal, listDayLimits } from "@/lib/scheduling/dayLimitRepo";
+import type { DayLimit } from "./scheduling/dayLimits";
 
 /**
  * Convert "HH:mm" to minutes from midnight.
@@ -80,6 +82,12 @@ export interface OverlapCheckResult {
 export interface BookingCheckOptions {
   /** Staff chose "Book anyway": skip the closing rule and the daily limits. Never set for Adonis. */
   override?: boolean;
+  /**
+   * Every daily limit (listDayLimits), when the caller checks many times in
+   * a row (the free-slot screen, the lead engine) and has loaded them once.
+   * Absent: loaded here.
+   */
+  dayLimits?: DayLimit[];
 }
 
 /**
@@ -215,7 +223,7 @@ export function checkBookingSlot(
 
   // 6. Daily treatment limits, counted over the day's bookings (cancelled
   //    ones left out). The booking being moved does not count against itself.
-  const limited = dayLimitRefusal(dateIso, dow, therapyIds, existing, excludeAppointmentId);
+  const limited = dayLimitRefusal(dateIso, dow, therapyIds, existing, excludeAppointmentId, opts.dayLimits ?? listDayLimits());
   if (limited) return { ok: false, reason: limited, code: "day_limit", canOverride: true };
 
   return { ok: true };

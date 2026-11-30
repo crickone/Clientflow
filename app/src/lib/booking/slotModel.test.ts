@@ -6,7 +6,9 @@ import {
   addDaysIso,
   blocksCoverDay,
   dayStrip,
+  freeTimesNote,
   groupByPeriod,
+  overrideLabel,
   onGrid,
   periodOf,
   slotCandidates,
@@ -92,5 +94,13 @@ assert.equal(onGrid("12:45"), true);
 assert.equal(onGrid("12:40"), false);
 assert.equal(onGrid(""), false);
 assert.equal(onGrid("9:00"), false, "only HH:mm counts");
+
+// Times staff can book past a rule.
+assert.equal(overrideLabel("day_limit"), "Over limit");
+assert.equal(overrideLabel("near_closing"), "Too close to closing");
+assert.equal(overrideLabel(undefined), "Over limit");
+assert.equal(freeTimesNote(3, 2), "", "free times: nothing to add");
+assert.equal(freeTimesNote(0, 2), " No free times. Times past a limit can still be booked.", "does not contradict the times shown");
+assert.equal(freeTimesNote(0, 0), " Nothing free for this length.");
 
 console.log("booking slotModel: all checks passed.");

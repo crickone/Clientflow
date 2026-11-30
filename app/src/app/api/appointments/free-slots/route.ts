@@ -6,6 +6,7 @@ import { blockOutsForDate, checkBookingSlot, dayWindow } from "@/lib/schedule";
 import { mondayOf } from "@/lib/scheduling/rotaModel";
 import { patternForTherapies } from "@/lib/scheduling/slotPatternRepo";
 import { weekUnfilled } from "@/lib/scheduling/rotaRepo";
+import { listDayLimits } from "@/lib/scheduling/dayLimitRepo";
 
 export const dynamic = "force-dynamic";
 
@@ -49,14 +50,16 @@ export async function GET(req: NextRequest) {
   const win = dayWindow(date);
   const closed = win.closed || blocksCoverDay(win.open, win.close, blockOutsForDate(date));
   const { grid } = patternForTherapies(therapyIds);
+  // Every daily limit, loaded once for all the candidates below.
+  const dayLimits = closed ? [] : listDayLimits();
   const slots = closed
     ? []
     : slotCandidates(win.open, win.close, duration, BOOKING_STEP_MINUTES, grid).map((time) => {
-        const check = checkBookingSlot(date, time, duration, therapyIds);
+        const check = checkBookingSlot(date, time, duration, therapyIds, undefined, { dayLimits });
         if (check.ok) return { time, free: true };
         // A full daily limit or the closing rule: staff can still pick it and book anyway.
         return check.canOverride
-          ? { time, free: false, reason: check.reason ?? "Taken.", canOverride: true }
+          ? { time, free: false, reason: check.reason ?? "Taken.", canOverride: true, code: check.code }
           : { time, free: false, reason: check.reason ?? "Taken." };
       });
 

@@ -103,6 +103,36 @@ const b = (id: number, therapyIds: number[], status = "scheduled"): DayBooking =
   assert.equal(parseDayLimit({ weekday: 4, date: null, therapyIds: [], maxBookings: 3 }).ok, false, "a treatment");
   assert.equal(parseDayLimit({ weekday: 4, date: null, therapyIds: [1], maxBookings: 2.5 }).ok, false);
   assert.equal(parseDayLimit({ weekday: 4, date: null, therapyIds: [1], maxBookings: NaN }).ok, false);
+  // From the browser: wrong types are refused with a plain message, never thrown.
+  const err = (raw: unknown) => {
+    const r = parseDayLimit(raw);
+    assert.equal(r.ok, false, JSON.stringify(raw));
+    return r.ok ? "" : r.error;
+  };
+  assert.equal(err({ weekday: "", date: null, therapyIds: [1], maxBookings: 3 }), "Pick a weekday.", "an empty weekday is not Sunday");
+  assert.equal(err({ weekday: "4", date: null, therapyIds: [1], maxBookings: 3 }), "Pick a weekday.");
+  assert.equal(err({ weekday: "abc", date: null, therapyIds: [1], maxBookings: 3 }), "Pick a weekday.");
+  assert.equal(err({ weekday: 4.5, date: null, therapyIds: [1], maxBookings: 3 }), "Pick a weekday.");
+  assert.equal(err({ weekday: -1, date: null, therapyIds: [1], maxBookings: 3 }), "Pick a weekday.");
+  assert.equal(err({ weekday: null, date: "2030-02-30", therapyIds: [1], maxBookings: 3 }), "Pick a real date.");
+  assert.equal(err({ weekday: null, date: "2030-13-01", therapyIds: [1], maxBookings: 3 }), "Pick a real date.");
+  assert.equal(err({ weekday: null, date: "24/12/2030", therapyIds: [1], maxBookings: 3 }), "Pick a real date.");
+  assert.equal(err({ weekday: null, date: 20301224, therapyIds: [1], maxBookings: 3 }), "Pick a real date.");
+  assert.equal(err({ weekday: 4, date: null, therapyIds: "1,2", maxBookings: 3 }), "Pick treatments from the list.");
+  assert.equal(err({ weekday: 4, date: null, therapyIds: [1, "x"], maxBookings: 3 }), "Pick treatments from the list.");
+  assert.equal(err({ weekday: 4, date: null, therapyIds: [0], maxBookings: 3 }), "Pick treatments from the list.");
+  assert.equal(err({ weekday: 4, date: null, therapyIds: [1], maxBookings: "" }), "Bookings: a whole number from 0 to 200.", "an empty count is not 0");
+  assert.equal(err({ weekday: 4, date: null, therapyIds: [1], maxBookings: "3" }), "Bookings: a whole number from 0 to 200.");
+  assert.equal(err({ weekday: 4, date: null, therapyIds: [1], maxBookings: 201 }), "Bookings: a whole number from 0 to 200.");
+  assert.equal(err(null), "Pick a weekday or a date.");
+  assert.equal(err("nonsense"), "Pick a weekday or a date.");
+  assert.equal(parseDayLimit({ weekday: 0, date: null, therapyIds: [1], maxBookings: 3 }).ok, true, "Sunday is 0");
+  assert.equal(parseDayLimit({ weekday: null, date: "2032-02-29", therapyIds: [1], maxBookings: 3 }).ok, true, "a leap day");
+  assert.deepEqual(
+    parseDayLimit({ weekday: 4, date: "", therapyIds: [2, 2, 1], maxBookings: 3 }),
+    { ok: true, value: { weekday: 4, date: null, therapyIds: [2, 1], maxBookings: 3 } },
+    "an empty date is no date; repeated ids once",
+  );
 
   assert.equal(limitSentence(weekly, ["Deep tissue massage", "Sports massage"]), "No more than 3 bookings of Deep tissue massage, Sports massage on Thursdays.");
   assert.equal(limitSentence({ weekday: null, date: THU, maxBookings: 1 }, ["Sports massage"], "Thu 10 Jan 2030"), "No more than 1 booking of Sports massage on Thu 10 Jan 2030.");

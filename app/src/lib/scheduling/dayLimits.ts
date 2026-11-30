@@ -122,22 +122,46 @@ export function limitSentence(limit: Pick<DayLimit, "weekday" | "date" | "maxBoo
 }
 
 /**
- * Validate a limit as typed into the settings form. Exactly one of weekday
- * or date; at least one treatment; a whole number of bookings from 0.
+ * Validate a limit as sent by the settings form. It arrives from the
+ * browser, so every field is checked for its type, not just its value.
+ * Exactly one of weekday (a whole number 0-6) or date (a real calendar
+ * date); a list of treatment ids, at least one; a whole number of bookings
+ * from 0. Whether the ids are real treatments is the caller's check.
  */
-export function parseDayLimit(raw: { weekday: number | null; date: string | null; therapyIds: number[]; maxBookings: number }):
+export function parseDayLimit(raw: unknown):
   | { ok: true; value: Omit<DayLimit, "id"> }
   | { ok: false; error: string } {
-  const weekday = raw.weekday == null ? null : Number(raw.weekday);
-  const date = raw.date ? String(raw.date) : null;
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+
+  const weekday = r.weekday == null ? null : r.weekday;
+  const date = r.date == null || r.date === "" ? null : r.date;
   if ((weekday == null) === (date == null)) return { ok: false, error: "Pick a weekday or a date." };
-  if (weekday != null && (!Number.isInteger(weekday) || weekday < 0 || weekday > 6)) return { ok: false, error: "Pick a weekday." };
-  if (date != null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: "Give the date as YYYY-MM-DD." };
-  const therapyIds = [...new Set((raw.therapyIds ?? []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  if (weekday != null && !(typeof weekday === "number" && Number.isInteger(weekday) && weekday >= 0 && weekday <= 6)) {
+    return { ok: false, error: "Pick a weekday." };
+  }
+  if (date != null && !(typeof date === "string" && isCalendarDate(date))) {
+    return { ok: false, error: "Pick a real date." };
+  }
+
+  const ids = r.therapyIds;
+  if (!Array.isArray(ids) || ids.some((n) => !(typeof n === "number" && Number.isInteger(n) && n > 0))) {
+    return { ok: false, error: "Pick treatments from the list." };
+  }
+  const therapyIds = [...new Set(ids as number[])];
   if (therapyIds.length === 0) return { ok: false, error: "Pick at least one treatment." };
-  const max = Number(raw.maxBookings);
-  if (!Number.isInteger(max) || max < 0 || max > MAX_BOOKINGS_CAP) {
+
+  const max = r.maxBookings;
+  if (!(typeof max === "number" && Number.isInteger(max) && max >= 0 && max <= MAX_BOOKINGS_CAP)) {
     return { ok: false, error: `Bookings: a whole number from 0 to ${MAX_BOOKINGS_CAP}.` };
   }
-  return { ok: true, value: { weekday, date, therapyIds, maxBookings: max } };
+  return { ok: true, value: { weekday: weekday as number | null, date: date as string | null, therapyIds, maxBookings: max } };
+}
+
+/** "YYYY-MM-DD" naming a day that exists (no 2030-02-30). */
+export function isCalendarDate(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
 }
