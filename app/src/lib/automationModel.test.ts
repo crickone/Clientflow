@@ -28,16 +28,17 @@ function check(name: string, cond: boolean) {
 // The triggers verified to actually be dispatched today: fireTrigger()'s real
 // call sites (clients/actions.ts, clients/appAccessActions.ts, the check-in
 // submit in app/app/actions.ts, campaign sign-ups) and the birthday job
-// (automations/scheduler.ts). Every other catalog entry is configurable
+// (automations/scheduler.ts), and the Welcome Q&A in the member app
+// (saveWelcome in lib/agreements.ts). Every other catalog entry is configurable
 // in the UI but nothing ever calls fireTrigger() for it.
 // Plus the lead follow-up sequences (new_lead, lead_booked, lead_no_show), started
 // from upsertLead and the pipeline stage writer (lib/automations/nurture.ts).
-const EXPECTED_ACTIVE = ["new_client_created", "client_check_in", "nutrition_plan_added", "workout_plan_added", "client_birthday", "campaign_signup", "new_lead", "lead_booked", "lead_no_show", "checkout_abandoned", "lead_no_answer", "lead_call_back", "lead_call_booked", "lead_thinking", "lead_nurture"];
+const EXPECTED_ACTIVE = ["new_client_created", "client_check_in", "nutrition_plan_added", "initial_qa_form", "workout_plan_added", "client_birthday", "campaign_signup", "new_lead", "lead_booked", "lead_no_show", "checkout_abandoned", "lead_no_answer", "lead_call_back", "lead_call_booked", "lead_thinking", "lead_nurture"];
 
 check("TRIGGER_CATALOG has exactly 22 entries (the fixed Kahunas trigger list, the campaign sign-up sequence, eight lead flows and the unfinished-checkout sequence)", TRIGGER_CATALOG.length === 22);
 
 check(
-  "ACTIVE_TRIGGER_KEYS is exactly the 15 verified-active triggers, no more, no fewer",
+  "ACTIVE_TRIGGER_KEYS is exactly the 16 verified-active triggers, no more, no fewer",
   ACTIVE_TRIGGER_KEYS.size === EXPECTED_ACTIVE.length && EXPECTED_ACTIVE.every((k) => ACTIVE_TRIGGER_KEYS.has(k)),
 );
 
@@ -54,9 +55,9 @@ for (const t of TRIGGER_CATALOG) {
 
 const comingSoonKeys = TRIGGER_CATALOG.filter((t) => t.status === "coming_soon").map((t) => t.key);
 check(
-  "the other 7 catalog entries are status: coming_soon",
-  comingSoonKeys.length === 7 &&
-    ["initial_qa_form", "supplement_plan_added", "workout_plan_updated", "nutrition_plan_updated", "client_missed_check_in", "client_check_in_reminder", "supplement_plan_updated"].every(
+  "the other 6 catalog entries are status: coming_soon",
+  comingSoonKeys.length === 6 &&
+    ["supplement_plan_added", "workout_plan_updated", "nutrition_plan_updated", "client_missed_check_in", "client_check_in_reminder", "supplement_plan_updated"].every(
       (k) => comingSoonKeys.includes(k),
     ),
 );

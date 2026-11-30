@@ -5,6 +5,7 @@ import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { clientAgreements, clientCredentials, formSubmissions, forms } from "@/lib/db/schema";
 import { authDb } from "@/lib/db/control";
+import { fireTrigger } from "@/lib/automations";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getForm } from "@/lib/forms";
 import type { FormInput } from "@/lib/formsModel";
@@ -139,14 +140,30 @@ export function acceptDocs(
   return { ok: true };
 }
 
-/** Save the member's Welcome Q&A answers. */
-export function saveWelcome(tenantId: number, clientId: number, raw: Record<string, string>): { ok: true } | { ok: false; error: string } {
+/** True when the member has already sent in an Initial Questionnaire (any one). */
+function hasInitialSubmission(clientId: number): boolean {
+  return !!db
+    .select({ id: formSubmissions.id })
+    .from(formSubmissions)
+    .innerJoin(forms, eq(forms.id, formSubmissions.formId))
+    .where(and(eq(formSubmissions.clientId, clientId), eq(forms.type, "initial")))
+    .get();
+}
+
+/**
+ * Save the member's Welcome Q&A answers. Their first completed Initial
+ * Questionnaire fires the "Client completes initial Q&A form" automation
+ * (initial_qa_form), once per member: a later submission does not fire it.
+ */
+export async function saveWelcome(tenantId: number, clientId: number, raw: Record<string, string>): Promise<{ ok: true } | { ok: false; error: string }> {
   const form = welcomeForm();
   if (!form) return { ok: true };
   const answers = buildAnswers(form, raw);
   const err = validateRequired(form, answers);
   if (err) return { ok: false, error: err };
+  const first = !hasInitialSubmission(clientId);
   insertFormSubmission(tenantId, form.id, answers, clientId);
+  if (first) await fireTrigger("initial_qa_form", clientId);
   return { ok: true };
 }
 

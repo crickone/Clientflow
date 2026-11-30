@@ -182,7 +182,7 @@ export async function submitWelcomeAction(raw: Record<string, string>): Promise<
   const { clientId, tenantId } = requireClient();
   const clean: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw ?? {})) if (/^q_\d+$/.test(k) && typeof v === "string") clean[k] = v;
-  const r = saveWelcome(tenantId, clientId, clean);
+  const r = await saveWelcome(tenantId, clientId, clean);
   revalidatePath("/app/welcome");
   return r;
 }
