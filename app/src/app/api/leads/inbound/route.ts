@@ -130,7 +130,7 @@ export async function POST(req: NextRequest) {
   const result = await runWithTenant(verified.tenantId, async () => {
     // A Facebook lead ad from a Meta campaign linked to a marketing campaign
     // goes on that campaign's board (as lib/facebook/leadQueue does).
-    const { lead, created } = upsertLead(inboundWithMarketingCampaign({
+    const { lead, created, reopened } = upsertLead(inboundWithMarketingCampaign({
       source: parsed.data.source,
       sourceLeadId: parsed.data.sourceLeadId,
       campaign: parsed.data.campaign,
@@ -145,21 +145,26 @@ export async function POST(req: NextRequest) {
       rawPayload: parsed.data.raw ?? body,
     }));
 
-    if (created) {
-      const name =
-        [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() ||
-        lead.email ||
-        lead.phone ||
-        "anonymous";
-      await logActivity(
-        "lead.new",
-        `New lead via ${lead.source}: ${name}` +
-          (lead.therapyInterest ? ` · ${lead.therapyInterest}` : ""),
-        { leadId: lead.id },
-      );
+    // A person already on file who enquired again is reopened, not doubled
+    // (upsertLead logged it and told the team); the Messenger join applies to
+    // them as to a new lead.
+    if (created || reopened) {
+      if (created) {
+        const name =
+          [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() ||
+          lead.email ||
+          lead.phone ||
+          "anonymous";
+        await logActivity(
+          "lead.new",
+          `New lead via ${lead.source}: ${name}` +
+            (lead.therapyInterest ? ` · ${lead.therapyInterest}` : ""),
+          { leadId: lead.id },
+        );
+      }
       // A Facebook lead ad (through Make/Zapier) also arrives as a Messenger
       // message. When that came in first it is a lead of its own: it joins this one.
-      if (lead.source === "facebook") {
+      if ((parsed.data.source ?? "").trim() === "facebook") {
         try {
           joinRecentDmLead(lead);
         } catch (err) {
@@ -168,12 +173,13 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return { leadId: lead.id, created };
+    return { leadId: lead.id, created, reopened };
   });
 
   return NextResponse.json({
     ok: true,
     leadId: result.leadId,
     created: result.created,
+    reopened: result.reopened,
   });
 }

@@ -49,7 +49,9 @@ const requireLocal = createRequire(import.meta.url);
       const active = (leadId: number) => runs.leadFlowStatus(leadId).flow;
       for (const k of ["lead_no_answer", "lead_call_back", "lead_call_booked", "lead_thinking"]) h.setFlowEnabled(s.tid, k, true);
       saveLeadFlowSettings({ window: { days: [1, 2, 3, 4, 5, 6], start: "09:00", end: "18:00" }, defaultAssigneeUserId: null, alertWhatsAppTo: "+353870000099", alertUserId: null });
-      const newLead = (tag: string) => upsertLead({ source: "manual", actor: "user", fullName: `Call ${tag}`, email: `${tag}@example.com`, phone: "+353870000030" }).lead;
+      // Each test lead is its own person: a shared first name and phone would be the same person (lib/people).
+      let nextPhone = 30;
+      const newLead = (tag: string) => upsertLead({ source: "manual", actor: "user", fullName: `Call ${tag}`, email: `${tag}@example.com`, phone: `+35387000${String(nextPhone++).padStart(4, "0")}` }).lead;
 
       // Log a call: each outcome moves the card and starts the column's flow.
       const a = newLead("noanswer");
@@ -82,7 +84,7 @@ const requireLocal = createRequire(import.meta.url);
       clock.set(callAt - 10 * MIN);
       await dispatch(callAt - 10 * MIN);
       const bell = tdb.select().from(schema.notifications).all().find((x) => x.title === "Call in 10 minutes: Call timed");
-      ok(!!bell && bell.forUserId === STAFF && bell.body === "+353870000030", "in their bell, with the number");
+      ok(!!bell && bell.forUserId === STAFF && bell.body === b.phone, "in their bell, with the number");
 
       // Rescheduling replaces the diary entry.
       clock.set(WED_10);

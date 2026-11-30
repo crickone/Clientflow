@@ -21,6 +21,11 @@ import { setLeadMarketingConsent } from "./leadFlows/consent";
 import { defaultAssigneeForNewLead } from "./leadFlows/assignment";
 import { alertNewLead } from "./leadFlows/alerts";
 import type { ConsentSource } from "./leadFlows/consentModel";
+import { currentStageRecord, writeStageId } from "./pipeline/stage";
+import { logActivity } from "./queries";
+import { emailKey, findSamePerson, phoneTail } from "./people/samePersonModel";
+import { DM_LEAD_SOURCES, SAME_ENQUIRY_WINDOW_MS } from "./leads/sameEnquiryModel";
+import { enquirySourceLabel, reenquiryMove } from "./leads/reenquiryModel";
 
 export type LeadStatus = "new" | "contacted" | "replied" | "booked" | "lost";
 
@@ -54,15 +59,35 @@ export interface NormalizedLeadInput {
   inboxOnly?: boolean;
 }
 
+export interface UpsertLeadResult {
+  lead: Lead;
+  /** A new lead was inserted (and welcomed). */
+  created: boolean;
+  /**
+   * The same person was already a lead and their card was put back in play:
+   * onto the board from the Inbox, or moved to the entry column of the new
+   * enquiry's board. upsertLead has already sent the new-enquiry alerts and
+   * started the entry column's flow; a caller treats it as a new enquiry for
+   * its own extras (a sequence of its own, a Messenger join), never welcoming
+   * it a second time.
+   */
+  reopened: boolean;
+  /** An existing lead was reused because it is the same person (lib/people/samePersonModel). */
+  samePerson: boolean;
+}
+
 /**
  * Idempotent lead intake. If `(source, sourceLeadId)` already exists we don't
  * create a duplicate — we just return the existing one. This is what makes
  * the same Zapier event firing twice a no-op.
+ *
+ * Then one card per person: when an existing lead (Inbox-only ones too) is
+ * the same person (same email or phone AND a compatible first name, see
+ * lib/people/samePersonModel.ts), that lead is reused instead of a second
+ * one being inserted (reuseSamePersonLead). Someone else sharing the email
+ * or phone (a partner, a family member) gets their own lead.
  */
-export function upsertLead(input: NormalizedLeadInput): {
-  lead: Lead;
-  created: boolean;
-} {
+export function upsertLead(input: NormalizedLeadInput): UpsertLeadResult {
   const source = input.source?.trim() || "manual";
   const sourceLeadId = input.sourceLeadId?.trim() || null;
 
@@ -86,7 +111,7 @@ export function upsertLead(input: NormalizedLeadInput): {
       .get();
     if (existing) {
       if (input.marketingConsent && existing.marketingConsentAt == null) recordIntakeConsent(existing.id, input.marketingConsent, { liftUnsubscribe: false });
-      return { lead: existing, created: false };
+      return { lead: existing, created: false, reopened: false, samePerson: false };
     }
   }
 
@@ -95,8 +120,18 @@ export function upsertLead(input: NormalizedLeadInput): {
   // board falls back to the default rather than stranding the lead on a
   // board that does not exist.
   const requestedPipeline = input.pipelineId ?? null;
-  const pipelineId =
-    requestedPipeline != null && getPipeline(requestedPipeline) ? requestedPipeline : defaultPipelineId();
+  const boardAsked = requestedPipeline != null && getPipeline(requestedPipeline) != null;
+  const pipelineId = boardAsked ? requestedPipeline : defaultPipelineId();
+
+  // The same person already a lead: their card, never a second one.
+  const same = findSamePersonLead(
+    { firstName, email: input.email, phone: input.phone },
+    // A lead ad's own Messenger copy from the last 24 hours is joined the
+    // other way round (lib/leads/mergeDmLead.ts joinRecentDmLead keeps the
+    // form lead), so it is not reused here.
+    { skipRecentDmLeads: source === "facebook" },
+  );
+  if (same) return reuseSamePersonLead(same, input, { source, sourceLeadId, firstName, lastName, pipelineId, boardAsked });
 
   const inserted = db
     .insert(leads)
@@ -122,7 +157,135 @@ export function upsertLead(input: NormalizedLeadInput): {
   const lead = inserted[0];
   if (input.marketingConsent) recordIntakeConsent(lead.id, input.marketingConsent);
   if (!lead.inboxOnly) welcomeLead(lead, input.actor);
-  return { lead, created: true };
+  return { lead, created: true, reopened: false, samePerson: false };
+}
+
+/** Phone digits in SQL: the stored number with its usual separators taken out. */
+const phoneDigitsSql = sql`replace(replace(replace(replace(replace(replace(coalesce(${leads.phone}, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '.', ''), '/', '')`;
+
+/**
+ * The existing lead that is the same person (lib/people/samePersonModel.ts),
+ * or undefined. Leads on the board are preferred over Inbox-only
+ * conversations, then the newest.
+ */
+export function findSamePersonLead(
+  want: { firstName?: string | null; email?: string | null; phone?: string | null },
+  opts: { skipRecentDmLeads?: boolean; excludeId?: number; now?: number } = {},
+): Lead | undefined {
+  const email = emailKey(want.email);
+  const tail = phoneTail(want.phone);
+  if (!email && !tail) return undefined;
+  const conds: SQL[] = [];
+  if (email) conds.push(sql`lower(trim(${leads.email})) = ${email}`);
+  if (tail) conds.push(sql`${phoneDigitsSql} like ${`%${tail}`}`);
+  const now = opts.now ?? Date.now();
+  const rows = db
+    .select()
+    .from(leads)
+    .where(or(...conds))
+    .orderBy(leads.inboxOnly, desc(leads.id))
+    .all()
+    .filter((l) => l.id !== opts.excludeId)
+    .filter(
+      (l) =>
+        !opts.skipRecentDmLeads ||
+        !((DM_LEAD_SOURCES as readonly string[]).includes(l.source ?? "") && now - l.createdAt.getTime() <= SAME_ENQUIRY_WINDOW_MS),
+    );
+  return findSamePerson(want, rows) ?? undefined;
+}
+
+/** Sources that are a person asking to be contacted about a campaign or offer. */
+const CAMPAIGN_SOURCES = new Set(["facebook", "meta", "landing", "offer", "checkout"]);
+
+/**
+ * The same person enquired again: their existing card is reused.
+ *  - Empty fields are filled from the new enquiry (nothing is overwritten)
+ *    and its notes are added under a dated "Enquired again" line.
+ *  - An Inbox-only conversation goes on the board as this enquiry's lead
+ *    (its source, campaign and board), with a new lead's welcome.
+ *  - A card that is not being worked (lib/leads/reenquiryModel.ts), or that
+ *    is on another board than the one this enquiry asked for, moves to the
+ *    entry column of the enquiry's board, takes its campaign, and the team is
+ *    told as for a new lead.
+ *  - An open card stays where it is; the enquiry is logged on it.
+ * An Inbox-only intake (a message from someone) only fills empty fields.
+ */
+function reuseSamePersonLead(
+  existing: Lead,
+  input: NormalizedLeadInput,
+  ctx: { source: string; sourceLeadId: string | null; firstName?: string | null; lastName?: string | null; pipelineId: number; boardAsked: boolean },
+): UpsertLeadResult {
+  const id = existing.id;
+  const fresh = () => getLead(id) ?? existing;
+  fillLeadContact(id, { firstName: nz(ctx.firstName), lastName: nz(ctx.lastName), email: nz(input.email), phone: nz(input.phone) });
+  const blanks: Partial<typeof leads.$inferInsert> = {};
+  if (!nz(existing.therapyInterest) && nz(input.therapyInterest)) blanks.therapyInterest = nz(input.therapyInterest);
+  if (!existing.arrival && input.arrival) blanks.arrival = JSON.stringify(input.arrival);
+  if (Object.keys(blanks).length) db.update(leads).set(blanks).where(eq(leads.id, id)).run();
+  if (input.marketingConsent && existing.marketingConsentAt == null) recordIntakeConsent(id, input.marketingConsent, { liftUnsubscribe: false });
+
+  // A message from someone already known: their card, nothing else changes.
+  if (input.inboxOnly) return { lead: fresh(), created: false, reopened: false, samePerson: true };
+
+  const label = enquirySourceLabel(ctx.source);
+  const notes = nz(input.notes);
+  // An Inbox-only conversation never enquired before: this is its first enquiry.
+  const firstEnquiry = existing.inboxOnly && existing.stageId == null;
+  appendLeadNotes(id, `Enquired ${firstEnquiry ? "" : "again "}via ${label} on ${new Date().toISOString().slice(0, 10)}${notes ? `: ${notes.replace(/\s*\n\s*/g, " · ")}` : ""}`);
+  const campaign = nz(input.campaign);
+  const actor = input.actor ?? "system";
+  const forCampaign = ctx.boardAsked || (CAMPAIGN_SOURCES.has(ctx.source) && campaign != null);
+
+  // Only in the Inbox so far: this enquiry makes it a lead, with a new lead's welcome.
+  if (firstEnquiry) {
+    db.update(leads)
+      .set({ source: ctx.source, sourceLeadId: ctx.sourceLeadId ?? existing.sourceLeadId, campaign: campaign ?? existing.campaign, pipelineId: ctx.pipelineId, updatedAt: new Date() })
+      .where(eq(leads.id, id))
+      .run();
+    addToPipeline(id, actor);
+    void logActivity("lead.reenquiry", `Enquired via ${label}: added to the board from the Inbox`, { leadId: id, source: ctx.source });
+    return { lead: fresh(), created: false, reopened: true, samePerson: true };
+  }
+  // Taken off the board earlier: back in its own column first, then as any card on the board.
+  const wasInboxOnly = existing.inboxOnly;
+  if (wasInboxOnly) addToPipeline(id, actor);
+
+  const lead = fresh();
+  const stage = currentStageRecord(id);
+  const otherBoard = ctx.boardAsked && lead.pipelineId !== ctx.pipelineId;
+  const entryId = resolveEntryStageId(ctx.pipelineId);
+  const move = reenquiryMove({ stage, otherBoard, forCampaign }) === "move" && !(lead.pipelineId === ctx.pipelineId && lead.stageId === entryId);
+  if (!move || entryId == null) {
+    void logActivity("lead.reenquiry", `Enquired again via ${label}`, { leadId: id, source: ctx.source });
+    return { lead: fresh(), created: false, reopened: wasInboxOnly, samePerson: true };
+  }
+
+  db.update(leads)
+    .set({
+      pipelineId: ctx.pipelineId,
+      campaign: campaign ?? lead.campaign,
+      ...(lead.status === "lost" ? { status: "new" as const } : {}),
+      assignedUserId: lead.assignedUserId ?? defaultAssigneeForNewLead(),
+      updatedAt: new Date(),
+    })
+    .where(eq(leads.id, id))
+    .run();
+  const entryName = entryStageName(ctx.pipelineId, entryId);
+  // The entry column's flow starts here (lib/leadFlows/columnEntry.ts), as for a lead that just came in.
+  writeStageId(id, entryId, `Enquired again via ${label}: moved to ${entryName}`, "system");
+  void logActivity("lead.reenquiry", `Enquired again via ${label}`, { leadId: id, source: ctx.source, movedTo: entryName });
+  const moved = fresh();
+  // Told and followed up as a new enquiry: the alerts name this enquiry's
+  // source; a follow-up sequence already running is not started twice.
+  const asEnquiry = { ...moved, source: ctx.source };
+  enrolInNurture(asEnquiry);
+  notifyNewLead(asEnquiry, input.actor, { again: true });
+  alertNewLead(asEnquiry, input.actor, { again: true });
+  return { lead: moved, created: false, reopened: true, samePerson: true };
+}
+
+function entryStageName(pipelineId: number, stageId: number): string {
+  return db.select({ name: pipelineStages.name }).from(pipelineStages).where(and(eq(pipelineStages.id, stageId), eq(pipelineStages.pipelineId, pipelineId))).get()?.name ?? "the first column";
 }
 
 /**

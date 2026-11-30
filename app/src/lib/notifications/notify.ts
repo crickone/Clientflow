@@ -150,16 +150,21 @@ export function notifyInboundEmail(
   });
 }
 
-/** A lead was just created (upsertLead returned created: true). */
-export function notifyNewLead(lead: { id: number; source: string | null; firstName: string | null; lastName: string | null; email: string | null; phone: string | null }, actor?: string | null): number | null {
+/**
+ * A lead was just created (upsertLead returned created: true), or, with
+ * `again`, an existing lead enquired again and was put back in play
+ * (upsertLead returned reopened: true). A repeat enquiry notifies once a day.
+ */
+export function notifyNewLead(lead: { id: number; source: string | null; firstName: string | null; lastName: string | null; email: string | null; phone: string | null }, actor?: string | null, opts: { again?: boolean } = {}): number | null {
   if (!leadNotifies(lead.source, actor)) return null;
+  const name = personName(lead.firstName, lead.lastName, lead.email || lead.phone || "no name yet");
   return safely(null, () =>
     notify({
       kind: "lead",
-      title: `New lead: ${personName(lead.firstName, lead.lastName, lead.email || lead.phone || "no name yet")}`,
+      title: opts.again ? `Enquired again: ${name}` : `New lead: ${name}`,
       body: leadSourceText(lead.source),
       href: `/leads/${lead.id}`,
-      key: `lead:${lead.id}`,
+      key: opts.again ? `lead-again:${lead.id}:${new Date().toISOString().slice(0, 10)}` : `lead:${lead.id}`,
     }),
   );
 }

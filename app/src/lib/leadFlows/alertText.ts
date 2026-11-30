@@ -6,8 +6,8 @@ export function firstChars(text: string, max = 120): string {
   return flat.length <= max ? flat : flat.slice(0, max).trimEnd();
 }
 
-export function newLeadAlertText(a: { name: string; source: string; phone: string | null; link: string }): string {
-  return `New lead: ${a.name}, ${a.source}. ${a.phone || "No phone"}. Open: ${a.link}`;
+export function newLeadAlertText(a: { name: string; source: string; phone: string | null; link: string; again?: boolean }): string {
+  return `${a.again ? "Enquired again" : "New lead"}: ${a.name}, ${a.source}. ${a.phone || "No phone"}. Open: ${a.link}`;
 }
 
 export function hotLeadAlertText(a: { name: string; reply: string | null; link: string }): string {

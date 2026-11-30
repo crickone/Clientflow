@@ -98,10 +98,15 @@ async function processOne(row: QueueRow, now: number): Promise<boolean> {
       } catch (err) {
         console.error(`[meta leads] lead ${row.leadgen_id}: reading its marketing campaign failed:`, err);
       }
-      const { lead, created } = upsertLead(linked);
-      if (created) {
-        const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || lead.email || lead.phone || "anonymous";
-        await logActivity("lead.new", `New lead via facebook: ${name}`, { leadId: lead.id });
+      const { lead, created, reopened } = upsertLead(linked);
+      // A person already on file who enquired again is reopened, not doubled
+      // (upsertLead logged it and told the team): the Messenger join below
+      // applies to them as to a new lead.
+      if (created || reopened) {
+        if (created) {
+          const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || lead.email || lead.phone || "anonymous";
+          await logActivity("lead.new", `New lead via facebook: ${name}`, { leadId: lead.id });
+        }
         // Meta also sends the form as a Messenger message. When that came in
         // first it is a lead of its own: it joins this one. Never costs the lead.
         try {

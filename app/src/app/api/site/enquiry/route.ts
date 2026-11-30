@@ -129,7 +129,7 @@ export async function POST(req: Request) {
   // email/phone is present.
   const contactKey = (data.email || data.phone || "").toLowerCase().replace(/\s+/g, "");
   const result = await runWithTenant(claim.tenantId, async () => {
-    const { lead, created } = upsertLead({
+    const { lead, created, reopened: reusedReopened, samePerson } = upsertLead({
       source: "website",
       sourceLeadId: `website:${contactKey}`,
       campaign: "Website enquiry",
@@ -143,8 +143,12 @@ export async function POST(req: Request) {
     // person enquires again: they are asking to be contacted, so the card has
     // to be somewhere the operator will see it. Only a `lost` lead reopens —
     // lib/pipeline/stage.ts carries which roles qualify and why.
-    let reopened = false;
-    if (!created) {
+    // The same person already on file under another key (an older lead, a
+    // GoHighLevel import) was reused by upsertLead, which has added this
+    // enquiry to its notes and moved it back to the entry column when it was
+    // not being worked.
+    let reopened = reusedReopened;
+    if (!created && !samePerson) {
       appendLeadNotes(
         lead.id,
         `Repeat enquiry ${new Date().toISOString().slice(0, 10)}: ${enquiryNotes(data, siteSlug).replace(/\n/g, " · ")}`,
@@ -156,7 +160,7 @@ export async function POST(req: Request) {
       created
         ? `Website enquiry: ${data.name}`
         : reopened
-          ? `Repeat website enquiry reopened a lost lead: ${data.name}`
+          ? `Repeat website enquiry reopened ${samePerson ? "the lead" : "a lost lead"}: ${data.name}`
           : `Repeat website enquiry: ${data.name}`,
       { leadId: lead.id, programme: data.programme, siteId: claim.siteId, created, reopened, about: data.about },
     );

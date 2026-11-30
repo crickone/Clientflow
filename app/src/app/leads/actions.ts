@@ -100,7 +100,9 @@ export async function createManualLeadAction(
   }
   const v = parsed.data;
 
-  const { lead } = upsertLead({
+  // The same person already a lead (lib/people) opens their card: upsertLead
+  // filled its empty fields and logged the enquiry, nothing is doubled.
+  const { lead, created } = upsertLead({
     source: "manual",
     actor: "user",
     firstName: v.firstName,
@@ -112,11 +114,13 @@ export async function createManualLeadAction(
     notes: v.notes ?? null,
   });
 
-  await logActivity(
-    "lead.new",
-    `Lead added manually: ${v.firstName} ${v.lastName ?? ""}`.trim(),
-    { leadId: lead.id },
-  );
+  if (created) {
+    await logActivity(
+      "lead.new",
+      `Lead added manually: ${v.firstName} ${v.lastName ?? ""}`.trim(),
+      { leadId: lead.id },
+    );
+  }
 
   await rescore(lead.id);
   revalidatePath("/leads");

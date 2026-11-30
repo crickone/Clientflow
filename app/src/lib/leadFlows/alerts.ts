@@ -69,8 +69,12 @@ export function queueStaffAlert(a: StaffAlertInput): void {
     .run();
 }
 
-/** A lead just came in (upsertLead created it). Never throws. */
-export function alertNewLead(lead: Lead, actor?: string | null): void {
+/**
+ * A lead just came in (upsertLead created it), or, with `again`, an existing
+ * lead enquired again and was put back in play (upsertLead reopened it).
+ * Never throws.
+ */
+export function alertNewLead(lead: Lead, actor?: string | null, opts: { again?: boolean } = {}): void {
   try {
     if (!leadNotifies(lead.source, actor)) return;
     const name = personName(lead.firstName, lead.lastName, lead.email || lead.phone || "no name yet");
@@ -78,14 +82,14 @@ export function alertNewLead(lead: Lead, actor?: string | null): void {
     if (lead.assignedUserId != null) {
       notifyUser(lead.assignedUserId, {
         kind: "lead",
-        title: `New lead for you: ${name}`,
+        title: opts.again ? `Enquired again: ${name}` : `New lead for you: ${name}`,
         body: `${source}. ${lead.phone || "No phone"}`,
         href: `/leads/${lead.id}`,
-        key: `lead-assigned:${lead.id}`,
+        key: opts.again ? `lead-assigned-again:${lead.id}:${new Date().toISOString().slice(0, 10)}` : `lead-assigned:${lead.id}`,
       });
     }
     if (getLeadFlowSettings().alertWhatsAppTo) {
-      queueStaffAlert({ leadId: lead.id, whatsappText: newLeadAlertText({ name, source, phone: lead.phone, link: leadLink(lead.id) }) });
+      queueStaffAlert({ leadId: lead.id, whatsappText: newLeadAlertText({ name, source, phone: lead.phone, link: leadLink(lead.id), again: opts.again }) });
     }
   } catch (err) {
     console.error(`[lead flows] new-lead alert for lead #${lead.id} failed:`, err);

@@ -48,8 +48,10 @@ const requireLocal = createRequire(import.meta.url);
         tdb.select().from(schema.automationQueue).where(and(eq(schema.automationQueue.leadId, leadId), eq(schema.automationQueue.status, "queued"))).all();
       saveLeadFlowSettings({ window: null, defaultAssigneeUserId: null, alertWhatsAppTo: "+353870000099", alertUserId: null });
       h.setFlowEnabled(s.tid, "lead_thinking", true);
+      // Each test lead is its own person: a shared first name and phone would be the same person (lib/people).
+      let nextPhone = 20;
       const thinker = (tag: string) => {
-        const { lead } = upsertLead({ source: "manual", actor: "user", fullName: `Think ${tag}`, email: `${tag}@example.com`, phone: "+353870000020" });
+        const { lead } = upsertLead({ source: "manual", actor: "user", fullName: `Think ${tag}`, email: `${tag}@example.com`, phone: `+35387000${String(nextPhone++).padStart(4, "0")}` });
         stage.setStageToId(lead.id, thinking.id);
         return lead;
       };
