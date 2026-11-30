@@ -12,6 +12,9 @@
 //     campaign board's entry column with the campaign's name;
 //   - an Inbox-only WhatsApp conversation, then a lead-ad form from the same
 //     person: one lead, on the board;
+//   - a reopened lead carries the new lead-ad id (its old id kept in
+//     lead_source_refs), a repeat delivery of either id is a no-op, and the
+//     call flow queues one call for it, never two while one is pending;
 //   - an online purchase by an existing client: no new client; a purchase
 //     with a partner's email and a different first name: a new client who owns
 //     the order;
@@ -96,6 +99,7 @@ const YEAR = 365 * 24 * 60 * 60 * 1000;
   const clientActions = requireLocal("../../app/clients/actions") as typeof import("../../app/clients/actions");
   const { importMembersAction } = requireLocal("../../app/clients/import/actions") as typeof import("../../app/clients/import/actions");
   const { executeTool } = requireLocal("../assistant/tools") as typeof import("../assistant/tools");
+  const { setCallFlow } = requireLocal("../voice/flow") as typeof import("../voice/flow");
 
   const s = h.makeScratchTenant("no-duplicates-test");
   const fake = h.installFakeTransport();
@@ -171,6 +175,38 @@ const YEAR = 365 * 24 * 60 * 60 * 1000;
       ok(aoife.email === "aoife@example.test", "her email is filled");
       ok(leads.listLeadsForBoard().filter((l) => l.phone && l.phone.replace(/\D/g, "").endsWith("870000042")).length === 1, "one board lead for her");
       ok(leads.upsertLead({ source: "whatsapp", phone: "+353870000042", fullName: "Someone Else", inboxOnly: true }).created === true, "a different name on the same number is someone else");
+
+      // ── source ids and the call flow on a reopened lead ──
+      const lost = listStages(board).find((c) => c.role === "lost")!;
+      const dana = tdb
+        .insert(schema.leads)
+        .values({ source: "gohighlevel", sourceLeadId: "ghl-d-1", firstName: "Dana", email: "dana@example.test", phone: "+353870000043", pipelineId: board, stageId: lost.id, status: "lost", createdAt: new Date(Date.now() - YEAR) })
+        .returning()
+        .get();
+      tdb.insert(schema.ghlImportPeople).values({ ghlContactId: "ghl-d-1", leadId: dana.id, outcome: "create", importedAt: new Date() }).run();
+      setCallFlow({ enabled: true, triggerDelayMinutes: 5 });
+      const pendingCalls = () => tdb.all<{ n: number }>(sql`SELECT count(*) AS n FROM voice_call_queue WHERE lead_id = ${dana.id} AND status = 'pending'`)[0].n;
+      const notesCount = () => (row(dana.id).notes ?? "").split("Enquired again").length - 1;
+      const danaAgain = leads.upsertLead({ source: "facebook", sourceLeadId: "fb-nd-9", fullName: "Dana Testperson", email: "dana@example.test" });
+      ok(danaAgain.lead.id === dana.id && danaAgain.reopened === true, "the lead ad reopens her lead");
+      const danaRow = row(dana.id);
+      ok(danaRow.source === "facebook" && danaRow.sourceLeadId === "fb-nd-9" && danaRow.status === "new", "she carries the new lead-ad id");
+      const refs = tdb.select().from(schema.leadSourceRefs).where(eq(schema.leadSourceRefs.leadId, dana.id)).all();
+      ok(refs.length === 1 && refs[0].source === "gohighlevel" && refs[0].sourceLeadId === "ghl-d-1", "the GoHighLevel id is kept as an earlier enquiry");
+      ok(tdb.select().from(schema.ghlImportPeople).where(eq(schema.ghlImportPeople.leadId, dana.id)).get()?.ghlContactId === "ghl-d-1", "the import row keeps the GoHighLevel id");
+      ok(pendingCalls() === 1, "the call flow queues a call for her");
+      const danaNotes = notesCount();
+      const repeat = leads.upsertLead({ source: "facebook", sourceLeadId: "fb-nd-9", fullName: "Dana Testperson", email: "dana@example.test" });
+      ok(repeat.lead.id === dana.id && !repeat.created && !repeat.reopened && notesCount() === danaNotes, "a repeat delivery of the lead-ad id is a no-op");
+      const oldId = leads.upsertLead({ source: "gohighlevel", sourceLeadId: "ghl-d-1", fullName: "Dana" });
+      ok(oldId.lead.id === dana.id && !oldId.created && !oldId.reopened && notesCount() === danaNotes, "the old GoHighLevel id is still her card, a no-op");
+      tdb.update(schema.leads).set({ stageId: lost.id, status: "lost" }).where(eq(schema.leads.id, dana.id)).run();
+      const third = leads.upsertLead({ source: "facebook", sourceLeadId: "fb-nd-10", fullName: "Dana", email: "dana@example.test" });
+      ok(third.reopened === true && row(dana.id).sourceLeadId === "fb-nd-10", "a later lead ad reopens her again with its own id");
+      ok(tdb.select().from(schema.leadSourceRefs).where(eq(schema.leadSourceRefs.leadId, dana.id)).all().length === 2, "both earlier ids are kept");
+      ok(pendingCalls() === 1, "a call still pending is not queued twice");
+      ok(leads.upsertLead({ source: "facebook", sourceLeadId: "fb-nd-9", email: "dana@example.test" }).reopened === false && notesCount() === danaNotes + 1, "the first lead-ad id is still a no-op");
+      setCallFlow({ enabled: false });
 
       // ── online purchases ──
       const [therapy] = tdb

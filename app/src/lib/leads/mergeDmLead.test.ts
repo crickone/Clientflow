@@ -7,9 +7,12 @@
 //     and later messages thread on the form lead;
 //   - Messenger first, then the form: the form lead is kept, the DM lead (on
 //     the board, moved to Hot lead automatically) is removed with its history;
-//   - an old (over 24 hours) GoHighLevel lead with the same email is not
-//     merged into;
-//   - a lead the GoHighLevel import wrote is never joined, even when it looks recent;
+//   - an old (over 24 hours) GoHighLevel lead parked in Long-term nurture
+//     that is the same person: the conversation joins it and it is reopened
+//     (moved to the entry column, as for a new enquiry), no second card;
+//   - someone with a different first name sharing that email is their own lead;
+//   - a lead the GoHighLevel import wrote that is the same person and still
+//     open: the conversation joins it and it stays in its column;
 //   - once the Messenger side has merged, joining from the form lead does nothing;
 //   - a different person stays separate;
 //   - a DM lead a person has already moved on the board is left alone;
@@ -29,7 +32,7 @@ const DAY = 24 * 60 * 60 * 1000;
   const { eq } = requireLocal("drizzle-orm") as typeof import("drizzle-orm");
   const leads = requireLocal("../leads") as typeof import("../leads");
   const stage = requireLocal("../pipeline/stage") as typeof import("../pipeline/stage");
-  const { listStages } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
+  const { listStages, resolveEntryStageId } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
   const { recordDmEvent } = requireLocal("../social/dm") as typeof import("../social/dm");
   const { joinRecentDmLead } = requireLocal("./mergeDmLead") as typeof import("./mergeDmLead");
 
@@ -107,21 +110,36 @@ const DAY = 24 * 60 * 60 * 1000;
       const r2b = await dm("psid-2", "Thanks");
       ok(r2b.ownerId === form2.id, "their next message threads on the form lead");
 
-      // ── an old GoHighLevel lead with the same email ──
+      // ── an old GoHighLevel lead, parked, that is the same person ──
       const { lead: ghl } = leads.upsertLead({ source: "gohighlevel", sourceLeadId: "ghl-1", fullName: "Old Person", email: "old.person@example.test" });
-      tdb.update(schema.leads).set({ createdAt: new Date(Date.now() - 3 * DAY) }).where(eq(schema.leads.id, ghl.id)).run();
+      const nurture = listStages(ghl.pipelineId).find((c) => c.systemKey === "nurture")!;
+      tdb.update(schema.leads).set({ createdAt: new Date(Date.now() - 3 * DAY), stageId: nurture.id }).where(eq(schema.leads.id, ghl.id)).run();
+      const dmLeadsBefore = tdb.select().from(schema.leads).where(eq(schema.leads.source, "messenger")).all().length;
       const r3 = await dm("psid-3", formText("Old Person", "old.person@example.test", "087 000 0023"));
-      ok(r3.ownerId !== ghl.id && r3.formCopy === false && row(r3.ownerId)!.inboxOnly === false, "a new enquiry, on the board as its own lead");
-      ok(messagesOf(ghl.id).length === 0 && contactOwner("psid-3") === r3.ownerId, "the old lead is untouched");
+      ok(r3.ownerId === ghl.id && r3.formCopy === true && r3.created === false, "the form copy joins the old lead");
+      ok(tdb.select().from(schema.leads).where(eq(schema.leads.source, "messenger")).all().length === dmLeadsBefore, "the DM lead it made is removed");
+      ok(contactOwner("psid-3") === ghl.id && messagesOf(ghl.id).length === 1, "the conversation is on the old lead");
+      const ghlRow = row(ghl.id)!;
+      ok(ghlRow.stageId === resolveEntryStageId(ghl.pipelineId) && ghlRow.inboxOnly === false, "it is reopened in the entry column");
+      ok(eventsOf(ghl.id).some((e) => e.fromStageId === nurture.id && e.actor === "system"), "the move is a system stage event out of nurture");
+      ok((ghlRow.notes ?? "").includes("Enquired again via Messenger"), "the enquiry is noted on the lead");
+      ok(ghlRow.source === "gohighlevel" && ghlRow.sourceLeadId === "ghl-1", "a form copy carries no lead id, so the lead keeps its own");
+      ok(board().filter((id) => id === ghl.id).length === 1, "one card for them");
 
-      // ── an imported lead that looks recent ──
-      // The import stamps createdAt with the import time when a row has none, so
-      // this lead is inside the 24 hours. A lead the import wrote is never joined.
+      // ── same email, different first name: another person ──
+      const r3c = await dm("psid-3c", formText("Partner Person", "old.person@example.test", "087 000 0027"));
+      ok(r3c.ownerId !== ghl.id && r3c.formCopy === false && row(r3c.ownerId)!.inboxOnly === false, "a different first name is their own lead");
+      ok(messagesOf(ghl.id).length === 1, "the old lead is untouched by them");
+
+      // ── an imported lead that is the same person and still open ──
       const { lead: imported } = leads.upsertLead({ source: "gohighlevel", sourceLeadId: "ghl-2", fullName: "Imported Person", email: "imported.person@example.test" });
       tdb.insert(schema.ghlImportPeople).values({ ghlContactId: "ghl-contact-2", leadId: imported.id, outcome: "create", importedAt: new Date() }).run();
+      const importedStage = row(imported.id)!.stageId;
       const r3b = await dm("psid-3b", formText("Imported Person", "imported.person@example.test", "087 000 0026"));
-      ok(r3b.ownerId !== imported.id && r3b.formCopy === false && row(r3b.ownerId)!.inboxOnly === false, "an imported lead is not joined, the enquiry is its own lead");
-      ok(messagesOf(imported.id).length === 0 && contactOwner("psid-3b") === r3b.ownerId, "the imported lead is untouched");
+      ok(r3b.ownerId === imported.id && r3b.formCopy === true, "the form copy joins the imported lead");
+      ok(messagesOf(imported.id).length === 1 && contactOwner("psid-3b") === imported.id, "the conversation is on the imported lead");
+      ok(row(imported.id)!.stageId === importedStage, "an open card stays in its column");
+      ok(tdb.select().from(schema.ghlImportPeople).where(eq(schema.ghlImportPeople.leadId, imported.id)).all().length === 1, "the import row still points at it");
 
       // ── a different person ──
       const r4 = await dm("psid-4", formText("Other Person", "other@example.test", "087 000 0024"));

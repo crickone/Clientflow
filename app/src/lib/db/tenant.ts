@@ -2192,6 +2192,19 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     console.error("[db] therapies staffing migration failed:", err);
   }
 
+  // Per-treatment booking pattern (lib/scheduling/slotPattern): start grid and
+  // own gap after a booking. Nullable, no backfill: null = today's behaviour.
+  try {
+    const cols = sqlite
+      .prepare("PRAGMA table_info(therapies)")
+      .all() as Array<{ name: string }>;
+    for (const col of ["slot_interval_minutes", "slot_offset_minutes", "buffer_minutes"]) {
+      if (!cols.find((c) => c.name === col)) sqlite.exec(`ALTER TABLE therapies ADD COLUMN ${col} INTEGER`);
+    }
+  } catch (err) {
+    console.error("[db] therapies slot pattern migration failed:", err);
+  }
+
   // WhatsApp bridge: provider id + delivery status on lead_messages.
   try {
     const cols = sqlite
@@ -3649,4 +3662,17 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       sqlite.exec("ALTER TABLE client_memberships ADD COLUMN billing_count INTEGER");
     }
   }
+  // Earlier (source, source_lead_id) pairs of a lead (lib/leads upsertLead):
+  // a person's second enquiry joins their card, which then carries the new
+  // pair. Additive, no backfill.
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS lead_source_refs (
+      source TEXT NOT NULL,
+      source_lead_id TEXT NOT NULL,
+      lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      PRIMARY KEY (source, source_lead_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_lead_source_refs_lead ON lead_source_refs(lead_id);
+  `);
 }

@@ -10,6 +10,7 @@ import {
   leadCalls,
   leadFlowRuns,
   leadMessages,
+  leadSourceRefs,
   leadStageEvents,
   leads,
   notifications,
@@ -18,7 +19,7 @@ import {
   type Lead,
 } from "@/lib/db/schema";
 import type { TenantDb } from "@/lib/db/tenant";
-import { fillLeadContact } from "@/lib/leads";
+import { fillLeadContact, findSamePersonLead, getLead, reenquireLead } from "@/lib/leads";
 import { conversationHref } from "@/lib/notifications/model";
 import { logActivity } from "@/lib/queries";
 import { DM_LEAD_SOURCES, SAME_ENQUIRY_WINDOW_MS, sameEnquiryLead, type EnquiryCandidate, type EnquiryContact, type SameEnquiryOptions } from "./sameEnquiryModel";
@@ -99,6 +100,8 @@ export function moveDmConversation(input: { fromLeadId: number; toLeadId: number
       .where(and(eq(socialContacts.ownerType, "lead"), eq(socialContacts.ownerId, fromLeadId)))
       .run().changes;
     const messages = tx.update(leadMessages).set({ leadId: toLeadId }).where(eq(leadMessages.leadId, fromLeadId)).run().changes;
+    // Earlier enquiries of the old lead are the kept lead's now (a repeat delivery stays a no-op).
+    tx.update(leadSourceRefs).set({ leadId: toLeadId }).where(eq(leadSourceRefs.leadId, fromLeadId)).run();
 
     // A tag the kept lead already has is not added twice.
     tx.run(sql`DELETE FROM conversation_tags WHERE owner_type = 'lead' AND owner_id = ${fromLeadId}
@@ -166,6 +169,51 @@ export function joinFormCopyToEnquiry(dmLeadId: number, form: ContactFill, opts:
   const match = findSameEnquiryLead(form, { excludeId: dmLeadId, now: opts.now });
   if (!match) return null;
   return moveDmConversation({ fromLeadId: dmLeadId, toLeadId: match.id, fill: form, drop: opts.createdNow });
+}
+
+export interface SamePersonJoin extends DmMoveResult {
+  /** The kept lead was put back in play as a new enquiry (lib/leads reenquireLead). */
+  reopened: boolean;
+}
+
+/**
+ * Messenger / Instagram side, when no lead from the last 24 hours is the same
+ * enquiry (joinFormCopyToEnquiry): a form copy that names the same person as
+ * any existing lead (lib/people/samePersonModel: shared email or phone and a
+ * compatible first name; GoHighLevel imports and older leads included) joins
+ * that lead instead of becoming a second card. The lead is then treated as an
+ * enquiry again, through the same path upsertLead uses (reenquireLead): a
+ * parked card moves to its board's entry column and the team is told, an open
+ * card stays where it is with the enquiry logged. Null when no lead is the
+ * same person: the caller puts the DM lead on the board.
+ */
+export function joinFormCopyToSamePerson(
+  dmLeadId: number,
+  form: ContactFill,
+  opts: { createdNow: boolean; channel: "messenger" | "instagram" },
+): SamePersonJoin | null {
+  // A form without a name is checked with the name the conversation already has.
+  const firstName = form.firstName ?? getLead(dmLeadId)?.firstName ?? null;
+  const match = findSamePersonLead({ firstName, email: form.email, phone: form.phone }, { excludeId: dmLeadId });
+  if (!match) return null;
+  const moved = moveDmConversation({ fromLeadId: dmLeadId, toLeadId: match.id, fill: form, drop: opts.createdNow });
+  const label = opts.channel === "instagram" ? "Instagram" : "Messenger";
+  let reopened = false;
+  try {
+    reopened =
+      reenquireLead(match.id, {
+        source: opts.channel,
+        firstName: form.firstName,
+        lastName: form.lastName,
+        email: form.email,
+        phone: form.phone,
+        notes: `Sent their details in a ${label} form.`,
+      })?.reopened ?? false;
+  } catch (err) {
+    // The conversation has already moved: a failed reopen must not send the caller down the new-card path.
+    console.error(`[leads] lead #${match.id} joined a ${label} form copy but was not reopened:`, err instanceof Error ? err.message : "error");
+  }
+  return { ...moved, reopened };
 }
 
 /**

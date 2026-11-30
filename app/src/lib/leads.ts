@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, inArray, isNotNull, like, or, sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
-import { automationQueue, leadMessages, leads, pipelineStages, type Lead, type LeadMessage } from "./db/schema";
+import { automationQueue, leadMessages, leadSourceRefs, leads, pipelineStages, type Lead, type LeadMessage } from "./db/schema";
 import type { MessageMedia } from "./inbox/mediaModel";
 import { normalizePhone } from "./whatsapp/phone";
 import { splitFullName } from "./humanName";
@@ -77,9 +77,10 @@ export interface UpsertLeadResult {
 }
 
 /**
- * Idempotent lead intake. If `(source, sourceLeadId)` already exists we don't
- * create a duplicate — we just return the existing one. This is what makes
- * the same Zapier event firing twice a no-op.
+ * Idempotent lead intake. If `(source, sourceLeadId)` already exists (on the
+ * lead, or as an earlier enquiry of it in lead_source_refs) we don't create a
+ * duplicate — we just return the existing one. This is what makes the same
+ * Zapier event firing twice a no-op.
  *
  * Then one card per person: when an existing lead (Inbox-only ones too) is
  * the same person (same email or phone AND a compatible first name, see
@@ -104,11 +105,12 @@ export function upsertLead(input: NormalizedLeadInput): UpsertLeadResult {
   }
 
   if (sourceLeadId) {
-    const existing = db
-      .select()
-      .from(leads)
-      .where(and(eq(leads.source, source), eq(leads.sourceLeadId, sourceLeadId)))
-      .get();
+    const existing =
+      db
+        .select()
+        .from(leads)
+        .where(and(eq(leads.source, source), eq(leads.sourceLeadId, sourceLeadId)))
+        .get() ?? leadBySourceRef(source, sourceLeadId);
     if (existing) {
       if (input.marketingConsent && existing.marketingConsentAt == null) recordIntakeConsent(existing.id, input.marketingConsent, { liftUnsubscribe: false });
       return { lead: existing, created: false, reopened: false, samePerson: false };
@@ -158,6 +160,54 @@ export function upsertLead(input: NormalizedLeadInput): UpsertLeadResult {
   if (input.marketingConsent) recordIntakeConsent(lead.id, input.marketingConsent);
   if (!lead.inboxOnly) welcomeLead(lead, input.actor);
   return { lead, created: true, reopened: false, samePerson: false };
+}
+
+/** The lead an earlier enquiry `(source, sourceLeadId)` joined (lead_source_refs), or undefined. */
+function leadBySourceRef(source: string, sourceLeadId: string): Lead | undefined {
+  const ref = db
+    .select({ leadId: leadSourceRefs.leadId })
+    .from(leadSourceRefs)
+    .where(and(eq(leadSourceRefs.source, source), eq(leadSourceRefs.sourceLeadId, sourceLeadId)))
+    .get();
+  return ref ? getLead(ref.leadId) : undefined;
+}
+
+/** Remember that `(source, sourceLeadId)` is this lead, so a repeat delivery of it is a no-op. */
+function recordSourceRef(source: string | null, sourceLeadId: string | null, leadId: number): void {
+  if (!source || !sourceLeadId) return;
+  db.insert(leadSourceRefs).values({ source, sourceLeadId, leadId }).onConflictDoNothing().run();
+}
+
+/**
+ * A reopened lead carries the enquiry that reopened it: the new
+ * `(source, sourceLeadId)` goes on the lead (Meta conversion events use the
+ * current lead-ad id) and its old pair is kept in lead_source_refs. Nothing
+ * changes when the enquiry carries no id.
+ */
+function adoptEnquiryRef(lead: Lead, source: string, sourceLeadId: string | null): void {
+  if (!sourceLeadId) return;
+  if (lead.source === source && lead.sourceLeadId === sourceLeadId) return;
+  recordSourceRef(lead.source, lead.sourceLeadId, lead.id);
+  db.update(leads).set({ source, sourceLeadId, updatedAt: new Date() }).where(eq(leads.id, lead.id)).run();
+}
+
+/**
+ * A known lead enquired again (a Messenger form copy that names the same
+ * person, lib/leads/mergeDmLead.ts): the re-enquiry path upsertLead takes for
+ * a same-person match, on this lead. Null when the lead is gone.
+ */
+export function reenquireLead(leadId: number, input: NormalizedLeadInput): UpsertLeadResult | null {
+  const existing = getLead(leadId);
+  if (!existing) return null;
+  const source = input.source?.trim() || "manual";
+  const sourceLeadId = input.sourceLeadId?.trim() || null;
+  let firstName = input.firstName;
+  let lastName = input.lastName;
+  if (!nz(firstName) && nz(input.fullName)) ({ firstName, lastName } = splitFullName(input.fullName));
+  const requestedPipeline = input.pipelineId ?? null;
+  const boardAsked = requestedPipeline != null && getPipeline(requestedPipeline) != null;
+  const pipelineId = boardAsked ? requestedPipeline : defaultPipelineId();
+  return reuseSamePersonLead(existing, { ...input, inboxOnly: false }, { source, sourceLeadId, firstName, lastName, pipelineId, boardAsked });
 }
 
 /** Phone digits in SQL: the stored number with its usual separators taken out. */
@@ -225,7 +275,10 @@ function reuseSamePersonLead(
   if (input.marketingConsent && existing.marketingConsentAt == null) recordIntakeConsent(id, input.marketingConsent, { liftUnsubscribe: false });
 
   // A message from someone already known: their card, nothing else changes.
-  if (input.inboxOnly) return { lead: fresh(), created: false, reopened: false, samePerson: true };
+  if (input.inboxOnly) {
+    recordSourceRef(ctx.source, ctx.sourceLeadId, id);
+    return { lead: fresh(), created: false, reopened: false, samePerson: true };
+  }
 
   const label = enquirySourceLabel(ctx.source);
   const notes = nz(input.notes);
@@ -238,6 +291,7 @@ function reuseSamePersonLead(
 
   // Only in the Inbox so far: this enquiry makes it a lead, with a new lead's welcome.
   if (firstEnquiry) {
+    if (ctx.sourceLeadId) recordSourceRef(existing.source, existing.sourceLeadId, id);
     db.update(leads)
       .set({ source: ctx.source, sourceLeadId: ctx.sourceLeadId ?? existing.sourceLeadId, campaign: campaign ?? existing.campaign, pipelineId: ctx.pipelineId, updatedAt: new Date() })
       .where(eq(leads.id, id))
@@ -256,9 +310,14 @@ function reuseSamePersonLead(
   const entryId = resolveEntryStageId(ctx.pipelineId);
   const move = reenquiryMove({ stage, otherBoard, forCampaign }) === "move" && !(lead.pipelineId === ctx.pipelineId && lead.stageId === entryId);
   if (!move || entryId == null) {
+    if (wasInboxOnly) {
+      adoptEnquiryRef(lead, ctx.source, ctx.sourceLeadId);
+      enrolInCallFlow(fresh());
+    } else recordSourceRef(ctx.source, ctx.sourceLeadId, id);
     void logActivity("lead.reenquiry", `Enquired again via ${label}`, { leadId: id, source: ctx.source });
     return { lead: fresh(), created: false, reopened: wasInboxOnly, samePerson: true };
   }
+  adoptEnquiryRef(lead, ctx.source, ctx.sourceLeadId);
 
   db.update(leads)
     .set({
@@ -278,6 +337,8 @@ function reuseSamePersonLead(
   // Told and followed up as a new enquiry: the alerts name this enquiry's
   // source; a follow-up sequence already running is not started twice.
   const asEnquiry = { ...moved, source: ctx.source };
+  // The call flow as for a new lead; a call already queued for them is not queued twice (lib/voice/queue.ts).
+  enrolInCallFlow(moved);
   enrolInNurture(asEnquiry);
   notifyNewLead(asEnquiry, input.actor, { again: true });
   alertNewLead(asEnquiry, input.actor, { again: true });
@@ -370,8 +431,10 @@ function enrolInNurture(lead: Lead): void {
  * Here rather than at each caller because EVERY source of a new lead — the
  * inbound API, Facebook lead ads, the manual form — funnels through
  * `upsertLead`, and a source that quietly skipped enrolment would look like the
- * dialler was broken. Only ever called on the CREATE path: re-posting an
- * existing lead returns early above and must not re-queue a call.
+ * dialler was broken. Called when a lead is created, and when the same person
+ * enquires again and their card is reopened (reuseSamePersonLead). Re-posting
+ * the same enquiry returns early above and must not re-queue a call; a lead
+ * with a call still pending keeps that one (one pending row per lead).
  *
  * Fail-soft on purpose. Lead capture is the money path; a voice-queue problem
  * (a locked DB, a bad config) must never cost the tenant the lead itself.
@@ -380,7 +443,7 @@ function enrolInCallFlow(lead: Lead): void {
   try {
     const flow = getCallFlow();
     if (!flow.enabled) return;
-    if (!lead.phone || lead.doNotCall) return;
+    if (!lead.phone || lead.doNotCall || lead.doNotContact) return;
     enqueueCall(
       getCurrentTenantDb(),
       lead.id,

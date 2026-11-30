@@ -15,7 +15,7 @@ import { notePageRefusal } from "@/lib/facebook/health";
 import { getPageTokenForTenant } from "@/lib/facebook/pages";
 import type { MessagingEvent } from "@/lib/facebook/webhook";
 import { addMessage, addToPipeline, fillLeadContact, findLeadMessageByProviderId, isInboxOnly, setLeadStatus, upsertLead } from "@/lib/leads";
-import { joinFormCopyToEnquiry } from "@/lib/leads/mergeDmLead";
+import { joinFormCopyToEnquiry, joinFormCopyToSamePerson } from "@/lib/leads/mergeDmLead";
 import { hasFormDetails, parseFormDetails } from "./formDetails";
 import { participantName } from "./participant";
 import { addClientMessage, findClientMessageByProviderId } from "@/lib/clientMessages";
@@ -211,10 +211,15 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
     if (hasFormDetails(form) && isInboxOnly(owner.ownerId)) {
       // A lead ad sends the same form as a lead too: when that lead (or another
       // from the last 24 hours with this email or phone) is on the board, the
-      // conversation joins it instead of becoming a second card.
+      // conversation joins it instead of becoming a second card. Otherwise,
+      // when any lead is the same person (an older enquiry, a GoHighLevel
+      // import), the conversation joins that lead and it counts as an
+      // enquiry again (lib/leads reenquireLead).
       let joined: ReturnType<typeof joinFormCopyToEnquiry> = null;
       try {
-        joined = joinFormCopyToEnquiry(owner.ownerId, form, { createdNow: created });
+        joined =
+          joinFormCopyToEnquiry(owner.ownerId, form, { createdNow: created }) ??
+          joinFormCopyToSamePerson(owner.ownerId, form, { createdNow: created, channel: ev.channel });
       } catch (err) {
         // A failed join must never cost the enquiry: fall through to the old path (on the board, notifications fire).
         console.error(`[dm] joining lead #${owner.ownerId} to an earlier enquiry failed:`, err instanceof Error ? err.message : "error");

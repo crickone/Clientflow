@@ -125,6 +125,13 @@ export const therapies = sqliteTable("therapies", {
   // "setup" = a therapist sets it up and can look after several at once.
   // See @/lib/scheduling/staffDemand.
   staffing: text("staffing", { enum: ["whole", "setup"] }).notNull().default("whole"),
+  // Booking pattern (@/lib/scheduling/slotPattern). Starts land where
+  // (minutes from midnight - offset) % interval == 0; null interval = the
+  // ordinary grid. buffer_minutes = the gap this treatment keeps after a
+  // booking; null = the business setting.
+  slotIntervalMinutes: integer("slot_interval_minutes"),
+  slotOffsetMinutes: integer("slot_offset_minutes"),
+  bufferMinutes: integer("buffer_minutes"),
 });
 
 /**
@@ -4155,4 +4162,22 @@ export const personLinkDecisions = sqliteTable(
     decidedAt: integer("decided_at").notNull(),
   },
   (t) => ({ pair: uniqueIndex("idx_person_link_decisions_pair").on(t.leadId, t.clientId) }),
+);
+
+/**
+ * Earlier (source, sourceLeadId) pairs of a lead. One person is one lead, so
+ * a second enquiry (a new Meta lead id, a website form) lands on the card
+ * they already have; the lead then carries the newest pair (Meta conversion
+ * events use it) and the older ones are kept here. upsertLead checks both, so
+ * a repeat delivery of any of them is a no-op.
+ */
+export const leadSourceRefs = sqliteTable(
+  "lead_source_refs",
+  {
+    source: text("source").notNull(),
+    sourceLeadId: text("source_lead_id").notNull(),
+    leadId: integer("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.source, t.sourceLeadId] }), lead: index("idx_lead_source_refs_lead").on(t.leadId) }),
 );
