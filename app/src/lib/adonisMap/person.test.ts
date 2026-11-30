@@ -55,6 +55,7 @@ assert.deepEqual(reviews, [
 
 const base = { kind: "client" as const, activeMembership: false, activePackage: false, lastVisit: null, futureBookings: 0, today: "2026-11-21" };
 assert.equal(personStage({ ...base, kind: "lead" }), "lead");
+assert.equal(personStage({ ...base, kind: "contact", activeMembership: true }), "contact", "an Inbox-only DM sender is a contact, never a lead");
 assert.equal(personStage({ ...base, activeMembership: true }), "member");
 assert.equal(personStage({ ...base, activePackage: true }), "member");
 assert.equal(personStage({ ...base, lastVisit: "2026-10-22" }), "member", "a visit exactly 30 days ago still counts");

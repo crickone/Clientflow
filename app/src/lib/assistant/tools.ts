@@ -141,6 +141,7 @@ import {
   createCampaignTool,
   draftCampaignAssetTool,
   getCampaignTool,
+  getCampaignResultsTool,
   launchCampaignTool,
   planCampaignTool,
 } from "@/lib/agents/tools.campaign";
@@ -397,19 +398,19 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "list_recent_messages",
     description:
-      "List recent messages across channels (email + WhatsApp) within the last N days, newest first. Use for 'what came in today / this week', triage, and spotting what needs a reply.",
+      "List recent messages across channels (email, WhatsApp, Messenger, Instagram, SMS) within the last N days, newest first. Each message says its channel. Use for 'what came in today / this week', triage, and spotting what needs a reply.",
     input_schema: {
       type: "object",
       properties: {
         days: { type: "integer", description: "Look-back window in days (default 7)." },
-        channel: { type: "string", enum: ["all", "email", "whatsapp"], description: "Filter by channel (default all)." },
+        channel: { type: "string", enum: ["all", "email", "whatsapp", "messenger", "instagram", "sms"], description: "Filter by channel (default all)." },
       },
     },
   },
   {
     name: "search_messages",
     description:
-      "Full-text search across emails and WhatsApp messages for a keyword or phrase (e.g. a person, company, or topic).",
+      "Full-text search across emails and every chat message (WhatsApp, Messenger, Instagram, SMS) from clients, leads and Inbox contacts, for a keyword or phrase (e.g. a person, company, or topic). Each match says its channel.",
     input_schema: {
       type: "object",
       properties: {
@@ -1117,6 +1118,8 @@ export async function executeTool(
         return await draftCampaignAssetTool(ctx, input);
       case "get_campaign":
         return getCampaignTool(ctx, input);
+      case "get_campaign_results":
+        return await getCampaignResultsTool(ctx, input);
       case "approve_campaign_asset":
         return approveCampaignAssetTool(ctx, input);
       case "load_skill":
@@ -1279,15 +1282,27 @@ function listRecentMessages(ctx: ToolContext, days: number, channel: string): st
     }
   }
 
-  if (channel === "all" || channel === "whatsapp") {
+  if (channel !== "email") {
+    // Chat rows carry their own channel; a filter other than "all" keeps only that channel.
+    const chatFilter = channel === "all" ? undefined : channel;
     const clientMap = new Map(db.select().from(clients).all().map((c) => [c.id, clientName(c)]));
-    const leadMap = new Map(
-      db.select().from(leads).all().map((l) => [l.id, `${l.firstName ?? ""} ${l.lastName ?? ""}`.trim() || "Lead"]),
-    );
-    const lm = db.select().from(leadMessages).where(gte(leadMessages.createdAt, since)).orderBy(desc(leadMessages.createdAt)).limit(40).all();
-    for (const m of lm) out.push({ channel: "whatsapp", direction: m.direction, who: leadMap.get(m.leadId) ?? "Lead", content: m.content, at: m.createdAt.toISOString() });
-    const cm = db.select().from(clientMessages).where(gte(clientMessages.createdAt, since)).orderBy(desc(clientMessages.createdAt)).limit(40).all();
-    for (const m of cm) out.push({ channel: "whatsapp", direction: m.direction, who: clientMap.get(m.clientId) ?? "Client", content: m.content, at: m.createdAt.toISOString() });
+    const leadMap = leadNameMap(db);
+    const lm = db
+      .select()
+      .from(leadMessages)
+      .where(chatFilter ? and(gte(leadMessages.createdAt, since), sql`${leadMessages.channel} = ${chatFilter}`) : gte(leadMessages.createdAt, since))
+      .orderBy(desc(leadMessages.createdAt))
+      .limit(40)
+      .all();
+    for (const m of lm) out.push({ channel: chatChannel(m.channel), direction: m.direction, who: leadMap.get(m.leadId) ?? "Lead", content: m.content, at: m.createdAt.toISOString() });
+    const cm = db
+      .select()
+      .from(clientMessages)
+      .where(chatFilter ? and(gte(clientMessages.createdAt, since), sql`${clientMessages.channel} = ${chatFilter}`) : gte(clientMessages.createdAt, since))
+      .orderBy(desc(clientMessages.createdAt))
+      .limit(40)
+      .all();
+    for (const m of cm) out.push({ channel: chatChannel(m.channel), direction: m.direction, who: clientMap.get(m.clientId) ?? "Client", content: m.content, at: m.createdAt.toISOString() });
   }
 
   out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -1308,16 +1323,37 @@ function searchMessages(ctx: ToolContext, query: string, days: number): string {
     .map((r) => ({ channel: "email", from: r.fromName || r.fromEmail, subject: r.subject, snippet: r.snippet, at: r.internalDate?.toISOString() ?? null }));
 
   const clientMap = new Map(db.select().from(clients).all().map((c) => [c.id, clientName(c)]));
-  const wa = db
+  const fromClients = db
     .select()
     .from(clientMessages)
     .where(and(gte(clientMessages.createdAt, since), like(clientMessages.content, q)))
     .orderBy(desc(clientMessages.createdAt))
     .limit(30)
     .all()
-    .map((m) => ({ channel: "whatsapp", who: clientMap.get(m.clientId) ?? "Client", content: m.content, at: m.createdAt.toISOString() }));
+    .map((m) => ({ channel: chatChannel(m.channel), direction: m.direction, who: clientMap.get(m.clientId) ?? "Client", content: m.content, at: m.createdAt.toISOString() }));
 
-  return fenceUntrusted(JSON.stringify({ query, matches: [...emails, ...wa] }));
+  // Leads' messages too, Inbox-only DM contacts included: those chats are what staff search for.
+  const leadMap = leadNameMap(db);
+  const fromLeads = db
+    .select()
+    .from(leadMessages)
+    .where(and(gte(leadMessages.createdAt, since), like(leadMessages.content, q)))
+    .orderBy(desc(leadMessages.createdAt))
+    .limit(30)
+    .all()
+    .map((m) => ({ channel: chatChannel(m.channel), direction: m.direction, who: leadMap.get(m.leadId) ?? "Lead", content: m.content, at: m.createdAt.toISOString() }));
+
+  const chats = [...fromClients, ...fromLeads].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
+  return fenceUntrusted(JSON.stringify({ query, matches: [...emails, ...chats] }));
+}
+
+/** A chat row's channel as stored; an old row with none is "unknown", never guessed. */
+function chatChannel(channel: string | null): string {
+  return channel ?? "unknown";
+}
+
+function leadNameMap(db: ReturnType<typeof tdb>): Map<number, string> {
+  return new Map(db.select().from(leads).all().map((l) => [l.id, `${l.firstName ?? ""} ${l.lastName ?? ""}`.trim() || "Lead"]));
 }
 
 const INVOICE_QUERY = "(invoice OR receipt OR bill OR statement OR subscription OR payment)";

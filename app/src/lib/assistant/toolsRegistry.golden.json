@@ -328,6 +328,7 @@
     "export_social_posts",
     "list_schedule",
     "read_attached_file",
-    "draft_program_from_file"
+    "draft_program_from_file",
+    "get_campaign_results"
   ]
 }

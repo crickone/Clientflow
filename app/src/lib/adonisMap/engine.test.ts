@@ -18,7 +18,7 @@ const throwsMap = (fn: () => unknown, re: RegExp) =>
 throwsMap(() => validateWhere(P, [{ field: "shoeSize", op: "eq", value: 1 }], ALL), /Unknown field "shoeSize" on Person\. Fields: name, firstName/);
 throwsMap(() => validateWhere(P, [{ field: "name", op: "gt", value: "a" }], ALL), /takes ops: eq, ne, in, contains, isNull/);
 throwsMap(() => validateWhere(P, [{ field: "leadScore", op: "gt", value: "70" }], ALL), /takes a number/);
-throwsMap(() => validateWhere(P, [{ field: "stage", op: "eq", value: "vip" }], ALL), /one of: lead, member, lapsed, client/);
+throwsMap(() => validateWhere(P, [{ field: "stage", op: "eq", value: "vip" }], ALL), /one of: lead, contact, member, lapsed, client/);
 throwsMap(() => validateWhere(B, [{ field: "date", op: "gte", value: "21/11/2026" }], ALL), /a date like 2026-11-21/);
 throwsMap(() => validateWhere(P, [{ link: "friends", exists: true }], ALL), /Unknown link "friends" on Person\. Links: bookings/);
 throwsMap(() => validateWhere(P, [{ link: "bookings", exists: true, where: [{ link: "class", exists: true }] }], ALL), /can't contain another link/);

@@ -106,9 +106,10 @@ export function matchPeople(clients: ClientRec[], leads: LeadRec[], decisions: D
   return idx;
 }
 
-export type Stage = "lead" | "member" | "lapsed" | "client";
+export type Stage = "lead" | "contact" | "member" | "lapsed" | "client";
 export interface StageFacts {
-  kind: "client" | "lead";
+  /** contact = only Inbox-only lead records: someone who messaged, kept off the leads board. */
+  kind: "client" | "lead" | "contact";
   activeMembership: boolean;
   /** An active package with sessions left (or unlimited). */
   activePackage: boolean;
@@ -121,6 +122,7 @@ export interface StageFacts {
 /** The stage rule, written once. describe.ts shows the same rule to Adonis in words. */
 export function personStage(f: StageFacts): Stage {
   if (f.kind === "lead") return "lead";
+  if (f.kind === "contact") return "contact";
   const recent = f.lastVisit !== null && f.lastVisit >= addDays(f.today, -30);
   if (f.activeMembership || f.activePackage || recent) return "member";
   if (f.lastVisit !== null && f.futureBookings === 0) return "lapsed";

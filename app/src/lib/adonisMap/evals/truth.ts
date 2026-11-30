@@ -80,7 +80,8 @@ export function computeTruth(a: { gymId: number; clinicId: number; today: string
     }
   }
 
-  const leadRows = sq.prepare("SELECT created_at, source FROM leads").all() as { created_at: number; source: string }[];
+  // Lead counts leave out Inbox-only DM contacts, as every lead figure does.
+  const leadRows = sq.prepare("SELECT created_at, source FROM leads WHERE inbox_only = 0").all() as { created_at: number; source: string }[];
   const leadWeeks = new Map<string, number>();
   for (const r of leadRows) {
     const d = dublinDate(r.created_at);
@@ -89,9 +90,10 @@ export function computeTruth(a: { gymId: number; clinicId: number; today: string
     leadWeeks.set(k, (leadWeeks.get(k) ?? 0) + 1);
   }
 
-  const paidThisMonth = (sq.prepare("SELECT amount_cents, paid_at FROM offer_orders WHERE status = 'paid' AND paid_at IS NOT NULL").all() as { amount_cents: number; paid_at: number }[])
+  // Paid offer orders net of partial refunds; a full refund (status refunded) takes nothing.
+  const paidThisMonth = (sq.prepare("SELECT amount_cents - refunded_cents AS kept_cents, paid_at FROM offer_orders WHERE status = 'paid' AND paid_at IS NOT NULL").all() as { kept_cents: number; paid_at: number }[])
     .filter((r) => dublinDate(r.paid_at).slice(0, 7) === today.slice(0, 7))
-    .reduce((s, r) => s + r.amount_cents / 100, 0);
+    .reduce((s, r) => s + r.kept_cents / 100, 0);
 
   const persons = loadRows(makeLoadCtx(a.gymId, ALL_MODULES), "Person");
   const autumnMembers = persons.filter((p) => p.campaign === "Autumn reset" && p.stage === "member").length;

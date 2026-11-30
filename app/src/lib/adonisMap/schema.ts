@@ -6,7 +6,7 @@
 import { isModuleOn } from "@/lib/features";
 import type { FieldDef, TypeDef, TypeName } from "./types";
 
-export const STAGES = ["lead", "member", "lapsed", "client"] as const;
+export const STAGES = ["lead", "contact", "member", "lapsed", "client"] as const;
 export const BOOKING_STATUSES = ["booked", "attended", "no_show", "cancelled"] as const;
 export const CHANNELS = ["email", "sms", "whatsapp", "messenger", "instagram", "call", "manual", "system"] as const;
 
@@ -23,8 +23,8 @@ const toPerson = { name: "person", target: "Person" as const, from: "personId", 
 export const TYPE_DEFS: Record<TypeName, TypeDef> = {
   Person: {
     name: "Person",
-    about: "One human: a client, or a lead who isn't a client yet. A lead and a client who are the same human are one Person.",
-    idHint: "c:12 is client 12; l:40 is lead 40 with no client record",
+    about: "One human: a client, a lead who isn't a client yet, or a contact (someone who only messaged and is kept off the leads board). A lead and a client who are the same human are one Person. Count leads with kind lead; contacts are not leads.",
+    idHint: "c:12 is client 12; l:40 is lead 40 (or a contact) with no client record",
     dateField: null,
     maxRows: PEOPLE_ROWS,
     fields: [
@@ -32,9 +32,9 @@ export const TYPE_DEFS: Record<TypeName, TypeDef> = {
       { name: "firstName", type: "text", about: "First name" },
       { name: "email", type: "text", about: "Email" },
       { name: "phone", type: "text", about: "Phone" },
-      { name: "kind", type: "enum", values: ["client", "lead"], about: "client, or lead only" },
+      { name: "kind", type: "enum", values: ["client", "lead", "contact"], about: "client, lead only, or contact (messaged only, not on the leads board)" },
       { name: "stage", type: "enum", values: STAGES, computed: true, about: "See the stage rule" },
-      { name: "pipelineStage", type: "text", about: "Stage on the leads board, from their latest lead record" },
+      { name: "pipelineStage", type: "text", about: "Stage on the leads board, from their latest lead record on the board; null for contacts" },
       { name: "source", type: "text", about: "Where their latest lead came from, e.g. facebook, website" },
       { name: "campaign", type: "text", about: "Campaign named on their latest lead" },
       { name: "leadScore", type: "number", about: "Readiness to buy, 0-100, from their latest scored lead" },
@@ -44,7 +44,7 @@ export const TYPE_DEFS: Record<TypeName, TypeDef> = {
       { name: "lastVisit", type: "date", computed: true, about: "Last attended class or completed appointment" },
       { name: "visits30d", type: "number", computed: true, about: "Visits in the last 30 days" },
       { name: "futureBookings", type: "number", computed: true, about: "Booked classes or appointments from today on" },
-      { name: "lifetimeSpendEur", type: "number", computed: true, about: "Paid online orders, completed appointment prices and package prices" },
+      { name: "lifetimeSpendEur", type: "number", computed: true, about: "Paid online orders (offers net of refunds, gift vouchers), completed appointment prices and package prices" },
       { name: "lastContactedAt", type: "datetime", computed: true, about: "Last message we sent them" },
       { name: "lastMessageAt", type: "datetime", computed: true, about: "Last message either way" },
       { name: "possibleMatches", type: "number", computed: true, about: "Other records that may be the same person, waiting for staff" },
@@ -139,15 +139,17 @@ export const TYPE_DEFS: Record<TypeName, TypeDef> = {
   },
   Order: {
     name: "Order",
-    about: "Something bought online through Stripe.",
-    idHint: "o:3",
+    about: "Something bought online through Stripe: an offer from a campaign page, or a gift voucher. Money taken = the sum of amountEur over paid orders.",
+    idHint: "o:3 is an offer order; v:2 is a gift voucher order",
     dateField: null,
     // No date field to narrow a load by, so the people-sized cap: a busy business never loses Person lookups to it.
     maxRows: PEOPLE_ROWS,
     fields: [
-      { name: "offer", type: "text", about: "Offer name" },
-      { name: "amountEur", type: "number", about: "Amount" },
-      { name: "status", type: "enum", values: ["pending", "paid", "expired", "refunded", "failed"], about: "pending or expired = checkout started, not paid" },
+      { name: "kind", type: "enum", values: ["offer", "voucher"], about: "Offer order or gift voucher" },
+      { name: "offer", type: "text", about: "Offer name, or Gift voucher" },
+      { name: "amountEur", type: "number", about: "Amount kept: paid less any refund" },
+      { name: "refundedEur", type: "number", about: "Amount refunded" },
+      { name: "status", type: "enum", values: ["pending", "paid", "expired", "refunded", "failed"], about: "pending or expired = checkout started, not paid; refunded = refunded in full. Gift vouchers are listed once paid" },
       { name: "createdAt", type: "datetime", about: "Checkout started" },
       { name: "paidAt", type: "datetime", about: "Paid" },
       { name: "personId", type: "text", about: "The buyer's Person; null when they match no one" },

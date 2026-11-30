@@ -231,17 +231,35 @@ function orderPerson(p: PeopleData, r: { client_id: number | null; email: string
   return null;
 }
 
+/**
+ * Offer orders, net of refunds (a full refund is status refunded and nets to
+ * 0), plus paid gift voucher orders. Summing amountEur over paid orders gives
+ * the money taken online.
+ */
 function loadOrders(lc: LoadCtx): Row[] {
   const p = people(lc);
-  const rows = lc.sq.prepare("SELECT o.id, o.amount_cents, o.status, o.created_at, o.paid_at, o.email, o.name, o.phone, o.client_id, f.title FROM offer_orders o LEFT JOIN offers f ON f.id = o.offer_id").all() as { id: number; amount_cents: number; status: string; created_at: number; paid_at: number | null; email: string | null; name: string | null; phone: string | null; client_id: number | null; title: string | null }[];
-  return rows.map((r) => {
+  const rows = lc.sq.prepare("SELECT o.id, o.amount_cents, o.refunded_cents, o.status, o.created_at, o.paid_at, o.email, o.name, o.phone, o.client_id, f.title FROM offer_orders o LEFT JOIN offers f ON f.id = o.offer_id").all() as { id: number; amount_cents: number; refunded_cents: number; status: string; created_at: number; paid_at: number | null; email: string | null; name: string | null; phone: string | null; client_id: number | null; title: string | null }[];
+  const out: Row[] = rows.map((r) => {
     const personId = orderPerson(p, r);
+    const refunded = Math.min(r.amount_cents, Math.max(0, r.refunded_cents ?? 0));
+    const kept = r.status === "refunded" ? 0 : r.amount_cents - refunded;
     return {
-      id: `o:${r.id}`, offer: r.title ?? "Offer", amountEur: r.amount_cents / 100, status: r.status,
+      id: `o:${r.id}`, kind: "offer", offer: r.title ?? "Offer", amountEur: kept / 100,
+      refundedEur: (r.status === "refunded" ? r.amount_cents : refunded) / 100, status: r.status,
       createdAt: dublinDateTime(r.created_at), paidAt: msDateTime(r.paid_at), personId,
       personName: personId ? nameOf(lc, personId) : r.name, email: r.email,
     };
   });
+  const vouchers = lc.sq.prepare("SELECT id, value_cents, status, created_at, paid_at, buyer_name, buyer_email FROM voucher_orders WHERE status = 'paid'").all() as { id: number; value_cents: number; status: string; created_at: number; paid_at: number | null; buyer_name: string; buyer_email: string }[];
+  for (const v of vouchers) {
+    const personId = orderPerson(p, { client_id: null, email: v.buyer_email, phone: null });
+    out.push({
+      id: `v:${v.id}`, kind: "voucher", offer: "Gift voucher", amountEur: v.value_cents / 100, refundedEur: 0, status: v.status,
+      createdAt: dublinDateTime(v.created_at), paidAt: msDateTime(v.paid_at), personId,
+      personName: personId ? nameOf(lc, personId) : v.buyer_name, email: v.buyer_email,
+    });
+  }
+  return out;
 }
 
 // ── Conversation ──
@@ -382,9 +400,11 @@ function loadPersons(lc: LoadCtx): Row[] {
 
   const shared = (pid: string, ls: LeadFull[]) => {
     const latest = ls[0];
+    // The board stage comes from the latest lead on the board: an Inbox-only row is not on it.
+    const onBoard = ls.find((l) => !l.inboxOnly);
     const scored = ls.find((l) => l.leadScore !== null);
     return {
-      pipelineStage: latest?.stageName ?? null, source: latest?.source ?? null, campaign: latest?.campaign ?? null,
+      pipelineStage: onBoard?.stageName ?? null, source: latest?.source ?? null, campaign: latest?.campaign ?? null,
       leadScore: scored?.leadScore ?? null, doNotCall: ls.some((l) => l.doNotCall),
       lifetimeSpendEur: round2(spend.get(pid) ?? 0), lastContactedAt: lastOut.get(pid) ?? null,
       lastMessageAt: lastAny.get(pid) ?? null, possibleMatches: reviews.get(pid) ?? 0,
@@ -408,8 +428,10 @@ function loadPersons(lc: LoadCtx): Row[] {
   for (const [pid, ls] of leadsOf) {
     if (!pid.startsWith("l:")) continue;
     const l = ls[0];
+    // Only Inbox-only records (a DM sender kept off the board): a contact, not a lead.
+    const kind = ls.every((x) => x.inboxOnly) ? "contact" : "lead";
     rows.push({
-      id: pid, name: leadDisplayName(l), firstName: l.firstName, email: l.email, phone: l.phone, kind: "lead", stage: "lead",
+      id: pid, name: leadDisplayName(l), firstName: l.firstName, email: l.email, phone: l.phone, kind, stage: personStage({ kind, activeMembership: false, activePackage: false, lastVisit: null, futureBookings: 0, today }),
       createdAt: dublinDate(l.createdAt), joinedAt: null, lastVisit: null, visits30d: 0, futureBookings: 0, ...shared(pid, ls),
     });
   }

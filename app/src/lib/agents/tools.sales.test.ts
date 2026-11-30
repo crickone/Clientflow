@@ -179,7 +179,7 @@ const requireLocal = createRequire(import.meta.url);
     );
     const fenced = healthResult.text.slice(openIdx + openTag.length, closeIdx).trim();
     const healthPayload = JSON.parse(fenced);
-    assert.equal(healthPayload.stage, "new_lead", "get_lead_health reports the current stage");
+    assert.equal(healthPayload.stage, "New lead", "get_lead_health reports the current stage BY THE TENANT'S DB STAGE NAME, the same as list_leads");
     assert.equal(healthPayload.lastInboundSnippet, injection, "the exact inbound snippet is surfaced (fenced)");
     assert.equal(typeof healthPayload.daysSinceLastTouch, "number", "daysSinceLastTouch is computed");
 
@@ -240,6 +240,12 @@ const requireLocal = createRequire(import.meta.url);
       "hot_lead",
       "the frozen legacy pipelineStage column is still dual-written by setStageToId's writeStageId (Task 5) — stays valid for not-yet-migrated readers",
     );
+
+    // get_lead_health follows the live column (stageId), not the frozen legacy text.
+    db.update(leads).set({ pipelineStage: "new_lead" }).where(eq(leads.id, leadRow.id)).run();
+    const movedHealth = getLeadHealthTool(ctx, { leadId: leadRow.id }).text;
+    const movedPayload = JSON.parse(movedHealth.slice(movedHealth.indexOf(openTag) + openTag.length, movedHealth.indexOf(closeTag)).trim());
+    assert.equal(movedPayload.stage, "Hot lead", "get_lead_health reads the live column name via stageId, even when the legacy text disagrees");
 
     // ── list_leads stage FILTER (Task 9's other changed path) — now resolves
     // the model's stage NAME to the tenant's real pipeline_stages id and

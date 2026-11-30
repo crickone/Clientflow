@@ -37,7 +37,7 @@ assert.equal(modulesFrom({ products: false }).products, false);
 const full = describeMap(availableTypes(ALL_MODULES));
 assert.ok(full.length <= 6000, `map summary is ${full.length} chars; keep it at or under 6000 (about 1,500 tokens)`);
 for (const n of TYPE_NAMES) assert.ok(full.includes(`${n}:`), `summary names ${n}`);
-assert.ok(full.includes("stage:enum(lead|member|lapsed|client)*"), "worked-out fields are starred");
+assert.ok(full.includes("stage:enum(lead|contact|member|lapsed|client)*"), "worked-out fields are starred");
 assert.ok(full.includes("use the map tools"), "summary ends with the routing rule");
 const noComms = describeMap(availableTypes({ ...ALL_MODULES, communication: false }));
 assert.ok(!noComms.includes("Conversation"), "no Conversation type or link when communication is off");

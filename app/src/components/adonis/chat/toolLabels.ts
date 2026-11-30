@@ -53,6 +53,7 @@ export const TOOL_LABEL: Record<string, string> = {
   draft_campaign_asset: "Drafting the next asset",
   approve_campaign_asset: "Saving the asset",
   get_campaign: "Checking the campaign",
+  get_campaign_results: "Reading the campaign results",
   launch_campaign: "Launching the campaign",
   list_blog_posts: "Checking the blog",
   draft_blog_post: "Drafting the blog post",

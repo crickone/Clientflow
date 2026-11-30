@@ -21,6 +21,8 @@ export interface LeadFull extends LeadRec {
   doNotCall: boolean;
   createdAt: number;
   stageName: string | null;
+  /** A DM sender kept off the leads board (leads.inbox_only): a contact, never counted as a lead. */
+  inboxOnly: boolean;
 }
 export interface PeopleData {
   clients: ClientFull[];
@@ -50,18 +52,18 @@ export function loadPeopleData(sq: Sqlite): PeopleData {
   const leads: LeadFull[] = (sq
     .prepare(
       `SELECT l.id, l.first_name, l.last_name, l.email, l.phone, l.client_id, l.source, l.campaign, l.lead_score,
-              l.do_not_call, l.created_at, COALESCE(ps.name, l.pipeline_stage) AS stage_name
+              l.do_not_call, l.created_at, COALESCE(ps.name, l.pipeline_stage) AS stage_name, l.inbox_only
          FROM leads l LEFT JOIN pipeline_stages ps ON ps.id = l.stage_id`,
     )
     .all() as {
       id: number; first_name: string | null; last_name: string | null; email: string | null; phone: string | null;
       client_id: number | null; source: string | null; campaign: string | null; lead_score: number | null;
-      do_not_call: number; created_at: number; stage_name: string | null;
+      do_not_call: number; created_at: number; stage_name: string | null; inbox_only: number;
     }[])
     .map((r) => ({
       id: r.id, firstName: r.first_name, lastName: r.last_name, email: r.email, phone: r.phone, clientId: r.client_id,
       source: r.source, campaign: r.campaign, leadScore: r.lead_score, doNotCall: r.do_not_call === 1,
-      createdAt: r.created_at, stageName: r.stage_name,
+      createdAt: r.created_at, stageName: r.stage_name, inboxOnly: r.inbox_only === 1,
     }));
 
   const decisions: Decision[] = (sq

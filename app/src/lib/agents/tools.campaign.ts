@@ -29,6 +29,11 @@ import {
 } from "@/lib/campaigns/store";
 import type { AssetDef, AssetKind, Campaign, CampaignAsset } from "@/lib/campaigns/store";
 import { parseEmailBody, parseLandingBody, parseSocialBody } from "@/lib/campaigns/assetBody";
+import { getCampaignScoreboard } from "@/lib/campaigns/scoreboardData";
+import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
+import { campaignPageViews, computePanelMetrics } from "@/lib/campaigns/panelMetrics";
+import { campaignFollowUpEmailsSent, getCampaignEmailMetrics } from "@/lib/campaigns/emailMetrics";
+import { landingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
 import type { ToolContext, ToolResult } from "@/lib/agents/toolKit";
 
 /**
@@ -214,6 +219,18 @@ export const CAMPAIGN_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: "get_campaign_results",
+    description:
+      "How a campaign is doing, with the same figures its campaign page shows: page views, leads (enquiries on its board), sales, converts, cash collected, MRR (shown beside cash, never added in), ad spend (Meta, read from the ad account, plus other spend typed in by hand), CAC, ROAS (cash collected / ad spend), cost per lead, and its emails' sends, opens and clicks. Read only. Find it by id, or by name when you don't have the id.",
+    input_schema: {
+      type: "object",
+      properties: {
+        campaignId: { type: "integer", description: "The campaign's id, if you have it." },
+        name: { type: "string", description: "Or part of the campaign's name, if you don't have the id. Leave both out to list recent campaigns with their ids." },
+      },
+    },
+  },
+  {
     name: "launch_campaign",
     description:
       "Launch a campaign once every asset is approved (status 'ready'). Only call this when the operator explicitly asks to launch/go live.",
@@ -258,24 +275,32 @@ function assetPreview(a: CampaignAsset): string {
   return raw.replace(/\s+/g, " ").slice(0, 500);
 }
 
+/**
+ * The campaign a tool call names: by id, else by part of its name. When the
+ * name matches none or several (or neither is given), the recent campaigns
+ * come back as the tool's result instead, so Adonis can pick one by id.
+ */
+function resolveCampaignId(input: Record<string, unknown>): number | ToolResult {
+  const campaignId = Number(input.campaignId);
+  if (campaignId) return campaignId;
+  const name = String(input.name ?? "").trim().toLowerCase();
+  const all = listCampaigns();
+  const matches = name ? all.filter((c) => c.name.toLowerCase().includes(name)) : [];
+  if (matches.length === 1) return matches[0].id;
+  const shown = (matches.length ? matches : all).slice(0, 15);
+  return {
+    text: JSON.stringify({
+      result: matches.length > 1 ? `${matches.length} campaigns match "${input.name}". Pick one by id.` : name ? `No campaign matches "${input.name}". These are the recent ones.` : "Recent campaigns.",
+      campaigns: shown.map((c) => ({ id: c.id, name: c.name, status: c.status, startsOn: c.startsOn, endsOn: c.endsOn })),
+    }),
+  };
+}
+
 /** READ — a campaign and what each of its assets says, so Adonis can check its own drafts. */
 export function getCampaignTool(_ctx: ToolContext, input: Record<string, unknown>): ToolResult {
-  let campaignId = Number(input.campaignId);
-  const name = String(input.name ?? "").trim().toLowerCase();
-  if (!campaignId) {
-    const all = listCampaigns();
-    const matches = name ? all.filter((c) => c.name.toLowerCase().includes(name)) : [];
-    if (matches.length === 1) campaignId = matches[0].id;
-    else {
-      const shown = (matches.length ? matches : all).slice(0, 15);
-      return {
-        text: JSON.stringify({
-          result: matches.length > 1 ? `${matches.length} campaigns match "${input.name}". Pick one by id.` : name ? `No campaign matches "${input.name}". These are the recent ones.` : "Recent campaigns.",
-          campaigns: shown.map((c) => ({ id: c.id, name: c.name, status: c.status, startsOn: c.startsOn, endsOn: c.endsOn })),
-        }),
-      };
-    }
-  }
+  const resolved = resolveCampaignId(input);
+  if (typeof resolved !== "number") return resolved;
+  const campaignId = resolved;
   const campaign = getCampaign(campaignId);
   if (!campaign) return { text: JSON.stringify({ error: `No campaign with id ${campaignId}.` }) };
   const assets = listAssets(campaignId);
@@ -283,6 +308,67 @@ export function getCampaignTool(_ctx: ToolContext, input: Record<string, unknown
     text: JSON.stringify({
       campaign: { id: campaign.id, name: campaign.name, status: campaign.status, startsOn: campaign.startsOn, endsOn: campaign.endsOn, offer: campaign.offer },
       assets: assets.map((a) => ({ id: a.id, kind: a.kind, title: a.title, status: a.status, says: assetPreview(a) })),
+    }),
+  };
+}
+
+const eur = (cents: number | null): number | null => (cents === null ? null : Math.round(cents) / 100);
+
+/**
+ * READ — a campaign's results, the figures its page (/marketing/campaigns/[id])
+ * and the campaigns list show, from the same functions: getCampaignScoreboard
+ * (leads, sales, converts, cash, MRR, CAC, ROAS = cash / ad spend),
+ * campaignAdSpend (Meta + other), campaignPageViews over landingViewsAllTime,
+ * getCampaignEmailMetrics and campaignFollowUpEmailsSent. Figures only: no
+ * customer-written text, so nothing to fence.
+ */
+export async function getCampaignResultsTool(_ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
+  const resolved = resolveCampaignId(input);
+  if (typeof resolved !== "number") return resolved;
+  const campaign = getCampaign(resolved);
+  if (!campaign) return { text: JSON.stringify({ error: `No campaign with id ${resolved}.` }) };
+
+  const assets = listAssets(campaign.id);
+  const buildCents = estimateCampaignTotalCents(assets, await getCampaignBuildModel());
+  const [score, spend] = await Promise.all([getCampaignScoreboard(campaign, buildCents), campaignAdSpend(campaign)]);
+  const pageViews = campaignPageViews({ tracked: landingViewsAllTime(campaign.slug), legacy: campaign.landingViews });
+  const derived = computePanelMetrics({
+    leads: score.leads,
+    sales: score.sales,
+    adSpendCents: score.adSpendCents,
+    upfrontCashCents: score.upfrontCashCents,
+    landingViews: pageViews,
+  });
+
+  return {
+    text: JSON.stringify({
+      campaign: { id: campaign.id, name: campaign.name, status: campaign.status, startsOn: campaign.startsOn, endsOn: campaign.endsOn },
+      pageViews,
+      leads: score.leads,
+      sales: score.sales,
+      converts: score.converts,
+      conversionRatePct: score.conversionRatePct,
+      cashCollectedEur: eur(score.upfrontCashCents),
+      mrrEur: eur(score.mrrCents),
+      adSpend: {
+        totalEur: eur(spend.totalCents),
+        metaEur: eur(spend.metaCents),
+        metaAds: spend.metaAds,
+        otherEur: eur(spend.otherCents),
+        metaNote: spend.metaNote,
+      },
+      cacEur: eur(score.cacCents),
+      roas: score.roas,
+      paidForItself: score.cfaCovered,
+      costPerLeadEur: eur(derived.costPerLeadCents),
+      revenuePerSaleEur: eur(derived.revenuePerSaleCents),
+      viewToLeadPct: derived.viewToLeadPct,
+      email: getCampaignEmailMetrics(assets),
+      followUpEmailsSent: campaignFollowUpEmailsSent(campaign),
+      aiBuildCostEur: eur(buildCents),
+      notes:
+        "ROAS = cash collected / ad spend; null when there is no ad spend. MRR is shown beside cash and never added in. " +
+        "Sales are paid offer orders plus won leads with no order. email is null until a campaign email has been sent.",
     }),
   };
 }

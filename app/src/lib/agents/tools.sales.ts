@@ -3,7 +3,7 @@ import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
-import { leadMessages, leads } from "@/lib/db/schema";
+import { leadMessages, leads, pipelineStages } from "@/lib/db/schema";
 import { addMessage, getLead } from "@/lib/leads";
 import { currentStageRecord, setStageToId } from "@/lib/pipeline/stage";
 import { listStages, listAllStagesOnConn } from "@/lib/pipeline/stageRepo";
@@ -262,6 +262,10 @@ export function getLeadHealthTool(ctx: ToolContext, input: Record<string, unknow
     .orderBy(desc(leadMessages.createdAt))
     .all();
 
+  // The live column name, as list_leads reports it; the frozen legacy text only for a lead with no stageId.
+  const stageRow = lead.stageId != null ? db.select({ name: pipelineStages.name }).from(pipelineStages).where(eq(pipelineStages.id, lead.stageId)).get() : undefined;
+  const stage = stageRow?.name ?? lead.pipelineStage;
+
   const lastTouch = messages[0] ?? null;
   const daysSinceLastTouch = lastTouch ? Math.floor((Date.now() - lastTouch.createdAt.getTime()) / DAY) : null;
   const lastInbound = messages.find((m) => m.direction === "inbound") ?? null;
@@ -274,7 +278,7 @@ export function getLeadHealthTool(ctx: ToolContext, input: Record<string, unknow
       JSON.stringify({
         leadId: lead.id,
         name: leadName(lead),
-        stage: lead.pipelineStage,
+        stage,
         daysSinceLastTouch,
         lastTouchAt: lastTouch ? lastTouch.createdAt.toISOString() : null,
         lastInboundSnippet: lastInbound ? lastInbound.content.slice(0, 500) : null,
