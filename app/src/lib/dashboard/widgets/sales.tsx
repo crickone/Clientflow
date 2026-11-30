@@ -21,6 +21,7 @@ import {
   wonLeadsIn,
   wonLostSeries,
 } from "../metrics/salesQueries";
+import { campaignLeadsByLabelIn } from "../metrics/marketingQueries";
 import { pct } from "../metrics/stats";
 import { deltaPct } from "../range";
 import type { WidgetCtx, WidgetImpl } from "../types";
@@ -195,9 +196,8 @@ export const SALES_WIDGETS = {
   "sales.leadsByCampaign": {
     href: "/marketing/campaigns",
     async load(ctx) {
-      const counts = new Map<string, number>();
-      for (const l of await created(ctx)) if (l.campaign) counts.set(l.campaign, (counts.get(l.campaign) ?? 0) + 1);
-      return topNWithOther([...counts].map(([label, value]) => ({ label, value })), 8);
+      // As the campaign pages count them (campaignLeadScope + campaignLeadCount).
+      return topNWithOther(campaignLeadsByLabelIn(ctx.range.fromMs, ctx.range.toMs), 8);
     },
     render: (rows) => <BarListView rows={rows} empty="No campaign leads in this period." />,
   },

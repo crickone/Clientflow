@@ -60,6 +60,42 @@ export function campaignLeadCountsIn(fromMs: number, toMs: number): Map<number, 
 }
 
 /**
+ * Leads in range with a campaign label that belongs to no campaign here (a
+ * lead-ad label sent by an intake integration) and that sit on no
+ * campaign's board, with their label.
+ */
+function unmatchedCampaignLeadRows(campaigns: Campaign[], fromMs: number, toMs: number): Array<CampaignLeadRow & { label: string }> {
+  const boards = db
+    .select({ id: schema.pipelines.id, campaignId: schema.pipelines.campaignId })
+    .from(schema.pipelines)
+    .where(isNotNull(schema.pipelines.campaignId))
+    .all();
+  const boardIds = boards.map((b) => b.id);
+  const boardCampaignIds = new Set(boards.map((b) => b.campaignId as number));
+  // Names counted by the name fallback (campaigns with no board).
+  const fallbackNames = campaigns.filter((c) => !boardCampaignIds.has(c.id)).map((c) => c.name);
+  return db
+    .select({
+      id: schema.leads.id,
+      clientId: schema.leads.clientId,
+      source: schema.leads.source,
+      inboxOnly: schema.leads.inboxOnly,
+      label: schema.leads.campaign,
+    })
+    .from(schema.leads)
+    .where(
+      and(
+        isNotNull(schema.leads.campaign),
+        inRange(fromMs, toMs),
+        fallbackNames.length ? notInArray(schema.leads.campaign, fallbackNames) : undefined,
+        boardIds.length ? notInArray(schema.leads.pipelineId, boardIds) : undefined,
+      ),
+    )
+    .all()
+    .map((r) => ({ ...r, label: r.label as string }));
+}
+
+/**
  * All campaign leads in range: every campaign's leads (campaignLeadsIn), plus
  * leads with a campaign label that belongs to no campaign here (a lead-ad
  * label sent by an intake integration) and that sit on no campaign's board.
@@ -69,25 +105,29 @@ export function countCampaignLeadsIn(fromMs: number, toMs: number): number {
   const campaigns = listCampaigns();
   let total = 0;
   for (const c of campaigns) total += campaignLeadsIn(c, fromMs, toMs);
+  return total + campaignLeadCount(unmatchedCampaignLeadRows(campaigns, fromMs, toMs), []);
+}
 
-  const boards = db
-    .select({ id: schema.pipelines.id, campaignId: schema.pipelines.campaignId })
-    .from(schema.pipelines)
-    .where(isNotNull(schema.pipelines.campaignId))
-    .all();
-  const boardIds = boards.map((b) => b.id);
-  const boardCampaignIds = new Set(boards.map((b) => b.campaignId as number));
-  // Names counted by the name fallback above (campaigns with no board).
-  const fallbackNames = campaigns.filter((c) => !boardCampaignIds.has(c.id)).map((c) => c.name);
-  const unmatched = leadRowsWhere(
-    and(
-      isNotNull(schema.leads.campaign),
-      inRange(fromMs, toMs),
-      fallbackNames.length ? notInArray(schema.leads.campaign, fallbackNames) : undefined,
-      boardIds.length ? notInArray(schema.leads.pipelineId, boardIds) : undefined,
-    ),
-  );
-  return total + campaignLeadCount(unmatched, []);
+/**
+ * Leads in range per campaign, as the campaign pages count them
+ * (campaignLeadsIn, under the campaign's name), plus leads whose campaign
+ * label matches no campaign here, under that label. Zero rows are left out.
+ */
+export function campaignLeadsByLabelIn(fromMs: number, toMs: number): { label: string; value: number }[] {
+  const campaigns = listCampaigns();
+  const out = new Map<string, number>();
+  const add = (label: string, n: number) => {
+    if (n > 0) out.set(label, (out.get(label) ?? 0) + n);
+  };
+  for (const c of campaigns) add(c.name, campaignLeadsIn(c, fromMs, toMs));
+  const byLabel = new Map<string, CampaignLeadRow[]>();
+  for (const r of unmatchedCampaignLeadRows(campaigns, fromMs, toMs)) {
+    const list = byLabel.get(r.label) ?? [];
+    list.push(r);
+    byLabel.set(r.label, list);
+  }
+  for (const [label, rows] of byLabel) add(label, campaignLeadCount(rows, []));
+  return [...out].map(([label, value]) => ({ label, value }));
 }
 
 export type ScoredCampaign = { campaign: CampaignRow; score: Scoreboard };

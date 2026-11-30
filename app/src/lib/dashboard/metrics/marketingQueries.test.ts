@@ -99,6 +99,11 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(perCampaign.get(autumnId), 1, "board leads, inbox-only and unfinished checkout left out");
       assert.equal(q.campaignLeadsIn(camp("Autumn"), from, to), 1);
       assert.equal(q.countCampaignLeadsIn(from - 30 * DAY, from - 20 * DAY), 0, "range applies");
+      // The dashboard's leads-by-campaign bars: per campaign as the campaign pages
+      // count them (Autumn's unlabelled board lead included), plus an unmatched label.
+      const byLabel = Object.fromEntries(q.campaignLeadsByLabelIn(from, to).map((r) => [r.label, r.value]));
+      assert.deepEqual(byLabel, { Spring: 2, Autumn: 1, "Lead ad April": 1 }, "per campaign by its leads, an unmatched label kept, inbox-only left out");
+      assert.deepEqual(q.campaignLeadsByLabelIn(from - 30 * DAY, from - 20 * DAY), [], "range applies");
 
       const scored = await q.scoredCampaigns();
       assert.deepEqual(scored.map((s) => s.campaign.name).sort(), ["Autumn", "Old", "Spring"], "active + complete only");
