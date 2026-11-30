@@ -10,8 +10,11 @@
 //     browser's id, the page address and an fbc built from the ad's fbclid
 //   - a token for another site, a tampered or expired one, and an unknown
 //     host send nothing
+//   - the page address is origin, path and fbclid only; one on another
+//     host is dropped (no referer fallback)
 //   - a known visitor (signed up earlier, consented) carries hashed email and
-//     our lead id; the known cookie is ignored once consent is gone
+//     our lead id; the known cookie is ignored once consent is gone or after
+//     30 days, and a response to a visitor without consent clears it
 import assert from "node:assert/strict";
 import Module from "node:module";
 import { createRequire } from "node:module";
@@ -86,6 +89,7 @@ process.env.EMAIL_TOKEN_SECRET = "test-view-content-route-secret";
         }),
       );
       assert.equal(res.status, 204, "always 204");
+      return res;
     };
     const rows = () => controlSqlite.prepare("SELECT event_key, event_name, payload FROM capi_events WHERE tenant_id = ?").all(tid) as Array<{ event_key: string; event_name: string; payload: string }>;
     const page = `https://${host}/c/black-friday?k=abc&fbclid=IwAR0adclick12345`;
@@ -103,7 +107,7 @@ process.env.EMAIL_TOKEN_SECRET = "test-view-content-route-secret";
     assert.equal(ev.event_name, "ViewContent");
     assert.equal(ev.event_id, e1, "the browser Pixel's id, so Meta keeps one");
     assert.equal(ev.action_source, "website");
-    assert.equal(ev.event_source_url, page);
+    assert.equal(ev.event_source_url, `https://${host}/c/black-friday?fbclid=IwAR0adclick12345`, "origin, path and fbclid only: no access key");
     assert.deepEqual(ev.custom_data, params, "the fields the page signed");
     assert.match(ev.user_data.fbc, /^fb\.1\.\d{13}\.IwAR0adclick12345$/, "fbc from the ad click's fbclid");
     assert.equal(ev.user_data.client_user_agent, "Mozilla/5.0 (iPhone)");
@@ -121,7 +125,8 @@ process.env.EMAIL_TOKEN_SECRET = "test-view-content-route-secret";
     const e2 = `vc-${randomUUID()}`;
     await post({ token: token(e2), u: "https://elsewhere.example/c/black-friday?fbclid=IwAR0other99999" }, "aa_ads_consent=1");
     const ev2 = JSON.parse(rows().find((r) => r.event_key.endsWith(e2))!.payload);
-    assert.equal(ev2.event_source_url, `https://${host}/c/black-friday`, "a page address on another host is not trusted; the referer is used");
+    assert.equal(ev2.event_source_url, undefined, "a page address on another host is dropped, referer and all");
+    assert.equal(ev2.user_data.fbc, undefined, "and its fbclid with it");
 
     // A known visitor: signed up earlier with consent.
     const leadId = tdb.insert(schema.leads).values({ source: "landing", sourceLeadId: "landing:1:ada@example.com", firstName: "Ada", email: "ada@example.com" }).returning({ id: schema.leads.id }).get().id;
@@ -135,6 +140,17 @@ process.env.EMAIL_TOKEN_SECRET = "test-view-content-route-secret";
     assert.deepEqual(ev3.user_data.em, [sha256("ada@example.com")], "hashed email");
     assert.deepEqual(ev3.user_data.external_id, [sha256(`${tid}-lead-${leadId}`)], "our lead id, hashed");
     assert.ok(!JSON.stringify(ev3).includes("ada@example.com"), "never the raw email");
+
+    // The claim expires with the cookie (30 days).
+    const old = knownVisitorCookie(tid, leadId, true, Date.now() - 31 * 24 * 60 * 60 * 1000)!.split(";")[0];
+    assert.equal(knownVisitorLeadId(`aa_ads_consent=1; ${old}`, tid), null, "an expired claim is ignored");
+    assert.match(knownVisitorCookie(tid, leadId, true)!, /Max-Age=2592000; HttpOnly; SameSite=Lax; Secure$/);
+
+    // Declined or withdrawn: our response clears the cookie (the browser cannot, it is HttpOnly).
+    const withdrawn = await post({ token: token(`vc-${randomUUID()}`), u: page }, known);
+    assert.match(String(withdrawn.headers.get("set-cookie")), /^aa_known=; Path=\/; Max-Age=0; HttpOnly/);
+    const stillConsented = await post({ token: token(`vc-${randomUUID()}`), u: page }, `aa_ads_consent=1; ${known}`);
+    assert.equal(stillConsented.headers.get("set-cookie"), null, "kept while consent stands");
 
     console.log("view-content: consent only, once per page view, browser id, fbc from fbclid, bad tokens and hosts refused, known visitors matched; all checks passed.");
   } finally {

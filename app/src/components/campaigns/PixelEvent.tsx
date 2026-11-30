@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 
 import { whenAdsConsented, whenPixelLoaded } from "@/components/cms/adsConsent";
+import { cleanEventUrl } from "@/lib/facebook/eventUrl";
 
 declare global {
   interface Window {
@@ -50,7 +51,8 @@ export function PixelEvent({ name, eventId, params, serverToken }: { name: strin
               method: "POST",
               keepalive: true,
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ token, u: window.location.href }),
+              // Origin, path and fbclid only, as the server render sends (lib/facebook/eventUrl.ts).
+              body: JSON.stringify({ token, u: cleanEventUrl(window.location.href) }),
             }).catch(() => undefined);
           } catch {
             /* the server copy is optional */

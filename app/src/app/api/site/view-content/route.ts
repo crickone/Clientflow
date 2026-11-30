@@ -3,7 +3,7 @@ import { siteRequestHost } from "@/lib/cms/requestHost";
 import { clientIp, rateLimit } from "@/lib/rateLimit";
 import { isBot } from "@/lib/analytics/pageViews";
 import { adContextFromHeaders, queueFunnelEvent } from "@/lib/facebook/capi";
-import { knownVisitorPerson } from "@/lib/facebook/knownVisitor";
+import { clearKnownVisitorCookie, isSecureRequest, knownVisitorPerson } from "@/lib/facebook/knownVisitor";
 import { verifyViewContentToken } from "@/lib/facebook/viewContentToken";
 
 export const dynamic = "force-dynamic";
@@ -26,39 +26,47 @@ const SITE_LIMIT_PER_MIN = 300;
  * one page view sends one event however often this is called. Always 204.
  */
 export async function POST(req: Request) {
+  // Always 204. A visitor who declined or withdrew loses the known-visitor
+  // cookie here too (it is HttpOnly, so only a response can clear it).
+  const done = () => {
+    const clear = clearKnownVisitorCookie(req.headers.get("cookie"), isSecureRequest(req));
+    return clear ? new Response(null, { status: 204, headers: { "Set-Cookie": clear } }) : NO_CONTENT();
+  };
   try {
     const ip = clientIp(req);
-    if (!rateLimit(`view-content:${ip}`, 30, 60_000).ok) return NO_CONTENT();
-    if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_CHARS) return NO_CONTENT();
-    if (isBot(req.headers.get("user-agent"))) return NO_CONTENT();
+    if (!rateLimit(`view-content:${ip}`, 30, 60_000).ok) return done();
+    if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_CHARS) return done();
+    if (isBot(req.headers.get("user-agent"))) return done();
     const host = siteRequestHost();
     const site = resolvePublicSite({ host, siteParam: null });
-    if (!site || site.resolvedVia !== "host") return NO_CONTENT();
-    if (!rateLimit(`view-content:site:${site.site.id}`, SITE_LIMIT_PER_MIN, 60_000).ok) return NO_CONTENT();
+    if (!site || site.resolvedVia !== "host") return done();
+    if (!rateLimit(`view-content:site:${site.site.id}`, SITE_LIMIT_PER_MIN, 60_000).ok) return done();
 
     const text = await req.text();
-    if (text.length > MAX_BODY_CHARS) return NO_CONTENT();
+    if (text.length > MAX_BODY_CHARS) return done();
     let body: { token?: unknown; u?: unknown } | null = null;
     try {
       body = JSON.parse(text);
     } catch {
-      return NO_CONTENT();
+      return done();
     }
     const claim = verifyViewContentToken(String(body?.token ?? ""));
-    if (!claim || claim.tenantId !== site.tenantId || claim.siteId !== site.site.id) return NO_CONTENT();
+    if (!claim || claim.tenantId !== site.tenantId || claim.siteId !== site.site.id) return done();
 
-    // The page's own address (with an ad click's fbclid), only when it is on this site's host.
-    let pageUrl: string | null = null;
-    if (typeof body?.u === "string") {
+    // The page's own address (with an ad click's fbclid), only when it is on
+    // this site's host. An address on another host is dropped, referer and
+    // all (null); none sent at all falls back to the referer (undefined).
+    let pageUrl: string | null | undefined = undefined;
+    if (body?.u !== undefined) {
       try {
-        const u = new URL(body.u);
-        if (normalizeHost(u.host) === normalizeHost(host ?? "")) pageUrl = u.toString();
+        const u = new URL(String(body.u));
+        pageUrl = normalizeHost(u.host) === normalizeHost(host ?? "") ? u.toString() : null;
       } catch {
         pageUrl = null;
       }
     }
     const ctx = adContextFromHeaders(req.headers, ip, pageUrl);
-    if (!ctx.consent) return NO_CONTENT();
+    if (!ctx.consent) return done();
     queueFunnelEvent({
       tenantId: claim.tenantId,
       siteId: claim.siteId,
@@ -71,5 +79,5 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("[capi] view-content beacon failed", err);
   }
-  return NO_CONTENT();
+  return done();
 }

@@ -21,11 +21,27 @@ import { ADS_CONSENT_COOKIE, cookieValue, externalIdFor, type Person } from "./c
 export const KNOWN_VISITOR_COOKIE = "aa_known";
 const MAX_AGE_S = 30 * 24 * 60 * 60;
 
-/** The Set-Cookie value for a consented visitor who just became lead `leadId`. Null without a signing secret. */
-export function knownVisitorCookie(tenantId: number, leadId: number, secure: boolean): string | null {
-  const token = signTokenPayload({ k: "known", t: tenantId, l: leadId });
+/**
+ * The Set-Cookie value for a consented visitor who just became lead `leadId`.
+ * The signed claim expires with the cookie (30 days), so a copied value stops
+ * working too. Null without a signing secret.
+ */
+export function knownVisitorCookie(tenantId: number, leadId: number, secure: boolean, now = Date.now()): string | null {
+  const token = signTokenPayload({ k: "known", t: tenantId, l: leadId, x: now + MAX_AGE_S * 1000 });
   if (!token) return null;
   return `${KNOWN_VISITOR_COOKIE}=${token}; Path=/; Max-Age=${MAX_AGE_S}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
+}
+
+/**
+ * The Set-Cookie value that removes the known-visitor cookie, when the
+ * request carries it but no longer carries consent (the visitor declined or
+ * withdrew). The browser cannot clear it itself (HttpOnly), so every response
+ * of ours that sees this clears it. Null when there is nothing to clear.
+ */
+export function clearKnownVisitorCookie(cookieHeader: string | null | undefined, secure: boolean): string | null {
+  if (!cookieValue(cookieHeader, KNOWN_VISITOR_COOKIE)) return null;
+  if (cookieValue(cookieHeader, ADS_CONSENT_COOKIE) === "1") return null;
+  return `${KNOWN_VISITOR_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
 }
 
 /** Whether a request came over https (directly, or behind the proxy). */
@@ -34,11 +50,12 @@ export function isSecureRequest(req: Request): boolean {
 }
 
 /** The lead id a consented visitor's cookie names for this business, else null. */
-export function knownVisitorLeadId(cookieHeader: string | null | undefined, tenantId: number): number | null {
+export function knownVisitorLeadId(cookieHeader: string | null | undefined, tenantId: number, now = Date.now()): number | null {
   if (cookieValue(cookieHeader, ADS_CONSENT_COOKIE) !== "1") return null;
   const raw = cookieValue(cookieHeader, KNOWN_VISITOR_COOKIE);
   const p = raw ? readTokenPayload(raw) : null;
   if (!p || p.k !== "known" || Number(p.t) !== tenantId) return null;
+  if (!(Number(p.x) > now)) return null;
   const leadId = Number(p.l);
   return Number.isInteger(leadId) && leadId > 0 ? leadId : null;
 }
