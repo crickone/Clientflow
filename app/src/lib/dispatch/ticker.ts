@@ -20,7 +20,7 @@ import { dispatchReminders } from "@/lib/reminders";
 import { syncWearablesIfStale } from "@/lib/wearables/store";
 import { scoreLeadsIfDue } from "@/lib/leadScore";
 import { processDueLeads } from "@/lib/facebook/leadQueue";
-import { processDueCapiEvents } from "@/lib/facebook/capi";
+import { checkMetaCountsIfDue, processDueCapiEvents } from "@/lib/facebook/capi";
 import { resealAllSecrets } from "@/lib/security/resealSecrets";
 import { dispatchDueVoucherGifts } from "@/lib/vouchers/deliver";
 
@@ -186,6 +186,12 @@ export async function runDispatchOnce(): Promise<DispatchSummary> {
     await processDueCapiEvents();
   } catch (err) {
     console.error("[dispatch] conversions api send failed:", err);
+  }
+  // Once a day per Pixel: are Meta's own counts showing the events we send?
+  try {
+    await checkMetaCountsIfDue();
+  } catch (err) {
+    console.error("[dispatch] meta count check failed:", err);
   }
   return summary;
 }

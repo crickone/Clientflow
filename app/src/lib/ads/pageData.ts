@@ -4,6 +4,7 @@ import { getCurrentMembership } from "@/lib/auth";
 import { getChromeLogoSrc } from "@/lib/branding";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { listAdAccounts } from "@/lib/facebook/grants";
+import { metaUncountedEvents } from "@/lib/facebook/capi";
 import { getPostingPage, listFacebookPages } from "@/lib/facebook/pages";
 import { listCarousels } from "@/lib/image/carousels";
 import { getLibraryAsset, listLibraryAssets } from "@/lib/image/library";
@@ -76,7 +77,7 @@ export function adPreviewData(
   };
 }
 
-export function builderData(): { adAccounts: BuilderAdAccount[]; designs: BuilderDesign[]; photos: BuilderPhoto[]; brand: BuilderBrand; videoAds: BuilderVideoAd[]; libraryVideos: BuilderLibraryVideo[]; marketingCampaigns: BuilderMarketingCampaign[] } {
+export function builderData(): { adAccounts: BuilderAdAccount[]; designs: BuilderDesign[]; photos: BuilderPhoto[]; brand: BuilderBrand; videoAds: BuilderVideoAd[]; libraryVideos: BuilderLibraryVideo[]; marketingCampaigns: BuilderMarketingCampaign[]; metaUncounted: string[] } {
   const tenantId = getCurrentMembership()!.tenant.id;
   const page = getPostingPage(tenantId, getPreferredPostingPageId(tenantId));
   return {
@@ -106,6 +107,9 @@ export function builderData(): { adAccounts: BuilderAdAccount[]; designs: Builde
       })),
     // For "Part of campaign" (ad_campaigns.campaign_id), newest first.
     marketingCampaigns: listCampaigns().map((c) => ({ id: c.id, name: c.name })),
+    // Events Meta is not counting for this business (the daily check): a new
+    // Sales plan then defaults to View content.
+    metaUncounted: metaUncountedEvents(tenantId),
     brand: {
       pageName: page?.pageName || getBusinessProfile().businessName || "Your Page",
       instagramHandle: listFacebookPages(tenantId).find((p) => p.pageId === page?.pageId)?.igUsername ?? null,

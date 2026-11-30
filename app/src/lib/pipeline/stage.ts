@@ -11,11 +11,11 @@ import { KEEP_ON_REPLY } from "@/lib/automationModel";
 import { alertHotLead } from "@/lib/leadFlows/alerts";
 import { applyColumnEntry } from "@/lib/leadFlows/columnEntry";
 import { stopFlows } from "@/lib/leadFlows/runs";
-import { boundTenantId, getCurrentTenant, runWithTenant } from "@/lib/db/tenant";
+import { runWithTenant } from "@/lib/db/tenant";
 import { EMAIL_MAX_AGE_MS } from "@/lib/notifications/model";
 import { isPositiveReply } from "@/lib/leadFlows/flowPlan";
 import { beginThinkingReplyCheck, queueThinkingNurtureMove, takeReplyCheck } from "@/lib/leadFlows/replies";
-import { queueCrmStage } from "@/lib/facebook/capi";
+import { notifyCrmStage, notifyCrmStageForClient } from "./crmStage";
 import { reopensOnRepeatEnquiry, shouldAdvance, ROLE_TO_LEGACY_KEY, type StageRecord, type StageRole } from "./roles";
 
 export type { StageRole } from "./roles";
@@ -97,17 +97,10 @@ export function writeStageId(leadId: number, stageId: number, note: string, acto
       console.error(`[pipeline] follow-up flows for lead #${leadId} not updated:`, err);
     }
   }
-  // A Facebook lead-ads lead that books, attends or buys: Meta is told, by
-  // its own lead id, so lead ads learn which leads become customers
-  // (lib/facebook/capi.ts). Once per lead and stage. Never breaks the move.
-  if (stage?.role && before?.stageId !== stageId) {
-    try {
-      const lead = db.select({ source: schema.leads.source, sourceLeadId: schema.leads.sourceLeadId }).from(schema.leads).where(eq(schema.leads.id, leadId)).get();
-      if (lead) queueCrmStage(boundTenantId() ?? getCurrentTenant().id, lead, stage.role);
-    } catch (err) {
-      console.error(`[pipeline] conversion-lead event for lead #${leadId} not queued:`, err);
-    }
-  }
+  // A Facebook lead-ads lead entering any column: Meta is told, by its own
+  // lead id, so lead ads learn which leads become customers (conversion
+  // leads, ./crmStage.ts), once per lead and stage within 30 days. Never breaks the move.
+  if (stage && before?.stageId !== stageId) notifyCrmStage(leadId, stage);
   void logActivity("pipeline.stage", note, { leadId });
 }
 
@@ -316,27 +309,36 @@ export function onLeadScored(leadId: number, score: number, nextStep: string | n
   if (currentStageRecord(leadId)?.systemKey) return;
   advanceStage(leadId, "engaged", reason);
 }
+// A booking or payment also tells Meta about every lead-ads lead linked to
+// the client (notifyCrmStageForClient), even when no card moves: a lead in
+// Lost or a custom column that books still booked. Once per lead and stage within 30 days.
 export function onAppointmentBooked(clientId: number, status: string): void {
   const leadId = leadIdForClient(clientId);
-  if (!leadId) return;
-  advanceStage(leadId, "booked");
-  if (status === "completed") advanceStage(leadId, "attended");
-  else if (status === "no_show") advanceStage(leadId, "no_show");
+  if (leadId) {
+    advanceStage(leadId, "booked");
+    if (status === "completed") advanceStage(leadId, "attended");
+    else if (status === "no_show") advanceStage(leadId, "no_show");
+  }
+  notifyCrmStageForClient(clientId, "booked");
+  if (status === "completed") notifyCrmStageForClient(clientId, "attended");
 }
 export function onAppointmentStatus(appointmentId: number, status: string): void {
   if (status !== "completed" && status !== "no_show") return;
   const appt = db.select({ clientId: schema.appointments.clientId }).from(schema.appointments).where(eq(schema.appointments.id, appointmentId)).get();
   if (!appt) return;
   const leadId = leadIdForClient(appt.clientId);
-  if (!leadId) return;
-  advanceStage(leadId, status === "completed" ? "attended" : "no_show");
+  if (leadId) advanceStage(leadId, status === "completed" ? "attended" : "no_show");
+  if (status === "completed") notifyCrmStageForClient(appt.clientId, "attended");
 }
 /** leadId: the card to move when the caller knows it (an online purchase); else the client's first lead. */
 export function onPaymentRecorded(clientId: number, forLeadId?: number): void {
   const leadId = forLeadId ?? leadIdForClient(clientId);
-  if (!leadId) return;
   const row = db.select({ n: sql<number>`count(*)` }).from(schema.payments).where(and(eq(schema.payments.clientId, clientId), gt(schema.payments.amountEur, 0))).get();
   const paid = Number(row?.n ?? 0);
-  if (paid >= 2) advanceStage(leadId, "repeat");
-  else if (paid >= 1) advanceStage(leadId, "won");
+  if (leadId) {
+    if (paid >= 2) advanceStage(leadId, "repeat");
+    else if (paid >= 1) advanceStage(leadId, "won");
+  }
+  if (paid >= 1) notifyCrmStageForClient(clientId, "won", forLeadId);
+  if (paid >= 2) notifyCrmStageForClient(clientId, "repeat", forLeadId);
 }

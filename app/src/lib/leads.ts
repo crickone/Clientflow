@@ -22,6 +22,7 @@ import { defaultAssigneeForNewLead } from "./leadFlows/assignment";
 import { alertNewLead } from "./leadFlows/alerts";
 import type { ConsentSource } from "./leadFlows/consentModel";
 import { currentStageRecord, stageColumns, writeStageId } from "./pipeline/stage";
+import { notifyCrmStage } from "./pipeline/crmStage";
 import { logActivity } from "./queries";
 import { emailKey, findSamePerson, firstNamesCompatible, phoneTail, type PersonKeys } from "./people/samePersonModel";
 import { DM_LEAD_SOURCES, SAME_ENQUIRY_WINDOW_MS } from "./leads/sameEnquiryModel";
@@ -217,6 +218,9 @@ export function upsertLead(input: NormalizedLeadInput): UpsertLeadResult {
   if (!lead.inboxOnly) {
     if (input.bulk) placeImportedLead(lead, null, input.actor, input.bulk);
     else welcomeLead(lead, input.actor);
+    // A lead-ads lead's first column is its first conversion-lead stage
+    // (pipeline/crmStage.ts). A backdated import older than 7 days is not sent.
+    notifyCrmStage(lead.id, stage, input.createdAt ? input.createdAt.getTime() : undefined);
   }
   return { lead, created: true, reopened: false, samePerson: false };
 }
@@ -270,6 +274,7 @@ function fillFromImport(
       .returning()
       .all();
     if (onBoardNow) placeImportedLead(onBoardNow, existing.stageId, input.actor, bulk);
+    if (onBoardNow) notifyCrmStage(id, place.stage);
     reopened = true;
   }
   return { lead: getLead(id) ?? existing, created: false, reopened, samePerson: true, filled: filled || reopened };
@@ -347,11 +352,14 @@ function recordSourceRef(source: string | null, sourceLeadId: string | null, lea
  * current lead-ad id) and its old pair is kept in lead_source_refs. Nothing
  * changes when the enquiry carries no id.
  */
-function adoptEnquiryRef(lead: Lead, source: string, sourceLeadId: string | null): void {
+function adoptEnquiryRef(lead: Lead, source: string, sourceLeadId: string | null, opts: { tellMeta?: boolean } = {}): void {
   if (!sourceLeadId) return;
   if (lead.source === source && lead.sourceLeadId === sourceLeadId) return;
   recordSourceRef(lead.source, lead.sourceLeadId, lead.id);
   db.update(leads).set({ source, sourceLeadId, updatedAt: new Date() }).where(eq(leads.id, lead.id)).run();
+  // The card now carries a lead ad's id: its column is that lead's stage
+  // (pipeline/crmStage.ts). Not when the caller moves it next (that move tells Meta).
+  if (opts.tellMeta !== false && !lead.inboxOnly) notifyCrmStage(lead.id, currentStageRecord(lead.id));
 }
 
 /**
@@ -491,7 +499,7 @@ function reuseSamePersonLead(
     if (!paired) void logActivity("lead.reenquiry", `Enquired again via ${label}`, { leadId: id, source: ctx.source });
     return { lead: fresh(), created: false, reopened: wasInboxOnly, samePerson: true };
   }
-  adoptEnquiryRef(lead, ctx.source, ctx.sourceLeadId);
+  adoptEnquiryRef(lead, ctx.source, ctx.sourceLeadId, { tellMeta: false });
   // Its parked flows end here (Long-term nurture, a lost lead's last messages):
   // the entry column's flow and the new-lead sequence start below.
   stopFlows(id, "enquired again", "all");
@@ -593,6 +601,8 @@ export function addToPipeline(leadId: number, actor: StageActor = "user"): { lea
     .all();
   // A card taken off the board and put back keeps its history; a new one is welcomed.
   if (cur.stageId == null) welcomeLead(lead, actor);
+  // On the board: in a stage again (a lead-ads lead tells Meta, pipeline/crmStage.ts).
+  if (stageId != null) notifyCrmStage(leadId, listStages(pipelineId).find((s) => s.id === stageId));
   return { lead, added: true };
 }
 

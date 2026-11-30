@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth";
+import { getCurrentMembership, requireAdmin } from "@/lib/auth";
 import { recomputeLapsed } from "@/lib/pipeline/lapse";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +14,6 @@ export async function POST() {
   } catch {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
-  const result = recomputeLapsed(db);
+  const result = recomputeLapsed(db, getCurrentMembership()?.tenant.id);
   return NextResponse.json({ ok: true, ...result });
 }

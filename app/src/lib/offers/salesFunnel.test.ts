@@ -191,6 +191,31 @@ const requireLocal = createRequire(import.meta.url);
       const evs = controlSqlite.prepare("SELECT event_name, payload FROM capi_events WHERE tenant_id = ?").all(tid) as Array<{ event_name: string; payload: string }>;
       assert.deepEqual(evs.map((e) => e.event_name), ["InitiateCheckout"], "once per id, and nothing without consent");
       assert.equal(JSON.parse(evs[0].payload).event_id, "ic-abc12345", "the browser's id, so Meta keeps one");
+
+      // ── match keys: a known visitor's InitiateCheckout, and our id on Purchase ──
+      const { sha256 } = requireLocal("../facebook/capiModel") as typeof import("../facebook/capiModel");
+      capi.queueFunnelEvent({ tenantId: tid, name: "InitiateCheckout", eventId: "ic-known12345", ctx, custom: { value: 64, currency: "EUR" }, person: { email: "Known@Example.ie", phone: "083 000 0000", externalId: `${tid}-lead-99` } });
+      const icKnown = JSON.parse((controlSqlite.prepare("SELECT payload FROM capi_events WHERE event_key = ?").get(`InitiateCheckout-${tid}-ic-known12345`) as { payload: string }).payload);
+      assert.deepEqual(icKnown.user_data.em, [sha256("known@example.ie")], "hashed email when the visitor is known");
+      assert.deepEqual(icKnown.user_data.ph, [sha256("353830000000")]);
+      assert.deepEqual(icKnown.user_data.external_id, [sha256(`${tid}-lead-99`)]);
+      const extOrder = store.createPendingOrder(offer, "acct_1", null);
+      store.setOrderSession(extOrder.id, "cs_external_id");
+      capi.rememberCheckoutContext(tid, extOrder.id, ctx);
+      await fulfil.fulfilCheckout(tid, "acct_1", {
+        id: "cs_external_id",
+        client_reference_id: String(extOrder.id),
+        payment_status: "paid",
+        amount_total: 6400,
+        currency: "eur",
+        payment_intent: "pi_external_id",
+        customer_details: { email: "external@example.ie", name: "External Buyer" },
+      } as never);
+      const paidOrder = tdb.select().from(schema.offerOrders).where(eq(schema.offerOrders.id, extOrder.id)).get()!;
+      const buyerLead = tdb.select().from(schema.leads).where(eq(schema.leads.clientId, paidOrder.clientId!)).get()!;
+      const purchase = JSON.parse((controlSqlite.prepare("SELECT payload FROM capi_events WHERE event_key = ?").get(`purchase-${tid}-${extOrder.id}`) as { payload: string }).payload);
+      assert.deepEqual(purchase.user_data.external_id, [sha256(`${tid}-lead-${buyerLead.id}`)], "Purchase names the buyer's lead, hashed");
+      assert.deepEqual(purchase.user_data.em, [sha256("external@example.ie")]);
     });
     console.log("salesFunnel: revenue matched to ads, unfinished checkout follow-up, funnel events, one card per buyer, ad credit on a return visit; 24 checks passed.");
   } finally {

@@ -25,7 +25,8 @@ import {
 } from "@/lib/ads/service";
 import { libraryFilePath, listLibraryAssets } from "@/lib/image/library";
 import { probe } from "@/lib/video/ffmpeg";
-import { OBJECTIVES, PLATFORM_LABEL, PLATFORMS, platformsOf, totalDailyBudget, usesCampaignBudget, validateSpec, type AdSpec, type CampaignSpec, type Platforms } from "@/lib/ads/spec";
+import { OBJECTIVES, PLATFORM_LABEL, PLATFORMS, conversionDefaultNote, platformsOf, totalDailyBudget, usesCampaignBudget, validateSpec, type AdSpec, type CampaignSpec, type Platforms } from "@/lib/ads/spec";
+import { metaUncountedEvents } from "@/lib/facebook/capi";
 import { listAdAccounts } from "@/lib/facebook/grants";
 import { getAdsOverview } from "@/lib/ads/accountInsights";
 import { offerPagesForAds } from "@/lib/ads/pageData";
@@ -103,7 +104,7 @@ const SPEC_SCHEMA = {
       type: "string",
       enum: ["PURCHASE", "INITIATED_CHECKOUT", "CONTENT_VIEW"],
       description:
-        "For objective 'sales' (ads to an offer page, measured by the Pixel): what Meta optimises for. PURCHASE once the offer sells a few a week; INITIATED_CHECKOUT or CONTENT_VIEW give Meta more to learn from while sales are few. Every ad's linkUrl must be the offer page (list_ad_campaigns 'offerPages'). 'website_leads' is the same for enquiries on the website.",
+        "For objective 'sales' (ads to an offer page, measured by the Pixel): what Meta optimises for. PURCHASE once the offer sells a few a week; INITIATED_CHECKOUT or CONTENT_VIEW give Meta more to learn from while sales are few. Every ad's linkUrl must be the offer page (list_ad_campaigns 'offerPages'). 'website_leads' always optimises for Lead. Leave it out to get the business default: CONTENT_VIEW while Meta is not counting the business's checkout or purchase events (list_ad_campaigns 'metaNotCounting', with 'conversionNote' to tell the operator), else PURCHASE. Meta does not allow changing it once the ad sets are published, so agree it before launch.",
     },
     campaignBudget: {
       type: "number",
@@ -354,7 +355,7 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
   {
     name: "set_ad_set_conversion_event",
     description:
-      "Change what one or more ad sets optimise for on Meta (Meta ids from list_campaign_ads). Pixel events (view_content, initiate_checkout, purchase, lead, complete_registration, add_to_cart) keep the ad set's Pixel and settings and change only the event. landing_page_views and link_clicks change the optimisation goal; Meta allows those for some campaign objectives only and may refuse them on a Sales campaign. Budgets and ads are not changed; Meta's delivery re-learns. Works for any campaign on the business's ad account, including ones made in Meta Ads Manager.",
+      "Change what one or more UNPUBLISHED ad sets optimise for on Meta (Meta ids from list_campaign_ads). Meta does not allow it on an ad set that is published (active, paused, or has ever delivered): the tool refuses those before calling Meta, and the way forward is new ad sets with the same ads, optimising for the new event, saved as a draft (draft_ad_campaign). Pixel events (view_content, initiate_checkout, purchase, lead, complete_registration, add_to_cart) keep the ad set's Pixel and settings and change only the event. landing_page_views and link_clicks change the optimisation goal; Meta allows those for some campaign objectives only and may refuse them on a Sales campaign. Budgets and ads are not changed; Meta's delivery re-learns. Works for any campaign on the business's ad account, including ones made in Meta Ads Manager.",
     input_schema: {
       type: "object",
       properties: {
@@ -443,7 +444,12 @@ export async function listAdCampaignsTool(ctx: ToolContext): Promise<ToolResult>
     .map((a: { id: number; originalName?: string | null; label?: string | null }) => ({ id: a.id, name: a.label || a.originalName || `Photo ${a.id}` }));
   // The business's own finished videos: usable as-is with creative.source "library_video" or add_video_ad_to_ad_set.
   const libraryVideos = await libraryVideosForAds();
-  return { text: fenceUntrusted(JSON.stringify({ adAccounts, campaigns, ads, socialPosts, libraryPhotos, libraryVideos, offerPages })) };
+  // Website events Meta's own counts show none of (the daily check): new
+  // Sales ad sets default to View content while checkouts or purchases are
+  // among them.
+  const metaNotCounting = metaUncountedEvents(ctx.tenantId);
+  const conversionNote = conversionDefaultNote("sales", metaNotCounting);
+  return { text: fenceUntrusted(JSON.stringify({ adAccounts, campaigns, ads, socialPosts, libraryPhotos, libraryVideos, offerPages, metaNotCounting, conversionNote })) };
 }
 
 /** Newest first; duration (seconds) when the file can be read here. */
@@ -578,9 +584,12 @@ export function draftAdCampaignTool(ctx: ToolContext, input: Record<string, unkn
       : createAdDraft({ adAccountId, spec, createdBy: "Adonis", marketingCampaignId });
     const problems = validateSpec(row.spec);
     const partOf = row.marketingCampaignId != null ? getCampaign(row.marketingCampaignId) : null;
+    // The business default filled in an event the plan left out: say why.
+    const defaulted = !spec.conversionEvent && row.spec.conversionEvent === "CONTENT_VIEW" ? conversionDefaultNote(row.spec.objective, metaUncountedEvents(ctx.tenantId)) : null;
     return {
       text: JSON.stringify({
         result: `Draft saved as ad campaign #${row.id}.`,
+        ...(defaulted ? { optimisesFor: "View content", why: defaulted } : {}),
         partOfCampaign: partOf ? { id: partOf.id, name: partOf.name } : null,
         reviewUrl: `/marketing/ads/${row.id}`,
         stillToFix: problems,

@@ -29,6 +29,8 @@ import {
   OBJECTIVE_LABEL,
   CONVERSION_EVENTS,
   CONVERSION_EVENT_LABEL,
+  conversionDefaultNote,
+  defaultConversionEvent,
   RETARGETS,
   RETARGET_LABEL,
   PLATFORM_LABEL,
@@ -42,6 +44,7 @@ import {
   type AdSpec,
   type AudienceSpec,
   type CampaignSpec,
+  type ConversionEvent,
   type Cta,
   type InterestRef,
   type LocationRef,
@@ -183,6 +186,7 @@ export function AdCampaignBuilder({
   offerPages = [],
   marketingCampaigns = [],
   initialMarketingCampaignId = null,
+  metaUncounted = [],
 }: {
   campaignId: number | null;
   /** Step to open on (from ?step= in the URL), so a refresh lands where you were. */
@@ -204,6 +208,8 @@ export function AdCampaignBuilder({
   /** Marketing campaigns, for "Part of campaign". */
   marketingCampaigns?: BuilderMarketingCampaign[];
   initialMarketingCampaignId?: number | null;
+  /** Website events Meta is not counting for this business (lib/facebook/capi.ts metaUncountedEvents). */
+  metaUncounted?: string[];
 }) {
   const router = useRouter();
   const confirm = useConfirm();
@@ -298,9 +304,21 @@ export function AdCampaignBuilder({
       ),
     }));
 
+  // What a Sales plan optimises for when nothing (or nothing valid) was
+  // chosen: View content while Meta is not counting this business's
+  // checkouts or purchases (Meta does not allow changing it after launch).
+  // The picker always shows, whatever a saved draft holds.
+  const salesEvent: ConversionEvent =
+    spec.conversionEvent && (CONVERSION_EVENTS as readonly string[]).includes(spec.conversionEvent)
+      ? spec.conversionEvent
+      : defaultConversionEvent("sales", metaUncounted) ?? "PURCHASE";
+  const conversionNote = conversionDefaultNote(spec.objective, metaUncounted);
+
   function setObjective(objective: Objective) {
     patch({
       objective,
+      // Saved explicitly, so the plan launches with what the screen shows.
+      conversionEvent: objective === "sales" ? defaultConversionEvent("sales", metaUncounted) ?? "PURCHASE" : undefined,
       leadForm:
         objective === "leads"
           ? spec.leadForm ?? blankLeadForm(spec.name)
@@ -651,11 +669,12 @@ export function AdCampaignBuilder({
                     </h3>
                     <Segmented
                       label="Optimise for"
-                      value={spec.conversionEvent ?? "PURCHASE"}
+                      value={salesEvent}
                       onChange={(v) => patch({ conversionEvent: v })}
                       options={CONVERSION_EVENTS.map((k) => ({ key: k, label: splitLabel(CONVERSION_EVENT_LABEL[k])[0] }))}
                     />
-                    <span className="adb-hint">{splitLabel(CONVERSION_EVENT_LABEL[spec.conversionEvent ?? "PURCHASE"])[1]}</span>
+                    <span className="adb-hint">{splitLabel(CONVERSION_EVENT_LABEL[salesEvent])[1]}</span>
+                    {conversionNote && <span className="adb-hint">{conversionNote}</span>}
                     <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
                       <span className="adb-hint">Where the ads lead</span>
                       {offerPages.length === 0 ? (

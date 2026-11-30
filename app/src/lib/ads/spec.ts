@@ -39,6 +39,46 @@ export const CONVERSION_EVENT_LABEL: Record<ConversionEvent, string> = {
   CONTENT_VIEW: "Offer page views (the most signal, the least intent)",
 };
 
+/**
+ * The standard website events whose absence at Meta makes a Sales campaign
+ * optimise for offer views instead (lib/facebook/capi.ts checkMetaCounts
+ * finds them; Meta's health and wellness rules can drop them). Never
+ * renamed to get past Meta: the campaign optimises for an event Meta counts.
+ * Website leads keep optimising for Lead.
+ */
+const LOWER_FUNNEL: Record<string, string> = { InitiateCheckout: "checkouts", Purchase: "purchases" };
+
+/** The lower-funnel events, of those Meta is not counting. */
+export function blockedLowerFunnel(uncounted: readonly string[]): string[] {
+  return Object.keys(LOWER_FUNNEL).filter((e) => uncounted.includes(e));
+}
+
+/**
+ * A Sales campaign's default conversion event for a business: View content
+ * (CONTENT_VIEW) while Meta is not counting its checkout or purchase events,
+ * else none (Purchase as before). Meta does not let a published ad set's
+ * event change, so it has to be right when the ad set is made.
+ */
+export function defaultConversionEvent(objective: Objective, uncounted: readonly string[]): "CONTENT_VIEW" | null {
+  if (objective !== "sales") return null;
+  return blockedLowerFunnel(uncounted).length ? "CONTENT_VIEW" : null;
+}
+
+/** The one line the builder shows when it defaults to View content, or null. */
+export function conversionDefaultNote(objective: Objective, uncounted: readonly string[]): string | null {
+  if (!defaultConversionEvent(objective, uncounted)) return null;
+  const words = blockedLowerFunnel(uncounted).map((e) => LOWER_FUNNEL[e]);
+  const list = words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+  return `Meta is not counting ${list} from your site, so this optimises for people viewing the offer.`;
+}
+
+/** A plan with no conversion event chosen gets the business's default (the operator's choice always stands). */
+export function withConversionDefault(spec: CampaignSpec, uncounted: readonly string[]): CampaignSpec {
+  if (spec.conversionEvent) return spec;
+  const d = defaultConversionEvent(spec.objective, uncounted);
+  return d ? { ...spec, conversionEvent: d } : spec;
+}
+
 /** Objectives that send people to a website and are measured by the Pixel. */
 export const PIXEL_OBJECTIVES: ReadonlySet<Objective> = new Set<Objective>(["sales", "website_leads"]);
 
@@ -205,7 +245,7 @@ export interface CampaignSpec {
   messageDestination?: "messenger" | "instagram";
   /** Where the ads show. Absent = both (Meta places them). */
   platforms?: Platforms;
-  /** For "sales": what Meta optimises for (default PURCHASE). */
+  /** For "sales": what Meta optimises for. Absent: the business default (withConversionDefault), else PURCHASE. */
   conversionEvent?: ConversionEvent;
   /**
    * One daily budget for the whole campaign (Meta's Advantage campaign budget),

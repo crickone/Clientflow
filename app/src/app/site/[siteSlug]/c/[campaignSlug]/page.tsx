@@ -55,6 +55,8 @@ import { cookies, headers, type UnsafeUnwrappedCookies } from "next/headers";
 import { randomUUID } from "node:crypto";
 import { adContextFromHeaders, queueFunnelEvent } from "@/lib/facebook/capi";
 import { PixelEvent } from "@/components/campaigns/PixelEvent";
+import { knownVisitorPerson } from "@/lib/facebook/knownVisitor";
+import { signViewContentToken } from "@/lib/facebook/viewContentToken";
 import { accessCookieName, getOfferAccessKey, hasOfferAccess } from "@/lib/offers/access";
 import { RememberOfferAccess } from "@/components/campaigns/RememberOfferAccess";
 
@@ -458,22 +460,46 @@ export default async function CampaignLandingPage(props: Props) {
   if (!data) notFound();
   const purchase = searchParams.paid ? await purchaseState(data.publicSite.tenantId, searchParams) : null;
 
-  // The offer was seen (prices on screen): Meta's ViewContent, from our
-  // server now and from the browser with the same id (PixelEvent). Only for
-  // a visitor who accepted advertising cookies (queueFunnelEvent checks).
-  let viewEvent: { eventId: string; params: Record<string, unknown> } | null = null;
+  // The offer was seen (prices on screen): Meta's ViewContent, from the
+  // browser and our server with the same id (PixelEvent), so Meta keeps one.
+  // Only for a visitor who accepted advertising cookies. One who already had
+  // is sent from here; one who accepts on this page view is sent when they
+  // click Accept (PixelEvent posts the signed token to /api/site/view-content).
+  let viewEvent: { eventId: string; params: Record<string, unknown>; serverToken: string | null } | null = null;
   if (data.offers.length > 0 && !purchase) {
     const cheapest = Math.min(...data.offers.map((o) => o.priceCents));
     const evParams = { content_name: data.campaign.name, content_ids: data.offers.map((o) => String(o.id)), content_type: "product", value: cheapest / 100, currency: "EUR" };
-    viewEvent = { eventId: `vc-${randomUUID()}`, params: evParams };
+    const eventId = `vc-${randomUUID()}`;
     const h = await headers();
+    // The ad click's fbclid stays on the event's page address: it is Meta's
+    // click id when the _fbc cookie is not there yet.
+    const fbclid = (searchParams as { fbclid?: string }).fbclid;
+    const pageUrl = (() => {
+      const base = siteUrl(data.publicSite, `/c/${params.campaignSlug}`, data.host);
+      if (!fbclid) return base;
+      try {
+        const u = new URL(base);
+        u.searchParams.set("fbclid", String(fbclid));
+        return u.toString();
+      } catch {
+        return base;
+      }
+    })();
+    const ctx = adContextFromHeaders(h, null, pageUrl);
     queueFunnelEvent({
       tenantId: data.publicSite.tenantId,
+      siteId: data.publicSite.site.id,
       name: "ViewContent",
-      eventId: viewEvent.eventId,
-      ctx: adContextFromHeaders(h, null, siteUrl(data.publicSite, `/c/${params.campaignSlug}`, data.host)),
+      eventId,
+      ctx,
       custom: evParams,
+      person: knownVisitorPerson(h.get("cookie"), data.publicSite.tenantId),
     });
+    viewEvent = {
+      eventId,
+      params: evParams,
+      serverToken: ctx.consent ? null : signViewContentToken({ tenantId: data.publicSite.tenantId, siteId: data.publicSite.site.id, eventId, params: evParams }),
+    };
   }
 
   return (
@@ -481,7 +507,7 @@ export default async function CampaignLandingPage(props: Props) {
       {data.campaign.status === "active" && <SiteBeacon />}
       {data.rememberKey && <RememberOfferAccess name={`oak_${data.campaign.id}`} value={data.rememberKey} />}
       <SiteTracking siteSlug={data.publicSite.site.slug} pixelId={data.publicSite.site.metaPixelId} googleTagId={data.publicSite.site.googleTagId} />
-      {viewEvent && <PixelEvent name="ViewContent" eventId={viewEvent.eventId} params={viewEvent.params} />}
+      {viewEvent && <PixelEvent name="ViewContent" eventId={viewEvent.eventId} params={viewEvent.params} serverToken={viewEvent.serverToken} />}
       <CampaignLanding
         offers={data.offers}
         purchase={purchase}

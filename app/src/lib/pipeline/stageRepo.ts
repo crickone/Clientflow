@@ -8,6 +8,7 @@ import { isFollowUpKey } from "./followUpColumns";
 import { resolveEntryStage, type StageRecord, type StageRole } from "./roles";
 import { defaultPipelineId, defaultPipelineIdOnConn, listPipelines } from "./pipelineRepo";
 import { recordStageEvent } from "./stageEvents";
+import { notifyCrmStage } from "./crmStage";
 
 /**
  * The stages of ONE pipeline.
@@ -125,7 +126,8 @@ export function reorderStages(orderedIds: number[]): void {
 }
 
 export function deleteStageWithMove(id: number, moveToId: number): void {
-  db.transaction((tx) => {
+  const target = db.select({ role: schema.pipelineStages.role, name: schema.pipelineStages.name }).from(schema.pipelineStages).where(eq(schema.pipelineStages.id, moveToId)).get();
+  const movedIds = db.transaction((tx) => {
     const moved = tx
       .select({ id: schema.leads.id, pipelineId: schema.leads.pipelineId })
       .from(schema.leads)
@@ -136,5 +138,8 @@ export function deleteStageWithMove(id: number, moveToId: number): void {
     for (const l of moved) {
       recordStageEvent(tx as unknown as TenantDb, { leadId: l.id, pipelineId: l.pipelineId, fromStageId: id, toStageId: moveToId, actor: "user" });
     }
+    return moved.map((l) => l.id);
   });
+  // The moved leads entered the other column: lead-ads leads tell Meta (crmStage.ts).
+  for (const leadId of movedIds) notifyCrmStage(leadId, target);
 }

@@ -199,6 +199,17 @@ function ConversionsApi({
         ? `Working. Meta last took events ${when(status.lastOkAt)}; ${status.sentLast7Days} sent in the last 7 days${status.waiting ? `, ${status.waiting} waiting` : ""}${status.failed ? `, ${status.failed} failed` : ""}.`
         : "Nothing sent yet. Events go once a visitor who accepted cookies enquires, signs up or buys.";
   const statusBad = Boolean(hasPixel && status?.lastError && (!status.lastOkAt || (status.lastErrorAt ?? 0) > status.lastOkAt));
+  // The daily comparison with Meta's own counts (lib/facebook/capi.ts checkMetaCounts).
+  const check = hasPixel ? status?.metaCheck : null;
+  const checkLine = !check
+    ? null
+    : check.message
+      ? `${check.message} Checked ${when(check.at)}.`
+      : check.error?.startsWith("Not compared")
+        ? `${check.error} Checked ${when(check.at)}.`
+        : check.error
+          ? `Could not compare with Meta's counts (${when(check.at)}): ${check.error}`
+        : `Meta counted every event sent in the last day. Checked ${when(check.at)}.`;
 
   return (
     <div style={{ marginTop: 24, paddingTop: 20, borderTop: "1px solid var(--hairline)" }}>
@@ -238,6 +249,9 @@ function ConversionsApi({
       <p role="status" style={{ margin: "14px 0 0", fontSize: 13, color: statusBad ? "var(--warning)" : "var(--text-secondary)", lineHeight: 1.5 }}>
         {statusLine}
       </p>
+      {checkLine && (
+        <p style={{ margin: "6px 0 0", fontSize: 13, color: check?.message ? "var(--warning)" : "var(--text-secondary)", lineHeight: 1.5 }}>{checkLine}</p>
+      )}
       <div style={{ marginTop: 14, display: "flex", gap: 10, flexWrap: "wrap" }}>
         <Button onClick={() => save(false)} disabled={pending || !dirty}>
           {pending ? "Saving…" : "Save server-side events"}
