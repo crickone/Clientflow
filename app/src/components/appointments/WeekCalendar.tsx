@@ -27,7 +27,6 @@ interface Props {
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const HOUR_PX = 60; // 1px per minute — roomy, simple math
 const TIME_COL = 52;
-const DAY_MIN = 132;
 const CARD_GAP = 2;
 // A block is never drawn shorter than this, so a 12-minute session still
 // shows who and what. Layout packs by this drawn size, so short sessions
@@ -236,7 +235,7 @@ export function WeekCalendar({
     [weekStart],
   );
 
-  const gridCols = `${TIME_COL}px repeat(6, minmax(${DAY_MIN}px, 1fr))`;
+  const gridCols = `${TIME_COL}px repeat(6, minmax(var(--day-col-min), 1fr))`;
 
   return (
     <div
@@ -290,12 +289,15 @@ export function WeekCalendar({
           style={{
             display: "grid",
             gridTemplateColumns: gridCols,
-            minWidth: TIME_COL + 6 * DAY_MIN,
+            minWidth: `calc(${TIME_COL}px + 6 * var(--day-col-min))`,
           }}
         >
           {/* HEADER ROW */}
           <div
             style={{
+              position: "sticky",
+              left: 0,
+              zIndex: 7,
               background: "var(--surface-1)",
               borderRight: "1px solid var(--hairline)",
               borderBottom: "1px solid var(--hairline)",
@@ -372,7 +374,9 @@ export function WeekCalendar({
           {/* time gutter */}
           <div
             style={{
-              position: "relative",
+              position: "sticky",
+              left: 0,
+              zIndex: 7,
               height: bodyHeight,
               background: "var(--surface-1)",
               borderRight: "1px solid var(--hairline)",
