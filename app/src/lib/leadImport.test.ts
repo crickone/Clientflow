@@ -9,9 +9,24 @@
 //   - matching a field to a column takes it off any other column;
 //   - the preview sorts rows as the import will: already a lead, already a
 //     client, a household member with another first name as new, repeats in
-//     the file, invalid rows.
+//     the file, invalid rows;
+//   - the server keeps only whole column numbers of lead fields; the file's
+//     Source is a note line; imported sources are one rule; the request size
+//     counts the JSON-encoded file.
 import assert from "node:assert/strict";
-import { fieldForColumn, leadRowDate, mapLeadRow, setColumnField, suggestLeadMapping, validateLeadRow, type LeadRow } from "./leadImport";
+import {
+  cleanLeadMapping,
+  fieldForColumn,
+  importNotes,
+  importPayloadBytes,
+  isImportedLeadSource,
+  leadRowDate,
+  mapLeadRow,
+  setColumnField,
+  suggestLeadMapping,
+  validateLeadRow,
+  type LeadRow,
+} from "./leadImport";
 import { classifyLeadImportRows } from "./people/importPreview";
 
 let n = 0;
@@ -88,6 +103,20 @@ const eq = <T>(a: T, b: T, name: string) => {
     [{ firstName: "Ruth", email: "ruth.client@example.test", phone: null }],
   );
   eq(statuses, ["lead", "new", "client", "new", "repeat", "invalid", "repeat"], "lead, household member, client, new, repeat, invalid");
+}
+
+// ── checks the server makes ──
+{
+  eq(cleanLeadMapping({ email: 1, phone: 3, firstName: 0 }, 3), { email: 1, firstName: 0 }, "a column past the file's last is dropped");
+  eq(cleanLeadMapping({ email: 1.5, phone: -1, notes: "2", campaign: null }, 3), {}, "only whole, non-negative numbers");
+  eq(cleanLeadMapping({ bogus: 0, __proto__: { email: 0 }, email: 2 }, 3), { email: 2 }, "only lead fields");
+  eq(cleanLeadMapping(null, 3), {}, "no mapping");
+  eq(importNotes({ notes: "Asked about saunas", source: "gohighlevel" }), "Asked about saunas\nSource: gohighlevel", "the file's Source is a note line");
+  eq(importNotes({ notes: "", source: "" }), "", "nothing to note");
+  eq([isImportedLeadSource("import"), isImportedLeadSource("gohighlevel"), isImportedLeadSource("website"), isImportedLeadSource(null)], [true, true, false, false], "imported sources");
+  const text = 'a,"b ""quoted"""\nc,d';
+  eq(importPayloadBytes(text) > text.length, true, "quotes and line breaks count twice once JSON-encoded");
+  eq(importPayloadBytes("é") - importPayloadBytes("e"), 1, "UTF-8 bytes, not characters");
 }
 
 console.log(`lead import: ${n} checks passed.`);

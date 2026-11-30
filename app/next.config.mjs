@@ -63,7 +63,10 @@ const nextConfig = {
   // attachments go up to 16 MB in one multipart upload
   // (api/messages/attachments, lib/attachments/outgoingModel.ts), so the
   // buffer is 20 MB to leave room for the multipart framing.
-  experimental: { middlewareClientMaxBodySize: "20mb" },
+  // Server actions take 1 MB by default. The lead and member imports send the
+  // whole CSV in one action call, JSON-encoded; the lead wizard refuses a
+  // payload over 9 MB (lib/leadImport.ts MAX_IMPORT_PAYLOAD_BYTES), under this.
+  experimental: { middlewareClientMaxBodySize: "20mb", serverActions: { bodySizeLimit: "10mb" } },
     // Next 15: instrumentation.ts is always on, so the old
     // experimental.instrumentationHook flag is gone.
     // better-sqlite3/sharp ship native bindings — keep them server-only.

@@ -87,7 +87,7 @@ const requireLocal = createRequire(import.meta.url);
       const res = importLeadList({ csvText: csv, mapping, pipelineId: board, stageId: target.id, followUps: false });
       assert.ok(res.ok, res.ok ? "" : res.error);
       ok(res.added === 3 && res.updated === 1 && res.linkedToClients === 1, "three added, one updated, one linked to a client");
-      ok(res.skipped.noContact === 1 && res.skipped.badEmail === 1 && res.skipped.badPhone === 1 && res.skipped.repeat === 1 && res.skipped.nothingNew === 0, "skipped by reason");
+      ok(res.skipped.noContact === 1 && res.skipped.badEmail === 1 && res.skipped.badPhone === 1 && res.repeats === 1 && res.skipped.nothingNew === 0 && res.skipped.failed === 0, "skipped by reason, one repeat");
 
       const cathAfter = tdb.select().from(schema.leads).where(eq(schema.leads.id, cath.id)).get()!;
       ok(cathAfter.stageId === parked.id && cathAfter.pipelineId === board, "the existing lead stays in its column");

@@ -29,6 +29,8 @@ export interface ImportResult {
 }
 
 const MAX_ROWS = MAX_IMPORT_ROWS;
+/** Rows per transaction. */
+const IMPORT_CHUNK = 500;
 
 /**
  * Import members from a mapped CSV into the CURRENT tenant's clients table.
@@ -77,12 +79,14 @@ export async function importMembersAction(input: {
   let updated = 0;
   let membershipsLinked = 0;
 
-  for (const row of rows) {
+  // One row. Rows are written in transactions of IMPORT_CHUNK (one commit
+  // per chunk, so a big file takes seconds instead of a commit per row).
+  const importRow = (row: string[]) => {
     const m = mapRow(row, mapping);
     const v = validateRow(m);
     if (!v.ok) {
       invalid++;
-      continue;
+      return;
     }
 
     const key = dedupeKey(m);
@@ -107,7 +111,7 @@ export async function importMembersAction(input: {
       } else {
         duplicates++;
       }
-      continue;
+      return;
     }
 
     const joinIso = normalizeDate(m.joinDate);
@@ -140,6 +144,11 @@ export async function importMembersAction(input: {
         membershipsLinked++;
       }
     }
+  };
+  for (let start = 0; start < rows.length; start += IMPORT_CHUNK) {
+    db.transaction(() => {
+      for (const row of rows.slice(start, start + IMPORT_CHUNK)) importRow(row);
+    });
   }
 
   await logActivity("clients.import", `Imported ${inserted} member${inserted === 1 ? "" : "s"} from CSV${updated ? `, ${updated} updated` : ""}`);

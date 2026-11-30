@@ -7,6 +7,7 @@
  * Pure: no DB, no server-only, so the wizard runs it in the browser for the
  * preview and the import action runs it again on the server.
  */
+import { GHL_LEAD_SOURCE } from "./ghlImport/mapping";
 import { splitFullName } from "./humanName";
 import { EMAIL_RE, normalizeDate, suggestColumns } from "./memberImport";
 import { isBlankValue, personPhoneKey } from "./people/samePersonModel";
@@ -53,6 +54,60 @@ export const LEAD_FIELD_LABELS: Record<LeadField, string> = {
 
 /** Which file column feeds each field. A field takes one column; a column feeds one field. */
 export type LeadColumnMapping = Partial<Record<LeadField, number>>;
+
+/**
+ * leads.source of every lead a lead-list import adds. The file's own Source
+ * value is kept as a "Source: ..." line in the notes (importNotes), so a
+ * file can never set a source the app acts on (gohighlevel, offer,
+ * checkout, messenger, instagram, ...).
+ */
+export const LEAD_IMPORT_SOURCE = "import";
+
+/**
+ * A lead brought in by an import (GoHighLevel or a lead list), not by an
+ * enquiry. The ticker does not score such a lead until they reply
+ * (lib/leadScore.ts scoreLeadsIfDue).
+ */
+export function isImportedLeadSource(source: string | null | undefined): boolean {
+  return source === GHL_LEAD_SOURCE || source === LEAD_IMPORT_SOURCE;
+}
+
+/**
+ * A mapping as sent by the browser, checked: only lead fields, each an
+ * integer column index inside the file. Anything else is dropped.
+ */
+export function cleanLeadMapping(raw: unknown, columnCount: number): LeadColumnMapping {
+  const out: LeadColumnMapping = {};
+  if (!raw || typeof raw !== "object") return out;
+  const given = raw as Record<string, unknown>;
+  for (const f of LEAD_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(given, f)) continue;
+    const v = given[f];
+    if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < columnCount) out[f] = v;
+  }
+  return out;
+}
+
+/** The row's notes, with the file's Source value as a "Source: ..." line. */
+export function importNotes(r: Pick<LeadRow, "notes" | "source">): string {
+  return [r.notes, r.source ? `Source: ${r.source}` : ""].filter(Boolean).join("\n");
+}
+
+/**
+ * The import action's request, as the server will read it, in bytes: the
+ * file goes up JSON-encoded, so quotes, backslashes and line breaks take
+ * two bytes each. The wizard checks this against MAX_IMPORT_PAYLOAD_BYTES.
+ */
+export function importPayloadBytes(csvText: string): number {
+  return new TextEncoder().encode(JSON.stringify(csvText)).length + 4096;
+}
+
+/**
+ * Under the server action body limit (next.config.mjs
+ * experimental.serverActions.bodySizeLimit, 10 MB) with a margin for the
+ * request's own framing.
+ */
+export const MAX_IMPORT_PAYLOAD_BYTES = 9_000_000;
 
 /** Header names from lead exports (GoHighLevel, Facebook lead forms, Mailchimp, spreadsheets), matched normalized. */
 const LEAD_SYNONYMS: Record<LeadField, readonly string[]> = {

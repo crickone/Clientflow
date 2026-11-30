@@ -70,7 +70,9 @@ export interface ExistingLeadPerson extends ExistingPerson {
  *     lead's empty fields and leaves the card where it is;
  *   - "client": no lead, but the same person as a client; the import adds a
  *     lead linked to that client;
- *   - "repeat": the same person as an earlier row in this file;
+ *   - "repeat": the same person as an earlier row in this file; anything it
+ *     adds goes on that row's lead, and the import counts it as a repeat
+ *     too (LeadImportResult.repeats), whether or not it added anything;
  *   - "new": nobody here is this person;
  *   - "invalid": the import skips it (validateLeadRow).
  * `existingLeads` and `existingClients` in id order, as the import loads them.

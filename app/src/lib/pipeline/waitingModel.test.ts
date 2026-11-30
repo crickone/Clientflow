@@ -3,7 +3,8 @@
 // One "waiting" rule for the board's speed-to-lead timer and the sidebar's
 // Leads badge: nobody has messaged them (a lead message or a follow-up flow
 // message), and they were neither imported from GoHighLevel nor in before
-// the business started running leads here (lead_figures_since). The badge
+// the business started running leads here (lead_figures_since), nor
+// imported from a list with follow-ups off (import_quiet). The badge
 // counts the entry-stage leads the board shows as waiting.
 import assert from "node:assert/strict";
 import Module from "node:module";
@@ -20,6 +21,8 @@ assert.equal(waitingMs(base, now), 30 * 60_000, "waiting since it came in");
 assert.equal(isWaiting({ ...base, firstOutboundAt: now - 60_000 }), false, "messaged: not waiting");
 assert.equal(waitingMs({ ...base, firstOutboundAt: now - 60_000 }, now), null);
 assert.equal(isWaiting({ ...base, source: "gohighlevel" }), false, "imported from GoHighLevel: contacted there");
+assert.equal(isWaiting({ ...base, source: "import", importQuiet: true }), false, "a list imported with follow-ups off: nobody is due to message them");
+assert.equal(isWaiting({ ...base, source: "import", importQuiet: false }), true, "a list imported with follow-ups on waits like new leads");
 assert.equal(isWaiting({ ...base, beforeFigures: true }), false, "came in before lead_figures_since");
 
 assert.equal(figuresSinceMs(null), null);
@@ -79,10 +82,10 @@ const requireLocal = createRequire(import.meta.url);
       assert.ok(entry != null, "the scratch board has an entry column");
       const other = listStages(pid).find((s) => s.id !== entry)!;
 
-      const mk = (first: string, o: { source?: string; createdMs?: number; stageId?: number; inboxOnly?: boolean } = {}) =>
+      const mk = (first: string, o: { source?: string; createdMs?: number; stageId?: number; inboxOnly?: boolean; importQuiet?: boolean } = {}) =>
         db.insert(schema.leads).values({
           firstName: first, source: o.source ?? "form", stageId: o.stageId ?? entry, pipelineId: pid,
-          inboxOnly: o.inboxOnly ?? false,
+          inboxOnly: o.inboxOnly ?? false, importQuiet: o.importQuiet ?? false,
           createdAt: new Date(o.createdMs ?? nowMs - DAY), updatedAt: new Date(o.createdMs ?? nowMs - DAY),
         } as never).returning().get();
 
@@ -91,6 +94,7 @@ const requireLocal = createRequire(import.meta.url);
       const flowed = mk("Flowed");
       const draftOnly = mk("Draft only");
       mk("Imported", { source: "gohighlevel" });
+      mk("Quiet list", { source: "import", importQuiet: true });
       mk("Old", { createdMs: nowMs - 60 * DAY });
       mk("Worked", { stageId: other.id });
       mk("Dm", { inboxOnly: true });
@@ -109,12 +113,12 @@ const requireLocal = createRequire(import.meta.url);
         const since = figuresSinceMs(readKey<string | null>("lead_figures_since", null));
         return listLeadsForBoard().filter((l) =>
           l.stageId === entry &&
-          isWaiting({ firstOutboundAt: l.firstOutboundAt, source: l.source, beforeFigures: isBeforeFigures(l.createdAt.getTime(), since) }),
+          isWaiting({ firstOutboundAt: l.firstOutboundAt, source: l.source, importQuiet: l.importQuiet, beforeFigures: isBeforeFigures(l.createdAt.getTime(), since) }),
         ).length;
       };
 
       // No lead_figures_since: the old lead still waits.
-      assert.equal(countLeadsInEntryStage(), 3, "waiting, draft only and old; not messaged, flow-messaged, imported, other column or a DM");
+      assert.equal(countLeadsInEntryStage(), 3, "waiting, draft only and old; not messaged, flow-messaged, imported, a quiet list import, other column or a DM");
       assert.equal(modelCount(), 3, "the model marks the same three cards waiting");
       assert.equal(uncontactedEntryLeadCount(), 3, "the SLA count applies the same exclusions");
 

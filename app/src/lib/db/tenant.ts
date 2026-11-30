@@ -3577,6 +3577,8 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     addColumn("leads", "do_not_contact", "do_not_contact INTEGER NOT NULL DEFAULT 0");
     // Direct messages from someone new stay in the Inbox, off the board (lib/leads addToPipeline).
     addColumn("leads", "inbox_only", "inbox_only INTEGER NOT NULL DEFAULT 0");
+    // A lead list imported with follow-ups off is not "waiting" (lib/leads/importList.ts).
+    addColumn("leads", "import_quiet", "import_quiet INTEGER NOT NULL DEFAULT 0");
     // The business's WhatsApp contacts, for the Contacts page (lib/whatsapp/contactsSync).
     sqlite.exec(`
       CREATE TABLE IF NOT EXISTS whatsapp_contacts (

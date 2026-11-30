@@ -12,7 +12,7 @@ import { enrolLeadInNurture, enrolLeadInSequence, sequenceEnabled } from "./auto
 import { getCurrentTenantDb } from "./db/tenant";
 import { getCallFlow } from "./voice/flow";
 import { enqueueCall } from "./voice/queue";
-import { ROLE_TO_LEGACY_KEY, type StageRecord, type StageRole } from "./pipeline/roles";
+import type { StageRecord, StageRole } from "./pipeline/roles";
 import { figuresSinceMs } from "./pipeline/waitingModel";
 import { waitingConditions } from "./pipeline/waitingSql";
 import { readKey } from "./settings";
@@ -21,13 +21,14 @@ import { setLeadMarketingConsent } from "./leadFlows/consent";
 import { defaultAssigneeForNewLead } from "./leadFlows/assignment";
 import { alertNewLead } from "./leadFlows/alerts";
 import type { ConsentSource } from "./leadFlows/consentModel";
-import { currentStageRecord, writeStageId } from "./pipeline/stage";
+import { currentStageRecord, stageColumns, writeStageId } from "./pipeline/stage";
 import { logActivity } from "./queries";
 import { emailKey, findSamePerson, firstNamesCompatible, phoneTail, type PersonKeys } from "./people/samePersonModel";
 import { DM_LEAD_SOURCES, SAME_ENQUIRY_WINDOW_MS } from "./leads/sameEnquiryModel";
 import { enquirySourceLabel, isContactDerivedRef, isPairedReenquiry, reenquiryMove } from "./leads/reenquiryModel";
 import { stopFlows } from "./leadFlows/runs";
 import { applyColumnEntry } from "./leadFlows/columnEntry";
+import { LEAD_IMPORT_SOURCE } from "./leadImport";
 
 export type LeadStatus = "new" | "contacted" | "replied" | "booked" | "lost";
 
@@ -66,7 +67,8 @@ export interface NormalizedLeadInput {
   /** The client this person already is (lib/people same-person rule). Set on a new lead, or on a lead with none. */
   clientId?: number | null;
   /**
-   * A row of a lead-list import (lib/leads/importList.ts).
+   * A row of a lead-list import (lib/leads/importList.ts). Its source is
+   * always LEAD_IMPORT_SOURCE, whatever `source` says.
    *  - The same person already a lead: their empty fields are filled and
    *    nothing else happens (the card stays where it is, nothing is noted,
    *    sent or announced). An Inbox-only conversation goes on the board in
@@ -74,11 +76,33 @@ export interface NormalizedLeadInput {
    *  - A new lead: no new-lead alerts. No follow-ups, call or sequence
    *    unless `followUps`; with it, the lead starts what a new lead in that
    *    column starts.
-   * `findLead` looks for the same person in the import's own index (loaded
-   * once for the whole file, lib/people personIndex: the same rule as
-   * findSamePersonLead).
+   * Without `followUps` a lead it puts on the board is marked import_quiet
+   * (never "waiting", lib/pipeline/waitingModel). `place` is the board and
+   * column, looked up once for the whole file (importPlacement); pipelineId
+   * and stageId are not read. `findLead` looks for the same person in the
+   * import's own index (loaded once, lib/people personIndex: the same rule
+   * as findSamePersonLead).
    */
-  bulk?: { followUps: boolean; findLead?: (want: PersonKeys) => Lead | undefined };
+  bulk?: { followUps: boolean; place: ImportPlacement; findLead?: (want: PersonKeys) => Lead | undefined };
+}
+
+/** Where a lead-list import puts its leads, looked up once per import (importPlacement). */
+export interface ImportPlacement {
+  pipelineId: number;
+  /** The chosen column. */
+  stage: StageRecord;
+  /** The board's entry column: follow-ups there are the new-lead ones. */
+  entryStageId: number | null;
+  /** The default assignee for a new lead (lib/leadFlows/assignment). */
+  assigneeId: number | null;
+}
+
+/** The board and column for an import, or null when there is no such board or the column is not on it. */
+export function importPlacement(pipelineId: number, stageId: number): ImportPlacement | null {
+  if (!getPipeline(pipelineId)) return null;
+  const stage = listStages(pipelineId).find((s) => s.id === stageId);
+  if (!stage) return null;
+  return { pipelineId, stage, entryStageId: resolveEntryStageId(pipelineId), assigneeId: defaultAssigneeForNewLead() };
 }
 
 export interface UpsertLeadResult {
@@ -113,7 +137,8 @@ export interface UpsertLeadResult {
  * or phone (a partner, a family member) gets their own lead.
  */
 export function upsertLead(input: NormalizedLeadInput): UpsertLeadResult {
-  const source = input.source?.trim() || "manual";
+  const place = input.bulk?.place;
+  const source = place ? LEAD_IMPORT_SOURCE : input.source?.trim() || "manual";
   const sourceLeadId = input.sourceLeadId?.trim() || null;
 
   // When no explicit first name is given but a single `fullName` is, split it
@@ -139,9 +164,9 @@ export function upsertLead(input: NormalizedLeadInput): UpsertLeadResult {
   // A lead lands on the board it was asked for (a campaign's own pipeline,
   // from its landing page) or on the default board. An id that names no
   // board falls back to the default rather than stranding the lead on a
-  // board that does not exist.
-  const requestedPipeline = input.pipelineId ?? null;
-  const boardAsked = requestedPipeline != null && getPipeline(requestedPipeline) != null;
+  // board that does not exist. An import's board was checked once (place).
+  const requestedPipeline = place ? place.pipelineId : input.pipelineId ?? null;
+  const boardAsked = requestedPipeline != null && (place != null || getPipeline(requestedPipeline) != null);
   const pipelineId = boardAsked ? requestedPipeline : defaultPipelineId();
 
   // The same person already a lead: their card, never a second one.
@@ -155,12 +180,13 @@ export function upsertLead(input: NormalizedLeadInput): UpsertLeadResult {
         // form lead), so it is not reused here.
         { skipRecentDmLeads: source === "facebook" },
       );
-  if (same && input.bulk) return fillFromImport(same, input, { firstName, lastName, pipelineId });
+  if (same && input.bulk) return fillFromImport(same, input, input.bulk, { firstName, lastName });
   if (same) return reuseSamePersonLead(same, input, { source, sourceLeadId, firstName, lastName, pipelineId, boardAsked });
 
-  const stage = input.inboxOnly ? null : landingStage(pipelineId, input.stageId);
-  // A column asked for by name carries its legacy key and, for Lost, the lost status.
-  const placed = input.stageId != null && stage?.role ? { pipelineStage: ROLE_TO_LEGACY_KEY[stage.role] as Lead["pipelineStage"], ...(stage.role === "lost" ? { status: "lost" as const } : {}) } : {};
+  const stage = input.inboxOnly ? null : place ? place.stage : landingStage(pipelineId, input.stageId);
+  // A column asked for is written as the board's stage writer writes it
+  // (pipeline/stage.ts stageColumns); otherwise the entry column, as before.
+  const stageCols = !stage ? {} : place || input.stageId != null ? stageColumns(stage.id, stage) : { stageId: stage.id };
 
   const inserted = db
     .insert(leads)
@@ -176,11 +202,11 @@ export function upsertLead(input: NormalizedLeadInput): UpsertLeadResult {
       notes: nz(input.notes),
       rawPayload: input.rawPayload ? JSON.stringify(input.rawPayload) : null,
       arrival: input.arrival ? JSON.stringify(input.arrival) : null,
-      assignedUserId: input.inboxOnly ? null : defaultAssigneeForNewLead(),
+      assignedUserId: input.inboxOnly ? null : place ? place.assigneeId : defaultAssigneeForNewLead(),
       pipelineId,
-      stageId: stage?.id ?? undefined,
-      ...placed,
+      ...stageCols,
       inboxOnly: input.inboxOnly === true,
+      ...(place && !input.bulk?.followUps ? { importQuiet: true } : {}),
       ...(input.clientId != null ? { clientId: input.clientId } : {}),
       ...(input.createdAt ? { createdAt: input.createdAt } : {}),
     })
@@ -189,7 +215,7 @@ export function upsertLead(input: NormalizedLeadInput): UpsertLeadResult {
   const lead = inserted[0];
   if (input.marketingConsent) recordIntakeConsent(lead.id, input.marketingConsent);
   if (!lead.inboxOnly) {
-    if (input.bulk) placeImportedLead(lead, null, input.actor, input.bulk.followUps);
+    if (input.bulk) placeImportedLead(lead, null, input.actor, input.bulk);
     else welcomeLead(lead, input.actor);
   }
   return { lead, created: true, reopened: false, samePerson: false };
@@ -210,7 +236,12 @@ function landingStage(pipelineId: number, wanted: number | null | undefined): St
  * fill is not activity on the lead). An Inbox-only conversation goes on the
  * board in the chosen column.
  */
-function fillFromImport(existing: Lead, input: NormalizedLeadInput, ctx: { firstName?: string | null; lastName?: string | null; pipelineId: number }): UpsertLeadResult {
+function fillFromImport(
+  existing: Lead,
+  input: NormalizedLeadInput,
+  bulk: NonNullable<NormalizedLeadInput["bulk"]>,
+  ctx: { firstName?: string | null; lastName?: string | null },
+): UpsertLeadResult {
   const id = existing.id;
   let filled = fillLeadContact(id, { firstName: nz(ctx.firstName), lastName: nz(ctx.lastName), email: nz(input.email), phone: nz(input.phone) }, { touch: false });
   const blanks: Partial<typeof leads.$inferInsert> = {};
@@ -224,21 +255,21 @@ function fillFromImport(existing: Lead, input: NormalizedLeadInput, ctx: { first
   }
   let reopened = false;
   if (existing.inboxOnly) {
-    const stage = landingStage(ctx.pipelineId, input.stageId);
+    const { place } = bulk;
     const [onBoardNow] = db
       .update(leads)
       .set({
         inboxOnly: false,
-        pipelineId: ctx.pipelineId,
-        stageId: stage?.id ?? null,
-        ...(stage?.role ? { pipelineStage: ROLE_TO_LEGACY_KEY[stage.role] as Lead["pipelineStage"] } : {}),
-        assignedUserId: existing.assignedUserId ?? defaultAssigneeForNewLead(),
+        pipelineId: place.pipelineId,
+        ...stageColumns(place.stage.id, place.stage),
+        assignedUserId: existing.assignedUserId ?? place.assigneeId,
+        ...(bulk.followUps ? {} : { importQuiet: true }),
         updatedAt: new Date(),
       })
       .where(eq(leads.id, id))
       .returning()
       .all();
-    if (onBoardNow) placeImportedLead(onBoardNow, existing.stageId, input.actor, input.bulk?.followUps === true);
+    if (onBoardNow) placeImportedLead(onBoardNow, existing.stageId, input.actor, bulk);
     reopened = true;
   }
   return { lead: getLead(id) ?? existing, created: false, reopened, samePerson: true, filled: filled || reopened };
@@ -251,17 +282,16 @@ function fillFromImport(existing: Lead, input: NormalizedLeadInput, ctx: { first
  * sequence (as welcomeLead). In another column: that column's own flow, if
  * it has one. Never the new-lead alerts: the import sends one summary.
  */
-function placeImportedLead(lead: Lead, fromStageId: number | null, actor: StageActor | undefined, followUps: boolean): void {
+function placeImportedLead(lead: Lead, fromStageId: number | null, actor: StageActor | undefined, bulk: NonNullable<NormalizedLeadInput["bulk"]>): void {
   if (lead.stageId == null) return;
   recordStageEvent(db, { leadId: lead.id, pipelineId: lead.pipelineId, fromStageId, toStageId: lead.stageId, actor: actor ?? "system" });
-  if (!followUps) return;
-  if (lead.stageId === resolveEntryStageId(lead.pipelineId)) {
+  if (!bulk.followUps) return;
+  const { stage, entryStageId } = bulk.place;
+  if (lead.stageId === entryStageId) {
     enrolInCallFlow(lead);
     enrolInNurture(lead, { enquiry: true });
     return;
   }
-  const stage = listStages(lead.pipelineId).find((s) => s.id === lead.stageId);
-  if (!stage) return;
   try {
     applyColumnEntry(lead.id, stage, "system");
   } catch (err) {

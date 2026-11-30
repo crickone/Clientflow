@@ -104,8 +104,9 @@ const DONE_ROLES = new Set(["sale", "repeat_customer", "lapsed", "lost"]);
  * last score, or the last score is over a day old (time alone cools a lead).
  * Leads that have become clients, bought, or been closed are left alone.
  *
- * `importedUntouched`: a lead brought in by the GoHighLevel import that has
- * not replied yet (no inbound message on file). The import must not set off
+ * `importedUntouched`: a lead brought in by an import (GoHighLevel or a
+ * lead list, lib/leadImport isImportedLeadSource) that has not replied yet
+ * (no inbound message on file). The import must not set off
  * thousands of Jev calls, and neither must its follow-ups going out; such a
  * lead is scored once they reply.
  */

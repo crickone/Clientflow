@@ -397,6 +397,12 @@ export const leads = sqliteTable("leads", {
    * announced as a new lead. "Add as lead" (lib/leads addToPipeline) clears it.
    */
   inboxOnly: integer("inbox_only", { mode: "boolean" }).notNull().default(false),
+  /**
+   * Imported from a lead list with follow-ups off (lib/leads/importList.ts):
+   * nobody here is due to send them a first message, so the lead is never
+   * "waiting" (lib/pipeline/waitingModel importedNotChased).
+   */
+  importQuiet: integer("import_quiet", { mode: "boolean" }).notNull().default(false),
   // Lead score (lib/leadScore.ts): readiness to buy out of 100 and the next
   // step, from Jev. Null until first scored. Writing them never touches updatedAt.
   leadScore: integer("lead_score"),
