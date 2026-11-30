@@ -12,7 +12,7 @@
  * Pure: no DB, so it runs in the browser and under the plain test runner.
  */
 import { dedupeKey, validateRow, type MappedRow } from "@/lib/memberImport";
-import { emailKey, firstNameKey, personIndex, personPhoneKey } from "./samePersonModel";
+import { emailKey, firstNameKey, isBlankValue, personIndex, personPhoneKey } from "./samePersonModel";
 
 export type ImportRowStatus = "new" | "existing" | "repeat" | "invalid";
 
@@ -37,11 +37,13 @@ export function classifyImportRows(rows: readonly MappedRow[], existing: readonl
     const same = index.find({ firstName: m.firstName || null, email: key.email, phone: m.phone });
     if (same) {
       // The import fills the client's empty name, email and phone; later rows match on them too.
+      // A row with no first name fills contact details only (app/clients/import/actions.ts).
       index.replace({
         ...same,
-        firstName: !firstNameKey(same.firstName) && firstNameKey(firstName) ? firstName : same.firstName,
+        firstName: m.firstName && !firstNameKey(same.firstName) && firstNameKey(firstName) ? firstName : same.firstName,
         email: emailKey(same.email) ? same.email : key.email,
-        phone: !personPhoneKey(same.phone) && !(same.phone ?? "").trim() && m.phone ? m.phone : same.phone,
+        // As clientBlanks: a placeholder phone ("—", "n/a") is empty and takes the row's.
+        phone: !personPhoneKey(same.phone) && isBlankValue(same.phone) && !isBlankValue(m.phone) ? m.phone : same.phone,
       });
       return fromFile.has(same.id) ? "repeat" : "existing";
     }

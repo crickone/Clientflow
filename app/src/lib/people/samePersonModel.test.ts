@@ -3,12 +3,14 @@
 // The same-person rule: a shared email (any case) or phone (local or
 // international form) AND compatible first names (equal ignoring case,
 // accents, spaces and punctuation; either empty or a placeholder; one a
-// prefix of the other). Different first names are different people even with
-// the same email or phone. Also the re-enquiry column rule (reenquiryModel).
+// prefix of the other, the shorter at least 3 letters). Different first names
+// are different people even with the same email or phone. Also the
+// re-enquiry rules (reenquiryModel): the column, contact-derived source ids,
+// and a lead ad paired with its Messenger copy.
 import assert from "node:assert/strict";
 
-import { enquirySourceLabel, isParkedColumn, reenquiryMove } from "../leads/reenquiryModel";
-import { findSamePerson, firstNameKey, firstNamesCompatible, isSamePerson, personPhoneKey, phoneTail, sharedContact } from "./samePersonModel";
+import { enquirySourceLabel, isContactDerivedRef, isPairedReenquiry, isParkedColumn, reenquiryMove } from "../leads/reenquiryModel";
+import { findSamePerson, firstNameKey, firstNamesCompatible, isBlankValue, isSamePerson, personIndex, personPhoneKey, phoneTail, sharedContact } from "./samePersonModel";
 
 let n = 0;
 const eq = (a: unknown, b: unknown, msg: string) => {
@@ -29,6 +31,10 @@ eq(firstNamesCompatible("", "Tom"), true, "an empty name is compatible");
 eq(firstNamesCompatible("Online", "Tom"), true, "a placeholder is compatible");
 eq(firstNamesCompatible("Tom", "Mary"), false, "different names are different people");
 eq(firstNamesCompatible("Ann", "Mary Ann"), false, "a name inside another is not a prefix");
+eq(firstNamesCompatible("J", "John"), false, "an initial is not a prefix");
+eq(firstNamesCompatible("Jo", "John"), false, "two letters are not enough");
+eq(firstNamesCompatible("Joh", "John"), true, "three letters are");
+eq(firstNamesCompatible("J", "j"), true, "equal short names still match");
 
 // ── contact keys ──
 eq(sharedContact({ email: " A@Example.TEST " }, { email: "a@example.test" }), "email", "email any case, trimmed");
@@ -37,6 +43,7 @@ eq(sharedContact({ email: "a@example.test" }, { email: "b@example.test" }), null
 eq(personPhoneKey("000 000 0000"), "", "a filler number tells nobody apart");
 eq(personPhoneKey("—"), "", "the dash the app writes for no phone");
 eq(personPhoneKey("12"), "", "too short");
+eq([isBlankValue(" n/A "), isBlankValue("—"), isBlankValue("-"), isBlankValue(""), isBlankValue("0870000031")], [true, true, true, true, false], "placeholder values are blank");
 eq(phoneTail("+353 87 000 0031"), "0000031", "the tail for the SQL pre-filter");
 
 // ── the rule ──
@@ -59,6 +66,15 @@ eq(findSamePerson({ firstName: "Thomas", phone: "+353870000032" }, people)?.id, 
 eq(findSamePerson({ firstName: "Tom", phone: "+353870000032" }, people)?.id, 3, "Tom is not a prefix of Thomas, the unnamed record matches");
 eq(findSamePerson({ firstName: "Mary" }, people), null, "no contact details, no match");
 
+// ── the in-memory index ──
+type Rec = { id: number; firstName: string | null; email: string | null; phone: string | null };
+const ix = personIndex<Rec>([{ id: 1, firstName: "Mary", email: null, phone: "0870000033" }]);
+ix.replace({ id: 1, firstName: "Mary", email: "mary@example.test", phone: "0870000033" });
+eq(ix.find({ firstName: "Mary", email: "MARY@example.test" })?.email, "mary@example.test", "a filled email is found");
+eq(ix.find({ firstName: "Mary", phone: "+353870000033" })?.email, "mary@example.test", "the old key holds the new copy");
+ix.add({ id: 2, firstName: "Tom", email: "mary@example.test", phone: null });
+eq(ix.find({ firstName: "Tom", email: "mary@example.test" })?.id, 2, "a household member is their own entry");
+
 // ── where a reused lead goes ──
 eq(isParkedColumn({ role: "lost", name: "Lost" }, { forCampaign: false }), true, "Lost is not being worked");
 eq(isParkedColumn({ role: "lapsed", name: "Lapsed" }, { forCampaign: false }), true, "Lapsed is not being worked");
@@ -74,5 +90,17 @@ eq(reenquiryMove({ stage: { role: "booked", name: "Consultation booked" }, other
 eq(reenquiryMove({ stage: { role: "booked", name: "Consultation booked" }, otherBoard: false, forCampaign: true }), "stay", "open on the same board: stays");
 eq(enquirySourceLabel("facebook"), "a Facebook lead form", "source label");
 eq(enquirySourceLabel("zapier"), "zapier", "an unknown source is named as it is");
+
+// ── source ids built from contact details ──
+eq(["website:a@example.test", "landing:4:a@example.test", "checkout:2:a@example.test", "wa:353870000031", "email:a@example.test"].map(isContactDerivedRef), [true, true, true, true, true], "contact-derived ids");
+eq(["1990000000000001", "123456:987654", "offer:12", "ghl-c-1", null].map(isContactDerivedRef), [false, false, false, false, false], "provider ids");
+
+// ── a lead ad and its Messenger copy ──
+const H = 60 * 60 * 1000;
+eq(isPairedReenquiry("facebook", { source: "messenger", at: 0 }, 2 * H, 24 * H), true, "a lead ad after its Messenger copy");
+eq(isPairedReenquiry("instagram", { source: "facebook", at: 0 }, 2 * H, 24 * H), true, "an Instagram copy after the lead ad");
+eq(isPairedReenquiry("facebook", { source: "facebook", at: 0 }, 2 * H, 24 * H), false, "two lead ads are two enquiries");
+eq(isPairedReenquiry("website", { source: "messenger", at: 0 }, 2 * H, 24 * H), false, "a website form is its own enquiry");
+eq(isPairedReenquiry("facebook", { source: "messenger", at: 0 }, 25 * H, 24 * H), false, "outside the 24 hours");
 
 console.log(`same person: ${n} checks passed.`);

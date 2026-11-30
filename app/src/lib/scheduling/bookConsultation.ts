@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { appointments, leads } from "@/lib/db/schema";
-import { findOrCreateClient } from "@/lib/people/clients";
+import { clientName, findOrCreateClient, findSameClient } from "@/lib/people/clients";
+import { firstNameKey } from "@/lib/people/samePersonModel";
 import { checkBookingSlot } from "@/lib/schedule";
 import { appointmentStatusDates } from "@/lib/statusDates";
 import { onAppointmentBooked } from "@/lib/pipeline/stage";
@@ -31,7 +32,7 @@ import { hmToMin, minToHm } from "./freeSlots";
 
 export type BookResult =
   | { ok: true; appointmentId: number; clientId: number; date: string; startTime: string; endTime: string }
-  | { ok: false; error: "lead_not_found" | "already_client" | "no_contact" | "slot_taken" | "opted_out"; reason: string };
+  | { ok: false; error: "lead_not_found" | "already_client" | "no_contact" | "slot_taken" | "opted_out" | "needs_name"; reason: string };
 
 export interface BookInput {
   leadId: number;
@@ -76,6 +77,14 @@ export function bookConsultation(input: BookInput): BookResult {
       // name, lib/people).
       let clientId = lead.clientId ?? null;
       if (clientId == null) {
+        // A lead with no first name cannot be told apart from a household
+        // member sharing the phone or email: an appointment (and later
+        // clinical notes) must not land on someone else's record. Ask for the
+        // name instead of matching a named client on contact details alone.
+        if (!firstNameKey(lead.firstName)) {
+          const named = findSameClient({ firstName: null, email: lead.email, phone: lead.phone }, tx);
+          if (named && firstNameKey(named.firstName)) throw new NeedsName(clientName(named));
+        }
         const made = findOrCreateClient(
           {
             firstName: (lead.firstName ?? "").trim() || "Unknown",
@@ -119,6 +128,13 @@ export function bookConsultation(input: BookInput): BookResult {
     });
   } catch (err) {
     if (err instanceof SlotTaken) return { ok: false, error: "slot_taken", reason: err.message };
+    if (err instanceof NeedsName) {
+      return {
+        ok: false,
+        error: "needs_name",
+        reason: `This lead has no first name, and ${err.message} is already a client with the same contact details. Add the lead's first name, then book.`,
+      };
+    }
     throw err;
   }
 
@@ -143,3 +159,5 @@ export function bookConsultation(input: BookInput): BookResult {
 
 /** Internal signal, so the transaction rolls back without inventing an error shape. */
 class SlotTaken extends Error {}
+/** A nameless lead whose contact details are a named client's; the message is that client's name. */
+class NeedsName extends Error {}

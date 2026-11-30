@@ -334,6 +334,29 @@ ok(of(people.won).client?.existingId === null && (of(people.won).lead as { colum
   ok(p.people[1].person.ghlContactId === late.contactId && p.people[1].lead?.mode === "place" && p.people[1].run?.flowKey === "lead_call_back", "the twin with an opportunity is imported");
 }
 
+// A household sharing an email: each person is matched to their own record only (same email
+// AND a compatible first name), and two family members in the file are two people.
+{
+  const home = {
+    ...snap,
+    leads: [...snap.leads, existing({ id: 600, firstName: "Mary", email: "home@example.com" })],
+    clients: [...snap.clients, { id: 950, firstName: "Mary", email: "home@example.com", phone: "" }],
+  };
+  const tom = contact("Tom", { email: "home@example.com", phone: "" });
+  const mary = contact("Mary", { email: "home@example.com", phone: "" });
+  const p = buildPlan(joinPeople([tom, mary], [opp(tom, "Call Back Later", 3), opp(mary, "Call Back Later", 3)]), home, { exportDay: EXPORT_DAY, now: NOW });
+  ok(p.people[0].match == null && p.people[0].lead?.mode === "place" && p.people[0].lead.existingId == null, "Tom is not linked to Mary's lead: a lead of his own");
+  ok(p.people[1].match?.kind === "lead" && p.people[1].match.id === 600, "Mary is matched to her own lead");
+  const won = contact("Tom", { email: "home@example.com", phone: "" });
+  const wonPlan = buildPlan(joinPeople([won], [opp(won, "Won", 5)]), home, { exportDay: EXPORT_DAY, now: NOW });
+  ok(wonPlan.people[0].client?.existingId == null, "Tom's sale is not put on Mary's client record");
+
+  const a = contact("Sam", { email: "family@example.com" });
+  const b = contact("Alex", { email: "family@example.com", phone: a.phone });
+  const both = buildPlan(joinPeople([a, b], [opp(a, "Call Back Later", 3), opp(b, "Call Back Later", 4)]), snap, { exportDay: EXPORT_DAY, now: NOW });
+  ok(both.people.every((x) => x.outcome !== "skip" && x.lead?.mode === "place"), "two family members in the file are both imported");
+}
+
 // Do not contact is counted only for people who are imported.
 {
   const vera = contact("Vera", { dnd: true, email: "", phone: "" });

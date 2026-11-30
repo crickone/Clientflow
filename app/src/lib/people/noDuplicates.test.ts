@@ -21,7 +21,17 @@
 //   - staff "Add client" for an existing person: refused with "<name> is
 //     already a client"; someone else sharing the phone is added; the
 //     quick-add picker and Adonis's create_client return the existing client;
-//   - a CSV row matching an existing client fills it, no duplicate.
+//   - a CSV row matching an existing client fills it, no duplicate; a row
+//     with no first name fills contact details only, never the notes;
+//   - two people sharing an email on the website form: two leads, and the
+//     contact-derived id is never kept as an earlier enquiry;
+//   - a Messenger copy reopens an old lead, then the lead ad: the card takes
+//     the leadgen id, "Enquired again" is noted and logged once;
+//   - a lead in Long-term nurture enquiring again: that flow stops;
+//   - an unfinished checkout by someone already a lead starts the follow-up,
+//     a repeat of the same order's webhook does not;
+//   - a consultation for a lead with no first name whose phone is a named
+//     client's: refused, asking for the name.
 import assert from "node:assert/strict";
 import Module from "node:module";
 import { createRequire } from "node:module";
@@ -100,6 +110,9 @@ const YEAR = 365 * 24 * 60 * 60 * 1000;
   const { importMembersAction } = requireLocal("../../app/clients/import/actions") as typeof import("../../app/clients/import/actions");
   const { executeTool } = requireLocal("../assistant/tools") as typeof import("../assistant/tools");
   const { setCallFlow } = requireLocal("../voice/flow") as typeof import("../voice/flow");
+  const { bookConsultation } = requireLocal("../scheduling/bookConsultation") as typeof import("../scheduling/bookConsultation");
+  const { setKey } = requireLocal("../settings") as typeof import("../settings");
+  const { addContactAsLeadAction } = requireLocal("../../app/contacts/actions") as typeof import("../../app/contacts/actions");
 
   const s = h.makeScratchTenant("no-duplicates-test");
   const fake = h.installFakeTransport();
@@ -208,6 +221,48 @@ const YEAR = 365 * 24 * 60 * 60 * 1000;
       ok(leads.upsertLead({ source: "facebook", sourceLeadId: "fb-nd-9", email: "dana@example.test" }).reopened === false && notesCount() === danaNotes + 1, "the first lead-ad id is still a no-op");
       setCallFlow({ enabled: false });
 
+      // ── two people sharing an email on the website form ──
+      const site = (name: string) => leads.upsertLead({ source: "website", sourceLeadId: "website:family@example.test", fullName: name, email: "family@example.test" });
+      const tomSite = site("Tom Household");
+      const marySite = site("Mary Household");
+      ok(tomSite.created && marySite.created && marySite.lead.id !== tomSite.lead.id, "Tom and Mary sharing an email are two leads");
+      ok(site("Tom Household").lead.id === tomSite.lead.id && site("Mary").lead.id === marySite.lead.id, "each one's repeat finds their own lead");
+      ok(tdb.select().from(schema.leadSourceRefs).all().every((r) => !r.sourceLeadId.startsWith("website:")), "a contact-derived id is never kept as an earlier enquiry");
+
+      // ── a Messenger copy reopens an old lead, then the lead ad ──
+      const eve = tdb
+        .insert(schema.leads)
+        .values({ source: "gohighlevel", sourceLeadId: "ghl-e-1", firstName: "Eve", email: "eve@example.test", pipelineId: board, stageId: nurture.id, createdAt: new Date(Date.now() - YEAR) })
+        .returning()
+        .get();
+      const runs = (leadId: number) => tdb.select().from(schema.leadFlowRuns).where(eq(schema.leadFlowRuns.leadId, leadId)).all();
+      tdb.insert(schema.leadFlowRuns).values({ leadId: eve.id, triggerKey: "lead_nurture", status: "active", startedAt: new Date() }).run();
+      const viaMessenger = leads.reenquireLead(eve.id, { source: "messenger", firstName: "Eve", email: "eve@example.test", notes: "Sent their details in a Messenger form." });
+      ok(viaMessenger?.reopened === true && row(eve.id).stageId === entry, "the Messenger copy moves her to the entry column");
+      ok(runs(eve.id).find((r) => r.triggerKey === "lead_nurture")?.status === "stopped", "her Long-term nurture flow stops when she enquires again");
+      const viaAd = leads.upsertLead({ source: "facebook", sourceLeadId: "1990000000000001", fullName: "Eve Testperson", email: "eve@example.test" });
+      ok(viaAd.lead.id === eve.id && viaAd.reopened === false && viaAd.samePerson === true, "the lead ad finds her open card");
+      const eveRow = row(eve.id);
+      ok(eveRow.source === "facebook" && eveRow.sourceLeadId === "1990000000000001", "the card takes the lead-ad id");
+      ok(tdb.select().from(schema.leadSourceRefs).where(eq(schema.leadSourceRefs.leadId, eve.id)).all().some((r) => r.sourceLeadId === "ghl-e-1"), "the GoHighLevel id is kept as an earlier enquiry");
+      ok((eveRow.notes ?? "").split("Enquired again").length - 1 === 1, "one enquiry noted once");
+      ok(activity(eve.id, "lead.reenquiry").length === 1, "and logged once");
+      ok(leads.upsertLead({ source: "facebook", sourceLeadId: "1990000000000001", email: "eve@example.test" }).samePerson === false, "a repeat delivery of the lead-ad id is a no-op");
+
+      // ── an Inbox conversation's own id survives its first enquiry ──
+      const dmConv = leads.upsertLead({ source: "messenger", sourceLeadId: "pg-1:psid-1", fullName: "Fiona Testperson", email: "fiona@example.test", inboxOnly: true });
+      const fionaForm = leads.upsertLead({ source: "manual", fullName: "Fiona Testperson", email: "fiona@example.test", actor: "user" });
+      ok(fionaForm.lead.id === dmConv.lead.id && fionaForm.reopened && row(dmConv.lead.id).source === "manual", "a lead added by hand puts the conversation on the board");
+      const dmAgain = leads.upsertLead({ source: "messenger", sourceLeadId: "pg-1:psid-1", fullName: "Fiona Testperson", inboxOnly: true });
+      ok(dmAgain.lead.id === dmConv.lead.id && !dmAgain.created, "the conversation's Messenger id still finds the lead");
+
+      // ── Contacts: an existing lead is opened, not logged as new ──
+      const mailing = tdb.insert(schema.contacts).values({ email: "fiona@example.test", name: "Fiona Testperson" }).returning().get();
+      const newLogs = () => tdb.select().from(schema.activityLog).all().filter((a) => a.type === "lead.new").length;
+      const logsBefore = newLogs();
+      const fromContacts = await addContactAsLeadAction({ kind: "mailing", id: mailing.id });
+      ok(fromContacts.ok && fromContacts.leadId === dmConv.lead.id && newLogs() === logsBefore, "adding a contact who is already a lead logs no new lead");
+
       // ── online purchases ──
       const [therapy] = tdb
         .insert(schema.therapies)
@@ -259,6 +314,31 @@ const YEAR = 365 * 24 * 60 * 60 * 1000;
       const niamhLead = tdb.select().from(schema.leads).where(eq(schema.leads.clientId, niamh.id)).get();
       ok(liamLead != null && niamhLead != null && liamLead.id !== niamhLead.id, "each buyer has their own lead");
 
+      // ── an unfinished checkout by someone already a lead ──
+      tdb.insert(schema.automationTriggers).values({ key: "checkout_abandoned", enabled: true }).onConflictDoUpdate({ target: schema.automationTriggers.key, set: { enabled: true } }).run();
+      const orla = leads.upsertLead({ source: "website", sourceLeadId: "website:orla@example.test", fullName: "Orla Testperson", email: "orla@example.test" });
+      const abandon = async (sessionId: string) => {
+        const o = store.createPendingOrder(offer, account, null);
+        store.setOrderSession(o.id, sessionId);
+        await fulfil.recoverAbandonedCheckout(s.tid, { id: sessionId, customer_details: { email: "orla@example.test", name: "Orla Testperson" } } as never);
+      };
+      const checkoutRuns = () => tdb.select().from(schema.leadFlowRuns).where(eq(schema.leadFlowRuns.leadId, orla.lead.id)).all().filter((r) => r.triggerKey === "checkout_abandoned");
+      await abandon("cs_nodup_abandon_1");
+      ok(checkoutRuns().length === 1 && tdb.select().from(schema.leads).where(sql`lower(${schema.leads.email}) = 'orla@example.test'`).all().length === 1, "her card gets the checkout follow-up, no second card");
+      await fulfil.recoverAbandonedCheckout(s.tid, { id: "cs_nodup_abandon_1", customer_details: { email: "orla@example.test", name: "Orla Testperson" } } as never);
+      ok(checkoutRuns().length === 1 && activity(orla.lead.id, "offer_checkout_abandoned").length === 1, "a repeat of the same order's webhook changes nothing");
+      (requireLocal("../automations/nurture") as typeof import("../automations/nurture")).cancelSequences(orla.lead.id, ["checkout_abandoned"]);
+      await abandon("cs_nodup_abandon_2");
+      ok(checkoutRuns().length === 2, "a second unfinished order (found by its checkout id) is followed up too");
+
+      // ── a consultation for a lead with no first name ──
+      setKey("consultation_therapy_ids", [therapy.id]);
+      setKey("consultation_minutes", 30);
+      const nameless = tdb.insert(schema.leads).values({ source: "manual", phone: "087 000 0043" }).returning().get();
+      const consult = bookConsultation({ leadId: nameless.id, date: "2030-01-07", startTime: "13:00" });
+      ok(!consult.ok && consult.error === "needs_name" && /Niamh Testperson is already a client/.test(consult.reason), "no name and a named client's phone: asks for the name");
+      ok(row(nameless.id).clientId == null && tdb.select().from(schema.appointments).all().every((a) => !(a.notes ?? "").includes(`lead #${nameless.id}`)), "nothing is booked or linked");
+
       // ── staff Add client ──
       const form1 = new FormData();
       form1.set("firstName", "niamh");
@@ -291,11 +371,21 @@ const YEAR = 365 * 24 * 60 * 60 * 1000;
       ok(agent.clientId === niamh.id && agent.result === "Niamh Testperson is already a client. No new record was made." && clientsCount() === before + 2, "Adonis's create_client returns the existing client");
 
       // ── CSV import ──
-      const csv = ["First name,Last name,Email,Phone,Notes", "Niamh,Testperson,niamh@example.test,,Prefers mornings", "Niamh,Testperson,niamh@example.test,,", "Ruth,Newperson,ruth@example.test,087 000 0044,"].join("\n");
+      const ruthClient = tdb.insert(schema.clients).values({ firstName: "Ruthless", lastName: "Testperson", email: "shared.home@example.test", phone: "—" }).returning().get();
+      const before2 = clientsCount();
+      const csv = [
+        "First name,Last name,Email,Phone,Notes",
+        "Niamh,Testperson,niamh@example.test,,Prefers mornings",
+        "Niamh,Testperson,niamh@example.test,,",
+        "Ruth,Newperson,ruth@example.test,087 000 0044,",
+        ",Testperson,shared.home@example.test,087 000 0045,Knee injury",
+      ].join("\n");
       const res = await importMembersAction({ csvText: csv, mapping: { firstName: 0, lastName: 1, email: 2, phone: 3, notes: 4 }, createMemberships: false });
-      ok("inserted" in res && res.inserted === 1 && res.updated === 1 && res.duplicates === 1, "one new, one existing filled, one already the same");
-      ok(clientsCount() === before + 3, "no duplicate client");
+      ok("inserted" in res && res.inserted === 1 && res.updated === 2 && res.duplicates === 1, "one new, two existing filled, one already the same");
+      ok(clientsCount() === before2 + 1, "no duplicate client");
       ok(tdb.select().from(schema.clients).where(eq(schema.clients.id, niamh.id)).get()!.medicalNotes === "Prefers mornings", "the existing client's empty notes are filled");
+      const ruthAfter = tdb.select().from(schema.clients).where(eq(schema.clients.id, ruthClient.id)).get()!;
+      ok(ruthAfter.medicalNotes == null && ruthAfter.phone === "087 000 0045" && ruthAfter.firstName === "Ruthless", "a row with no first name fills the phone only, never the notes or name");
     });
     console.log(`no duplicates: ${n} checks passed.`);
   } finally {

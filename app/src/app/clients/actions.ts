@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { clients, type Client } from "@/lib/db/schema";
-import { clientName, findOrCreateClient, findSameClient } from "@/lib/people/clients";
+import { clientName, findOrCreateClient, findSameClient, insertClient } from "@/lib/people/clients";
 import { sharedContact } from "@/lib/people/samePersonModel";
 import { logActivity } from "@/lib/queries";
 import { fireTrigger } from "@/lib/automations";
@@ -109,7 +109,8 @@ export async function createClientAction(
     const field = sharedContact({ email: v.email || null, phone: v.phone }, same) === "email" ? "email" : "phone";
     return { ok: false, errors: { [field]: `${clientName(same)} is already a client.` }, message: `${clientName(same)} is already a client.`, clientId: same.id };
   }
-  const { client: made } = findOrCreateClient({
+  // Nobody here is this person (just looked), so no second lookup.
+  const made = insertClient({
     firstName: v.firstName,
     lastName: v.lastName,
     email: v.email || null,

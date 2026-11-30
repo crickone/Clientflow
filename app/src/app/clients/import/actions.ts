@@ -95,7 +95,11 @@ export async function importMembersAction(input: {
 
     const same = index.find({ firstName: m.firstName || null, email: key.email, phone: m.phone });
     if (same) {
-      const { client, filled } = fillClientBlanks(same, draft);
+      // A row with no first name matched on contact details alone: it may be
+      // someone else in the household, so it fills contact details only, never
+      // the client's name or notes.
+      const fill = m.firstName ? draft : { email: draft.email, phone: draft.phone };
+      const { client, filled } = fillClientBlanks(same, fill);
       if (filled) {
         updated++;
         index.replace(client);

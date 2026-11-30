@@ -11,7 +11,8 @@
  *   - equal ignoring case, accents, spaces and punctuation;
  *   - or either one is empty (or a placeholder the app writes when it has no
  *     name, like "Unknown" or "Online");
- *   - or one is a prefix of the other ("Cath" and "Catherine").
+ *   - or one is a prefix of the other ("Cath" and "Catherine"), when the
+ *     shorter one has at least 3 letters (an initial "J" is not "John").
  * Different first names are different people, even with the same email or phone.
  *
  * Pure: no DB, so it runs under the plain test runner. The email and phone
@@ -38,12 +39,23 @@ export function firstNameKey(raw: string | null | undefined): string {
   return PLACEHOLDER_FIRST_NAMES.has(s) ? "" : s;
 }
 
+/** The shortest first name that can stand for a longer one ("Cath" for "Catherine"; "J" or "Jo" never do). */
+export const MIN_PREFIX_LENGTH = 3;
+
 /** True when the first names could be the same person's. */
 export function firstNamesCompatible(a: string | null | undefined, b: string | null | undefined): boolean {
   const ka = firstNameKey(a);
   const kb = firstNameKey(b);
   if (!ka || !kb) return true;
-  return ka.startsWith(kb) || kb.startsWith(ka);
+  if (ka === kb) return true;
+  const [short, long] = ka.length < kb.length ? [ka, kb] : [kb, ka];
+  return short.length >= MIN_PREFIX_LENGTH && long.startsWith(short);
+}
+
+/** A value that says "none": empty, the "—" the app writes for no phone or last name, "-", "n/a". */
+export function isBlankValue(v: string | null | undefined): boolean {
+  const s = (v ?? "").trim().toLowerCase();
+  return s === "" || s === "—" || s === "–" || s === "-" || s === "n/a";
 }
 
 /**
@@ -123,20 +135,39 @@ export interface PersonIndex<T extends PersonKeys & { id: number }> {
 
 /**
  * The rule over a set held in memory, looked up by email and phone key: the
- * CSV import (lib/people/clients.ts clientIndex) and its preview in the
- * import wizard use it, so both decide alike.
+ * CSV import (lib/people/clients.ts clientIndex), its preview in the import
+ * wizard and the GoHighLevel import plan use it, so they decide alike.
+ * Each operation touches only the lists under the record's own keys, so a
+ * file of thousands of rows against thousands of records stays linear.
  */
 export function personIndex<T extends PersonKeys & { id: number }>(items: readonly T[] = []): PersonIndex<T> {
   const byEmail = new Map<string, T[]>();
   const byPhone = new Map<string, T[]>();
+  /** The keys each record is listed under, so a replace only visits those lists. */
+  const keysOf = new Map<number, { emails: Set<string>; phones: Set<string> }>();
+  const listUnder = (map: Map<string, T[]>, key: string, c: T) => {
+    const list = map.get(key);
+    if (!list) return void map.set(key, [c]);
+    const at = list.findIndex((x) => x.id === c.id);
+    if (at === -1) list.push(c);
+    else list[at] = c;
+  };
   const put = (c: T) => {
+    let keys = keysOf.get(c.id);
+    if (!keys) keysOf.set(c.id, (keys = { emails: new Set(), phones: new Set() }));
+    // Lists the record was already in (under details it had before) get the new copy too.
+    for (const e of keys.emails) listUnder(byEmail, e, c);
+    for (const p of keys.phones) listUnder(byPhone, p, c);
     const e = emailKey(c.email);
     const p = personPhoneKey(c.phone);
-    if (e && !(byEmail.get(e) ?? []).some((x) => x.id === c.id)) byEmail.set(e, [...(byEmail.get(e) ?? []), c]);
-    if (p && !(byPhone.get(p) ?? []).some((x) => x.id === c.id)) byPhone.set(p, [...(byPhone.get(p) ?? []), c]);
-  };
-  const swap = (map: Map<string, T[]>, c: T) => {
-    for (const [k, list] of map) map.set(k, list.map((x) => (x.id === c.id ? c : x)));
+    if (e && !keys.emails.has(e)) {
+      keys.emails.add(e);
+      listUnder(byEmail, e, c);
+    }
+    if (p && !keys.phones.has(p)) {
+      keys.phones.add(p);
+      listUnder(byPhone, p, c);
+    }
   };
   for (const c of items) put(c);
   return {
@@ -149,10 +180,6 @@ export function personIndex<T extends PersonKeys & { id: number }>(items: readon
       return findSamePerson(want, unique) ?? undefined;
     },
     add: put,
-    replace(c) {
-      swap(byEmail, c);
-      swap(byPhone, c);
-      put(c);
-    },
+    replace: put,
   };
 }

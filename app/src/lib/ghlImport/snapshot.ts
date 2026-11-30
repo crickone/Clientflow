@@ -34,6 +34,7 @@ export function loadSnapshot(tenantId: number): Snapshot {
     leads: db
       .select({
         id: schema.leads.id,
+        firstName: schema.leads.firstName,
         email: schema.leads.email,
         phone: schema.leads.phone,
         clientId: schema.leads.clientId,
@@ -46,7 +47,7 @@ export function loadSnapshot(tenantId: number): Snapshot {
       .all()
       .map((l) => ({ ...l, email: lower(l.email), lastStageAt: lastStage.get(l.id) ?? l.createdAt.getTime(), inActiveFlow: inFlow.has(l.id) })),
     clients: db
-      .select({ id: schema.clients.id, email: schema.clients.email, phone: schema.clients.phone })
+      .select({ id: schema.clients.id, firstName: schema.clients.firstName, email: schema.clients.email, phone: schema.clients.phone })
       .from(schema.clients)
       .all()
       .map((c) => ({ ...c, email: lower(c.email) })),

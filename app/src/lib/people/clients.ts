@@ -5,7 +5,7 @@ import { asc, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { clients, type Client } from "@/lib/db/schema";
 import type { TenantDb } from "@/lib/db/tenant";
-import { emailKey, firstNameKey, findSamePerson, personIndex, personPhoneKey, phoneTail, type PersonIndex, type PersonKeys } from "./samePersonModel";
+import { emailKey, firstNameKey, findSamePerson, isBlankValue, personIndex, personPhoneKey, phoneTail, type PersonIndex, type PersonKeys } from "./samePersonModel";
 
 /**
  * One client record per person. Every place that adds a client goes through
@@ -39,11 +39,8 @@ export interface ClientDraft {
   createdAt?: Date;
 }
 
-/** What the app writes when it has nothing: "", or the "—" walk-ins and lead conversions use. */
-function blank(v: string | null | undefined): boolean {
-  const s = (v ?? "").trim();
-  return s === "" || s === "—" || s === "-";
-}
+/** What the app writes when it has nothing: "", or the "—" walk-ins and lead conversions use (samePersonModel isBlankValue). */
+const blank = isBlankValue;
 
 function text(v: string | null | undefined): string | null {
   const s = (v ?? "").trim();

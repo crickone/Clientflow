@@ -6,7 +6,9 @@
 //   - the same person twice in the file: "new" then "repeat";
 //   - a row with a compatible short name on a shared phone: "existing";
 //   - a row with no name: "invalid";
-//   - a file where every valid row is an existing client still has rows to import.
+//   - a file where every valid row is an existing client still has rows to import;
+//   - a client's placeholder phone ("—", "n/a") is empty and takes the row's;
+//   - 5,000 rows against 5,000 clients are classified in well under a second.
 import assert from "node:assert/strict";
 import { classifyImportRows } from "./importPreview";
 import type { MappedRow } from "../memberImport";
@@ -38,4 +40,21 @@ assert.deepEqual(statuses, ["existing", "new", "existing", "new", "repeat", "rep
 const allExisting = classifyImportRows([row({ firstName: "Catherine", email: "cath@example.test" })], existing);
 assert.deepEqual(allExisting, ["existing"]);
 
-console.log("import preview: 2 checks passed.");
+// A placeholder phone is empty: the row's phone is filled, and a later row matches on it.
+const placeholder = classifyImportRows(
+  [row({ firstName: "Dara", email: "dara@example.test", phone: "087 000 0053" }), row({ firstName: "Dara", phone: "+353870000053" })],
+  [{ firstName: "Dara", email: "dara@example.test", phone: "n/a" }],
+);
+assert.deepEqual(placeholder, ["existing", "existing"]);
+
+// Linear: every row matches (and fills) a client.
+const many = 5000;
+const clients = Array.from({ length: many }, (_, i) => ({ firstName: `Person${i}`, email: `p${i}@example.test`, phone: null }));
+const rows = Array.from({ length: many }, (_, i) => row({ firstName: `Person${i}`, email: `p${i}@example.test`, phone: `08${String(10000000 + i)}` }));
+const t0 = performance.now();
+const bulk = classifyImportRows(rows, clients);
+const ms = performance.now() - t0;
+assert.ok(bulk.every((st) => st === "existing"), "every row is an existing client");
+assert.ok(ms < 500, `5,000 rows against 5,000 clients in ${Math.round(ms)} ms`);
+
+console.log("import preview: 5 checks passed.");

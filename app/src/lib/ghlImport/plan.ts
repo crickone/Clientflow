@@ -10,6 +10,7 @@ import { pickForInterest } from "@/lib/leadFlows/flowPlan";
 import { addDays, fitToWindow, hhmmToMinutes, morningOf, todayIn, type SendingWindow } from "@/lib/leadFlows/sendingWindow";
 import type { FollowUpKey } from "@/lib/pipeline/followUpColumns";
 import { resolveEntryStage, type StageRole } from "@/lib/pipeline/roles";
+import { personIndex, type PersonIndex } from "@/lib/people/samePersonModel";
 import { normalizePhone } from "@/lib/whatsapp/phone";
 
 import { toCsv, type GhlContact, type GhlOpportunity } from "./csv";
@@ -105,6 +106,8 @@ export function displayName(p: { firstName: string | null; lastName: string | nu
 
 export interface SnapshotLead {
   id: number;
+  /** For the same-person rule (lib/people/samePersonModel); missing = no name. */
+  firstName?: string | null;
   /** Lowercased. */
   email: string | null;
   phone: string | null;
@@ -119,6 +122,8 @@ export interface SnapshotLead {
 
 export interface SnapshotClient {
   id: number;
+  /** For the same-person rule (lib/people/samePersonModel); missing = no name. */
+  firstName?: string | null;
   /** Lowercased. */
   email: string | null;
   phone: string;
@@ -258,35 +263,37 @@ function phoneKey(phone: string | null | undefined): string | null {
   return d.length >= 7 ? d : null;
 }
 
+/**
+ * Leads and clients here, looked up by the same-person rule (a shared email
+ * or phone AND a compatible first name, lib/people/samePersonModel): someone
+ * else in a household sharing an email or phone is not matched to their record.
+ */
 interface Index {
-  leadByEmail: Map<string, SnapshotLead>;
-  leadByPhone: Map<string, SnapshotLead>;
-  clientByEmail: Map<string, SnapshotClient>;
-  clientByPhone: Map<string, SnapshotClient>;
+  leads: PersonIndex<SnapshotLead>;
+  clients: PersonIndex<SnapshotClient>;
   holding: SnapshotColumn | null;
   entry: SnapshotColumn;
 }
 
 function indexSnapshot(snap: Snapshot): Index {
-  const ix: Index = {
-    leadByEmail: new Map(),
-    leadByPhone: new Map(),
-    clientByEmail: new Map(),
-    clientByPhone: new Map(),
+  return {
+    // Lowest id first on a tie: the original record.
+    leads: personIndex(snap.leads),
+    clients: personIndex(snap.clients),
     holding: snap.columns.find((c) => c.role == null && c.systemKey == null && c.name.trim().toLowerCase() === HOLDING) ?? null,
     entry: (resolveEntryStage(snap.columns.map((c) => ({ ...c, colour: "" }))) as SnapshotColumn | null) ?? snap.columns[0],
   };
-  for (const l of snap.leads) {
-    if (l.email && !ix.leadByEmail.has(l.email)) ix.leadByEmail.set(l.email, l);
-    const pk = phoneKey(l.phone);
-    if (pk && !ix.leadByPhone.has(pk)) ix.leadByPhone.set(pk, l);
-  }
-  for (const c of snap.clients) {
-    if (c.email && !ix.clientByEmail.has(c.email)) ix.clientByEmail.set(c.email, c);
-    const pk = phoneKey(c.phone);
-    if (pk && !ix.clientByPhone.has(pk)) ix.clientByPhone.set(pk, c);
-  }
-  return ix;
+}
+
+/**
+ * Who is already in these files: the same person twice is imported once,
+ * someone else sharing an email or phone (a family member) is their own
+ * person. Email contacts are one per address, so an address is added once.
+ */
+interface Seen {
+  people: PersonIndex<{ id: number; firstName: string | null; email: string | null; phone: string | null }>;
+  contactEmails: Set<string>;
+  nextId: number;
 }
 
 function assigneeFor(name: string | null, snap: Snapshot, opts: PlanOptions): number | null {
@@ -358,21 +365,20 @@ function runFrom(flow: SnapshotFlow, sp: StepPlan, emailOnly: boolean): RunActio
   return { flowKey: flow.key, flowLabel: flow.label, enabled: flow.enabled, steps: sp.steps, finishAt: sp.finishAt, emailOnly };
 }
 
-function planPerson(p: ImportPerson, snap: Snapshot, ix: Index, opts: PlanOptions, seen: Set<string>): PersonPlan {
+function planPerson(p: ImportPerson, snap: Snapshot, ix: Index, opts: PlanOptions, seen: Seen): PersonPlan {
   const base = { person: p, match: null, lead: null, client: null, contact: false, doNotContact: false, run: null } as const;
   if (snap.importedContactIds.has(p.ghlContactId)) {
     return { ...base, outcome: "already_imported", note: "Already imported: nothing changes.", to: "No change" };
   }
-  const keys = [p.email ? `e:${p.email}` : null, phoneKey(p.phone) ? `p:${phoneKey(p.phone)}` : null].filter((k): k is string => k != null);
-  if (keys.some((k) => seen.has(k))) {
-    return { ...base, outcome: "skip", note: "Same email or phone as another contact in these files: imported once.", to: "No change" };
+  const who = { firstName: p.firstName, email: p.email, phone: phoneKey(p.phone) ? p.phone : null };
+  if (seen.people.find(who)) {
+    return { ...base, outcome: "skip", note: "The same person as another contact in these files: imported once.", to: "No change" };
   }
-  keys.forEach((k) => seen.add(k));
+  seen.people.add({ id: seen.nextId++, ...who });
 
   const d = decide({ stage: p.ghlStage, daysInStage: p.daysInStage, tags: p.tags, dnd: p.dnd });
-  const pk = phoneKey(p.phone);
-  const lead = (p.email ? ix.leadByEmail.get(p.email) : undefined) ?? (pk ? ix.leadByPhone.get(pk) : undefined) ?? null;
-  const client = (p.email ? ix.clientByEmail.get(p.email) : undefined) ?? (pk ? ix.clientByPhone.get(pk) : undefined) ?? null;
+  const lead = ix.leads.find(who) ?? null;
+  const client = ix.clients.find(who) ?? null;
   const isContact = !!p.email && snap.contactEmails.has(p.email);
   const match: PersonPlan["match"] = lead ? { kind: "lead", id: lead.id } : client ? { kind: "client", id: client.id } : isContact ? { kind: "contact", id: null } : null;
   const suppressed = !!p.email && snap.suppressedEmails.has(p.email);
@@ -387,6 +393,10 @@ function planPerson(p: ImportPerson, snap: Snapshot, ix: Index, opts: PlanOption
       return { ...withDnc, outcome: dnc ? "update" : "unchanged", note: `Already here as a ${lead ? "lead" : "client"}${dnc ? ": marked do not contact" : ""}.`, to: "No change" };
     }
     if (!p.email) return { ...withDnc, outcome: "skip", note: "No email address and no opportunity: nothing to add.", to: "No change" };
+    if (seen.contactEmails.has(p.email)) {
+      return { ...withDnc, outcome: "skip", note: "Same email as another contact in these files: on your email contacts once.", to: "No change" };
+    }
+    seen.contactEmails.add(p.email);
     if (dnc) return { ...withDnc, outcome: "create", note: "Do not contact: added to your do-not-email list.", to: "Do-not-email list" };
     if (isContact) return { ...withDnc, outcome: "unchanged", note: "Already on your email contacts.", to: "No change" };
     if (suppressed) return { ...withDnc, outcome: "unchanged", note: "On your do-not-email list: not added.", to: "No change" };
@@ -551,8 +561,8 @@ function assigneeRows(people: ImportPerson[], snap: Snapshot, opts: PlanOptions)
 
 export function buildPlan(people: ImportPerson[], snap: Snapshot, opts: PlanOptions): ImportPlan {
   const ix = indexSnapshot(snap);
-  const seen = new Set<string>();
-  // Of two people with the same email or phone, the one with an opportunity is imported:
+  const seen: Seen = { people: personIndex(), contactEmails: new Set(), nextId: 0 };
+  // Of two entries for the same person, the one with an opportunity is imported:
   // they are planned first. The plans stay in file order.
   const order = people.map((_, i) => i).sort((a, b) => Number(people[a].ghlStage == null) - Number(people[b].ghlStage == null) || a - b);
   const plans: PersonPlan[] = new Array(people.length);

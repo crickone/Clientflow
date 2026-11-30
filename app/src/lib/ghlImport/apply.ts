@@ -11,7 +11,7 @@ import { suppress } from "@/lib/marketing/suppress";
 import { defaultPipelineId } from "@/lib/pipeline/pipelineRepo";
 import { OUT_OF_BAND, ROLE_TO_LEGACY_KEY, type StageRecord } from "@/lib/pipeline/roles";
 import { listStages } from "@/lib/pipeline/stageRepo";
-import { findOrCreateClient } from "@/lib/people/clients";
+import { fillClientBlanks, findSameClient, insertClient } from "@/lib/people/clients";
 import { logActivity } from "@/lib/queries";
 import { cancelForLead } from "@/lib/voice/queue";
 
@@ -61,14 +61,21 @@ const empty = (v: string | null | undefined) => !v || !v.trim();
  * else a new one. `created` false means it was linked, not added.
  */
 function clientFor(p: ImportPerson, now: number): { id: number; created: boolean } {
-  const { client, created } = findOrCreateClient({
+  const draft = {
     firstName: p.firstName ?? p.lastName ?? "Unknown",
     lastName: p.firstName ? (p.lastName ?? "") : "",
     email: p.email,
     phone: p.phone ?? "",
     createdAt: new Date(p.createdAt ?? now),
-  });
-  return { id: client.id, created };
+  };
+  // Matched on the person's own first name, as the plan matched them (a last
+  // name standing in for a missing first name is not a first name).
+  const same = findSameClient({ firstName: p.firstName, email: p.email, phone: p.phone });
+  if (same) {
+    fillClientBlanks(same, draft);
+    return { id: same.id, created: false };
+  }
+  return { id: insertClient(draft).id, created: true };
 }
 
 function fillClient(clientId: number, p: ImportPerson): void {
