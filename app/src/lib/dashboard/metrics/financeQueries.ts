@@ -1,11 +1,12 @@
 import "server-only";
 
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { rangeBoundsMs } from "@/lib/cashModel";
 import { receivedRowsForDays, voucherSalesIn } from "@/lib/money/received";
 import { inDublinDays } from "@/lib/money/receivedModel";
+import { nextBillingFor } from "@/lib/membershipsModel";
 import { packageUtilization } from "@/lib/queries";
 import { parseTherapyIds, splitAcrossTherapies, topSpenders as topSpendersOf, type PaymentRow } from "./finance";
 
@@ -147,30 +148,48 @@ export function membershipEvents(fromMs: number, toMs: number): { created: numbe
 
 export type Renewal = { id: number; clientId: number; client: string; plan: string; amountCents: number; date: string };
 
-/** Active memberships billing between two ISO dates (inclusive), soonest first. */
+/**
+ * Active memberships billing between two ISO dates (inclusive), soonest first.
+ * The billing date is rolled forward from the start by the plan (the stored
+ * next_billing_date is set once and never moves); a membership billing more
+ * than once in the range shows its first date.
+ */
 export async function renewalsBetween(fromIso: string, toIso: string, limit: number): Promise<Renewal[]> {
+  const P = schema.membershipPlans;
   const rows = db
     .select({
       id: M.id,
       clientId: M.clientId,
       plan: M.membershipName,
       amountCents: M.priceCents,
-      date: M.nextBillingDate,
+      status: M.status,
+      startDate: M.startDate,
+      nextBillingDate: M.nextBillingDate,
+      billingInterval: P.billingInterval,
+      billingCount: P.billingCount,
       first: schema.clients.firstName,
       last: schema.clients.lastName,
     })
     .from(M)
     .innerJoin(schema.clients, eq(schema.clients.id, M.clientId))
-    .where(and(eq(M.status, "active"), ne(M.nextBillingDate, ""), gte(M.nextBillingDate, fromIso), lte(M.nextBillingDate, toIso)))
-    .orderBy(asc(M.nextBillingDate), asc(M.id))
-    .limit(limit)
+    .leftJoin(P, eq(P.id, M.membershipId))
+    .where(eq(M.status, "active"))
     .all();
-  return rows.map((r) => ({
-    id: r.id,
-    clientId: r.clientId,
-    client: `${r.first} ${r.last}`.trim(),
-    plan: r.plan,
-    amountCents: r.amountCents,
-    date: r.date ?? "",
-  }));
+  return rows
+    .map((r) => ({
+      id: r.id,
+      clientId: r.clientId,
+      client: `${r.first} ${r.last}`.trim(),
+      plan: r.plan,
+      amountCents: r.amountCents,
+      date:
+        nextBillingFor(
+          r,
+          r.billingInterval ? { billingInterval: r.billingInterval, billingCount: r.billingCount ?? 1 } : null,
+          fromIso,
+        ) ?? "",
+    }))
+    .filter((r) => r.date !== "" && r.date >= fromIso && r.date <= toIso)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
+    .slice(0, limit);
 }

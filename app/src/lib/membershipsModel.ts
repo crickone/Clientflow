@@ -7,10 +7,75 @@ function toIso(d: Date) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** Add weeks, months or years. A month end stays in its month: 31 Jan + 1 month = 28 Feb. */
 export function addInterval(iso: string, interval: Interval, count: number) {
   const d = new Date(`${iso}T00:00:00`);
-  if (interval === "week") d.setDate(d.getDate() + 7 * count);
-  else if (interval === "month") d.setMonth(d.getMonth() + count);
-  else d.setFullYear(d.getFullYear() + count);
+  if (interval === "week") {
+    d.setDate(d.getDate() + 7 * count);
+    return toIso(d);
+  }
+  const months = interval === "month" ? count : 12 * count;
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + months);
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, lastDay));
   return toIso(d);
+}
+
+export function addDays(iso: string, days: number) {
+  const d = new Date(`${iso}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return toIso(d);
+}
+
+/** The billing date k cycles after the start (k >= 0), always counted from the start so month ends do not drift. */
+function billingDateAt(startDate: string, interval: Interval, count: number, k: number) {
+  return addInterval(startDate, interval, Math.max(1, count) * k);
+}
+
+/** How many cycles after the start the first billing date on or after `onOrAfter` is (at least 1). */
+function cyclesUntil(startDate: string, interval: Interval, count: number, onOrAfter: string) {
+  let k = 1;
+  while (k < 100_000 && billingDateAt(startDate, interval, count, k) < onOrAfter) k++;
+  return k;
+}
+
+/**
+ * The next billing date of a membership: the first date on or after `today`
+ * that is a whole number of billing cycles (one or more) after the start.
+ * Computed on read; the stored next_billing_date is set once and never rolled.
+ */
+export function currentBillingDate(startDate: string, interval: Interval, count: number, today: string): string {
+  return billingDateAt(startDate, interval, count, cyclesUntil(startDate, interval, count, today));
+}
+
+/**
+ * The billing period that holds `today`: [start, end), where end is the first
+ * billing date after today. On a billing day the new period has begun.
+ * Before the membership starts, it is the first period.
+ */
+export function billingPeriod(
+  startDate: string,
+  interval: Interval,
+  count: number,
+  today: string,
+): { start: string; end: string } {
+  const k = cyclesUntil(startDate, interval, count, addDays(today, 1));
+  return { start: billingDateAt(startDate, interval, count, k - 1), end: billingDateAt(startDate, interval, count, k) };
+}
+
+/**
+ * The next billing date to show for a membership row: rolled forward from the
+ * start by its plan; with no plan to read the cycle from, the stored date.
+ * Only an active membership has one.
+ */
+export function nextBillingFor(
+  row: { status: string; startDate: string; nextBillingDate: string | null },
+  plan: { billingInterval: Interval; billingCount: number } | null | undefined,
+  today: string,
+): string | null {
+  if (row.status !== "active") return null;
+  if (!plan) return row.nextBillingDate;
+  return currentBillingDate(row.startDate, plan.billingInterval, plan.billingCount, today);
 }

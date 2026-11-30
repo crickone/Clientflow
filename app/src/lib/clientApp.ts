@@ -14,6 +14,7 @@ import {
   workoutPrograms,
 } from "@/lib/db/schema";
 import { addDaysIso, materializeWeek, todayIso, weekStartMonday } from "@/lib/timetable";
+import { nextBillingFor } from "@/lib/membershipsModel";
 import { getPlan } from "@/lib/nutrition";
 import type { PlanInput } from "@/lib/nutritionModel";
 import { getProgram } from "@/lib/workout";
@@ -48,7 +49,7 @@ export function clientMembership(clientId: number): ClientMembershipInfo | null 
     priceCents: row.priceCents,
     status: row.status,
     startDate: row.startDate,
-    nextBillingDate: row.nextBillingDate,
+    nextBillingDate: nextBillingFor(row, plan, todayIso()),
     category: plan?.category ?? null,
   };
 }

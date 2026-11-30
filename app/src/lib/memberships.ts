@@ -16,7 +16,8 @@ import {
 // ── helpers ───────────────────────────────────────────────────────────────────
 
 export { addInterval } from "@/lib/membershipsModel";
-import { addInterval } from "@/lib/membershipsModel";
+import { addInterval, billingPeriod, nextBillingFor } from "@/lib/membershipsModel";
+import { todayIso } from "@/lib/timetable";
 
 export interface MembershipInput {
   name: string;
@@ -117,12 +118,16 @@ export function listPurchased(opts: { status?: string; q?: string }): PurchasedR
       status: clientMemberships.status,
       startDate: clientMemberships.startDate,
       nextBillingDate: clientMemberships.nextBillingDate,
+      billingInterval: membershipPlans.billingInterval,
+      billingCount: membershipPlans.billingCount,
     })
     .from(clientMemberships)
     .innerJoin(clients, eq(clients.id, clientMemberships.clientId))
+    .leftJoin(membershipPlans, eq(membershipPlans.id, clientMemberships.membershipId))
     .where(conds.length ? and(...conds) : undefined)
     .orderBy(desc(clientMemberships.startDate))
     .all();
+  const today = todayIso();
 
   let out: PurchasedRow[] = rows.map((r) => ({
     id: r.id,
@@ -133,7 +138,11 @@ export function listPurchased(opts: { status?: string; q?: string }): PurchasedR
     priceCents: r.priceCents,
     status: r.status,
     startDate: r.startDate,
-    nextBillingDate: r.nextBillingDate,
+    nextBillingDate: nextBillingFor(
+      r,
+      r.billingInterval ? { billingInterval: r.billingInterval, billingCount: r.billingCount ?? 1 } : null,
+      today,
+    ),
   }));
 
   const q = opts.q?.trim().toLowerCase();
@@ -230,10 +239,19 @@ export function getPurchasedMembership(id: number): PurchasedDetail | null {
   const sessionsQuantity = plan?.sessionsQuantity ?? 1;
   const unlimitedSessions = plan?.unlimitedSessions ?? false;
 
-  // Current billing window: [periodEnd - one interval, periodEnd).
-  const periodEnd = cm.nextBillingDate ?? addInterval(cm.startDate, billingInterval, billingCount);
-  const rawStart = addInterval(periodEnd, billingInterval, -billingCount);
-  const periodStart = rawStart < cm.startDate ? cm.startDate : rawStart;
+  // Current billing period, rolled forward from the start by the plan: the
+  // stored next_billing_date is set once at sign-up and never moves. With no
+  // plan, the stored date is all there is to go on.
+  const today = todayIso();
+  let periodStart: string;
+  let periodEnd: string;
+  if (plan) {
+    ({ start: periodStart, end: periodEnd } = billingPeriod(cm.startDate, billingInterval, billingCount, today));
+  } else {
+    periodEnd = cm.nextBillingDate ?? addInterval(cm.startDate, billingInterval, billingCount);
+    const rawStart = addInterval(periodEnd, billingInterval, -billingCount);
+    periodStart = rawStart < cm.startDate ? cm.startDate : rawStart;
+  }
 
   // Approximate credit usage: the client's non-cancelled bookings in this window.
   const bookings = db
@@ -265,7 +283,7 @@ export function getPurchasedMembership(id: number): PurchasedDetail | null {
     priceCents: cm.priceCents,
     status: cm.status,
     startDate: cm.startDate,
-    nextBillingDate: cm.nextBillingDate,
+    nextBillingDate: nextBillingFor(cm, plan, today),
     billingInterval,
     billingCount,
     unlimitedSessions,

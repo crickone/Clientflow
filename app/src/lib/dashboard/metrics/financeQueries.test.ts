@@ -130,16 +130,18 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(pk.sold, 5);
       assert.equal(pk.used, 2);
 
-      const plan = db.insert(schema.membershipPlans).values({ name: "Monthly", priceCents: 4900 }).returning().get();
-      const mem = (client: number, createdAt: Date, endedAt: Date | null, status: string, next: string | null) =>
+      // Billed every 4 weeks. The billing date is rolled forward from the start
+      // date; the stored next_billing_date is stale on purpose and not read.
+      const plan = db.insert(schema.membershipPlans).values({ name: "Monthly", priceCents: 4900, billingInterval: "week", billingCount: 4 }).returning().get();
+      const mem = (client: number, createdAt: Date, endedAt: Date | null, status: string, start: string) =>
         db.insert(schema.clientMemberships).values({
-          membershipId: plan.id, clientId: client, membershipName: "Monthly", priceCents: 4900, status, startDate: today, nextBillingDate: next, createdAt, endedAt,
+          membershipId: plan.id, clientId: client, membershipName: "Monthly", priceCents: 4900, status, startDate: start, nextBillingDate: day(-200), createdAt, endedAt,
         } as never).run();
-      mem(a.id, at(-100), null, "active", day(3));
-      mem(b.id, at(-100), at(-4), "cancelled", null);
-      mem(a.id, at(-100), at(-30), "cancelled", null);
-      mem(b.id, at(-5), at(-2), "cancelled", null);
-      mem(b.id, at(-1), null, "active", day(40));
+      mem(a.id, at(-100), null, "active", day(3 - 28 * 3));
+      mem(b.id, at(-100), at(-4), "cancelled", day(-100));
+      mem(a.id, at(-100), at(-30), "cancelled", day(-100));
+      mem(b.id, at(-5), at(-2), "cancelled", day(-5));
+      mem(b.id, at(-1), null, "active", day(-1));
       const c = q.churnCounts(from, to);
       assert.deepEqual(c, { ended: 2, activeAtStart: 2 }, "denominator is memberships active at range start; the one ended earlier or created later is excluded");
 
@@ -152,7 +154,7 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(rn[0].client, "Ann Test");
       assert.equal(rn[0].plan, "Monthly");
       assert.equal(rn[0].amountCents, 4900);
-      assert.equal(rn[0].date, day(3));
+      assert.equal(rn[0].date, day(3), "three cycles after the start, not the stale stored date");
     });
     console.log("financeQueries.test.ts: ok");
   } finally {
