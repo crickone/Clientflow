@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus, Sparkles } from "lucide-react";
+import { Plus, Sparkles, Upload } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { PipelineBoard } from "@/components/pipeline/PipelineBoard";
@@ -35,12 +35,22 @@ export default async function LeadsPage(props: { searchParams?: Promise<{ pipeli
         title="Leads"
         subtitle="Drag leads through the funnel as they progress. New Facebook and manual leads land in the first column — respond fast."
         actions={
-          <Link href="/leads/new">
-            <Button>
-              <Plus size={15} />
-              Add lead
-            </Button>
-          </Link>
+          <>
+            {canManageStages && (
+              <Link href="/leads/import">
+                <Button variant="outline">
+                  <Upload size={15} />
+                  Import
+                </Button>
+              </Link>
+            )}
+            <Link href="/leads/new">
+              <Button>
+                <Plus size={15} />
+                Add lead
+              </Button>
+            </Link>
+          </>
         }
       />
 

@@ -11,6 +11,7 @@ import { logActivity } from "@/lib/queries";
 import { clientIndex, fillClientBlanks, insertClient } from "@/lib/people/clients";
 import {
   dedupeKey,
+  MAX_IMPORT_ROWS,
   mapRow,
   normalizeDate,
   parseCsv,
@@ -27,7 +28,7 @@ export interface ImportResult {
   membershipsLinked: number;
 }
 
-const MAX_ROWS = 20000;
+const MAX_ROWS = MAX_IMPORT_ROWS;
 
 /**
  * Import members from a mapped CSV into the CURRENT tenant's clients table.

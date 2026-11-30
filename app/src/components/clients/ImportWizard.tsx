@@ -3,11 +3,12 @@
 import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, CheckCircle2, FileUp, Send, Upload } from "lucide-react";
+import { CheckCircle2, FileUp, Send, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Dim, SectionTitle, Stat, Stepper, Warn, card, dropzone, hint, select } from "@/components/import/WizardParts";
 import {
   mapRow,
   normalizeDate,
@@ -25,6 +26,7 @@ import { importMembersAction, type ImportResult } from "@/app/clients/import/act
 import { bulkInviteMembersAction } from "@/app/clients/appAccessActions";
 
 const PREVIEW_LIMIT = 100;
+const STEPS = ["Upload", "Map columns", "Preview", "Done"];
 
 export function ImportWizard({
   availablePlans,
@@ -128,7 +130,7 @@ export function ImportWizard({
 
   return (
     <div style={{ maxWidth: 900 }}>
-      <Stepper step={step} />
+      <Stepper step={step} labels={STEPS} />
 
       {/* ── Step 1: upload ── */}
       {step === 1 && (
@@ -312,49 +314,6 @@ export function ImportWizard({
 
 // ── small presentational bits ─────────────────────────────────────────────────
 
-function Stepper({ step }: { step: number }) {
-  const labels = ["Upload", "Map columns", "Preview", "Done"];
-  return (
-    <div style={{ display: "flex", gap: 8, marginBottom: 18, flexWrap: "wrap" }}>
-      {labels.map((label, i) => {
-        const n = i + 1;
-        const active = n === step;
-        const done = n < step;
-        return (
-          <div
-            key={label}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 7,
-              fontSize: 12.5,
-              color: active ? "var(--text-primary)" : done ? "var(--text-secondary)" : "var(--text-tertiary)",
-            }}
-          >
-            <span
-              style={{
-                width: 20,
-                height: 20,
-                borderRadius: 999,
-                display: "grid",
-                placeItems: "center",
-                fontSize: 11,
-                background: active ? "var(--accent)" : done ? "rgba(34,197,94,0.16)" : "var(--surface-2)",
-                color: active ? "#0a0a0c" : done ? "#22c55e" : "var(--text-tertiary)",
-                border: "1px solid var(--hairline)",
-              }}
-            >
-              {done ? <Check size={12} /> : n}
-            </span>
-            {label}
-            {n < labels.length && <span style={{ color: "var(--text-tertiary)", marginLeft: 2 }}>›</span>}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 function StatusPill({ status, memberWord }: { status: ImportRowStatus; memberWord: string }) {
   const map: Record<ImportRowStatus, { label: string; tone: "neutral" | "amber" | "green" | "red" }> = {
     new: { label: "New", tone: "green" },
@@ -365,63 +324,3 @@ function StatusPill({ status, memberWord }: { status: ImportRowStatus; memberWor
   const m = map[status];
   return <Badge tone={m.tone}>{m.label}</Badge>;
 }
-
-function Stat({ label, tone }: { label: string; tone: "good" | "bad" | "muted" | "accent" }) {
-  const c = {
-    good: { bg: "rgba(34,197,94,0.12)", fg: "#22c55e" },
-    bad: { bg: "rgba(239,68,68,0.12)", fg: "#f87171" },
-    muted: { bg: "var(--surface-2)", fg: "var(--text-secondary)" },
-    accent: { bg: "rgba(201,162,76,0.14)", fg: "var(--accent)" },
-  }[tone];
-  return (
-    <span style={{ fontSize: 12.5, fontWeight: 500, padding: "4px 10px", borderRadius: 7, background: c.bg, color: c.fg }}>
-      {label}
-    </span>
-  );
-}
-
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{children}</div>;
-}
-function Warn({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{ marginTop: 12, fontSize: 12.5, color: "#fbbf24", background: "rgba(251,191,36,0.08)", border: "1px solid rgba(251,191,36,0.2)", padding: "8px 12px", borderRadius: "var(--radius)" }}>
-      {children}
-    </div>
-  );
-}
-function Dim({ children }: { children: React.ReactNode }) {
-  return <span className="dt-muted">{children}</span>;
-}
-
-const card: React.CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 12,
-  border: "1px solid var(--hairline)",
-  borderRadius: "var(--radius)",
-  background: "var(--surface-1)",
-  padding: 20,
-};
-const dropzone: React.CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: 12,
-  padding: "48px 24px",
-  border: "1.5px dashed var(--hairline)",
-  borderRadius: "var(--radius)",
-  cursor: "pointer",
-  background: "var(--surface-2)",
-};
-const hint: React.CSSProperties = { fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.55, margin: 0 };
-const select: React.CSSProperties = {
-  height: 36,
-  padding: "0 10px",
-  borderRadius: "var(--radius)",
-  border: "1px solid var(--hairline)",
-  background: "var(--surface-1)",
-  color: "var(--text-primary)",
-  fontSize: 13,
-};

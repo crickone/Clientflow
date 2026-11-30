@@ -36,6 +36,10 @@ const EXEMPT: Record<string, string> = {
   "components/content-studio/ImageDesigner.tsx":
     "has its own stricter budget test next to it",
 
+  // Reviewed 2026-11-30: one primary per wizard step (Next, Preview, Import,
+  // Open the board), each step rendered alone.
+  "components/leads/LeadImportWizard.tsx": "one primary per step; steps never show together",
+
   // Flagged 2026-09-23 by the first app-wide run. Each is a long component
   // whose primaries sit hundreds of lines apart, which STRONGLY suggests
   // separate sections and dialogs rather than one loud screen — but none has
