@@ -2,19 +2,29 @@
 
 import { useEffect } from "react";
 
+import { whenAdsConsented, whenPixelLoaded } from "@/components/cms/adsConsent";
+
 declare global {
   interface Window {
     fbq?: (...args: unknown[]) => void;
   }
 }
 
+/** How long the server copy waits for Meta's script (and its cookies) before going without them. */
+const PIXEL_WAIT_MS = 3000;
+
 /**
  * Fire one Meta Pixel event, once per event id. The Pixel only loads after
- * the visitor accepts cookies (SiteTracking), so this waits for it and gives
- * up after 15 seconds. The server sends the same event with the same id
- * (lib/facebook/capi.ts), so Meta keeps one of the two.
+ * the visitor accepts cookies (SiteTracking), so this waits for that answer:
+ * it fires on the Accept click itself, or at once for a visitor who accepted
+ * before. Nothing fires before consent, and nothing after a Decline.
+ *
+ * The server sends the same event with the same id (lib/facebook/capi.ts), so
+ * Meta keeps one of the two. When the page could not send it at render (the
+ * visitor had not accepted yet), `serverToken` is the page's signed claim,
+ * posted to /api/site/view-content once Meta's script has set its cookies.
  */
-export function PixelEvent({ name, eventId, params }: { name: string; eventId: string; params?: Record<string, unknown> }) {
+export function PixelEvent({ name, eventId, params, serverToken }: { name: string; eventId: string; params?: Record<string, unknown>; serverToken?: string | null }) {
   useEffect(() => {
     const key = `pixel-sent:${eventId}`;
     try {
@@ -22,23 +32,37 @@ export function PixelEvent({ name, eventId, params }: { name: string; eventId: s
     } catch {
       /* storage blocked: fall through, eventID still dedupes */
     }
-    let tries = 0;
-    const t = setInterval(() => {
-      tries++;
-      if (typeof window.fbq === "function") {
-        window.fbq("track", name, params ?? {}, { eventID: eventId });
-        try {
-          window.sessionStorage.setItem(key, "1");
-        } catch {
-          /* ignore */
-        }
-        clearInterval(t);
-      } else if (tries > 30) {
-        clearInterval(t);
+    let cancelServer: (() => void) | null = null;
+    const cancelConsent = whenAdsConsented(() => {
+      // No Pixel on this site (a Google tag only): nothing to send to Meta.
+      if (typeof window.fbq !== "function") return;
+      window.fbq("track", name, params ?? {}, { eventID: eventId });
+      try {
+        window.sessionStorage.setItem(key, "1");
+      } catch {
+        /* ignore */
       }
-    }, 500);
-    return () => clearInterval(t);
-    // The params are fixed for an event id.
+      const token = serverToken;
+      if (token) {
+        cancelServer = whenPixelLoaded(() => {
+          try {
+            void fetch("/api/site/view-content", {
+              method: "POST",
+              keepalive: true,
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ token, u: window.location.href }),
+            }).catch(() => undefined);
+          } catch {
+            /* the server copy is optional */
+          }
+        }, PIXEL_WAIT_MS);
+      }
+    });
+    return () => {
+      cancelConsent();
+      cancelServer?.();
+    };
+    // The params and token are fixed for an event id.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name, eventId]);
   return null;

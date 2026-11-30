@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { rememberArrival } from "./arrivalClient";
 import { ADS_CONSENT_COOKIE } from "@/lib/facebook/consentCookie";
+import { announceAdsConsent, announcePixelLoaded, withdrawAdsConsent } from "./adsConsent";
 
 import {
   consentStorageKey,
@@ -93,16 +94,35 @@ export function SiteTracking({
     }
   }, [choice, hasTags]);
 
-  // Load the tags, once, and only on an explicit yes.
+  // Load the tags, once, and only on an explicit yes. Then tell the page's
+  // own Meta events (PixelEvent) that they may fire: on the Accept click
+  // itself, or at once for a visitor who accepted before.
   useEffect(() => {
-    if (!mayTrack(choice ?? null) || !hasTags) return;
-    if ((window as { __cmsTagsLoaded?: boolean }).__cmsTagsLoaded) return;
-    (window as { __cmsTagsLoaded?: boolean }).__cmsTagsLoaded = true;
+    if (!mayTrack(choice ?? null) || !hasTags) {
+      if (choice !== undefined) withdrawAdsConsent();
+      return;
+    }
+    if (!(window as { __cmsTagsLoaded?: boolean }).__cmsTagsLoaded) {
+      (window as { __cmsTagsLoaded?: boolean }).__cmsTagsLoaded = true;
+      loadTags();
+    }
+    announceAdsConsent();
+    // loadTags reads only pixel and google, both listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [choice, hasTags, pixel, google]);
 
+  function loadTags() {
     if (isValidPixelId(pixel)) {
       const s = document.createElement("script");
       s.text = `!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${pixel}');fbq('track','PageView');`;
       document.head.appendChild(s);
+      // When Meta's script has run, its _fbp/_fbc cookies exist for the
+      // server copy of an event (PixelEvent waits for this, briefly).
+      const fb = document.querySelector<HTMLScriptElement>('script[src="https://connect.facebook.net/en_US/fbevents.js"]');
+      if (fb) {
+        fb.addEventListener("load", announcePixelLoaded, { once: true });
+        fb.addEventListener("error", announcePixelLoaded, { once: true });
+      } else announcePixelLoaded();
     }
 
     const kind = googleTagKind(google);
@@ -119,7 +139,7 @@ export function SiteTracking({
       cfg.text = `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${google}');`;
       document.head.appendChild(cfg);
     }
-  }, [choice, hasTags, pixel, google]);
+  }
 
   function decide(next: ConsentChoice) {
     try {
