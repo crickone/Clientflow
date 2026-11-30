@@ -70,7 +70,7 @@ export default async function AdCampaignPage(
           objective={campaign.objective}
           currency={currency}
           campaignBudget={usesCampaignBudget(campaign.spec) ? Number(campaign.spec.campaignBudget) : null}
-          adSets={campaign.spec.adSets.map((s) => ({ name: s.name, dailyBudget: s.dailyBudget, ads: s.ads.length }))}
+          adSets={campaign.spec.adSets.map((s, i) => ({ name: s.name, dailyBudget: s.dailyBudget, ads: s.ads.length, adSetId: campaign.metaIds.adSets?.[i]?.adSetId ?? null }))}
           insights={campaign.insights}
           insightsAt={campaign.insightsAt ? campaign.insightsAt.toISOString() : null}
           launchedAt={campaign.launchedAt ? campaign.launchedAt.toISOString() : null}

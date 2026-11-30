@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/Input";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { refreshAdInsightsAction, setAdCampaignStatusAction, setAdPlacementsAction, setAdSetBudgetAction, setCampaignBudgetAction } from "@/app/marketing/ads/actions";
 import type { AdInsights } from "@/lib/ads/service";
+import { adSetFigures } from "@/lib/ads/listFigures";
 import { PLATFORM_LABEL, PLATFORMS, type Platforms } from "@/lib/ads/spec";
 import { Segmented } from "./builder/controls";
 import { AD_STATUS, money, shownStatus } from "./status";
@@ -43,7 +44,8 @@ export function AdCampaignDetail({
   currency: string;
   /** Set when the campaign shares one daily budget across its ad sets. */
   campaignBudget?: number | null;
-  adSets: Array<{ name: string; dailyBudget: number; ads: number }>;
+  /** adSetId is Meta's id for the set once launched; its figures match on it. */
+  adSets: Array<{ name: string; dailyBudget: number; ads: number; adSetId?: string | null }>;
   insights: AdInsights | null;
   insightsAt: string | null;
   launchedAt: string | null;
@@ -229,7 +231,7 @@ export function AdCampaignDetail({
           </div>
         ) : null}
         {adSets.map((s, i) => {
-          const row = insights?.adSets.find((r) => r.name === s.name);
+          const row = adSetFigures(insights, s.adSetId);
           return (
             <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0", borderTop: i ? "1px solid var(--hairline)" : "none" }}>
               <div style={{ flex: "1 1 200px" }}>

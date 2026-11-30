@@ -10,6 +10,7 @@ import { getAdsOverview } from "@/lib/ads/accountInsights";
 import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
 import { listAdCampaigns } from "@/lib/ads/service";
 import { totalDailyBudget } from "@/lib/ads/spec";
+import { cardFigures } from "@/lib/ads/listFigures";
 import { getGrantInfo, listAdAccounts } from "@/lib/facebook/grants";
 import { isMetaConnected } from "@/lib/social/publisher";
 
@@ -28,22 +29,30 @@ export default async function AdsPage(props: { searchParams?: Promise<{ range?: 
   const ready = Boolean(getGrantInfo(tenantId)) && adAccounts.length > 0 && isMetaConnected(tenantId);
   const currency = Object.fromEntries(adAccounts.map((a) => [a.adAccountId, a.currency ?? ""]));
 
-  const campaigns = listAdCampaigns().map((c) => ({
-    id: c.id,
-    name: c.name,
-    objective: c.objective,
-    status: c.status,
-    dailyBudget: totalDailyBudget(c.spec),
-    currency: currency[c.adAccountId] ?? "",
-    spend: c.insights?.spend ?? null,
-    results: c.insights?.results ?? null,
-    resultLabel: c.insights?.resultLabel ?? null,
-    error: c.error,
-    reviewState: c.insights?.reviewState ?? null,
-  }));
-
   // Meta's numbers for every campaign on the ad account, Ads Manager ones too.
   const overview = ready ? await getAdsOverview(tenantId, searchParams?.range, { fresh: searchParams?.fresh === "1" }) : null;
+  // The cards take the live row for the same Meta campaign id; the cached figures only when it is missing.
+  const live = new Map<string, { spend: number; results: number; resultLabel: string }>();
+  for (const a of overview?.accounts ?? []) for (const r of a.campaigns) live.set(r.id, { spend: r.numbers.spend, results: r.results, resultLabel: r.resultLabel });
+
+  const campaigns = listAdCampaigns().map((c) => {
+    const figures = cardFigures(c.insights, c.insightsAt, c.metaIds.campaignId ? live.get(c.metaIds.campaignId) : null);
+    return {
+      id: c.id,
+      name: c.name,
+      objective: c.objective,
+      status: c.status,
+      dailyBudget: totalDailyBudget(c.spec),
+      currency: currency[c.adAccountId] ?? "",
+      spend: figures.spend,
+      results: figures.results,
+      resultLabel: figures.resultLabel,
+      asOf: figures.asOf ? figures.asOf.toISOString() : null,
+      error: c.error,
+      reviewState: c.insights?.reviewState ?? null,
+    };
+  });
+
   const accountHasCampaigns = Boolean(overview?.accounts.some((a) => a.campaigns.length > 0 || a.quiet > 0 || a.error));
 
   return (

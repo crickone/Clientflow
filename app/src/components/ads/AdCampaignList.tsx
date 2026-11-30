@@ -15,6 +15,8 @@ export interface AdCampaignListItem {
   spend: number | null;
   results: number | null;
   resultLabel: string | null;
+  /** Set when the figures are the cached ones: when Meta last gave them (ISO). */
+  asOf?: string | null;
   error: string | null;
   /** Meta's review of a live campaign's ads, when it is still checking or refused them. */
   reviewState?: "in_review" | "rejected" | null;
@@ -27,6 +29,10 @@ const OBJECTIVE_NAME: Record<string, string> = { awareness: "Awareness", traffic
 /** The card's one-line reason: Meta's message without its help links (the campaign page has them). */
 function shortError(e: string): string {
   return e.replace(/\s*(Learn (more|how)[^:]*:)?\s*https?:\/\/\S+/gi, "").replace(/\s+/g, " ").trim() || "Meta did not accept the launch.";
+}
+
+function asOfText(iso: string): string {
+  return new Date(iso).toLocaleString("en-IE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Dublin" });
 }
 
 export function AdCampaignList({ campaigns }: { campaigns: AdCampaignListItem[] }) {
@@ -77,6 +83,7 @@ export function AdCampaignList({ campaigns }: { campaigns: AdCampaignListItem[] 
                 <dd>{c.spend != null && c.results ? money(c.spend / c.results, c.currency) : "–"}</dd>
               </div>
             </dl>
+            {c.asOf && <div className="adc-card-sub">As of {asOfText(c.asOf)}</div>}
           </Link>
         );
       })}
