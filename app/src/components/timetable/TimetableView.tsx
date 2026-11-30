@@ -1224,15 +1224,6 @@ function SessionSheet({
             </div>
           </div>
 
-          <div style={{ height: 1, background: "var(--hairline)" }} />
-
-          {/* waiting list (stub) */}
-          <div>
-            <h3 style={sectionH}>Waiting list</h3>
-            <div style={{ fontSize: 13, color: "var(--text-tertiary)", padding: "10px 0", textAlign: "center" }}>
-              No results found
-            </div>
-          </div>
         </div>
       </SheetContent>
     </Sheet>

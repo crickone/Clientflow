@@ -511,7 +511,6 @@ function MembershipSheet({
   onSaved: () => void;
 }) {
   const [pending, start] = useTransition();
-  const [tab, setTab] = useState<"normal" | "bundle">("normal");
 
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
@@ -531,7 +530,6 @@ function MembershipSheet({
   const key = editing ? editing.id : "new";
   if (open && seededId !== key) {
     setSeededId(key);
-    setTab("normal");
     setName(editing?.name ?? "");
     setCategory(editing?.category ?? "");
     setDescription(editing?.description ?? "");
@@ -595,138 +593,96 @@ function MembershipSheet({
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
       <SheetContent title={editing ? "Edit membership" : "Create membership"} width={480}>
-        {/* tabs */}
-        <div style={{ display: "flex", borderBottom: "1px solid var(--hairline)", marginBottom: 18 }}>
-          {(["normal", "bundle"] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              style={{
-                flex: 1,
-                padding: "10px 0",
-                background: "transparent",
-                border: "none",
-                borderBottom: tab === t ? "2px solid var(--accent)" : "2px solid transparent",
-                color: tab === t ? "var(--text-primary)" : "var(--text-tertiary)",
-                textTransform: "uppercase",
-                letterSpacing: "0.05em",
-                fontSize: 12,
-                fontFamily: "var(--font-mono), monospace",
-                cursor: "pointer",
-              }}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-
-        {tab === "bundle" ? (
-          <div style={{ ...emptyBox, marginTop: 4 }}>
-            Bundles (multiple memberships sold together) are coming with the billing layer.
-            For now, create a single plan on the <strong>Normal</strong> tab.
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div>
+            <Label htmlFor="m-name" srOnly>Name</Label>
+            <Input id="m-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" autoFocus />
           </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <div>
-              <Label htmlFor="m-name" srOnly>Name</Label>
-              <Input id="m-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" autoFocus />
-            </div>
-            <div>
-              <Label htmlFor="m-cat" srOnly>Category</Label>
-              <Input id="m-cat" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category" />
-            </div>
-            <div>
-              <Label htmlFor="m-desc" srOnly>Description</Label>
-              <Textarea id="m-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Description" />
-            </div>
+          <div>
+            <Label htmlFor="m-cat" srOnly>Category</Label>
+            <Input id="m-cat" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category" />
+          </div>
+          <div>
+            <Label htmlFor="m-desc" srOnly>Description</Label>
+            <Textarea id="m-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Description" />
+          </div>
 
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div>
-              <Label htmlFor="m-vis">Who can see this membership?</Label>
-              <select id="m-vis" value={visibility} onChange={(e) => setVisibility(e.target.value as "all")} style={selectStyle}>
-                <option value="all">All clients</option>
-                <option value="private">Just me (internal)</option>
+              <Label htmlFor="m-price" srOnly>Price charged (€)</Label>
+              <Input id="m-price" type="number" min={0} step="0.01" placeholder="Price charged (€)" value={price} onChange={(e) => setPrice(e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="m-fee" srOnly>Joining fee (€)</Label>
+              <Input id="m-fee" type="number" min={0} step="0.01" placeholder="Joining fee (€)" value={joiningFee} onChange={(e) => setJoiningFee(e.target.value)} />
+            </div>
+          </div>
+
+          <div>
+            <Label>Billing cycle</Label>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Every</span>
+              <Input
+                type="number"
+                min={1}
+                value={billingCount}
+                onChange={(e) => setBillingCount(Number(e.target.value))}
+                style={{ width: 80 }}
+              />
+              <select
+                value={billingInterval}
+                onChange={(e) => setBillingInterval(e.target.value as "month")}
+                style={{ ...selectStyle, width: 130 }}
+              >
+                <option value="week">week(s)</option>
+                <option value="month">month(s)</option>
+                <option value="year">year(s)</option>
               </select>
             </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div>
-                <Label htmlFor="m-price" srOnly>Price charged (€)</Label>
-                <Input id="m-price" type="number" min={0} step="0.01" placeholder="Price charged (€)" value={price} onChange={(e) => setPrice(e.target.value)} />
-              </div>
-              <div>
-                <Label htmlFor="m-fee" srOnly>Joining fee (€)</Label>
-                <Input id="m-fee" type="number" min={0} step="0.01" placeholder="Joining fee (€)" value={joiningFee} onChange={(e) => setJoiningFee(e.target.value)} />
-              </div>
-            </div>
-
-            <div>
-              <Label>Billing cycle</Label>
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Every</span>
-                <Input
-                  type="number"
-                  min={1}
-                  value={billingCount}
-                  onChange={(e) => setBillingCount(Number(e.target.value))}
-                  style={{ width: 80 }}
-                />
-                <select
-                  value={billingInterval}
-                  onChange={(e) => setBillingInterval(e.target.value as "month")}
-                  style={{ ...selectStyle, width: 130 }}
-                >
-                  <option value="week">week(s)</option>
-                  <option value="month">month(s)</option>
-                  <option value="year">year(s)</option>
-                </select>
-              </div>
-              <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 6 }}>
-                Clients will be billed {euros(priceCents)} every {plural(billingCount, billingInterval)}.
-              </div>
-            </div>
-
-            <Toggle
-              on={unlimited}
-              onChange={setUnlimited}
-              label="Unlimited sessions"
-              hint={`Unlimited bookings each ${plural(billingCount, billingInterval)}`}
-            />
-            {!unlimited && (
-              <div>
-                <Label htmlFor="m-sq">Sessions per cycle</Label>
-                <Input
-                  id="m-sq"
-                  type="number"
-                  min={1}
-                  value={sessionsQuantity}
-                  onChange={(e) => setSessionsQuantity(Number(e.target.value))}
-                />
-              </div>
-            )}
-
-            <Toggle on={openAccess} onChange={setOpenAccess} label="Open access" hint="Scan in without a prior booking" />
-            <Toggle on={priorityBooking} onChange={setPriorityBooking} label="Priority booking" hint="Book further in advance than others" />
-            <Toggle on={forSale} onChange={setForSale} label="For sale" hint="Available to assign / purchase" />
-
-            <div style={{ display: "flex", gap: 10, justifyContent: "space-between", alignItems: "center", paddingTop: 4 }}>
-              {editing ? (
-                <Button variant="ghost" onClick={remove} disabled={pending} aria-label="Delete membership">
-                  <Trash2 size={14} />
-                </Button>
-              ) : (
-                <span />
-              )}
-              <div style={{ display: "flex", gap: 10 }}>
-                <Button variant="ghost" onClick={onClose} disabled={pending}>
-                  Cancel
-                </Button>
-                <Button onClick={submit} disabled={pending}>
-                  {pending ? "Saving…" : editing ? "Save changes" : "Create"}
-                </Button>
-              </div>
+            <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 6 }}>
+              Clients will be billed {euros(priceCents)} every {plural(billingCount, billingInterval)}.
             </div>
           </div>
-        )}
+
+          <Toggle
+            on={unlimited}
+            onChange={setUnlimited}
+            label="Unlimited sessions"
+            hint={`Unlimited bookings each ${plural(billingCount, billingInterval)}`}
+          />
+          {!unlimited && (
+            <div>
+              <Label htmlFor="m-sq">Sessions per cycle</Label>
+              <Input
+                id="m-sq"
+                type="number"
+                min={1}
+                value={sessionsQuantity}
+                onChange={(e) => setSessionsQuantity(Number(e.target.value))}
+              />
+            </div>
+          )}
+
+          <Toggle on={forSale} onChange={setForSale} label="For sale" hint="Available to assign / purchase" />
+
+          <div style={{ display: "flex", gap: 10, justifyContent: "space-between", alignItems: "center", paddingTop: 4 }}>
+            {editing ? (
+              <Button variant="ghost" onClick={remove} disabled={pending} aria-label="Delete membership">
+                <Trash2 size={14} />
+              </Button>
+            ) : (
+              <span />
+            )}
+            <div style={{ display: "flex", gap: 10 }}>
+              <Button variant="ghost" onClick={onClose} disabled={pending}>
+                Cancel
+              </Button>
+              <Button onClick={submit} disabled={pending}>
+                {pending ? "Saving…" : editing ? "Save changes" : "Create"}
+              </Button>
+            </div>
+          </div>
+        </div>
       </SheetContent>
     </Sheet>
   );
@@ -980,15 +936,6 @@ const card: React.CSSProperties = {
   background: "var(--surface-1)",
   padding: "16px 16px 34px",
   cursor: "pointer",
-};
-const emptyBox: React.CSSProperties = {
-  border: "1px dashed var(--hairline)",
-  borderRadius: "var(--radius)",
-  padding: "26px 20px",
-  textAlign: "center",
-  color: "var(--text-tertiary)",
-  fontSize: 13,
-  lineHeight: 1.6,
 };
 const row: React.CSSProperties = {
   display: "grid",

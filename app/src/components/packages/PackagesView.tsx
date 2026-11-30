@@ -311,7 +311,6 @@ function PackageSheet({
   onSaved: () => void;
 }) {
   const [pending, start] = useTransition();
-  const [tab, setTab] = useState<"normal" | "program" | "course">("normal");
 
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
@@ -335,7 +334,6 @@ function PackageSheet({
   const key = editing ? editing.id : "new";
   if (open && seededId !== key) {
     setSeededId(key);
-    setTab("normal");
     setName(editing?.name ?? "");
     setCategory(editing?.category ?? "");
     setDescription(editing?.description ?? "");
@@ -403,113 +401,68 @@ function PackageSheet({
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
       <SheetContent title={editing ? "Edit package" : "Create package"} width={480}>
-        <div style={{ display: "flex", borderBottom: "1px solid var(--hairline)", marginBottom: 18 }}>
-          {(["normal", "program", "course"] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              style={{
-                flex: 1,
-                padding: "10px 0",
-                background: "transparent",
-                border: "none",
-                borderBottom: tab === t ? "2px solid var(--accent)" : "2px solid transparent",
-                color: tab === t ? "var(--text-primary)" : "var(--text-tertiary)",
-                textTransform: "uppercase",
-                letterSpacing: "0.05em",
-                fontSize: 12,
-                fontFamily: "var(--font-mono), monospace",
-                cursor: "pointer",
-              }}
-            >
-              {t}
-            </button>
-          ))}
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div>
+            <Label htmlFor="p-name" srOnly>Name</Label>
+            <Input id="p-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" autoFocus />
+          </div>
+          <div>
+            <Label htmlFor="p-cat" srOnly>Category</Label>
+            <Input id="p-cat" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category" />
+          </div>
+          <div>
+            <Label htmlFor="p-desc" srOnly>Description</Label>
+            <Textarea id="p-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Description" />
+          </div>
+
+          <div>
+            <Label htmlFor="p-price" srOnly>Price charged (€)</Label>
+            <Input id="p-price" type="number" min={0} step="0.01" placeholder="Price charged (€)" value={price} onChange={(e) => setPrice(e.target.value)} />
+          </div>
+
+          <Toggle on={unlimitedSessions} onChange={setUnlimitedSessions} label="Unlimited sessions" hint="No credit cap" />
+          {!unlimitedSessions && (
+            <div>
+              <Label htmlFor="p-sq">Session credits</Label>
+              <Input id="p-sq" type="number" min={1} value={sessionsQuantity} onChange={(e) => setSessionsQuantity(Number(e.target.value))} />
+            </div>
+          )}
+
+          <Toggle on={unlimitedDuration} onChange={setUnlimitedDuration} label="Unlimited duration" hint="Never expires" />
+          {!unlimitedDuration && (
+            <div>
+              <Label>Expires after purchase</Label>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <Input type="number" min={1} value={expirationCount} onChange={(e) => setExpirationCount(Number(e.target.value))} style={{ width: 90 }} />
+                <select value={expirationInterval} onChange={(e) => setExpirationInterval(e.target.value as "week")} style={{ ...selectStyle, width: 130 }}>
+                  <option value="week">week(s)</option>
+                  <option value="month">month(s)</option>
+                  <option value="year">year(s)</option>
+                </select>
+              </div>
+            </div>
+          )}
+
+          <Toggle on={singlePurchase} onChange={setSinglePurchase} label="Single purchase" hint="Only once per customer" />
+          <Toggle on={activateOnFirstBooking} onChange={setActivateOnFirstBooking} label="Activate on first booking" hint="Validity starts when first used" />
+          <Toggle on={forSale} onChange={setForSale} label="For sale" hint="Available to assign / purchase" />
+
+          <div style={{ display: "flex", gap: 10, justifyContent: "space-between", alignItems: "center", paddingTop: 4 }}>
+            {editing ? (
+              <Button variant="ghost" onClick={remove} disabled={pending} aria-label="Delete package">
+                <Trash2 size={14} />
+              </Button>
+            ) : (
+              <span />
+            )}
+            <div style={{ display: "flex", gap: 10 }}>
+              <Button variant="ghost" onClick={onClose} disabled={pending}>Cancel</Button>
+              <Button onClick={submit} disabled={pending}>
+                {pending ? "Saving…" : editing ? "Save changes" : "Create"}
+              </Button>
+            </div>
+          </div>
         </div>
-
-        {tab !== "normal" ? (
-          <div style={{ ...emptyBox, marginTop: 4 }}>
-            {tab === "program"
-              ? "Programs (multi-week training plans with per-day workouts) are a larger builder — coming next."
-              : "Courses (a fixed set of enrollable sessions with capacity) are coming next."}{" "}
-            For now, build a standard bundle on the <strong>Normal</strong> tab.
-          </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <div>
-              <Label htmlFor="p-name" srOnly>Name</Label>
-              <Input id="p-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" autoFocus />
-            </div>
-            <div>
-              <Label htmlFor="p-cat" srOnly>Category</Label>
-              <Input id="p-cat" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category" />
-            </div>
-            <div>
-              <Label htmlFor="p-desc" srOnly>Description</Label>
-              <Textarea id="p-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Description" />
-            </div>
-
-            <div>
-              <Label htmlFor="p-vis">Who can see this package?</Label>
-              <select id="p-vis" value={visibility} onChange={(e) => setVisibility(e.target.value as "all")} style={selectStyle}>
-                <option value="all">All clients</option>
-                <option value="private">Just me (internal)</option>
-              </select>
-            </div>
-            <Toggle on={restrictToMembers} onChange={setRestrictToMembers} label="Restrict to membership holders" hint="Only current members can buy" />
-
-            <div>
-              <Label htmlFor="p-price" srOnly>Price charged (€)</Label>
-              <Input id="p-price" type="number" min={0} step="0.01" placeholder="Price charged (€)" value={price} onChange={(e) => setPrice(e.target.value)} />
-            </div>
-
-            <Toggle on={unlimitedSessions} onChange={setUnlimitedSessions} label="Unlimited sessions" hint="No credit cap" />
-            {!unlimitedSessions && (
-              <div>
-                <Label htmlFor="p-sq">Session credits</Label>
-                <Input id="p-sq" type="number" min={1} value={sessionsQuantity} onChange={(e) => setSessionsQuantity(Number(e.target.value))} />
-              </div>
-            )}
-
-            <Toggle on={unlimitedDuration} onChange={setUnlimitedDuration} label="Unlimited duration" hint="Never expires" />
-            {!unlimitedDuration && (
-              <div>
-                <Label>Expires after purchase</Label>
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <Input type="number" min={1} value={expirationCount} onChange={(e) => setExpirationCount(Number(e.target.value))} style={{ width: 90 }} />
-                  <select value={expirationInterval} onChange={(e) => setExpirationInterval(e.target.value as "week")} style={{ ...selectStyle, width: 130 }}>
-                    <option value="week">week(s)</option>
-                    <option value="month">month(s)</option>
-                    <option value="year">year(s)</option>
-                  </select>
-                </div>
-              </div>
-            )}
-
-            <Toggle on={singlePurchase} onChange={setSinglePurchase} label="Single purchase" hint="Only once per customer" />
-            <Toggle on={activateOnFirstBooking} onChange={setActivateOnFirstBooking} label="Activate on first booking" hint="Validity starts when first used" />
-            <Toggle on={autoRenewal} onChange={setAutoRenewal} label="Allow auto-renewal" hint="Re-buys when credits run out" />
-            <Toggle on={openAccess} onChange={setOpenAccess} label="Open access" hint="Scan in without a prior booking" />
-            <Toggle on={priorityBooking} onChange={setPriorityBooking} label="Priority booking" hint="Book further in advance" />
-            <Toggle on={forSale} onChange={setForSale} label="For sale" hint="Available to assign / purchase" />
-
-            <div style={{ display: "flex", gap: 10, justifyContent: "space-between", alignItems: "center", paddingTop: 4 }}>
-              {editing ? (
-                <Button variant="ghost" onClick={remove} disabled={pending} aria-label="Delete package">
-                  <Trash2 size={14} />
-                </Button>
-              ) : (
-                <span />
-              )}
-              <div style={{ display: "flex", gap: 10 }}>
-                <Button variant="ghost" onClick={onClose} disabled={pending}>Cancel</Button>
-                <Button onClick={submit} disabled={pending}>
-                  {pending ? "Saving…" : editing ? "Save changes" : "Create"}
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
       </SheetContent>
     </Sheet>
   );
@@ -827,15 +780,6 @@ const card: React.CSSProperties = {
   background: "var(--surface-1)",
   padding: "16px 16px 34px",
   cursor: "pointer",
-};
-const emptyBox: React.CSSProperties = {
-  border: "1px dashed var(--hairline)",
-  borderRadius: "var(--radius)",
-  padding: "26px 20px",
-  textAlign: "center",
-  color: "var(--text-tertiary)",
-  fontSize: 13,
-  lineHeight: 1.6,
 };
 const row: React.CSSProperties = {
   display: "grid",
