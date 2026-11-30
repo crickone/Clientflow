@@ -16,11 +16,15 @@ import {
 import { isModuleOn } from "@/lib/features";
 import { getFeatureFlagsForTenant, getThemeForTenant, readKey, setKey } from "@/lib/settings";
 import { getDesignSystemForTenant } from "@/lib/design/system";
+import { findSameClient } from "@/lib/people/clients";
 import {
   CODE_ALPHABET,
+  checkDeskContacts,
+  firstWord,
   formatCode,
   parseStoreSettings,
   type Colourway,
+  type GiftChannel,
   type StoreTreatment,
   type ValidOrder,
   type VoucherStoreSettings,
@@ -102,8 +106,10 @@ export function createPendingVoucherOrder(
       therapyId: o.therapyId,
       buyerName: o.buyerName,
       buyerEmail: o.buyerEmail,
+      buyerPhone: o.buyerPhone,
       recipientName: o.toName,
       recipientEmail: o.recipientEmail,
+      recipientPhone: o.recipientPhone,
       fromName: o.fromName,
       message: o.message,
       colourway: JSON.stringify(extra.colourway),
@@ -177,7 +183,10 @@ export function orderForVoucher(v: Pick<Voucher, "voucherOrderId">): VoucherOrde
 }
 
 export interface VoucherRow extends Voucher {
-  order: Pick<VoucherOrder, "id" | "buyerName" | "buyerEmail" | "recipientEmail" | "deliverTo" | "deliverOn" | "deliveredAt" | "deliveryError" | "status"> | null;
+  order: Pick<
+    VoucherOrder,
+    "id" | "buyerName" | "buyerEmail" | "buyerPhone" | "recipientEmail" | "recipientPhone" | "deliverTo" | "deliverOn" | "deliveredAt" | "deliveryError" | "deliveredVia" | "status"
+  > | null;
 }
 
 /** Every voucher, newest first, with its online order when it has one. */
@@ -195,11 +204,14 @@ export function listVoucherRows(): VoucherRow[] {
             id: o.id,
             buyerName: o.buyerName,
             buyerEmail: o.buyerEmail,
+            buyerPhone: o.buyerPhone,
             recipientEmail: o.recipientEmail,
+            recipientPhone: o.recipientPhone,
             deliverTo: o.deliverTo,
             deliverOn: o.deliverOn,
             deliveredAt: o.deliveredAt,
             deliveryError: o.deliveryError,
+            deliveredVia: o.deliveredVia,
             status: o.status,
           }
         : null,
@@ -224,15 +236,15 @@ export function cancelVoucher(voucherId: number, now = Date.now()): void {
 // ---- delivery --------------------------------------------------------------------
 
 /**
- * Take the gift email for sending: stamps delivered_at only if nobody has
- * (and no failure is waiting for staff). The ticker and the purchase can
- * both try; only one gets true.
+ * Take the gift for sending: stamps delivered_at (and how it goes) only if
+ * nobody has, and no failure is waiting for staff. The ticker and the
+ * purchase can both try; only one gets true.
  */
-export function claimDelivery(orderId: number, now = Date.now()): boolean {
+export function claimDelivery(orderId: number, now = Date.now(), via: GiftChannel = "email"): boolean {
   return (
     db
       .update(voucherOrders)
-      .set({ deliveredAt: now })
+      .set({ deliveredAt: now, deliveredVia: via })
       .where(and(eq(voucherOrders.id, orderId), isNull(voucherOrders.deliveredAt), isNull(voucherOrders.deliveryError)))
       .run().changes === 1
   );
@@ -243,8 +255,8 @@ export function failDelivery(orderId: number, error: string): void {
   db.update(voucherOrders).set({ deliveredAt: null, deliveryError: error.slice(0, 300) }).where(eq(voucherOrders.id, orderId)).run();
 }
 
-export function markDelivered(orderId: number, now = Date.now()): void {
-  db.update(voucherOrders).set({ deliveredAt: now, deliveryError: null }).where(eq(voucherOrders.id, orderId)).run();
+export function markDelivered(orderId: number, now = Date.now(), via: GiftChannel = "email"): void {
+  db.update(voucherOrders).set({ deliveredAt: now, deliveryError: null, deliveredVia: via }).where(eq(voucherOrders.id, orderId)).run();
 }
 
 /** Staff asked to send it again: clear the last attempt so it can be claimed. */
@@ -271,4 +283,90 @@ export function pendingGiftOrders(): VoucherOrder[] {
       ),
     )
     .all();
+}
+
+// ---- people ----------------------------------------------------------------------
+
+type ClientQ = Parameters<typeof findSameClient>[1];
+
+/**
+ * The existing clients a voucher is from and for, by the same-person rule
+ * (lib/people/samePersonModel: a shared phone or email AND a compatible first
+ * name). A partner sharing the phone with a different first name is not
+ * linked. Never creates a client: a gift recipient who has not booked yet
+ * stays a name and a phone on the voucher until they do.
+ */
+export function voucherPeople(
+  p: {
+    buyerName: string;
+    buyerEmail: string | null;
+    buyerPhone: string | null;
+    recipientName: string | null;
+    recipientEmail: string | null;
+    recipientPhone: string | null;
+  },
+  q?: ClientQ,
+): { purchaserClientId: number | null; recipientClientId: number | null } {
+  const buyer = findSameClient({ firstName: firstWord(p.buyerName), email: p.buyerEmail, phone: p.buyerPhone }, q);
+  const recipient = p.recipientName
+    ? findSameClient({ firstName: firstWord(p.recipientName), email: p.recipientEmail, phone: p.recipientPhone }, q)
+    : undefined;
+  return { purchaserClientId: buyer?.id ?? null, recipientClientId: recipient?.id ?? null };
+}
+
+export interface DeskVoucherInput {
+  /** The business's code prefix (model codePrefix). */
+  prefix: string;
+  purchaserName: string;
+  purchaserEmail: string | null;
+  purchaserPhone: string | null;
+  /** Picked by staff; else found by the same-person rule. */
+  purchaserClientId: number | null;
+  recipientName: string | null;
+  recipientPhone: string | null;
+  /** Picked by staff; else found by the same-person rule. */
+  recipientClientId: number | null;
+  therapyId: number | null;
+  valueEur: number;
+  purchaseDate: string;
+  expiryDate: string;
+}
+
+/**
+ * A voucher sold at the desk. The buyer needs an email or a phone; phones
+ * are stored as digits. A client staff picked is kept; otherwise the buyer
+ * and the recipient are linked to the clients they already are.
+ */
+export function createDeskVoucher(i: DeskVoucherInput): { ok: true; voucher: Voucher } | { ok: false; error: string } {
+  const c = checkDeskContacts({ ...i, purchaserIsClient: i.purchaserClientId != null, recipientIsClient: i.recipientClientId != null });
+  if (!c.ok) return c;
+  const people = voucherPeople({
+    buyerName: i.purchaserName,
+    buyerEmail: c.value.purchaserEmail,
+    buyerPhone: c.value.purchaserPhone,
+    recipientName: i.recipientName,
+    recipientEmail: null,
+    recipientPhone: c.value.recipientPhone,
+  });
+  const [voucher] = db
+    .insert(giftVouchers)
+    .values({
+      code: newVoucherCode(i.prefix),
+      purchaserName: i.purchaserName.trim(),
+      purchaserEmail: c.value.purchaserEmail,
+      purchaserPhone: c.value.purchaserPhone,
+      purchaserClientId: i.purchaserClientId ?? people.purchaserClientId,
+      recipientName: i.recipientName?.trim() || null,
+      recipientPhone: c.value.recipientPhone,
+      recipientClientId: i.recipientClientId ?? people.recipientClientId,
+      therapyId: i.therapyId,
+      valueEur: i.valueEur,
+      balanceEur: i.valueEur, // starts at full value; deducted per use
+      isRedeemed: false,
+      purchaseDate: i.purchaseDate,
+      expiryDate: i.expiryDate,
+    })
+    .returning()
+    .all();
+  return { ok: true, voucher: voucher! };
 }

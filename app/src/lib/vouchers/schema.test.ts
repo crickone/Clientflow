@@ -47,10 +47,10 @@ const requireLocal = createRequire(import.meta.url);
     const tdb = getTenantDbById(tid);
     const { sqlite } = openTenantDb("tenants/voucher-schema-test/voucher-schema-test.db");
     const cols = (t: string) => (sqlite.prepare(`PRAGMA table_info(${t})`).all() as Array<{ name: string }>).map((c) => c.name);
-    for (const c of ["source", "kind", "voucher_order_id", "message", "colourway", "view_token", "cancelled_at"]) {
+    for (const c of ["source", "kind", "voucher_order_id", "message", "colourway", "view_token", "cancelled_at", "purchaser_phone", "recipient_phone"]) {
       assert.ok(cols("gift_vouchers").includes(c), `gift_vouchers.${c}`);
     }
-    for (const c of ["kind", "value_cents", "deliver_to", "deliver_on", "stripe_session_id", "site_url", "delivered_at", "delivery_error", "gift_voucher_id"]) {
+    for (const c of ["kind", "value_cents", "deliver_to", "deliver_on", "stripe_session_id", "site_url", "delivered_at", "delivery_error", "gift_voucher_id", "buyer_phone", "recipient_phone", "delivered_via"]) {
       assert.ok(cols("voucher_orders").includes(c), `voucher_orders.${c}`);
     }
     assert.deepEqual(cols("voucher_redemptions"), ["id", "voucher_id", "amount_eur", "appointment_id", "payment_id", "redeemed_by_user_id", "created_at"]);
@@ -103,7 +103,7 @@ const requireLocal = createRequire(import.meta.url);
     try {
       ensureTenantTables(upgraded);
       const names = (upgraded.prepare("PRAGMA table_info(gift_vouchers)").all() as Array<{ name: string }>).map((c) => c.name);
-      for (const c of ["source", "kind", "voucher_order_id", "message", "colourway", "view_token", "cancelled_at"]) {
+      for (const c of ["source", "kind", "voucher_order_id", "message", "colourway", "view_token", "cancelled_at", "purchaser_phone", "recipient_phone"]) {
         assert.ok(names.includes(c), `upgraded gift_vouchers.${c}`);
       }
       const old = upgraded

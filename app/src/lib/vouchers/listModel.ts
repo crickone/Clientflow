@@ -4,6 +4,7 @@
  * search and filters. Dates are "YYYY-MM-DD" (expiry) and ms (created), read
  * in Dublin time by the caller. No DB, no server-only.
  */
+import { phoneMatchesQuery } from "./model";
 
 export type VoucherState = "unused" | "part" | "used" | "expired" | "cancelled";
 export type StateFilter = "all" | VoucherState;
@@ -31,6 +32,9 @@ export interface VoucherLike {
   recipientName: string | null;
   buyerName?: string | null;
   recipientEmail?: string | null;
+  /** Digits only, as stored (model voucherPhone). */
+  recipientPhone?: string | null;
+  purchaserPhone?: string | null;
 }
 
 const EPS = 0.01;
@@ -98,6 +102,8 @@ export function filterVouchers<T extends VoucherLike>(vouchers: T[], opts: { tod
     if (opts.source && opts.source !== "all" && v.source !== opts.source) return false;
     if (opts.expiring && !expiringSoon(v, opts.today)) return false;
     if (!q) return true;
+    // A phone typed any way ("087 123 4567", "+353871234567") finds the voucher.
+    if (phoneMatchesQuery(v.recipientPhone, q) || phoneMatchesQuery(v.purchaserPhone, q)) return true;
     return [v.code, v.purchaserName, v.purchaserEmail ?? "", v.recipientName ?? "", v.buyerName ?? "", v.recipientEmail ?? ""].join(" ").toLowerCase().includes(q);
   });
 }

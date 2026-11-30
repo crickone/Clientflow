@@ -42,7 +42,7 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
   {
     key: "clients",
     label: "Clients",
-    tools: ["get_client", "create_client", "update_client"],
+    tools: ["get_client", "find_gift_vouchers", "create_client", "update_client"],
   },
   {
     key: "money",

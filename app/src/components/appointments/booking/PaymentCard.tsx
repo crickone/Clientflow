@@ -9,7 +9,7 @@ import type { NewPackageDraft } from "@/lib/booking/bookingPayload";
 import { euro, fullDate } from "@/lib/booking/format";
 import type { PaymentChoice, PaymentMethod, UsablePackage } from "@/lib/booking/packageChoiceModel";
 import type { SecondaryMethod } from "@/lib/booking/summaryModel";
-import type { VoucherCoverage, VoucherInfo } from "@/lib/booking/voucherModel";
+import type { ClientVoucherOption, VoucherCoverage, VoucherInfo } from "@/lib/booking/voucherModel";
 import type { PackageTemplate } from "@/lib/db/schema";
 
 import { NewPackagePanel } from "./NewPackagePanel";
@@ -37,6 +37,10 @@ interface Props {
   voucherCode: string;
   onVoucherCode: (code: string) => void;
   voucherInfo: VoucherInfo;
+  /** The picked client's vouchers, by their record or their phone. */
+  clientVouchers: ClientVoucherOption[];
+  /** The picked client's first name (null for a walk-in). */
+  clientFirstName: string | null;
   coverage: VoucherCoverage;
   secondary: SecondaryMethod;
   onSecondary: (m: SecondaryMethod) => void;
@@ -119,6 +123,8 @@ export function PaymentCard(p: Props) {
           code={p.voucherCode}
           onCode={p.onVoucherCode}
           info={p.voucherInfo}
+          clientVouchers={p.clientVouchers}
+          clientFirstName={p.clientFirstName}
           coverage={p.coverage}
           price={p.price}
           secondary={p.secondary}

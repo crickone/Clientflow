@@ -15,6 +15,7 @@ export const TOOL_LABEL: Record<string, string> = {
   financial_summary: "Adding up the numbers",
   list_appointments: "Checking the diary",
   get_client: "Looking up the client",
+  find_gift_vouchers: "Looking up gift vouchers",
   get_client_nutrition: "Reading the nutrition plan",
   create_calendar_event: "Adding to the calendar",
   create_client: "Creating the client",

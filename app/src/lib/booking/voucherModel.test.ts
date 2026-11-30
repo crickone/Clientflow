@@ -1,7 +1,7 @@
 // Run: npm test -- src/lib/booking/voucherModel.test.ts
 import assert from "node:assert/strict";
 
-import { voucherCoverage, voucherInfoFrom, type VoucherInfo } from "./voucherModel";
+import { clientVoucherLines, voucherCoverage, voucherInfoFrom, type VoucherInfo } from "./voucherModel";
 
 // ------------------------------------------------------------ lookup mapping
 assert.deepEqual(voucherInfoFrom({ ok: false }), { state: "invalid" });
@@ -47,5 +47,26 @@ assert.deepEqual(voucherCoverage(forTreatment(17), 17, 80, 0), { covers: 0, wron
 assert.deepEqual(voucherCoverage(money(30), 17, 0, 0), { covers: 0, wrongTreatment: false, noPrice: false, needsSplit: false }, "a free session needs no split");
 assert.deepEqual(voucherCoverage({ state: "invalid" }, 17, 80, 80), { covers: 0, wrongTreatment: false, noPrice: false, needsSplit: false });
 assert.deepEqual(voucherCoverage({ state: "idle" }, 17, 80, 80).needsSplit, false);
+
+// ------------------------------------------------------------ the client's vouchers
+const eurFmt = (n: number) => `€${n}`;
+const forMary = { code: "GC-2026-AAAA", kind: "amount" as const, therapyName: null, recipientName: "Mary Byrne", recipientPhone: "087 000 0101", purchaserName: "Sean", balanceEur: 40, expiryDate: "2031-11-30", expired: false, matchedBy: "phone" as const };
+assert.deepEqual(clientVoucherLines(forMary, eurFmt, "Mary"), {
+  name: "GC-2026-AAAA · €40 left",
+  sub: "For Mary Byrne · 087 000 0101 · found by phone · use by 2031-11-30",
+  warn: null,
+});
+assert.equal(clientVoucherLines(forMary, eurFmt, "Aoife").warn, "For Mary Byrne, not Aoife", "a household member on the same phone is flagged");
+assert.equal(clientVoucherLines(forMary, eurFmt, "Mar").warn, null, "a short form of her name is her");
+assert.equal(clientVoucherLines(forMary, eurFmt, null).warn, null, "no client picked: nothing to compare");
+assert.deepEqual(
+  clientVoucherLines(
+    { code: "GC-2026-BBBB", kind: "treatment", therapyName: "Massage", recipientName: null, recipientPhone: null, purchaserName: "Sean Example", balanceEur: 80, expiryDate: "2025-01-01", expired: true, matchedBy: "phone" },
+    eurFmt,
+    "Sean",
+  ),
+  { name: "GC-2026-BBBB · One Massage", sub: "Bought by Sean Example · found by phone · past its date (2025-01-01)", warn: null },
+  "no recipient: who bought it, never a warning",
+);
 
 console.log("booking voucherModel: all checks passed.");

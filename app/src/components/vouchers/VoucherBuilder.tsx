@@ -41,6 +41,8 @@ export interface VoucherBuilderProps {
   colourways: Colourway[];
   /** Today in Ireland, YYYY-MM-DD (from the server, so the date range is Irish). */
   today: string;
+  /** The business has WhatsApp connected: a gift with no email goes to the recipient's phone. */
+  whatsapp?: boolean;
 }
 
 type Choice = { kind: "amount"; euros: number } | { kind: "custom" } | { kind: "treatment" };
@@ -62,8 +64,10 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
   const [when, setWhen] = useState<"now" | "date">("now");
   const [deliverOn, setDeliverOn] = useState(p.today);
   const [recipientEmail, setRecipientEmail] = useState("");
+  const [recipientPhone, setRecipientPhone] = useState("");
   const [buyerName, setBuyerName] = useState("");
   const [buyerEmail, setBuyerEmail] = useState("");
+  const [buyerPhone, setBuyerPhone] = useState("");
   const [error, setError] = useState<{ field: OrderDraftField | "form"; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -92,11 +96,13 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
       colourwayId,
       deliverTo,
       recipientEmail,
+      recipientPhone,
       deliverOn: deliverTo === "recipient" && when === "date" ? deliverOn : null,
       buyerName,
       buyerEmail,
+      buyerPhone,
     }),
-    [kind, amountEur, therapyId, toName, fromName, message, colourwayId, deliverTo, recipientEmail, when, deliverOn, buyerName, buyerEmail],
+    [kind, amountEur, therapyId, toName, fromName, message, colourwayId, deliverTo, recipientEmail, recipientPhone, when, deliverOn, buyerName, buyerEmail, buyerPhone],
   );
 
   const errorFor = (field: OrderDraftField) =>
@@ -163,7 +169,7 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
       <style dangerouslySetInnerHTML={{ __html: VB_CSS }} />
       <div className="vb__head">
         <h1>Gift vouchers</h1>
-        <p>{p.intro || `Buy a gift voucher for ${p.businessName}. Send it by email now or on a date you choose.`}</p>
+        <p>{p.intro || `Buy a gift voucher for ${p.businessName}. Send it now or on a date you choose.`}</p>
       </div>
 
       <div className="vb__grid">
@@ -339,11 +345,11 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
                     setDeliverTo("recipient");
                     clear("deliverTo");
                   }}>
-                  Email it to {shownName}
+                  Send it to {shownName}
                 </button>
                 <button type="button" className="vb__chip" aria-pressed={deliverTo === "buyer"} onClick={() => {
                     setDeliverTo("buyer");
-                    clear("deliverTo", "recipientEmail", "deliverOn");
+                    clear("deliverTo", "recipientEmail", "recipientPhone", "deliverOn");
                   }}>
                   Send it to me
                 </button>
@@ -351,13 +357,29 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
               {deliverTo === "recipient" && (
                 <>
                   <label className="vb__field">
-                    <span>Their email</span>
+                    <span>Their mobile number</span>
+                    <input
+                      id="vb-recipientPhone"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="off"
+                      aria-required="true"
+                      value={recipientPhone}
+                      onChange={(e) => {
+                        setRecipientPhone(e.target.value);
+                        clear("recipientPhone");
+                      }}
+                      {...invalid("recipientPhone")}
+                    />
+                  </label>
+                  {errorFor("recipientPhone")}
+                  <label className="vb__field">
+                    <span>Their email (optional)</span>
                     <input
                       id="vb-recipientEmail"
                       type="email"
                       inputMode="email"
                       autoComplete="off"
-                      aria-required="true"
                       value={recipientEmail}
                       onChange={(e) => {
                         setRecipientEmail(e.target.value);
@@ -367,6 +389,13 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
                     />
                   </label>
                   {errorFor("recipientEmail")}
+                  <p className="vb__hint">
+                    {recipientEmail.trim()
+                      ? `We email it to ${shownName}.`
+                      : p.whatsapp
+                        ? `With no email, we send it to ${shownName} on WhatsApp.`
+                        : `With no email, we email it to you to pass on.`}
+                  </p>
                   <div className="vb__chips">
                     <button type="button" className="vb__chip" aria-pressed={when === "now"} onClick={() => {
                         setWhen("now");
@@ -437,6 +466,22 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
                 />
               </label>
               {errorFor("buyerEmail")}
+              <label className="vb__field">
+                <span>Your mobile number (optional)</span>
+                <input
+                  id="vb-buyerPhone"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  value={buyerPhone}
+                  onChange={(e) => {
+                    setBuyerPhone(e.target.value);
+                    clear("buyerPhone");
+                  }}
+                  {...invalid("buyerPhone")}
+                />
+              </label>
+              {errorFor("buyerPhone")}
             </fieldset>
 
             {error?.field === "form" || error?.field === "kind" || error?.field === "deliverTo" ? (
