@@ -1,10 +1,10 @@
 /**
- * Receipts, pure (no DB, no server imports; tested in model.test.ts).
+ * Receipts, pure (no DB, no server imports; tested in receipts.test.ts).
  *
  * A receipt is for money received: a cash, card or bank transfer payment, an
  * online offer order, an online voucher order or a gift voucher sold at the
- * desk. A voucher or package used to pay for a booking is not money received
- * (it was paid for when it was sold), so it gets no receipt.
+ * desk. A voucher or package used to pay for a booking or a package is not
+ * money received (it was paid for when it was sold), so it gets no receipt.
  */
 
 export type ReceiptSource =
@@ -13,7 +13,11 @@ export type ReceiptSource =
   | { kind: "voucher_order"; id: number }
   | { kind: "gift_voucher"; id: number };
 
-/** paid = all of it kept; part_refunded = some refunded; refunded = all of it; cancelled = a desk voucher cancelled; void = the payment was removed. */
+/**
+ * paid = all of it kept; part_refunded = some refunded; refunded = all of it;
+ * cancelled = the gift voucher sold was cancelled (desk or online);
+ * void = the payment was removed (a cancelled booking, a deleted client).
+ */
 export type ReceiptState = "paid" | "part_refunded" | "refunded" | "cancelled" | "void";
 
 export interface ReceiptLine {
@@ -156,6 +160,12 @@ export function parseYear(raw: string | null | undefined): number | null {
 export function zipFileName(clientName: string, year: number | null): string {
   const who = clientName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
   return `${["receipts", who, year ? String(year) : ""].filter(Boolean).join("-")}.zip`;
+}
+
+/** A voucher code on a receipt: only its last 4 characters ("Voucher ending 7QK2"), since the code spends like cash. */
+export function voucherEnding(code: string): string {
+  const tail = code.replace(/[^A-Za-z0-9]/g, "").slice(-4).toUpperCase();
+  return tail ? `Voucher ending ${tail}` : "";
 }
 
 /** A source as one key, for maps. */

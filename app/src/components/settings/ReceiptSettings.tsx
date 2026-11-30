@@ -29,7 +29,7 @@ export function ReceiptSettings({ initialOn }: { initialOn: boolean }) {
         <div>
           <h3 className="bp-title">Receipts</h3>
           <p className="bp-desc">
-            Every payment gets a numbered receipt with your business name, address, phone and email from Identity above. Clients use them for health insurance claims and tax relief.
+            Payments by card, cash or bank transfer get a numbered receipt. It shows your business name, address, phone and email from Identity above. Clients use them for health insurance claims and tax relief.
           </p>
         </div>
       </div>
@@ -38,7 +38,7 @@ export function ReceiptSettings({ initialOn }: { initialOn: boolean }) {
         Email receipts automatically
       </label>
       <p className="bp-desc" style={{ marginTop: 8 }}>
-        When on, a client with an email gets the receipt PDF when a payment is recorded. Online purchases get it on their confirmation email.
+        Online purchases are emailed at once; booking receipts when the appointment is completed. Other payments are emailed when they are recorded. Only clients with an email get one.
       </p>
     </section>
   );

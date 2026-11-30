@@ -13,6 +13,6 @@ export async function GET(req: NextRequest) {
   const c = getCurrentClient();
   if (!c) return NextResponse.json({ ok: false, error: "Please sign in again." }, { status: 401 });
   const year = parseYear(req.nextUrl.searchParams.get("year"));
-  const zip = await clientReceiptsZip(getTenantDbById(c.tenantId), c.tenantId, c.clientId, `${c.client.firstName} ${c.client.lastName}`, year);
+  const zip = await clientReceiptsZip(getTenantDbById(c.tenantId), c.tenantId, c.clientId, `${c.client.firstName} ${c.client.lastName}`, year, { member: true });
   return new NextResponse(Buffer.from(zip.bytes), { headers: downloadHeaders(zip.filename, "application/zip") });
 }

@@ -160,8 +160,13 @@ function pdfText(bytes: Uint8Array): string {
     ok(voucherRow.receipt === null && /gift voucher/i.test(voucherRow.noReceipt ?? ""), "voucher redemption: no receipt, with the reason");
     const unissued = history.find((r) => r.key === `payment:${p3b.id}`)!;
     ok(unissued.receipt === null && unissued.noReceipt === "No receipt issued", "a payment recorded with no receipt is shown as such, not issued");
-    const [r3] = store.issueReceipts(h, [{ kind: "payment", id: p3b.id }]);
-    ok(r3?.number === "R-000003", "the write path issues the next number");
+    ok(unissued.issuable && !voucherRow.issuable, "staff can issue the missing one, not the voucher redemption");
+    ok(!store.issueClientReceipt(h, client!.id, `payment:${p3.id}`).ok, "Issue receipt refuses a voucher redemption");
+    ok(!store.issueClientReceipt(h, stranger!.id, `payment:${p3b.id}`).ok, "Issue receipt refuses another client's payment");
+    const issued = store.issueClientReceipt(h, client!.id, `payment:${p3b.id}`);
+    ok(issued.ok && issued.number === "R-000003", "staff Issue receipt issues the next number");
+    const r3 = store.getReceipt(h, issued.ok ? issued.id : -1)!;
+    ok(store.issueClientReceipt(h, client!.id, `payment:${p3b.id}`).ok && h.select().from(schema.receipts).all().length === 3, "pressing it again issues nothing new");
     const p3bRow = store.clientPaymentHistory(h, client!.id).find((r) => r.key === `payment:${p3b.id}`)!;
     ok(p3bRow.receipt?.number === "R-000003", "and the history then shows it");
     const v3b = store.receiptView(h, tid, p3bRow.receipt!.id)!;
@@ -247,6 +252,11 @@ function pdfText(bytes: Uint8Array): string {
     ok(voided && voided.state === "void" && voided.receipt?.number === "R-000002", "the receipt is kept, shown void");
     ok(store.getReceipt(h, r2!.id)!.voidedAt === null, "reading did not write voided_at");
     ok(store.receiptView(h, tid, r2!.id)!.state === "void", "its PDF says void");
+    ok(model.dublinDayOf(store.receiptView(h, tid, r2!.id)!.paidAt) === "2026-02-01" && voided!.atMs === at("2026-02-01").getTime(), "a void receipt keeps the payment's date");
+    ok(store.clientReceipts(h, client!.id).some((r) => r.receipt.id === r2!.id), "staff still see the void receipt");
+    ok(!store.clientReceipts(h, client!.id, null, { member: true }).some((r) => r.receipt.id === r2!.id) && !store.memberMaySee(h, client!.id, r2!.id), "the member never sees a void receipt");
+    const voidMail = await (requireLocal("./email") as typeof import("./email")).emailReceipt(tid, r2!.id, { send: async () => ({ ok: true as const, id: "x" }) });
+    ok(!voidMail.ok && /void/.test(voidMail.error), "a void receipt is never emailed");
     ok(store.ensureReceipt(h, { kind: "payment", id: p2.id })?.number === "R-000002", "the number is never reused");
     // A cancelled booking (the write path) voids its receipts.
     const { voidBookingPayments } = requireLocal("../bookingPayments") as typeof import("../bookingPayments");
@@ -301,10 +311,48 @@ function pdfText(bytes: Uint8Array): string {
     const recBooking = emailMod.receiptsForRecordedMoney(tid, [{ kind: "payment", id: bookingPay.id }], { send });
     ok(recBooking.receipts[0]?.number === "R-000011", "a booking's payment is issued its receipt at booking");
     ok((await recBooking.emailing) === 0 && sent.length === 1, "but not emailed at booking");
+    const r11 = recBooking.receipts[0]!.id;
+    ok(store.clientReceipts(h, client!.id).some((r) => r.receipt.id === r11), "staff see the booking's receipt at once");
+    ok(!store.memberMaySee(h, client!.id, r11) && !store.clientReceipts(h, client!.id, null, { member: true }).some((r) => r.receipt.id === r11), "the member does not, before the appointment is completed");
+    h.update(schema.appointments).set({ status: "completed" }).where(eq(schema.appointments.id, a5)).run();
+    ok(store.memberMaySee(h, client!.id, r11), "the member sees it once the appointment is completed");
     ok((await emailMod.receiptsForCompletedAppointment(tid, a5, { send })) === 1 && sent[1]?.files.join() === "R-000011.pdf", "it is emailed when the appointment is completed");
     ok((await emailMod.receiptsForCompletedAppointment(tid, a5, { send })) === 0 && sent.length === 2, "completing again sends nothing more");
-    const manual = await emailMod.emailReceipt(tid, recBooking.receipts[0]!.id, { send });
+    const manual = await emailMod.emailReceipt(tid, r11, { send });
     ok(manual.ok && sent.length === 3, "staff can still email it by hand");
+
+    // Claimed before sending: two completions at once send one email.
+    const a6 = h.insert(schema.appointments).values({ clientId: client!.id, date: "2026-07-03", startTime: "10:00", endTime: "11:00", status: "completed", therapyIds: JSON.stringify([hbot!.id]), totalPriceEur: 80 }).returning().all()[0]!.id;
+    const pay6 = pay({ appointmentId: a6, amountEur: 80, paymentMethod: "cash" });
+    emailMod.receiptsForRecordedMoney(tid, [{ kind: "payment", id: pay6.id }], { send });
+    const both = await Promise.all([emailMod.receiptsForCompletedAppointment(tid, a6, { send }), emailMod.receiptsForCompletedAppointment(tid, a6, { send })]);
+    ok(both[0] + both[1] === 1 && sent.length === 4, "two completions at once send one email");
+    // A failed send is released, so a later automatic send tries again.
+    const payFail = pay({ amountEur: 15, paymentMethod: "cash" });
+    const failing: import("./email").ReceiptSender = async () => ({ ok: false as const, error: "mailbox down" });
+    const recFail = emailMod.receiptsForRecordedMoney(tid, [{ kind: "payment", id: payFail.id }], { send: failing });
+    ok((await recFail.emailing) === 0 && store.getReceipt(h, recFail.receipts[0]!.id)!.emailedAt === null, "a failed send leaves it unclaimed");
+    const retry = emailMod.receiptsForRecordedMoney(tid, [{ kind: "payment", id: payFail.id }], { send });
+    ok((await retry.emailing) === 1 && retry.receipts[0]!.id === recFail.receipts[0]!.id, "and the next try sends it, same receipt");
+
+    // A package paid partly by voucher gets the same note as a booking.
+    const [pkgV] = h.insert(schema.packages).values({ clientId: client!.id, therapyId: hbot!.id, packageName: "HBOT 5 pack", totalSessions: 5, pricePaidEur: 80, purchaseDate: "2026-07-04", expiryDate: "2027-07-04" }).returning().all();
+    pay({ packageId: pkgV!.id, amountEur: 20, paymentMethod: "voucher" });
+    const pkgCard = pay({ packageId: pkgV!.id, amountEur: 60, paymentMethod: "card" });
+    const rPkg = store.ensureReceipt(h, { kind: "payment", id: pkgCard.id })!;
+    ok(store.receiptView(h, tid, rPkg.id)!.notes.some((n) => n.startsWith("€20.00 of this package was paid with a gift voucher")), "a package part paid by voucher is noted");
+
+    // An online voucher whose gift voucher was cancelled: Cancelled, as money received counts it.
+    const [cancelledGv] = h
+      .insert(schema.giftVouchers)
+      .values({ code: "TC-2026-ONLN", purchaserName: "Sample Client", valueEur: 75, balanceEur: 75, purchaseDate: "2026-05-01", expiryDate: "2031-05-01", source: "online", voucherOrderId: vo!.id, cancelledAt: Date.now() })
+      .returning()
+      .all();
+    h.update(schema.voucherOrders).set({ giftVoucherId: cancelledGv!.id }).where(eq(schema.voucherOrders.id, vo!.id)).run();
+    const vCancelled = store.receiptView(h, tid, rVo.id)!;
+    ok(vCancelled.state === "cancelled" && vCancelled.netCents === 0, "the online voucher's receipt says Cancelled");
+    ok(store.clientPaymentHistory(h, client!.id).find((r) => r.key === `voucher_order:${vo!.id}`)?.state === "cancelled", "and so does the history");
+    ok(vCancelled.lines[0]!.detail?.includes("Voucher ending ONLN") && !vCancelled.lines[0]!.detail?.includes("TC-2026-ONLN"), "only the code's last 4 characters are printed");
 
     // ── Desk voucher sale paid by card: the method is on the receipt ────────
     const [deskCard] = h
@@ -350,6 +398,10 @@ function pdfText(bytes: Uint8Array): string {
       ok(numberOf({ kind: "payment", id: oPay.id }) === undefined, "an order's own payment row gets none");
       ok(store.receiptForSource(hc, { kind: "voucher_order", id: vOrder!.id })?.clientId === cc!.id, "the online voucher is matched by email");
       ok(backfillReceipts(raw) === 0, "a second run issues nothing");
+      const { healReceipts } = requireLocal("./backfill") as typeof import("./backfill");
+      const missed = cPay(25, "cash", "2024-06-01");
+      ok(healReceipts(raw) === 1 && numberOf({ kind: "payment", id: missed.id }) === "R-000007", "the check on open heals a payment left without a receipt");
+      ok(store.receiptForSource(hc, { kind: "payment", id: missed.id })?.paidAt === at("2024-06-01").getTime(), "backfilled receipts keep the payment date");
       ok(store.receiptView(hc, third, store.receiptForSource(hc, { kind: "offer_order", id: refundedOrder!.id })!.id)!.state === "refunded", "the refunded order's receipt says Refunded");
     } finally {
       raw.close();

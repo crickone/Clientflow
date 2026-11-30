@@ -127,6 +127,7 @@ export default async function ClientProfile(
     stateLabel: RECEIPT_STATE_LABEL[r.state],
     receipt: r.receipt,
     noReceipt: r.noReceipt,
+    issuable: r.issuable,
   }));
   // Sessions booked on each package but not done yet: held, so "left" is what can still be booked.
   const bookedOn = bookedByPackage(packages.map((p) => p.id));

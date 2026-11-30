@@ -29,6 +29,7 @@ import {
   netCents,
   refundState,
   sourceKey,
+  voucherEnding,
   type ReceiptLine,
   type ReceiptSource,
   type ReceiptState,
@@ -40,9 +41,11 @@ import {
  * (`h`), so a receipt id from one business never reads another's: staff
  * routes pass the request's tenant DB, the member app the member's own.
  *
- * A receipt is issued (gets its number) the first time it is needed: when the
- * payment is recorded and emailed, or when a payment history lists it. One
- * receipt per source row, however often it is asked for.
+ * A receipt is issued (gets its number) on the write paths only: when the
+ * money is recorded (email.ts receiptsForRecordedMoney, the online fulfil
+ * paths), when staff press Issue receipt, and once at boot for older rows
+ * (backfill.ts). Listing and reading never write. One receipt per source
+ * row, however often it is asked for.
  */
 
 const SOURCE_COLUMN = {
@@ -68,30 +71,30 @@ function isOrderPayment(p: { id: number; notes: string | null }, linked: Set<num
 }
 
 /** What a source would be issued for, or null when it gets no receipt (not money received, or gone). */
-function issueFacts(h: TenantDb, source: ReceiptSource): { clientId: number | null; totalCents: number } | null {
+function issueFacts(h: TenantDb, source: ReceiptSource): { clientId: number | null; totalCents: number; paidAt: number } | null {
   switch (source.kind) {
     case "payment": {
       const p = h.select().from(payments).where(eq(payments.id, source.id)).get();
       if (!p || !isRevenueMethod(p.paymentMethod) || p.amountEur <= 0) return null;
       if (isOrderPayment(p, orderPaymentIds(h, p.clientId))) return null;
-      return { clientId: p.clientId, totalCents: Math.round(p.amountEur * 100) };
+      return { clientId: p.clientId, totalCents: Math.round(p.amountEur * 100), paidAt: p.createdAt.getTime() };
     }
     case "offer_order": {
       const o = h.select().from(offerOrders).where(eq(offerOrders.id, source.id)).get();
       if (!o || o.status !== "paid") return null;
-      return { clientId: o.clientId ?? null, totalCents: o.amountCents };
+      return { clientId: o.clientId ?? null, totalCents: o.amountCents, paidAt: o.paidAt ?? o.createdAt };
     }
     case "voucher_order": {
       const o = h.select().from(voucherOrders).where(eq(voucherOrders.id, source.id)).get();
       if (!o || o.status !== "paid") return null;
-      const email = o.buyerEmail.trim().toLowerCase();
+      const email = (o.buyerEmail ?? "").trim().toLowerCase();
       const buyer = email ? h.select({ id: clients.id }).from(clients).where(sql`lower(${clients.email}) = ${email}`).all() : [];
-      return { clientId: buyer.length === 1 ? buyer[0]!.id : null, totalCents: o.valueCents };
+      return { clientId: buyer.length === 1 ? buyer[0]!.id : null, totalCents: o.valueCents, paidAt: o.paidAt ?? o.createdAt };
     }
     case "gift_voucher": {
       const v = h.select().from(giftVouchers).where(eq(giftVouchers.id, source.id)).get();
       if (!v || v.source !== "staff" || v.cancelledAt != null || v.valueEur <= 0) return null;
-      return { clientId: v.purchaserClientId ?? null, totalCents: Math.round(v.valueEur * 100) };
+      return { clientId: v.purchaserClientId ?? null, totalCents: Math.round(v.valueEur * 100), paidAt: v.createdAt.getTime() };
     }
   }
 }
@@ -146,6 +149,7 @@ export function ensureReceipt(h: TenantDb, source: ReceiptSource, opts: { client
         clientId: facts.clientId ?? opts.clientId ?? null,
         issuedAt: now,
         totalCents: facts.totalCents,
+        paidAt: facts.paidAt,
       })
       .returning()
       .all();
@@ -168,6 +172,11 @@ export interface HistoryRow {
   receipt: { id: number; number: string } | null;
   /** Why there is no receipt, for a row that has none. */
   noReceipt: string | null;
+  /** A row that should have a receipt and has none: staff can issue it. */
+  issuable: boolean;
+  /** A payment taken with a booking whose appointment is not completed yet (members don't see it until it is). */
+  bookingPending: boolean;
+  source: ReceiptSource | null;
 }
 
 function therapyNames(h: TenantDb): Map<number, string> {
@@ -216,10 +225,13 @@ function clientEmail(h: TenantDb, clientId: number): string | null {
  */
 export function clientPaymentHistory(h: TenantDb, clientId: number): HistoryRow[] {
   const names = therapyNames(h);
-  type Item = Omit<HistoryRow, "receipt"> & { source: ReceiptSource | null; eligible: boolean };
+  type Item = Omit<HistoryRow, "receipt" | "issuable" | "bookingPending"> & { eligible: boolean; bookingPending?: boolean };
   const items: Item[] = [];
 
   const linked = orderPaymentIds(h, clientId);
+  const apptStatus = new Map(
+    h.select({ id: appointments.id, status: appointments.status }).from(appointments).where(eq(appointments.clientId, clientId)).all().map((a) => [a.id, a.status]),
+  );
   for (const p of h.select().from(payments).where(eq(payments.clientId, clientId)).all()) {
     if (isOrderPayment(p, linked)) continue;
     const revenue = isRevenueMethod(p.paymentMethod);
@@ -233,6 +245,7 @@ export function clientPaymentHistory(h: TenantDb, clientId: number): HistoryRow[
       amountCents: cents,
       refundedCents: 0,
       state: "paid",
+      bookingPending: p.appointmentId != null && apptStatus.get(p.appointmentId) !== "completed",
       source: { kind: "payment", id: p.id },
       eligible: revenue && cents > 0,
       noReceipt: revenue
@@ -288,9 +301,10 @@ export function clientPaymentHistory(h: TenantDb, clientId: number): HistoryRow[
 
   const email = clientEmail(h, clientId);
   if (email) {
-    for (const o of h
-      .select()
+    for (const { o, cancelledAt } of h
+      .select({ o: voucherOrders, cancelledAt: giftVouchers.cancelledAt })
       .from(voucherOrders)
+      .leftJoin(giftVouchers, eq(giftVouchers.id, voucherOrders.giftVoucherId))
       .where(and(sql`lower(${voucherOrders.buyerEmail}) = ${email}`, inArray(voucherOrders.status, ["paid", "refunded"])))
       .all()) {
       const refunded = o.status === "refunded";
@@ -301,7 +315,8 @@ export function clientPaymentHistory(h: TenantDb, clientId: number): HistoryRow[
         method: methodLabel("online_card"),
         amountCents: o.valueCents,
         refundedCents: refunded ? o.valueCents : 0,
-        state: refunded ? "refunded" : "paid",
+        // As in lib/money/received.ts: a cancelled voucher on a paid order is not money kept.
+        state: refunded ? "refunded" : cancelledAt != null ? "cancelled" : "paid",
         source: { kind: "voucher_order", id: o.id },
         eligible: !refunded,
         noReceipt: refunded ? "Refunded before a receipt was issued" : null,
@@ -317,7 +332,7 @@ export function clientPaymentHistory(h: TenantDb, clientId: number): HistoryRow[
     if (h.select({ id: payments.id }).from(payments).where(eq(payments.id, r.paymentId!)).get()) continue;
     items.push({
       key: `payment:${r.paymentId}`,
-      atMs: r.issuedAt,
+      atMs: r.paidAt ?? r.issuedAt,
       what: "Payment removed",
       method: "",
       amountCents: r.totalCents,
@@ -332,27 +347,55 @@ export function clientPaymentHistory(h: TenantDb, clientId: number): HistoryRow[
   const out: HistoryRow[] = [];
   for (const item of [...items].sort((a, b) => a.atMs - b.atMs || a.key.localeCompare(b.key))) {
     const r = item.source ? receiptForSource(h, item.source) : null;
-    const { source: _s, eligible, ...row } = item;
+    const { eligible, ...row } = item;
     out.push({
       ...row,
       state: r?.voidedAt != null ? "void" : row.state,
       receipt: r ? { id: r.id, number: r.number } : null,
       noReceipt: r ? null : row.noReceipt ?? (eligible ? "No receipt issued" : null),
+      issuable: !r && eligible,
+      bookingPending: row.bookingPending ?? false,
     });
   }
   return out.reverse();
 }
 
-/** The client's receipts, newest first, for one Irish calendar year or all. Read only. */
-export function clientReceipts(h: TenantDb, clientId: number, year: number | null = null): Array<HistoryRow & { receipt: { id: number; number: string } }> {
+type WithReceipt = HistoryRow & { receipt: { id: number; number: string } };
+
+/**
+ * The client's receipts, newest first, for one Irish calendar year or all.
+ * Read only. `member` is what the member app shows: no void receipts, and a
+ * booking's receipt only once its appointment is completed.
+ */
+export function clientReceipts(h: TenantDb, clientId: number, year: number | null = null, opts: { member?: boolean } = {}): WithReceipt[] {
   return clientPaymentHistory(h, clientId)
-    .filter((r): r is HistoryRow & { receipt: { id: number; number: string } } => r.receipt != null)
+    .filter((r): r is WithReceipt => r.receipt != null)
+    .filter((r) => !opts.member || (r.state !== "void" && !r.bookingPending))
     .filter((r) => year == null || dublinYearOf(r.atMs) === year);
 }
 
-/** True when the receipt is one of this client's own (the member app's check). */
+/** True when the receipt is one of this client's own (staff checks, Adonis). */
 export function receiptBelongsTo(h: TenantDb, clientId: number, receiptId: number): boolean {
   return clientPaymentHistory(h, clientId).some((r) => r.receipt?.id === receiptId);
+}
+
+/**
+ * Staff "Issue receipt" for one history row (by its key, e.g. "payment:12")
+ * that should have a receipt and has none. Only a row in this client's own
+ * history, in this business's DB, can be issued.
+ */
+export function issueClientReceipt(h: TenantDb, clientId: number, key: string): { ok: true; id: number; number: string } | { ok: false; error: string } {
+  const row = clientPaymentHistory(h, clientId).find((r) => r.key === key);
+  if (!row || !row.source) return { ok: false, error: "That payment was not found for this client." };
+  if (row.receipt) return { ok: true, id: row.receipt.id, number: row.receipt.number };
+  if (!row.issuable) return { ok: false, error: row.noReceipt ?? "This payment does not get a receipt." };
+  const r = ensureReceipt(h, row.source, { clientId });
+  return r ? { ok: true, id: r.id, number: r.number } : { ok: false, error: "This payment does not get a receipt." };
+}
+
+/** True when the member app may show this receipt to this member (clientReceipts with `member`). */
+export function memberMaySee(h: TenantDb, clientId: number, receiptId: number): boolean {
+  return clientReceipts(h, clientId, null, { member: true }).some((r) => r.receipt.id === receiptId);
 }
 
 /** Issue the receipt for each source that should have one (write paths only). */
@@ -382,6 +425,22 @@ export function markReceiptEmailed(h: TenantDb, receiptId: number, now = Date.no
   h.update(receipts).set({ emailedAt: now }).where(eq(receipts.id, receiptId)).run();
 }
 
+/** Claim an automatic send: true for the one caller that sets emailed_at from empty (never on a void receipt). */
+export function claimReceiptEmail(h: TenantDb, receiptId: number, now = Date.now()): boolean {
+  return (
+    h
+      .update(receipts)
+      .set({ emailedAt: now })
+      .where(and(eq(receipts.id, receiptId), isNull(receipts.emailedAt), isNull(receipts.voidedAt)))
+      .run().changes === 1
+  );
+}
+
+/** The claimed send failed: let a later automatic send try again. */
+export function releaseReceiptEmail(h: TenantDb, receiptId: number): void {
+  h.update(receipts).set({ emailedAt: null }).where(eq(receipts.id, receiptId)).run();
+}
+
 // ─── The receipt itself ──────────────────────────────────────────────────────
 
 function fullName(c: { firstName: string; lastName: string } | undefined | null): string {
@@ -407,11 +466,12 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
   if (source.kind === "payment") {
     const p = h.select().from(payments).where(eq(payments.id, source.id)).get();
     if (!p) {
+      const paidAt = r.paidAt ?? r.issuedAt;
       return {
         ...base,
-        paidAt: r.issuedAt,
+        paidAt,
         clientName: fullName(clientRow(r.clientId)) || "Client",
-        lines: [{ description: "Payment", detail: null, date: dublinDayOf(r.issuedAt), practitioner: null, amountCents: r.totalCents }],
+        lines: [{ description: "Payment", detail: null, date: dublinDayOf(paidAt), practitioner: null, amountCents: r.totalCents }],
         credits: [],
         notes: ["This payment was removed after the receipt was issued."],
         method: "",
@@ -439,15 +499,17 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
     } else {
       lines.push({ description: p.notes?.trim() || "Payment", detail: null, date: paidDay, practitioner: null, amountCents });
     }
+    // Part paid by gift voucher (the same package, or else the same booking): noted, not charged.
     const notes: string[] = [];
-    if (appt) {
+    const sameSale = pkg ? eq(payments.packageId, pkg.id) : appt ? eq(payments.appointmentId, appt.id) : null;
+    if (sameSale) {
       const byVoucher = h
         .select({ amount: payments.amountEur })
         .from(payments)
-        .where(and(eq(payments.appointmentId, appt.id), eq(payments.paymentMethod, "voucher")))
+        .where(and(sameSale, eq(payments.paymentMethod, "voucher")))
         .all()
         .reduce((s, x) => s + x.amount, 0);
-      if (byVoucher > 0) notes.push(`${formatCents(Math.round(byVoucher * 100))} of this booking was paid with a gift voucher. That amount is not on this receipt.`);
+      if (byVoucher > 0) notes.push(`${formatCents(Math.round(byVoucher * 100))} of this ${pkg ? "package" : "booking"} was paid with a gift voucher. That amount is not on this receipt.`);
     }
     return {
       ...base,
@@ -491,13 +553,14 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
     if (!o) return null;
     const v = o.giftVoucherId != null ? h.select().from(giftVouchers).where(eq(giftVouchers.id, o.giftVoucherId)).get() : undefined;
     const paidAt = o.paidAt ?? o.createdAt;
-    const state: ReceiptState = o.status === "refunded" ? "refunded" : "paid";
+    // As in lib/money/received.ts: a cancelled voucher on a paid order is not money kept.
+    const state: ReceiptState = o.status === "refunded" ? "refunded" : v?.cancelledAt != null ? "cancelled" : "paid";
     const title = voucherTitle({ kind: o.kind, valueEur: o.valueCents / 100, therapyName: names.get(o.therapyId ?? -1) ?? null });
     return {
       ...base,
       paidAt,
       clientName: fullName(clientRow(r.clientId)) || o.buyerName,
-      lines: [{ description: `Gift voucher: ${title}`, detail: [`For ${o.recipientName}`, v ? `code ${v.code}` : ""].filter(Boolean).join(", "), date: dublinDayOf(paidAt), practitioner: null, amountCents: o.valueCents }],
+      lines: [{ description: `Gift voucher: ${title}`, detail: [`For ${o.recipientName}`, v ? voucherEnding(v.code) : ""].filter(Boolean).join(", "), date: dublinDayOf(paidAt), practitioner: null, amountCents: o.valueCents }],
       credits: state === "refunded" ? [{ description: "Refunded", amountCents: o.valueCents }] : [],
       notes: ["A gift voucher sale. Treatments paid with the voucher get no separate receipt."],
       method: methodLabel("online_card"),
@@ -516,7 +579,7 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
     ...base,
     paidAt: v.createdAt.getTime(),
     clientName: fullName(clientRow(v.purchaserClientId)) || v.purchaserName,
-    lines: [{ description: `Gift voucher: ${title}`, detail: [v.recipientName ? `For ${v.recipientName}` : "", `code ${v.code}`].filter(Boolean).join(", "), date: v.purchaseDate, practitioner: null, amountCents: cents }],
+    lines: [{ description: `Gift voucher: ${title}`, detail: [v.recipientName ? `For ${v.recipientName}` : "", voucherEnding(v.code)].filter(Boolean).join(", "), date: v.purchaseDate, practitioner: null, amountCents: cents }],
     credits: [],
     notes: ["A gift voucher sale. Treatments paid with the voucher get no separate receipt."],
     method: methodLabel(v.paymentMethod || "desk"),

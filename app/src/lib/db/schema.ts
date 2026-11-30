@@ -4067,6 +4067,8 @@ export const receipts = sqliteTable("receipts", {
   voidedAt: integer("voided_at"),
   /** The last time it was emailed; automatic sends skip a receipt already emailed. */
   emailedAt: integer("emailed_at"),
+  /** When the money was paid (ms), kept so a void receipt still shows the payment's date. */
+  paidAt: integer("paid_at"),
 });
 export type Receipt = typeof receipts.$inferSelect;
 

@@ -68,11 +68,29 @@ export function backfillReceipts(sqlite: BetterSqlite3, now = Date.now()): numbe
   const order: Record<Row["kind"], number> = { payment: 0, offer_order: 1, voucher_order: 2, gift_voucher: 3 };
   rows.sort((a, b) => a.at - b.at || order[a.kind] - order[b.kind] || a.id - b.id);
   const column: Record<Row["kind"], string> = { payment: "payment_id", offer_order: "offer_order_id", voucher_order: "voucher_order_id", gift_voucher: "gift_voucher_id" };
-  const insert = new Map((Object.keys(column) as Row["kind"][]).map((k) => [k, sqlite.prepare(`INSERT INTO receipts (number, ${column[k]}, client_id, issued_at, total_cents) VALUES (?, ?, ?, ?, ?)`)]));
+  const insert = new Map((Object.keys(column) as Row["kind"][]).map((k) => [k, sqlite.prepare(`INSERT INTO receipts (number, ${column[k]}, client_id, issued_at, total_cents, paid_at) VALUES (?, ?, ?, ?, ?, ?)`)]));
   const number = sqlite.prepare("UPDATE receipts SET number = 'R-' || printf('%06d', id) WHERE id = ?");
   for (const r of rows) {
-    const info = insert.get(r.kind)!.run(`pending-${r.kind}:${r.id}`, r.id, r.clientId, now, r.cents);
+    const info = insert.get(r.kind)!.run(`pending-${r.kind}:${r.id}`, r.id, r.clientId, now, r.cents, r.at || null);
     number.run(info.lastInsertRowid);
   }
   return rows.length;
+}
+
+/**
+ * backfillReceipts in its own savepoint (all or nothing), never throwing: a
+ * failure is logged and the business's DB still opens. Run by migration 0013
+ * and again on every open of a business's DB (lib/db/tenant.ts), so a
+ * backfill that failed once heals on the next boot. Cheap: each query skips
+ * rows that already have a receipt.
+ */
+export function healReceipts(sqlite: BetterSqlite3): number {
+  try {
+    const n = sqlite.transaction(() => backfillReceipts(sqlite))();
+    if (n > 0) console.log(`[receipts] issued ${n} missing receipt(s)`);
+    return n;
+  } catch (err) {
+    console.error("[receipts] backfill failed:", err);
+    return 0;
+  }
 }

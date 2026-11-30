@@ -15,7 +15,7 @@ export default async function ClientReceiptsPage(props: { searchParams?: Promise
   const { clientId, tenantId } = requireClientPage();
   const year = parseYear((await props.searchParams)?.year);
   const thisYear = dublinYearOf(Date.now());
-  const rows = clientReceipts(getTenantDbById(tenantId), clientId, year);
+  const rows = clientReceipts(getTenantDbById(tenantId), clientId, year, { member: true });
   const zipHref = `/api/app/receipts.zip${year ? `?year=${year}` : ""}`;
   const tabs: { label: string; value: number | null }[] = [
     { label: "All", value: null },

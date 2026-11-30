@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Download, Mail } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Download, FileText, Mail } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -20,6 +21,8 @@ export interface PaymentRowView {
   stateLabel: string;
   receipt: { id: number; number: string } | null;
   noReceipt: string | null;
+  /** Should have a receipt and has none: staff can issue it. */
+  issuable: boolean;
 }
 
 const STATE_TONE = { paid: "neutral", part_refunded: "warning", refunded: "danger", cancelled: "danger", void: "danger" } as const;
@@ -99,6 +102,13 @@ export function ClientPayments({ clientId, rows, thisYear, hasEmail }: { clientI
                         {hasEmail && r.state !== "void" && <EmailReceipt id={r.receipt.id} number={r.receipt.number} />}
                       </span>
                     </div>
+                  ) : r.issuable ? (
+                    <div className="dt-cell">
+                      <span className="dt-muted">{r.noReceipt ?? "No receipt issued"}</span>
+                      <span className="dt-meta">
+                        <IssueReceipt clientId={clientId} rowKey={r.key} />
+                      </span>
+                    </div>
                   ) : (
                     <span className="dt-muted">{r.noReceipt ?? "No receipt"}</span>
                   )}
@@ -109,6 +119,35 @@ export function ClientPayments({ clientId, rows, thisYear, hasEmail }: { clientI
         </table>
       </div>
     </div>
+  );
+}
+
+function IssueReceipt({ clientId, rowKey }: { clientId: number; rowKey: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  async function issue() {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/clients/${clientId}/receipts/issue`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: rowKey }),
+      });
+      const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; number?: string } | null;
+      if (res.ok && body?.ok) {
+        toast.success(`Receipt ${body.number ?? ""} issued.`);
+        router.refresh();
+      } else toast.error(body?.error || "The receipt could not be issued.");
+    } catch {
+      toast.error("The receipt could not be issued.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button variant="ghost" size="sm" onClick={issue} loading={busy}>
+      {!busy && <FileText size={13} />} Issue receipt
+    </Button>
   );
 }
 

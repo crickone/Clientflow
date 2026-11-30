@@ -66,7 +66,7 @@ import { dublinDay } from "@/lib/cashModel";
 import { isMoneyReceived } from "@/lib/dashboard/metrics/finance";
 import { moneyReceivedBetween, receivedRowsForDays } from "@/lib/money/received";
 import { emailReceipt, receiptsForRecordedMoney } from "@/lib/receipts/email";
-import { clientPaymentHistory, receiptBelongsTo, receiptByNumber } from "@/lib/receipts/store";
+import { clientPaymentHistory, receiptBelongsTo, receiptByNumber, receiptView } from "@/lib/receipts/store";
 import {
   STATE_LABEL as RECEIPT_STATE_LABEL,
   dublinDayOf as receiptDayOf,
@@ -1657,6 +1657,7 @@ async function emailReceiptTool(ctx: ToolContext, input: Record<string, unknown>
   if ("ambiguous" in c) return JSON.stringify({ error: `Multiple clients match: ${c.ambiguous.join(", ")}. Be more specific.` });
   const r = receiptByNumber(db, String(input.receiptNumber || ""));
   if (!r || !receiptBelongsTo(db, c.id, r.id)) return JSON.stringify({ error: `${c.name} has no receipt ${String(input.receiptNumber || "").trim() || "with that number"}. Call list_client_receipts for their receipt numbers.` });
+  if (receiptView(db, ctx.tenantId, r.id)?.state === "void") return JSON.stringify({ error: `Receipt ${r.number} is void (its payment was removed), so it is not sent.` });
   if (!c.email) return JSON.stringify({ error: `${c.name} has no email address on file.` });
   const res = await emailReceipt(ctx.tenantId, r.id, { to: c.email, userId: ctx.userId });
   return JSON.stringify(res.ok ? { result: `Emailed receipt ${r.number} to ${c.name} (${c.email}).` } : { error: `Receipt ${r.number} was not sent: ${res.error}` });

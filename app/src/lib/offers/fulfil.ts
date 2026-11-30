@@ -224,13 +224,11 @@ export async function fulfilCheckout(
     } catch (err) {
       console.error("[offers] receipt failed", err);
     }
-    const receipt = receiptAttachment(tenantId, { kind: "offer_order", id: order.id });
+    // The PDF is only made when there is a confirmation email to attach it to.
     if (email && offer) {
-      void receipt
+      void receiptAttachment(tenantId, { kind: "offer_order", id: order.id })
         .then((pdf) => sendConfirmation(tenantId, email, firstName || fullName || "", offer.title, offer.items, expiryFor(offer, paidAtMs), order.amountCents, pdf))
         .catch((err) => console.error("[offers] confirmation email failed", err));
-    } else {
-      void receipt;
     }
     return { status: "fulfilled" as const, orderId: order.id };
   });

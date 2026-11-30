@@ -10,7 +10,7 @@ import { logActivity } from "@/lib/queries";
 import { getThemeForTenant, readKeyForTenant, setKey } from "@/lib/settings";
 import { formatCents, type ReceiptSource } from "./model";
 import { receiptPdf } from "./files";
-import { ensureReceipt, getReceipt, issueReceipts, markReceiptEmailed, receiptEmailTo } from "./store";
+import { claimReceiptEmail, ensureReceipt, getReceipt, issueReceipts, markReceiptEmailed, receiptEmailTo, releaseReceiptEmail } from "./store";
 import type { Receipt } from "@/lib/db/schema";
 
 /**
@@ -87,6 +87,7 @@ export async function emailReceipt(
     if (!to) return { ok: false, error: "There is no email address for this receipt." };
     const file = await receiptPdf(h, tenantId, r.id);
     if (!file) return { ok: false, error: "That receipt could not be made." };
+    if (file.view.state === "void") return { ok: false, error: `Receipt ${r.number} is void: its payment was removed. It is not sent.`, number: r.number };
     const business = getBusinessProfileForTenant(tenantId);
     const first = file.view.clientName.split(/\s+/)[0] ?? "";
     const what = file.view.lines.map((l) => l.description).join(", ");
@@ -130,13 +131,21 @@ async function autoEmail(tenantId: number, list: Receipt[], send?: ReceiptSender
   const h = getTenantDbById(tenantId);
   let sent = 0;
   for (const r of list) {
+    let claimed = false;
     try {
       const fresh = getReceipt(h, r.id);
-      if (!fresh || fresh.emailedAt != null || fresh.voidedAt != null || !receiptEmailTo(h, fresh)) continue;
+      if (!fresh || !receiptEmailTo(h, fresh)) continue;
+      // Claim it first: only one caller (a double click, two completions) gets to send.
+      claimed = claimReceiptEmail(h, fresh.id);
+      if (!claimed) continue;
       const res = await emailReceipt(tenantId, fresh.id, { send });
       if (res.ok) sent++;
-      else console.error(`[receipts] receipt ${fresh.number} not emailed:`, res.error);
+      else {
+        releaseReceiptEmail(h, fresh.id);
+        console.error(`[receipts] receipt ${fresh.number} not emailed:`, res.error);
+      }
     } catch (err) {
+      if (claimed) releaseReceiptEmail(h, r.id);
       console.error(`[receipts] receipt ${r.id} not emailed:`, err);
     }
   }

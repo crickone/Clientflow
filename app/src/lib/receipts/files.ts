@@ -47,11 +47,12 @@ export async function clientReceiptsZip(
   clientId: number,
   clientName: string,
   year: number | null,
+  opts: { member?: boolean } = {},
 ): Promise<{ filename: string; bytes: Uint8Array; count: number }> {
   const zip = new JSZip();
   const logo = receiptLogo(tenantId);
   let count = 0;
-  for (const row of clientReceipts(h, clientId, year)) {
+  for (const row of clientReceipts(h, clientId, year, opts)) {
     const view = receiptView(h, tenantId, row.receipt.id);
     if (!view) continue;
     zip.file(receiptFileName(view.number), await renderReceiptPdf(view, logo));
