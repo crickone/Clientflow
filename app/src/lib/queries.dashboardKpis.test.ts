@@ -6,6 +6,11 @@
 //   2. "Plans expiring" counts active packages expiring in the next 30 days
 //      that still have sessions left, as the front-desk "credits expiring"
 //      tile does: a fully used package is not counted.
+//   3. "Active clients" is the shared activity rule (lib/clientVisits): a
+//      member on an active membership with no appointments counts; a client
+//      whose last booking is older than 90 days does not.
+//   4. "Cash today" is money received: a gift voucher sold and spent the
+//      same day counts once (the sale), the redemption is left out.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import Module from "node:module";
@@ -86,7 +91,26 @@ const requireLocal = createRequire(import.meta.url);
       pkg("Too far out", 5, 0, "2026-09-30");
       pkg("Expired yesterday", 5, 0, "2026-07-01");
 
+      const member = db.insert(schema.clients).values({ firstName: "Member", lastName: "Only", phone: "2" } as never).returning().get();
+      db.insert(schema.clientMemberships).values({ clientId: member.id, membershipName: "Monthly", startDate: "2026-01-01", status: "active" } as never).run();
+      const old = db.insert(schema.clients).values({ firstName: "Old", lastName: "Client", phone: "3" } as never).returning().get();
+      db.insert(schema.appointments)
+        .values({ clientId: old.id, date: "2026-01-05", startTime: "10:00", endTime: "11:00", status: "completed", therapyIds: `[${th.id}]` } as never)
+        .run();
+
+      // 00:20 on 2 July in Dublin: a voucher sold, then spent the same day, plus a card payment.
+      const at = new Date(now.getTime() - 10 * 60_000);
+      const v = db
+        .insert(schema.giftVouchers)
+        .values({ code: "KPI-TEST-1", purchaserName: "Buyer", purchaserClientId: client.id, valueEur: 50, balanceEur: 0, purchaseDate: "2026-07-02", expiryDate: "2027-07-02", createdAt: at } as never)
+        .returning()
+        .get();
+      db.insert(schema.payments).values({ clientId: client.id, voucherId: v.id, amountEur: 50, paymentMethod: "voucher", createdAt: at } as never).run();
+      db.insert(schema.payments).values({ clientId: client.id, amountEur: 30, paymentMethod: "card", createdAt: at } as never).run();
+
       const k = await dashboardKpis(now);
+      assert.equal(k.activeClients, 2, "membership-only member counts; a client last booked over 90 days ago does not");
+      assert.equal(k.todaysCash, 80, "voucher sold (50) + card (30); the same-day redemption is not counted again");
       assert.equal(k.todaysCount, 2, "today's bookings are on the Dublin date");
       assert.equal(k.confirmed, 1);
       assert.equal(k.todaysEarnings, 80, "earnings from sessions completed on the Dublin date");

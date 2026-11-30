@@ -26,10 +26,8 @@ import {
 import { formatEur, relativeTime } from "@/lib/utils";
 import type { OverviewKey } from "./keys";
 import { cached } from "./cache";
-import { deltaPct, resolveRange } from "../range";
+import { deltaPct } from "../range";
 import { bucketIndex, dublinIso, seriesBuckets } from "../metrics/stats";
-import { sumAmounts } from "../metrics/breakdown";
-import { paymentLines } from "../metrics/breakdownQueries";
 import { receivedByDay } from "../metrics/financeQueries";
 import { unreadMessages } from "../metrics/communicationQueries";
 import { moneyHref } from "../moneyHref";
@@ -37,10 +35,14 @@ import type { WidgetCtx, WidgetImpl } from "../types";
 
 const kpis = (ctx: WidgetCtx) => cached(ctx, "dashboardKpis", () => dashboardKpis(ctx.now));
 
-/** Every payment and voucher sold on the day, as the Cash today breakdown lists them. */
-function todayCash(ctx: WidgetCtx): number {
-  const r = resolveRange("today", ctx.now);
-  return sumAmounts(paymentLines(r.fromIso, r.toIso));
+/**
+ * Money received today (lib/money/received, as Reports' cashReport): cash,
+ * card and bank transfer payments plus gift vouchers sold. Voucher and
+ * package redemptions are left out, so a voucher sold and spent the same day
+ * counts once.
+ */
+async function todayCash(ctx: WidgetCtx): Promise<number> {
+  return (await kpis(ctx)).todaysCash;
 }
 const gym = (ctx: WidgetCtx) => cached(ctx, "gymDashboard", getGymDashboard);
 /** Once per dashboard render: the People row and the KPI tile both show it. */
@@ -92,7 +94,7 @@ export const OVERVIEW_WIDGETS = {
   "overview.cashToday": {
     href: moneyHref("cash"),
     async load(ctx) {
-      return { value: formatEur(todayCash(ctx)), sub: "All payments today, including vouchers and packages, and gift vouchers sold" };
+      return { value: formatEur(await todayCash(ctx)), sub: "Cash, card and bank transfer today, plus gift vouchers sold" };
     },
     render: kpi,
   },
@@ -108,7 +110,7 @@ export const OVERVIEW_WIDGETS = {
     href: "/clients",
     async load(ctx) {
       const k = await kpis(ctx);
-      return { value: String(k.activeClients), sub: "Visited in the last 90 days" };
+      return { value: String(k.activeClients), sub: "Active in the last 90 days" };
     },
     render: kpi,
   },
@@ -166,7 +168,7 @@ export const OVERVIEW_WIDGETS = {
       const k = await kpis(ctx);
       return [
         { label: "Earnings", sub: "Sessions completed today", value: formatEur(k.todaysEarnings), href: "/dashboard/money/services?range=today" },
-        { label: "Cash taken", sub: "Today, incl. vouchers, packages and vouchers sold", value: formatEur(todayCash(ctx)), href: "/dashboard/money/cash?range=today" },
+        { label: "Cash taken", sub: "Cash, card, transfer and vouchers sold today", value: formatEur(await todayCash(ctx)), href: "/dashboard/money/cash?range=today" },
         { label: "Deferred revenue", sub: "Unused credits and open vouchers", value: formatEur(prepaidOutstanding(dublinIso(ctx.now.getTime()))), href: "/dashboard/money/deferred" },
       ];
     },
@@ -177,7 +179,7 @@ export const OVERVIEW_WIDGETS = {
       const [k, u] = await Promise.all([kpis(ctx), unread(ctx)]);
       return [
         { label: "New leads", sub: ctx.range.label, value: String(countLeads(ctx.range.fromMs, ctx.range.toMs)), href: "/leads" },
-        { label: `Active ${ctx.vocab.members.toLowerCase()}`, sub: "Visited in the last 90 days", value: String(k.activeClients), href: "/clients" },
+        { label: `Active ${ctx.vocab.members.toLowerCase()}`, sub: "Active in the last 90 days", value: String(k.activeClients), href: "/clients" },
         { label: "Unread messages", sub: "Email and chats", value: String(u.total), href: "/communication" },
         { label: `${ctx.vocab.plans} expiring`, sub: "Next 30 days", value: String(k.expiringSoon), href: "/packages" },
       ];

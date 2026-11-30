@@ -298,12 +298,8 @@ export async function dashboardKpis(now: Date = new Date()) {
 
   const deferredRevenue = prepaidOutstanding(today);
 
-  const cutoffIso = addDaysIso(today, -90);
-  const activeClients = db
-    .select({ c: sql<number>`count(distinct ${appointments.clientId})` })
-    .from(appointments)
-    .where(gte(appointments.date, cutoffIso))
-    .get()?.c ?? 0;
+  // The shared activity rule (lib/clientVisits): bookings, payments, classes and live memberships in the window.
+  const activeClients = activeClientIds(activityCutoff(now.getTime())).size;
 
   // Same rule as the front-desk "credits expiring" tile: a fully used package is not expiring.
   const in30Iso = addDaysIso(today, 30);

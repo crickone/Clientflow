@@ -41,7 +41,7 @@ export const CATALOG = [
   {
     key: "overview.cashToday",
     title: "Cash today",
-    description: "All payments recorded today, including voucher and package redemptions.",
+    description: "Money received today: cash, card and bank transfer payments plus gift vouchers sold. Voucher and package redemptions are not counted.",
     domain: "overview",
     sizes: ["S", "M"],
     defaultSize: "S",
