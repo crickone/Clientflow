@@ -8,7 +8,7 @@ import { createPendingOrder, getOffer, setOrderSession, setOrderStatus } from ".
 import type { Arrival } from "@/lib/arrival";
 import type { CheckoutClaim } from "./checkoutToken";
 import { queueFunnelEvent, rememberCheckoutContext } from "@/lib/facebook/capi";
-import type { AdContext } from "@/lib/facebook/capiModel";
+import type { AdContext, Person } from "@/lib/facebook/capiModel";
 
 /**
  * Open a Stripe Checkout page for one offer, on the business's own connected
@@ -20,6 +20,8 @@ export async function startCheckout(
   arrival: Arrival | null = null,
   adContext: AdContext | null = null,
   checkoutEventId: string | null = null,
+  /** The visitor, when they told us who they are on this site earlier (lib/facebook/knownVisitor.ts). */
+  person: Person = {},
 ): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
   const conn = getStripeConnection(claim.tenantId);
   if (!conn || !canTakePayments(conn)) return { ok: false, error: "Online payments aren't set up for this business yet." };
@@ -42,6 +44,7 @@ export async function startCheckout(
         eventId: checkoutEventId ?? `checkout-${order.id}`,
         ctx: adContext,
         custom: { value: offer.priceCents / 100, currency: offer.currency.toUpperCase(), content_name: offer.title, content_ids: [String(offer.id)], num_items: 1 },
+        person,
       });
     }
     const includes = offer.items.map((i) => `${i.sessions} x ${i.name}`).join(", ");

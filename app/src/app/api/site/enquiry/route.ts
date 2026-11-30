@@ -18,6 +18,7 @@ import {
 } from "@/lib/cms/enquiry";
 import { parsePublicFormFields, respondPublicForm } from "@/lib/publicFormExchange";
 import { adContextFromRequest, queueWebsiteLead } from "@/lib/facebook/capi";
+import { isSecureRequest, knownVisitorCookie } from "@/lib/facebook/knownVisitor";
 
 export const dynamic = "force-dynamic";
 
@@ -184,5 +185,11 @@ export async function POST(req: Request) {
     return { leadId: lead.id, created, reopened };
   });
 
-  return respondPublicForm(req, returnTo, true, { extra: { leadId: result.leadId, created: result.created, reopened: result.reopened } });
+  // A consented visitor is known on this site from now on: a later checkout
+  // tells Meta who started it (lib/facebook/knownVisitor.ts). JSON replies only.
+  const known = adContextFromRequest(req).consent ? knownVisitorCookie(claim.tenantId, result.leadId, isSecureRequest(req)) : null;
+  return respondPublicForm(req, returnTo, true, {
+    extra: { leadId: result.leadId, created: result.created, reopened: result.reopened },
+    ...(known ? { headers: { "Set-Cookie": known } } : {}),
+  });
 }

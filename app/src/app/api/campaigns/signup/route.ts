@@ -9,6 +9,7 @@ import { upsertLead } from "@/lib/leads";
 import { pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
 import { clientIp, rateLimit } from "@/lib/rateLimit";
 import { adContextFromRequest, queueWebsiteLead } from "@/lib/facebook/capi";
+import { isSecureRequest, knownVisitorCookie } from "@/lib/facebook/knownVisitor";
 
 export const dynamic = "force-dynamic";
 
@@ -158,7 +159,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return { ok: true } as const;
+    return { ok: true, leadId: lead.id } as const;
   });
 
   if ("notFound" in result) {
@@ -171,5 +172,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  return NextResponse.json({ ok: true });
+  const res = NextResponse.json({ ok: true });
+  // A consented visitor is known on this site from now on: their later
+  // checkout tells Meta who started it (lib/facebook/knownVisitor.ts).
+  if (adContextFromRequest(req).consent) {
+    const cookie = knownVisitorCookie(claim.tenantId, result.leadId, isSecureRequest(req));
+    if (cookie) res.headers.append("Set-Cookie", cookie);
+  }
+  return res;
 }

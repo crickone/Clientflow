@@ -5,6 +5,7 @@ import { startCheckout } from "@/lib/offers/checkout";
 import { parseArrival } from "@/lib/arrival";
 import { clientIp, rateLimit } from "@/lib/rateLimit";
 import { adContextFromRequest } from "@/lib/facebook/capi";
+import { knownVisitorPerson } from "@/lib/facebook/knownVisitor";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,10 @@ export async function POST(req: NextRequest) {
   if (!claim) return NextResponse.json({ ok: false, error: "This page is out of date. Please refresh and try again." }, { status: 400 });
   // The browser's InitiateCheckout event id, so the server's copy is the same event.
   const eventId = typeof body.eventId === "string" && /^[\w-]{8,80}$/.test(body.eventId) ? body.eventId : null;
-  const r = await startCheckout(claim, parseArrival(body.arrival), adContextFromRequest(req), eventId);
+  // A consented visitor who signed up or enquired on this site before: their
+  // InitiateCheckout carries their hashed email, phone and lead id.
+  const person = knownVisitorPerson(req.headers.get("cookie"), claim.tenantId);
+  const r = await startCheckout(claim, parseArrival(body.arrival), adContextFromRequest(req), eventId, person);
   if (!r.ok) return NextResponse.json(r, { status: 409 });
   return NextResponse.json(r);
 }
