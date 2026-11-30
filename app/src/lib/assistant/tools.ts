@@ -155,6 +155,7 @@ import {
 import { fireTrigger } from "@/lib/automations";
 import { logActivity } from "@/lib/queries";
 import { upsertLead } from "@/lib/leads";
+import { clientName as personClientName, findOrCreateClient, findSameClient } from "@/lib/people/clients";
 import { assignMembership as assignMembershipPlan } from "@/lib/memberships";
 import { assignPackage as assignSessionPackage } from "@/lib/sessionPackages";
 import { createPackage, expiryFromMonths } from "@/lib/packages";
@@ -1656,16 +1657,13 @@ async function createClientRecord(ctx: ToolContext, input: Record<string, unknow
   const firstName = String(input.firstName || "").trim();
   const lastName = String(input.lastName || "").trim();
   if (!firstName || !lastName) return JSON.stringify({ error: "First and last name are required." });
-  const row = db
-    .insert(clients)
-    .values({
-      firstName,
-      lastName,
-      phone: String(input.phone || "").trim(),
-      email: input.email ? String(input.email).trim() : null,
-    })
-    .returning({ id: clients.id })
-    .get();
+  const phone = String(input.phone || "").trim();
+  const email = input.email ? String(input.email).trim() : null;
+  // The same person already a client (same email or phone and a compatible
+  // first name, lib/people): no second record, and the agent is told who.
+  const same = findSameClient({ firstName, email, phone }, db);
+  if (same) return JSON.stringify({ result: `${personClientName(same)} is already a client. No new record was made.`, clientId: same.id });
+  const { client: row } = findOrCreateClient({ firstName, lastName, phone, email }, db);
   // As the New client form does: the activity log and the "New client" automation.
   await runWithTenant(ctx.tenantId, async () => {
     await logActivity("client.new", `New client added: ${firstName} ${lastName}`, { clientId: row.id });
@@ -2080,7 +2078,7 @@ async function createLead(ctx: ToolContext, input: Record<string, unknown>): Pro
   if (!first && !last) return JSON.stringify({ error: "A lead name is required." });
   // The same intake every lead goes through: board, entry stage and its
   // history, assignee, call flow, follow-ups and the new-lead alert.
-  const { lead } = runWithTenant(ctx.tenantId, () =>
+  const { lead, created, reopened } = runWithTenant(ctx.tenantId, () =>
     upsertLead({
       firstName: first,
       lastName: last,
@@ -2091,7 +2089,16 @@ async function createLead(ctx: ToolContext, input: Record<string, unknown>): Pro
       actor: "agent",
     }),
   );
-  return JSON.stringify({ result: `Added lead ${[first, last].filter(Boolean).join(" ") || "(unnamed)"}.`, leadId: lead.id });
+  const name = [first, last].filter(Boolean).join(" ") || "(unnamed)";
+  // The same person already a lead (lib/people): their card was reused, not doubled.
+  if (!created) {
+    const existingName = [lead.firstName, lead.lastName].filter(Boolean).join(" ") || name;
+    return JSON.stringify({
+      result: `${existingName} is already a lead. No new lead was made; empty details were filled in${reopened ? " and the lead was moved back to the first column" : ""}.`,
+      leadId: lead.id,
+    });
+  }
+  return JSON.stringify({ result: `Added lead ${name}.`, leadId: lead.id });
 }
 
 // ── Memberships + timetable ──────────────────────────────────────────────────

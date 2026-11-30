@@ -11,6 +11,7 @@ import { suppress } from "@/lib/marketing/suppress";
 import { defaultPipelineId } from "@/lib/pipeline/pipelineRepo";
 import { OUT_OF_BAND, ROLE_TO_LEGACY_KEY, type StageRecord } from "@/lib/pipeline/roles";
 import { listStages } from "@/lib/pipeline/stageRepo";
+import { findOrCreateClient } from "@/lib/people/clients";
 import { logActivity } from "@/lib/queries";
 import { cancelForLead } from "@/lib/voice/queue";
 
@@ -54,19 +55,20 @@ export function ensureHoldingColumn(pipelineId: number): number {
 
 const empty = (v: string | null | undefined) => !v || !v.trim();
 
-function insertClient(p: ImportPerson, now: number): number {
-  return db
-    .insert(schema.clients)
-    .values({
-      firstName: p.firstName ?? p.lastName ?? "Unknown",
-      lastName: p.firstName ? (p.lastName ?? "") : "",
-      email: p.email,
-      phone: p.phone ?? "",
-      createdAt: new Date(p.createdAt ?? now),
-      updatedAt: new Date(now),
-    })
-    .returning({ id: schema.clients.id })
-    .get().id;
+/**
+ * The person's client record: the same person already a client (lib/people:
+ * same email or phone and a compatible first name, its empty fields filled),
+ * else a new one. `created` false means it was linked, not added.
+ */
+function clientFor(p: ImportPerson, now: number): { id: number; created: boolean } {
+  const { client, created } = findOrCreateClient({
+    firstName: p.firstName ?? p.lastName ?? "Unknown",
+    lastName: p.firstName ? (p.lastName ?? "") : "",
+    email: p.email,
+    phone: p.phone ?? "",
+    createdAt: new Date(p.createdAt ?? now),
+  });
+  return { id: client.id, created };
 }
 
 function fillClient(clientId: number, p: ImportPerson): void {
@@ -199,8 +201,10 @@ function applyPerson(plan: PersonPlan, ctx: { tenantId: number; now: number }, p
       fillClient(clientId, p);
       d.clientsLinked = 1;
     } else {
-      clientId = insertClient(p, ctx.now);
-      d.clientsCreated = 1;
+      const made = clientFor(p, ctx.now);
+      clientId = made.id;
+      if (made.created) d.clientsCreated = 1;
+      else d.clientsLinked = 1;
     }
   }
 

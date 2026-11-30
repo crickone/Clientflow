@@ -5,15 +5,14 @@ import { eq } from "drizzle-orm";
 
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { clientMemberships, clients, membershipPlans } from "@/lib/db/schema";
+import { clientMemberships, membershipPlans } from "@/lib/db/schema";
 import { addInterval } from "@/lib/memberships";
 import { logActivity } from "@/lib/queries";
+import { clientIndex, fillClientBlanks, insertClient } from "@/lib/people/clients";
 import {
   dedupeKey,
   mapRow,
   normalizeDate,
-  normalizeEmail,
-  normalizePhone,
   parseCsv,
   validateRow,
   type ColumnMapping,
@@ -34,9 +33,10 @@ const MAX_ROWS = 20000;
  * Import members from a mapped CSV into the CURRENT tenant's clients table.
  * Tenant scoping is implicit and correct: this is an authed admin request, so
  * the `db` proxy resolves to the admin's active tenant. Re-parses + re-validates
- * + re-dedupes server-side (never trusts the client preview). Dedupe order:
- * email (case-insensitive), then phone (digits only), against existing clients
- * AND earlier rows in this same file.
+ * + re-dedupes server-side (never trusts the client preview). A row that is the
+ * same person as an existing client, or an earlier row in this file (lib/people:
+ * same email or phone AND a compatible first name), fills that client's empty
+ * fields instead of adding a second record.
  */
 export async function importMembersAction(input: {
   csvText: string;
@@ -58,10 +58,11 @@ export async function importMembersAction(input: {
     return { ok: false, error: "Map at least a first or last name column." };
   }
 
-  // Existing clients → dedupe sets (current tenant).
-  const existing = db.select({ email: clients.email, phone: clients.phone }).from(clients).all();
-  const emailSet = new Set(existing.map((e) => normalizeEmail(e.email ?? "")).filter(Boolean));
-  const phoneSet = new Set(existing.map((e) => normalizePhone(e.phone ?? "")).filter(Boolean));
+  // Existing clients, loaded once (current tenant). A row that is the same
+  // person as a client (same email or phone and a compatible first name,
+  // lib/people) fills that client's empty fields; someone else sharing an
+  // email or phone (a family member) is a new client.
+  const index = clientIndex();
 
   // Membership plans by lowercased name (for name-matched linking).
   const plans = createMemberships
@@ -72,6 +73,7 @@ export async function importMembersAction(input: {
   let inserted = 0;
   let duplicates = 0;
   let invalid = 0;
+  let updated = 0;
   let membershipsLinked = 0;
 
   for (const row of rows) {
@@ -83,37 +85,34 @@ export async function importMembersAction(input: {
     }
 
     const key = dedupeKey(m);
-    let dup = false;
-    if (key.email && emailSet.has(key.email)) dup = true;
-    if (!dup && key.phone && phoneSet.has(key.phone)) dup = true;
-    if (dup) {
-      duplicates++;
-      continue;
-    }
-
     let firstName = m.firstName;
     let lastName = m.lastName;
     if (!firstName) {
       firstName = lastName || "Member";
       lastName = "";
     }
+    const draft = { firstName, lastName, email: key.email, phone: m.phone || "", medicalNotes: m.notes || null };
+
+    const same = index.find({ firstName: m.firstName || null, email: key.email, phone: m.phone });
+    if (same) {
+      const { client, filled } = fillClientBlanks(same, draft);
+      if (filled) {
+        updated++;
+        index.replace(client);
+      } else {
+        duplicates++;
+      }
+      continue;
+    }
 
     const joinIso = normalizeDate(m.joinDate);
-    const [created] = db
-      .insert(clients)
-      .values({
-        firstName,
-        lastName,
-        email: key.email,
-        phone: m.phone || "",
-        medicalNotes: m.notes || null,
-        ...(joinIso ? { createdAt: new Date(`${joinIso}T00:00:00`) } : {}),
-      })
-      .returning({ id: clients.id })
-      .all();
+    // No one in the index is this person, so no second lookup per row.
+    const created = insertClient({
+      ...draft,
+      ...(joinIso ? { createdAt: new Date(`${joinIso}T00:00:00`) } : {}),
+    });
     inserted++;
-    if (key.email) emailSet.add(key.email);
-    if (key.phone) phoneSet.add(key.phone);
+    index.add(created);
 
     if (createMemberships && m.membershipPlan) {
       const plan = planByName.get(m.membershipPlan.trim().toLowerCase());
@@ -138,7 +137,7 @@ export async function importMembersAction(input: {
     }
   }
 
-  await logActivity("clients.import", `Imported ${inserted} member${inserted === 1 ? "" : "s"} from CSV`);
+  await logActivity("clients.import", `Imported ${inserted} member${inserted === 1 ? "" : "s"} from CSV${updated ? `, ${updated} updated` : ""}`);
   revalidatePath("/clients");
-  return { ok: true, inserted, duplicates, invalid, updated: 0, membershipsLinked };
+  return { ok: true, inserted, duplicates, invalid, updated, membershipsLinked };
 }

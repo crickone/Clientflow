@@ -14,6 +14,7 @@ import { onAppointmentBooked, onPaymentRecorded } from "@/lib/pipeline/stage";
 import { fireTrigger } from "@/lib/automations";
 import { createPackage, expiryFromMonths } from "@/lib/packages";
 import { formatDate } from "@/lib/utils";
+import { findOrCreateClient } from "@/lib/people/clients";
 
 /**
  * Booking a 1:1 appointment: the one function the booking screen
@@ -130,18 +131,16 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
   if (input.clientId) {
     resolvedClientId = input.clientId;
   } else {
-    const inserted = db
-      .insert(clients)
-      .values({
-        firstName: walkInFirstName!.trim(),
-        lastName: (input.walkIn?.lastName ?? "").trim() || "—",
-        email: (input.walkIn?.email ?? "").trim() || null,
-        phone: (input.walkIn?.phone ?? "").trim() || "—",
-      })
-      .returning({ id: clients.id })
-      .all();
-    resolvedClientId = inserted[0].id;
-    createdWalkInId = resolvedClientId;
+    // A walk-in who is already a client (same email or phone and a compatible
+    // first name, lib/people) is booked on their record, not a second one.
+    const walkIn = findOrCreateClient({
+      firstName: walkInFirstName!.trim(),
+      lastName: (input.walkIn?.lastName ?? "").trim() || "—",
+      email: (input.walkIn?.email ?? "").trim() || null,
+      phone: (input.walkIn?.phone ?? "").trim() || "—",
+    });
+    resolvedClientId = walkIn.client.id;
+    if (walkIn.created) createdWalkInId = resolvedClientId;
   }
 
   // Tear down everything written so far and return the error.

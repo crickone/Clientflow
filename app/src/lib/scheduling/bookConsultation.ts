@@ -2,7 +2,8 @@ import "server-only";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { appointments, clients, leads } from "@/lib/db/schema";
+import { appointments, leads } from "@/lib/db/schema";
+import { findOrCreateClient } from "@/lib/people/clients";
 import { checkBookingSlot } from "@/lib/schedule";
 import { appointmentStatusDates } from "@/lib/statusDates";
 import { onAppointmentBooked } from "@/lib/pipeline/stage";
@@ -70,23 +71,24 @@ export function bookConsultation(input: BookInput): BookResult {
         throw new SlotTaken(check.reason ?? "That time is no longer free.");
       }
 
-      // Convert, or reuse the client this lead already became.
+      // Convert, or reuse the client this lead already became, or the client
+      // who is the same person (same email or phone and a compatible first
+      // name, lib/people).
       let clientId = lead.clientId ?? null;
       if (clientId == null) {
-        const inserted = tx
-          .insert(clients)
-          .values({
+        const made = findOrCreateClient(
+          {
             firstName: (lead.firstName ?? "").trim() || "Unknown",
             // clients.lastName is NOT NULL and a lead form often has only a
             // first name; the rest of the app uses "—" for this.
             lastName: (lead.lastName ?? "").trim() || "—",
             email: (lead.email ?? "").trim() || null,
             phone: (lead.phone ?? "").trim() || "—",
-          })
-          .returning({ id: clients.id })
-          .all();
-        clientId = inserted[0]!.id;
-        createdClient = true;
+          },
+          tx,
+        );
+        clientId = made.client.id;
+        createdClient = made.created;
         tx.update(leads).set({ clientId, updatedAt: new Date() }).where(eq(leads.id, lead.id)).run();
       }
 

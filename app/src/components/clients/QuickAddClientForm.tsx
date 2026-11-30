@@ -33,6 +33,7 @@ export function QuickAddClientForm({
     start(async () => {
       try {
         const created = await quickAddClientAction(fd);
+        if (created.alreadyClient) toast(created.alreadyClient);
         onCreated(created as Client);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Save failed.");

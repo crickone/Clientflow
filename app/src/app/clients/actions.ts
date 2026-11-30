@@ -9,7 +9,9 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { clients } from "@/lib/db/schema";
+import { clients, type Client } from "@/lib/db/schema";
+import { clientName, findOrCreateClient, findSameClient } from "@/lib/people/clients";
+import { sharedContact } from "@/lib/people/samePersonModel";
 import { logActivity } from "@/lib/queries";
 import { fireTrigger } from "@/lib/automations";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
@@ -99,26 +101,29 @@ export async function createClientAction(
     return { ok: false, errors };
   }
   const v = parsed.data;
-  const result = db
-    .insert(clients)
-    .values({
-      firstName: v.firstName,
-      lastName: v.lastName,
-      email: v.email || null,
-      phone: v.phone,
-      dateOfBirth: v.dateOfBirth || null,
-      address: v.address || null,
-      medicalNotes: v.medicalNotes || null,
-      emergencyContactName: v.emergencyContactName || null,
-      emergencyContactPhone: v.emergencyContactPhone || null,
-      gdprConsent: v.gdprConsent ?? false,
-      gdprConsentDate: v.gdprConsent ? new Date() : null,
-      trainingMode: formData.get("trainingMode") === "diy" && programsOn(getCurrentTenant().id) ? "diy" : "coach",
-    })
-    .returning({ id: clients.id })
-    .all();
+  // The same person already a client (same email or phone and a compatible
+  // first name, lib/people): no second record. The message sits on the field
+  // that matched.
+  const same = findSameClient({ firstName: v.firstName, email: v.email || null, phone: v.phone });
+  if (same) {
+    const field = sharedContact({ email: v.email || null, phone: v.phone }, same) === "email" ? "email" : "phone";
+    return { ok: false, errors: { [field]: `${clientName(same)} is already a client.` }, message: `${clientName(same)} is already a client.`, clientId: same.id };
+  }
+  const { client: made } = findOrCreateClient({
+    firstName: v.firstName,
+    lastName: v.lastName,
+    email: v.email || null,
+    phone: v.phone,
+    dateOfBirth: v.dateOfBirth || null,
+    address: v.address || null,
+    medicalNotes: v.medicalNotes || null,
+    emergencyContactName: v.emergencyContactName || null,
+    emergencyContactPhone: v.emergencyContactPhone || null,
+    gdprConsent: v.gdprConsent ?? false,
+    trainingMode: formData.get("trainingMode") === "diy" && programsOn(getCurrentTenant().id) ? "diy" : "coach",
+  });
 
-  const id = result[0].id;
+  const id = made.id;
   await logActivity("client.new", `New client added: ${v.firstName} ${v.lastName}`, {
     clientId: id,
   });
@@ -177,7 +182,12 @@ const quickClientSchema = z.object({
   email: z.string().email().optional().or(z.literal("")),
 });
 
-export async function quickAddClientAction(formData: FormData) {
+/**
+ * Add a client from a picker. The same person already a client (lib/people)
+ * is returned instead of a second record, with `alreadyClient` set to the
+ * message the form shows, so the picker selects them.
+ */
+export async function quickAddClientAction(formData: FormData): Promise<Client & { alreadyClient?: string }> {
   await requireUser();
   const parsed = quickClientSchema.parse({
     firstName: String(formData.get("firstName") ?? "").trim(),
@@ -185,17 +195,14 @@ export async function quickAddClientAction(formData: FormData) {
     phone: String(formData.get("phone") ?? "").trim(),
     email: String(formData.get("email") ?? "").trim(),
   });
-  const result = db
-    .insert(clients)
-    .values({
-      firstName: parsed.firstName,
-      lastName: parsed.lastName,
-      phone: parsed.phone,
-      email: parsed.email || null,
-    })
-    .returning()
-    .all();
-  const created = result[0];
+  const same = findSameClient({ firstName: parsed.firstName, email: parsed.email || null, phone: parsed.phone });
+  if (same) return { ...same, alreadyClient: `${clientName(same)} is already a client.` };
+  const { client: created } = findOrCreateClient({
+    firstName: parsed.firstName,
+    lastName: parsed.lastName,
+    phone: parsed.phone,
+    email: parsed.email || null,
+  });
   await logActivity("client.new", `New client added: ${parsed.firstName} ${parsed.lastName}`, {
     clientId: created.id,
   });

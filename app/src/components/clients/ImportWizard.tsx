@@ -294,6 +294,7 @@ export function ImportWizard({
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "4px 0 8px" }}>
             <Stat tone="good" label={`${result.inserted} imported`} />
+            {result.updated > 0 && <Stat tone="muted" label={`${result.updated} existing updated`} />}
             <Stat tone="muted" label={`${result.duplicates} duplicates skipped`} />
             <Stat tone="bad" label={`${result.invalid} invalid skipped`} />
             {result.membershipsLinked > 0 && <Stat tone="accent" label={`${result.membershipsLinked} memberships linked`} />}

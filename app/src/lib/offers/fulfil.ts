@@ -5,7 +5,7 @@ import { and, desc, eq, gte, isNotNull, ne, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { runWithTenant } from "@/lib/db/tenant";
-import { clients, leads, offerOrders, packages, payments } from "@/lib/db/schema";
+import { leads, offerOrders, packages, payments } from "@/lib/db/schema";
 import { getCampaign, getCampaignLandingUrl } from "@/lib/campaigns/store";
 import { ACCESS_PARAM, getOfferAccessKey } from "./access";
 import { cancelSequences, enrolLeadInSequence } from "@/lib/automations/nurture";
@@ -16,6 +16,8 @@ import { resolveStageIdByRole } from "@/lib/pipeline/stageRepo";
 import { WON_ROLES } from "@/lib/pipeline/roles";
 import { isRevenueMethod } from "@/lib/dashboard/metrics/finance";
 import { splitFullName } from "@/lib/humanName";
+import { findOrCreateClient } from "@/lib/people/clients";
+import { firstNamesCompatible } from "@/lib/people/samePersonModel";
 import { logActivity } from "@/lib/queries";
 import { fireTrigger } from "@/lib/automations";
 import { notifyOfferSale } from "@/lib/notifications/notify";
@@ -29,7 +31,7 @@ import { getOffer, getOrder, orderForPaymentIntent, orderForSession, setOrderSta
 
 /**
  * A paid Stripe Checkout becomes, in the business's own records:
- *  - the client (found by email, else created),
+ *  - the client (the same person found by email or phone, else created),
  *  - one session bundle (packages row) per service in the offer, used by the
  *    offer's use-by date, with what was paid split across them,
  *  - one card payment for the order (so revenue reports and the pipeline see it),
@@ -70,19 +72,11 @@ export async function fulfilCheckout(
     const phone = (details.phone ?? "").trim();
     const { firstName, lastName } = splitFullName(fullName);
 
-    let client = email
-      ? db.select().from(clients).where(sql`lower(${clients.email}) = ${email}`).get()
-      : undefined;
-    const newClient = !client;
-    if (!client) {
-      [client] = db
-        .insert(clients)
-        .values({ firstName: firstName || "Online", lastName: lastName || "", email, phone })
-        .returning()
-        .all();
-    } else if (!client.phone && phone) {
-      db.update(clients).set({ phone, updatedAt: new Date() }).where(eq(clients.id, client.id)).run();
-    }
+    // The buyer's client record: the same person already on file (same email
+    // or phone AND a compatible first name, lib/people), its empty fields
+    // filled, else a new one. A partner buying with the other's email has a
+    // different first name, so they get their own record and the order is theirs.
+    const { client, created: newClient } = findOrCreateClient({ firstName: firstName || "Online", lastName: lastName || "", email, phone });
 
     const paidAtMs = Date.now();
     const today = new Date(paidAtMs).toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
@@ -152,8 +146,10 @@ export async function fulfilCheckout(
       // purchase, or a lead with the same email) gets their card updated, not
       // a second card that never moves (two orders made two cards before).
       const sameBoard = pipelineId ?? defaultPipelineId();
+      // A lead with the buyer's email counts only when it is the same person
+      // (a compatible first name, lib/people): a partner's card is not theirs.
       const already = db
-        .select({ id: leads.id, notes: leads.notes, inboxOnly: leads.inboxOnly })
+        .select({ id: leads.id, notes: leads.notes, inboxOnly: leads.inboxOnly, clientId: leads.clientId, firstName: leads.firstName })
         .from(leads)
         .where(
           and(
@@ -162,7 +158,8 @@ export async function fulfilCheckout(
           ),
         )
         .orderBy(sql`${leads.clientId} = ${client.id} desc`, desc(leads.id))
-        .get();
+        .all()
+        .find((l) => l.clientId === client.id || (l.clientId == null && firstNamesCompatible(l.firstName, client.firstName)));
       let leadId: number;
       if (already) {
         leadId = already.id;
@@ -407,7 +404,7 @@ export async function recoverAbandonedCheckout(tenantId: number, session: Checko
       if (!offer) return;
       if (email && db.select({ id: offerOrders.id }).from(offerOrders).where(sql`${offerOrders.offerId} = ${offer.id} and ${offerOrders.status} = 'paid' and lower(${offerOrders.email}) = ${email}`).get()) return;
       const campaign = offer.campaignId ? getCampaign(offer.campaignId) : null;
-      const { lead, created } = upsertLead({
+      const { lead, created, reopened } = upsertLead({
         source: "checkout",
         sourceLeadId: `checkout:${offer.id}:${email ?? phone}`,
         campaign: campaign?.name ?? offer.title,
@@ -418,7 +415,9 @@ export async function recoverAbandonedCheckout(tenantId: number, session: Checko
         notes: `Started checkout for ${offer.title} (${formatEur(order.amountCents)}) but did not pay.`,
         arrival: parseArrival(order.arrival),
       });
-      if (!created) return;
+      // A repeat of this checkout changes nothing; the same person enquiring
+      // again (an older lead put back in play) is followed up as a new one.
+      if (!created && !reopened) return;
       let offerLink: string | null = null;
       if (campaign) {
         const url = await getCampaignLandingUrl(campaign.slug);
