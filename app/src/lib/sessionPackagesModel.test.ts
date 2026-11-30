@@ -207,6 +207,8 @@ const bk = (date: string, status = "booked", clientId = 1, startTime = "18:00", 
   const startedAt = Date.UTC(2026, 5, 10, 11, 30);
   const bookedBefore = bk("2026-06-20", "booked", 1, "18:00", startedAt - 86_400_000);
   const bookedAfter = bk("2026-06-20", "booked", 2, "18:00", startedAt + 86_400_000);
+  const sameSecond = bk("2026-06-20", "booked", 2, "19:00", Math.floor(startedAt / 1000) * 1000);
+  assert.equal(bookingsFromCountStart([sameSecond], startedAt + 400).length, 1, "created_at is stored to the second: the start's own second counts");
   const kept = bookingsFromCountStart([bookedBefore, bookedAfter], startedAt);
   assert.deepEqual(kept.map((b) => b.id), [bookedAfter.id], "only the booking made after the start counts");
   const m = packageLedger([pkg({ id: 1, adjustment: 1 }), pkg({ id: 2, clientId: 2 })], kept, TODAY);

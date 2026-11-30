@@ -103,8 +103,10 @@ export function bookingsFromCountStart<B extends { date: string; startTime: stri
   startedAtMs: number,
 ): B[] {
   if (!(startedAtMs > 0)) return bookings;
+  // A booking's created_at is stored to the second: compare it with the start's second.
+  const startSecondMs = Math.floor(startedAtMs / 1000) * 1000;
   return bookings.filter(
-    (b) => dublinToMs(b.date, b.startTime || "00:00") >= startedAtMs && b.createdAtMs >= startedAtMs,
+    (b) => dublinToMs(b.date, b.startTime || "00:00") >= startedAtMs && b.createdAtMs >= startSecondMs,
   );
 }
 

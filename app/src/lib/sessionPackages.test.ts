@@ -194,8 +194,8 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(d.sessionsUsed, 1);
 
       // Counting start: classes before it neither count nor start a waiting package.
-      // A little in the past: a booking's created_at is stored to the second.
-      const countStart = Date.now() - 2000;
+      // A booking's created_at is stored to the second; one made in the start's own second still counts.
+      const countStart = Date.now();
       setCountStart(countStart);
       const gail = client("Gail");
       sp.assignPackage({ packageId: waits, clientId: gail, startDate: day(-20) });
