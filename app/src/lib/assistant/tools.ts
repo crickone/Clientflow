@@ -102,6 +102,7 @@ import {
 } from "@/lib/agents/tools.marketing";
 import { SKILL_TOOLS, loadSkillTool } from "@/lib/agents/tools.skills";
 import { MAP_TOOLS, executeMapTool } from "@/lib/adonisMap/tools";
+import { AD_SET_OPTIMISATION_LABEL, isAdSetOptimisation } from "@/lib/ads/controlsModel";
 import {
   POSTS_TOOLS,
   createSocialPostTool,
@@ -136,6 +137,7 @@ import {
   listCampaignAdsTool,
   setAdsStatusTool,
   setAdEndDateTool,
+  setAdSetConversionEventTool,
   linkAdCampaignTool,
 } from "@/lib/agents/tools.ads";
 import { OFFERS_TOOLS, listCampaignOffersTool, setOfferSaleDatesTool, setOffersOnSaleTool } from "@/lib/agents/tools.offers";
@@ -370,6 +372,7 @@ const WRITE_TOOL_META: Record<string, WriteToolMeta> = {
   set_ad_placements: { label: "Change where ads show", summarize: ({ v }) => `Show ad campaign #${v("campaignId") || "?"} on ${v("platforms") === "facebook" ? "Facebook only" : v("platforms") === "instagram" ? "Instagram only" : v("platforms") === "both" ? "Facebook and Instagram" : "?"}` },
   set_ads_status: { label: "Change ads on Meta", summarize: ({ v, input }) => { const ids = Array.isArray(input.ids) ? input.ids : []; const names = Array.isArray(input.names) ? input.names.map(String).filter(Boolean) : []; const level = v("level"); const noun = level === "ad_set" ? "ad set" : level === "campaign" ? "campaign" : "ad"; const n = ids.length; const verb = v("status") === "active" ? "Resume (starts spending)" : v("status") === "deleted" ? "Delete (cannot be undone)" : "Pause"; const list = names.length ? `: ${names.slice(0, 6).map((x: string) => `"${x}"`).join(", ")}${names.length > 6 ? ` and ${names.length - 6} more` : ""}` : ""; return `${verb} ${n} ${noun}${n === 1 ? "" : "s"} on Meta${list}`; } },
   set_ad_end_date: { label: "Change ad end date", summarize: ({ v, input }) => { const n = Array.isArray(input.adSetIds) ? input.adSetIds.length : 0; const names = Array.isArray(input.names) ? input.names.map(String).filter(Boolean) : []; const when = parseWhen(v("endAt")); return `End ${n} ad set${n === 1 ? "" : "s"}${names.length ? ` (${names.slice(0, 4).map((x: string) => `"${x}"`).join(", ")}${names.length > 4 ? " and more" : ""})` : ""} on ${when ? formatDublin(when.getTime()) : v("endAt") || "?"}`; } },
+  set_ad_set_conversion_event: { label: "Change what ad sets optimise for", summarize: ({ v, input }) => { const n = Array.isArray(input.adSetIds) ? input.adSetIds.length : 0; const names = Array.isArray(input.names) ? input.names.map(String).filter(Boolean) : []; const ev = String(v("event") || ""); const to = isAdSetOptimisation(ev) ? AD_SET_OPTIMISATION_LABEL[ev] : ev || "?"; const list = names.length ? `: ${names.slice(0, 6).map((x: string) => `"${x}"`).join(", ")}${names.length > 6 ? ` and ${names.length - 6} more` : ""}` : ""; return `Change what ${n} ad set${n === 1 ? "" : "s"} optimise${n === 1 ? "s" : ""} for to ${to}${list} (Meta re-learns; budgets and ads unchanged)`; } },
   link_ad_campaign: { label: "Link Meta campaign to a campaign", summarize: ({ v, input }) => { const meta = v("metaCampaignName") ? `"${v("metaCampaignName")}"` : `#${v("metaCampaignId") || "?"}`; const camp = v("campaignName") ? `"${v("campaignName")}"` : `campaign #${v("campaignId") || "?"}`; return input.unlink === true || input.campaignId === null ? `Unlink Meta campaign ${meta} from its campaign` : `Link Meta campaign ${meta} to ${camp} so its leads and spend show there`; } },
   set_offer_sale_dates: { label: "Change sale dates", summarize: ({ v }) => { const parts: string[] = []; const end = parseWhen(v("saleEndsAt")); const start = parseWhen(v("saleStartsAt")); if (start) parts.push(`starts ${formatDublin(start.getTime())}`); if (end) parts.push(`ends ${formatDublin(end.getTime())}`); if (v("useByDate")) parts.push(`use by ${v("useByDate")}`); return `Change the sale on campaign #${v("campaignId") || "?"}: ${parts.join(", ") || "?"}`; } },
   set_offers_on_sale: { label: "Offers on or off sale", summarize: ({ v, input }) => `${input.onSale === true ? "Put" : "Take"} every offer on campaign #${v("campaignId") || "?"} ${input.onSale === true ? "on sale" : "off sale"}` },
@@ -1251,6 +1254,8 @@ export async function executeTool(
         return await setAdsStatusTool(ctx, input);
       case "set_ad_end_date":
         return await setAdEndDateTool(ctx, input);
+      case "set_ad_set_conversion_event":
+        return await setAdSetConversionEventTool(ctx, input);
       case "link_ad_campaign":
         return await linkAdCampaignTool(ctx, input);
       case "list_campaign_offers":

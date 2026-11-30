@@ -11,6 +11,7 @@ import {
   linkMetaCampaign,
   listCampaignAdsLive,
   setAdSetsEndDate,
+  setAdSetsOptimisation,
   setMetaStatus,
   listAdCampaigns,
   refreshAdInsights,
@@ -34,7 +35,7 @@ import { titleFrom } from "@/lib/content-studio/title";
 import { AiCapError, assertAiAllowed } from "@/lib/ai/usage";
 import { listCarousels } from "@/lib/image/carousels";
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
-import { cleanMetaIds, type MetaLevel, type MetaStatusChange } from "@/lib/ads/controlsModel";
+import { AD_SET_OPTIMISATIONS, AD_SET_OPTIMISATION_LABEL, cleanMetaIds, isAdSetOptimisation, type MetaLevel, type MetaStatusChange } from "@/lib/ads/controlsModel";
 import { campaignIdForSpec } from "@/lib/ads/campaignLink";
 import { getCampaign } from "@/lib/campaigns/store";
 
@@ -348,6 +349,20 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
         names: { type: "array", items: { type: "string" }, description: "The ad sets' names, same order, for the approval card." },
       },
       required: ["adSetIds", "endAt"],
+    },
+  },
+  {
+    name: "set_ad_set_conversion_event",
+    description:
+      "Change what one or more ad sets optimise for on Meta (Meta ids from list_campaign_ads). Pixel events (view_content, initiate_checkout, purchase, lead, complete_registration, add_to_cart) keep the ad set's Pixel and settings and change only the event. landing_page_views and link_clicks change the optimisation goal; Meta allows those for some campaign objectives only and may refuse them on a Sales campaign. Budgets and ads are not changed; Meta's delivery re-learns. Works for any campaign on the business's ad account, including ones made in Meta Ads Manager.",
+    input_schema: {
+      type: "object",
+      properties: {
+        adSetIds: { type: "array", items: { type: "string" }, description: "Meta ad set ids, at most 50." },
+        event: { type: "string", enum: [...AD_SET_OPTIMISATIONS] },
+        names: { type: "array", items: { type: "string" }, description: "The ad sets' names, same order, for the approval card." },
+      },
+      required: ["adSetIds", "event"],
     },
   },
   {
@@ -728,6 +743,26 @@ export async function setAdEndDateTool(_ctx: ToolContext, input: Record<string, 
       text: JSON.stringify({
         result: `End date set to ${r.endsAt} on ${r.done.length} ad set${r.done.length === 1 ? "" : "s"}${r.failed.length ? `, ${r.failed.length} not changed` : ""}.`,
         changed: r.done,
+        notChanged: r.failed,
+      }),
+    };
+  } catch (e) {
+    return err(e);
+  }
+}
+
+/** WRITE: Meta re-learns delivery for the ad sets; budgets and ads are unchanged. */
+export async function setAdSetConversionEventTool(_ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
+  if (!isAdSetOptimisation(input.event)) return { text: JSON.stringify({ error: `event must be one of: ${AD_SET_OPTIMISATIONS.join(", ")}.` }) };
+  const ids = cleanMetaIds(input.adSetIds);
+  if (!ids.ok) return { text: JSON.stringify({ error: ids.error }) };
+  try {
+    const r = await setAdSetsOptimisation(ids.ids, input.event);
+    const to = AD_SET_OPTIMISATION_LABEL[input.event];
+    return {
+      text: JSON.stringify({
+        result: `${r.done.length} ad set${r.done.length === 1 ? "" : "s"} now optimise for ${to}${r.failed.length ? `, ${r.failed.length} not changed` : ""}. Meta re-learns delivery.`,
+        changed: r.done.map((d) => ({ ...d, change: `from ${d.from} to ${d.to}` })),
         notChanged: r.failed,
       }),
     };

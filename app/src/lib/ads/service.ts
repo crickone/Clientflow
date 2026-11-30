@@ -23,6 +23,7 @@ import { getCampaign } from "@/lib/campaigns/store";
 import { writeMetaCampaignLink } from "./campaignLink";
 import { actionCount, resultKindFor, RESULT_LABEL, reviewStateOf } from "@/lib/ads/accountInsightsModel";
 import {
+  AD_SET_OPTIMISATION_LABEL,
   adSetIndexOf,
   checkEndDate,
   checkOwnership,
@@ -30,14 +31,19 @@ import {
   dropAd,
   dropAdSet,
   META_STATUS,
+  describeOptimisation,
+  optimisationParams,
+  PIXEL_EVENT_OF,
   sameAdAccount,
   statusWord,
+  type AdSetOptimisation,
   type MetaLevel,
   type MetaObjectInfo,
   type MetaStatusChange,
 } from "./controlsModel";
 import {
   AD_URL_TAGS,
+  CONVERSION_EVENTS,
   PIXEL_OBJECTIVES,
   RETARGET_LABEL,
   websiteAudienceRule,
@@ -64,6 +70,7 @@ import {
   validateSpec,
   type AdSpec,
   type CampaignSpec,
+  type ConversionEvent,
   type InterestRef,
   type Objective,
   type VideoAsset,
@@ -1105,6 +1112,64 @@ export async function setAdSetsEndDate(adSetIds: string[], endAt: string): Promi
     await logActivity("ads.ad_set.end_date", `End date moved to ${first.iso.slice(0, 10)} on ${result.done.map((d) => `"${d.name}"`).join(", ")}`.slice(0, 500), { metaIds: result.done.map((d) => d.id) });
   }
   return { ...result, endsAt: first.iso };
+}
+
+export interface OptimisationChangeResult {
+  done: Array<{ id: string; name: string; from: string; to: string }>;
+  failed: Array<{ id: string; name: string; error: string }>;
+}
+
+/**
+ * Change what ad sets optimise for on Meta, by their Meta ids (any campaign
+ * on the business's ad account, Ads Manager ones too). Ownership is checked
+ * first, all or nothing. A pixel event keeps the ad set's promoted_object
+ * (pixel_id, smart_pse_enabled, ...) and swaps only custom_event_type; landing
+ * page views and link clicks are optimisation goals Meta allows for some
+ * objectives only, and its refusal is passed on as it is. Budgets and ads are
+ * not touched; Meta re-learns. When every ad set of an AdonisAgent Sales
+ * campaign moves to one of its conversion events, the saved plan follows.
+ */
+export async function setAdSetsOptimisation(adSetIds: string[], target: AdSetOptimisation): Promise<OptimisationChangeResult> {
+  const token = requireToken();
+  const infos = await checkedObjects("ad_set", adSetIds, token);
+  const fallbackPixel = pixelFor(getCurrentTenant().id)?.pixelId ?? null;
+  const to = AD_SET_OPTIMISATION_LABEL[target];
+  const result: OptimisationChangeResult = { done: [], failed: [] };
+  for (const info of infos) {
+    try {
+      const cur = await graph<{ optimization_goal?: string; promoted_object?: Record<string, unknown> }>("GET", info.id, token, { fields: "optimization_goal,promoted_object" });
+      const p = optimisationParams(target, cur.promoted_object ?? null, fallbackPixel);
+      if (!p.ok) throw new AdsError(p.error);
+      await graph("POST", info.id, token, p.params);
+      result.done.push({ id: info.id, name: info.name, from: describeOptimisation(cur.optimization_goal, cur.promoted_object), to });
+    } catch (e) {
+      result.failed.push({ id: info.id, name: info.name, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  if (result.done.length === 0 && result.failed.length) {
+    const msgs = [...new Set(result.failed.map((f) => f.error))];
+    throw new AdsError(msgs.join(" "));
+  }
+  // An AdonisAgent Sales campaign stores one conversion event for the whole
+  // campaign: it follows only when every ad set in its plan moved.
+  const event = PIXEL_EVENT_OF[target];
+  const doneIds = new Set(result.done.map((d) => d.id));
+  const campaignIds = [...new Set(infos.filter((i) => doneIds.has(i.id) && i.campaignId).map((i) => i.campaignId!))];
+  for (const metaCampaignId of campaignIds) {
+    const row = rowForMetaCampaign(metaCampaignId);
+    if (!row || row.spec.objective !== "sales" || !event || !(CONVERSION_EVENTS as readonly string[]).includes(event)) continue;
+    const planSets = (row.metaIds.adSets ?? []).map((s) => s.adSetId).filter(Boolean);
+    if (planSets.length === 0 || !planSets.every((id) => doneIds.has(id))) continue;
+    update(row.id, { spec: JSON.stringify({ ...row.spec, conversionEvent: event as ConversionEvent }) });
+  }
+  if (result.done.length) {
+    await logActivity(
+      "ads.ad_set.optimisation",
+      `Optimising for ${to} on ${result.done.map((d) => `"${d.name}" (was ${d.from})`).join(", ")}`.slice(0, 500),
+      { metaIds: result.done.map((d) => d.id), event: target },
+    );
+  }
+  return result;
 }
 
 export interface AddVideoToAdSetInput {
