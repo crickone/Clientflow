@@ -21,6 +21,8 @@ export interface MetaCreativeRead {
   url_tags?: string;
   instagram_user_id?: string;
   instagram_actor_id?: string;
+  /** The Page post the ad runs (set on every ad; alone, it means the ad runs an existing post). */
+  effective_object_story_id?: string;
   object_story_spec?: {
     page_id?: string;
     instagram_user_id?: string;
@@ -47,6 +49,8 @@ export interface CopiedCreative {
   /** The button as Meta takes it: type plus value (link, lead form or Messenger). */
   callToAction: { type: string; value: Record<string, unknown> } | null;
   urlTags: string | null;
+  /** The ad runs an existing Page post: Meta gives no texts or link to copy. */
+  fromExistingPost: boolean;
 }
 
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
@@ -82,6 +86,7 @@ export function copyableCreative(c: MetaCreativeRead | null | undefined): Copied
     description: text(ld?.description) ?? text(vd?.link_description) ?? text(feed?.descriptions?.[0]?.text),
     callToAction,
     urlTags: text(c?.url_tags),
+    fromExistingPost: Boolean(text(c?.effective_object_story_id)) && !ld && !vd && !feed,
   };
 }
 

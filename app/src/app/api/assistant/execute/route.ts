@@ -3,6 +3,7 @@ import { type NextRequest } from "next/server";
 import { requireUser, getCurrentMembership } from "@/lib/auth";
 import { rateLimit } from "@/lib/rateLimit";
 import { executeTool, isWriteTool, type ToolArtifact } from "@/lib/assistant/tools";
+import { CHAT_ONLY_MESSAGE, CHAT_ONLY_WRITE_TOOLS } from "@/lib/assistant/chatOnlyTools";
 import { runWithTenant } from "@/lib/db/tenant";
 
 export const dynamic = "force-dynamic";
@@ -54,6 +55,10 @@ export async function POST(req: NextRequest) {
   for (const a of actions) {
     if (!a || typeof a.name !== "string" || !isWriteTool(a.name)) {
       return Response.json({ ok: false, error: "Unsupported action." }, { status: 400 });
+    }
+    // Long Meta uploads run detached from the chat only (lib/assistant/chatOnlyTools.ts).
+    if (CHAT_ONLY_WRITE_TOOLS.has(a.name)) {
+      return Response.json({ ok: false, error: CHAT_ONLY_MESSAGE }, { status: 409 });
     }
   }
 
