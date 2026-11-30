@@ -11,6 +11,7 @@ import { suppress } from "@/lib/marketing/suppress";
 import { defaultPipelineId } from "@/lib/pipeline/pipelineRepo";
 import { OUT_OF_BAND, ROLE_TO_LEGACY_KEY, type StageRecord } from "@/lib/pipeline/roles";
 import { listStages } from "@/lib/pipeline/stageRepo";
+import { notifyCrmStage } from "@/lib/pipeline/crmStage";
 import { fillClientBlanks, findSameClient, insertClient } from "@/lib/people/clients";
 import { logActivity } from "@/lib/queries";
 import { cancelForLead } from "@/lib/voice/queue";
@@ -143,6 +144,9 @@ function placeLead(p: ImportPerson, a: Extract<LeadAction, { mode: "place" }>, s
   }
   if (fromStageId !== stage.id) {
     db.insert(schema.leadStageEvents).values({ leadId, pipelineId, fromStageId, toStageId: stage.id, actor: "system", at: new Date(a.enteredAt) }).run();
+    // An existing lead-ads lead moved by the import: Meta's conversion-lead
+    // stage, dated when it was reached (not sent past 7 days).
+    notifyCrmStage(leadId, stage, a.enteredAt);
   }
   if (a.consent) {
     db.update(schema.leads).set({ marketingConsentAt: now, marketingConsentSource: GHL_CONSENT_SOURCE }).where(eq(schema.leads.id, leadId)).run();

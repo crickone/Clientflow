@@ -1319,6 +1319,25 @@ export function ensureControlTables() {
     );
   `);
 
+  // Meta Conversions API visibility (2026-11-30): Meta's answer per batch on
+  // each sent event (events_received beside the batch size, its messages and
+  // fbtrace_id), and the daily comparison with the Pixel's own counts
+  // (lib/facebook/capi.ts checkMetaCounts). Additive + PRAGMA-guarded.
+  try {
+    const ev = controlSqlite.prepare("PRAGMA table_info(capi_events)").all() as Array<{ name: string }>;
+    if (!ev.find((c) => c.name === "batch_size")) controlSqlite.exec("ALTER TABLE capi_events ADD COLUMN batch_size INTEGER");
+    if (!ev.find((c) => c.name === "meta_received")) controlSqlite.exec("ALTER TABLE capi_events ADD COLUMN meta_received INTEGER");
+    if (!ev.find((c) => c.name === "meta_messages")) controlSqlite.exec("ALTER TABLE capi_events ADD COLUMN meta_messages TEXT");
+    if (!ev.find((c) => c.name === "meta_trace_id")) controlSqlite.exec("ALTER TABLE capi_events ADD COLUMN meta_trace_id TEXT");
+    const st = controlSqlite.prepare("PRAGMA table_info(capi_status)").all() as Array<{ name: string }>;
+    if (!st.find((c) => c.name === "meta_check_at")) controlSqlite.exec("ALTER TABLE capi_status ADD COLUMN meta_check_at INTEGER");
+    if (!st.find((c) => c.name === "meta_missing")) controlSqlite.exec("ALTER TABLE capi_status ADD COLUMN meta_missing TEXT");
+    if (!st.find((c) => c.name === "meta_check_error")) controlSqlite.exec("ALTER TABLE capi_status ADD COLUMN meta_check_error TEXT");
+    if (!st.find((c) => c.name === "meta_sent_counts")) controlSqlite.exec("ALTER TABLE capi_status ADD COLUMN meta_sent_counts TEXT");
+  } catch (err) {
+    console.error("[control] capi visibility columns migration failed:", err);
+  }
+
   // Which granted ad accounts the business actually advertises from. A user
   // token lists every ad account the connecting person can reach (an agency
   // owner's clients included), so nothing is used until it is chosen.

@@ -1,5 +1,6 @@
 import "server-only";
 import { queuePurchase } from "@/lib/facebook/capi";
+import { externalIdFor } from "@/lib/facebook/capiModel";
 import { arrivalToInherit, INHERIT_WINDOW_MS, parseArrival } from "@/lib/arrival";
 import { and, desc, eq, gte, isNotNull, ne, or, sql } from "drizzle-orm";
 
@@ -141,6 +142,8 @@ export async function fulfilCheckout(
     // The campaign's board: a lead for the buyer, linked to the client, so
     // the payment just recorded moves it to won.
     const campaign = offer?.campaignId ? getCampaign(offer.campaignId) : null;
+    // The buyer's card, for the Purchase event's external_id (our lead id, as on their Lead event).
+    let buyerLeadId: number | null = null;
     try {
       const pipelineId = campaign ? pipelineForCampaign(campaign.id)?.id ?? null : null;
       const boughtNote = `Bought ${offer?.title ?? "an offer"} online for ${formatEur(order.amountCents)}.`;
@@ -192,6 +195,7 @@ export async function fulfilCheckout(
           cancelSequences(a.id, ["checkout_abandoned"]);
         }
       }
+      buyerLeadId = leadId;
       onPaymentRecorded(client.id, leadId);
     } catch (err) {
       console.error("[offers] lead update failed", err);
@@ -203,7 +207,13 @@ export async function fulfilCheckout(
       orderId: order.id,
       valueCents: order.amountCents,
       currency: order.currency,
-      person: { email, phone: phone || null, firstName: firstName || null, lastName: lastName || null },
+      person: {
+        email,
+        phone: phone || null,
+        firstName: firstName || null,
+        lastName: lastName || null,
+        externalId: buyerLeadId != null ? externalIdFor(tenantId, "lead", buyerLeadId) : externalIdFor(tenantId, "client", client.id),
+      },
       contentName: offer?.title ?? "Offer",
     });
     // A buyer who was not a client yet gets the "New client" automation, as a client added on the screen does.

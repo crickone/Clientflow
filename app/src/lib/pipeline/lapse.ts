@@ -10,6 +10,7 @@ import { listTenants } from "@/lib/tenants";
 import { resolveStageIdByRoleOnConn, stageIdsByRoleOnConn } from "./stageRepo";
 import { leadPipelineIdOnConn } from "./pipelineRepo";
 import { recordStageEvent } from "./stageEvents";
+import { notifyCrmStageOnConn } from "./crmStage";
 import { ROLE_TO_LEGACY_KEY, type StageRole } from "./roles";
 
 /**
@@ -45,7 +46,7 @@ function paidCount(conn: TenantDb, clientId: number): number {
  * the request-scoped `db` proxy or the shared stage helpers — it operates on the
  * explicit connection passed in.
  */
-function writeLapseStage(conn: TenantDb, leadId: number, role: "lapsed" | "won" | "repeat"): void {
+function writeLapseStage(conn: TenantDb, leadId: number, role: "lapsed" | "won" | "repeat", tenantId?: number): void {
   const pipelineId = leadPipelineIdOnConn(conn, leadId) ?? undefined;
   const stageId = resolveStageIdByRoleOnConn(conn, role, pipelineId);
   if (stageId == null) return; // this board doesn't use this role → skip
@@ -61,6 +62,11 @@ function writeLapseStage(conn: TenantDb, leadId: number, role: "lapsed" | "won" 
     .run();
   if (before) {
     recordStageEvent(conn, { leadId, pipelineId: before.pipelineId, fromStageId: before.stageId ?? null, toStageId: stageId, actor: "system" });
+  }
+  // A lead-ads lead's conversion-lead stage (crmStage.ts), when the caller named the business.
+  if (tenantId != null && before?.stageId !== stageId) {
+    const name = conn.select({ name: schema.pipelineStages.name }).from(schema.pipelineStages).where(eq(schema.pipelineStages.id, stageId)).get()?.name ?? null;
+    notifyCrmStageOnConn(conn, tenantId, leadId, { role, name });
   }
   conn.insert(schema.activityLog).values({
     type: "pipeline.stage",
@@ -80,7 +86,7 @@ function writeLapseStage(conn: TenantDb, leadId: number, role: "lapsed" | "won" 
  * Idempotent — safe to run repeatedly. The caller supplies the tenant connection
  * (the scheduler iterates all tenants).
  */
-export function recomputeLapsed(conn: TenantDb): {
+export function recomputeLapsed(conn: TenantDb, tenantId?: number): {
   lapsed: number;
   reactivated: number;
 } {
@@ -101,7 +107,7 @@ export function recomputeLapsed(conn: TenantDb): {
   for (const l of customers) {
     if (l.clientId == null) continue;
     if (l.source === GHL_LEAD_SOURCE && importedSince(conn, l.id, cutoffMs)) continue;
-    if (!active.has(l.clientId)) { writeLapseStage(conn, l.id, "lapsed"); lapsed++; }
+    if (!active.has(l.clientId)) { writeLapseStage(conn, l.id, "lapsed", tenantId); lapsed++; }
   }
 
   const lapsedLeads = lapsedIds.length
@@ -109,7 +115,7 @@ export function recomputeLapsed(conn: TenantDb): {
     : [];
   for (const l of lapsedLeads) {
     if (l.clientId == null) continue;
-    if (active.has(l.clientId)) { writeLapseStage(conn, l.id, paidCount(conn, l.clientId) >= 2 ? "repeat" : "won"); reactivated++; }
+    if (active.has(l.clientId)) { writeLapseStage(conn, l.id, paidCount(conn, l.clientId) >= 2 ? "repeat" : "won", tenantId); reactivated++; }
   }
 
   return { lapsed, reactivated };
@@ -129,7 +135,7 @@ export function recomputeLapsedAllTenants(): {
   for (const tenant of listTenants()) {
     if (!tenant.isActive) continue;
     const { db } = openTenantDb(tenant.dbFile);
-    const r = recomputeLapsed(db);
+    const r = recomputeLapsed(db, tenant.id);
     totals.tenants++;
     totals.lapsed += r.lapsed;
     totals.reactivated += r.reactivated;

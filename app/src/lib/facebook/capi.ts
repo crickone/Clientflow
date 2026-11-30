@@ -3,8 +3,9 @@ import "server-only";
 import { eq } from "drizzle-orm";
 
 import { controlSqlite } from "@/lib/db/control";
-import { getTenantDbById } from "@/lib/db/tenant";
+import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
 import { sites } from "@/lib/db/schema";
+import { notify } from "@/lib/notifications/notify";
 import { decryptToken, encryptToken } from "@/lib/google/tokenCrypto";
 import { clientIp } from "@/lib/rateLimit";
 import { isValidPixelId } from "@/lib/cms/trackingIds";
@@ -14,11 +15,19 @@ import { GRAPH_BASE, isConnectionRefused, metaApiError } from "./graph";
 import {
   ADS_CONSENT_COOKIE,
   CAPI_GIVE_UP_MS,
-  CRM_STAGE_EVENTS,
+  CRM_MAX_AGE_MS,
   capiRetryDelayMs,
   cookieValue,
   crmEvent,
+  crmStageEventName,
+  crmStageSlug,
+  externalIdFor,
+  fbcFromUrl,
   isMetaCookie,
+  isMetaLeadId,
+  missingAtMeta,
+  missingEventsMessage,
+  statsCountsByEvent,
   websiteEvent,
   type AdContext,
   type CapiEvent,
@@ -70,20 +79,25 @@ export function adContextFromHeaders(headers: Headers, ipFallback?: string | nul
   const proxied = Boolean(req.headers.get(SITE_HOST_HEADER));
   const xff = req.headers.get("x-forwarded-for")?.split(",").map((s) => s.trim()).filter(Boolean);
   const ip = (proxied && req.headers.get("cf-connecting-ip")?.trim()) || ipFallback || xff?.[xff.length - 1] || null;
+  const consent = cookieValue(cookies, ADS_CONSENT_COOKIE) === "1";
+  const fullUrl = (() => {
+    const r = pageUrl ?? req.headers.get("referer");
+    try {
+      return r ? new URL(r).toString() : null;
+    } catch {
+      return null;
+    }
+  })();
   return {
-    consent: cookieValue(cookies, ADS_CONSENT_COOKIE) === "1",
+    consent,
     fbp: isMetaCookie(fbp) ? fbp : null,
-    fbc: isMetaCookie(fbc) ? fbc : null,
+    // No _fbc cookie yet (the Pixel writes it, and it loads only after
+    // consent): the ad click's fbclid from the page address, for a
+    // consented visitor only.
+    fbc: isMetaCookie(fbc) ? fbc : consent ? fbcFromUrl(fullUrl) : null,
     ip: ip && ip !== "unknown" ? ip.slice(0, 64) : null,
     userAgent: req.headers.get("user-agent")?.slice(0, 400) ?? null,
-    url: (() => {
-      const r = pageUrl ?? req.headers.get("referer");
-      try {
-        return r ? new URL(r).toString().slice(0, 500) : null;
-      } catch {
-        return null;
-      }
-    })(),
+    url: fullUrl ? fullUrl.slice(0, 500) : null,
   };
 }
 
@@ -175,7 +189,7 @@ export function queueWebsiteLead(opts: { tenantId: number; siteId?: number | nul
       opts.tenantId,
       target,
       eventId,
-      websiteEvent({ name: "Lead", eventId, person: { ...opts.person, externalId: `lead-${opts.leadId}` }, ctx: opts.ctx, custom: { content_name: opts.contentName.slice(0, 100) } }),
+      websiteEvent({ name: "Lead", eventId, person: { ...opts.person, externalId: externalIdFor(opts.tenantId, "lead", opts.leadId) }, ctx: opts.ctx, custom: { content_name: opts.contentName.slice(0, 100) } }),
     );
   });
 }
@@ -188,6 +202,8 @@ export function queueWebsiteLead(opts: { tenantId: number; siteId?: number | nul
  */
 export function queueFunnelEvent(opts: {
   tenantId: number;
+  /** The site the event happened on, when known; else the business's live site. */
+  siteId?: number | null;
   name: "ViewContent" | "InitiateCheckout";
   eventId: string;
   ctx: AdContext;
@@ -196,7 +212,7 @@ export function queueFunnelEvent(opts: {
 }): void {
   safely(`${opts.name} ${opts.eventId}`, () => {
     if (!opts.ctx.consent) return;
-    const target = pixelFor(opts.tenantId);
+    const target = pixelFor(opts.tenantId, opts.siteId);
     if (!target) return;
     enqueue(opts.tenantId, target, `${opts.name}-${opts.tenantId}-${opts.eventId}`, websiteEvent({ name: opts.name, eventId: opts.eventId, person: opts.person ?? {}, ctx: opts.ctx, custom: opts.custom }));
   });
@@ -239,15 +255,31 @@ export function queuePurchase(opts: { tenantId: number; orderId: number; valueCe
   });
 }
 
-/** A Facebook lead-ads lead reached a stage worth telling Meta about. */
-export function queueCrmStage(tenantId: number, lead: { source: string | null; sourceLeadId: string | null }, role: string): void {
-  safely(`crm ${role}`, () => {
-    const name = CRM_STAGE_EVENTS[role];
-    if (!name || lead.source !== "facebook" || !lead.sourceLeadId) return;
-    const event = crmEvent({ stageName: name, leadgenId: lead.sourceLeadId });
+/** A pipeline column as a conversion-lead stage: its role (booked, won, ...) when it has one, and its name. */
+export interface CrmStage {
+  role?: string | null;
+  name?: string | null;
+}
+
+/**
+ * A Facebook lead-ads lead reached a pipeline column ("conversion leads"):
+ * the first column it lands in, every column it moves to, and Booked /
+ * Converted from a booking or payment linked to it. Sent by Meta's own lead
+ * id, once per lead and stage. `at` is when the stage was reached; older
+ * than 7 days (an import's backdated move) is not sent, since Meta refuses it.
+ * Called from one place, lib/pipeline/stage.ts notifyCrmStage, plus the
+ * lapse job which runs on its own connection.
+ */
+export function queueCrmStage(tenantId: number, lead: { id?: number | null; source: string | null; sourceLeadId: string | null }, stage: CrmStage, at = Date.now()): void {
+  safely(`crm ${stage.role ?? stage.name ?? "stage"}`, () => {
+    if (lead.source !== "facebook" || !isMetaLeadId(lead.sourceLeadId)) return;
+    const name = crmStageEventName(stage);
+    if (!name) return;
+    if (Date.now() - at > CRM_MAX_AGE_MS) return void console.log(`[capi] tenant ${tenantId} lead ${lead.id ?? "?"}: ${name} not sent, reached more than 7 days ago`);
+    const event = crmEvent({ stageName: name, leadgenId: lead.sourceLeadId, at: Math.min(at, Date.now()), externalId: lead.id ? externalIdFor(tenantId, "lead", lead.id) : null });
     const target = event ? pixelFor(tenantId) : null;
     if (!event || !target) return;
-    enqueue(tenantId, target, `crm-${tenantId}-${lead.sourceLeadId}-${role}`, event);
+    enqueue(tenantId, target, `crm-${tenantId}-${lead.sourceLeadId}-${crmStageSlug(name)}`, event);
   });
 }
 
@@ -328,14 +360,24 @@ export async function processDueCapiEvents(now = Date.now()): Promise<number> {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ data: events.filter(Boolean), ...(testCode ? { test_event_code: testCode } : {}) }),
       });
-      const json = (await res.json().catch(() => ({}))) as { events_received?: number; error?: unknown };
+      const json = (await res.json().catch(() => ({}))) as { events_received?: number; messages?: unknown; fbtrace_id?: unknown; error?: unknown };
       if (!res.ok || json.error) throw metaApiError(json, res.status, `Meta refused the events (${res.status}).`);
-      const mark = controlSqlite.prepare("UPDATE capi_events SET status = 'sent', sent_at = ?, payload = NULL, attempts = attempts + 1, last_error = NULL WHERE id = ?");
-      for (const r of ok) mark.run(Date.now(), r.id);
+      // Meta's answer for the batch, kept on each row: how many it says it
+      // received (beside how many we sent), its messages and the trace id
+      // Meta support asks for. A success that received fewer is visible.
+      const received = typeof json.events_received === "number" ? json.events_received : null;
+      const messages = Array.isArray(json.messages) && json.messages.length ? JSON.stringify(json.messages).slice(0, 1000) : null;
+      const trace = typeof json.fbtrace_id === "string" ? json.fbtrace_id.slice(0, 100) : null;
+      const mark = controlSqlite.prepare(
+        "UPDATE capi_events SET status = 'sent', sent_at = ?, payload = NULL, attempts = attempts + 1, last_error = NULL, batch_size = ?, meta_received = ?, meta_messages = ?, meta_trace_id = ? WHERE id = ?",
+      );
+      for (const r of ok) mark.run(Date.now(), ok.length, received, messages, trace, r.id);
       sent += ok.length;
       setStatus(tenantId, pixelId, true);
       // One line per batch so a send can be confirmed from the logs (names only, never personal data).
-      console.log(`[capi] tenant ${tenantId} Pixel ${pixelId}: ${ok.length} event(s) accepted (${[...new Set(ok.map((r) => (JSON.parse(r.payload ?? "{}") as { event_name?: string }).event_name))].join(", ")})${testCode ? " as test events" : ""}`);
+      console.log(
+        `[capi] tenant ${tenantId} Pixel ${pixelId}: ${ok.length} event(s) sent, Meta received ${received ?? "?"} (${[...new Set(ok.map((r) => (JSON.parse(r.payload ?? "{}") as { event_name?: string }).event_name))].join(", ")})${testCode ? " as test events" : ""}${trace ? ` trace ${trace}` : ""}${messages ? ` messages ${messages}` : ""}`,
+      );
     } catch (err) {
       const reason = (err instanceof Error ? err.message : String(err)).slice(0, 300);
       const hint = isConnectionRefused(err) ? `${reason} Add a Conversions API token for this Pixel on the website's Domains screen.` : reason;
@@ -360,13 +402,17 @@ export interface CapiStatus {
   waiting: number;
   /** Events given up on (refused past the retry window) in the last 7 days. */
   failed: number;
+  /** The last daily comparison with Meta's own counts (checkMetaCounts), if one ran. */
+  metaCheck: { at: number; missing: string[]; message: string | null; error: string | null } | null;
 }
 
 /** What Settings shows next to the token: is Meta taking our events? */
 export function capiStatus(tenantId: number, pixelId: string | null): CapiStatus | null {
   if (!pixelId) return null;
-  const s = controlSqlite.prepare("SELECT last_ok_at, last_error, last_error_at FROM capi_status WHERE tenant_id = ? AND pixel_id = ?").get(tenantId, pixelId) as
-    | { last_ok_at: number | null; last_error: string | null; last_error_at: number | null }
+  const s = controlSqlite
+    .prepare("SELECT last_ok_at, last_error, last_error_at, meta_check_at, meta_missing, meta_check_error FROM capi_status WHERE tenant_id = ? AND pixel_id = ?")
+    .get(tenantId, pixelId) as
+    | { last_ok_at: number | null; last_error: string | null; last_error_at: number | null; meta_check_at: number | null; meta_missing: string | null; meta_check_error: string | null }
     | undefined;
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const counts = controlSqlite
@@ -383,5 +429,157 @@ export function capiStatus(tenantId: number, pixelId: string | null): CapiStatus
     sentLast7Days: counts.sent ?? 0,
     waiting: counts.waiting ?? 0,
     failed: counts.failed ?? 0,
+    metaCheck: s?.meta_check_at
+      ? (() => {
+          const missing = (s.meta_missing ?? "").split(",").filter(Boolean);
+          return { at: s.meta_check_at, missing, message: missing.length ? missingEventsMessage(missing) : null, error: s.meta_check_error ?? null };
+        })()
+      : null,
   };
+}
+
+// ── The daily check against Meta's own counts ──────────────────────────────
+
+/** How often each Pixel is compared with Meta's counts, and the window compared. */
+export const META_CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
+/** Meta's stats lag a little: the window ends an hour ago. */
+const META_CHECK_LAG_MS = 60 * 60 * 1000;
+
+/** Website events we sent per name in [from, to). Conversion-lead (CRM) events are left out: they are not Pixel events. */
+function sentCountsByEvent(tenantId: number, pixelId: string, from: number, to: number): Record<string, number> {
+  const rows = controlSqlite
+    .prepare(
+      `SELECT event_name AS name, COUNT(*) AS n FROM capi_events
+        WHERE tenant_id = ? AND pixel_id = ? AND status = 'sent' AND sent_at >= ? AND sent_at < ? AND event_key NOT LIKE 'crm-%'
+        GROUP BY event_name`,
+    )
+    .all(tenantId, pixelId, from, to) as Array<{ name: string; n: number }>;
+  return Object.fromEntries(rows.map((r) => [r.name, Number(r.n)]));
+}
+
+/** The tokens that may read this Pixel's stats: the business's Facebook connection first, then the site's own Conversions API token. */
+function statsTokens(tenantId: number, pixelId: string): string[] {
+  const out: string[] = [];
+  try {
+    const grant = getGrantToken(tenantId);
+    if (grant) out.push(grant);
+  } catch {
+    // no connection
+  }
+  try {
+    const site = getTenantDbById(tenantId)
+      .select({ id: sites.id, pixel: sites.metaPixelId })
+      .from(sites)
+      .all()
+      .find((r) => r.pixel?.trim() === pixelId);
+    const own = site ? tokenFor(tenantId, site.id).token : null;
+    if (own && !out.includes(own)) out.push(own);
+  } catch {
+    // no site token
+  }
+  return out;
+}
+
+/** Meta's count per event name for the Pixel in [from, to). Read only. Throws with Meta's reason. */
+async function metaCountsByEvent(pixelId: string, token: string, from: number, to: number): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  let url: string | null =
+    `${GRAPH_BASE}/${encodeURIComponent(pixelId)}/stats?` +
+    new URLSearchParams({ aggregation: "event", start_time: String(Math.floor(from / 1000)), end_time: String(Math.floor(to / 1000)), access_token: token });
+  for (let page = 0; url && page < 10; page++) {
+    const res: Response = await fetch(url);
+    const json = (await res.json().catch(() => ({}))) as { error?: unknown; paging?: { next?: string } };
+    if (!res.ok || json.error) throw metaApiError(json, res.status, `Meta did not return the Pixel's counts (${res.status}).`);
+    for (const [k, v] of Object.entries(statsCountsByEvent(json))) counts[k] = (counts[k] ?? 0) + v;
+    url = typeof json.paging?.next === "string" && json.paging.next.startsWith(GRAPH_BASE) ? json.paging.next : null;
+  }
+  return counts;
+}
+
+/**
+ * Compare what we sent to one Pixel in the last day with what Meta counted,
+ * per event name, store it on capi_status, and tell the business's staff
+ * once (per set of missing events) when Meta counts none of an event we
+ * send. Meta may be dropping it, for example under its health and wellness
+ * restrictions. The events themselves are never renamed to get past that.
+ */
+export async function checkMetaCounts(tenantId: number, pixelId: string, now = Date.now()): Promise<{ missing: string[]; error: string | null }> {
+  const to = now - META_CHECK_LAG_MS;
+  const from = to - META_CHECK_EVERY_MS;
+  const sentCounts = sentCountsByEvent(tenantId, pixelId, from, to);
+  let missing: string[] = [];
+  let error: string | null = null;
+  if (Object.keys(sentCounts).length) {
+    const tokens = statsTokens(tenantId, pixelId);
+    if (!tokens.length) error = "No token can read this Pixel's counts. Connect Facebook or add a Conversions API token.";
+    for (const token of tokens) {
+      try {
+        missing = missingAtMeta(sentCounts, await metaCountsByEvent(pixelId, token, from, to));
+        error = null;
+        break;
+      } catch (err) {
+        error = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+      }
+    }
+  }
+  controlSqlite
+    .prepare(
+      `INSERT INTO capi_status (tenant_id, pixel_id, meta_check_at, meta_missing, meta_check_error, meta_sent_counts) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(tenant_id, pixel_id) DO UPDATE SET meta_check_at = excluded.meta_check_at, meta_missing = excluded.meta_missing,
+         meta_check_error = excluded.meta_check_error, meta_sent_counts = excluded.meta_sent_counts`,
+    )
+    .run(tenantId, pixelId, now, missing.join(","), error, JSON.stringify(sentCounts));
+  if (missing.length) {
+    console.warn(`[capi] tenant ${tenantId} Pixel ${pixelId}: Meta counted none of ${missing.join(", ")} in the last day`);
+    runWithTenant(tenantId, () =>
+      notify({
+        kind: "sale",
+        title: "Meta is not counting some website events",
+        body: missingEventsMessage(missing),
+        href: trackingHref(tenantId, pixelId),
+        key: `meta-missing:${pixelId}:${missing.join(",")}`,
+      }),
+    );
+  }
+  return { missing, error };
+}
+
+/** The Domains screen of the site that uses this Pixel, where the tracking card is. */
+function trackingHref(tenantId: number, pixelId: string): string {
+  try {
+    const site = getTenantDbById(tenantId)
+      .select({ slug: sites.slug, pixel: sites.metaPixelId })
+      .from(sites)
+      .all()
+      .find((r) => r.pixel?.trim() === pixelId);
+    if (site) return `/cms/${encodeURIComponent(site.slug)}/domains`;
+  } catch {
+    // fall through
+  }
+  return "/cms";
+}
+
+/**
+ * Run checkMetaCounts for every Pixel we have sent to that has not been
+ * checked in the last day. Called from the minute ticker; a Pixel is
+ * checked at most once a day, and a failure waits for the next day too.
+ */
+export async function checkMetaCountsIfDue(now = Date.now()): Promise<number> {
+  const due = controlSqlite
+    .prepare(
+      `SELECT s.tenant_id, s.pixel_id FROM capi_status s
+        WHERE (s.meta_check_at IS NULL OR s.meta_check_at <= ?)
+          AND EXISTS (SELECT 1 FROM capi_events e WHERE e.tenant_id = s.tenant_id AND e.pixel_id = s.pixel_id AND e.status = 'sent' AND e.sent_at >= ?)`,
+    )
+    .all(now - META_CHECK_EVERY_MS, now - META_CHECK_EVERY_MS - META_CHECK_LAG_MS) as Array<{ tenant_id: number; pixel_id: string }>;
+  let checked = 0;
+  for (const r of due) {
+    try {
+      await checkMetaCounts(r.tenant_id, r.pixel_id, now);
+      checked++;
+    } catch (err) {
+      console.error(`[capi] tenant ${r.tenant_id} Pixel ${r.pixel_id}: Meta count check failed:`, err);
+    }
+  }
+  return checked;
 }

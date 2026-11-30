@@ -114,27 +114,121 @@ export function websiteEvent(opts: {
 /**
  * A lead-ads lead moving on in the pipeline ("conversion leads"): Meta learns
  * which of its leads booked or bought, so lead ads find more people like
- * them. Identified by Meta's own lead id only.
+ * them. Identified by Meta's own lead id, plus our own lead id hashed
+ * (external_id) when known.
  */
-export function crmEvent(opts: { stageName: string; leadgenId: string; at?: number }): CapiEvent | null {
-  if (!/^\d{5,20}$/.test(opts.leadgenId)) return null;
+export function crmEvent(opts: { stageName: string; leadgenId: string; at?: number; externalId?: string | null }): CapiEvent | null {
+  if (!isMetaLeadId(opts.leadgenId)) return null;
   return {
     event_name: opts.stageName.slice(0, 50),
     event_time: Math.floor((opts.at ?? Date.now()) / 1000),
-    event_id: `crm-${opts.leadgenId}-${opts.stageName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+    event_id: `crm-${opts.leadgenId}-${crmStageSlug(opts.stageName)}`,
     action_source: "system_generated",
-    user_data: { lead_id: Number(opts.leadgenId) },
+    user_data: { lead_id: Number(opts.leadgenId), ...(opts.externalId ? { external_id: [sha256(opts.externalId)] } : {}) },
     custom_data: { event_source: "crm", lead_event_source: "AdonisAgent" },
   };
 }
 
-/** Pipeline roles worth telling Meta about, with the event name each sends. */
+/** Meta's own lead id (a lead-ads leadgen id): digits only. */
+export const isMetaLeadId = (v: string | null | undefined): v is string => Boolean(v && /^\d{5,20}$/.test(v));
+
+/** The stage part of a conversion-lead event's id and queue key: one event per lead and stage. */
+export const crmStageSlug = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+/** Pipeline roles with a fixed event name. Every other column sends its own name (crmStageEventName). */
 export const CRM_STAGE_EVENTS: Record<string, string> = {
   booked: "Booked",
   attended: "Attended",
   won: "Converted",
   repeat: "Repeat customer",
 };
+
+/**
+ * The conversion-lead event name for a pipeline column: the fixed name for a
+ * booked, attended, won or repeat column, else the column's own name as
+ * staff see it on the board (letters, digits, spaces, hyphens and
+ * underscores, at most 50 characters). Null when nothing usable is left.
+ * Meta matches these names to the lead stages set up in Events Manager.
+ */
+export function crmStageEventName(stage: { role?: string | null; name?: string | null }): string | null {
+  const fixed = stage.role ? CRM_STAGE_EVENTS[stage.role] : undefined;
+  if (fixed) return fixed;
+  const name = (stage.name ?? "")
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{N} _-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 50)
+    .trim();
+  return name && crmStageSlug(name) ? name : null;
+}
+
+/** Meta takes conversion events up to 7 days old. A stage reached earlier (an import's backdated move) is not sent. */
+export const CRM_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Our own stable id for a person, sent hashed as external_id: the lead's id
+ * or the client's, prefixed with the business so lead 12 of one business is
+ * never lead 12 of another to Meta.
+ */
+export function externalIdFor(tenantId: number, kind: "lead" | "client", id: number): string {
+  return `${tenantId}-${kind}-${id}`;
+}
+
+/**
+ * Meta's click id (fbc) built from an fbclid in the page address, for when
+ * the _fbc cookie is not there yet (the Pixel sets it, and it loads only
+ * after consent). Format fb.1.<ms>.<fbclid>. Callers use it only for a
+ * visitor who accepted advertising cookies.
+ */
+export function fbcFromUrl(url: string | null | undefined, now = Date.now()): string | null {
+  if (!url) return null;
+  let id: string | null;
+  try {
+    id = new URL(url).searchParams.get("fbclid");
+  } catch {
+    return null;
+  }
+  return id && /^[\w-]{10,500}$/.test(id) ? `fb.1.${now}.${id}` : null;
+}
+
+/**
+ * Meta's Pixel stats (GET /<pixel>/stats?aggregation=event) as a count per
+ * event name. The answer is a list of time buckets, each holding
+ * { value: <event name>, count } rows.
+ */
+export function statsCountsByEvent(json: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  const buckets = (json as { data?: unknown } | null)?.data;
+  if (!Array.isArray(buckets)) return out;
+  for (const b of buckets) {
+    const rows = (b as { data?: unknown } | null)?.data;
+    if (!Array.isArray(rows)) continue;
+    for (const r of rows) {
+      const name = (r as { value?: unknown } | null)?.value;
+      const count = Number((r as { count?: unknown } | null)?.count);
+      if (typeof name === "string" && Number.isFinite(count)) out[name] = (out[name] ?? 0) + count;
+    }
+  }
+  return out;
+}
+
+/** Event names we sent that Meta counted none of. */
+export function missingAtMeta(sent: Record<string, number>, counted: Record<string, number>): string[] {
+  return Object.keys(sent)
+    .filter((n) => sent[n] > 0 && !(counted[n] > 0))
+    .sort();
+}
+
+/** What staff are told about events Meta is not counting. */
+export function missingEventsMessage(names: string[]): string {
+  const list = names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `Meta is not counting ${list} events from your site. It may be restricting health-related events.`;
+}
 
 /** Retry timing for an event Meta did not take. Meta accepts events up to 7 days old; we stop at a day. */
 const STEPS_MIN = [1, 5, 15, 60] as const;
