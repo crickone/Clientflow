@@ -313,8 +313,8 @@
       "Add the ad (unnamed) to ad set 1 of ad campaign #? (on a live campaign it runs once Meta approves it)"
     ],
     "add_video_ad_to_ad_set": [
-      "Add video ad \"Black Friday video\" to ad set \"Massage - women\" (copies link, button and text from \"BF square\")",
-      "Add video ad (unnamed) to ad set #?"
+      "Add video ad \"Black Friday video\" to ad set \"Massage - women\" (copies link, button and text from \"BF square\"); it runs once Meta approves it and spends from that ad set's budget",
+      "Add video ad (unnamed) to ad set #?; it runs once Meta approves it and spends from that ad set's budget"
     ],
     "set_ad_placements": [
       "Show ad campaign #4 on ?",

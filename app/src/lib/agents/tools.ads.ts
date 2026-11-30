@@ -434,16 +434,30 @@ export async function listAdCampaignsTool(ctx: ToolContext): Promise<ToolResult>
 /** Newest first; duration (seconds) when the file can be read here. */
 async function libraryVideosForAds(): Promise<Array<{ id: number; name: string; durationSeconds: number | null; width: number | null; height: number | null; sizeMb: number }>> {
   const videos = listLibraryAssets().filter((a: { kind?: string | null }) => a.kind === "video").slice(0, 20);
-  return Promise.all(
-    videos.map(async (a) => ({
-      id: a.id,
-      name: a.label || a.originalName || `Video ${a.id}`,
-      durationSeconds: await videoDuration(a.filename),
-      width: a.width ?? null,
-      height: a.height ?? null,
-      sizeMb: Math.round((a.sizeBytes / 1024 / 1024) * 10) / 10,
-    })),
-  );
+  // At most three ffprobe runs at once.
+  const durationsOf = await mapLimit(videos, 3, (a) => videoDuration(a.filename));
+  return videos.map((a, i) => ({
+    id: a.id,
+    name: a.label || a.originalName || `Video ${a.id}`,
+    durationSeconds: durationsOf[i],
+    width: a.width ?? null,
+    height: a.height ?? null,
+    sizeMb: Math.round((a.sizeBytes / 1024 / 1024) * 10) / 10,
+  }));
+}
+
+/** `fn` over `items` with at most `limit` running at once, results in order. */
+export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
 
 /** Library files never change, so a duration read once is kept for the process. */
@@ -452,7 +466,11 @@ async function videoDuration(filename: string): Promise<number | null> {
   if (durations.has(filename)) return durations.get(filename)!;
   let d: number | null = null;
   try {
-    const p = await probe(libraryFilePath(filename));
+    // ffprobe reads only the header; 15 seconds is plenty, and a stuck run is not waited on.
+    const p = await Promise.race([
+      probe(libraryFilePath(filename)),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("ffprobe timed out")), 15_000).unref()),
+    ]);
     d = p.durationSeconds > 0 ? Math.round(p.durationSeconds * 10) / 10 : null;
   } catch {
     d = null;
@@ -630,6 +648,15 @@ export async function addVideoAdToAdSetTool(_ctx: ToolContext, input: Record<str
       linkUrl: str(input.linkUrl),
       cta: str(input.cta),
     });
+    if (r.alreadyThere) {
+      return {
+        text: JSON.stringify({
+          result: `An ad named "${String(input.name ?? "").trim()}" is already in "${r.adSetName}", so nothing new was made. To add another, give it a different name.`,
+          metaAdId: r.adId,
+          metaAdSetId: r.adSetId,
+        }),
+      };
+    }
     return {
       text: JSON.stringify({
         result: `Video ad "${String(input.name ?? "").trim()}" added to "${r.adSetName}"${r.copiedFrom ? ` with the link, button and text of "${r.copiedFrom.name}"` : ""}. Meta reviews new ads before they run, usually within a few hours.`,

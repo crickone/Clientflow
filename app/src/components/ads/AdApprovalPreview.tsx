@@ -27,6 +27,27 @@ function adsOf(name: string, input: Record<string, unknown>, money: (n: number) 
   if (name === "add_ad_to_campaign" && input.ad) {
     return [{ ad: input.ad as AdSpec, where: `Ad set ${Number(input.adSetIndex ?? 0) + 1} of campaign #${String(input.campaignId ?? "?")}`, objective: null, platforms: "both" }];
   }
+  if (name === "add_video_ad_to_ad_set") {
+    // The texts and button come from the copied ad when the ad is made; only what Adonis gave is known here.
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    const set = str(input.adSetName) ? `"${str(input.adSetName)}"` : `#${str(input.adSetId) || "?"}`;
+    const from = str(input.copyFromAdName) ? `"${str(input.copyFromAdName)}"` : str(input.copyFromAdId) ? `#${str(input.copyFromAdId)}` : "";
+    const ad: AdSpec = {
+      name: str(input.name) || "Video ad",
+      creative: {
+        source: "library_video",
+        videoAssetId: Number(input.videoAssetId),
+        designId: 0,
+        format: "single",
+        primaryText: str(input.primaryText),
+        headline: str(input.headline),
+        description: str(input.description) || undefined,
+        cta: (str(input.cta) || "LEARN_MORE") as AdSpec["creative"]["cta"],
+        linkUrl: str(input.linkUrl) || undefined,
+      },
+    };
+    return [{ ad, where: `Ad set ${set}${from ? `. Link, button and text copied from ${from}` : ""}`, objective: null, platforms: "both" }];
+  }
   return [];
 }
 
