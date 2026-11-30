@@ -29,7 +29,7 @@
  *
  * Run from app/ (it reads data/control.db and the tenant's database file).
  * Against production that means inside the container (scripts/railway-run-node.sh,
- * whose PASS list forwards TENANT_SLUG, PAIRS, APPLY and MOVE_ALL).
+ * whose PASS list forwards TENANT_SLUG, PAIRS, APPLY, MOVE_ALL and SAME_PERSON).
  *
  * MOVE_ALL=1 (or --move-all): the owner approved merging every duplicate,
  * worked or not. Instead of refusing a drop lead a person worked, every row
@@ -50,6 +50,24 @@
  * on the keep lead's board. Refuses everything when a table refers to leads
  * that the script does not know how to move. The tables are found at run
  * time (PRAGMA foreign_key_list, lead_id columns, owner_type / owner_id).
+ *
+ * SAME_PERSON=1 (or --same-person): the owner asked to join any two leads of
+ * the tenant that are the same person, whatever their source or board (for
+ * example a GoHighLevel lead and a newer offer lead). MOVE_ALL is implied:
+ * every row moves to the keep lead, and only the drop lead's unsent follow-ups
+ * and the drop lead row are deleted. The source rules are dropped; instead the
+ * pair must share an email (any case) or a phone (normalised), AND the first
+ * names must be compatible: equal ignoring case, spaces, punctuation and
+ * accents, or either one empty, or one a prefix of the other. Refuses
+ * otherwise, naming the reason (never the names). Also refuses when the keep
+ * lead is Inbox only but the drop lead is on a board (the person would drop
+ * off the board). The keep lead stays on its own board and column unless the
+ * stage rule above applies (then the column is matched onto the keep lead's
+ * board, and the pair is refused when nothing matches). The client is copied
+ * from the drop lead when keep has none (refused when both differ). Empty
+ * first / last name, email and phone on keep are filled from the drop lead,
+ * never overwritten; a keep lead with no name gets the drop lead's name. The
+ * GoHighLevel import row moves to keep (refused when keep has one already).
  *
  * DB_PATH=<file> (local testing only, never in PASS): use that database file
  * instead of looking the tenant up in data/control.db; backups then go to
@@ -73,7 +91,9 @@ function fail(msg) {
 // ── arguments ──
 const argv = process.argv.slice(2);
 const apply = argv.includes("--apply") || process.env.APPLY === "1";
-const moveAll = argv.includes("--move-all") || process.env.MOVE_ALL === "1";
+const samePerson = argv.includes("--same-person") || process.env.SAME_PERSON === "1";
+const moveAll = samePerson || argv.includes("--move-all") || process.env.MOVE_ALL === "1";
+const MODE = samePerson ? "SAME_PERSON" : "MOVE_ALL";
 const positional = argv.filter((a) => !a.startsWith("--"));
 const slug = positional[0] || process.env.TENANT_SLUG || "";
 const pairArgs = positional.length > 1 ? positional.slice(1) : String(process.env.PAIRS || "").split(",");
@@ -158,6 +178,34 @@ function samePersonChecks(keep, drop) {
   const samePhone = phoneKey(keep.phone) !== "" && phoneKey(keep.phone) === phoneKey(drop.phone);
   if (!sameEmail && !samePhone) why.push("they share no email or phone");
   return { why, sameEmail, samePhone };
+}
+
+/** First names compare on letters and digits only: case, spaces, punctuation and accents ignored. */
+const nameKey = (v) =>
+  String(v == null ? "" : v)
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+/** How two first names are compatible ("equal", "one empty", "prefix"), or "" when they are not. */
+function firstNameMatch(a, b) {
+  const x = nameKey(a);
+  const y = nameKey(b);
+  if (x === "" || y === "") return "one empty";
+  if (x === y) return "equal";
+  if (x.startsWith(y) || y.startsWith(x)) return "prefix";
+  return "";
+}
+
+/** SAME_PERSON mode: any two leads of the tenant, matched on email or phone plus a compatible first name. */
+function personMatchChecks(keep, drop) {
+  const why = [];
+  const sameEmail = emailKey(keep.email) !== "" && emailKey(keep.email) === emailKey(drop.email);
+  const samePhone = phoneKey(keep.phone) !== "" && phoneKey(keep.phone) === phoneKey(drop.phone);
+  if (!sameEmail && !samePhone) why.push("they share no email or phone");
+  const nameMatch = firstNameMatch(keep.first_name, drop.first_name);
+  if (!nameMatch) why.push("their first names do not match (not equal, neither empty, neither a prefix of the other)");
+  if (keep.inbox_only && !drop.inbox_only) why.push(`keep #${keep.id} is Inbox only but drop #${drop.id} is on a board; the person would leave the board`);
+  return { why, sameEmail, samePhone, nameMatch };
 }
 
 /** Why a pair may not be merged (empty when it may). Run before the plan and again inside the apply transaction. */
@@ -274,6 +322,17 @@ function stagePlan(keep, drop) {
 const isEmpty = (v) => v == null || String(v).trim() === "";
 function contactFill(keep, drop) {
   const set = {};
+  if (samePerson) {
+    // First and last name fill on their own, but never into a mixed name: an empty
+    // first name is filled only when the last names agree (or the drop lead has none).
+    const kf = isEmpty(keep.first_name);
+    const kl = isEmpty(keep.last_name);
+    if (kl && !isEmpty(drop.last_name)) set.last_name = drop.last_name;
+    if (kf && !isEmpty(drop.first_name) && (kl || isEmpty(drop.last_name) || nameKey(keep.last_name) === nameKey(drop.last_name))) set.first_name = drop.first_name;
+    if (isEmpty(keep.email) && !isEmpty(drop.email)) set.email = drop.email;
+    if (isEmpty(keep.phone) && !isEmpty(drop.phone)) set.phone = drop.phone;
+    return set;
+  }
   if (isEmpty(keep.first_name) && isEmpty(keep.last_name) && !isEmpty(drop.first_name)) {
     set.first_name = drop.first_name;
     if (!isEmpty(drop.last_name)) set.last_name = drop.last_name;
@@ -289,7 +348,7 @@ function contactFill(keep, drop) {
  * apply transaction recomputes it and refuses when it differs.
  */
 function planMoveAll(keep, drop) {
-  const { why, sameEmail, samePhone } = samePersonChecks(keep, drop);
+  const { why, sameEmail, samePhone, nameMatch } = samePerson ? personMatchChecks(keep, drop) : samePersonChecks(keep, drop);
   const d = drop.id;
   const k = keep.id;
   if (drop.client_id != null && keep.client_id != null && Number(drop.client_id) !== Number(keep.client_id))
@@ -326,6 +385,7 @@ function planMoveAll(keep, drop) {
   return {
     why,
     matchedOn: [sameEmail && "email", samePhone && "phone"].filter(Boolean).join(" + "),
+    nameMatch: nameMatch || null,
     moves,
     merges: {
       duplicateTags: byOwner("conversation_tags", d) - moves.conversation_tags,
@@ -345,7 +405,9 @@ function printPlan(keep, drop, p) {
       ` <- drop #${drop.id} (${drop.source}, ${stageName(drop.stage_id)}${drop.inbox_only ? ", Inbox only" : ""}, created ${when(drop.created_at)})`,
   );
   const gapH = Math.abs(Number(keep.created_at) - Number(drop.created_at)) / 3600000;
-  console.log(`    same ${p.matchedOn || "(none)"}${gapH > 24 ? `; NOTE created ${gapH.toFixed(1)} hours apart` : ""}`);
+  console.log(`    same ${p.matchedOn || "(none)"}${p.nameMatch ? `; first names ${p.nameMatch}` : ""}${gapH > 24 ? `; NOTE created ${gapH.toFixed(1)} hours apart` : ""}`);
+  if (samePerson)
+    console.log(`    boards: keep #${keep.pipeline_id}, drop #${drop.pipeline_id}${Number(keep.pipeline_id) !== Number(drop.pipeline_id) ? " (different; keep stays on its own)" : ""}`);
   const moved = Object.entries(p.moves).filter(([, c]) => c > 0);
   console.log(`    moves to keep: ${moved.length ? moved.map(([t, c]) => `${t} ${c}`).join(", ") : "nothing"}`);
   if (p.activeRunsStopped) console.log(`    stops ${p.activeRunsStopped} active flow run(s) (moved; their unsent steps are deleted)`);
@@ -386,7 +448,7 @@ function runMoveAll() {
     plan.push({ keep, drop, p });
   }
 
-  console.log(`tenant ${slug} (#${tenant.id}), ${pairs.length} pair(s), ${apply ? "APPLY" : "dry run"}, MOVE_ALL (every row moves to the keep lead)`);
+  console.log(`tenant ${slug} (#${tenant.id}), ${pairs.length} pair(s), ${apply ? "APPLY" : "dry run"}, ${MODE} (every row moves to the keep lead)`);
   for (const { keep, drop, p } of plan) printPlan(keep, drop, p);
   if (unknown.length) refusals.push(`these tables refer to leads and the script does not know how to move them: ${unknown.join(", ")}`);
   if (refusals.length) {
@@ -404,7 +466,7 @@ function runMoveAll() {
   const ownerRows = (table, id) => rowsWhere(table, "owner_type = 'lead' AND owner_id = ?", id);
   const backup = {
     script: "merge-duplicate-dm-leads",
-    mode: "MOVE_ALL",
+    mode: MODE,
     tenant: slug,
     at: new Date().toISOString(),
     pairs: plan.map(({ keep, drop }) => {
@@ -421,7 +483,7 @@ function runMoveAll() {
     }),
   };
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  const backupFile = path.join(BACKUP_DIR, `merge-duplicate-dm-leads-move-all-${slug}-${backup.at.replace(/[:.]/g, "-")}.json`);
+  const backupFile = path.join(BACKUP_DIR, `merge-duplicate-dm-leads-${samePerson ? "same-person" : "move-all"}-${slug}-${backup.at.replace(/[:.]/g, "-")}.json`);
   fs.writeFileSync(backupFile, JSON.stringify(backup, null, 2));
   console.log(`backup written: ${backupFile}`);
 
@@ -516,7 +578,7 @@ function runMoveAll() {
       db.prepare("DELETE FROM leads WHERE id = ?").run(from);
       db.prepare("INSERT INTO activity_log (type, message, meta) VALUES (?, ?, ?)").run(
         "lead.merged",
-        `Duplicate lead #${from} joined to this lead (same enquiry, merge script, everything moved)`,
+        `Duplicate lead #${from} joined to this lead (${samePerson ? "same person" : "same enquiry"}, merge script, everything moved)`,
         JSON.stringify({ leadId: to, fromLeadId: from }),
       );
     }

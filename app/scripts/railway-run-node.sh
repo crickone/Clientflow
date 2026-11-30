@@ -7,6 +7,7 @@
 #   TENANT_SLUG=optimal-health PAIRS="12:34" bash scripts/railway-run-node.sh scripts/merge-duplicate-dm-leads.cjs   (dry run)
 #   APPLY=1 TENANT_SLUG=optimal-health PAIRS="12:34" bash scripts/railway-run-node.sh scripts/merge-duplicate-dm-leads.cjs   (writes)
 #   MOVE_ALL=1 TENANT_SLUG=optimal-health PAIRS="12:34" bash scripts/railway-run-node.sh scripts/merge-duplicate-dm-leads.cjs   (dry run, move everything; add APPLY=1 to write)
+#   SAME_PERSON=1 TENANT_SLUG=optimal-health PAIRS="12:34" bash scripts/railway-run-node.sh scripts/merge-duplicate-dm-leads.cjs   (dry run, any two leads that are the same person; add APPLY=1 to write)
 #
 # Why this exists: `railway run` injects env vars into a LOCAL process (it
 # reads the local data/ copy, not the volume), and the deployed standalone
@@ -19,7 +20,7 @@ set -euo pipefail
 file="${1:?usage: railway-run-node.sh <script.cjs>}"
 [[ -f "$file" ]] || { echo "no such file: $file" >&2; exit 1; }
 remote="/app/$file"
-PASS=(DRY_RUN TENANT_SLUG PAIRS APPLY MOVE_ALL)
+PASS=(DRY_RUN TENANT_SLUG PAIRS APPLY MOVE_ALL SAME_PERSON)
 
 env_prefix=""
 for v in "${PASS[@]}"; do
