@@ -56,4 +56,46 @@ ok(filterDirectory(people, { q: "087 000 0004" }).map((p) => p.whatsappId).join(
 ok(filterDirectory(people, { q: "LEAD@EXAMPLE" }).length === 1, "search by email");
 ok(parseFilter("nonsense") === "all" && parseFilter("whatsapp") === "whatsapp", "unknown filter is All");
 
+// Households: a shared phone or email does not make two different first names one person.
+{
+  const house: DirectoryRecord[] = [
+    { kind: "client", id: 1, name: "Anna Example", email: null, phone: "087 000 0101", lastAt: 10 },
+    { kind: "client", id: 2, name: "Brian Example", email: null, phone: "+353 87 000 0101", lastAt: 20 },
+  ];
+  const rows = buildDirectory(house);
+  ok(rows.length === 2, "two people sharing a phone with different first names are two rows");
+  ok(filterDirectory(rows, { q: "brian" }).map((p) => p.clientId).join() === "2", "search finds the second household member");
+  ok(filterDirectory(rows, { q: "anna" }).map((p) => p.clientId).join() === "1", "search finds the first household member");
+
+  const withWa = buildDirectory([...house, { kind: "whatsapp", id: 9, name: "Home", phone: "353870000101", lastAt: 5, hidden: false }]);
+  ok(withWa.length === 3, "a nameless WhatsApp contact on a shared phone does not merge the two people and, tied, stays on its own row");
+  ok(withWa.filter((p) => p.clientId != null).length === 2, "the two clients remain separate");
+
+  const viaEmail = buildDirectory([
+    { kind: "client", id: 1, name: "Anna Example", email: "home@example.com", phone: null, lastAt: 1 },
+    { kind: "client", id: 2, name: "Brian Example", email: "home@example.com", phone: "087 000 0102", lastAt: 2 },
+    { kind: "mailing", id: 3, name: null, email: "home@example.com", phone: "087 000 0102" },
+  ]);
+  ok(viaEmail.length === 2, "a nameless mailing row does not bridge two named people");
+  ok(viaEmail.find((p) => p.clientId === 2)!.mailingId === 3, "it joins the person it shares the most keys with");
+
+  const same = buildDirectory([
+    { kind: "client", id: 1, name: "Anna Example", email: null, phone: "087 000 0103", lastAt: 1 },
+    { kind: "lead", id: 5, name: "Anna Other", email: null, phone: "087 000 0103", stage: null, inboxOnly: false, createdAt: 1, lastAt: null },
+  ]);
+  ok(same.length === 1 && same[0].clientId === 1 && same[0].leadId === 5, "the same first name on a shared phone is one row");
+
+  const short = buildDirectory([
+    { kind: "client", id: 1, name: "Catherine Example", email: "cath@example.com", phone: null, lastAt: 1 },
+    { kind: "lead", id: 5, name: "Cath", email: "cath@example.com", phone: null, stage: null, inboxOnly: false, createdAt: 1, lastAt: null },
+  ]);
+  ok(short.length === 1, "Cath and Catherine are one row");
+
+  const lone = buildDirectory([
+    { kind: "client", id: 1, name: "Anna Example", email: null, phone: "087 000 0104", lastAt: 1 },
+    { kind: "whatsapp", id: 9, name: null, phone: "353870000104", lastAt: 5, hidden: false },
+  ]);
+  ok(lone.length === 1 && lone[0].whatsappId === 9, "a nameless WhatsApp contact joins the single person on its phone");
+}
+
 console.log(`directoryModel: ${n} checks passed.`);

@@ -19,6 +19,7 @@ import {
 } from "@/lib/db/schema";
 import type { TenantDb } from "@/lib/db/tenant";
 import { parseItems } from "@/lib/offers/model";
+import { describeRedemption } from "@/lib/payments/redemption";
 import { voucherTitle } from "@/lib/vouchers/model";
 import {
   dublinDayOf,
@@ -237,11 +238,12 @@ export function clientPaymentHistory(h: TenantDb, clientId: number): HistoryRow[
     const revenue = isRevenueMethod(p.paymentMethod);
     const cents = Math.round(p.amountEur * 100);
     if (!revenue && cents <= 0) continue;
+    const redemption = revenue ? null : describeRedemption(h, p);
     items.push({
       key: `payment:${p.id}`,
       atMs: p.createdAt.getTime(),
-      what: paymentWhat(h, p, names),
-      method: methodLabel(p.paymentMethod),
+      what: redemption?.detail ? redemption.detail : paymentWhat(h, p, names),
+      method: redemption ? redemption.method : methodLabel(p.paymentMethod),
       amountCents: cents,
       refundedCents: 0,
       state: "paid",

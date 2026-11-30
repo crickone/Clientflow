@@ -2,8 +2,10 @@
  * Pure: everyone in the system as one list, one row per person. Clients,
  * leads (including Inbox-only conversations), the email mailing list and the
  * business's WhatsApp contacts are joined when they share a phone number
- * (last 9 digits) or an email address, transitively. No DB, no server-only.
+ * (last 9 digits) or an email address and their first names are compatible
+ * (the same rule as people/samePersonModel). No DB, no server-only.
  */
+import { firstNameKey, firstNamesCompatible } from "@/lib/people/samePersonModel";
 
 export type DirectoryRecord =
   | { kind: "client"; id: number; name: string; email: string | null; phone: string | null; lastAt: number | null }
@@ -42,6 +44,8 @@ export interface Person {
   whatsappId: number | null;
   category: "client" | "lead" | "not_lead";
   whatsappOnly: boolean;
+  /** Every name on the row's records, so a search finds a household member who is not the display name. */
+  searchNames: string[];
 }
 
 /** The last 9 digits of a phone number (enough to tell numbers apart, whatever the prefix), or null. */
@@ -57,21 +61,116 @@ const emailKey = (email: string | null | undefined): string | null => {
 
 const maxOf = (a: number | null, b: number | null) => (a == null ? b : b == null ? a : Math.max(a, b));
 
-/** One row per person, newest message first, then by name. Hidden WhatsApp-only people are left out. */
+/** The first word of a record's name, or "" when it has no usable name (blank, a placeholder, a bare number). */
+function firstNameOf(r: DirectoryRecord): string {
+  // A WhatsApp contact's name is whatever is in the phone book ("Mum", "Gym"), so it never tells people apart.
+  if (r.kind === "whatsapp") return "";
+  const name = (r.name ?? "").trim();
+  if (!/\p{L}/u.test(name)) return "";
+  const first = name.split(/\s+/)[0];
+  return firstNameKey(first) ? first : "";
+}
+
+const keysOf = (r: DirectoryRecord): string[] => {
+  const out: string[] = [];
+  const p = phoneKey(r.phone);
+  if (p) out.push(`p:${p}`);
+  const e = r.kind === "whatsapp" ? null : emailKey(r.email);
+  if (e) out.push(`e:${e}`);
+  return out;
+};
+
+/**
+ * One row per person, newest message first, then by name. Hidden WhatsApp-only people are left out.
+ *
+ * Records are joined by the business's same-person rule (people/samePersonModel):
+ * a shared phone or email AND compatible first names, so two family members on
+ * one phone stay two people. A record with no usable name may join a named
+ * person by key but never bridges two named people. When it matches several
+ * named people it joins the one it shares the most keys with, and stays on its
+ * own row when two tie.
+ */
 export function buildDirectory(records: DirectoryRecord[]): Person[] {
-  // Union-find over record indexes, joined by shared phone or email.
   const parent = records.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const firsts = records.map(firstNameOf);
+  const keys = records.map(keysOf);
+
+  // Per group (by root): the first names in it and every key it holds.
+  const groupNames = new Map<number, string[]>();
+  const groupKeys = new Map<number, Set<string>>();
+  const namedIdx: number[] = [];
+  records.forEach((_, i) => {
+    if (!firsts[i]) return;
+    namedIdx.push(i);
+    groupNames.set(i, [firsts[i]]);
+    groupKeys.set(i, new Set(keys[i]));
+  });
+  const merge = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra === rb) return;
+    parent[rb] = ra;
+    groupNames.set(ra, [...(groupNames.get(ra) ?? []), ...(groupNames.get(rb) ?? [])]);
+    const ks = groupKeys.get(ra) ?? new Set<string>();
+    for (const k of groupKeys.get(rb) ?? []) ks.add(k);
+    groupKeys.set(ra, ks);
+    groupNames.delete(rb);
+    groupKeys.delete(rb);
+  };
+
+  // 1. Named records join when they share a key and every name in both groups is compatible.
+  const byKey = new Map<string, number[]>();
+  for (const i of namedIdx) {
+    for (const k of keys[i]) {
+      for (const j of byKey.get(k) ?? []) {
+        const ra = find(i);
+        const rb = find(j);
+        if (ra === rb) continue;
+        const na = groupNames.get(ra) ?? [];
+        const nb = groupNames.get(rb) ?? [];
+        if (na.every((x) => nb.every((y) => firstNamesCompatible(x, y)))) merge(ra, rb);
+      }
+      byKey.set(k, [...(byKey.get(k) ?? []), i]);
+    }
+  }
+
+  // 2. Nameless records attach to the named person they share the most keys with.
+  // Repeats because an attached record brings its own keys (a mailing row's phone joins a WhatsApp chat).
+  let pending = records.map((_, i) => i).filter((i) => !firsts[i]);
+  for (let changed = true; changed && pending.length; ) {
+    changed = false;
+    const rest: number[] = [];
+    for (const i of pending) {
+      const score = new Map<number, number>();
+      for (const [root, ks] of groupKeys) {
+        const n = keys[i].filter((k) => ks.has(k)).length;
+        if (n) score.set(root, n);
+      }
+      const ranked = [...score.entries()].sort((a, b) => b[1] - a[1]);
+      if (!ranked.length || (ranked.length > 1 && ranked[0][1] === ranked[1][1])) {
+        rest.push(i);
+        continue;
+      }
+      const root = ranked[0][0];
+      parent[i] = root;
+      const ks = groupKeys.get(root)!;
+      for (const k of keys[i]) ks.add(k);
+      changed = true;
+    }
+    pending = rest;
+  }
+
+  // 3. Nameless records left over join each other by key.
   const owner = new Map<string, number>();
-  records.forEach((r, i) => {
-    const keys = [phoneKey(r.phone), r.kind === "whatsapp" ? null : emailKey(r.email)].filter((k): k is string => !!k);
-    for (const k of keys) {
-      const tag = k.includes("@") ? `e:${k}` : `p:${k}`;
-      const seen = owner.get(tag);
-      if (seen == null) owner.set(tag, i);
+  for (const i of pending) {
+    for (const k of keys[i]) {
+      const seen = owner.get(k);
+      if (seen == null) owner.set(k, i);
       else parent[find(i)] = find(seen);
     }
-  });
+  }
+
   const groups = new Map<number, DirectoryRecord[]>();
   records.forEach((r, i) => {
     const root = find(i);
@@ -136,10 +235,11 @@ function toPerson(group: DirectoryRecord[]): Person | null {
     whatsappId: visibleWa?.id ?? null,
     category: client ? "client" : lead ? "lead" : "not_lead",
     whatsappOnly,
+    searchNames: [...new Set(group.map((r) => (r.name ?? "").trim()).filter(Boolean))],
   };
 }
 
-/** The people matching a filter and a search (name, phone digits, email). */
+/** The people matching a filter and a search (any record's name, phone digits, email). */
 export function filterDirectory(people: Person[], opts: { filter?: DirectoryFilter; q?: string }): Person[] {
   const filter = opts.filter ?? "all";
   const q = (opts.q ?? "").trim().toLowerCase();
@@ -151,7 +251,7 @@ export function filterDirectory(people: Person[], opts: { filter?: DirectoryFilt
     if (filter === "not_leads" && p.category !== "not_lead") return false;
     if (filter === "whatsapp" && !p.whatsappOnly) return false;
     if (!q) return true;
-    if (p.name.toLowerCase().includes(q) || (p.email ?? "").toLowerCase().includes(q)) return true;
+    if (p.name.toLowerCase().includes(q) || p.searchNames.some((n) => n.toLowerCase().includes(q)) || (p.email ?? "").toLowerCase().includes(q)) return true;
     return qDigits.length >= 3 && (p.phone ?? "").replace(/\D/g, "").includes(qDigits);
   });
 }

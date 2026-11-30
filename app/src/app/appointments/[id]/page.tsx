@@ -13,6 +13,8 @@ import {
   listPackagesForClient,
 } from "@/lib/queries";
 import { db, schema } from "@/lib/db";
+import { getCurrentTenantDb } from "@/lib/db/tenant";
+import { describeRedemption } from "@/lib/payments/redemption";
 import { eq } from "drizzle-orm";
 import { formatDate, formatEur, formatTime } from "@/lib/utils";
 import { getVenueType } from "@/lib/settings";
@@ -46,7 +48,8 @@ export default async function AppointmentDetail(
     .select()
     .from(schema.payments)
     .where(eq(schema.payments.appointmentId, id))
-    .all();
+    .all()
+    .map((p) => ({ ...p, redemption: describeRedemption(getCurrentTenantDb(), p) }));
 
   const today = new Date().toISOString().slice(0, 10);
   const activePackages = (
@@ -205,7 +208,10 @@ export default async function AppointmentDetail(
                 {apptPayments.map((p) => (
                   <tr key={p.id}>
                     <td>
-                      <Badge>{p.paymentMethod}</Badge>
+                      <Badge>{p.redemption ? p.redemption.method : p.paymentMethod}</Badge>
+                      {p.redemption?.detail ? (
+                        <span style={{ color: "var(--text-secondary)", marginLeft: 8 }}>{p.redemption.detail}</span>
+                      ) : null}
                     </td>
                     <td className="dt-num">{formatEur(p.amountEur)}</td>
                     <td>{formatDate(p.createdAt)}</td>
