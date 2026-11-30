@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import {
   CalendarPlus,
@@ -424,16 +424,18 @@ function TimeGrid({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: `56px repeat(${n}, minmax(196px, 1fr))`,
+          gridTemplateColumns: `56px repeat(${n}, minmax(var(--day-col-min), 1fr))`,
           gridTemplateRows: `auto repeat(${totalSlots}, minmax(${SLOT_PX}px, auto))`,
-          minWidth: n > 1 ? 56 + n * 196 : 360,
+          minWidth: n > 1 ? `calc(56px + ${n} * var(--day-col-min))` : 360,
           border: "1px solid var(--hairline)",
           borderRadius: "var(--radius)",
-          overflow: "hidden",
+          // clip, not hidden: hidden would make the grid its own scroller and
+          // stop the time gutter sticking while the week scrolls sideways.
+          overflow: "clip",
         }}
       >
         {/* header row */}
-        <div style={{ gridColumn: 1, gridRow: 1, borderBottom: "1px solid var(--hairline)" }} />
+        <div style={{ ...gutterSticky, gridColumn: 1, gridRow: 1, borderBottom: "1px solid var(--hairline)" }} />
         {days.map((d, i) => {
           const isToday = d === today;
           return (
@@ -484,6 +486,7 @@ function TimeGrid({
           <div
             key={`g-${h}`}
             style={{
+              ...gutterSticky,
               gridColumn: 1,
               gridRow: `${slotOf(h * 60) + 2} / span ${SLOTS_PER_HOUR}`,
               padding: "5px 8px 0 0",
@@ -550,6 +553,14 @@ function TimeGrid({
     </div>
   );
 }
+
+// The hour column stays in view while the week scrolls sideways.
+const gutterSticky: CSSProperties = {
+  position: "sticky",
+  left: 0,
+  zIndex: 3,
+  background: "var(--bg)",
+};
 
 function SessionCard({
   s,
