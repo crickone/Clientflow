@@ -64,7 +64,7 @@ export function ApprovalCard({ pending, busy, canApprove, onApprove, onApproveAl
         );
       })}
       {pending.actions
-        .filter((a) => a.name === "draft_ad_campaign" || a.name === "add_ad_to_campaign")
+        .filter((a) => a.name === "draft_ad_campaign" || a.name === "add_ad_to_campaign" || a.name === "add_video_ad_to_ad_set")
         .map((a, i) => (
           <div className="ax-appr-preview" key={`ad${i}`}>
             <AdApprovalPreview name={a.name} input={a.input} />

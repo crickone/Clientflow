@@ -11,6 +11,7 @@ import {
   linkMetaCampaign,
   listCampaignAdsLive,
   setAdSetsEndDate,
+  setAdSetsOptimisation,
   setMetaStatus,
   listAdCampaigns,
   refreshAdInsights,
@@ -34,7 +35,7 @@ import { titleFrom } from "@/lib/content-studio/title";
 import { AiCapError, assertAiAllowed } from "@/lib/ai/usage";
 import { listCarousels } from "@/lib/image/carousels";
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
-import { cleanMetaIds, type MetaLevel, type MetaStatusChange } from "@/lib/ads/controlsModel";
+import { AD_SET_OPTIMISATIONS, AD_SET_OPTIMISATION_LABEL, cleanMetaIds, isAdSetOptimisation, type MetaLevel, type MetaStatusChange } from "@/lib/ads/controlsModel";
 import { campaignIdForSpec } from "@/lib/ads/campaignLink";
 import { getCampaign } from "@/lib/campaigns/store";
 
@@ -351,6 +352,20 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: "set_ad_set_conversion_event",
+    description:
+      "Change what one or more ad sets optimise for on Meta (Meta ids from list_campaign_ads). Pixel events (view_content, initiate_checkout, purchase, lead, complete_registration, add_to_cart) keep the ad set's Pixel and settings and change only the event. landing_page_views and link_clicks change the optimisation goal; Meta allows those for some campaign objectives only and may refuse them on a Sales campaign. Budgets and ads are not changed; Meta's delivery re-learns. Works for any campaign on the business's ad account, including ones made in Meta Ads Manager.",
+    input_schema: {
+      type: "object",
+      properties: {
+        adSetIds: { type: "array", items: { type: "string" }, description: "Meta ad set ids, at most 50." },
+        event: { type: "string", enum: [...AD_SET_OPTIMISATIONS] },
+        names: { type: "array", items: { type: "string" }, description: "The ad sets' names, same order, for the approval card." },
+      },
+      required: ["adSetIds", "event"],
+    },
+  },
+  {
     name: "link_ad_campaign",
     description:
       "Make a Meta campaign part of a marketing campaign, so its lead-form leads land on that campaign's board and its ad spend counts on the campaign page. Works for any campaign on the business's ad account, launched here or made in Meta Ads Manager (Meta ids from list_campaign_ads or get_ad_account_performance; marketing campaign ids from get_campaign). Pass campaignId to link, or unlink true to unlink (exactly one of them). It applies to leads that come in after it is saved. Changes nothing on Meta.",
@@ -434,16 +449,30 @@ export async function listAdCampaignsTool(ctx: ToolContext): Promise<ToolResult>
 /** Newest first; duration (seconds) when the file can be read here. */
 async function libraryVideosForAds(): Promise<Array<{ id: number; name: string; durationSeconds: number | null; width: number | null; height: number | null; sizeMb: number }>> {
   const videos = listLibraryAssets().filter((a: { kind?: string | null }) => a.kind === "video").slice(0, 20);
-  return Promise.all(
-    videos.map(async (a) => ({
-      id: a.id,
-      name: a.label || a.originalName || `Video ${a.id}`,
-      durationSeconds: await videoDuration(a.filename),
-      width: a.width ?? null,
-      height: a.height ?? null,
-      sizeMb: Math.round((a.sizeBytes / 1024 / 1024) * 10) / 10,
-    })),
-  );
+  // At most three ffprobe runs at once.
+  const durationsOf = await mapLimit(videos, 3, (a) => videoDuration(a.filename));
+  return videos.map((a, i) => ({
+    id: a.id,
+    name: a.label || a.originalName || `Video ${a.id}`,
+    durationSeconds: durationsOf[i],
+    width: a.width ?? null,
+    height: a.height ?? null,
+    sizeMb: Math.round((a.sizeBytes / 1024 / 1024) * 10) / 10,
+  }));
+}
+
+/** `fn` over `items` with at most `limit` running at once, results in order. */
+export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
 
 /** Library files never change, so a duration read once is kept for the process. */
@@ -452,7 +481,11 @@ async function videoDuration(filename: string): Promise<number | null> {
   if (durations.has(filename)) return durations.get(filename)!;
   let d: number | null = null;
   try {
-    const p = await probe(libraryFilePath(filename));
+    // ffprobe reads only the header; 15 seconds is plenty, and a stuck run is not waited on.
+    const p = await Promise.race([
+      probe(libraryFilePath(filename)),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("ffprobe timed out")), 15_000).unref()),
+    ]);
     d = p.durationSeconds > 0 ? Math.round(p.durationSeconds * 10) / 10 : null;
   } catch {
     d = null;
@@ -630,6 +663,15 @@ export async function addVideoAdToAdSetTool(_ctx: ToolContext, input: Record<str
       linkUrl: str(input.linkUrl),
       cta: str(input.cta),
     });
+    if (r.alreadyThere) {
+      return {
+        text: JSON.stringify({
+          result: `An ad named "${String(input.name ?? "").trim()}" is already in "${r.adSetName}", so nothing new was made. To add another, give it a different name.`,
+          metaAdId: r.adId,
+          metaAdSetId: r.adSetId,
+        }),
+      };
+    }
     return {
       text: JSON.stringify({
         result: `Video ad "${String(input.name ?? "").trim()}" added to "${r.adSetName}"${r.copiedFrom ? ` with the link, button and text of "${r.copiedFrom.name}"` : ""}. Meta reviews new ads before they run, usually within a few hours.`,
@@ -728,6 +770,26 @@ export async function setAdEndDateTool(_ctx: ToolContext, input: Record<string, 
       text: JSON.stringify({
         result: `End date set to ${r.endsAt} on ${r.done.length} ad set${r.done.length === 1 ? "" : "s"}${r.failed.length ? `, ${r.failed.length} not changed` : ""}.`,
         changed: r.done,
+        notChanged: r.failed,
+      }),
+    };
+  } catch (e) {
+    return err(e);
+  }
+}
+
+/** WRITE: Meta re-learns delivery for the ad sets; budgets and ads are unchanged. */
+export async function setAdSetConversionEventTool(_ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
+  if (!isAdSetOptimisation(input.event)) return { text: JSON.stringify({ error: `event must be one of: ${AD_SET_OPTIMISATIONS.join(", ")}.` }) };
+  const ids = cleanMetaIds(input.adSetIds);
+  if (!ids.ok) return { text: JSON.stringify({ error: ids.error }) };
+  try {
+    const r = await setAdSetsOptimisation(ids.ids, input.event);
+    const to = AD_SET_OPTIMISATION_LABEL[input.event];
+    return {
+      text: JSON.stringify({
+        result: `${r.done.length} ad set${r.done.length === 1 ? "" : "s"} now optimise for ${to}${r.failed.length ? `, ${r.failed.length} not changed` : ""}. Meta re-learns delivery.`,
+        changed: r.done.map((d) => ({ ...d, change: `from ${d.from} to ${d.to}` })),
         notChanged: r.failed,
       }),
     };

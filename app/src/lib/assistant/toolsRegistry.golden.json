@@ -47,6 +47,17 @@
     "email_receipt": {
       "receiptNumber": "R-000123",
       "clientName": "Jane Doe"
+    },
+    "set_ad_set_conversion_event": {
+      "adSetIds": [
+        "1001",
+        "1002"
+      ],
+      "event": "view_content",
+      "names": [
+        "Massage - women",
+        "HBOT - women"
+      ]
     }
   },
   "frozenWriteTools": [
@@ -104,6 +115,7 @@
     "set_ad_placements",
     "set_ads_status",
     "set_ad_end_date",
+    "set_ad_set_conversion_event",
     "link_ad_campaign",
     "set_offer_sale_dates",
     "set_offers_on_sale",
@@ -313,8 +325,8 @@
       "Add the ad (unnamed) to ad set 1 of ad campaign #? (on a live campaign it runs once Meta approves it)"
     ],
     "add_video_ad_to_ad_set": [
-      "Add video ad \"Black Friday video\" to ad set \"Massage - women\" (copies link, button and text from \"BF square\")",
-      "Add video ad (unnamed) to ad set #?"
+      "Add video ad \"Black Friday video\" to ad set \"Massage - women\" (copies link, button and text from \"BF square\"); it runs once Meta approves it and spends from that ad set's budget",
+      "Add video ad (unnamed) to ad set #?; it runs once Meta approves it and spends from that ad set's budget"
     ],
     "set_ad_placements": [
       "Show ad campaign #4 on ?",
@@ -327,6 +339,10 @@
     "set_ad_end_date": [
       "End 0 ad sets on ?",
       "End 0 ad sets on ?"
+    ],
+    "set_ad_set_conversion_event": [
+      "Change what 2 ad sets optimise for to View content: \"Massage - women\", \"HBOT - women\" (Meta re-learns; budgets and ads unchanged)",
+      "Change what 0 ad sets optimise for to ? (Meta re-learns; budgets and ads unchanged)"
     ],
     "link_ad_campaign": [
       "Link Meta campaign #? to \"Summer\" so its leads and spend show there",

@@ -74,6 +74,43 @@ function sizeOf(file: string): number {
   }
 }
 
+/** How many unfinished uploads one business may have at once. */
+export const MAX_OPEN_UPLOADS = 3;
+
+function openUploadsOf(tenantId: number): number {
+  let n = 0;
+  try {
+    for (const f of fs.readdirSync(uploadsDir())) {
+      if (!f.endsWith(".json")) continue;
+      try {
+        if ((JSON.parse(fs.readFileSync(path.join(uploadsDir(), f), "utf8")) as VideoUploadMeta).tenantId === tenantId) n++;
+      } catch {
+        // a half-written or swept file
+      }
+    }
+  } catch {
+    // no folder yet
+  }
+  return n;
+}
+
+/**
+ * One piece or finish at a time per upload, in this process: a piece resent
+ * while the first is still being written, or a double finish, waits its turn
+ * and then sees the file as the first one left it.
+ */
+const locks = new Map<string, Promise<unknown>>();
+function withLock<T>(uploadId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = locks.get(uploadId) ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  const tail = run.catch(() => undefined);
+  locks.set(uploadId, tail);
+  void tail.then(() => {
+    if (locks.get(uploadId) === tail) locks.delete(uploadId);
+  });
+  return run;
+}
+
 /** Start an upload: checks the type and size, and returns the id the pieces go to. */
 export function startVideoUpload(
   tenantId: number,
@@ -83,6 +120,9 @@ export function startVideoUpload(
   const checked = checkVideoUpload(input);
   if (!checked.ok) throw new VideoUploadError(checked.error);
   sweepStale(now);
+  if (openUploadsOf(tenantId) >= MAX_OPEN_UPLOADS) {
+    throw new VideoUploadError(`${MAX_OPEN_UPLOADS} videos are already uploading. Wait for one to finish, then attach this one.`, 429);
+  }
   const uploadId = crypto.randomBytes(12).toString("hex");
   const meta: VideoUploadMeta = { tenantId, name: checked.name, type: checked.type, size: checked.size, createdAt: now };
   fs.writeFileSync(partPath(uploadId), Buffer.alloc(0));
@@ -96,7 +136,17 @@ export function startVideoUpload(
  * status 409 and `received`). A piece larger than the limit, or one that
  * would take the file past its declared size, is refused and cut back off.
  */
-export async function appendVideoChunk(
+export function appendVideoChunk(
+  tenantId: number,
+  uploadId: string,
+  offset: number,
+  body: ReadableStream<Uint8Array> | Readable | null,
+): Promise<{ received: number; size: number }> {
+  if (!UPLOAD_ID.test(uploadId)) return Promise.reject(new VideoUploadError("That upload was not found.", 404));
+  return withLock(uploadId, () => appendLocked(tenantId, uploadId, offset, body));
+}
+
+async function appendLocked(
   tenantId: number,
   uploadId: string,
   offset: number,
@@ -140,20 +190,34 @@ export async function appendVideoChunk(
  * "video") under a name made here, never the uploaded one, with its width and
  * height when ffprobe can read them. Returns the library row.
  */
-export async function finishVideoUpload(tenantId: number, uploadId: string) {
+export function finishVideoUpload(tenantId: number, uploadId: string) {
+  if (!UPLOAD_ID.test(uploadId)) return Promise.reject(new VideoUploadError("That upload was not found.", 404));
+  return withLock(uploadId, () => finishLocked(tenantId, uploadId));
+}
+
+async function finishLocked(tenantId: number, uploadId: string) {
+  // A second finish finds the upload gone: "not found", never a raw file error.
   const meta = readMeta(tenantId, uploadId);
   const part = partPath(uploadId);
+  if (!fs.existsSync(part)) throw new VideoUploadError("That upload was not found. Attach the video again.", 404);
   const have = sizeOf(part);
   if (have !== meta.size) throw new VideoUploadError(`The video is not all here yet (${have} of ${meta.size} bytes).`, 409, have);
   const ext = meta.type === "video/quicktime" ? ".mov" : meta.type === "video/webm" ? ".webm" : ".mp4";
   const filename = `vid-${Date.now()}-${crypto.randomBytes(4).toString("hex")}${ext}`;
   const dest = path.join(libraryDir(), filename);
-  fs.renameSync(part, dest);
+  try {
+    fs.renameSync(part, dest);
+  } catch {
+    throw new VideoUploadError("That upload was not found. Attach the video again.", 404);
+  }
   fs.rmSync(metaPath(uploadId), { force: true });
   let width: number | null = null;
   let height: number | null = null;
   try {
-    const p = await probe(dest);
+    const p = await Promise.race([
+      probe(dest),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("ffprobe timed out")), 30_000).unref()),
+    ]);
     // A phone clip recorded on its side: report it the way it plays.
     const turned = p.rotation === 90 || p.rotation === 270;
     width = turned ? p.height : p.width;

@@ -82,6 +82,17 @@ function ok(name: string, cond: boolean) {
   const madeFiles: string[] = [];
   const cleanup = () => {
     for (const f of madeFiles) fs.rmSync(f, { force: true });
+    // Unfinished uploads these businesses left behind.
+    const uploadsDir = path.join(library.libraryDir(), ".uploads");
+    for (const f of fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir) : []) {
+      if (!f.endsWith(".json")) continue;
+      try {
+        const t = (JSON.parse(fs.readFileSync(path.join(uploadsDir, f), "utf8")) as { tenantId: number }).tenantId;
+        if (t === tid || t === otherTid) for (const ext of [".json", ".part"]) fs.rmSync(path.join(uploadsDir, f.replace(/\.json$/, ext)), { force: true });
+      } catch {
+        // best effort
+      }
+    }
     controlSqlite.prepare("DELETE FROM facebook_pages WHERE page_id = ?").run(PAGE);
     for (const t of [tid, otherTid]) {
       controlSqlite.prepare("DELETE FROM meta_grants WHERE tenant_id = ?").run(t);
@@ -122,7 +133,20 @@ function ok(name: string, cond: boolean) {
     "610": { id: "610", name: "HBOT - everyone", account_id: "77", campaign_id: "510", optimization_goal: "OFFSITE_CONVERSIONS" },
     "901": { id: "901", name: "not ours", account_id: "99", campaign_id: "900", optimization_goal: "LINK_CLICKS" },
     "1001": { id: "1001", name: "BF square", account_id: "77", campaign_id: "500", adset_id: "600", creative: { id: "C1001" } },
-    "1101": { id: "1101", name: "HBOT image", account_id: "77", campaign_id: "510", adset_id: "610", creative: { id: "C1101" }, tracking_specs: [{ "action.type": ["offsite_conversion"], fb_pixel: ["555"] }] },
+    // Tracking as Ads Manager sets it: the Pixel plus the old ad's own post and Page engagement.
+    "1101": {
+      id: "1101",
+      name: "HBOT image",
+      account_id: "77",
+      campaign_id: "510",
+      adset_id: "610",
+      creative: { id: "C1101" },
+      tracking_specs: [
+        { "action.type": ["offsite_conversion"], fb_pixel: ["555"] },
+        { "action.type": ["post_engagement"], page: [PAGE], post: ["9990001"] },
+        { "action.type": ["link_click"], post: ["9990001"], "post.wall": [PAGE] },
+      ],
+    },
     "1999": { id: "1999", name: "stranger", account_id: "99", campaign_id: "900", adset_id: "901", creative: { id: "C1999" } },
     C1001: {
       id: "C1001",
@@ -139,16 +163,45 @@ function ok(name: string, cond: boolean) {
       asset_feed_spec: { bodies: [{ text: "HBOT main text" }, { text: "second" }], titles: [{ text: "HBOT headline" }], link_urls: [{ website_url: "https://example.com/hbot" }], call_to_action_types: ["BOOK_NOW"] },
     },
   };
-  const OPTIONAL = new Set(["tracking_specs", "url_tags", "instagram_user_id", "asset_feed_spec", "object_story_spec"]);
+  const OPTIONAL = new Set(["tracking_specs", "url_tags", "instagram_user_id", "asset_feed_spec", "object_story_spec", "is_dynamic_creative", "effective_object_story_id"]);
   const posts: Array<{ path: string; body: Record<string, string> }> = [];
+  /** Ads made through the fake, by ad set: what GET <adset>/ads lists. */
+  const madeAds: Array<{ id: string; name: string; adset_id: string }> = [];
   const statusReads: Record<string, number> = {};
   let videos = 0;
   let n = 0;
+  /** Per-case behaviour: answer a request before the default fake does (return undefined to pass). */
+  const hooks: { before?: (url: URL, init: RequestInit | undefined, form: Record<string, string> | null, chunk: number | null) => Promise<Response | undefined> | Response | undefined } = {};
+  /** Resumable uploads seen: host, phases and piece sizes. */
+  const resumable: Array<{ host: string; phase: string; fields: Record<string, string>; chunkBytes: number | null }> = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     const parts = url.pathname.split("/").filter(Boolean).slice(1);
     const [id, edge] = parts;
+    let form: Record<string, string> | null = null;
+    let chunk: number | null = null;
+    if (init?.body instanceof FormData) {
+      form = {};
+      for (const [k, v] of init.body.entries()) {
+        if (typeof v === "string") form[k] = v;
+        else chunk = (v as Blob).size;
+      }
+      delete form.access_token;
+    }
+    const hooked = await hooks.before?.(url, init, form, chunk);
+    if (hooked) return hooked;
+    if (form && edge === "advideos") {
+      resumable.push({ host: url.host, phase: form.upload_phase, fields: form, chunkBytes: chunk });
+      const size = Number(resumable.filter((r) => r.phase === "start").at(-1)?.fields.file_size ?? 0);
+      const WIN = 20 * 1024 * 1024;
+      if (form.upload_phase === "start") return json({ upload_session_id: `S${videos + 1}`, video_id: `V${++videos}`, start_offset: "0", end_offset: String(Math.min(size, WIN)) });
+      if (form.upload_phase === "transfer") {
+        const next = Number(form.start_offset) + (chunk ?? 0);
+        return json({ start_offset: String(next), end_offset: String(Math.min(size, next + WIN)) });
+      }
+      return json({ success: true });
+    }
     if (init?.method === "POST") {
       const body = Object.fromEntries(new URLSearchParams(String(init.body)));
       delete body.access_token;
@@ -156,8 +209,16 @@ function ok(name: string, cond: boolean) {
       if (edge === "advideos") return json({ id: `V${++videos}` });
       if (edge === "adimages") return json({ images: { still: { hash: `H${++n}` } } });
       if (edge === "adcreatives") return json({ id: `CR${++n}` });
-      if (edge === "ads") return json({ id: `AD${++n}` });
+      if (edge === "ads") {
+        const ad = { id: `AD${++n}`, name: body.name, adset_id: body.adset_id };
+        madeAds.push(ad);
+        return json({ id: ad.id });
+      }
       return json({ success: true });
+    }
+    if (edge === "ads" && objects[id]?.optimization_goal) {
+      const seeded = Object.values(objects).filter((o) => o.adset_id === id).map((o) => ({ id: o.id, name: o.name, effective_status: "ACTIVE" }));
+      return json({ data: [...seeded, ...madeAds.filter((a) => a.adset_id === id).map((a) => ({ id: a.id, name: a.name, effective_status: "PENDING_REVIEW" }))] });
     }
     if (/^V\d+$/.test(id)) {
       if (edge === "thumbnails") return json({ data: [{ uri: "https://meta.example/t-other.jpg", is_preferred: false }, { uri: "https://meta.example/t-pref.jpg", is_preferred: true }] });
@@ -282,7 +343,8 @@ function ok(name: string, cond: boolean) {
       ok("Ads Manager: Meta's preferred thumbnail when no still", amOss.video_data.image_url === "https://meta.example/t-pref.jpg" && !("image_hash" in amOss.video_data));
       ok("Ads Manager: url tags added", amCr.body.url_tags === spec.AD_URL_TAGS && amOss.page_id === PAGE);
       const amAd = posts.find((p) => p.path === "act_77/ads")!;
-      ok("Ads Manager: in ad set 610 with the Pixel tracking", amAd.body.adset_id === "610" && JSON.parse(amAd.body.tracking_specs)[0].fb_pixel[0] === "555" && am.metaAdId === `AD${n}`);
+      const tracked = JSON.parse(amAd.body.tracking_specs) as Array<Record<string, string[]>>;
+      ok("Ads Manager: in ad set 610 with only the Pixel tracking", amAd.body.adset_id === "610" && tracked.length === 1 && tracked[0].fb_pixel[0] === "555" && am.metaAdId === `AD${n}`);
       ok("Ads Manager: the AdonisAgent plan untouched", service.getAdCampaign(cid)!.spec.adSets[0].ads.length === 2);
 
       // overrides win; the same video is not uploaded twice
@@ -312,7 +374,169 @@ function ok(name: string, cond: boolean) {
       ok("a photo is not a video", /not a video/.test(notVideo.error ?? "") && posts.length === 0);
       const nothingToCopy = JSON.parse((await tools.executeTool("add_video_ad_to_ad_set", { adSetId: "610", videoAssetId: videoId, name: "x" }, ctx)).text) as { error?: string };
       ok("no ad to copy and no texts: asks for them", /copyFromAdId/.test(nothingToCopy.error ?? "") && !posts.some((p) => p.path.endsWith("/ads")));
+
+      // ════ review fixes (2026-11-30) ════
+      const addVideo = async (input: Record<string, unknown>) => JSON.parse((await tools.executeTool("add_video_ad_to_ad_set", input, ctx)).text) as { result?: string; error?: string; metaAdId?: string };
+      const newVideo = (name: string, bytes: Buffer | number, mime = "video/mp4") => {
+        const ext = mime === "video/webm" ? ".webm" : ".mp4";
+        const filename = `vid-${Date.now()}-${Math.random().toString(16).slice(2, 10)}${ext}`;
+        const file = library.libraryFilePath(filename);
+        if (typeof bytes === "number") {
+          fs.writeFileSync(file, Buffer.alloc(0));
+          fs.truncateSync(file, bytes); // sparse: no memory, no disk
+        } else fs.writeFileSync(file, bytes);
+        madeFiles.push(file);
+        return library.addLibraryAsset({ filename, originalName: name, mimeType: mime, kind: "video", sizeBytes: typeof bytes === "number" ? bytes : bytes.length, width: null, height: null, label: null }).id;
+      };
+      Object.assign(objects, {
+        "620": { id: "620", name: "Dynamic", account_id: "77", campaign_id: "510", optimization_goal: "OFFSITE_CONVERSIONS", is_dynamic_creative: true },
+        "630": { id: "630", name: "Leads", account_id: "77", campaign_id: "510", optimization_goal: "LEAD_GENERATION" },
+        "1102": { id: "1102", name: "Boosted post", account_id: "77", campaign_id: "510", adset_id: "610", creative: { id: "C1102" } },
+        "1103": { id: "1103", name: "Engagement only", account_id: "77", campaign_id: "510", adset_id: "610", creative: { id: "C1001" }, tracking_specs: [{ "action.type": ["post_engagement"], page: [PAGE], post: ["9990002"] }] },
+        "1301": { id: "1301", name: "Lead image", account_id: "77", campaign_id: "510", adset_id: "630", creative: { id: "C1301" } },
+        C1102: { id: "C1102", effective_object_story_id: `${PAGE}_9990003` },
+        C1301: { id: "C1301", object_story_spec: { page_id: PAGE }, asset_feed_spec: { bodies: [{ text: "Lead text" }], titles: [{ text: "Lead head" }], link_urls: [{ website_url: "https://fb.me/" }], call_to_action_types: ["SIGN_UP"] } },
+      });
+
+      // A large video goes up in Meta's resumable pieces, read from disk.
+      const big = 51 * 1024 * 1024;
+      const bigId = newVideo("big.mp4", big);
+      posts.length = 0;
+      resumable.length = 0;
+      const bigAd = await addVideo({ adSetId: "610", videoAssetId: bigId, name: "Big video", copyFromAdId: "1101" });
+      const phases = resumable.map((r) => r.phase);
+      ok("resumable: added", /added to "HBOT - everyone"/.test(bigAd.result ?? ""));
+      ok("resumable: on the video host", resumable.every((r) => r.host === "graph-video.facebook.com"));
+      ok("resumable: start, three pieces, finish", phases.join(",") === "start,transfer,transfer,transfer,finish" && resumable[0].fields.file_size === String(big));
+      const MB20 = 20 * 1024 * 1024;
+      ok("resumable: Meta's windows followed", resumable.filter((r) => r.phase === "transfer").map((r) => `${r.fields.start_offset}:${r.chunkBytes}`).join(",") === `0:${MB20},${MB20}:${MB20},${2 * MB20}:${big - 2 * MB20}`);
+      ok("resumable: finish names the session", resumable.at(-1)!.fields.upload_session_id === resumable.filter((r) => r.phase === "transfer")[0].fields.upload_session_id);
+      ok("resumable: no link upload", !posts.some((p) => p.path === "act_77/advideos"));
+      const bigVideoId = `V${videos}`;
+      ok("resumable: the creative uses that video", JSON.parse(posts.find((p) => p.path === "act_77/adcreatives")!.body.object_story_spec).video_data.video_id === bigVideoId);
+
+      // WebM is turned into MP4 first; a broken one is refused plainly.
+      const webmSrc = path.join(library.libraryDir(), `test-src-${Date.now()}.webm`);
+      madeFiles.push(webmSrc);
+      spawnSync(ffmpeg, ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=2", "-c:v", "libvpx-vp9", webmSrc], { timeout: 60_000 });
+      const webm = fs.readFileSync(webmSrc);
+      const webmId = newVideo("clip.webm", webm, "video/webm");
+      resumable.length = 0;
+      const webmAd = await addVideo({ adSetId: "610", videoAssetId: webmId, name: "WebM video", copyFromAdId: "1101" });
+      const sent = Number(resumable.find((r) => r.phase === "start")?.fields.file_size ?? 0);
+      ok("webm: added as MP4", /added/.test(webmAd.result ?? "") && sent > 0 && sent !== webm.length);
+      const brokenWebm = newVideo("broken.webm", Buffer.from("not a webm"), "video/webm");
+      posts.length = 0;
+      const broken = await addVideo({ adSetId: "610", videoAssetId: brokenWebm, name: "Broken", copyFromAdId: "1101" });
+      ok("webm: broken refused plainly, nothing made", /could not be turned into MP4/.test(broken.error ?? "") && !posts.some((p) => p.path === "act_77/ads"));
+
+      // Meta's processing refusal names its reason; a retry uploads afresh.
+      const codecId = newVideo("codec.mp4", clip);
+      let failStatus = true;
+      hooks.before = (url) => {
+        if (failStatus && url.searchParams.get("fields") === "status") {
+          failStatus = false;
+          return new Response(JSON.stringify({ status: { video_status: "processing", uploading_phase: { status: "complete" }, processing_phase: { status: "error", errors: [{ code: 1363008, message: "Unsupported codec." }] } } }));
+        }
+        return undefined;
+      };
+      posts.length = 0;
+      const refused = await addVideo({ adSetId: "610", videoAssetId: codecId, name: "Codec video", copyFromAdId: "1101" });
+      ok("status: Meta's reason named", /Unsupported codec/.test(refused.error ?? "") && !posts.some((p) => p.path === "act_77/ads"));
+      const retried = await addVideo({ adSetId: "610", videoAssetId: codecId, name: "Codec video", copyFromAdId: "1101" });
+      ok("status: retry uploads afresh", /added/.test(retried.result ?? "") && posts.filter((p) => p.path === "act_77/advideos").length === 2);
+      hooks.before = undefined;
+
+      // A Meta call that hangs is given up; a network failure is plain.
+      service.META_TIMEOUT.ms = 50;
+      hooks.before = (url, init) => {
+        if (url.pathname.endsWith("/610") && url.searchParams.get("fields") === "is_dynamic_creative,optimization_goal") {
+          return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)));
+        }
+        return undefined;
+      };
+      // AbortSignal.timeout's timer does not hold the process open; the server's does not need it to.
+      const keepAlive = setInterval(() => undefined, 1000);
+      const hung = await addVideo({ adSetId: "610", videoAssetId: videoId, name: "Hung", copyFromAdId: "1101" });
+      clearInterval(keepAlive);
+      ok("timeout: plain message", /did not answer in time/.test(hung.error ?? ""));
+      service.META_TIMEOUT.ms = 120_000;
+      hooks.before = (url) => {
+        if (url.pathname.endsWith("/610") && url.searchParams.get("fields") === "is_dynamic_creative,optimization_goal") throw new TypeError("fetch failed");
+        return undefined;
+      };
+      const offline = await addVideo({ adSetId: "610", videoAssetId: videoId, name: "Offline", copyFromAdId: "1101" });
+      ok("network: plain message", /Could not reach Meta/.test(offline.error ?? ""));
+      hooks.before = undefined;
+
+      // A double approval makes one ad; a later repeat makes none.
+      posts.length = 0;
+      const [a1, a2] = await Promise.all([
+        addVideo({ adSetId: "610", videoAssetId: videoId, name: "Twin video", copyFromAdId: "1101" }),
+        addVideo({ adSetId: "610", videoAssetId: videoId, name: "Twin video", copyFromAdId: "1101" }),
+      ]);
+      ok("double approve: one ad", posts.filter((p) => p.path === "act_77/ads").length === 1 && a1.metaAdId === a2.metaAdId && Boolean(a1.metaAdId));
+      const again = await addVideo({ adSetId: "610", videoAssetId: videoId, name: "twin video", copyFromAdId: "1101" });
+      ok("repeat: nothing new, said plainly", /already in "HBOT - everyone"/.test(again.result ?? "") && posts.filter((p) => p.path === "act_77/ads").length === 1);
+
+      // Edge cases refused before anything is sent.
+      posts.length = 0;
+      const dyn = await addVideo({ adSetId: "620", videoAssetId: videoId, name: "Dyn", copyFromAdId: "1101" });
+      ok("dynamic creative ad set refused", /dynamic creative/.test(dyn.error ?? "") && posts.length === 0);
+      const postAd = await addVideo({ adSetId: "610", videoAssetId: videoId, name: "From post", copyFromAdId: "1102" });
+      ok("existing-post ad: asks for the texts", /runs an existing Page post/.test(postAd.error ?? "") && posts.length === 0);
+      const leadAd = await addVideo({ adSetId: "630", videoAssetId: videoId, name: "Lead video", copyFromAdId: "1301" });
+      ok("lead ad without its form id refused", /which form/.test(leadAd.error ?? "") && posts.length === 0);
+      await addVideo({ adSetId: "610", videoAssetId: videoId, name: "No pixel", copyFromAdId: "1103" });
+      ok("engagement-only tracking: sent without tracking_specs", posts.filter((p) => p.path === "act_77/ads").length === 1 && !("tracking_specs" in posts.find((p) => p.path === "act_77/ads")!.body));
+
+      // ── chat upload: lock, double finish, cap, sweep ──
+      const small = Buffer.from("abcd");
+      const u1 = upload.startVideoUpload(tid, { name: "a.mp4", type: "video/mp4", size: 4 });
+      await upload.appendVideoChunk(tid, u1.uploadId, 0, Readable.from([small]));
+      const fins = await Promise.allSettled([upload.finishVideoUpload(tid, u1.uploadId), upload.finishVideoUpload(tid, u1.uploadId)]);
+      const won = fins.find((f) => f.status === "fulfilled") as PromiseFulfilledResult<{ filename: string }> | undefined;
+      const lost = fins.find((f) => f.status === "rejected") as PromiseRejectedResult | undefined;
+      if (won) madeFiles.push(library.libraryFilePath(won.value.filename));
+      ok("double finish: one row, the other a plain not found", Boolean(won) && lost?.reason instanceof upload.VideoUploadError && lost.reason.status === 404);
+      const open = [1, 2, 3].map(() => upload.startVideoUpload(tid, { name: "b.mp4", type: "video/mp4", size: 10 }).uploadId);
+      const capped = (() => { try { upload.startVideoUpload(tid, { name: "c.mp4", type: "video/mp4", size: 10 }); return null; } catch (e) { return e as InstanceType<typeof upload.VideoUploadError>; } })();
+      ok("cap: a fourth open upload refused", capped?.status === 429 && /already uploading/.test(capped.message));
+      ok("cap: another business is not counted", Boolean(upload.startVideoUpload(otherTid, { name: "d.mp4", type: "video/mp4", size: 10 }).uploadId));
+      const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+      const uploads = path.join(library.libraryDir(), ".uploads");
+      for (const id of open) for (const ext of [".part", ".json"]) fs.utimesSync(path.join(uploads, id + ext), old, old);
+      ok("sweep: day-old part files go at the next start", Boolean(upload.startVideoUpload(tid, { name: "e.mp4", type: "video/mp4", size: 10 }).uploadId) && open.every((id) => !fs.existsSync(path.join(uploads, `${id}.part`))));
     });
+
+    // ── pure: Meta's statuses, windows, tracking ──
+    const mv = requireLocal("./metaVideoModel") as typeof import("./metaVideoModel");
+    ok("verdict: ready", mv.videoStatusVerdict({ video_status: "ready" }).state === "ready");
+    ok("verdict: processing waits", mv.videoStatusVerdict({ video_status: "processing", uploading_phase: { status: "complete" } }).state === "wait");
+    ok("verdict: expired and upload_failed refuse", mv.videoStatusVerdict({ video_status: "expired" }).state === "failed" && mv.videoStatusVerdict({ video_status: "upload_failed" }).state === "failed");
+    const upErr = mv.videoStatusVerdict({ video_status: "processing", uploading_phase: { status: "error", errors: [{ message: "File is corrupt." }] } });
+    ok("verdict: an upload step error names Meta's words", upErr.state === "failed" && upErr.reason === "File is corrupt.");
+    ok("window: bad offsets refused", "error" in mv.transferWindow({ start_offset: "10", end_offset: "5" }, 100) && "error" in mv.transferWindow({ start_offset: "0", end_offset: "200" }, 100));
+    ok("window: done when they meet", "done" in mv.transferWindow({ start_offset: "100", end_offset: "100" }, 100) && (mv.transferWindow({ start_offset: "100", end_offset: "100" }, 100) as { done: boolean }).done);
+    ok("tracking: dataset kept, engagement dropped", JSON.stringify(mv.pixelTrackingSpecs([{ "action.type": ["offsite_conversion"], dataset: ["7"] }, { "action.type": ["post_engagement"], post: ["1"] }])) === '[{"action.type":["offsite_conversion"],"dataset":["7"]}]' && mv.pixelTrackingSpecs([{ "action.type": ["link_click"], post: ["1"] }]) === null);
+    ok("copy: existing post detected", copy.copyableCreative({ effective_object_story_id: "1_2" }).fromExistingPost && !copy.copyableCreative({ effective_object_story_id: "1_2", object_story_spec: { link_data: { message: "m" } } }).fromExistingPost);
+
+    // ── at most three ffprobe runs at once ──
+    const { mapLimit } = requireLocal("../agents/tools.ads") as typeof import("../agents/tools.ads");
+    let running = 0;
+    let peak = 0;
+    const doubled = await mapLimit([1, 2, 3, 4, 5, 6, 7], 3, async (x) => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 5));
+      running--;
+      return x * 2;
+    });
+    ok("mapLimit: three at most, order kept", peak === 3 && doubled.join(",") === "2,4,6,8,10,12,14");
+
+    // ── long ad writes are approved in the chat only ──
+    const { CHAT_ONLY_WRITE_TOOLS } = requireLocal("../assistant/chatOnlyTools") as typeof import("../assistant/chatOnlyTools");
+    ok("execute route refuses the video ad tool", CHAT_ONLY_WRITE_TOOLS.has("add_video_ad_to_ad_set") && CHAT_ONLY_WRITE_TOOLS.has("add_ad_to_campaign"));
 
     // ── copyCreative, pure ──
     const lead = copy.copyableCreative({ object_story_spec: { page_id: "1", video_data: { message: "m", title: "t", call_to_action: { type: "SIGN_UP", value: { lead_gen_form_id: "42" } } } } });
@@ -328,7 +552,7 @@ function ok(name: string, cond: boolean) {
     ok(
       "card",
       tools.summarizeToolAction("add_video_ad_to_ad_set", { name: "BF video", adSetName: "Massage - women", copyFromAdName: "BF square", adSetId: "600" }) ===
-        'Add video ad "BF video" to ad set "Massage - women" (copies link, button and text from "BF square")',
+        'Add video ad "BF video" to ad set "Massage - women" (copies link, button and text from "BF square"); it runs once Meta approves it and spends from that ad set\'s budget',
     );
   } finally {
     cleanup();

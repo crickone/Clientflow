@@ -154,3 +154,88 @@ export function statusWord(effective: string | null | undefined): string {
       return String(effective).toLowerCase().replace(/_/g, " ");
   }
 }
+
+// ── What an ad set optimises for ─────────────────────────────────────────
+
+/**
+ * What an ad set can be told to optimise for. The pixel events keep the ad
+ * set on OFFSITE_CONVERSIONS and change promoted_object.custom_event_type;
+ * the last two are optimisation goals of their own, which Meta allows for
+ * some campaign objectives only (a Sales campaign usually refuses them).
+ */
+export const AD_SET_OPTIMISATIONS = [
+  "view_content",
+  "initiate_checkout",
+  "purchase",
+  "lead",
+  "complete_registration",
+  "add_to_cart",
+  "landing_page_views",
+  "link_clicks",
+] as const;
+export type AdSetOptimisation = (typeof AD_SET_OPTIMISATIONS)[number];
+
+export const AD_SET_OPTIMISATION_LABEL: Record<AdSetOptimisation, string> = {
+  view_content: "View content",
+  initiate_checkout: "Initiate checkout",
+  purchase: "Purchase",
+  lead: "Lead",
+  complete_registration: "Complete registration",
+  add_to_cart: "Add to cart",
+  landing_page_views: "Landing page views",
+  link_clicks: "Link clicks",
+};
+
+/** The Pixel event (promoted_object.custom_event_type) for each pixel optimisation. */
+export const PIXEL_EVENT_OF: Partial<Record<AdSetOptimisation, string>> = {
+  view_content: "CONTENT_VIEW",
+  initiate_checkout: "INITIATED_CHECKOUT",
+  purchase: "PURCHASE",
+  lead: "LEAD",
+  complete_registration: "COMPLETE_REGISTRATION",
+  add_to_cart: "ADD_TO_CART",
+};
+
+const GOAL_OF: Partial<Record<AdSetOptimisation, string>> = {
+  landing_page_views: "LANDING_PAGE_VIEWS",
+  link_clicks: "LINK_CLICKS",
+};
+
+export function isAdSetOptimisation(v: unknown): v is AdSetOptimisation {
+  return typeof v === "string" && (AD_SET_OPTIMISATIONS as readonly string[]).includes(v);
+}
+
+/** A readable name for what an ad set optimises for now, from Meta's fields. */
+export function describeOptimisation(goal: string | null | undefined, promoted: Record<string, unknown> | null | undefined): string {
+  const g = String(goal ?? "");
+  const event = typeof promoted?.custom_event_type === "string" ? promoted.custom_event_type : "";
+  if (g === "OFFSITE_CONVERSIONS" && event) {
+    const key = (Object.keys(PIXEL_EVENT_OF) as AdSetOptimisation[]).find((k) => PIXEL_EVENT_OF[k] === event);
+    return key ? AD_SET_OPTIMISATION_LABEL[key] : event.toLowerCase().replace(/_/g, " ");
+  }
+  const key = (Object.keys(GOAL_OF) as AdSetOptimisation[]).find((k) => GOAL_OF[k] === g);
+  if (key) return AD_SET_OPTIMISATION_LABEL[key];
+  return g ? g.toLowerCase().replace(/_/g, " ") : "unknown";
+}
+
+/**
+ * The fields to POST on an ad set to make it optimise for `target`. A pixel
+ * event keeps every other promoted_object key (pixel_id, smart_pse_enabled,
+ * ...) and only swaps custom_event_type; fallbackPixelId is used when the ad
+ * set has no pixel yet. Null pixel = cannot optimise for a pixel event.
+ */
+export function optimisationParams(
+  target: AdSetOptimisation,
+  promoted: Record<string, unknown> | null | undefined,
+  fallbackPixelId: string | null,
+): { ok: true; params: Record<string, unknown> } | { ok: false; error: string } {
+  const goal = GOAL_OF[target];
+  if (goal) return { ok: true, params: { optimization_goal: goal } };
+  const event = PIXEL_EVENT_OF[target]!;
+  const base = promoted && typeof promoted === "object" ? { ...promoted } : {};
+  if (!base.pixel_id) {
+    if (!fallbackPixelId) return { ok: false, error: "This ad set has no Meta Pixel, so it cannot optimise for a Pixel event. Add the Pixel to the website first: Website, Domains, Tracking." };
+    base.pixel_id = fallbackPixelId;
+  }
+  return { ok: true, params: { optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: { ...base, custom_event_type: event } } };
+}

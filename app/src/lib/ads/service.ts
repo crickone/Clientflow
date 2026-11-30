@@ -23,6 +23,7 @@ import { getCampaign } from "@/lib/campaigns/store";
 import { writeMetaCampaignLink } from "./campaignLink";
 import { actionCount, resultKindFor, RESULT_LABEL, reviewStateOf } from "@/lib/ads/accountInsightsModel";
 import {
+  AD_SET_OPTIMISATION_LABEL,
   adSetIndexOf,
   checkEndDate,
   checkOwnership,
@@ -30,14 +31,19 @@ import {
   dropAd,
   dropAdSet,
   META_STATUS,
+  describeOptimisation,
+  optimisationParams,
+  PIXEL_EVENT_OF,
   sameAdAccount,
   statusWord,
+  type AdSetOptimisation,
   type MetaLevel,
   type MetaObjectInfo,
   type MetaStatusChange,
 } from "./controlsModel";
 import {
   AD_URL_TAGS,
+  CONVERSION_EVENTS,
   PIXEL_OBJECTIVES,
   RETARGET_LABEL,
   websiteAudienceRule,
@@ -64,13 +70,14 @@ import {
   validateSpec,
   type AdSpec,
   type CampaignSpec,
+  type ConversionEvent,
   type InterestRef,
   type Objective,
   type VideoAsset,
 } from "./spec";
 import path from "node:path";
 import os from "node:os";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import ffmpegStatic from "ffmpeg-static";
 import { adVersionSizes, getAdCreative } from "./creatives";
 import { signRenderToken, renderTokensConfigured } from "@/lib/social/renderToken";
@@ -78,6 +85,7 @@ import { getAppBaseUrl } from "@/lib/appUrl";
 import { getProject, uploadDir } from "@/lib/video/projects";
 import { adCreatives } from "@/lib/db/schema";
 import { copyableCreative, ctaForPlan, hasDestination, mergeCallToAction, type MetaCreativeRead } from "./copyCreative";
+import { pixelTrackingSpecs, RESUMABLE_MIN_BYTES, transferWindow, videoStatusVerdict, type MetaVideoStatus } from "./metaVideoModel";
 
 /**
  * The ads manager's side effects: Meta Marketing API calls with the tenant's
@@ -181,8 +189,42 @@ async function graph<T = Record<string, unknown>>(method: "GET" | "POST" | "DELE
   const qs = new URLSearchParams(flat);
   const res =
     method === "GET"
-      ? await fetch(`${GRAPH_BASE}/${path}?${qs}`)
-      : await fetch(`${GRAPH_BASE}/${path}`, { method, body: qs });
+      ? await metaFetch(path, `${GRAPH_BASE}/${path}?${qs}`, {})
+      : await metaFetch(path, `${GRAPH_BASE}/${path}`, { method, body: qs });
+  return readGraph<T>(res, method, path, params);
+}
+
+/** How long one Meta request may take before it is given up. Tests shorten it. */
+export const META_TIMEOUT = { ms: 120_000 };
+
+/** fetch with a time limit; a network failure or timeout becomes a plain AdsError. */
+async function metaFetch(path: string, url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(META_TIMEOUT.ms) });
+  } catch (e) {
+    const where = path.replace(/^act_\d+\//, "act_*/");
+    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+    console.error(`[ads] Meta request ${where} failed: ${e instanceof Error ? `${e.name} ${e.message}` : String(e)}`);
+    throw new AdsError(timedOut ? "Meta did not answer in time. Try again in a few minutes." : "Could not reach Meta. Check the connection and try again.");
+  }
+}
+
+/**
+ * POST to Meta as multipart form data (a piece of a video upload), with the
+ * same time limit and error handling as graph(). `host` is the Graph base to
+ * use (video uploads go to graph-video.facebook.com).
+ */
+async function graphMultipart<T = Record<string, unknown>>(base: string, path: string, token: string, fields: Record<string, string>, file?: { field: string; name: string; bytes: Uint8Array }): Promise<T> {
+  const form = new FormData();
+  form.set("access_token", token);
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  if (file) form.set(file.field, new Blob([file.bytes as BlobPart]), file.name);
+  const res = await metaFetch(path, `${base}/${path}`, { method: "POST", body: form });
+  return readGraph<T>(res, "POST", path, fields);
+}
+
+/** Meta's answer, or its refusal as an AdsError (logged with the codes, never the token). */
+async function readGraph<T>(res: Response, method: "GET" | "POST" | "DELETE", path: string, params: Record<string, unknown>): Promise<T> {
   const json = (await res.json().catch(() => ({}))) as T & {
     error?: { message?: string; error_user_msg?: string; error_user_title?: string; code?: number; error_subcode?: number; fbtrace_id?: string; error_data?: unknown };
   };
@@ -321,30 +363,67 @@ export const VIDEO_PROCESSING = { intervalMs: 5000, maxWaitMs: 10 * 60 * 1000 };
 
 /**
  * Wait until Meta has processed an uploaded video (a creative made on an
- * unprocessed video is refused). Throws Meta's refusal, or a plain timeout
- * that names the video so the next try reuses the upload.
+ * unprocessed video is refused). Reads the overall status and the upload and
+ * processing steps; a refusal names Meta's own reason. Times out plainly.
  */
 async function waitForVideo(videoId: string, token: string, label: string): Promise<void> {
   const deadline = Date.now() + VIDEO_PROCESSING.maxWaitMs;
   for (;;) {
-    const st = await graph<{ status?: { video_status?: string } }>("GET", videoId, token, { fields: "status" });
-    const v = st.status?.video_status;
-    if (v === "ready") return;
-    if (v === "error") throw new AdsError(`Meta could not process the video "${label}". Check it plays, then upload it again.`);
+    const st = await graph<{ status?: MetaVideoStatus }>("GET", videoId, token, { fields: "status" });
+    const verdict = videoStatusVerdict(st.status);
+    if (verdict.state === "ready") return;
+    if (verdict.state === "failed") throw new AdsError(`Meta could not take the video "${label}": ${verdict.reason} Check it plays, then try again.`);
     if (Date.now() >= deadline) {
-      throw new AdsError(`Meta is still processing the video "${label}" (video ${videoId}). Try again in a few minutes; the upload is kept.`);
+      throw new AdsError(`Meta is still processing the video "${label}". Try again in a few minutes.`);
     }
     await new Promise((r) => setTimeout(r, VIDEO_PROCESSING.intervalMs));
   }
 }
 
+const FFMPEG = (ffmpegStatic as unknown as string) || "ffmpeg";
+
+/** Run ffmpeg without blocking the server; false when it fails or runs past `timeoutMs` (then it is stopped). */
+function runFfmpeg(args: string[], timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    let done = false;
+    const child = spawn(FFMPEG, args, { stdio: "ignore" });
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      child.kill("SIGKILL");
+      resolve(false);
+    }, timeoutMs);
+    child.on("error", () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(false);
+    });
+    child.on("close", (code) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(code === 0);
+    });
+  });
+}
+
+/** WebM to MP4 (H.264 + AAC), which every Meta placement takes. A temp file the caller removes; null when it cannot be made. */
+async function transcodeToMp4(src: string): Promise<string | null> {
+  const out = path.join(os.tmpdir(), `advideo-${Date.now()}-${Math.random().toString(36).slice(2)}.mp4`);
+  const ok = await runFfmpeg(["-y", "-i", src, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", out], 15 * 60 * 1000);
+  if (ok && fs.existsSync(out) && fs.statSync(out).size > 0) return out;
+  fs.rmSync(out, { force: true });
+  return null;
+}
+
 /** A still from one second into a local video, uploaded as an ad image; its hash, or null when no still could be taken. */
 async function uploadStill(adAccountId: string, token: string, local: string): Promise<string | null> {
   const still = path.join(os.tmpdir(), `adthumb-${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`);
-  spawnSync((ffmpegStatic as unknown as string) || "ffmpeg", ["-y", "-ss", "1", "-i", local, "-frames:v", "1", "-update", "1", "-q:v", "3", still]);
+  await runFfmpeg(["-y", "-ss", "1", "-i", local, "-frames:v", "1", "-update", "1", "-q:v", "3", still], 30_000);
   if (!fs.existsSync(still) || fs.statSync(still).size === 0) {
     // A clip shorter than a second: its first frame.
-    spawnSync((ffmpegStatic as unknown as string) || "ffmpeg", ["-y", "-i", local, "-frames:v", "1", "-update", "1", "-q:v", "3", still]);
+    await runFfmpeg(["-y", "-i", local, "-frames:v", "1", "-update", "1", "-q:v", "3", still], 30_000);
   }
   if (!fs.existsSync(still) || fs.statSync(still).size === 0) {
     fs.rmSync(still, { force: true });
@@ -368,38 +447,93 @@ async function uploadStill(adAccountId: string, token: string, local: string): P
 const libraryVideoUploads = new Map<string, string>();
 
 /** The library video's file and kind checked, before anything is sent to Meta. */
-function libraryVideoFile(assetId: number): { name: string; file: string; filename: string } {
+function libraryVideoFile(assetId: number): { name: string; file: string; filename: string; webm: boolean } {
   const asset = Number.isInteger(assetId) && assetId > 0 ? getLibraryAsset(assetId) : null;
   if (!asset) throw new AdsError(`Video #${assetId} is not in your library. Attach it in the chat or upload it in Content Studio.`);
   if (asset.kind !== "video") throw new AdsError(`#${assetId} in your library is not a video.`);
   const file = libraryFilePath(asset.filename);
   if (!fs.existsSync(file)) throw new AdsError(`The video "${asset.originalName ?? assetId}" is missing its file. Upload it again.`);
-  return { name: asset.label || asset.originalName || `Video ${assetId}`, file, filename: asset.filename };
+  const webm = asset.mimeType === "video/webm" || /\.webm$/i.test(asset.filename);
+  return { name: asset.label || asset.originalName || `Video ${assetId}`, file, filename: asset.filename, webm };
+}
+
+/** Meta's host for video uploads in pieces. */
+const VIDEO_GRAPH_BASE = GRAPH_BASE.replace("://graph.facebook.com", "://graph-video.facebook.com");
+
+/**
+ * Meta's resumable upload: start with the file size, send each piece Meta asks
+ * for (read from disk one window at a time, never the whole file), then
+ * finish. A piece that fails is sent once more. Returns the video id.
+ */
+async function uploadResumable(adAccountId: string, token: string, file: string, name: string): Promise<string> {
+  const size = fs.statSync(file).size;
+  const path_ = `${adAccountId}/advideos`;
+  const start = await graphMultipart<{ upload_session_id?: string; video_id?: string; start_offset?: string; end_offset?: string }>(VIDEO_GRAPH_BASE, path_, token, { upload_phase: "start", file_size: String(size) });
+  if (!start.upload_session_id || !start.video_id) throw new AdsError("Meta did not start the video upload.");
+  const session = start.upload_session_id;
+  let win = transferWindow(start, size);
+  const fd = await fs.promises.open(file, "r");
+  try {
+    for (let pieces = 0; ; pieces++) {
+      if ("error" in win) throw new AdsError(win.error);
+      if (win.done) break;
+      if (pieces > 20_000) throw new AdsError("The video upload did not finish.");
+      const bytes = Buffer.alloc(win.end - win.start);
+      await fd.read(bytes, 0, bytes.length, win.start);
+      const fields = { upload_phase: "transfer", upload_session_id: session, start_offset: String(win.start) };
+      const piece = { field: "video_file_chunk", name: `${name}.part`, bytes };
+      let r: { start_offset?: string; end_offset?: string };
+      try {
+        r = await graphMultipart(VIDEO_GRAPH_BASE, path_, token, fields, piece);
+      } catch (e) {
+        if (!(e instanceof AdsError)) throw e;
+        r = await graphMultipart(VIDEO_GRAPH_BASE, path_, token, fields, piece);
+      }
+      win = transferWindow(r, size);
+    }
+  } finally {
+    await fd.close();
+  }
+  await graphMultipart(VIDEO_GRAPH_BASE, path_, token, { upload_phase: "finish", upload_session_id: session, title: name });
+  return start.video_id;
 }
 
 /**
- * Send a video from the business's library to the ad account: by a signed
- * link Meta fetches itself (the same scheme as Content Studio video ads, so
- * nothing large is held in memory), wait for Meta to process it, then give
- * it a thumbnail: a still taken here, else Meta's own preferred thumbnail.
+ * Send a video from the business's library to the ad account, wait for Meta
+ * to process it, then give it a thumbnail: a still taken here, else Meta's
+ * own preferred thumbnail. A small MP4 or MOV goes by a signed link Meta
+ * fetches itself; a large one (RESUMABLE_MIN_BYTES) goes up in Meta's
+ * resumable pieces, read from disk. WebM is turned into MP4 first.
  */
 async function uploadLibraryVideo(adAccountId: string, token: string, assetId: number): Promise<VideoAsset> {
-  const { name, file, filename } = libraryVideoFile(assetId);
-  if (!renderTokensConfigured()) throw new AdsError("Video upload is not configured on the server (SOCIAL_TOKEN_SECRET or EMAIL_TOKEN_SECRET missing).");
+  const { name, file, filename, webm } = libraryVideoFile(assetId);
   const tenantId = getCurrentTenant().id;
   const key = `${tenantId}:${adAccountId}:${assetId}`;
   let videoId = libraryVideoUploads.get(key) ?? null;
-  if (!videoId) {
-    const signed = signRenderToken({ tenantId, filename: `lib-${filename}` }, 6 * 60 * 60 * 1000);
-    const url = `${getAppBaseUrl()}/api/social/video/${encodeURIComponent(signed!)}`;
-    videoId = (await graph<{ id: string }>("POST", `${adAccountId}/advideos`, token, { file_url: url, name })).id;
-    libraryVideoUploads.set(key, videoId);
-  }
   try {
+    if (!videoId) {
+      if (webm) {
+        const mp4 = await transcodeToMp4(file);
+        if (!mp4) throw new AdsError(`The WebM video "${name}" could not be turned into MP4 for Meta. Export it as MP4 and attach it again.`);
+        try {
+          videoId = await uploadResumable(adAccountId, token, mp4, name);
+        } finally {
+          fs.rmSync(mp4, { force: true });
+        }
+      } else if (fs.statSync(file).size >= RESUMABLE_MIN_BYTES) {
+        videoId = await uploadResumable(adAccountId, token, file, name);
+      } else {
+        if (!renderTokensConfigured()) throw new AdsError("Video upload is not configured on the server (SOCIAL_TOKEN_SECRET or EMAIL_TOKEN_SECRET missing).");
+        const signed = signRenderToken({ tenantId, filename: `lib-${filename}` }, 6 * 60 * 60 * 1000);
+        const url = `${getAppBaseUrl()}/api/social/video/${encodeURIComponent(signed!)}`;
+        videoId = (await graph<{ id: string }>("POST", `${adAccountId}/advideos`, token, { file_url: url, name })).id;
+      }
+      libraryVideoUploads.set(key, videoId);
+    }
     await waitForVideo(videoId, token, name);
   } catch (e) {
-    // Refused by Meta: the next try uploads afresh. Still processing: it reuses this one.
-    if (e instanceof AdsError && !/still processing/.test(e.message)) libraryVideoUploads.delete(key);
+    // Refused, failed or slow: the next try uploads afresh.
+    libraryVideoUploads.delete(key);
     throw e;
   }
   const thumbnailHash = await uploadStill(adAccountId, token, file).catch(() => null);
@@ -1107,6 +1241,64 @@ export async function setAdSetsEndDate(adSetIds: string[], endAt: string): Promi
   return { ...result, endsAt: first.iso };
 }
 
+export interface OptimisationChangeResult {
+  done: Array<{ id: string; name: string; from: string; to: string }>;
+  failed: Array<{ id: string; name: string; error: string }>;
+}
+
+/**
+ * Change what ad sets optimise for on Meta, by their Meta ids (any campaign
+ * on the business's ad account, Ads Manager ones too). Ownership is checked
+ * first, all or nothing. A pixel event keeps the ad set's promoted_object
+ * (pixel_id, smart_pse_enabled, ...) and swaps only custom_event_type; landing
+ * page views and link clicks are optimisation goals Meta allows for some
+ * objectives only, and its refusal is passed on as it is. Budgets and ads are
+ * not touched; Meta re-learns. When every ad set of an AdonisAgent Sales
+ * campaign moves to one of its conversion events, the saved plan follows.
+ */
+export async function setAdSetsOptimisation(adSetIds: string[], target: AdSetOptimisation): Promise<OptimisationChangeResult> {
+  const token = requireToken();
+  const infos = await checkedObjects("ad_set", adSetIds, token);
+  const fallbackPixel = pixelFor(getCurrentTenant().id)?.pixelId ?? null;
+  const to = AD_SET_OPTIMISATION_LABEL[target];
+  const result: OptimisationChangeResult = { done: [], failed: [] };
+  for (const info of infos) {
+    try {
+      const cur = await graph<{ optimization_goal?: string; promoted_object?: Record<string, unknown> }>("GET", info.id, token, { fields: "optimization_goal,promoted_object" });
+      const p = optimisationParams(target, cur.promoted_object ?? null, fallbackPixel);
+      if (!p.ok) throw new AdsError(p.error);
+      await graph("POST", info.id, token, p.params);
+      result.done.push({ id: info.id, name: info.name, from: describeOptimisation(cur.optimization_goal, cur.promoted_object), to });
+    } catch (e) {
+      result.failed.push({ id: info.id, name: info.name, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  if (result.done.length === 0 && result.failed.length) {
+    const msgs = [...new Set(result.failed.map((f) => f.error))];
+    throw new AdsError(msgs.join(" "));
+  }
+  // An AdonisAgent Sales campaign stores one conversion event for the whole
+  // campaign: it follows only when every ad set in its plan moved.
+  const event = PIXEL_EVENT_OF[target];
+  const doneIds = new Set(result.done.map((d) => d.id));
+  const campaignIds = [...new Set(infos.filter((i) => doneIds.has(i.id) && i.campaignId).map((i) => i.campaignId!))];
+  for (const metaCampaignId of campaignIds) {
+    const row = rowForMetaCampaign(metaCampaignId);
+    if (!row || row.spec.objective !== "sales" || !event || !(CONVERSION_EVENTS as readonly string[]).includes(event)) continue;
+    const planSets = (row.metaIds.adSets ?? []).map((s) => s.adSetId).filter(Boolean);
+    if (planSets.length === 0 || !planSets.every((id) => doneIds.has(id))) continue;
+    update(row.id, { spec: JSON.stringify({ ...row.spec, conversionEvent: event as ConversionEvent }) });
+  }
+  if (result.done.length) {
+    await logActivity(
+      "ads.ad_set.optimisation",
+      `Optimising for ${to} on ${result.done.map((d) => `"${d.name}" (was ${d.from})`).join(", ")}`.slice(0, 500),
+      { metaIds: result.done.map((d) => d.id), event: target },
+    );
+  }
+  return result;
+}
+
 export interface AddVideoToAdSetInput {
   /** The Meta ad set the new ad goes in (any campaign on the business's ad account, Ads Manager ones too). */
   adSetId: string;
@@ -1131,6 +1323,8 @@ export interface AddVideoToAdSetResult {
   copiedFrom: { id: string; name: string } | null;
   /** The AdonisAgent campaign whose plan gained the ad, when the ad set is in one. */
   adonisCampaignId: number | null;
+  /** An ad of this name was already in the ad set, so nothing new was made. */
+  alreadyThere?: boolean;
 }
 
 /**
@@ -1143,7 +1337,26 @@ export interface AddVideoToAdSetResult {
  * swapped in. The ad is created ACTIVE inside the ad set and spends from its
  * existing budget once Meta approves it.
  */
-export async function addLibraryVideoAdToAdSet(input: AddVideoToAdSetInput): Promise<AddVideoToAdSetResult> {
+/**
+ * Runs in flight, by business, ad set and ad name: a second approval of the
+ * same card while the first is still uploading waits for the first and gets
+ * its answer, so it cannot make a second ad. Once done, the name check on
+ * Meta (an ad of that name already in the ad set) covers later repeats.
+ */
+const videoAdsInFlight = new Map<string, Promise<AddVideoToAdSetResult>>();
+
+export function addLibraryVideoAdToAdSet(input: AddVideoToAdSetInput): Promise<AddVideoToAdSetResult> {
+  const key = `${getCurrentTenant().id}:${String(input.adSetId ?? "").trim()}:${String(input.name ?? "").trim().toLowerCase()}`;
+  const running = videoAdsInFlight.get(key);
+  if (running) return running;
+  const p = addVideoAdOnce(input).finally(() => videoAdsInFlight.delete(key));
+  videoAdsInFlight.set(key, p);
+  return p;
+}
+
+const LEAD_GOALS = new Set(["LEAD_GENERATION", "QUALITY_LEAD"]);
+
+async function addVideoAdOnce(input: AddVideoToAdSetInput): Promise<AddVideoToAdSetResult> {
   const name = String(input.name ?? "").trim().slice(0, 200);
   if (!name) throw new AdsError("Give the new ad a name.");
   const setIds = cleanMetaIds([input.adSetId]);
@@ -1154,9 +1367,22 @@ export async function addLibraryVideoAdToAdSet(input: AddVideoToAdSetInput): Pro
   const [set] = await checkedObjects("ad_set", setIds.ids, token);
   const acct = connectedAdAccountIds().find((a) => sameAdAccount(a, set.accountId));
   if (!acct) throw new AdsError("That ad set is not on this business's ad account.");
+  const setRead = await graph<{ is_dynamic_creative?: boolean; optimization_goal?: string }>("GET", set.id, token, { fields: "is_dynamic_creative,optimization_goal" });
+  if (setRead.is_dynamic_creative) {
+    throw new AdsError(`The ad set "${set.name}" uses dynamic creative, and Meta allows only one ad in it, so a video ad cannot be added there. Pick another ad set.`);
+  }
+
+  // An ad of this name already in the ad set: a repeat of this approval (or a
+  // name in use). Nothing new is made.
+  const existing = await graph<{ data?: Array<{ id: string; name?: string; effective_status?: string }> }>("GET", `${set.id}/ads`, token, { fields: "id,name,effective_status", limit: "500" });
+  const same = (existing.data ?? []).find((a) => (a.name ?? "").trim().toLowerCase() === name.toLowerCase() && a.effective_status !== "DELETED" && a.effective_status !== "ARCHIVED");
+  if (same) {
+    const row = set.campaignId ? rowForMetaCampaign(set.campaignId) : null;
+    return { adId: same.id, adSetId: set.id, adSetName: set.name, copiedFrom: null, adonisCampaignId: row?.id ?? null, alreadyThere: true };
+  }
 
   let copied = copyableCreative(null);
-  let trackingSpecs: unknown = undefined;
+  let trackingSpecs: ReturnType<typeof pixelTrackingSpecs> = null;
   let copiedFrom: AddVideoToAdSetResult["copiedFrom"] = null;
   if (input.copyFromAdId) {
     const adIds = cleanMetaIds([input.copyFromAdId]);
@@ -1166,10 +1392,11 @@ export async function addLibraryVideoAdToAdSet(input: AddVideoToAdSetInput): Pro
     const adRead = await graph<{ creative?: { id?: string }; tracking_specs?: unknown }>("GET", src.id, token, { fields: "creative,tracking_specs" });
     if (!adRead.creative?.id) throw new AdsError(`Meta did not say what the ad "${src.name}" shows.`);
     const creative = await graph<MetaCreativeRead>("GET", adRead.creative.id, token, {
-      fields: "object_story_spec,asset_feed_spec,url_tags,instagram_user_id",
+      fields: "object_story_spec,asset_feed_spec,url_tags,instagram_user_id,effective_object_story_id",
     });
     copied = copyableCreative(creative);
-    trackingSpecs = adRead.tracking_specs;
+    // Only the Pixel / dataset entries: the post and Page ones name the old ad's own post.
+    trackingSpecs = pixelTrackingSpecs(adRead.tracking_specs);
     copiedFrom = { id: src.id, name: src.name };
   }
 
@@ -1182,9 +1409,19 @@ export async function addLibraryVideoAdToAdSet(input: AddVideoToAdSetInput): Pro
   const missing = [!message && "main text", !title && "headline", !(callToAction && hasDestination(callToAction.value)) && "button with its link"].filter(Boolean);
   if (missing.length) {
     throw new AdsError(
+      copiedFrom && copied.fromExistingPost
+        ? `The ad "${copiedFrom.name}" runs an existing Page post, so its text and link cannot be copied. Give the main text, headline, link and button for the new ad.`
+        : copiedFrom
+          ? `The ad "${copiedFrom.name}" has no ${missing.join(", ")} Meta would show. Give ${missing.join(" and ")} for the new ad.`
+          : `Give the ${missing.join(", ")} for the new ad, or name an ad in that ad set to copy them from (copyFromAdId).`,
+    );
+  }
+  // A lead form ad set needs the form: copied from an ad that names it.
+  if (LEAD_GOALS.has(setRead.optimization_goal ?? "") && !callToAction!.value.lead_gen_form_id) {
+    throw new AdsError(
       copiedFrom
-        ? `The ad "${copiedFrom.name}" has no ${missing.join(", ")} Meta would show. Give ${missing.join(" and ")} for the new ad.`
-        : `Give the ${missing.join(", ")} for the new ad, or name an ad in that ad set to copy them from (copyFromAdId).`,
+        ? `The ad set "${set.name}" collects leads with an instant form, but Meta did not say which form "${copiedFrom.name}" uses. Name another ad in that ad set to copy.`
+        : `The ad set "${set.name}" collects leads with an instant form. Name an ad in it to copy (copyFromAdId), so the video ad uses the same form.`,
     );
   }
 
@@ -1200,7 +1437,7 @@ export async function addLibraryVideoAdToAdSet(input: AddVideoToAdSetInput): Pro
   const params = buildVideoCreativeParams({ name, pageId, instagramUserId: igUserId, video, message: message!, title: title!, description, callToAction: callToAction! });
   const creativeId = (await graph<{ id: string }>("POST", `${acct}/adcreatives`, token, { ...params, url_tags: copied.urlTags ?? AD_URL_TAGS })).id;
   const adParams: Record<string, unknown> = { name, adset_id: set.id, creative: { creative_id: creativeId }, status: "ACTIVE" };
-  if (Array.isArray(trackingSpecs) && trackingSpecs.length) adParams.tracking_specs = trackingSpecs;
+  if (trackingSpecs) adParams.tracking_specs = trackingSpecs;
   const adId = (await graph<{ id: string }>("POST", `${acct}/ads`, token, adParams)).id;
 
   // An AdonisAgent campaign's saved plan gains the ad, lined up with its Meta id.
