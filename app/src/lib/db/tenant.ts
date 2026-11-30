@@ -2205,6 +2205,19 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     console.error("[db] therapies slot pattern migration failed:", err);
   }
 
+  // Daily treatment limits (schema.ts dayLimits, lib/scheduling/dayLimits).
+  // Additive; idempotent. No rows = no limits: today's behaviour.
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS day_limits (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      weekday          INTEGER,
+      date             TEXT,
+      therapy_ids_json TEXT NOT NULL DEFAULT '[]',
+      max_bookings     INTEGER NOT NULL,
+      created_at       INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
+  `);
+
   // WhatsApp bridge: provider id + delivery status on lead_messages.
   try {
     const cols = sqlite

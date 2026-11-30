@@ -8,6 +8,8 @@ import { demandForTherapies, demandResolver, resourceLimits } from "./scheduling
 import { firstStaffShortfall, staffShortfallReason } from "./scheduling/staffDemand";
 import { staffCoverFor, staffingForTherapies, staffingResolver } from "./scheduling/rotaRepo";
 import { gapResolver, patternForTherapies } from "./scheduling/slotPatternRepo";
+import { endsTooCloseToClosing } from "./scheduling/slotPattern";
+import { dayLimitRefusal } from "./scheduling/dayLimitRepo";
 
 /**
  * Convert "HH:mm" to minutes from midnight.
@@ -66,6 +68,18 @@ export function blockOutsForDate(dateIso: string): BlockOut[] {
 export interface OverlapCheckResult {
   ok: boolean;
   reason?: string;
+  /**
+   * Set on a refusal staff may override ("Book anyway"): a full daily limit
+   * ("day_limit") or a turnaround that runs past closing ("near_closing").
+   * Absent on every other refusal. Adonis never overrides.
+   */
+  code?: "day_limit" | "near_closing";
+  canOverride?: true;
+}
+
+export interface BookingCheckOptions {
+  /** Staff chose "Book anyway": skip the closing rule and the daily limits. Never set for Adonis. */
+  override?: boolean;
 }
 
 /**
@@ -80,6 +94,13 @@ export interface OverlapCheckResult {
  * the business buffer. A start OFF the treatment's start grid is NOT refused
  * here: staff typing a time by hand can book an exception. The places that
  * OFFER times (booking screen, Adonis) keep to the grid themselves.
+ *
+ * Two rules staff may override (`opts.override`, the booking screen's "Book
+ * anyway"): the closing rule (start + duration + turnaround <= closing,
+ * ./scheduling/slotPattern) and the daily treatment limits
+ * (./scheduling/dayLimits). Their refusals carry `canOverride`. Every other
+ * refusal is checked first and wins, so "Book anyway" never books over a
+ * clash.
  */
 export function checkBookingSlot(
   dateIso: string,
@@ -87,6 +108,7 @@ export function checkBookingSlot(
   durationMinutes: number,
   therapyIds: number[] = [],
   excludeAppointmentId?: number,
+  opts: BookingCheckOptions = {},
 ): OverlapCheckResult {
   const startMin = hmToMin(startTime);
   const endMin = startMin + durationMinutes;
@@ -178,6 +200,23 @@ export function checkBookingSlot(
     });
     if (short) return { ok: false, reason: staffShortfallReason(short) };
   }
+
+  if (opts.override) return { ok: true };
+
+  // 5. Closing rule: the turnaround after the session ends by closing too.
+  if (endsTooCloseToClosing(startMin, durationMinutes, buffer, closeMin)) {
+    return {
+      ok: false,
+      reason: `Finishes too close to closing: it needs ${buffer} minutes' turnaround before ${oh.close ?? "23:59"}.`,
+      code: "near_closing",
+      canOverride: true,
+    };
+  }
+
+  // 6. Daily treatment limits, counted over the day's bookings (cancelled
+  //    ones left out). The booking being moved does not count against itself.
+  const limited = dayLimitRefusal(dateIso, dow, therapyIds, existing, excludeAppointmentId);
+  if (limited) return { ok: false, reason: limited, code: "day_limit", canOverride: true };
 
   return { ok: true };
 }

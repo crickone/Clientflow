@@ -20,6 +20,8 @@ const MAX_DURATION = 24 * 60;
  * /api/appointments runs (opening hours, block-outs, resource limits, buffer,
  * and the staff rule when the rota is on), so a time shown as free is a time
  * the booking goes through at.
+ * A time refused only by the closing rule or a full daily limit is taken
+ * with `canOverride`: staff can pick it and press "Book anyway".
  * The starts follow the first treatment's own start pattern when it has one
  * (@/lib/scheduling/slotPattern), else every 15 minutes. A time off that
  * pattern can still be typed in by hand.
@@ -51,7 +53,11 @@ export async function GET(req: NextRequest) {
     ? []
     : slotCandidates(win.open, win.close, duration, BOOKING_STEP_MINUTES, grid).map((time) => {
         const check = checkBookingSlot(date, time, duration, therapyIds);
-        return check.ok ? { time, free: true } : { time, free: false, reason: check.reason ?? "Taken." };
+        if (check.ok) return { time, free: true };
+        // A full daily limit or the closing rule: staff can still pick it and book anyway.
+        return check.canOverride
+          ? { time, free: false, reason: check.reason ?? "Taken.", canOverride: true }
+          : { time, free: false, reason: check.reason ?? "Taken." };
       });
 
   return NextResponse.json({

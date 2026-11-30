@@ -13,7 +13,7 @@
 
 import { firstConflict, type BookedSpan, type Demand, type ResourceLimit } from "./resourceDemand";
 import { firstStaffShortfall, type DayCover, type Staffing, type StaffedSpan } from "./staffDemand";
-import { firstGridStart, type SlotGrid } from "./slotPattern";
+import { firstGridStart, lastStartBeforeClosing, type SlotGrid } from "./slotPattern";
 
 export type { BookedSpan, Demand, ResourceLimit };
 
@@ -45,6 +45,11 @@ export interface DayAvailability {
    * or cover "off" means the rule does not apply: today's behaviour.
    */
   staff?: { cover: DayCover; booked: StaffedSpan[] };
+  /**
+   * A daily treatment limit (./dayLimits) is full for this service: the day
+   * offers nothing, as if closed.
+   */
+  limitReached?: boolean;
 }
 
 export interface FreeSlotsInput {
@@ -87,8 +92,9 @@ export interface FreeSlot {
 /**
  * Every free start time across `days`, earliest first.
  *
- * A candidate survives when it fits inside opening hours and over-subscribes
- * no resource once the buffer is applied.
+ * A candidate survives when it and its turnaround (`bufferMinutes`) end by
+ * closing, and it over-subscribes no resource once the buffer is applied. A
+ * day whose daily limit is full (`limitReached`) offers nothing.
  */
 export function computeFreeSlots(input: FreeSlotsInput): FreeSlot[] {
   const {
@@ -104,7 +110,7 @@ export function computeFreeSlots(input: FreeSlotsInput): FreeSlot[] {
 
   for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
     if (out.length >= limit) break;
-    if (day.closed) continue;
+    if (day.closed || day.limitReached) continue;
 
     // A day entirely in the past contributes nothing; the day containing
     // `earliest` starts from it rather than from opening time.
@@ -115,8 +121,10 @@ export function computeFreeSlots(input: FreeSlotsInput): FreeSlot[] {
     // minute grid offers 10:15, never 10:07; with Infrared's 20/10, 10:10.
     let start = firstGridStart(floor, pattern);
     let onThisDay = 0;
+    // The closing rule (./slotPattern): the session and its turnaround end by close.
+    const lastStart = lastStartBeforeClosing(day.closeMin, durationMinutes, bufferMinutes);
 
-    for (; start + durationMinutes <= day.closeMin; start += pattern.intervalMinutes) {
+    for (; start <= lastStart; start += pattern.intervalMinutes) {
       if (out.length >= limit) break;
       if (maxPerDay != null && onThisDay >= maxPerDay) break;
 

@@ -85,7 +85,7 @@ export function WhenCard({ strip, date, onDate, startTime, onStartTime, duration
                   <button
                     key={slot.time}
                     type="button"
-                    disabled={!slot.free}
+                    disabled={!slot.free && !slot.canOverride}
                     aria-pressed={slot.time === startTime}
                     title={slot.free ? undefined : slot.reason}
                     aria-label={slot.free ? undefined : `${chipTime(slot.time)}, taken: ${slot.reason}`}
@@ -111,7 +111,9 @@ export function WhenCard({ strip, date, onDate, startTime, onStartTime, duration
       )}
       {picked && !picked.free && (
         <div className={s.warn}>
-          {chipTime(startTime)} is taken for this length. {picked.reason}
+          {picked.canOverride
+            ? `${picked.reason} You can still book it.`
+            : `${chipTime(startTime)} is taken for this length. ${picked.reason}`}
         </div>
       )}
 

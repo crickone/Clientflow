@@ -39,7 +39,9 @@ export async function updateStatusAction(
     } catch {
       // An unreadable list checks as no treatments.
     }
-    const slot = checkBookingSlot(prev.date, prev.startTime, dur, therapyIds, id);
+    // Staff are putting back a booking that was already made: a full daily
+    // limit or the closing rule does not stop it (as "Book anyway" would not).
+    const slot = checkBookingSlot(prev.date, prev.startTime, dur, therapyIds, id, { override: true });
     if (!slot.ok) return { ok: false as const, error: `It no longer fits: ${slot.reason}` };
   }
   db.update(appointments)
