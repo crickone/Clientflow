@@ -21,6 +21,7 @@ import {
   getClientStats,
   getTherapyMap,
   listClientAppointments,
+  listClientMemberships,
   listClientPackages,
   listClientPayments,
   listClientSessions,
@@ -80,6 +81,8 @@ import { trainingOverview } from "@/lib/trainingOverview";
 import { ClientBodyScans } from "@/components/clients/ClientBodyScans";
 import { ClientJourney } from "@/components/clients/ClientJourney";
 import { getClientJourney } from "@/lib/clientJourney";
+import { classBookingsFor } from "@/lib/clientVisits";
+import { listPurchasedPackages } from "@/lib/sessionPackages";
 import { dailyTarget, mealCount, mealsBetween, targetSource } from "@/lib/meals";
 import { weekOf } from "@/lib/mealsModel";
 import { parseMedia } from "@/lib/inbox/mediaModel";
@@ -112,6 +115,20 @@ export default async function ClientProfile(
     ]);
   // Sessions booked on each package but not done yet: held, so "left" is what can still be booked.
   const bookedOn = bookedByPackage(packages.map((p) => p.id));
+  // Gym side: class bookings, memberships and class packages.
+  const classBookings = classBookingsFor(id);
+  const classesAttended = classBookings.filter((b) => b.status === "attended");
+  const memberships = listClientMemberships(id);
+  const gymPackages = listPurchasedPackages({}).filter((p) => p.clientId === id);
+  const bookingRows = [
+    ...appointments.map((a) => ({ key: `a${a.id}`, date: a.date, time: a.startTime, appt: a, klass: null })),
+    ...classBookings.map((b) => ({ key: `c${b.id}`, date: b.date, time: b.startTime, appt: null, klass: b })),
+  ].sort((x, y) => y.date.localeCompare(x.date) || y.time.localeCompare(x.time));
+  const sessionRows = [
+    ...sessions.map((s) => ({ key: `s${s.id}`, date: s.date, session: s, klass: null })),
+    ...classesAttended.map((b) => ({ key: `c${b.id}`, date: b.date, session: null, klass: b })),
+  ].sort((x, y) => y.date.localeCompare(x.date));
+  const planCount = packages.length + gymPackages.length + memberships.length;
   const messages = getClientMessages(id);
   const clientEmailHistory = listClientEmails(id);
   const emailReady = isEmailConfigured();
@@ -217,13 +234,13 @@ export default async function ClientProfile(
         <TabsList>
           <TabsTrigger value="journey">Journey</TabsTrigger>
           <TabsTrigger value="appointments">
-            {vocab.bookings} <Count n={appointments.length} />
+            {vocab.bookings} <Count n={bookingRows.length} />
           </TabsTrigger>
           <TabsTrigger value="sessions">
-            Sessions <Count n={sessions.length} />
+            Sessions <Count n={sessionRows.length} />
           </TabsTrigger>
           <TabsTrigger value="packages">
-            {vocab.plans} <Count n={packages.length} />
+            {vocab.plans} <Count n={planCount} />
           </TabsTrigger>
           <TabsTrigger value="payments">
             Payments <Count n={payments.length} />
@@ -321,7 +338,7 @@ export default async function ClientProfile(
         </TabsContent>
 
         <TabsContent value="appointments">
-          {appointments.length === 0 ? (
+          {bookingRows.length === 0 ? (
             <Empty message={`No ${vocab.bookings.toLowerCase()} yet.`} />
           ) : (
             <div className="dt-wrap">
@@ -336,10 +353,24 @@ export default async function ClientProfile(
                   </tr>
                 </thead>
                 <tbody>
-                  {appointments.map((a) => {
+                  {bookingRows.map(({ key, appt: a, klass }) => {
+                    if (klass) {
+                      return (
+                        <tr key={key}>
+                          <td>{formatDate(klass.date)}</td>
+                          <td>{formatTime(klass.startTime)}</td>
+                          <td>{klass.name}</td>
+                          <td className="dt-num" />
+                          <td>
+                            <StatusBadge status={klass.status} />
+                          </td>
+                        </tr>
+                      );
+                    }
+                    if (!a) return null;
                     const tids: number[] = JSON.parse(a.therapyIds || "[]");
                     return (
-                      <tr key={a.id}>
+                      <tr key={key}>
                         <td>
                           <Link href={`/appointments/${a.id}`}>
                             {formatDate(a.date)}
@@ -373,15 +404,28 @@ export default async function ClientProfile(
         </TabsContent>
 
         <TabsContent value="sessions">
-          {sessions.length === 0 ? (
+          {sessionRows.length === 0 ? (
             <Empty message="No completed sessions yet." />
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              {sessions.map((s) => {
+              {sessionRows.map(({ key, session: s, klass }) => {
+                if (klass) {
+                  return (
+                    <Card key={key}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <Badge>{klass.name}</Badge>
+                        <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+                          {formatDate(klass.date)} · {formatTime(klass.startTime)}
+                        </span>
+                      </div>
+                    </Card>
+                  );
+                }
+                if (!s) return null;
                 const t = therapyMap.get(s.therapyId);
                 const outcomeRating = s.outcomeRating ?? 0;
                 return (
-                  <Card key={s.id}>
+                  <Card key={key}>
                     <div
                       style={{
                         display: "flex",
@@ -420,7 +464,7 @@ export default async function ClientProfile(
         </TabsContent>
 
         <TabsContent value="packages">
-          {packages.length === 0 ? (
+          {planCount === 0 ? (
             <Empty message={`No ${vocab.plans.toLowerCase()} purchased.`} />
           ) : (
             <div
@@ -430,6 +474,68 @@ export default async function ClientProfile(
                 gap: 16,
               }}
             >
+              {memberships.map((m) => (
+                <Card key={`m${m.id}`}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
+                    <Badge>Membership</Badge>
+                    <Badge tone={m.status === "active" ? "green" : m.status === "expired" ? "red" : "neutral"}>
+                      {m.status === "active" ? "Active" : m.status === "expired" ? "Expired" : "Cancelled"}
+                    </Badge>
+                  </div>
+                  <div style={{ color: "var(--text-primary)", fontWeight: 500 }}>{m.membershipName}</div>
+                  <div
+                    style={{
+                      marginTop: 12,
+                      display: "flex",
+                      justifyContent: "space-between",
+                      color: "var(--text-tertiary)",
+                      fontSize: 12,
+                    }}
+                  >
+                    <span>Since {formatDate(m.startDate)}, {formatEur(m.priceCents / 100)}</span>
+                    {m.status === "active" && m.nextBillingDate && <span>Next bill {formatDate(m.nextBillingDate)}</span>}
+                  </div>
+                </Card>
+              ))}
+              {gymPackages.map((g) => {
+                const pct = g.unlimitedSessions || g.sessionsTotal <= 0 ? 0 : Math.min(100, (g.sessionsUsed / g.sessionsTotal) * 100);
+                return (
+                  <Card key={`g${g.id}`}>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
+                      <Badge>Package</Badge>
+                      <Badge tone={g.status === "active" ? "green" : g.status === "expired" ? "red" : "neutral"}>
+                        {g.status === "active" ? (g.activated ? "Active" : "Not started") : g.status === "expired" ? "Expired" : "Cancelled"}
+                      </Badge>
+                    </div>
+                    <div style={{ color: "var(--text-primary)", fontWeight: 500 }}>{g.packageName}</div>
+                    {!g.unlimitedSessions && (
+                      <div
+                        style={{
+                          margin: "12px 0",
+                          height: 6,
+                          background: "var(--surface-2)",
+                          borderRadius: "var(--radius)",
+                          overflow: "hidden",
+                        }}
+                      >
+                        <div style={{ width: `${pct}%`, height: "100%", background: "var(--text-primary)" }} />
+                      </div>
+                    )}
+                    <div
+                      style={{
+                        marginTop: g.unlimitedSessions ? 12 : 0,
+                        display: "flex",
+                        justifyContent: "space-between",
+                        color: "var(--text-tertiary)",
+                        fontSize: 12,
+                      }}
+                    >
+                      <span>{g.unlimitedSessions ? `Unlimited, ${g.sessionsUsed} used` : `${g.sessionsUsed} / ${g.sessionsTotal} used`}</span>
+                      {g.endDate && <span>Use by {formatDate(g.endDate)}</span>}
+                    </div>
+                  </Card>
+                );
+              })}
               {packages.map((p) => {
                 const t = therapyMap.get(p.therapyId);
                 const pct = Math.min(100, (p.sessionsUsed / p.totalSessions) * 100);

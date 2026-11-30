@@ -1,12 +1,16 @@
 import "server-only";
 
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import {
   appointments,
+  classSessions,
+  clientMemberships,
   clientMessages,
+  clientPackages,
   clients,
+  giftVouchers,
   leadMessages,
   leadStageEvents,
   leads,
@@ -15,6 +19,7 @@ import {
   packages,
   payments,
   pipelineStages,
+  sessionBookings,
   sessions,
   therapies,
 } from "@/lib/db/schema";
@@ -58,7 +63,8 @@ function adDetails(raw: string | null): string | null {
 /**
  * Everything between this client and the business, oldest first: how they
  * first got in touch (and how they arrived), pipeline moves, messages,
- * online purchases, payments, packages, bookings, treatments and misses.
+ * online purchases, payments, packages, memberships, vouchers bought,
+ * bookings, treatments, classes (first and latest) and misses.
  * Their leads are the ones linked to them, or sharing their email or phone.
  */
 export function getClientJourney(clientId: number): JourneyEvent[] {
@@ -185,6 +191,58 @@ export function getClientJourney(clientId: number): JourneyEvent[] {
       title: `Had ${therapyName.get(s.therapyId) ?? "a treatment"}`,
       detail: [s.durationMinutes ? `${s.durationMinutes} min` : "", s.therapistNotes ? excerpt(s.therapistNotes) : ""].filter(Boolean).join(" · ") || undefined,
     });
+  }
+
+  // Gym side. Class packages and memberships (records-only, lib/sessionPackages
+  // and lib/memberships), dated by their start; an ended membership by when it left active.
+  for (const k of db.select().from(clientPackages).where(eq(clientPackages.clientId, clientId)).all()) {
+    const at = toMs(k.startDate);
+    if (at === null) continue;
+    const size = k.unlimitedSessions ? "Unlimited sessions" : `${k.sessionsTotal} sessions`;
+    events.push({ at, kind: "package", title: `Started ${k.packageName}`, detail: `${size}${k.priceCents ? `, ${eur(k.priceCents / 100)}` : ""}` });
+  }
+  for (const m of db.select().from(clientMemberships).where(eq(clientMemberships.clientId, clientId)).all()) {
+    const at = toMs(m.startDate);
+    if (at !== null) events.push({ at, kind: "package", title: `Started the ${m.membershipName} membership`, detail: m.priceCents ? `${eur(m.priceCents / 100)} a period` : undefined });
+    const ended = m.status !== "active" ? toMs(m.endedAt) : null;
+    if (ended !== null) events.push({ at: ended, kind: "package", title: `${m.membershipName} membership ${m.status === "cancelled" ? "cancelled" : "ended"}` });
+  }
+
+  // Vouchers they bought at the desk or online (the voucher's own row; no payment row is written for a sale).
+  for (const v of db
+    .select()
+    .from(giftVouchers)
+    .where(and(eq(giftVouchers.purchaserClientId, clientId), isNull(giftVouchers.cancelledAt)))
+    .all()) {
+    const at = toMs(v.createdAt) ?? toMs(v.purchaseDate);
+    if (at === null) continue;
+    const what = v.kind === "treatment" ? `a voucher for ${therapyName.get(v.therapyId ?? -1) ?? "a treatment"}` : `a ${eur(v.valueEur)} voucher`;
+    events.push({
+      at,
+      kind: "purchase",
+      title: `Bought ${what}${v.source === "online" ? " online" : " at the desk"}`,
+      detail: v.recipientName ? `For ${v.recipientName}` : undefined,
+    });
+  }
+
+  // Classes attended: the first and the latest, with the count, so a weekly
+  // regular does not fill the timeline.
+  const attended = db
+    .select({ date: classSessions.date, startTime: classSessions.startTime, name: classSessions.name })
+    .from(sessionBookings)
+    .innerJoin(classSessions, eq(classSessions.id, sessionBookings.sessionId))
+    .where(and(eq(sessionBookings.clientId, clientId), eq(sessionBookings.status, "attended")))
+    .orderBy(asc(classSessions.date), asc(classSessions.startTime))
+    .all();
+  if (attended.length) {
+    const first = attended[0];
+    const firstAt = toMs(`${first.date}T${first.startTime}:00`);
+    if (firstAt !== null) events.push({ at: firstAt, kind: "treatment", title: `Came to their first class, ${first.name}` });
+    if (attended.length > 1) {
+      const latest = attended[attended.length - 1];
+      const latestAt = toMs(`${latest.date}T${latest.startTime}:00`);
+      if (latestAt !== null) events.push({ at: latestAt, kind: "treatment", title: `Came to ${latest.name}, their latest class`, detail: `${attended.length} classes attended in all` });
+    }
   }
 
   return orderJourney(events);

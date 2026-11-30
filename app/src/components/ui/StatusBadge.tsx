@@ -6,6 +6,9 @@ const STATUS: Record<string, { label: string; tone: "neutral" | "amber" | "green
   completed: { label: "Completed", tone: "green" },
   cancelled: { label: "Cancelled", tone: "red" },
   no_show: { label: "No-show", tone: "red" },
+  // Class bookings (session_bookings).
+  booked: { label: "Booked", tone: "neutral" },
+  attended: { label: "Attended", tone: "green" },
 };
 
 export function StatusBadge({ status }: { status: string }) {

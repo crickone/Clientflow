@@ -20,6 +20,7 @@ import { desc, eq, inArray } from "drizzle-orm";
 import { formatDate, initialsOf } from "@/lib/utils";
 import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
+import { visitsByClient } from "@/lib/clientVisits";
 
 export const dynamic = "force-dynamic";
 
@@ -35,9 +36,12 @@ export default async function ClientsPage(props: Props) {
   const list = await listClients({ q, filter });
   const therapyMap = await getTherapyMap();
 
-  // Pull most recent appointments per client for "last visit" + therapy badges
+  // Last visit: the last completed appointment or attended class, the
+  // profile's rule (lib/clientVisits), one grouped query for every client.
+  const visits = visitsByClient();
+  // Therapy badges from each client's appointments.
   const ids = list.map((c) => c.id);
-  const lastVisits = ids.length
+  const clientAppointments = ids.length
     ? db
         .select()
         .from(schema.appointments)
@@ -46,10 +50,8 @@ export default async function ClientsPage(props: Props) {
         .all()
     : [];
 
-  const lastVisitMap = new Map<number, string>();
   const therapiesByClient = new Map<number, Set<number>>();
-  for (const a of lastVisits) {
-    if (!lastVisitMap.has(a.clientId)) lastVisitMap.set(a.clientId, a.date);
+  for (const a of clientAppointments) {
     const set = therapiesByClient.get(a.clientId) ?? new Set();
     for (const tid of JSON.parse(a.therapyIds || "[]") as number[]) set.add(tid);
     therapiesByClient.set(a.clientId, set);
@@ -111,7 +113,8 @@ export default async function ClientsPage(props: Props) {
           }}
         >
           {list.map((c) => {
-            const lastVisit = lastVisitMap.get(c.id);
+            const lastVisit = visits.get(c.id)?.last;
+            const classes = visits.get(c.id)?.classes ?? 0;
             const tids = [...(therapiesByClient.get(c.id) ?? [])];
             return (
               <Reveal key={c.id}>
@@ -159,7 +162,7 @@ export default async function ClientsPage(props: Props) {
                   >
                     {tids.length === 0 ? (
                       <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>
-                        No sessions yet
+                        {classes > 0 ? `${classes} class${classes === 1 ? "" : "es"} attended` : "No sessions yet"}
                       </span>
                     ) : (
                       tids.map((tid) => {

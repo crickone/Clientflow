@@ -187,7 +187,7 @@ export function listNoShowsTool(ctx: ToolContext, input: Record<string, unknown>
  * clientActivity's own inactive-status filter (has history, none in the last
  * 30 days) then joins clients for phone/email (clientActivity doesn't return
  * contact info). "appointments" reuses listClients({filter:"inactive"}) (no
- * appointment in 90d, per @/lib/queries.ts) and adds each client's last
+ * activity in 90d, the lapse rule in @/lib/clientVisits) and adds each client's last
  * completed-appointment date, mirroring the same "last visit" definition
  * @/lib/queries.ts's getClientStats already uses (status="completed").
  */

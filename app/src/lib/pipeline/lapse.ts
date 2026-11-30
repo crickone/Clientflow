@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 
+import { activeClientIds, activityCutoff } from "@/lib/clientVisits";
 import { schema } from "@/lib/db";
 import { GHL_LEAD_SOURCE } from "@/lib/ghlImport/mapping";
 import { openTenantDb, type TenantDb } from "@/lib/db/tenant";
@@ -10,35 +11,6 @@ import { resolveStageIdByRoleOnConn, stageIdsByRoleOnConn } from "./stageRepo";
 import { leadPipelineIdOnConn } from "./pipelineRepo";
 import { recordStageEvent } from "./stageEvents";
 import { ROLE_TO_LEGACY_KEY, type StageRole } from "./roles";
-
-const LAPSE_DAYS = 90;
-
-/**
- * A client counts as "active" if they have any appointment dated within the
- * window (past visit or upcoming booking) OR a payment within the window.
- * Using both avoids flagging a fresh customer (recent payment, no completed
- * visit yet) as lapsed.
- */
-function isActive(
-  conn: TenantDb,
-  clientId: number,
-  cutoffIso: string,
-  cutoffMs: number,
-): boolean {
-  const appt = conn
-    .select({ d: sql<string | null>`max(${schema.appointments.date})` })
-    .from(schema.appointments)
-    .where(eq(schema.appointments.clientId, clientId))
-    .get();
-  if (appt?.d && appt.d >= cutoffIso) return true;
-
-  const pay = conn
-    .select({ t: sql<number | null>`max(${schema.payments.createdAt})` })
-    .from(schema.payments)
-    .where(eq(schema.payments.clientId, clientId))
-    .get();
-  return !!pay?.t && Number(pay.t) >= cutoffMs;
-}
 
 /**
  * A GoHighLevel import (lib/ghlImport) brings in won customers with no
@@ -99,7 +71,9 @@ function writeLapseStage(conn: TenantDb, leadId: number, role: "lapsed" | "won" 
 
 /**
  * Daily recompute of the reversible `lapsed` state for ONE tenant:
- *  - customers (`sale`/`repeat_customer`) with no activity in 90 days → `lapsed`
+ *  - customers (`sale`/`repeat_customer`) with no activity in 90 days → `lapsed`.
+ *    Activity is the shared rule in lib/clientVisits: an appointment, a
+ *    payment, a class attended or booked, or an active membership.
  *    (a GoHighLevel import counts as activity for 90 days, see importedSince)
  *  - `lapsed` leads who became active again → revert to `repeat_customer` (≥2
  *    payments) or `sale`.
@@ -110,9 +84,9 @@ export function recomputeLapsed(conn: TenantDb): {
   lapsed: number;
   reactivated: number;
 } {
-  const now = Date.now();
-  const cutoffMs = now - LAPSE_DAYS * 86_400_000;
-  const cutoffIso = new Date(cutoffMs).toISOString().slice(0, 10);
+  const cutoff = activityCutoff();
+  const { cutoffMs } = cutoff;
+  const active = activeClientIds(cutoff, conn);
   let lapsed = 0;
   let reactivated = 0;
 
@@ -127,7 +101,7 @@ export function recomputeLapsed(conn: TenantDb): {
   for (const l of customers) {
     if (l.clientId == null) continue;
     if (l.source === GHL_LEAD_SOURCE && importedSince(conn, l.id, cutoffMs)) continue;
-    if (!isActive(conn, l.clientId, cutoffIso, cutoffMs)) { writeLapseStage(conn, l.id, "lapsed"); lapsed++; }
+    if (!active.has(l.clientId)) { writeLapseStage(conn, l.id, "lapsed"); lapsed++; }
   }
 
   const lapsedLeads = lapsedIds.length
@@ -135,7 +109,7 @@ export function recomputeLapsed(conn: TenantDb): {
     : [];
   for (const l of lapsedLeads) {
     if (l.clientId == null) continue;
-    if (isActive(conn, l.clientId, cutoffIso, cutoffMs)) { writeLapseStage(conn, l.id, paidCount(conn, l.clientId) >= 2 ? "repeat" : "won"); reactivated++; }
+    if (active.has(l.clientId)) { writeLapseStage(conn, l.id, paidCount(conn, l.clientId) >= 2 ? "repeat" : "won"); reactivated++; }
   }
 
   return { lapsed, reactivated };

@@ -7,6 +7,7 @@ import { clientMoneyReceived, moneyReceivedBetween, receivedRowsForDays } from "
 import {
   activityLog,
   appointments,
+  clientMemberships,
   clients,
   giftVouchers,
   leads,
@@ -19,6 +20,7 @@ import {
   type Therapy,
 } from "./db/schema";
 import { CONVERTED_ROLES, type StageRole } from "./pipeline/roles";
+import { activeClientIds, activityCutoff, visitsByClient } from "./clientVisits";
 
 export async function listTherapies(): Promise<Therapy[]> {
   return db.select().from(therapies).where(eq(therapies.isActive, true)).all();
@@ -56,18 +58,9 @@ export async function listClients(opts: {
 
   if (filter === "all") return rows;
 
-  // Active = appointment within last 90 days
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - 90);
-  const cutoffIso = cutoff.toISOString().slice(0, 10);
-  const activeIds = new Set(
-    db
-      .select({ id: appointments.clientId })
-      .from(appointments)
-      .where(gte(appointments.date, cutoffIso))
-      .all()
-      .map((r) => r.id),
-  );
+  // Active = the lapse sweep's rule (lib/clientVisits): an appointment, a
+  // payment, a class attended or booked in the last 90 days, or an active membership.
+  const activeIds = activeClientIds(activityCutoff());
   return rows.filter((c) =>
     filter === "active" ? activeIds.has(c.id) : !activeIds.has(c.id),
   );
@@ -89,17 +82,11 @@ export async function getClientStats(id: number) {
   // redemptions of money counted when sold (lib/money/received).
   const totalSpend = clientMoneyReceived(id);
 
-  const firstVisit = db
-    .select({ d: sql<string>`min(${appointments.date})` })
-    .from(appointments)
-    .where(and(eq(appointments.clientId, id), eq(appointments.status, "completed")))
-    .get()?.d ?? null;
-
-  const lastVisit = db
-    .select({ d: sql<string>`max(${appointments.date})` })
-    .from(appointments)
-    .where(and(eq(appointments.clientId, id), eq(appointments.status, "completed")))
-    .get()?.d ?? null;
+  // A visit is a completed appointment or an attended class (lib/clientVisits).
+  const visits = visitsByClient(id).get(id);
+  const firstVisit = visits?.first ?? null;
+  const lastVisit = visits?.last ?? null;
+  const classesAttended = visits?.classes ?? 0;
 
   const favTherapy = db
     .select({
@@ -124,7 +111,9 @@ export async function getClientStats(id: number) {
   }
 
   return {
-    totalSessions,
+    // Treatments done plus classes attended.
+    totalSessions: Number(totalSessions) + classesAttended,
+    classesAttended,
     totalSpend,
     firstVisit,
     lastVisit,
@@ -156,6 +145,16 @@ export async function listClientPackages(clientId: number) {
     .from(packages)
     .where(eq(packages.clientId, clientId))
     .orderBy(desc(packages.purchaseDate))
+    .all();
+}
+
+/** One client's memberships (records-only, lib/memberships), newest first. */
+export function listClientMemberships(clientId: number) {
+  return db
+    .select()
+    .from(clientMemberships)
+    .where(eq(clientMemberships.clientId, clientId))
+    .orderBy(desc(clientMemberships.startDate), desc(clientMemberships.id))
     .all();
 }
 
