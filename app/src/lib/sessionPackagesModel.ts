@@ -1,7 +1,7 @@
 // Gym package credits, worked out from class bookings (D8). Pure: no db.
 //
-// A package's credits used = the client's booked or attended classes inside
-// the package window, plus the manual adjustment staff make with +/- (stored
+// A package's credits used = the client's booked, attended or no-show classes
+// inside the package window (a no-show uses the credit, as on memberships), plus the manual adjustment staff make with +/- (stored
 // in client_packages.sessions_used). When a client holds two packages, each
 // booking goes to the oldest started package whose window holds the class
 // date and that still has a credit left, then to the oldest waiting one.
@@ -9,10 +9,12 @@
 // oldest started one (shown as over the limit).
 //
 // Counting starts at a per-tenant instant (package_booking_count_started_at,
-// written once by the boot migration). Classes before it are left out before
-// the ledger runs (bookingsFromCountStart), so an old booking neither uses a
-// credit nor starts a waiting package. Credits used before then are in the
-// stored adjustment already.
+// written once by the boot migration). A booking counts only when both its
+// class starts and it was made on or after that instant; the rest are left
+// out before the ledger runs (bookingsFromCountStart), so an old booking
+// neither uses a credit nor starts a waiting package. Staff counted those by
+// hand with +/-, which is in the stored adjustment already, including a
+// future class booked before the instant.
 //
 // "Activate on first booking": the package waits, unactivated, until its
 // first booking on or after its start date. That class date becomes the
@@ -53,6 +55,8 @@ export interface LedgerBooking {
   date: string;
   startTime: string;
   status: string;
+  /** When the booking was made, ms. Read by bookingsFromCountStart. */
+  createdAtMs?: number;
 }
 
 export interface PackageUse {
@@ -68,9 +72,11 @@ export interface PackageUse {
   bookingIds: number[];
 }
 
-/** Bookings that use a credit. */
+/** Bookings that use a credit: booked, attended or a no-show (as memberships count them). Cancelled does not. */
+export const CREDIT_STATUSES = ["booked", "attended", "no_show"] as const;
+
 export function countsAsCredit(status: string): boolean {
-  return status === "booked" || status === "attended";
+  return (CREDIT_STATUSES as readonly string[]).includes(status);
 }
 
 function daysBetween(a: string, b: string) {
@@ -87,12 +93,19 @@ function shiftDays(iso: string, days: number) {
 }
 
 /**
- * The bookings the ledger counts: classes that start (Irish time) at or after
- * the tenant's counting start. 0 means no start is set: every booking counts.
+ * The bookings the ledger counts: the class starts (Irish time) at or after
+ * the tenant's counting start AND the booking was made at or after it. A
+ * future class booked before the start was counted by hand already. 0 means
+ * no start is set: every booking counts.
  */
-export function bookingsFromCountStart<B extends { date: string; startTime: string }>(bookings: B[], startedAtMs: number): B[] {
+export function bookingsFromCountStart<B extends { date: string; startTime: string; createdAtMs: number }>(
+  bookings: B[],
+  startedAtMs: number,
+): B[] {
   if (!(startedAtMs > 0)) return bookings;
-  return bookings.filter((b) => dublinToMs(b.date, b.startTime || "00:00") >= startedAtMs);
+  return bookings.filter(
+    (b) => dublinToMs(b.date, b.startTime || "00:00") >= startedAtMs && b.createdAtMs >= startedAtMs,
+  );
 }
 
 /**

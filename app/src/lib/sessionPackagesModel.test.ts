@@ -25,17 +25,24 @@ const pkg = (over: Partial<LedgerPackage> & { id: number }): LedgerPackage => ({
   ...over,
 });
 let bid = 0;
-const bk = (date: string, status = "booked", clientId = 1, startTime = "18:00"): LedgerBooking => ({ id: ++bid, clientId, date, startTime, status });
+const bk = (date: string, status = "booked", clientId = 1, startTime = "18:00", createdAtMs = Date.UTC(2026, 0, 1)): LedgerBooking & { createdAtMs: number } => ({
+  id: ++bid,
+  clientId,
+  date,
+  startTime,
+  status,
+  createdAtMs,
+});
 
-// Booked and attended classes inside the window count; no-shows, cancelled and outside do not.
+// Booked, attended and no-show classes inside the window count (a no-show uses the credit, as on memberships); cancelled and outside do not.
 {
   const m = packageLedger(
     [pkg({ id: 1 })],
     [bk("2026-06-02", "attended"), bk("2026-06-03"), bk("2026-06-04", "no_show"), bk("2026-06-05", "cancelled"), bk("2026-05-30"), bk("2026-07-02"), bk("2026-06-04", "booked", 2)],
     TODAY,
   );
-  assert.equal(m.get(1)!.booked, 2);
-  assert.equal(m.get(1)!.sessionsUsed, 2);
+  assert.equal(m.get(1)!.booked, 3, "attended + booked + no-show");
+  assert.equal(m.get(1)!.sessionsUsed, 3);
   assert.equal(m.get(1)!.status, "active");
 }
 
@@ -177,9 +184,10 @@ const bk = (date: string, status = "booked", clientId = 1, startTime = "18:00"):
 {
   // 10 June 2026 11:30 UTC is 12:30 in Dublin (summer time).
   const startedAt = Date.UTC(2026, 5, 10, 11, 30);
-  const early = bk("2026-06-10", "attended", 1, "12:00");
-  const onTheDot = bk("2026-06-10", "booked", 1, "12:30");
-  const later = bk("2026-06-11", "booked", 1, "07:00");
+  const madeAfter = startedAt + 60_000;
+  const early = bk("2026-06-10", "attended", 1, "12:00", madeAfter);
+  const onTheDot = bk("2026-06-10", "booked", 1, "12:30", startedAt);
+  const later = bk("2026-06-11", "booked", 1, "07:00", madeAfter);
   const before = bk("2026-06-02", "attended", 1, "18:00");
   const kept = bookingsFromCountStart([before, early, onTheDot, later], startedAt);
   assert.deepEqual(kept.map((b) => b.id), [onTheDot.id, later.id], "12:00 Irish is 11:00 UTC, before the start");
@@ -191,6 +199,20 @@ const bk = (date: string, status = "booked", clientId = 1, startTime = "18:00"):
   assert.equal(m.get(1)!.booked, 0);
   assert.equal(m.get(2)!.booked, 0, "an old booking does not use a credit");
   assert.equal(m.get(2)!.sessionsUsed, 3, "the old manual count stays as the adjustment");
+}
+
+// A future class booked before the counting start was counted by hand: it is
+// left out. The same class booked after the start counts.
+{
+  const startedAt = Date.UTC(2026, 5, 10, 11, 30);
+  const bookedBefore = bk("2026-06-20", "booked", 1, "18:00", startedAt - 86_400_000);
+  const bookedAfter = bk("2026-06-20", "booked", 2, "18:00", startedAt + 86_400_000);
+  const kept = bookingsFromCountStart([bookedBefore, bookedAfter], startedAt);
+  assert.deepEqual(kept.map((b) => b.id), [bookedAfter.id], "only the booking made after the start counts");
+  const m = packageLedger([pkg({ id: 1, adjustment: 1 }), pkg({ id: 2, clientId: 2 })], kept, TODAY);
+  assert.equal(m.get(1)!.booked, 0, "booked before the start: not counted again");
+  assert.equal(m.get(1)!.sessionsUsed, 1, "the manual count holds it");
+  assert.equal(m.get(2)!.booked, 1, "booked after the start: counted");
 }
 
 console.log("sessionPackagesModel.test.ts: ok");

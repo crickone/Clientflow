@@ -92,23 +92,24 @@ const requireLocal = createRequire(import.meta.url);
       tt.setBookingStatus(bookingId(c1, ann), "attended");
       assert.equal(used(annPkg.id), 3, "attended still counts");
       tt.setBookingStatus(bookingId(c2, ann), "no_show");
-      assert.equal(used(annPkg.id), 2, "a no-show does not");
+      assert.equal(used(annPkg.id), 3, "a no-show still uses the credit, as on memberships");
       tt.removeBooking(c3, ann);
-      assert.equal(used(annPkg.id), 1, "a removed booking gives the credit back");
+      assert.equal(used(annPkg.id), 2, "a removed booking gives the credit back");
       tt.bookClient(c4, ann);
-      assert.equal(used(annPkg.id), 2);
+      assert.equal(used(annPkg.id), 3);
 
       // +/- is an adjustment on top.
       sp.adjustPackageCredits(annPkg.id, 1);
-      assert.equal(used(annPkg.id), 3);
+      assert.equal(used(annPkg.id), 4);
       assert.equal(pkgOf(ann)[0].sessionsUsed, 1, "the stored column holds only the adjustment");
       sp.adjustPackageCredits(annPkg.id, -1);
       sp.adjustPackageCredits(annPkg.id, -1);
-      assert.equal(used(annPkg.id), 1, "-1 can take a booking off");
+      assert.equal(used(annPkg.id), 2, "-1 can take a booking off");
+      sp.adjustPackageCredits(annPkg.id, -1);
       sp.adjustPackageCredits(annPkg.id, -1);
       sp.adjustPackageCredits(annPkg.id, -1);
       assert.equal(used(annPkg.id), 0, "never below 0");
-      assert.equal(pkgOf(ann)[0].sessionsUsed, -2);
+      assert.equal(pkgOf(ann)[0].sessionsUsed, -3);
       sp.adjustPackageCredits(annPkg.id, 2);
       assert.equal(used(annPkg.id), 2);
 
@@ -193,7 +194,9 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(d.sessionsUsed, 1);
 
       // Counting start: classes before it neither count nor start a waiting package.
-      setCountStart(Date.now());
+      // A little in the past: a booking's created_at is stored to the second.
+      const countStart = Date.now() - 2000;
+      setCountStart(countStart);
       const gail = client("Gail");
       sp.assignPackage({ packageId: waits, clientId: gail, startDate: day(-20) });
       const [gailPkg] = pkgOf(gail);
@@ -212,6 +215,20 @@ const requireLocal = createRequire(import.meta.url);
       sp.adjustPackageCredits(hughPkg.id, 1);
       tt.bookClient(cls(-1), hugh);
       assert.equal(used(hughPkg.id), 1, "the manual count before the start is the adjustment; the old class is not added");
+
+      // A future class booked before the start was counted by hand: not counted again. One booked after counts.
+      const ivy = client("Ivy");
+      sp.assignPackage({ packageId: five, clientId: ivy, startDate: day(-5) });
+      const [ivyPkg] = pkgOf(ivy);
+      const early = cls(4), late = cls(5);
+      tt.bookClient(early, ivy);
+      db.update(schema.sessionBookings)
+        .set({ createdAt: new Date(countStart - 86_400_000) })
+        .where(eq(schema.sessionBookings.id, bookingId(early, ivy)))
+        .run();
+      assert.equal(used(ivyPkg.id), 0, "a future class booked before the start does not count");
+      tt.bookClient(late, ivy);
+      assert.equal(used(ivyPkg.id), 1, "a future class booked after the start counts");
     });
     console.log("sessionPackages.test.ts: ok");
   } finally {

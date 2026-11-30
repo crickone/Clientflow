@@ -19,6 +19,7 @@ import {
   PACKAGE_COUNT_START_KEY,
   activationWindow,
   bookingsFromCountStart,
+  CREDIT_STATUSES,
   nextAdjustment,
   packageLedger,
   type PackageStatus,
@@ -147,7 +148,7 @@ export function packageCountStartedAt(h: TenantDb = ambientDb): number {
  * Every client package (optionally one client's) with its credits worked out
  * from class bookings: see lib/sessionPackagesModel. The stored sessions_used
  * is the manual +/- adjustment; status, start, end and activated are read here.
- * Bookings for classes before the tenant's counting start are left out first.
+ * Bookings for classes before the tenant's counting start, or made before it, are left out first.
  *
  * `h` is the tenant DB; it defaults to the request's own. The Adonis business
  * map passes its explicit connection and its own today.
@@ -179,16 +180,18 @@ export function loadLedger(
       status: sessionBookings.status,
       date: classSessions.date,
       startTime: classSessions.startTime,
+      createdAt: sessionBookings.createdAt,
     })
     .from(sessionBookings)
     .innerJoin(classSessions, eq(classSessions.id, sessionBookings.sessionId))
     .where(
       and(
         clientId === undefined ? undefined : eq(sessionBookings.clientId, clientId),
-        inArray(sessionBookings.status, ["booked", "attended"]),
+        inArray(sessionBookings.status, [...CREDIT_STATUSES]),
       ),
     )
-    .all();
+    .all()
+    .map(({ createdAt, ...b }) => ({ ...b, createdAtMs: createdAt.getTime() }));
 
   const use = packageLedger(
     rows.map((r) => ledgerPackage(r, r.packageId === null ? undefined : plans.get(r.packageId))),
