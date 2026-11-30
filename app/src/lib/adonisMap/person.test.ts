@@ -53,14 +53,13 @@ assert.deepEqual(reviews, [
   "16-5: Same phone, different first name",
 ]);
 
-const base = { kind: "client" as const, activeMembership: false, activePackage: false, lastVisit: null, futureBookings: 0, today: "2026-11-21" };
+// The stage reads the shared activity rule (lib/clientVisits, 90 days), worked out by the loader.
+const base = { kind: "client" as const, active: false, lastVisit: null };
 assert.equal(personStage({ ...base, kind: "lead" }), "lead");
-assert.equal(personStage({ ...base, kind: "contact", activeMembership: true }), "contact", "an Inbox-only DM sender is a contact, never a lead");
-assert.equal(personStage({ ...base, activeMembership: true }), "member");
-assert.equal(personStage({ ...base, activePackage: true }), "member");
-assert.equal(personStage({ ...base, lastVisit: "2026-10-22" }), "member", "a visit exactly 30 days ago still counts");
-assert.equal(personStage({ ...base, lastVisit: "2026-10-21" }), "lapsed");
-assert.equal(personStage({ ...base, lastVisit: "2026-10-21", futureBookings: 1 }), "client", "booked ahead is not lapsed");
+assert.equal(personStage({ ...base, kind: "contact", active: true }), "contact", "an Inbox-only DM sender is a contact, never a lead");
+assert.equal(personStage({ ...base, active: true }), "member");
+assert.equal(personStage({ ...base, active: true, lastVisit: "2026-06-01" }), "member", "active by the rule, whatever the last visit");
+assert.equal(personStage({ ...base, lastVisit: "2026-06-01" }), "lapsed", "a past visit and not active");
 assert.equal(personStage(base), "client", "a client who never visited");
 
 // A lead matching two clients is never auto-joined, even after staff keep one pair separate.

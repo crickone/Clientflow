@@ -8,6 +8,7 @@ import "server-only";
  * never selected.
  */
 import { isFullyRefunded } from "@/lib/campaigns/campaignMoney";
+import { activeClientIds, activityCutoff } from "@/lib/clientVisits";
 import { getTenantDbById } from "@/lib/db/tenant";
 import { nextBillingFor, type Interval } from "@/lib/membershipsModel";
 import { loadLedger } from "@/lib/sessionPackages";
@@ -378,18 +379,9 @@ function loadPersons(lc: LoadCtx): Row[] {
        UNION ALL SELECT client_id FROM appointments WHERE status IN ('scheduled', 'confirmed') AND date >= ?
      ) GROUP BY client_id`,
   ).all(today, today) as { id: number; n: number }[]).map((r) => [r.id, r.n]));
-  const activeMembership = new Set((sq.prepare("SELECT DISTINCT client_id AS id FROM client_memberships WHERE status = 'active'").all() as { id: number }[]).map((r) => r.id));
-  // A gym package counts while the ledger reads it active and started, with a credit left.
-  const activePackage = new Set((sq.prepare(
-    "SELECT client_id AS id FROM packages WHERE is_active = 1 AND sessions_used < total_sessions AND expiry_date >= ?",
-  ).all(today) as { id: number }[]).map((r) => r.id));
-  {
-    const { rows: held, use } = gymPackages(lc);
-    for (const r of held) {
-      const u = use.get(r.id);
-      if (u && u.status === "active" && u.activated && (r.unlimitedSessions || u.sessionsUsed < r.sessionsTotal)) activePackage.add(r.clientId);
-    }
-  }
+  // Member or lapsed: the shared activity rule and window (lib/clientVisits, 90 days),
+  // as the clients list, the dashboard and the lapse sweep read it.
+  const active = activeClientIds(activityCutoff(lc.nowMs), getTenantDbById(lc.tenantId));
 
   const spend = new Map<string, number>();
   const addSpend = (pid: string, eur: number) => spend.set(pid, (spend.get(pid) ?? 0) + eur);
@@ -458,7 +450,7 @@ function loadPersons(lc: LoadCtx): Row[] {
     const lastVisit = v?.last ?? null;
     rows.push({
       id: pid, name: `${c.firstName} ${c.lastName}`.trim(), firstName: c.firstName, email: c.email, phone: c.phone, kind: "client",
-      stage: personStage({ kind: "client", activeMembership: activeMembership.has(c.id), activePackage: activePackage.has(c.id), lastVisit, futureBookings: fut, today }),
+      stage: personStage({ kind: "client", active: active.has(c.id), lastVisit }),
       createdAt: dublinDate(Math.min(c.createdAt, ...ls.map((l) => l.createdAt))), joinedAt: dublinDate(c.createdAt),
       lastVisit, visits30d: v?.n30 ?? 0, futureBookings: fut, ...shared(pid, ls),
     });
@@ -469,7 +461,7 @@ function loadPersons(lc: LoadCtx): Row[] {
     // Only Inbox-only records (a DM sender kept off the board): a contact, not a lead.
     const kind = ls.every((x) => x.inboxOnly) ? "contact" : "lead";
     rows.push({
-      id: pid, name: leadDisplayName(l), firstName: l.firstName, email: l.email, phone: l.phone, kind, stage: personStage({ kind, activeMembership: false, activePackage: false, lastVisit: null, futureBookings: 0, today }),
+      id: pid, name: leadDisplayName(l), firstName: l.firstName, email: l.email, phone: l.phone, kind, stage: personStage({ kind, active: false, lastVisit: null }),
       createdAt: dublinDate(l.createdAt), joinedAt: null, lastVisit: null, visits30d: 0, futureBookings: 0, ...shared(pid, ls),
     });
   }

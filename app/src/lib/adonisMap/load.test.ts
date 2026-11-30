@@ -47,7 +47,7 @@ const requireLocal = createRequire(import.meta.url);
 
     const sess = (n: number, name: string, status: "scheduled" | "cancelled" = "scheduled") =>
       db.insert(S.classSessions).values({ date: day(n), startTime: "19:00", endTime: "19:45", name, capacity: 12, instructor: "Dave", status }).returning().get();
-    const s1 = sess(-40, "HIIT"), s2 = sess(-7, "Spin"), s3 = sess(2, "Spin"), s4 = sess(-7, "HIIT", "cancelled");
+    const s1 = sess(-100, "HIIT"), s2 = sess(-7, "Spin"), s3 = sess(2, "Spin"), s4 = sess(-7, "HIIT", "cancelled");
     db.insert(S.sessionBookings).values({ sessionId: s1.id, clientId: aoife.id, status: "attended" }).run();
     db.insert(S.sessionBookings).values({ sessionId: s2.id, clientId: niamh.id, status: "attended" }).run();
     db.insert(S.sessionBookings).values({ sessionId: s3.id, clientId: niamh.id, status: "booked" }).run();
@@ -101,7 +101,7 @@ const requireLocal = createRequire(import.meta.url);
     const a = persons.get(`c:${aoife.id}`)!;
     assert.equal(a.stage, "lapsed");
     assert.equal(a.leadScore, 82, "score from her joined lead");
-    assert.equal(persons.get(`c:${peter.id}`)!.stage, "member", "an active package with sessions left");
+    assert.equal(persons.get(`c:${peter.id}`)!.stage, "client", "a package and no booking, payment or visit in 90 days: not active by the shared rule, never visited");
     assert.equal(persons.get(`c:${peter.id}`)!.lifetimeSpendEur, 140, "5 class pack 50 + online order 90 counted once, not twice");
     const leadsOnly = [...persons.values()].filter((p) => p.kind === "lead").map((p) => p.name).sort();
     assert.deepEqual(leadsOnly, ["Ross Keane", "Sean Byrne"], "the Inbox-only DM sender is not counted as a lead");
@@ -213,7 +213,7 @@ const requireLocal = createRequire(import.meta.url);
     assert.equal(ritaPkg.status, "active", "not expired by its stored end date");
     assert.equal(ritaPkg.sessionsUsed, 2, "the booked class plus the +1; the class before the counting start is left out");
     assert.equal(ritaPkg.sessionsLeft, 8);
-    assert.equal(byId(loadRows(lc2, "Person")).get(`c:${rita.id}`)!.stage, "member", "a started package with credits left");
+    assert.equal(byId(loadRows(lc2, "Person")).get(`c:${rita.id}`)!.stage, "member", "a class booked ahead: active by the shared rule");
     const tomM = loadRows(lc2, "Membership").find((m) => m.personId === `c:${tom.id}`)!;
     assert.equal(tomM.nextBillingDate, currentBillingDate(day(-70), "month", 1, today), "rolled forward, not the stored first bill");
     assert.equal(ms.find((m) => m.personId === `c:${niamh.id}`)!.nextBillingDate, day(5), "no plan: the stored date");

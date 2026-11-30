@@ -230,14 +230,26 @@ const requireLocal = createRequire(import.meta.url);
       .get();
     db.insert(sessionBookings).values({ sessionId: recentSession.id, clientId: ttNoShowClient.id, status: "no_show" }).run();
 
-    // A class 40 days ago that ttLapsedClient attended — outside clientActivity's
-    // 30-day recency window, with nothing since, so they read as "inactive".
+    // A class 100 days ago that ttLapsedClient attended — outside the shared
+    // 90-day activity window (lib/clientVisits), with nothing since, so they read as "inactive".
     const oldSession = db
+      .insert(classSessions)
+      .values({ date: daysAgo(100), startTime: "07:00", endTime: "08:00", name: "Morning Bootcamp" })
+      .returning()
+      .get();
+    db.insert(sessionBookings).values({ sessionId: oldSession.id, clientId: ttLapsedClient.id, status: "attended" }).run();
+    // A class 40 days ago: inside the 90-day window, so still active.
+    const ttQuietClient = db
+      .insert(clients)
+      .values({ firstName: "Quinn", lastName: "Quiet", phone: "0850000007" })
+      .returning()
+      .get();
+    const fortyDaysAgo = db
       .insert(classSessions)
       .values({ date: daysAgo(40), startTime: "07:00", endTime: "08:00", name: "Morning Bootcamp" })
       .returning()
       .get();
-    db.insert(sessionBookings).values({ sessionId: oldSession.id, clientId: ttLapsedClient.id, status: "attended" }).run();
+    db.insert(sessionBookings).values({ sessionId: fortyDaysAgo.id, clientId: ttQuietClient.id, status: "attended" }).run();
 
     // ── list_no_shows (READ, "timetable" mode) — reuses listBookings' own status filter. ──
     const ttNoShows = JSON.parse(runWithTenant(tid, () => listNoShowsTool(ctx, {})).text) as {
@@ -258,12 +270,16 @@ const requireLocal = createRequire(import.meta.url);
     };
     assert.equal(ttLapsedPayload.mode, "timetable");
     const ttLapsed = ttLapsedPayload.lapsedMembers.find((r) => r.clientId === ttLapsedClient.id);
-    assert.ok(ttLapsed, "list_lapsed_members (timetable mode) returns a client whose only session was >30 days ago");
-    assert.equal(ttLapsed?.lastSessionDate, daysAgo(40));
+    assert.ok(ttLapsed, "list_lapsed_members (timetable mode) returns a client whose only session was >90 days ago");
+    assert.equal(ttLapsed?.lastSessionDate, daysAgo(100));
+    assert.ok(
+      !ttLapsedPayload.lapsedMembers.some((r) => r.clientId === ttQuietClient.id),
+      "a class 40 days ago is inside the shared 90-day window: not lapsed",
+    );
     assert.equal(ttLapsed?.phone, "0850000006", "timetable-mode lapsed members are joined back to clients for contact info");
     assert.ok(
-      !ttLapsedPayload.lapsedMembers.some((r) => r.clientId === ttNoShowClient.id),
-      "a client booked within the last 30 days (even as a no-show) reads as active, not inactive",
+      ttLapsedPayload.lapsedMembers.some((r) => r.clientId === ttNoShowClient.id),
+      "a no-show is not activity under the shared rule (as on the clients list): a client whose only class was missed is listed",
     );
 
     // ── send_client_whatsapp (WRITE) — guard + resolution paths only. This

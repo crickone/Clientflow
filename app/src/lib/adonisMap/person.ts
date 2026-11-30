@@ -5,7 +5,6 @@
  * client. Worked out on every read from the records plus staff decisions.
  */
 import { normalizePhone } from "@/lib/whatsapp/phone";
-import { addDays } from "./engine";
 
 export interface ClientRec { id: number; firstName: string; lastName: string; email: string | null; phone: string | null }
 export interface LeadRec { id: number; firstName: string | null; lastName: string | null; email: string | null; phone: string | null; clientId: number | null }
@@ -110,21 +109,21 @@ export type Stage = "lead" | "contact" | "member" | "lapsed" | "client";
 export interface StageFacts {
   /** contact = only Inbox-only lead records: someone who messaged, kept off the leads board. */
   kind: "client" | "lead" | "contact";
-  activeMembership: boolean;
-  /** An active package with sessions left (or unlimited). */
-  activePackage: boolean;
+  /**
+   * Active by the shared rule (lib/clientVisits activeClientIds, 90 days): a
+   * booking, payment or attended class in the window, a class booked ahead,
+   * or an active membership. The clients list and the lapse sweep use it too.
+   */
+  active: boolean;
   /** Last attended class or completed appointment, or null. */
   lastVisit: string | null;
-  futureBookings: number;
-  today: string;
 }
 
 /** The stage rule, written once. describe.ts shows the same rule to Adonis in words. */
 export function personStage(f: StageFacts): Stage {
   if (f.kind === "lead") return "lead";
   if (f.kind === "contact") return "contact";
-  const recent = f.lastVisit !== null && f.lastVisit >= addDays(f.today, -30);
-  if (f.activeMembership || f.activePackage || recent) return "member";
-  if (f.lastVisit !== null && f.futureBookings === 0) return "lapsed";
+  if (f.active) return "member";
+  if (f.lastVisit !== null) return "lapsed";
   return "client";
 }

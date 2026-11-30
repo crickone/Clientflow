@@ -6,6 +6,7 @@ import { and, desc, eq, gte, like, lt, or, sql } from "drizzle-orm";
 import { appointments, clients } from "@/lib/db/schema";
 import { getSchedulingMode } from "@/lib/settings";
 import { clientActivity, listBookings } from "@/lib/attendance";
+import { activityCutoff } from "@/lib/clientVisits";
 import { listClients } from "@/lib/queries";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
 import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
@@ -99,7 +100,7 @@ export const OPERATIONS_TOOLS: Anthropic.Tool[] = [
   {
     name: "list_lapsed_members",
     description:
-      "List clients/members who have gone quiet — had activity before but no appointment or class booking recently. Returns contact details (phone is always on file; email may be missing) so you can propose a win-back message. Use for 'who's lapsed / gone quiet'.",
+      "List clients/members who have gone quiet: a class or visit before, and not active in the last 90 days (no booking, payment, attended class or active membership; the same rule as the clients list). Returns contact details (phone is always on file; email may be missing) so you can propose a win-back message. Use for 'who's lapsed / gone quiet'.",
     input_schema: { type: "object", properties: {} },
   },
   {
@@ -183,10 +184,11 @@ export function listNoShowsTool(ctx: ToolContext, input: Record<string, unknown>
 }
 
 /**
- * READ — clients/members who have gone quiet. "timetable" reuses
- * clientActivity's own inactive-status filter (has history, none in the last
- * 30 days) then joins clients for phone/email (clientActivity doesn't return
- * contact info). "appointments" reuses listClients({filter:"inactive"}) (no
+ * READ — clients/members who have gone quiet. Both modes use the shared
+ * activity rule and window (lib/clientVisits, 90 days). "timetable" reuses
+ * clientActivity's inactive status (not active by that rule, with a class or
+ * visit before) then joins clients for phone/email (clientActivity doesn't
+ * return contact info). "appointments" reuses listClients({filter:"inactive"}) (no
  * activity in 90d, the lapse rule in @/lib/clientVisits) and adds each client's last
  * completed-appointment date (status="completed") as lastVisitDate. That is
  * appointments only: the profile's last visit (getClientStats, via
@@ -198,8 +200,7 @@ export async function listLapsedMembersTool(ctx: ToolContext, _input: Record<str
   const mode = getSchedulingMode();
 
   if (mode === "timetable") {
-    const from = iso(new Date(Date.now() - 30 * DAY));
-    const rows = clientActivity({ from, today, status: "inactive" });
+    const rows = clientActivity({ from: activityCutoff().cutoffIso, today, status: "inactive" });
     const db = tdb(ctx);
     const contactMap = new Map(db.select().from(clients).all().map((c) => [c.id, c]));
     return {

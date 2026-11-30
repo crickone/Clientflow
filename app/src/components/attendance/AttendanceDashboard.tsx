@@ -153,7 +153,7 @@ export function AttendanceDashboard({
             </div>
             <select value={status} onChange={(e) => setStatus(e.target.value)} style={selectStyle}>
               <option value="all">All statuses</option>
-              <option value="active">Currently active</option>
+              <option value="active">Active in the last 90 days</option>
               <option value="inactive">Inactive</option>
               <option value="never">Never active</option>
             </select>

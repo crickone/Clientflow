@@ -4,6 +4,7 @@ import { and, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { classSessions, clients, sessionBookings } from "@/lib/db/schema";
+import { activeClientIds, activityCutoff, visitsByClient } from "@/lib/clientVisits";
 import { addDaysIso } from "@/lib/timetable";
 
 // ── date helpers ──────────────────────────────────────────────────────────────
@@ -154,11 +155,19 @@ export interface ClientActivityRow {
   status: "active" | "inactive" | "never";
 }
 
+/**
+ * Every client with their class sessions (in the range and in all) and an
+ * activity status. The status is the shared rule and window
+ * (lib/clientVisits, 90 days), whatever the range: active = active by that
+ * rule; inactive = not active, with a class or visit before; never = neither.
+ * `from`..`today` only sets sessionsInRange.
+ */
 export function clientActivity(opts: {
   from: string;
   today: string;
   q?: string;
   status?: string;
+  nowMs?: number;
 }): ClientActivityRow[] {
   const all = db
     .select({ id: clients.id, first: clients.firstName, last: clients.lastName })
@@ -191,12 +200,18 @@ export function clientActivity(opts: {
     agg.set(r.clientId, a);
   }
 
+  const active = activeClientIds(activityCutoff(opts.nowMs ?? Date.now()));
+  const visited = visitsByClient();
+
   let out: ClientActivityRow[] = all.map((c) => {
     const a = agg.get(c.id);
     const total = a?.total ?? 0;
     const inRange = a?.inRange ?? 0;
-    const status: ClientActivityRow["status"] =
-      total === 0 ? "never" : inRange > 0 ? "active" : "inactive";
+    const status: ClientActivityRow["status"] = active.has(c.id)
+      ? "active"
+      : total > 0 || visited.has(c.id)
+        ? "inactive"
+        : "never";
     return {
       clientId: c.id,
       name: `${c.first} ${c.last ?? ""}`.trim(),

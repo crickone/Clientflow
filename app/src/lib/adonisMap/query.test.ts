@@ -42,7 +42,7 @@ const requireLocal = createRequire(import.meta.url);
     db.insert(S.leads).values({ firstName: "Sean", lastName: "Byrne", phone: "0875550142", source: "walk-in", createdAt: at(-5) }).run();
     const ross = db.insert(S.leads).values({ firstName: "Ross", lastName: "Keane", phone: "0861234567", source: "instagram", createdAt: at(-3) }).returning().get();
     const sess = (n: number, name: string) => db.insert(S.classSessions).values({ date: day(n), startTime: "19:00", endTime: "19:45", name, capacity: 12, instructor: "Dave" }).returning().get();
-    const s1 = sess(-40, "HIIT"), s2 = sess(-7, "Spin"), s3 = sess(2, "Spin");
+    const s1 = sess(-100, "HIIT"), s2 = sess(-7, "Spin"), s3 = sess(2, "Spin");
     db.insert(S.sessionBookings).values({ sessionId: s1.id, clientId: aoife.id, status: "attended" }).run();
     db.insert(S.sessionBookings).values({ sessionId: s2.id, clientId: niamh.id, status: "attended" }).run();
     db.insert(S.sessionBookings).values({ sessionId: s3.id, clientId: niamh.id, status: "booked" }).run();
@@ -103,7 +103,7 @@ const requireLocal = createRequire(import.meta.url);
     // count
     assert.deepEqual(mapCount(env, { type: "Order", where: [{ field: "status", op: "eq", value: "paid" }], sum: "amountEur" }), { type: "Order", total: 1, sum: 120, groups: [] });
     const byStage = mapCount(env, { type: "Person", groupBy: "stage" });
-    assert.deepEqual(Object.fromEntries(byStage.groups.map((g) => [g.key, g.count])), { lead: 2, member: 2, lapsed: 1 });
+    assert.deepEqual(Object.fromEntries(byStage.groups.map((g) => [g.key, g.count])), { lead: 2, member: 1, lapsed: 1, client: 1 });
 
     // errors the model can learn from
     throwsMap(() => mapFind(env, { type: "Shoe" }), /Unknown type "Shoe"\. Types: Person, Booking/);
