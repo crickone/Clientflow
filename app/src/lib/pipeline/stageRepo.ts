@@ -6,7 +6,7 @@ import { db, schema } from "@/lib/db";
 import type { TenantDb } from "@/lib/db/tenant";
 import { isFollowUpKey } from "./followUpColumns";
 import { resolveEntryStage, type StageRecord, type StageRole } from "./roles";
-import { defaultPipelineId, defaultPipelineIdOnConn } from "./pipelineRepo";
+import { defaultPipelineId, defaultPipelineIdOnConn, listPipelines } from "./pipelineRepo";
 import { recordStageEvent } from "./stageEvents";
 
 /**
@@ -83,6 +83,17 @@ export function stageIdsByRoleOnConn(conn: TenantDb, role: StageRole): number[] 
 
 export function resolveEntryStageId(pipelineId: number = defaultPipelineId()): number | null {
   return resolveEntryStage(listStages(pipelineId))?.id ?? null;
+}
+
+/**
+ * Every board's entry stage id (resolveEntryStageId per pipeline): where fresh
+ * leads land. The one entry-column rule for the Leads badge, the brief and
+ * the SLA breach count.
+ */
+export function entryStageIds(): number[] {
+  return listPipelines()
+    .map((p) => resolveEntryStageId(p.id))
+    .filter((id): id is number => id != null);
 }
 
 export function resolveEntryStageIdOnConn(conn: TenantDb, pipelineId: number = defaultPipelineIdOnConn(conn)): number | null {

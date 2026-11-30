@@ -5,9 +5,9 @@ import { automationQueue, leadMessages, leads, pipelineStages, type Lead, type L
 import type { MessageMedia } from "./inbox/mediaModel";
 import { normalizePhone } from "./whatsapp/phone";
 import { splitFullName } from "./humanName";
-import { resolveEntryStageId } from "./pipeline/stageRepo";
+import { entryStageIds, resolveEntryStageId } from "./pipeline/stageRepo";
 import { recordStageEvent, type StageActor } from "./pipeline/stageEvents";
-import { defaultPipelineId, getPipeline, listPipelines } from "./pipeline/pipelineRepo";
+import { defaultPipelineId, getPipeline } from "./pipeline/pipelineRepo";
 import { enrolLeadInNurture, enrolLeadInSequence, sequenceEnabled } from "./automations/nurture";
 import { getCurrentTenantDb } from "./db/tenant";
 import { getCallFlow } from "./voice/flow";
@@ -389,9 +389,7 @@ export function appendLeadNotes(leadId: number, line: string): void {
  */
 export function countLeadsInEntryStage(): number {
   // Each board has its own entry stage; a campaign's new sign-ups count too.
-  const entryIds = listPipelines()
-    .map((p) => resolveEntryStageId(p.id))
-    .filter((id): id is number => id != null);
+  const entryIds = entryStageIds();
   if (entryIds.length === 0) return 0;
   const since = figuresSinceMs(readKey<string | null>("lead_figures_since", null));
   const row = db

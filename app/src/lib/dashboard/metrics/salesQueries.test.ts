@@ -107,14 +107,38 @@ const requireLocal = createRequire(import.meta.url);
         ev(lost.id, sNew!.id, sLost.id, now - DAY),
       ]).run();
 
-      assert.equal(q.slaBreachCount(now), 2, "breach + draft-only; replied, fresh and non-entry stages excluded");
+      assert.equal(q.slaBreachCount(now), 1, "breach; replied, fresh, non-entry stages and a lead on no stage excluded");
 
       // A lead worked into a follow-up column (no role, a system_key) is not an uncontacted entry lead.
       const followUpStage = db.select().from(schema.pipelineStages).all().find((s) => s.pipelineId === pid && s.systemKey === "no_answer")
         ?? db.insert(schema.pipelineStages).values({ pipelineId: pid, name: "No answer", colour: "#000", position: 7, role: null, systemKey: "no_answer" }).returning().get();
       const followUpLead = mkLead({ first: "Followed up", stageId: followUpStage.id, createdMs: now - 3 * H });
-      assert.equal(q.slaBreachCount(now), 2, "a lead in a follow-up column is not counted as uncontacted");
+      assert.equal(q.slaBreachCount(now), 1, "a lead in a follow-up column is not counted as uncontacted");
       db.delete(schema.leads).where(eq(schema.leads.id, followUpLead.id)).run();
+
+      // A board whose entry column has no 'new' role: its first funnel column is
+      // the entry (resolveEntryStageId), for the SLA count and the Leads badge alike.
+      {
+        const { countLeadsInEntryStage } = requireLocal("../../leads") as typeof import("../../leads");
+        const badgeBefore = countLeadsInEntryStage();
+        const board = db.insert(schema.pipelines).values({ name: "Second board" } as never).returning().get();
+        const enquiries = db.insert(schema.pipelineStages).values({ pipelineId: board.id, name: "Enquiries", colour: "#000", position: 0, role: null }).returning().get();
+        const talking = db.insert(schema.pipelineStages).values({ pipelineId: board.id, name: "Talking", colour: "#000", position: 1, role: "engaged" }).returning().get();
+        const mk2 = (first: string, stageId: number) =>
+          db.insert(schema.leads).values({ firstName: first, source: "form", stageId, pipelineId: board.id, createdAt: at(now - 3 * H), updatedAt: at(now - 3 * H) } as never).returning().get();
+        const entry = mk2("Second entry", enquiries.id);
+        const worked = mk2("Second worked", talking.id);
+        const drafted = mk2("Second draft only", enquiries.id);
+        db.insert(schema.leadMessages).values({ leadId: drafted.id, direction: "outbound", channel: "sms", content: "draft" }).run();
+        assert.equal(q.slaBreachCount(now), 3, "the second board's entry column counts though it has no 'new' role (a draft is not a reply); its later column does not");
+        assert.equal(countLeadsInEntryStage(), badgeBefore + 2, "the Leads badge uses the same entry column");
+        db.delete(schema.leadMessages).where(eq(schema.leadMessages.leadId, drafted.id)).run();
+        db.delete(schema.leads).where(eq(schema.leads.id, drafted.id)).run();
+        db.delete(schema.leads).where(eq(schema.leads.id, entry.id)).run();
+        db.delete(schema.leads).where(eq(schema.leads.id, worked.id)).run();
+        db.delete(schema.pipelineStages).where(eq(schema.pipelineStages.pipelineId, board.id)).run();
+        db.delete(schema.pipelines).where(eq(schema.pipelines.id, board.id)).run();
+      }
 
       assert.equal(q.countLeadsIn(from, to), 8);
       const created = q.leadsCreatedIn(from, to);

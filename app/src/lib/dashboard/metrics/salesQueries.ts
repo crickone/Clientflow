@@ -8,6 +8,7 @@ import { figuresSinceMs } from "@/lib/pipeline/waitingModel";
 import { waitingConditions } from "@/lib/pipeline/waitingSql";
 import { SLA_RED_MS, STALE_MS } from "@/lib/pipeline/boardMetrics";
 import { defaultPipelineId, listPipelines } from "@/lib/pipeline/pipelineRepo";
+import { entryStageIds } from "@/lib/pipeline/stageRepo";
 import { wonLostCounts } from "./sales";
 import { WON_ROLES, type StageRole } from "@/lib/pipeline/roles";
 import { median, seriesBuckets, timeInStage, velocityDays, type StageEv } from "./stats";
@@ -265,21 +266,23 @@ export function staleLeads(nowMs: number, limit = 10) {
 
 /**
  * Waiting entry-stage leads, optionally only those created before
- * `createdBeforeMs`. "Waiting" is the board's rule (pipeline/waitingModel):
- * no sent lead or flow message, not a GoHighLevel import, not from before
- * lead_figures_since. Used by slaBreachCount; the strip, the brief and the
- * sidebar badge count the all-ages version with leads.ts countLeadsInEntryStage.
+ * `createdBeforeMs`. The entry stage is each board's own (entryStageIds, the
+ * same rule as leads.ts countLeadsInEntryStage, so a board whose first column
+ * has no 'new' role still counts). "Waiting" is the board's rule
+ * (pipeline/waitingModel): no sent lead or flow message, not a GoHighLevel
+ * import, not from before lead_figures_since. Used by slaBreachCount; the
+ * strip, the brief and the sidebar badge count the all-ages version with
+ * countLeadsInEntryStage.
  */
 export function uncontactedEntryLeadCount(createdBeforeMs?: number): number {
+  const entryIds = entryStageIds();
+  if (entryIds.length === 0) return 0;
   const row = db
     .select({ n: sql<number>`count(*)` })
     .from(schema.leads)
-    .leftJoin(schema.pipelineStages, eq(schema.pipelineStages.id, schema.leads.stageId))
     .where(
       and(
-        // A null role is a lead with no stage yet, or a column without a role; the
-        // five follow-up columns (system_key set) are worked leads, not uncontacted ones.
-        sql`(${schema.pipelineStages.role} = 'new' OR (${schema.pipelineStages.role} IS NULL AND ${schema.pipelineStages.systemKey} IS NULL))`,
+        inArray(schema.leads.stageId, entryIds),
         createdBeforeMs == null ? undefined : lt(schema.leads.createdAt, d(createdBeforeMs)),
         eq(schema.leads.inboxOnly, false),
         ...waitingConditions(figuresSinceMs(readKey<string | null>("lead_figures_since", null))),
