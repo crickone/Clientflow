@@ -6,6 +6,7 @@ import { runWithTenant } from "@/lib/db/tenant";
 import { logActivity } from "@/lib/queries";
 import { upsertLead } from "@/lib/leads";
 import { joinRecentDmLead } from "@/lib/leads/mergeDmLead";
+import { inboundWithMarketingCampaign } from "@/lib/leads/inboundCampaign";
 import { isConsentYes } from "@/lib/leadFlows/consentModel";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
 
@@ -127,7 +128,9 @@ export async function POST(req: NextRequest) {
   // 4. Run the upsert (+ activity log) bound to the key's tenant, so every `db`
   //    access inside resolves to THAT tenant's DB — never the default.
   const result = await runWithTenant(verified.tenantId, async () => {
-    const { lead, created } = upsertLead({
+    // A Facebook lead ad from a Meta campaign linked to a marketing campaign
+    // goes on that campaign's board (as lib/facebook/leadQueue does).
+    const { lead, created } = upsertLead(inboundWithMarketingCampaign({
       source: parsed.data.source,
       sourceLeadId: parsed.data.sourceLeadId,
       campaign: parsed.data.campaign,
@@ -140,7 +143,7 @@ export async function POST(req: NextRequest) {
       marketingConsent: isConsentYes(parsed.data.marketingConsent) ? "api" : null,
       notes: parsed.data.notes,
       rawPayload: parsed.data.raw ?? body,
-    });
+    }));
 
     if (created) {
       const name =

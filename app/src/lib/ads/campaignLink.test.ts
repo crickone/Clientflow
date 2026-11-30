@@ -9,7 +9,9 @@
 //   - metaCampaignSlugs maps the Meta campaign id to the campaign's slug, and
 //     skips an ad campaign not yet on Meta and a link to a deleted campaign;
 //   - campaignIdForSpec finds the campaign every ad links to;
-//   - a Messenger copy of the form that came in first still joins the lead.
+//   - a Messenger copy of the form that came in first still joins the lead;
+//   - a Facebook lead ad posted to /api/leads/inbound (Make/Zapier) takes the
+//     link too (inboundWithMarketingCampaign); another source does not.
 import "../leadFlows/testing/stubs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -28,6 +30,7 @@ const requireLocal = createRequire(import.meta.url);
   const { recordDmEvent } = requireLocal("../social/dm") as typeof import("../social/dm");
   const { joinRecentDmLead } = requireLocal("../leads/mergeDmLead") as typeof import("../leads/mergeDmLead");
   const link = requireLocal("./campaignLink") as typeof import("./campaignLink");
+  const { inboundWithMarketingCampaign } = requireLocal("../leads/inboundCampaign") as typeof import("../leads/inboundCampaign");
   const { deleteCampaign } = requireLocal("../campaigns/deleteCampaign") as typeof import("../campaigns/deleteCampaign");
 
   const s = h.makeScratchTenant("ad-campaign-link-test");
@@ -87,6 +90,12 @@ const requireLocal = createRequire(import.meta.url);
       ok(link.withMarketingCampaign(plainIn) === plainIn, "a lead from a Meta campaign that is not linked is left as it came");
       ok(link.withMarketingCampaign({ source: "facebook", rawPayload: null }).campaign === undefined, "a lead with no Meta ids is left as it came");
       ok(link.withMarketingCampaign(leadInput("fb-3", "120200000000003", "three@example.test")).pipelineId === undefined, "a link to a deleted campaign is ignored");
+
+      // ── the inbound API (Make/Zapier) ──
+      const viaMake = leads.upsertLead(inboundWithMarketingCampaign(leadInput("make-1", "120200000000001", "make@example.test"))).lead;
+      ok(viaMake.campaign === "Spring offer" && viaMake.pipelineId === board, "a Facebook lead ad from Make lands on the linked campaign's board");
+      const zap = { ...leadInput("zap-1", "120200000000001", "zap@example.test"), source: "zapier" };
+      ok(inboundWithMarketingCampaign(zap) === zap, "another source is left as it came");
 
       // ── campaignIdForSpec ──
       const ad = (linkUrl: string) => ({ name: "Ad", creative: { designId: 1, format: "single", primaryText: "", headline: "", cta: "LEARN_MORE", linkUrl } });
