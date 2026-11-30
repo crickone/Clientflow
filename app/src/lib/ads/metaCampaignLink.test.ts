@@ -128,7 +128,11 @@ function ok(name: string, cond: boolean) {
       const noCampaign = JSON.parse((await tools.executeTool("link_ad_campaign", { metaCampaignId: "700", campaignId: 999999 }, ctx)).text) as { error?: string };
       ok("a marketing campaign that does not exist is refused", /not found/i.test(noCampaign.error ?? ""));
       const missing = JSON.parse((await tools.executeTool("link_ad_campaign", { metaCampaignId: "700" }, ctx)).text) as { error?: string };
-      ok("campaignId left out is refused (null unlinks)", typeof missing.error === "string");
+      ok("neither campaignId nor unlink is refused", typeof missing.error === "string");
+      const both = JSON.parse((await tools.executeTool("link_ad_campaign", { metaCampaignId: "700", campaignId: spring.id, unlink: true }, ctx)).text) as { error?: string };
+      ok("both campaignId and unlink is refused", typeof both.error === "string");
+      const fractional = JSON.parse((await tools.executeTool("link_ad_campaign", { metaCampaignId: "700", campaignId: 1.5 }, ctx)).text) as { error?: string };
+      ok("a campaignId that is not an integer is refused", typeof fractional.error === "string");
       const badId = JSON.parse((await tools.executeTool("link_ad_campaign", { metaCampaignId: "abc", campaignId: spring.id }, ctx)).text) as { error?: string };
       ok("a Meta id that is not a number is refused", typeof badId.error === "string");
     });
@@ -162,7 +166,7 @@ function ok(name: string, cond: boolean) {
     ok("relink: spend follows at once", moved.ok && moved.bySlug.get("autumn-offer")?.cents === 1250 && !moved.bySlug.has("spring-offer"));
 
     // ── unlink ──
-    const unlinked = await runWithTenant(tid, async () => JSON.parse((await tools.executeTool("link_ad_campaign", { metaCampaignId: "700", campaignId: null }, ctx)).text) as { result?: string; campaign?: unknown });
+    const unlinked = await runWithTenant(tid, async () => JSON.parse((await tools.executeTool("link_ad_campaign", { metaCampaignId: "700", unlink: true }, ctx)).text) as { result?: string; campaign?: unknown });
     ok("unlink: reported", /no longer part/.test(unlinked.result ?? "") && unlinked.campaign === null);
     ok("unlink: the row is gone", tdb.select().from(schema.metaCampaignLinks).all().length === 0);
     ok("unlink: intake saves the next lead", (await intake("lf-2")) === 1);
@@ -194,6 +198,14 @@ function ok(name: string, cond: boolean) {
         .get();
       setAdCampaignMarketingCampaign(draft.id, other.id);
       ok("draft: on the row, not in the table", getAdCampaign(draft.id)!.marketingCampaignId === other.id && tdb.select().from(schema.metaCampaignLinks).all().length === 0);
+      // draft_ad_campaign: key omitted keeps the saved link, null clears it
+      const draftSpec = { name: "Draft", objective: "leads", adSets: [] };
+      await tools.executeTool("draft_ad_campaign", { campaignId: draft.id, adAccountId: "act_77", spec: draftSpec }, ctx);
+      ok("draft tool: marketingCampaignId omitted keeps the saved link", getAdCampaign(draft.id)!.marketingCampaignId === other.id);
+      await tools.executeTool("draft_ad_campaign", { campaignId: draft.id, adAccountId: "act_77", spec: draftSpec, marketingCampaignId: null }, ctx);
+      ok("draft tool: marketingCampaignId null clears the link", getAdCampaign(draft.id)!.marketingCampaignId === null);
+      await tools.executeTool("draft_ad_campaign", { campaignId: draft.id, adAccountId: "act_77", spec: draftSpec, marketingCampaignId: other.id }, ctx);
+      ok("draft tool: marketingCampaignId set links it", getAdCampaign(draft.id)!.marketingCampaignId === other.id);
       let threw = false;
       try {
         setAdCampaignMarketingCampaign(draft.id, 999999);
@@ -215,7 +227,8 @@ function ok(name: string, cond: boolean) {
       tools.summarizeToolAction("link_ad_campaign", { metaCampaignId: "700", metaCampaignName: "Lead form", campaignId: 4, campaignName: "Spring offer" }) ===
         'Link Meta campaign "Lead form" to "Spring offer" so its leads and spend show there',
     );
-    ok("card: unlink", tools.summarizeToolAction("link_ad_campaign", { metaCampaignId: "700", metaCampaignName: "Lead form", campaignId: null }) === 'Unlink Meta campaign "Lead form" from its campaign');
+    ok("card: unlink (unlink true)", tools.summarizeToolAction("link_ad_campaign", { metaCampaignId: "700", metaCampaignName: "Lead form", unlink: true }) === 'Unlink Meta campaign "Lead form" from its campaign');
+    ok("card: unlink (campaignId null)", tools.summarizeToolAction("link_ad_campaign", { metaCampaignId: "700", metaCampaignName: "Lead form", campaignId: null }) === 'Unlink Meta campaign "Lead form" from its campaign');
   } finally {
     cleanup();
   }

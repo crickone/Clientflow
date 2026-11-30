@@ -43,6 +43,8 @@ export function deleteCampaign(id: number): { ok: true; leadsMoved: number } | {
       .run();
     // Posts that already went out stay in the history, no longer tied to a campaign.
     tx.update(schema.scheduledPosts).set({ campaignId: null }).where(eq(schema.scheduledPosts.campaignId, id)).run();
+    // Ad campaigns that were part of it are no longer part of anything.
+    tx.update(schema.adCampaigns).set({ campaignId: null }).where(eq(schema.adCampaigns.campaignId, id)).run();
     tx.delete(schema.campaignAssets).where(eq(schema.campaignAssets.campaignId, id)).run();
     tx.delete(schema.campaigns).where(eq(schema.campaigns.id, id)).run();
   });

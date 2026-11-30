@@ -28,6 +28,7 @@ const requireLocal = createRequire(import.meta.url);
   const { recordDmEvent } = requireLocal("../social/dm") as typeof import("../social/dm");
   const { joinRecentDmLead } = requireLocal("../leads/mergeDmLead") as typeof import("../leads/mergeDmLead");
   const link = requireLocal("./campaignLink") as typeof import("./campaignLink");
+  const { deleteCampaign } = requireLocal("../campaigns/deleteCampaign") as typeof import("../campaigns/deleteCampaign");
 
   const s = h.makeScratchTenant("ad-campaign-link-test");
   const fake = h.installFakeTransport();
@@ -106,6 +107,16 @@ const requireLocal = createRequire(import.meta.url);
       ok(tdb.select().from(schema.leads).where(eq(schema.leads.source, "messenger")).all().length === 0, "the Messenger lead is gone");
       const kept = tdb.select().from(schema.leads).where(eq(schema.leads.id, form.id)).get()!;
       ok(kept.pipelineId === board && kept.campaign === "Spring offer", "the form lead keeps the campaign's board and name");
+
+      // ── deleting a marketing campaign clears the ad campaigns' link to it ──
+      const doomed = createCampaign({ name: "Doomed", slug: "doomed", startsOn: "2026-01-01", endsOn: "2026-01-31", offer: "x", skipCalendarNote: true });
+      adRow("120200000000004", doomed.id);
+      const linkedTo = (metaId: string) => tdb.select().from(schema.adCampaigns).all().find((r) => (r.metaIds ?? "").includes(metaId))!.campaignId;
+      ok(linkedTo("120200000000004") === doomed.id, "the ad campaign is linked before the delete");
+      const del = deleteCampaign(doomed.id);
+      ok(del.ok, "the campaign is deleted");
+      ok(linkedTo("120200000000004") === null, "the ad campaign's link is cleared");
+      ok(linkedTo("120200000000001") === spring.id, "an ad campaign linked to another campaign is left alone");
     });
     console.log(`campaignLink: ${n} checks passed`);
   } finally {

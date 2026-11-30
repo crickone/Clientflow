@@ -217,7 +217,7 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
         marketingCampaignId: {
           type: "integer",
           description:
-            "The marketing campaign (id from get_campaign) these ads are part of. Optional: set automatically when every ad links to one campaign's page. Pass it for lead-form ads, so their leads go on that campaign's board and their spend shows on its page.",
+            "The marketing campaign (id from get_campaign) these ads are part of. Optional: set automatically when every ad links to one campaign's page. Pass it for lead-form ads, so their leads go on that campaign's board and their spend shows on its page. Pass null to clear a saved link.",
         },
         spec: SPEC_SCHEMA as unknown as Record<string, unknown>,
       },
@@ -323,16 +323,17 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
   {
     name: "link_ad_campaign",
     description:
-      "Make a Meta campaign part of a marketing campaign, so its lead-form leads land on that campaign's board and its ad spend counts on the campaign page. Works for any campaign on the business's ad account, launched here or made in Meta Ads Manager (Meta ids from list_campaign_ads or get_ad_account_performance; marketing campaign ids from get_campaign). Pass campaignId null to unlink. It applies to leads that come in after it is saved. Changes nothing on Meta.",
+      "Make a Meta campaign part of a marketing campaign, so its lead-form leads land on that campaign's board and its ad spend counts on the campaign page. Works for any campaign on the business's ad account, launched here or made in Meta Ads Manager (Meta ids from list_campaign_ads or get_ad_account_performance; marketing campaign ids from get_campaign). Pass campaignId to link, or unlink true to unlink (exactly one of them). It applies to leads that come in after it is saved. Changes nothing on Meta.",
     input_schema: {
       type: "object",
       properties: {
         metaCampaignId: { type: "string", description: "The Meta campaign id." },
-        campaignId: { type: ["integer", "null"], description: "The marketing campaign id, or null to unlink." },
+        campaignId: { type: "integer", description: "The marketing campaign id to link to. Leave out when unlinking." },
+        unlink: { type: "boolean", description: "True to unlink the Meta campaign from its marketing campaign. Do not pass campaignId with it." },
         metaCampaignName: { type: "string", description: "The Meta campaign's name, for the approval card." },
         campaignName: { type: "string", description: "The marketing campaign's name, for the approval card." },
       },
-      required: ["metaCampaignId", "campaignId"],
+      required: ["metaCampaignId"],
     },
   },
   {
@@ -470,8 +471,13 @@ export function draftAdCampaignTool(ctx: ToolContext, input: Record<string, unkn
     const spec = input.spec as CampaignSpec;
     const adAccountId = typeof input.adAccountId === "string" && input.adAccountId ? input.adAccountId : listAdAccounts(ctx.tenantId)[0]?.adAccountId;
     if (!adAccountId) return { text: JSON.stringify({ error: "No ad account is connected. Connect Facebook and tick the ad account in Settings > Integrations > Facebook." }) };
-    // Part of a marketing campaign: the one named, else the one every ad links to (else the saved link stays).
-    const marketingCampaignId = input.marketingCampaignId != null && input.marketingCampaignId !== "" ? Number(input.marketingCampaignId) : campaignIdForSpec(spec);
+    // Part of a marketing campaign: the one named; null clears the link; key omitted, the one every ad links to (else the saved link stays).
+    const marketingCampaignId =
+      input.marketingCampaignId === null
+        ? null
+        : input.marketingCampaignId !== undefined && input.marketingCampaignId !== ""
+          ? Number(input.marketingCampaignId)
+          : campaignIdForSpec(spec);
     const row = input.campaignId
       ? updateAdDraft(Number(input.campaignId), { adAccountId, spec, marketingCampaignId })
       : createAdDraft({ adAccountId, spec, createdBy: "Adonis", marketingCampaignId });
@@ -642,9 +648,14 @@ export async function setAdEndDateTool(_ctx: ToolContext, input: Record<string, 
 
 /** WRITE: changes which campaign page a Meta campaign's leads and spend count on. Nothing on Meta. */
 export async function linkAdCampaignTool(_ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
+  // Exactly one of: a valid integer campaignId, or unlink true. campaignId null counts as unlink (a pending draft may carry it).
   const raw = input.campaignId;
-  const campaignId = raw === null ? null : raw === undefined || raw === "" ? NaN : Number(raw);
-  if (campaignId !== null && !Number.isInteger(campaignId)) return { text: JSON.stringify({ error: "campaignId must be a marketing campaign id, or null to unlink." }) };
+  const unlinking = input.unlink === true || raw === null;
+  const hasId = raw !== undefined && raw !== null && raw !== "";
+  if (unlinking && hasId) return { text: JSON.stringify({ error: "Pass either campaignId to link or unlink true to unlink, not both." }) };
+  if (!unlinking && !hasId) return { text: JSON.stringify({ error: "Pass campaignId to link the Meta campaign, or unlink true to unlink it." }) };
+  const campaignId = unlinking ? null : Number(raw);
+  if (campaignId !== null && !Number.isInteger(campaignId)) return { text: JSON.stringify({ error: "campaignId must be a marketing campaign id." }) };
   try {
     const r = await linkMetaCampaign(String(input.metaCampaignId ?? ""), campaignId);
     return {
