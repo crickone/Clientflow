@@ -5,19 +5,19 @@ import { requireUser } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { db } from "@/lib/db";
-import { giftVouchers } from "@/lib/db/schema";
-import { logActivity } from "@/lib/queries";
 import { getBusinessProfile } from "@/lib/businessProfile";
+import { logActivity } from "@/lib/queries";
 import { codePrefix, dublinDate, expiryDate as minExpiryDate, MIN_EXPIRY_YEARS } from "@/lib/vouchers/model";
-import { newVoucherCode } from "@/lib/vouchers/store";
+import { createDeskVoucher } from "@/lib/vouchers/store";
 import { currentTenantIdOrNull, receiptsForRecordedMoney } from "@/lib/receipts/email";
 
 const voucherSchema = z.object({
   purchaserName: z.string().min(1),
-  purchaserEmail: z.string().email().optional().or(z.literal("")),
+  purchaserEmail: z.string().optional().or(z.literal("")),
+  purchaserPhone: z.string().optional().or(z.literal("")),
   purchaserClientId: z.coerce.number().int().positive().optional(),
   recipientName: z.string().optional().or(z.literal("")),
+  recipientPhone: z.string().optional().or(z.literal("")),
   recipientClientId: z.coerce.number().int().positive().optional(),
   therapyId: z.string().optional(),
   valueEur: z.coerce.number().positive(),
@@ -29,54 +29,55 @@ function optionalId(raw: FormDataEntryValue | null) {
   return raw && String(raw).length > 0 ? raw : undefined;
 }
 
-export async function createVoucherAction(formData: FormData) {
+function optionalText(raw: FormDataEntryValue | null) {
+  return typeof raw === "string" ? raw : undefined;
+}
+
+/** A voucher sold at the desk. Returns the reason when it is refused; redirects to the list when made. */
+export async function createVoucherAction(formData: FormData): Promise<{ ok: false; error: string }> {
   await requireUser();
-  const parsed = voucherSchema.parse({
+  const parsed = voucherSchema.safeParse({
     purchaserName: formData.get("purchaserName"),
-    purchaserEmail: formData.get("purchaserEmail"),
+    purchaserEmail: optionalText(formData.get("purchaserEmail")),
+    purchaserPhone: optionalText(formData.get("purchaserPhone")),
     purchaserClientId: optionalId(formData.get("purchaserClientId")),
-    recipientName: formData.get("recipientName"),
+    recipientName: optionalText(formData.get("recipientName")),
+    recipientPhone: optionalText(formData.get("recipientPhone")),
     recipientClientId: optionalId(formData.get("recipientClientId")),
-    therapyId: formData.get("therapyId"),
+    therapyId: optionalText(formData.get("therapyId")),
     valueEur: formData.get("valueEur"),
     expiryDate: formData.get("expiryDate"),
     paymentMethod: optionalId(formData.get("paymentMethod")),
   });
+  if (!parsed.success) return { ok: false, error: "Add the buyer's name, a value and an expiry date." };
+  const p = parsed.data;
 
-  // A unique code with this business's own prefix ("OH-2026-K7QX").
-  const code = newVoucherCode(codePrefix(getBusinessProfile().businessName));
   // Irish law: a gift voucher lasts at least 5 years. An earlier date typed at
   // the desk is moved up to the minimum rather than refused.
   const purchaseDate = dublinDate(Date.now());
   const floor = minExpiryDate(purchaseDate, MIN_EXPIRY_YEARS);
-  const expiry = parsed.expiryDate < floor ? floor : parsed.expiryDate;
+  const expiry = p.expiryDate < floor ? floor : p.expiryDate;
 
-  const [sold] = db.insert(giftVouchers)
-    .values({
-      code,
-      purchaserName: parsed.purchaserName,
-      purchaserEmail: parsed.purchaserEmail || null,
-      purchaserClientId: parsed.purchaserClientId ?? null,
-      recipientName: parsed.recipientName || null,
-      recipientClientId: parsed.recipientClientId ?? null,
-      therapyId: parsed.therapyId ? Number(parsed.therapyId) : null,
-      valueEur: parsed.valueEur,
-      balanceEur: parsed.valueEur, // starts at full value; deducted per use
-      isRedeemed: false,
-      purchaseDate,
-      expiryDate: expiry,
-      paymentMethod: parsed.paymentMethod ?? null,
-    })
-    .returning({ id: giftVouchers.id })
-    .all();
+  const made = createDeskVoucher({
+    prefix: codePrefix(getBusinessProfile().businessName),
+    purchaserName: p.purchaserName,
+    purchaserEmail: p.purchaserEmail || null,
+    purchaserPhone: p.purchaserPhone || null,
+    purchaserClientId: p.purchaserClientId ?? null,
+    recipientName: p.recipientName || null,
+    recipientPhone: p.recipientPhone || null,
+    recipientClientId: p.recipientClientId ?? null,
+    therapyId: p.therapyId ? Number(p.therapyId) : null,
+    valueEur: p.valueEur,
+    purchaseDate,
+    expiryDate: expiry,
+    paymentMethod: p.paymentMethod ?? null,
+  });
+  if (!made.ok) return made;
   // The sale's receipt, emailed to the buyer when the business has automatic receipts on.
-  if (sold) receiptsForRecordedMoney(currentTenantIdOrNull(), [{ kind: "gift_voucher", id: sold.id }]);
+  receiptsForRecordedMoney(currentTenantIdOrNull(), [{ kind: "gift_voucher", id: made.voucher.id }]);
 
-  await logActivity(
-    "voucher.new",
-    `Voucher ${code} sold to ${parsed.purchaserName}`,
-    { code },
-  );
+  await logActivity("voucher.new", `Voucher ${made.voucher.code} sold to ${p.purchaserName}`, { code: made.voucher.code });
 
   revalidatePath("/vouchers");
   redirect("/vouchers");

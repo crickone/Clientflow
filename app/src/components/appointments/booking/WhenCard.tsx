@@ -6,7 +6,7 @@ import { useVocab } from "@/components/providers/VocabProvider";
 import { Card, CardLabel } from "@/components/ui/Card";
 import { Input, Label } from "@/components/ui/Input";
 import { chipTime, clock12, fullDate, weekdayLong } from "@/lib/booking/format";
-import { groupByPeriod, onGrid, type StripDay } from "@/lib/booking/slotModel";
+import { freeTimesNote, groupByPeriod, onGrid, overrideLabel, type StripDay } from "@/lib/booking/slotModel";
 
 import s from "./booking.module.css";
 import { useFreeSlots } from "./useFreeSlots";
@@ -33,6 +33,7 @@ export function WhenCard({ strip, date, onDate, startTime, onStartTime, duration
   const day = slots.status === "ready" && slots.day.date === date ? slots.day : null;
   const picked = day?.slots.find((x) => x.time === startTime) ?? null;
   const freeCount = day ? day.slots.filter((x) => x.free).length : 0;
+  const softCount = day ? day.slots.filter((x) => !x.free && x.canOverride).length : 0;
 
   return (
     <Card>
@@ -81,20 +82,37 @@ export function WhenCard({ strip, date, onDate, startTime, onStartTime, duration
             <div key={run.period}>
               <div className={s.period}>{run.period}</div>
               <div className={s.slots}>
-                {run.slots.map((slot) => (
-                  <button
-                    key={slot.time}
-                    type="button"
-                    disabled={!slot.free}
-                    aria-pressed={slot.time === startTime}
-                    title={slot.free ? undefined : slot.reason}
-                    aria-label={slot.free ? undefined : `${chipTime(slot.time)}, taken: ${slot.reason}`}
-                    className={`${s.slot} ${slot.time === startTime ? s.slotOn : ""}`}
-                    onClick={() => onStartTime(slot.time)}
-                  >
-                    {chipTime(slot.time)}
-                  </button>
-                ))}
+                {run.slots.map((slot) => {
+                  // Past a daily limit or too close to closing: staff can still book it.
+                  const soft = !slot.free && slot.canOverride === true;
+                  return (
+                    <button
+                      key={slot.time}
+                      type="button"
+                      disabled={!slot.free && !soft}
+                      aria-pressed={slot.time === startTime}
+                      title={slot.free ? undefined : slot.reason}
+                      aria-label={
+                        slot.free
+                          ? undefined
+                          : soft
+                            ? `${chipTime(slot.time)}, ${overrideLabel(slot.code).toLowerCase()}: ${slot.reason}`
+                            : `${chipTime(slot.time)}, taken: ${slot.reason}`
+                      }
+                      className={`${s.slot} ${soft ? s.slotSoft : ""} ${slot.time === startTime ? s.slotOn : ""}`}
+                      onClick={() => onStartTime(slot.time)}
+                    >
+                      {soft ? (
+                        <>
+                          <span className={s.slotTime}>{chipTime(slot.time)}</span>
+                          <span className={s.slotTag}>{overrideLabel(slot.code)}</span>
+                        </>
+                      ) : (
+                        chipTime(slot.time)
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ))}
@@ -106,12 +124,14 @@ export function WhenCard({ strip, date, onDate, startTime, onStartTime, duration
           {day.closed
             ? `${weekdayLong(date)} is closed.`
             : `Free times for a ${durationMinutes}-minute session. ${weekdayLong(date)}: open ${clock12(day.open)} to ${clock12(day.close)}.`}
-          {!day.closed && freeCount === 0 ? " Nothing free for this length." : ""}
+          {!day.closed ? freeTimesNote(freeCount, softCount) : ""}
         </div>
       )}
       {picked && !picked.free && (
         <div className={s.warn}>
-          {chipTime(startTime)} is taken for this length. {picked.reason}
+          {picked.canOverride
+            ? `${picked.reason} You can still book it.`
+            : `${chipTime(startTime)} is taken for this length. ${picked.reason}`}
         </div>
       )}
 

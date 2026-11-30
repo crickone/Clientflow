@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { voucherInfoFrom, type VoucherInfo, type VoucherLookupResponse } from "@/lib/booking/voucherModel";
+import { voucherInfoFrom, type ClientVoucherOption, type VoucherInfo, type VoucherLookupResponse } from "@/lib/booking/voucherModel";
 
 /** Looks a typed voucher code up (250ms after typing stops) while paying by voucher. */
 export function useVoucherLookup(code: string, enabled: boolean): VoucherInfo {
@@ -31,4 +31,30 @@ export function useVoucherLookup(code: string, enabled: boolean): VoucherInfo {
   }, [code, enabled]);
 
   return info;
+}
+
+/** The picked client's vouchers (by their record or their phone), while paying by voucher. */
+export function useClientVouchers(clientId: number | null, enabled: boolean): ClientVoucherOption[] {
+  const [list, setList] = useState<ClientVoucherOption[]>([]);
+
+  useEffect(() => {
+    if (!enabled || clientId == null) {
+      setList([]);
+      return;
+    }
+    let live = true;
+    fetch(`/api/vouchers?clientId=${clientId}`)
+      .then((r) => r.json())
+      .then((d: { vouchers?: ClientVoucherOption[] }) => {
+        if (live) setList(Array.isArray(d.vouchers) ? d.vouchers : []);
+      })
+      .catch(() => {
+        if (live) setList([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [clientId, enabled]);
+
+  return list;
 }

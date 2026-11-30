@@ -51,7 +51,9 @@ export default async function VouchersPage() {
       source: v.source,
       purchaserName: v.purchaserName,
       purchaserEmail: v.purchaserEmail,
+      purchaserPhone: v.purchaserPhone ?? v.order?.buyerPhone ?? null,
       recipientName: v.recipientName,
+      recipientPhone: v.recipientPhone ?? v.order?.recipientPhone ?? null,
       buyerName: v.order?.buyerName ?? null,
       recipientEmail: v.order?.recipientEmail ?? null,
       treatment: t ? { name: t.name, colour: t.colourHex } : null,
@@ -126,7 +128,7 @@ function HowVouchersWork({ member, plan }: { member: string; plan: string }) {
       <summary>How vouchers work</summary>
       <ol>
         <li>
-          <strong>Sell one.</strong> Create voucher: who is paying, who it is for, a euro value or one treatment, and an expiry. The code is made for you. Vouchers bought in the online store appear here by themselves.
+          <strong>Sell one.</strong> Create voucher: who is paying, who it is for and their mobile, a euro value or one treatment, and an expiry. The code is made for you. Vouchers bought in the online store appear here by themselves.
         </li>
         <li>
           <strong>Give it.</strong> Open the voucher to print it or email it, or write the code, the name, the value and the expiry on a card.

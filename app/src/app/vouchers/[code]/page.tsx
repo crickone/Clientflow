@@ -19,6 +19,7 @@ import {
   formatEuro,
   formatLongDate,
   parseColourway,
+  phoneForDisplay,
   voucherState,
   voucherTitle,
 } from "@/lib/vouchers/model";
@@ -142,11 +143,17 @@ export default async function VoucherDetailPage(props: Props) {
           </div>
           <div style={row}>
             <span style={key}>For</span>
-            <span>{v.recipientName ?? "Anyone with the code"}</span>
+            <span>
+              {v.recipientName ?? "Anyone with the code"}
+              {v.recipientPhone ? `, ${phoneForDisplay(v.recipientPhone)}` : ""}
+            </span>
           </div>
           <div style={row}>
             <span style={key}>From</span>
-            <span>{v.purchaserName}</span>
+            <span>
+              {v.purchaserName}
+              {v.purchaserPhone ? `, ${phoneForDisplay(v.purchaserPhone)}` : ""}
+            </span>
           </div>
           {v.message && (
             <p style={{ margin: "12px 0 0", fontSize: 14, color: "var(--text-secondary)", fontStyle: "italic", lineHeight: 1.6 }}>&ldquo;{v.message}&rdquo;</p>
@@ -166,12 +173,16 @@ export default async function VoucherDetailPage(props: Props) {
           <div style={row}>
             <span style={key}>Buyer</span>
             <span>
-              {order.buyerName} ({order.buyerEmail})
+              {order.buyerName} ({[order.buyerEmail, order.buyerPhone ? phoneForDisplay(order.buyerPhone) : null].filter(Boolean).join(", ")})
             </span>
           </div>
           <div style={row}>
             <span style={key}>Sent to</span>
-            <span>{order.deliverTo === "buyer" ? "The buyer" : `${order.recipientName} (${order.recipientEmail})`}</span>
+            <span>
+              {order.deliverTo === "buyer"
+                ? "The buyer"
+                : `${order.recipientName} (${[order.recipientEmail, order.recipientPhone ? phoneForDisplay(order.recipientPhone) : null].filter(Boolean).join(", ")})`}
+            </span>
           </div>
           {order.deliverOn && (
             <div style={row}>
@@ -186,7 +197,7 @@ export default async function VoucherDetailPage(props: Props) {
           )}
           {order.status === "paid" && (
             <div style={{ marginTop: 16 }}>
-              <VoucherDeliveryActions voucherId={v.id} recipientEmail={order.deliverTo === "recipient" ? order.recipientEmail : null} />
+              <VoucherDeliveryActions voucherId={v.id} recipientEmail={order.deliverTo === "recipient" ? order.recipientEmail ?? "" : null} />
             </div>
           )}
         </Card>

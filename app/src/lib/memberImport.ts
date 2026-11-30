@@ -52,6 +52,9 @@ export interface MappedRow {
 
 export type ColumnMapping = Partial<Record<MemberField, number>>;
 
+/** The most rows one import takes (members and leads). */
+export const MAX_IMPORT_ROWS = 20000;
+
 // ── CSV parsing (RFC-4180-ish, delimiter-sniffing) ────────────────────────────
 
 /** Pick the most likely delimiter by counting occurrences on the header line. */
@@ -240,23 +243,33 @@ const SYNONYMS: Record<MemberField, string[]> = {
 };
 
 /**
- * Best-effort auto-map of CSV columns onto AdonisAgent fields. Each column and
- * each field is used at most once. Two passes: exact normalized match first,
- * then a `contains` fallback (e.g. "MemberEmailAddress" → email).
+ * Best-effort auto-map of CSV columns onto fields, for any import that names
+ * its fields and their header synonyms (members here, leads in
+ * lib/leadImport.ts). Each column and each field is used at most once. Two
+ * passes: exact normalized match first, then a `contains` fallback (e.g.
+ * "MemberEmailAddress" -> email). Synonyms listed in `exactOnly` (a generic
+ * word like "name" or "date") only match a header exactly. Fields are tried
+ * in the order given, so put the specific ones first.
  */
-export function suggestMapping(headers: string[]): ColumnMapping {
+export function suggestColumns<F extends string>(
+  headers: string[],
+  fields: readonly F[],
+  synonyms: Record<F, readonly string[]>,
+  opts: { exactOnly?: readonly string[] } = {},
+): Partial<Record<F, number>> {
   const normHeaders = headers.map(norm);
-  const mapping: ColumnMapping = {};
+  const exactOnly = new Set((opts.exactOnly ?? []).map(norm));
+  const mapping: Partial<Record<F, number>> = {};
   const usedCols = new Set<number>();
 
-  const claim = (field: MemberField, col: number) => {
+  const claim = (field: F, col: number) => {
     mapping[field] = col;
     usedCols.add(col);
   };
 
   // Pass 1 — exact normalized equality.
-  for (const field of MEMBER_FIELDS) {
-    const syns = SYNONYMS[field].map(norm);
+  for (const field of fields) {
+    const syns = synonyms[field].map(norm);
     for (let i = 0; i < normHeaders.length; i++) {
       if (usedCols.has(i)) continue;
       if (normHeaders[i] && syns.includes(normHeaders[i])) {
@@ -268,11 +281,11 @@ export function suggestMapping(headers: string[]): ColumnMapping {
 
   // Pass 2 — header contains a synonym (longest synonyms first to avoid a short
   // token like "tel" grabbing a header meant for something more specific).
-  for (const field of MEMBER_FIELDS) {
+  for (const field of fields) {
     if (mapping[field] !== undefined) continue;
-    const syns = SYNONYMS[field]
+    const syns = synonyms[field]
       .map(norm)
-      .filter((s) => s.length >= 3)
+      .filter((s) => s.length >= 3 && !exactOnly.has(s))
       .sort((a, b) => b.length - a.length);
     for (let i = 0; i < normHeaders.length; i++) {
       if (usedCols.has(i)) continue;
@@ -285,6 +298,11 @@ export function suggestMapping(headers: string[]): ColumnMapping {
   }
 
   return mapping;
+}
+
+/** Best-effort auto-map of a member export's columns (suggestColumns over the member synonyms). */
+export function suggestMapping(headers: string[]): ColumnMapping {
+  return suggestColumns(headers, MEMBER_FIELDS, SYNONYMS);
 }
 
 // ── row projection + validation ───────────────────────────────────────────────
@@ -306,7 +324,8 @@ export function mapRow(row: string[], mapping: ColumnMapping): MappedRow {
   };
 }
 
-const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+/** A plausible email address: something@something.tld, no spaces. */
+export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export interface RowValidation {
   /** True when the row can be imported (no blocking errors). */

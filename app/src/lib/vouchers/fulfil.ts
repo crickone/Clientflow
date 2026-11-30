@@ -21,10 +21,11 @@ import {
   setVoucherOrderStatus,
   therapyName,
   voucherOrderForPaymentIntent,
+  voucherPeople,
   voucherOrderForSession,
 } from "./store";
 import { sendVoucherEmail, type VoucherMailer } from "./email";
-import { deliverGift, sendReceipt } from "./deliver";
+import { deliverGift, sendReceipt, voucherWhatsApp, type VoucherWhatsApp } from "./deliver";
 import { ensureReceipt } from "@/lib/receipts/store";
 
 export type FulfilStatus = "fulfilled" | "already" | "unpaid" | "not_found" | "mismatch";
@@ -46,6 +47,7 @@ export async function fulfilVoucherCheckout(
   session: CheckoutSession,
   send: VoucherMailer = sendVoucherEmail,
   now = Date.now(),
+  whatsapp: VoucherWhatsApp = voucherWhatsApp,
 ): Promise<{ status: FulfilStatus; orderId?: number; voucherId?: number }> {
   return runWithTenant(tenantId, async () => {
     const order =
@@ -77,13 +79,29 @@ export async function fulfilVoucherCheckout(
         .where(and(eq(voucherOrders.id, order.id), inArray(voucherOrders.status, ["pending", "expired", "failed"])))
         .run().changes;
       if (claimed !== 1) return null;
+      // Linked to the clients they already are, never to a new one.
+      const people = voucherPeople(
+        {
+          buyerName: order.buyerName,
+          buyerEmail: order.buyerEmail,
+          buyerPhone: order.buyerPhone,
+          recipientName: order.recipientName,
+          recipientEmail: order.recipientEmail,
+          recipientPhone: order.recipientPhone,
+        },
+        tx,
+      );
       const [v] = tx
         .insert(giftVouchers)
         .values({
           code: newVoucherCode(prefix),
           purchaserName: order.fromName,
           purchaserEmail: order.buyerEmail,
+          purchaserPhone: order.buyerPhone,
+          purchaserClientId: people.purchaserClientId,
           recipientName: order.recipientName,
+          recipientPhone: order.recipientPhone,
+          recipientClientId: people.recipientClientId,
           therapyId: order.therapyId,
           valueEur: order.valueCents / 100,
           balanceEur: order.valueCents / 100,
@@ -129,13 +147,13 @@ export async function fulfilVoucherCheckout(
       code: voucher.code,
     });
 
-    const receipt = await sendReceipt(tenantId, paid, voucher, send);
+    const receipt = await sendReceipt(tenantId, paid, voucher, send, whatsapp);
     if (paid.deliverTo === "buyer") {
       // Sent to the buyer: the receipt IS the delivery.
       if (receipt.ok) markDelivered(paid.id, now);
       else failDelivery(paid.id, receipt.error);
     } else if (paid.deliverOn === null) {
-      await deliverGift(tenantId, paid.id, send, now);
+      await deliverGift(tenantId, paid.id, send, now, whatsapp);
     }
     return { status: "fulfilled" as const, orderId: order.id, voucherId: voucher.id };
   });

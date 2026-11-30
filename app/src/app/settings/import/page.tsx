@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 const ITEMS = [
   { href: "/settings/import/gohighlevel", icon: Workflow, title: "GoHighLevel", desc: "Your leads, clients and contacts, into the right columns and follow-ups." },
   { href: "/clients/import", icon: FileSpreadsheet, title: "Members from a spreadsheet", desc: "A CSV of members from another system." },
+  { href: "/leads/import", icon: FileSpreadsheet, title: "Leads from a spreadsheet", desc: "A CSV lead list, onto the board and column you pick." },
 ];
 
 export default async function ImportIndexPage() {

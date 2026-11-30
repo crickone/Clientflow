@@ -6,6 +6,7 @@ import { ArrowUpRight, Check, Copy, Search, Ticket } from "lucide-react";
 
 import { Badge } from "@/components/ui/Badge";
 import { formatEur } from "@/lib/utils";
+import { phoneForDisplay } from "@/lib/vouchers/model";
 import {
   STATE_FILTERS,
   balanceOf,
@@ -114,7 +115,7 @@ export function VoucherList({ vouchers, figures, today, help }: { vouchers: Vouc
       <div className="vh-tools">
         <label className="vh-search">
           <Search size={15} aria-hidden />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by code, name or email" aria-label="Search vouchers" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by code, name, phone or email" aria-label="Search vouchers" />
         </label>
         <div className="vh-pills" role="group" aria-label="Status">
           {STATE_FILTERS.filter((f) => f.key === "all" || counts[f.key] > 0 || state === f.key).map((f) => (
@@ -165,6 +166,9 @@ export function VoucherList({ vouchers, figures, today, help }: { vouchers: Vouc
                       {v.recipientName ? `from ${from}` : "Bought for themselves"}
                       {v.source === "online" ? " · online" : ""}
                     </span>
+                    {(v.recipientPhone || (!v.recipientName && v.purchaserPhone)) && (
+                      <span className="vh-from">{phoneForDisplay(v.recipientPhone || v.purchaserPhone)}</span>
+                    )}
                     {v.delivery && (
                       <span className="vh-delivery" data-tone={v.delivery.tone}>
                         {v.delivery.label}

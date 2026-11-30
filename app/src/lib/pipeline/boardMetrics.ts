@@ -30,7 +30,7 @@ export interface LeadMetricInput {
   updatedAt: number; // epoch ms
   role: StageRole | null;
   firstOutboundAt: number | null; // epoch ms of first *sent* outbound, or null
-  /** Brought in from another system (GoHighLevel): contacted there, so never "uncontacted" and not a speed-to-lead sample. */
+  /** Imported with nobody to chase here (waitingModel.importedNotChased): never "uncontacted" and not a speed-to-lead sample. */
   imported?: boolean;
 }
 

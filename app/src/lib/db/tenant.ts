@@ -2205,6 +2205,19 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     console.error("[db] therapies slot pattern migration failed:", err);
   }
 
+  // Daily treatment limits (schema.ts dayLimits, lib/scheduling/dayLimits).
+  // Additive; idempotent. No rows = no limits: today's behaviour.
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS day_limits (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      weekday          INTEGER,
+      date             TEXT,
+      therapy_ids_json TEXT NOT NULL DEFAULT '[]',
+      max_bookings     INTEGER NOT NULL,
+      created_at       INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
+  `);
+
   // WhatsApp bridge: provider id + delivery status on lead_messages.
   try {
     const cols = sqlite
@@ -3504,7 +3517,17 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     // receipts.emailed_at: in the CREATE above for new files; added here for a file made before it.
     const receiptCols = sqlite.prepare("PRAGMA table_info(receipts)").all() as Array<{ name: string }>;
     if (receiptCols.length && !receiptCols.some((c) => c.name === "emailed_at")) sqlite.exec("ALTER TABLE receipts ADD COLUMN emailed_at INTEGER");
+    // Vouchers are tracked by phone: a buyer always has the recipient's number.
+    addGiftColumn("purchaser_phone", "purchaser_phone TEXT");
+    addGiftColumn("recipient_phone", "recipient_phone TEXT");
     sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_gift_vouchers_view_token ON gift_vouchers(view_token) WHERE view_token IS NOT NULL");
+    const orderCols = sqlite.prepare("PRAGMA table_info(voucher_orders)").all() as Array<{ name: string }>;
+    const addOrderColumn = (column: string, ddl: string) => {
+      if (orderCols.length && !orderCols.some((c) => c.name === column)) sqlite.exec(`ALTER TABLE voucher_orders ADD COLUMN ${ddl}`);
+    };
+    addOrderColumn("buyer_phone", "buyer_phone TEXT");
+    addOrderColumn("recipient_phone", "recipient_phone TEXT");
+    addOrderColumn("delivered_via", "delivered_via TEXT");
   }
 
   // Dashboard slice 2: stamp each event recorder's start date once.
@@ -3599,6 +3622,8 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     addColumn("leads", "do_not_contact", "do_not_contact INTEGER NOT NULL DEFAULT 0");
     // Direct messages from someone new stay in the Inbox, off the board (lib/leads addToPipeline).
     addColumn("leads", "inbox_only", "inbox_only INTEGER NOT NULL DEFAULT 0");
+    // A lead list imported with follow-ups off is not "waiting" (lib/leads/importList.ts).
+    addColumn("leads", "import_quiet", "import_quiet INTEGER NOT NULL DEFAULT 0");
     // The business's WhatsApp contacts, for the Contacts page (lib/whatsapp/contactsSync).
     sqlite.exec(`
       CREATE TABLE IF NOT EXISTS whatsapp_contacts (

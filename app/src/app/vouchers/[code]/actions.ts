@@ -6,7 +6,7 @@ import { requireAdmin, requireUser } from "@/lib/auth";
 import { getCurrentTenant } from "@/lib/db/tenant";
 import { logActivity } from "@/lib/queries";
 import { resendVoucherEmails } from "@/lib/vouchers/deliver";
-import { isEmail } from "@/lib/vouchers/model";
+import { isEmail, phoneForDisplay } from "@/lib/vouchers/model";
 import { getVoucherById, orderForVoucher, setRecipientEmail } from "@/lib/vouchers/store";
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -23,7 +23,7 @@ export async function resendVoucherAction(voucherId: number): Promise<Result> {
   if (order.deliveredAt && Date.now() - order.deliveredAt < RESEND_COOLDOWN_MS) {
     return { ok: false, error: "That was just sent. Try again in a minute." };
   }
-  const to = order.deliverTo === "recipient" ? order.recipientEmail : order.buyerEmail;
+  const to = order.deliverTo === "recipient" ? order.recipientEmail || phoneForDisplay(order.recipientPhone) || null : order.buyerEmail;
   const r = await resendVoucherEmails(getCurrentTenant().id, order.id);
   await logActivity(
     "voucher.resend",

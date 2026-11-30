@@ -54,9 +54,21 @@ export interface StageWriteOptions {
 }
 
 /**
+ * The lead columns a stage write sets: stage_id, plus the frozen
+ * pipeline_stage text from the stage's role (legacy key) so not-yet-migrated
+ * readers keep working. Nothing else: the Lost column does not set
+ * leads.status. writeStageId uses it, and so does a lead placed straight
+ * into a column (lib/leads, a lead-list import), so both write a column the
+ * same way.
+ */
+export function stageColumns(stageId: number, stage: StageRecord | undefined): { stageId: number; pipelineStage?: typeof schema.leads.$inferInsert.pipelineStage } {
+  const legacy = stage?.role ? ROLE_TO_LEGACY_KEY[stage.role] : undefined;
+  return { stageId, ...(legacy ? { pipelineStage: legacy as typeof schema.leads.$inferInsert.pipelineStage } : {}) };
+}
+
+/**
  * Canonical writer: set a lead's stage_id + dual-write the frozen pipeline_stage
- * text (from the stage's role → legacy key) so not-yet-migrated readers/tests keep
- * working during the transition. Logs an activity row.
+ * text (stageColumns). Logs an activity row.
  */
 export function writeStageId(leadId: number, stageId: number, note: string, actor: StageActor = "system", opts: StageWriteOptions = {}): void {
   const before = db
@@ -68,9 +80,8 @@ export function writeStageId(leadId: number, stageId: number, note: string, acto
   if (before?.inboxOnly) return;
   const pipelineId = leadPipelineId(leadId);
   const stage = pipelineId == null ? undefined : listStages(pipelineId).find((s) => s.id === stageId);
-  const legacy = stage?.role ? ROLE_TO_LEGACY_KEY[stage.role] : undefined;
   db.update(schema.leads)
-    .set({ stageId, ...(legacy ? { pipelineStage: legacy as typeof schema.leads.$inferInsert.pipelineStage } : {}), updatedAt: new Date() })
+    .set({ ...stageColumns(stageId, stage), updatedAt: new Date() })
     .where(eq(schema.leads.id, leadId))
     .run();
   if (before) {

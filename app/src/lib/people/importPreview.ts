@@ -12,6 +12,7 @@
  * Pure: no DB, so it runs in the browser and under the plain test runner.
  */
 import { dedupeKey, validateRow, type MappedRow } from "@/lib/memberImport";
+import { validateLeadRow, type LeadRow } from "@/lib/leadImport";
 import { emailKey, firstNameKey, isBlankValue, personIndex, personPhoneKey } from "./samePersonModel";
 
 export type ImportRowStatus = "new" | "existing" | "repeat" | "invalid";
@@ -51,5 +52,60 @@ export function classifyImportRows(rows: readonly MappedRow[], existing: readonl
     fromFile.add(id);
     index.add({ id, firstName, email: key.email, phone: m.phone || null });
     return "new";
+  });
+}
+
+// ── the lead-list import ──────────────────────────────────────────────────────
+
+export type LeadImportRowStatus = "new" | "lead" | "client" | "repeat" | "invalid";
+
+export interface ExistingLeadPerson extends ExistingPerson {
+  lastName?: string | null;
+}
+
+/**
+ * The lead-list import's preview, by the import's own rule
+ * (lib/leads/importList.ts, the same personIndex over leads then clients):
+ *   - "lead": the same person as a lead already here; the import fills that
+ *     lead's empty fields and leaves the card where it is;
+ *   - "client": no lead, but the same person as a client; the import adds a
+ *     lead linked to that client;
+ *   - "repeat": the same person as an earlier row in this file; anything it
+ *     adds goes on that row's lead, and the import counts it as a repeat
+ *     too (LeadImportResult.repeats), whether or not it added anything;
+ *   - "new": nobody here is this person;
+ *   - "invalid": the import skips it (validateLeadRow).
+ * `existingLeads` and `existingClients` in id order, as the import loads them.
+ */
+export function classifyLeadImportRows(
+  rows: readonly LeadRow[],
+  existingLeads: readonly ExistingLeadPerson[],
+  existingClients: readonly ExistingPerson[],
+): LeadImportRowStatus[] {
+  type L = ExistingLeadPerson & { id: number };
+  const leadIdx = personIndex<L>(existingLeads.map((p, i) => ({ id: i, firstName: p.firstName, lastName: p.lastName ?? null, email: p.email, phone: p.phone })));
+  const clientIdx = personIndex<Indexed>(existingClients.map((p, i) => ({ id: i, firstName: p.firstName, email: p.email, phone: p.phone })));
+  const fromFile = new Set<number>();
+  let nextId = existingLeads.length;
+  return rows.map((r) => {
+    if (!validateLeadRow(r).ok) return "invalid";
+    const want = { firstName: r.firstName || null, email: r.email, phone: r.phone };
+    const same = leadIdx.find(want);
+    if (same) {
+      // As fillLeadContact: the name goes in as a pair on a lead with none; an empty email or phone takes the row's.
+      const noName = !(same.firstName ?? "").trim() && !(same.lastName ?? "").trim();
+      leadIdx.replace({
+        ...same,
+        firstName: noName && r.firstName ? r.firstName : same.firstName,
+        lastName: noName && r.firstName ? r.lastName || null : same.lastName,
+        email: (same.email ?? "").trim() ? same.email : r.email || null,
+        phone: (same.phone ?? "").trim() ? same.phone : r.phone || null,
+      });
+      return fromFile.has(same.id) ? "repeat" : "lead";
+    }
+    const id = nextId++;
+    fromFile.add(id);
+    leadIdx.add({ id, firstName: r.firstName || null, lastName: r.lastName || null, email: r.email || null, phone: r.phone || null });
+    return clientIdx.find(want) ? "client" : "new";
   });
 }

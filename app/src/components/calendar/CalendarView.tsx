@@ -75,82 +75,87 @@ export function CalendarView({
         </Button>
       </div>
 
-      {/* Weekday header */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 1, marginBottom: 1 }}>
-        {WEEKDAYS.map((d) => (
-          <div key={d} style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--text-tertiary)", padding: "6px 8px", textAlign: "center" }}>
-            {d}
-          </div>
-        ))}
-      </div>
-
-      {/* Month grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 1, background: "var(--hairline)", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", overflow: "hidden" }}>
-        {cells.map((c) => {
-          const dayEvents = byDate.get(c.date) ?? [];
-          return (
-            <div
-              key={c.date}
-              onClick={() => setEditing({ date: c.date, allDay: false })}
-              style={{
-                minHeight: 108,
-                background: c.inMonth ? "var(--surface-1)" : "var(--bg)",
-                padding: 6,
-                cursor: "pointer",
-                display: "flex",
-                flexDirection: "column",
-                gap: 3,
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                <span
-                  style={{
-                    fontSize: 12,
-                    fontWeight: c.isToday ? 700 : 500,
-                    color: c.isToday ? "var(--accent-contrast)" : c.inMonth ? "var(--text-secondary)" : "var(--text-tertiary)",
-                    background: c.isToday ? "var(--accent)" : "transparent",
-                    borderRadius: 20,
-                    minWidth: 20,
-                    height: 20,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    padding: "0 5px",
-                  }}
-                >
-                  {c.day}
-                </span>
+      {/* Weekday header + month grid share one sideways scroller */}
+      <div style={{ overflowX: "auto" }}>
+        <div style={{ minWidth: "calc(7 * var(--day-col-min))" }}>
+          {/* Weekday header */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 1, marginBottom: 1 }}>
+            {WEEKDAYS.map((d) => (
+              <div key={d} style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--text-tertiary)", padding: "6px 8px", textAlign: "center" }}>
+                {d}
               </div>
-              {dayEvents.slice(0, 3).map((e) => (
-                <button
-                  key={e.id}
-                  onClick={(ev) => { ev.stopPropagation(); setEditing({ ...e }); }}
+            ))}
+          </div>
+
+          {/* Month grid */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 1, background: "var(--hairline)", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", overflow: "hidden" }}>
+            {cells.map((c) => {
+              const dayEvents = byDate.get(c.date) ?? [];
+              return (
+                <div
+                  key={c.date}
+                  onClick={() => setEditing({ date: c.date, allDay: false })}
                   style={{
-                    textAlign: "left",
-                    border: "none",
-                    borderRadius: 5,
-                    padding: "2px 6px",
-                    background: "var(--surface-2)",
-                    borderLeft: `3px solid ${e.color || "var(--accent)"}`,
-                    color: "var(--text-primary)",
-                    fontSize: 11.5,
+                    minHeight: 108,
+                    background: c.inMonth ? "var(--surface-1)" : "var(--bg)",
+                    padding: 6,
                     cursor: "pointer",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 3,
                   }}
-                  title={e.title}
                 >
-                  {!e.allDay && e.startTime ? <span style={{ color: "var(--text-tertiary)" }}>{e.startTime} </span> : null}
-                  {e.title}
-                </button>
-              ))}
-              {dayEvents.length > 3 && (
-                <span style={{ fontSize: 11, color: "var(--text-tertiary)", paddingLeft: 4 }}>+{dayEvents.length - 3} more</span>
-              )}
-            </div>
-          );
-        })}
+                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                    <span
+                      style={{
+                        fontSize: 12,
+                        fontWeight: c.isToday ? 700 : 500,
+                        color: c.isToday ? "var(--accent-contrast)" : c.inMonth ? "var(--text-secondary)" : "var(--text-tertiary)",
+                        background: c.isToday ? "var(--accent)" : "transparent",
+                        borderRadius: 20,
+                        minWidth: 20,
+                        height: 20,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        padding: "0 5px",
+                      }}
+                    >
+                      {c.day}
+                    </span>
+                  </div>
+                  {dayEvents.slice(0, 3).map((e) => (
+                    <button
+                      key={e.id}
+                      onClick={(ev) => { ev.stopPropagation(); setEditing({ ...e }); }}
+                      style={{
+                        textAlign: "left",
+                        border: "none",
+                        borderRadius: 5,
+                        padding: "2px 6px",
+                        background: "var(--surface-2)",
+                        borderLeft: `3px solid ${e.color || "var(--accent)"}`,
+                        color: "var(--text-primary)",
+                        fontSize: 11.5,
+                        cursor: "pointer",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                      title={e.title}
+                    >
+                      {!e.allDay && e.startTime ? <span style={{ color: "var(--text-tertiary)" }}>{e.startTime} </span> : null}
+                      {e.title}
+                    </button>
+                  ))}
+                  {dayEvents.length > 3 && (
+                    <span style={{ fontSize: 11, color: "var(--text-tertiary)", paddingLeft: 4 }}>+{dayEvents.length - 3} more</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {editing && (

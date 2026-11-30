@@ -9,6 +9,8 @@ import { computeFreeSlots, spreadSlots, hmToMin, type DayAvailability, type Free
 import { allResourceIds, demandForTherapies, demandResolver, resourceLimits } from "./resourceRepo";
 import { staffCoverResolver, staffingForTherapies, staffingResolver } from "./rotaRepo";
 import { gapResolver, patternForTherapies } from "./slotPatternRepo";
+import { firstFullLimit, limitsForDay, parseIds } from "./dayLimits";
+import { listDayLimits } from "@/lib/scheduling/dayLimitRepo";
 
 /**
  * "What times can I offer this lead?" — the diary side of the lead engine.
@@ -18,7 +20,9 @@ import { gapResolver, patternForTherapies } from "./slotPatternRepo";
  * in range ONCE for the whole window and hands them over. Both it and
  * `checkBookingSlot` apply the SAME two rules (./resourceDemand for spaces and
  * equipment, ./staffDemand for who is on), so a slot offered here is a slot
- * the booking path accepts. The final re-check
+ * the booking path accepts. The closing rule (./slotPattern) and the daily
+ * treatment limits (./dayLimits) apply here too, and are never overridden:
+ * only staff on the booking screen can book past them. The final re-check
  * through `checkBookingSlot` is kept anyway: it is cheap over a handful of
  * slots, it catches a diary that moved between loading and offering, and it
  * fails closed.
@@ -133,11 +137,14 @@ export function findFreeSlots(
       startTime: appointments.startTime,
       endTime: appointments.endTime,
       therapyIds: appointments.therapyIds,
+      id: appointments.id,
+      status: appointments.status,
     })
     .from(appointments)
     .where(and(gte(appointments.date, earliestDate), lte(appointments.date, lastDate), ne(appointments.status, "cancelled")))
     .all();
   const allBlocks = db.select().from(blockOuts).all();
+  const allDayLimits = listDayLimits();
 
   const limits = resourceLimits();
   const demandOf = demandResolver();
@@ -200,6 +207,14 @@ export function findFreeSlots(
       busy.push({ startMin: hmToMin(b.startTime), endMin: hmToMin(b.endTime), demand: everything });
     }
 
+    // A full daily limit for these treatments (./dayLimits) takes the day out.
+    const dayLimitsInForce = limitsForDay(allDayLimits, date, dayOfWeek(date));
+    const limitReached = dayLimitsInForce.length > 0 && firstFullLimit({
+      limits: dayLimitsInForce,
+      bookings: dayAppts.map((a) => ({ id: a.id, therapyIds: parseIds(a.therapyIds), status: a.status })),
+      therapyIds: config.therapyIds,
+    }) != null;
+
     days.push({
       date,
       closed: false,
@@ -207,6 +222,7 @@ export function findFreeSlots(
       closeMin: hmToMin(oh.close ?? "23:59"),
       busy,
       staff,
+      limitReached,
     });
   }
 
@@ -228,7 +244,7 @@ export function findFreeSlots(
   const slots = (
     opts.recheck === false
       ? candidates
-      : candidates.filter((s) => checkBookingSlot(s.date, s.startTime, config.durationMinutes, config.therapyIds).ok)
+      : candidates.filter((s) => checkBookingSlot(s.date, s.startTime, config.durationMinutes, config.therapyIds, undefined, { dayLimits: allDayLimits }).ok)
   ).slice(0, limit);
 
   return { slots, config };

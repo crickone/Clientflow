@@ -13,7 +13,7 @@ import {
   type EmailAttachment,
   type SendResult,
 } from "@/lib/email";
-import { formatEuro, formatLongDate, type Colourway, type DeliverTo } from "./model";
+import { formatEuro, formatLongDate, type Colourway, type DeliverTo, type GiftChannel } from "./model";
 
 /**
  * The two voucher emails, branded per business: the buyer's receipt and the
@@ -123,6 +123,12 @@ export interface GiftEmailInput {
   code: string;
   expiry: string;
   revealUrl: string;
+  /**
+   * True when it goes to the buyer instead, because there is no email for the
+   * recipient and no WhatsApp to send it by: the same gift, with a line asking
+   * them to pass it on.
+   */
+  passOn?: boolean;
 }
 
 /** To the recipient: "<From> sent you a gift", the card and one button. */
@@ -135,10 +141,13 @@ export function renderGiftEmail(i: GiftEmailInput): { subject: string; html: str
   const message = i.message
     ? `<p style="margin:0 auto 22px;max-width:420px;font-size:17px;line-height:1.6;font-style:italic;color:#374151;text-align:center;">&ldquo;${escapeHtml(i.message)}&rdquo;</p>`
     : "";
+  const passOn = i.passOn
+    ? `<tr><td style="padding:18px 24px 0;"><p style="margin:0;padding:12px 14px;border-radius:10px;background:#f3f4f6;font-size:14px;line-height:1.6;color:#374151;text-align:center;">We have no email address for ${escapeHtml(i.toName)}, so this comes to you. Please pass it on.</p></td></tr>`
+    : "";
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(i.fromName)} sent you a gift</title></head>
 <body style="margin:0;background:#f3f4f6;padding:24px 12px;font-family:${FONT};color:#111827;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;">
-  <tr><td align="center" style="padding:32px 24px 8px;">${logo}</td></tr>
+  <tr><td align="center" style="padding:32px 24px 8px;">${logo}</td></tr>${passOn}
   <tr><td align="center" style="padding:18px 24px 6px;">
     <h1 style="margin:0;font-size:26px;line-height:1.25;font-weight:700;color:#111827;">${escapeHtml(i.fromName)} sent you a gift</h1>
   </td></tr>
@@ -150,7 +159,10 @@ export function renderGiftEmail(i: GiftEmailInput): { subject: string; html: str
   <tr><td style="padding:0 24px 24px;"><div style="border-top:1px solid #e5e7eb;padding-top:14px;font-size:12px;color:#9ca3af;text-align:center;">Sent by ${escapeHtml(i.brand.businessName)}${i.brand.website ? ` &middot; ${escapeHtml(i.brand.website)}` : ""}</div></td></tr>
 </table>
 </body></html>`;
-  return { subject: `${i.fromName} sent you a gift from ${i.brand.businessName}`, html };
+  const subject = i.passOn
+    ? `Please pass this gift on to ${i.toName}`
+    : `${i.fromName} sent you a gift from ${i.brand.businessName}`;
+  return { subject, html };
 }
 
 export interface ReceiptEmailInput {
@@ -165,18 +177,32 @@ export interface ReceiptEmailInput {
   revealUrl: string;
   deliverTo: DeliverTo;
   recipientEmail: string | null;
+  /** For display ("087 123 4567"), or null. */
+  recipientPhone?: string | null;
+  /** How the gift will reach them (deliver.ts giftChannel); null when it goes to the buyer. Omitted: by email. */
+  channel?: GiftChannel | null;
   deliverOn: string | null;
 }
 
 /** To the buyer: what they paid, the card, the voucher link, and what happens next. */
 export function renderReceiptEmail(i: ReceiptEmailInput): { subject: string; html: string } {
   const first = i.buyerName.split(/\s+/)[0] || "";
+  const channel = i.channel ?? (i.recipientEmail ? "email" : "buyer");
+  const on = i.deliverOn ? ` on ${formatLongDate(i.deliverOn)} at 9am` : "";
   const next =
     i.deliverTo === "buyer"
       ? "Here is your voucher. Print it or forward this email."
-      : i.deliverOn
-        ? `We will email it to ${i.toName} at ${i.recipientEmail} on ${formatLongDate(i.deliverOn)} at 9am.`
-        : `We have emailed it to ${i.toName} at ${i.recipientEmail}.`;
+      : channel === "email"
+        ? i.deliverOn
+          ? `We will email it to ${i.toName} at ${i.recipientEmail}${on}.`
+          : `We have emailed it to ${i.toName} at ${i.recipientEmail}.`
+        : channel === "whatsapp"
+          ? i.deliverOn
+            ? `We will send it to ${i.toName} by WhatsApp at ${i.recipientPhone}${on}.`
+            : `We have sent it to ${i.toName} by WhatsApp at ${i.recipientPhone}.`
+          : i.deliverOn
+            ? `We will email it to you${on} to pass on to ${i.toName}.`
+            : `We have no email for ${i.toName}. Please pass this voucher on to them.`;
   const contact = contactLine(i.brand);
   const bodyHtml = `
     ${textToParagraphs(`${first ? `Thanks, ${first}.` : "Thanks."} You paid ${formatEuro(i.paidEur)} for a gift voucher for ${i.toName}.`)}

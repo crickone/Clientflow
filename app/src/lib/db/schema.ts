@@ -289,8 +289,12 @@ export const giftVouchers = sqliteTable("gift_vouchers", {
   code: text("code").notNull().unique(),
   purchaserName: text("purchaser_name").notNull(),
   purchaserEmail: text("purchaser_email"),
+  /** Digits only, as normalizePhone gives it (lib/whatsapp/phone): "353871234567". */
+  purchaserPhone: text("purchaser_phone"),
   purchaserClientId: integer("purchaser_client_id").references(() => clients.id),
   recipientName: text("recipient_name"),
+  /** Digits only, as normalizePhone gives it. How a voucher is found when its recipient books. */
+  recipientPhone: text("recipient_phone"),
   recipientClientId: integer("recipient_client_id").references(() => clients.id),
   therapyId: integer("therapy_id").references(() => therapies.id),
   valueEur: real("value_eur").notNull(),
@@ -365,6 +369,25 @@ export const blockOuts = sqliteTable("block_outs", {
     .default(sql`(unixepoch() * 1000)`),
 });
 
+/**
+ * Daily treatment limits (lib/scheduling/dayLimits): no more than
+ * max_bookings bookings of these treatments on a day. Weekly (weekday set)
+ * or for one date (date set; replaces the weekly limit it covers).
+ */
+export const dayLimits = sqliteTable("day_limits", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  /** 0 = Sunday .. 6 = Saturday; null for a one-date limit. */
+  weekday: integer("weekday"),
+  /** "YYYY-MM-DD"; null for a weekly limit. */
+  date: text("date"),
+  therapyIdsJson: text("therapy_ids_json").notNull().default("[]"),
+  maxBookings: integer("max_bookings").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
+export type DayLimitRow = typeof dayLimits.$inferSelect;
+
 export const leads = sqliteTable("leads", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   source: text("source").notNull().default("manual"),
@@ -399,6 +422,12 @@ export const leads = sqliteTable("leads", {
    * announced as a new lead. "Add as lead" (lib/leads addToPipeline) clears it.
    */
   inboxOnly: integer("inbox_only", { mode: "boolean" }).notNull().default(false),
+  /**
+   * Imported from a lead list with follow-ups off (lib/leads/importList.ts):
+   * nobody here is due to send them a first message, so the lead is never
+   * "waiting" (lib/pipeline/waitingModel importedNotChased).
+   */
+  importQuiet: integer("import_quiet", { mode: "boolean" }).notNull().default(false),
   // Lead score (lib/leadScore.ts): readiness to buy out of 100 and the next
   // step, from Jev. Null until first scored. Writing them never touches updatedAt.
   leadScore: integer("lead_score"),
@@ -3976,8 +4005,12 @@ export const voucherOrders = sqliteTable("voucher_orders", {
   therapyId: integer("therapy_id").references(() => therapies.id, { onDelete: "set null" }),
   buyerName: text("buyer_name").notNull(),
   buyerEmail: text("buyer_email").notNull(),
+  /** Digits only, as normalizePhone gives it (lib/whatsapp/phone). */
+  buyerPhone: text("buyer_phone"),
   recipientName: text("recipient_name").notNull(),
   recipientEmail: text("recipient_email"),
+  /** Digits only. Required when the gift goes to the recipient; their email is optional. */
+  recipientPhone: text("recipient_phone"),
   fromName: text("from_name").notNull(),
   message: text("message"),
   colourway: text("colourway").notNull(),
@@ -3993,6 +4026,8 @@ export const voucherOrders = sqliteTable("voucher_orders", {
   siteUrl: text("site_url").notNull(),
   deliveredAt: integer("delivered_at"),
   deliveryError: text("delivery_error"),
+  /** How the gift went or was tried: by email, by WhatsApp, or to the buyer's email to pass on. */
+  deliveredVia: text("delivered_via", { enum: ["email", "whatsapp", "buyer"] }),
   createdAt: integer("created_at").notNull(),
   paidAt: integer("paid_at"),
 });

@@ -5,7 +5,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
 import { onLeadScored } from "@/lib/pipeline/stage";
 import { leadMessages, leads, pipelineStages } from "@/lib/db/schema";
-import { GHL_LEAD_SOURCE } from "@/lib/ghlImport/mapping";
+import { isImportedLeadSource } from "@/lib/leadImport";
 import { jevConfigured, jevDecide } from "@/lib/ai/jev";
 import { LEAD_SCORE_QUESTIONS, leadScoreState, readLeadScore, scoreDue, type LeadFacts, type LeadScore } from "@/lib/leadScoreModel";
 
@@ -105,7 +105,7 @@ export async function scoreLeadsIfDue(tenantId: number): Promise<number> {
     .all();
   const now = Date.now();
   const due = rows
-    .filter((r) => scoreDue({ scoredAt: r.scoredAt, lastActivity: Math.max(r.updatedAt.getTime(), Number(r.lastMsgAt) || 0), stageRole: r.role ?? null, isClient: r.clientId !== null, importedUntouched: r.source === GHL_LEAD_SOURCE && !r.lastInboundAt }, now))
+    .filter((r) => scoreDue({ scoredAt: r.scoredAt, lastActivity: Math.max(r.updatedAt.getTime(), Number(r.lastMsgAt) || 0), stageRole: r.role ?? null, isClient: r.clientId !== null, importedUntouched: isImportedLeadSource(r.source) && !r.lastInboundAt }, now))
     // Never-scored and most recently active first.
     .sort((a, b) => (a.scoredAt === null ? -1 : 0) - (b.scoredAt === null ? -1 : 0) || Math.max(b.updatedAt.getTime(), Number(b.lastMsgAt) || 0) - Math.max(a.updatedAt.getTime(), Number(a.lastMsgAt) || 0))
     .slice(0, PER_RUN);

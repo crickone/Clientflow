@@ -65,6 +65,12 @@ export interface BookAppointmentInput {
   status?: BookingStatus;
   /** Who redeems a voucher (the staff member, or null). */
   userId?: number | null;
+  /**
+   * Staff pressed "Book anyway" past a full daily limit or the closing rule
+   * (checkBookingSlot `canOverride`). Only the booking screen sets it;
+   * Adonis never does.
+   */
+  override?: boolean;
 }
 
 export type BookAppointmentResult =
@@ -80,7 +86,7 @@ export type BookAppointmentResult =
       /** A walk-in client row was created. */
       createdClient: boolean;
     }
-  | { ok: false; error: string; status: 400 | 409 };
+  | { ok: false; error: string; status: 400 | 409; canOverride?: true };
 
 function addMinutes(time: string, mins: number): string {
   const [h, m] = time.split(":").map(Number);
@@ -107,8 +113,10 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
 
   // Slot check before any DB writes — saves us from rolling back a fresh
   // walk-in client if the time happens to be invalid.
-  const check = checkBookingSlot(input.date, input.startTime, input.durationMinutes, therapyIds);
-  if (!check.ok) return { ok: false, error: check.reason ?? "That time is not free.", status: 409 };
+  const check = checkBookingSlot(input.date, input.startTime, input.durationMinutes, therapyIds, undefined, { override: input.override === true });
+  if (!check.ok) {
+    return { ok: false, error: check.reason ?? "That time is not free.", status: 409, ...(check.canOverride ? { canOverride: true as const } : {}) };
+  }
 
   // Paying with an existing prepaid package (e.g. a Black Friday bundle):
   // it must be this client's, still active, usable on the booking's date,

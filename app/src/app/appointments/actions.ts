@@ -17,31 +17,23 @@ import {
 } from "@/lib/db/schema";
 import { logActivity } from "@/lib/queries";
 import { appointmentStatusDates } from "@/lib/statusDates";
-import { checkBookingSlot } from "@/lib/schedule";
+import { reopenCheck } from "@/lib/appointments/reopen";
 import { onAppointmentStatus } from "@/lib/pipeline/stage";
 import { currentTenantIdOrNull, receiptsForCompletedAppointment } from "@/lib/receipts/email";
 
 export async function updateStatusAction(
   id: number,
   status: "scheduled" | "confirmed" | "completed" | "cancelled" | "no_show",
+  /** Staff confirmed "Book anyway" past a full daily limit or the closing rule. */
+  override = false,
 ) {
   await requireUser();
   const prev = db.select().from(appointments).where(eq(appointments.id, id)).get();
   // Bringing a cancelled or no-show booking back puts it in the diary again: it must still fit.
   const reopening = (status === "scheduled" || status === "confirmed") && (prev?.status === "cancelled" || prev?.status === "no_show");
   if (prev && reopening) {
-    const [sh, sm] = prev.startTime.split(":").map(Number);
-    const [eh, em] = prev.endTime.split(":").map(Number);
-    const dur = Math.max(5, eh * 60 + em - (sh * 60 + sm) || 60);
-    let therapyIds: number[] = [];
-    try {
-      const parsed = JSON.parse(prev.therapyIds ?? "[]");
-      if (Array.isArray(parsed)) therapyIds = parsed.map(Number).filter((n) => Number.isInteger(n) && n > 0);
-    } catch {
-      // An unreadable list checks as no treatments.
-    }
-    const slot = checkBookingSlot(prev.date, prev.startTime, dur, therapyIds, id);
-    if (!slot.ok) return { ok: false as const, error: `It no longer fits: ${slot.reason}` };
+    const fits = reopenCheck(prev, override === true);
+    if (!fits.ok) return fits;
   }
   db.update(appointments)
     .set({ status, updatedAt: new Date(), ...appointmentStatusDates(prev?.status ?? null, status, new Date()) })

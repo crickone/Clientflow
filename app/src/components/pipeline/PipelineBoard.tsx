@@ -27,6 +27,7 @@ import { setLeadStageAction } from "@/app/leads/actions";
 import { WON_ROLES, type StageRecord } from "@/lib/pipeline/roles";
 import type { PipelineRecord } from "@/lib/pipeline/pipelineRepo";
 import { computeBoardMetrics, type LeadMetricInput } from "@/lib/pipeline/boardMetrics";
+import { importedNotChased } from "@/lib/pipeline/waitingModel";
 import { Input } from "@/components/ui/Input";
 import { CallDialog } from "@/components/leads/CallDialog";
 import { LeadList } from "@/components/leads/LeadList";
@@ -209,7 +210,7 @@ export function PipelineBoard({
       updatedAt: l.updatedAt.getTime(),
       role: l.stage?.role ?? null,
       firstOutboundAt: l.firstOutboundAt,
-      imported: l.source === "gohighlevel",
+      imported: importedNotChased(l),
     }));
     return computeBoardMetrics(input, now, figuresSince);
   }, [filtered, now, figuresSince]);

@@ -90,6 +90,7 @@ const requireLocal = createRequire(import.meta.url);
     doNotCall: false,
     doNotContact: false,
     inboxOnly: false,
+    importQuiet: false,
     leadScore: null,
     leadNextStep: null,
     leadScoredAt: null,

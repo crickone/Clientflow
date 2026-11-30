@@ -280,9 +280,9 @@ function loadOrders(lc: LoadCtx): Row[] {
       personName: personId ? nameOf(lc, personId) : r.name, email: r.email,
     };
   });
-  const vouchers = lc.sq.prepare("SELECT id, value_cents, status, created_at, paid_at, buyer_name, buyer_email FROM voucher_orders WHERE status = 'paid'").all() as { id: number; value_cents: number; status: string; created_at: number; paid_at: number | null; buyer_name: string; buyer_email: string }[];
+  const vouchers = lc.sq.prepare("SELECT id, value_cents, status, created_at, paid_at, buyer_name, buyer_email, buyer_phone FROM voucher_orders WHERE status = 'paid'").all() as { id: number; value_cents: number; status: string; created_at: number; paid_at: number | null; buyer_name: string; buyer_email: string; buyer_phone: string | null }[];
   for (const v of vouchers) {
-    const personId = orderPerson(p, { client_id: null, email: v.buyer_email, phone: null });
+    const personId = orderPerson(p, { client_id: null, email: v.buyer_email, phone: v.buyer_phone });
     out.push({
       id: `v:${v.id}`, kind: "voucher", offer: "Gift voucher", amountEur: v.value_cents / 100, refundedEur: 0, status: v.status,
       createdAt: dublinDateTime(v.created_at), paidAt: msDateTime(v.paid_at), personId,
