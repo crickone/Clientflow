@@ -22,7 +22,7 @@ export function normEmail(raw: string | null | undefined): string | null {
 
 /**
  * Digits with the country code and no leading zeros or plus. A number written
- * the Irish way (083 867 2844) is given +353, since every business on the
+ * the Irish way (083 000 0000) is given +353, since every business on the
  * platform is in Ireland; one already international (+44..., 0044...) keeps
  * its own code.
  */
@@ -222,6 +222,24 @@ export function missingAtMeta(sent: Record<string, number>, counted: Record<stri
   return Object.keys(sent)
     .filter((n) => sent[n] > 0 && !(counted[n] > 0))
     .sort();
+}
+
+/**
+ * The running "Meta is not counting" verdict, carried from one daily check
+ * to the next: an event sent in the window and counted by Meta leaves it, an
+ * event sent and not counted joins it, and an event not sent that day keeps
+ * its earlier verdict (a quiet day proves nothing).
+ */
+export function carryMissing(
+  prev: readonly string[],
+  sent: Record<string, number>,
+  counted: Record<string, number>,
+): { missing: string[]; added: string[]; removed: string[] } {
+  const now = missingAtMeta(sent, counted);
+  const removed = prev.filter((n) => sent[n] > 0 && counted[n] > 0);
+  const added = now.filter((n) => !prev.includes(n));
+  const missing = [...new Set([...prev.filter((n) => !removed.includes(n)), ...now])].sort();
+  return { missing, added: added.sort(), removed: removed.sort() };
 }
 
 /** What staff are told about events Meta is not counting. */

@@ -205,8 +205,10 @@ function ConversionsApi({
     ? null
     : check.message
       ? `${check.message} Checked ${when(check.at)}.`
-      : check.error
-        ? `Could not compare with Meta's counts (${when(check.at)}): ${check.error}`
+      : check.error?.startsWith("Not compared")
+        ? `${check.error} Checked ${when(check.at)}.`
+        : check.error
+          ? `Could not compare with Meta's counts (${when(check.at)}): ${check.error}`
         : `Meta counted every event sent in the last day. Checked ${when(check.at)}.`;
 
   return (

@@ -99,7 +99,7 @@ export function writeStageId(leadId: number, stageId: number, note: string, acto
   }
   // A Facebook lead-ads lead entering any column: Meta is told, by its own
   // lead id, so lead ads learn which leads become customers (conversion
-  // leads, ./crmStage.ts). Once per lead and stage. Never breaks the move.
+  // leads, ./crmStage.ts), once per lead and stage within 30 days. Never breaks the move.
   if (stage && before?.stageId !== stageId) notifyCrmStage(leadId, stage);
   void logActivity("pipeline.stage", note, { leadId });
 }
@@ -311,7 +311,7 @@ export function onLeadScored(leadId: number, score: number, nextStep: string | n
 }
 // A booking or payment also tells Meta about every lead-ads lead linked to
 // the client (notifyCrmStageForClient), even when no card moves: a lead in
-// Lost or a custom column that books still booked. Once per lead and stage.
+// Lost or a custom column that books still booked. Once per lead and stage within 30 days.
 export function onAppointmentBooked(clientId: number, status: string): void {
   const leadId = leadIdForClient(clientId);
   if (leadId) {

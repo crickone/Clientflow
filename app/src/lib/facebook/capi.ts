@@ -11,6 +11,7 @@ import { clientIp } from "@/lib/rateLimit";
 import { isValidPixelId } from "@/lib/cms/trackingIds";
 import { SITE_HOST_HEADER } from "@/lib/cms/proxyHost";
 import { getGrantToken } from "./grants";
+import { cleanEventUrl } from "./eventUrl";
 import { GRAPH_BASE, isConnectionRefused, metaApiError } from "./graph";
 import {
   ADS_CONSENT_COOKIE,
@@ -25,7 +26,7 @@ import {
   fbcFromUrl,
   isMetaCookie,
   isMetaLeadId,
-  missingAtMeta,
+  carryMissing,
   missingEventsMessage,
   statsCountsByEvent,
   websiteEvent,
@@ -66,7 +67,9 @@ export function adContextFromRequest(req: Request): AdContext {
 /**
  * The same from request headers, for a page render (a server component has
  * headers(), not a Request). `pageUrl` overrides the event's page address,
- * which for a form post is the referring page.
+ * which for a form post is the referring page; null means no address at all
+ * (not even the referer). The address is cut to origin, path and fbclid
+ * (./eventUrl.ts).
  */
 export function adContextFromHeaders(headers: Headers, ipFallback?: string | null, pageUrl?: string | null): AdContext {
   const req = { headers };
@@ -80,14 +83,7 @@ export function adContextFromHeaders(headers: Headers, ipFallback?: string | nul
   const xff = req.headers.get("x-forwarded-for")?.split(",").map((s) => s.trim()).filter(Boolean);
   const ip = (proxied && req.headers.get("cf-connecting-ip")?.trim()) || ipFallback || xff?.[xff.length - 1] || null;
   const consent = cookieValue(cookies, ADS_CONSENT_COOKIE) === "1";
-  const fullUrl = (() => {
-    const r = pageUrl ?? req.headers.get("referer");
-    try {
-      return r ? new URL(r).toString() : null;
-    } catch {
-      return null;
-    }
-  })();
+  const fullUrl = cleanEventUrl(pageUrl !== undefined ? pageUrl : req.headers.get("referer"));
   return {
     consent,
     fbp: isMetaCookie(fbp) ? fbp : null,
@@ -97,7 +93,7 @@ export function adContextFromHeaders(headers: Headers, ipFallback?: string | nul
     fbc: isMetaCookie(fbc) ? fbc : consent ? fbcFromUrl(fullUrl) : null,
     ip: ip && ip !== "unknown" ? ip.slice(0, 64) : null,
     userAgent: req.headers.get("user-agent")?.slice(0, 400) ?? null,
-    url: fullUrl ? fullUrl.slice(0, 500) : null,
+    url: fullUrl,
   };
 }
 
@@ -265,10 +261,10 @@ export interface CrmStage {
  * A Facebook lead-ads lead reached a pipeline column ("conversion leads"):
  * the first column it lands in, every column it moves to, and Booked /
  * Converted from a booking or payment linked to it. Sent by Meta's own lead
- * id, once per lead and stage. `at` is when the stage was reached; older
- * than 7 days (an import's backdated move) is not sent, since Meta refuses it.
- * Called from one place, lib/pipeline/stage.ts notifyCrmStage, plus the
- * lapse job which runs on its own connection.
+ * id, once per lead and stage while the queue row is kept (30 days; a stage
+ * reached again after that is sent again). `at` is when it was reached;
+ * older than 7 days (an import's backdated move) is not sent, since Meta
+ * refuses it. Called from one place, lib/pipeline/crmStage.ts.
  */
 export function queueCrmStage(tenantId: number, lead: { id?: number | null; source: string | null; sourceLeadId: string | null }, stage: CrmStage, at = Date.now()): void {
   safely(`crm ${stage.role ?? stage.name ?? "stage"}`, () => {
@@ -311,6 +307,9 @@ function tokenFor(tenantId: number, siteId: number | null): { token: string | nu
   // its business portfolio owns.
   return { token: token ?? getGrantToken(tenantId), testCode };
 }
+
+/** Every call to Meta from here gives up after this long. */
+const META_FETCH_TIMEOUT_MS = 15_000;
 
 type QueueRow = { id: number; tenant_id: number; site_id: number | null; pixel_id: string; payload: string | null; attempts: number; created_at: number };
 
@@ -359,6 +358,8 @@ export async function processDueCapiEvents(now = Date.now()): Promise<number> {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ data: events.filter(Boolean), ...(testCode ? { test_event_code: testCode } : {}) }),
+        // A hung Meta must not hold the minute ticker: the batch is retried.
+        signal: AbortSignal.timeout(META_FETCH_TIMEOUT_MS),
       });
       const json = (await res.json().catch(() => ({}))) as { events_received?: number; messages?: unknown; fbtrace_id?: unknown; error?: unknown };
       if (!res.ok || json.error) throw metaApiError(json, res.status, `Meta refused the events (${res.status}).`);
@@ -487,7 +488,7 @@ async function metaCountsByEvent(pixelId: string, token: string, from: number, t
     `${GRAPH_BASE}/${encodeURIComponent(pixelId)}/stats?` +
     new URLSearchParams({ aggregation: "event", start_time: String(Math.floor(from / 1000)), end_time: String(Math.floor(to / 1000)), access_token: token });
   for (let page = 0; url && page < 10; page++) {
-    const res: Response = await fetch(url);
+    const res: Response = await fetch(url, { signal: AbortSignal.timeout(META_FETCH_TIMEOUT_MS) });
     const json = (await res.json().catch(() => ({}))) as { error?: unknown; paging?: { next?: string } };
     if (!res.ok || json.error) throw metaApiError(json, res.status, `Meta did not return the Pixel's counts (${res.status}).`);
     for (const [k, v] of Object.entries(statsCountsByEvent(json))) counts[k] = (counts[k] ?? 0) + v;
@@ -496,25 +497,52 @@ async function metaCountsByEvent(pixelId: string, token: string, from: number, t
   return counts;
 }
 
+/** Stored on capi_status.meta_check_error while the site sends test events, which Meta's live counts never show. */
+export const NOT_COMPARED_TEST_EVENTS = "Not compared: test events are on.";
+
+/** The site using this Pixel has a test event code set (events go to Test events, not the live counts). */
+function pixelSendsTestEvents(tenantId: number, pixelId: string): boolean {
+  try {
+    return getTenantDbById(tenantId)
+      .select({ pixel: sites.metaPixelId, test: sites.metaCapiTestCode })
+      .from(sites)
+      .all()
+      .some((r) => r.pixel?.trim() === pixelId && Boolean(r.test?.trim()));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Compare what we sent to one Pixel in the last day with what Meta counted,
- * per event name, store it on capi_status, and tell the business's staff
- * once (per set of missing events) when Meta counts none of an event we
- * send. Meta may be dropping it, for example under its health and wellness
- * restrictions. The events themselves are never renamed to get past that.
+ * per event name, and keep a running verdict on capi_status (meta_missing):
+ * an event sent and counted leaves it, an event sent and not counted joins
+ * it, and an event not sent that day, or a day Meta's counts could not be
+ * read, changes nothing. Staff are told once per newly missing event (not
+ * again when it flips back and forth). Meta may be dropping it, for example
+ * under its health and wellness restrictions; the events are never renamed
+ * to get past that. Not compared while the site sends test events.
  */
-export async function checkMetaCounts(tenantId: number, pixelId: string, now = Date.now()): Promise<{ missing: string[]; error: string | null }> {
+export async function checkMetaCounts(
+  tenantId: number,
+  pixelId: string,
+  now = Date.now(),
+): Promise<{ missing: string[]; added: string[]; removed: string[]; error: string | null }> {
   const to = now - META_CHECK_LAG_MS;
   const from = to - META_CHECK_EVERY_MS;
   const sentCounts = sentCountsByEvent(tenantId, pixelId, from, to);
-  let missing: string[] = [];
+  const prevRow = controlSqlite.prepare("SELECT meta_missing FROM capi_status WHERE tenant_id = ? AND pixel_id = ?").get(tenantId, pixelId) as { meta_missing: string | null } | undefined;
+  const prev = (prevRow?.meta_missing ?? "").split(",").filter(Boolean);
+  let verdict: ReturnType<typeof carryMissing> = { missing: prev, added: [], removed: [] };
   let error: string | null = null;
-  if (Object.keys(sentCounts).length) {
+  if (pixelSendsTestEvents(tenantId, pixelId)) {
+    error = NOT_COMPARED_TEST_EVENTS;
+  } else if (Object.keys(sentCounts).length) {
     const tokens = statsTokens(tenantId, pixelId);
     if (!tokens.length) error = "No token can read this Pixel's counts. Connect Facebook or add a Conversions API token.";
     for (const token of tokens) {
       try {
-        missing = missingAtMeta(sentCounts, await metaCountsByEvent(pixelId, token, from, to));
+        verdict = carryMissing(prev, sentCounts, await metaCountsByEvent(pixelId, token, from, to));
         error = null;
         break;
       } catch (err) {
@@ -528,37 +556,36 @@ export async function checkMetaCounts(tenantId: number, pixelId: string, now = D
        ON CONFLICT(tenant_id, pixel_id) DO UPDATE SET meta_check_at = excluded.meta_check_at, meta_missing = excluded.meta_missing,
          meta_check_error = excluded.meta_check_error, meta_sent_counts = excluded.meta_sent_counts`,
     )
-    .run(tenantId, pixelId, now, missing.join(","), error, JSON.stringify(sentCounts));
-  if (missing.length) {
-    console.warn(`[capi] tenant ${tenantId} Pixel ${pixelId}: Meta counted none of ${missing.join(", ")} in the last day`);
+    .run(tenantId, pixelId, now, verdict.missing.join(","), error, JSON.stringify(sentCounts));
+  if (verdict.removed.length) console.log(`[capi] tenant ${tenantId} Pixel ${pixelId}: Meta counts ${verdict.removed.join(", ")} again`);
+  for (const name of verdict.added) {
+    console.warn(`[capi] tenant ${tenantId} Pixel ${pixelId}: Meta counted none of ${name} in the last day`);
     runWithTenant(tenantId, () =>
       notify({
         kind: "sale",
         title: "Meta is not counting some website events",
-        body: missingEventsMessage(missing),
+        body: missingEventsMessage([name]),
         href: trackingHref(tenantId, pixelId),
-        key: `meta-missing:${pixelId}:${missing.join(",")}`,
+        key: `meta-missing:${pixelId}:${name}`,
       }),
     );
   }
-  return { missing, error };
+  return { ...verdict, error };
 }
 
-/** A count check older than this no longer decides anything (no events sent since, so nothing was checked). */
-const UNCOUNTED_FRESH_MS = 14 * 24 * 60 * 60 * 1000;
-
 /**
- * The events this business sends that Meta's own counts showed none of at
- * the last daily check, across its Pixels (e.g. ["InitiateCheckout",
- * "Purchase"]). The ads builder and Adonis default new Sales and Website
- * leads ad sets to View content while checkouts, purchases or leads are in
- * here (lib/ads/spec.ts defaultConversionEvent). Never throws.
+ * The events this business sends that Meta is not counting, by the running
+ * verdict of the daily check across its Pixels (e.g. ["InitiateCheckout",
+ * "Purchase"]). An event stays here until a day it is sent and Meta counts
+ * it. The ads builder and Adonis default new Sales ad sets to View content
+ * while checkouts or purchases are in here (lib/ads/spec.ts
+ * defaultConversionEvent). Never throws.
  */
-export function metaUncountedEvents(tenantId: number, now = Date.now()): string[] {
+export function metaUncountedEvents(tenantId: number): string[] {
   try {
     const rows = controlSqlite
-      .prepare("SELECT meta_missing FROM capi_status WHERE tenant_id = ? AND meta_check_at >= ? AND meta_missing IS NOT NULL AND meta_missing != ''")
-      .all(tenantId, now - UNCOUNTED_FRESH_MS) as Array<{ meta_missing: string }>;
+      .prepare("SELECT meta_missing FROM capi_status WHERE tenant_id = ? AND meta_missing IS NOT NULL AND meta_missing != ''")
+      .all(tenantId) as Array<{ meta_missing: string }>;
     return [...new Set(rows.flatMap((r) => r.meta_missing.split(",").filter(Boolean)))].sort();
   } catch {
     return [];

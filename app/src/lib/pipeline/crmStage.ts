@@ -9,10 +9,12 @@ import { queueCrmStage, type CrmStage } from "@/lib/facebook/capi";
 /**
  * The stage writer's hook for Meta "conversion leads": a Facebook lead-ads
  * lead reached a pipeline column, so Meta is told by its own lead id
- * (lib/facebook/capi.ts queueCrmStage, once per lead and stage). Every path
- * that puts a lead in a column calls this: writeStageId, a new lead placed
- * in its first column, an import's direct write, the lapse job, a deleted
- * column's leads moved on, and a booking or payment linked to the lead.
+ * (lib/facebook/capi.ts queueCrmStage, once per lead and stage for the 30
+ * days the queue keeps a row; reached again after that, it is sent again).
+ * Every path that puts a lead in a column calls this: writeStageId, a new
+ * lead placed in its first column, an import's direct write, the lapse job,
+ * a deleted column's leads moved on, and a booking or payment linked to the
+ * lead.
  * Nothing here can break the move that caused it.
  *
  * `at` is when the stage was reached (an import's backdated move); Meta is
