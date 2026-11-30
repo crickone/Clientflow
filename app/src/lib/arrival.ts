@@ -4,7 +4,9 @@
  * that sent them. Read in the browser at the first page of the visit, kept
  * for that visit only (sessionStorage), and attached to the enquiry, campaign
  * sign-up or checkout they then send. Nothing about anyone who never gets in
- * touch is kept. Pure, so the browser and server share one copy.
+ * touch is kept. A paid order from a later visit with nothing recorded takes
+ * the buyer's earlier one (arrivalToInherit). Pure, so the browser and
+ * server share one copy.
  */
 
 export type Arrival = {
@@ -97,4 +99,32 @@ export function describeArrival(a: Arrival | null): string {
   const kind = !where ? "" : paid ? " ad" : where === "Google" && !src ? " search" : a.medium === "email" ? " email" : "";
   const label = where ? `${where}${kind}` : "Typed the address or used a saved link";
   return a.campaign ? `${label} (${a.campaign})` : label;
+}
+
+/** Nothing on how they came: no tags, click id or referrer (a landing page alone is not a source). */
+export function isUntraced(a: Arrival | null): boolean {
+  return !a || (!a.source && !a.medium && !a.campaign && !a.click && !a.referrer);
+}
+
+/** How far back a returning buyer's earlier visit still counts. */
+export const INHERIT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * The arrival a paid order should take over, or null to keep its own. The
+ * arrival lives for one visit (sessionStorage), so a buyer who comes back
+ * later (the "Checkout not finished" email, a saved link) pays with no
+ * record of the ad that first brought them. Such an order takes the arrival
+ * of the most recent earlier checkout lead or order for the same email (the
+ * caller picks those) that has one, within 30 days. `at` is when each was made.
+ */
+export function arrivalToInherit(own: Arrival | null, earlier: ReadonlyArray<{ arrival: unknown; at: number }>, now: number): Arrival | null {
+  if (!isUntraced(own)) return null;
+  let best: { arrival: Arrival; at: number } | null = null;
+  for (const e of earlier) {
+    if (e.at > now || e.at < now - INHERIT_WINDOW_MS) continue;
+    const a = parseArrival(e.arrival);
+    if (isUntraced(a)) continue;
+    if (!best || e.at > best.at) best = { arrival: a!, at: e.at };
+  }
+  return best?.arrival ?? null;
 }

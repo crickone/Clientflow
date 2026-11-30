@@ -78,7 +78,7 @@ function Account({ account: a, several }: { account: AccountPerformance; several
   // Sales from our own Stripe orders, matched to campaigns by the ad link.
   const selling = a.sales > 0 || a.campaigns.some((c) => c.objectiveKind === "purchases");
   if (selling) {
-    tiles.push(["Sales from ads", int(a.sales)], ["Revenue from ads", m(a.revenue)], ["Return on ad spend", a.returnOnSpend == null ? "-" : `${a.returnOnSpend.toFixed(1)}x`]);
+    tiles.push(["Sales from ads", int(a.sales)], ["Revenue from ads", m(a.revenue)], ["Return on ad spend from sales we could trace to an ad", a.returnOnSpend == null ? "-" : `${a.returnOnSpend.toFixed(1)}x`]);
   }
 
   return (

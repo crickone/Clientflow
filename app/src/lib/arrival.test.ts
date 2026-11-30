@@ -4,7 +4,7 @@
 // ad or post link, or the site that sent them.
 import assert from "node:assert/strict";
 
-import { arrivalFromPage, describeArrival, parseArrival } from "./arrival";
+import { arrivalFromPage, arrivalToInherit, describeArrival, INHERIT_WINDOW_MS, isUntraced, parseArrival } from "./arrival";
 
 let passed = 0;
 function check(name: string, cond: boolean) {
@@ -30,5 +30,25 @@ check("nothing recorded says so", describeArrival(null) === "No record of how th
 check("junk is refused", parseArrival("not json") === null && parseArrival({ at: 5 }) === null);
 check("odd characters are stripped", parseArrival({ source: "face<script>book" })?.source === "facescriptbook");
 check("a JSON string parses", parseArrival(JSON.stringify({ referrer: "Google.com" }))?.referrer === "google.com");
+
+// A buyer who comes back later (the "Checkout not finished" email, a saved
+// link) pays with no record of the ad: the order takes the arrival of their
+// latest earlier checkout lead or order, within 30 days.
+const DAY = 86_400_000;
+const NOW = 100 * DAY;
+const ad = { source: "facebook", medium: "paid", campaign: "120201234567890", click: "facebook" as const };
+const news = { source: "newsletter", medium: "email" };
+check("nothing recorded is untraced", isUntraced(null));
+check("only the landing page is untraced", isUntraced({ landing: "/c/black-friday", at: 1 }));
+check("a referrer is traced", !isUntraced({ referrer: "google.com", landing: "/" }));
+check("an ad is traced", !isUntraced(ad));
+check("an order with its own arrival keeps it", arrivalToInherit(ad, [{ arrival: news, at: NOW - DAY }], NOW) === null);
+check("an untraced order takes the latest earlier one", arrivalToInherit({ landing: "/c/x" }, [{ arrival: news, at: NOW - 5 * DAY }, { arrival: JSON.stringify(ad), at: NOW - 2 * DAY }], NOW)?.campaign === ad.campaign);
+check("a missing arrival takes it too", arrivalToInherit(null, [{ arrival: ad, at: NOW - DAY }], NOW)?.source === "facebook");
+check("older than 30 days is not inherited", arrivalToInherit(null, [{ arrival: ad, at: NOW - INHERIT_WINDOW_MS - 1 }], NOW) === null);
+check("exactly 30 days is inherited", arrivalToInherit(null, [{ arrival: ad, at: NOW - INHERIT_WINDOW_MS }], NOW) !== null);
+check("a later one is not earlier", arrivalToInherit(null, [{ arrival: ad, at: NOW + 1 }], NOW) === null);
+check("an untraced earlier one is skipped", arrivalToInherit(null, [{ arrival: ad, at: NOW - 3 * DAY }, { arrival: { landing: "/c/x" }, at: NOW - DAY }, { arrival: null, at: NOW - DAY }], NOW)?.campaign === ad.campaign);
+check("no candidates, nothing to inherit", arrivalToInherit(null, [], NOW) === null);
 
 console.log(`arrival: ${passed} checks passed`);

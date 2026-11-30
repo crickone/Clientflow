@@ -145,6 +145,43 @@ const requireLocal = createRequire(import.meta.url);
       await buy("cs_maeve", "maeve@example.ie");
       assert.equal(tdb.select().from(schema.leads).where(sql`lower(${schema.leads.email}) = 'maeve@example.ie'`).all().length, 1, "the checkout card is the buyer's card");
 
+      // ── a sale keeps its ad credit on a return visit ──
+      // Came from the ad, did not pay; came back through the follow-up email (no tags) and paid.
+      const first = store.createPendingOrder(offer, "acct_1", { source: "facebook", medium: "paid", campaign: META, click: "facebook", landing: "/c/black-friday" });
+      store.setOrderSession(first.id, "cs_return_1");
+      await fulfil.recoverAbandonedCheckout(tid, { id: "cs_return_1", customer_details: { email: "return@example.ie", name: "Return Buyer" } } as never);
+      const checkoutLead = tdb.select().from(schema.leads).where(eq(schema.leads.sourceLeadId, `checkout:${offerId}:return@example.ie`)).get();
+      assert.equal(JSON.parse(checkoutLead!.arrival!).campaign, META, "the unfinished checkout's lead keeps the first visit's arrival");
+      const salesBefore = ownResults(tid, { from: now - 86_400_000, to: Date.now() + 1000 }).get(META)?.sales ?? 0;
+      const back = store.createPendingOrder(offer, "acct_1", { landing: "/c/black-friday" });
+      store.setOrderSession(back.id, "cs_return_2");
+      const paid = await fulfil.fulfilCheckout(tid, "acct_1", {
+        id: "cs_return_2",
+        client_reference_id: String(back.id),
+        payment_status: "paid",
+        amount_total: 6400,
+        currency: "eur",
+        payment_intent: "pi_return_2",
+        customer_details: { email: "Return@Example.ie", name: "Return Buyer" },
+      } as never);
+      assert.equal(paid.status, "fulfilled");
+      const backRow = tdb.select().from(schema.offerOrders).where(eq(schema.offerOrders.id, back.id)).get()!;
+      assert.equal(JSON.parse(backRow.arrival!).campaign, META, "the paid order takes the earlier visit's arrival");
+      assert.equal(ownResults(tid, { from: now - 86_400_000, to: Date.now() + 1000 }).get(META)?.sales, salesBefore + 1, "so the ad gets the sale");
+      // An order with its own source keeps it.
+      const own = store.createPendingOrder(offer, "acct_1", { source: "newsletter", medium: "email" });
+      store.setOrderSession(own.id, "cs_return_3");
+      await fulfil.fulfilCheckout(tid, "acct_1", {
+        id: "cs_return_3",
+        client_reference_id: String(own.id),
+        payment_status: "paid",
+        amount_total: 6400,
+        currency: "eur",
+        payment_intent: "pi_return_3",
+        customer_details: { email: "return@example.ie", name: "Return Buyer" },
+      } as never);
+      assert.equal(JSON.parse(tdb.select().from(schema.offerOrders).where(eq(schema.offerOrders.id, own.id)).get()!.arrival!).source, "newsletter", "its own arrival stays");
+
       // ── started-checkout events ──
       tdb.insert(schema.sites).values({ slug: "sales-funnel-site", name: "Site", status: "live", metaPixelId: "1234567890123456" } as typeof schema.sites.$inferInsert).run();
       const ctx = { consent: true, fbp: null, fbc: null, ip: "1.2.3.4", userAgent: "UA", url: "https://x.ie/c/black-friday" };
@@ -155,7 +192,7 @@ const requireLocal = createRequire(import.meta.url);
       assert.deepEqual(evs.map((e) => e.event_name), ["InitiateCheckout"], "once per id, and nothing without consent");
       assert.equal(JSON.parse(evs[0].payload).event_id, "ic-abc12345", "the browser's id, so Meta keeps one");
     });
-    console.log("salesFunnel: revenue matched to ads, unfinished checkout follow-up, funnel events, one card per buyer; 18 checks passed.");
+    console.log("salesFunnel: revenue matched to ads, unfinished checkout follow-up, funnel events, one card per buyer, ad credit on a return visit; 24 checks passed.");
   } finally {
     cleanup();
   }

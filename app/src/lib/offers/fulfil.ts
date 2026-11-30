@@ -1,7 +1,7 @@
 import "server-only";
 import { queuePurchase } from "@/lib/facebook/capi";
-import { parseArrival } from "@/lib/arrival";
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { arrivalToInherit, INHERIT_WINDOW_MS, parseArrival } from "@/lib/arrival";
+import { and, desc, eq, gte, isNotNull, ne, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { runWithTenant } from "@/lib/db/tenant";
@@ -124,8 +124,21 @@ export async function fulfilCheckout(
       .returning({ id: payments.id })
       .all();
 
+    // A buyer back on a later visit (the "Checkout not finished" email, a saved
+    // link) pays with no record of the ad: the order keeps the earlier visit's.
+    const inherited = email ? arrivalToInherit(parseArrival(order.arrival), earlierArrivals(email, order.id, paidAtMs), paidAtMs) : null;
+    const arrival = inherited ?? parseArrival(order.arrival);
+
     db.update(offerOrders)
-      .set({ clientId: client.id, email, name: fullName || null, phone: phone || null, packageIdsJson: JSON.stringify(packageIds), paymentId: payment.id })
+      .set({
+        clientId: client.id,
+        email,
+        name: fullName || null,
+        phone: phone || null,
+        packageIdsJson: JSON.stringify(packageIds),
+        paymentId: payment.id,
+        ...(inherited ? { arrival: JSON.stringify(inherited) } : {}),
+      })
       .where(eq(offerOrders.id, order.id))
       .run();
 
@@ -169,7 +182,7 @@ export async function fulfilCheckout(
           email,
           phone: phone || null,
           notes: boughtNote,
-          arrival: parseArrival(order.arrival),
+          arrival,
         });
         leadId = lead.id;
         db.update(leads).set({ clientId: client.id }).where(eq(leads.id, leadId)).run();
@@ -213,6 +226,27 @@ export async function fulfilCheckout(
     }
     return { status: "fulfilled" as const, orderId: order.id };
   });
+}
+
+/**
+ * The same buyer's earlier checkout leads and orders that carry an arrival,
+ * from the last 30 days (lib/arrival.ts arrivalToInherit picks one). Email
+ * is already lowercased.
+ */
+function earlierArrivals(email: string, orderId: number, now: number): Array<{ arrival: string | null; at: number }> {
+  const since = now - INHERIT_WINDOW_MS;
+  const fromLeads = db
+    .select({ arrival: leads.arrival, at: leads.createdAt })
+    .from(leads)
+    .where(and(eq(leads.source, "checkout"), sql`lower(${leads.email}) = ${email}`, isNotNull(leads.arrival), gte(leads.createdAt, new Date(since))))
+    .all()
+    .map((r) => ({ arrival: r.arrival, at: r.at.getTime() }));
+  const fromOrders = db
+    .select({ arrival: offerOrders.arrival, at: offerOrders.createdAt })
+    .from(offerOrders)
+    .where(and(ne(offerOrders.id, orderId), sql`lower(${offerOrders.email}) = ${email}`, isNotNull(offerOrders.arrival), gte(offerOrders.createdAt, since)))
+    .all();
+  return [...fromLeads, ...fromOrders];
 }
 
 /**
