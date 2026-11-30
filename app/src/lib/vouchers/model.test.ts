@@ -278,7 +278,9 @@ assert.equal(voucherPhone("0870"), null);
 assert.equal(phoneForDisplay("353870000001"), "087 000 0001");
 assert.equal(phoneForDisplay("447700900000"), "+447700900000");
 assert.equal(phoneForDisplay(null), "");
-for (const q of ["087 000 0001", "0870000001", "+353870000001", "87 000 0001", "000 0001"]) {
+assert.ok(!phoneMatchesQuery("353870000001", "000 000"), "leading zeros alone find nothing");
+assert.ok(!phoneMatchesQuery("353870000001", "000 0001"), "under 6 digits once the leading zeros go");
+for (const q of ["087 000 0001", "0870000001", "+353870000001", "87 000 0001", "087 000 0"]) {
   assert.ok(phoneMatchesQuery("353870000001", q), `"${q}" finds it`);
 }
 assert.ok(!phoneMatchesQuery("353870000001", "087 999"), "another number");
@@ -304,6 +306,17 @@ assert.ok(!checkDeskContacts({ purchaserEmail: "", purchaserPhone: "", recipient
 assert.ok(checkDeskContacts({ purchaserEmail: "Sean@Example.ie", purchaserPhone: "—" }).ok, "an email alone is enough");
 assert.ok(!checkDeskContacts({ purchaserEmail: "sean", purchaserPhone: "087 000 0002" }).ok, "a bad email is refused");
 assert.ok(!checkDeskContacts({ purchaserPhone: "087 000 0002", recipientPhone: "12" }).ok, "a bad recipient phone is refused");
+assert.deepEqual(
+  checkDeskContacts({ purchaserEmail: "", purchaserPhone: "—", recipientPhone: "12", purchaserIsClient: true, recipientIsClient: true }),
+  { ok: true, value: { purchaserEmail: null, purchaserPhone: null, recipientPhone: null } },
+  "clients picked from the list: nothing required, unusable stored details dropped",
+);
+assert.deepEqual(
+  checkDeskContacts({ purchaserEmail: "not-an-email", purchaserPhone: "087 000 0002", purchaserIsClient: true }),
+  { ok: true, value: { purchaserEmail: null, purchaserPhone: "353870000002", recipientPhone: null } },
+  "a picked client's bad email is dropped, the good phone kept",
+);
+assert.ok(!checkDeskContacts({ purchaserPhone: "087 000 0002", recipientPhone: "12", purchaserIsClient: true }).ok, "a typed recipient phone is still checked");
 assert.equal(firstWord("  Mary  Byrne "), "Mary");
 assert.equal(ds({ status: "refunded", deliveredAt: 1 }).label, "Refunded in Stripe");
 assert.equal(ds({}).label, "Not sent yet");

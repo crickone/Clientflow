@@ -20,6 +20,7 @@ export async function GET(req: Request) {
     therapyName: v.therapyName,
     recipientName: v.recipientName,
     recipientPhone: v.recipientPhone,
+    purchaserName: v.purchaserName,
     balanceEur: v.balanceEur,
     expiryDate: v.expiryDate,
     expired: v.expired,

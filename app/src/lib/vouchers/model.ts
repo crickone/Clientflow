@@ -38,17 +38,19 @@ export function phoneForDisplay(stored: string | null | undefined): string {
 }
 
 /**
- * True when a search box query is a phone (6 or more digits, nothing but
+ * True when a search box query is a phone (6 or more digits after any leading
+ * zeros, nothing but
  * digits, spaces, +, -, brackets and dots) that is part of this stored number,
  * however it was typed: "087 123", "+353 87 1234567" and "871234567" all find
  * "353871234567".
  */
 export function phoneMatchesQuery(stored: string | null | undefined, q: string): boolean {
   if (!stored || !/^[\d\s+\-().]+$/.test(q)) return false;
-  const digits = q.replace(/\D/g, "");
-  if (digits.length < 6) return false;
+  // Leading zeros say nothing ("000 000" is not a search for every number with four zeros in it).
+  const national = q.replace(/\D/g, "").replace(/^0+/, "");
+  if (national.length < 6) return false;
   const s = normalizePhone(stored);
-  return s.includes(normalizePhone(q)) || s.includes(digits.replace(/^0+/, ""));
+  return s.includes(normalizePhone(q)) || s.includes(national);
 }
 
 // ---- limits ------------------------------------------------------------------
@@ -746,15 +748,28 @@ export interface DeskContacts {
  * buyer, so the buyer needs an email or a phone. The recipient's phone is
  * optional, and stored as digits when given so the voucher is found when
  * they book.
+ *
+ * A buyer or recipient staff picked from the client list is already on
+ * record: their stored details are copied when usable and dropped when not
+ * (a "—" placeholder, a bad number), and nothing is refused for them.
  */
-export function checkDeskContacts(input: { purchaserEmail?: string | null; purchaserPhone?: string | null; recipientPhone?: string | null }): Checked<DeskContacts> {
-  const email = clean(input.purchaserEmail).toLowerCase();
-  if (email && !isEmail(email)) return { ok: false, error: "Check the buyer's email address." };
+export function checkDeskContacts(input: {
+  purchaserEmail?: string | null;
+  purchaserPhone?: string | null;
+  recipientPhone?: string | null;
+  purchaserIsClient?: boolean;
+  recipientIsClient?: boolean;
+}): Checked<DeskContacts> {
+  const typedEmail = clean(input.purchaserEmail).toLowerCase();
+  const email = typedEmail && isEmail(typedEmail) ? typedEmail : "";
   const buyerPhone = voucherPhone(input.purchaserPhone);
-  if (buyerPhone === null) return { ok: false, error: "Check the buyer's mobile number." };
-  if (!email && !buyerPhone) return { ok: false, error: "Add the buyer's email or mobile number." };
   const recipientPhone = voucherPhone(input.recipientPhone);
-  if (recipientPhone === null) return { ok: false, error: "Check the recipient's mobile number." };
+  if (!input.purchaserIsClient) {
+    if (typedEmail && !email) return { ok: false, error: "Check the buyer's email address." };
+    if (buyerPhone === null) return { ok: false, error: "Check the buyer's mobile number." };
+    if (!email && !buyerPhone) return { ok: false, error: "Add the buyer's email or mobile number." };
+  }
+  if (!input.recipientIsClient && recipientPhone === null) return { ok: false, error: "Check the recipient's mobile number." };
   return { ok: true, value: { purchaserEmail: email || null, purchaserPhone: buyerPhone || null, recipientPhone: recipientPhone || null } };
 }
 

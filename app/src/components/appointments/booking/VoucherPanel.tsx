@@ -19,6 +19,8 @@ interface Props {
   info: VoucherInfo;
   /** The picked client's vouchers, by their record or their phone: one press fills the code. */
   clientVouchers?: ClientVoucherOption[];
+  /** The picked client's first name, to flag a voucher meant for someone else on their phone. */
+  clientFirstName?: string | null;
   coverage: VoucherCoverage;
   /** The session price the voucher pays towards. */
   price: number;
@@ -27,7 +29,7 @@ interface Props {
 }
 
 /** Gift voucher: the code, what it pays, and the second method when it pays only part. */
-export function VoucherPanel({ code, onCode, info, clientVouchers = [], coverage, price, secondary, onSecondary }: Props) {
+export function VoucherPanel({ code, onCode, info, clientVouchers = [], clientFirstName = null, coverage, price, secondary, onSecondary }: Props) {
   return (
     <div className={s.panel}>
       {clientVouchers.length > 0 && (
@@ -36,12 +38,13 @@ export function VoucherPanel({ code, onCode, info, clientVouchers = [], coverage
             Their vouchers
           </div>
           {clientVouchers.map((v) => {
-            const lines = clientVoucherLines(v, euro);
+            const lines = clientVoucherLines(v, euro, clientFirstName);
             const on = code.trim().toUpperCase() === v.code.toUpperCase();
             return (
               <button key={v.code} type="button" aria-pressed={on} className={`${s.option} ${on ? s.optionOn : ""}`} onClick={() => onCode(v.code)}>
                 <div className={s.optionName}>{lines.name}</div>
                 <div className={s.optionSub}>{lines.sub}</div>
+                {lines.warn && <div className={`${s.optionSub} ${s.msgWarn}`}>{lines.warn}</div>}
               </button>
             );
           })}

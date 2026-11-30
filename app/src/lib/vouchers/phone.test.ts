@@ -76,6 +76,9 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
     const [mary] = tdb.insert(schema.clients).values({ firstName: "Mary", lastName: "Example", phone: "087 000 0101" }).returning().all();
     const [john] = tdb.insert(schema.clients).values({ firstName: "John", lastName: "Example", phone: "0870000101" }).returning().all();
     const [sean] = tdb.insert(schema.clients).values({ firstName: "Sean", lastName: "Example", phone: "087 000 0202", email: "sean@example.ie" }).returning().all();
+    // A walk-in made at the desk: the app's "—" for no phone, and no email.
+    const [walkIn] = tdb.insert(schema.clients).values({ firstName: "Walk", lastName: "In", phone: "—" }).returning().all();
+    const [ciara] = tdb.insert(schema.clients).values({ firstName: "Ciara", lastName: "Example", phone: "087 000 0404" }).returning().all();
     const clientsBefore = clientCount();
 
     let n = 0;
@@ -143,8 +146,12 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
     const dated = await buyOnline({ deliverOn: "2026-12-24" }, whatsappOn);
     assert.equal(texts.length, 0, "not sent yet");
     const { dispatchDueVoucherGifts } = requireLocal("./deliver") as typeof import("./deliver");
+    assert.equal(await dispatchDueVoucherGifts(tid, Date.UTC(2026, 11, 23, 9, 0), mailer, whatsappOn), 0, "nothing the day before");
+    assert.equal(texts.length, 0);
     assert.equal(await dispatchDueVoucherGifts(tid, Date.UTC(2026, 11, 24, 9, 0), mailer, whatsappOn), 1, "09:00 Irish time on the day");
     assert.equal(texts.length, 1);
+    assert.equal(await dispatchDueVoucherGifts(tid, Date.UTC(2026, 11, 24, 9, 1), mailer, whatsappOn), 0, "a second run sends nothing");
+    assert.equal(texts.length, 1, "still one message");
     assert.equal(getOrder(dated.order.id).deliveredVia, "whatsapp");
 
     // ── a desk sale links by phone and first name; the household member is not linked ──
@@ -179,6 +186,16 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
     assert.equal(forJohn.voucher.recipientClientId, john.id, "the household member with his own name is linked to himself");
     const noContact = desk({ purchaserPhone: null, purchaserEmail: null });
     assert.deepEqual(noContact, { ok: false, error: "Add the buyer's email or mobile number." });
+    // A buyer and a recipient picked from the client list: nothing required, unusable stored details dropped.
+    const toWalkIn = desk({ purchaserName: "Walk In", purchaserClientId: walkIn.id, purchaserPhone: "—", purchaserEmail: null, recipientName: "Walk In", recipientClientId: walkIn.id, recipientPhone: "—" });
+    assert.ok(toWalkIn.ok, "a walk-in client with no phone and no email can be sold a voucher");
+    assert.equal(toWalkIn.voucher.purchaserPhone, null);
+    assert.equal(toWalkIn.voucher.purchaserClientId, walkIn.id);
+    assert.equal(toWalkIn.voucher.recipientClientId, walkIn.id);
+    // Bought for themselves at the desk, under a name the rule can't tie to Ciara: found by her phone.
+    const ciaraOwn = desk({ purchaserName: "C Example", purchaserPhone: "087 000 0404" });
+    assert.ok(ciaraOwn.ok);
+    assert.equal(ciaraOwn.voucher.purchaserClientId, null, "an initial is not a first name: not linked");
     assert.equal(clientCount(), clientsBefore, "no client was created for any voucher");
 
     // ── at booking: Mary's vouchers, by her record or her phone ──
@@ -198,6 +215,22 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
       redeem.redeemAtBooking({ code: off.voucher.code, clientId: mary.id, appointmentId: appt!.id, priceEur: 50, therapyIds: [], secondaryMethod: null, userId: null, now }),
     );
     assert.ok(paid.ok && paid.voucherEur === 50, "the voucher found by phone pays for her booking");
+    const refused = runWithTenant(tid, () =>
+      redeem.redeemAtBooking({ code: forJohn.voucher.code, clientId: mary.id, appointmentId: appt!.id, priceEur: 50, therapyIds: [], secondaryMethod: null, userId: null, now }),
+    );
+    assert.deepEqual(refused, { ok: false, error: "Voucher belongs to a different client." }, "John's voucher can't pay for Mary's booking");
+    assert.equal(getVoucher(forJohn.voucher.id).balanceEur, 40, "nothing was taken off it");
+
+    // No recipient: the buyer's voucher, found by the buyer's phone, with who bought it.
+    const ciaraList = runWithTenant(tid, () => redeem.vouchersForClient(ciara.id, "2026-11-30"));
+    assert.deepEqual(
+      ciaraList.map((v) => ({ code: v.code, matchedBy: v.matchedBy, purchaserName: v.purchaserName, recipientName: v.recipientName })),
+      [{ code: ciaraOwn.voucher.code, matchedBy: "phone", purchaserName: "C Example", recipientName: null }],
+    );
+    const { clientVoucherLines } = requireLocal("../booking/voucherModel") as typeof import("../booking/voucherModel");
+    const lines = clientVoucherLines({ ...ciaraList[0]!, therapyName: null }, (n) => `€${n}`, "Ciara");
+    assert.ok(lines.sub.startsWith("Bought by C Example · found by phone"), lines.sub);
+    assert.equal(lines.warn, null);
     const after = runWithTenant(tid, () => redeem.vouchersForClient(mary.id, "2026-11-30"));
     assert.ok(!after.some((v) => v.code === off.voucher.code), "a used-up voucher is no longer offered");
 

@@ -305,6 +305,7 @@ export function NewBooking({
             onVoucherCode={setVoucherCode}
             voucherInfo={voucherInfo}
             clientVouchers={clientVouchers}
+            clientFirstName={clientMode === "existing" ? client?.firstName ?? null : null}
             coverage={coverage}
             secondary={secondary}
             onSecondary={setSecondary}

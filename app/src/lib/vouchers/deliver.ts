@@ -99,7 +99,7 @@ export async function deliverGift(
         r = await send(tenantId, { to, subject, html });
       }
     } catch (err) {
-      r ={ ok: false, error: err instanceof Error ? err.message : "The gift could not be sent." };
+      r = { ok: false, error: err instanceof Error ? err.message : "The gift could not be sent." };
     }
     const what = channel === "whatsapp" ? "WhatsApp message" : "email";
     if (r.ok) {

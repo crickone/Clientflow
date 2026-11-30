@@ -39,6 +39,8 @@ interface Props {
   voucherInfo: VoucherInfo;
   /** The picked client's vouchers, by their record or their phone. */
   clientVouchers: ClientVoucherOption[];
+  /** The picked client's first name (null for a walk-in). */
+  clientFirstName: string | null;
   coverage: VoucherCoverage;
   secondary: SecondaryMethod;
   onSecondary: (m: SecondaryMethod) => void;
@@ -122,6 +124,7 @@ export function PaymentCard(p: Props) {
           onCode={p.onVoucherCode}
           info={p.voucherInfo}
           clientVouchers={p.clientVouchers}
+          clientFirstName={p.clientFirstName}
           coverage={p.coverage}
           price={p.price}
           secondary={p.secondary}

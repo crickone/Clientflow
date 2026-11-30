@@ -338,7 +338,7 @@ export interface DeskVoucherInput {
  * and the recipient are linked to the clients they already are.
  */
 export function createDeskVoucher(i: DeskVoucherInput): { ok: true; voucher: Voucher } | { ok: false; error: string } {
-  const c = checkDeskContacts(i);
+  const c = checkDeskContacts({ ...i, purchaserIsClient: i.purchaserClientId != null, recipientIsClient: i.recipientClientId != null });
   if (!c.ok) return c;
   const people = voucherPeople({
     buyerName: i.purchaserName,

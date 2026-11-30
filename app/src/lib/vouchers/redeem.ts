@@ -22,6 +22,8 @@ export interface VoucherLookup {
   therapyName: string | null;
   purchaserName: string;
   recipientName: string | null;
+  /** The client the voucher is for, when linked: only they can use it. */
+  recipientClientId: number | null;
   /** For display ("087 123 4567"), or null. */
   recipientPhone: string | null;
   valueEur: number;
@@ -47,6 +49,7 @@ function toLookup(v: Voucher, today: string): VoucherLookup {
     therapyName: therapy?.name ?? null,
     purchaserName: v.purchaserName,
     recipientName: v.recipientName,
+    recipientClientId: v.recipientClientId,
     recipientPhone: v.recipientPhone ? phoneForDisplay(v.recipientPhone) : null,
     valueEur: v.valueEur,
     balanceEur: v.balanceEur,
@@ -207,6 +210,8 @@ export function redeemAtBooking(input: {
   if (!v) return { ok: false, error: "Voucher not found." };
   if (v.state === "cancelled") return { ok: false, error: "This voucher was cancelled." };
   if (v.state === "used") return { ok: false, error: "This voucher has been used." };
+  // A voucher linked to a client is theirs (the same rule as selling a package with one).
+  if (v.recipientClientId != null && v.recipientClientId !== input.clientId) return { ok: false, error: "Voucher belongs to a different client." };
   if (toCents(input.priceEur) <= 0) return { ok: false, error: "This booking has no price, so there is nothing for the voucher to pay." };
 
   let treatmentPrice: number | null = null;
