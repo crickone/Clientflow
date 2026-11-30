@@ -542,7 +542,7 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "create_appointment",
     description:
-      "Book a 1:1 appointment for an existing client (appointments-mode accounts only), the same way the booking screen does. The treatments set the length. By default one of the client's prepaid sessions for the treatment pays (get_client lists them). If the client has none for it, set usePackage to false: it is then paid at the treatment's list price, or priceEur. Confirm the client, treatment, date and time first.",
+      "Book a 1:1 appointment for an existing client (appointments-mode accounts only), the same way the booking screen does. The treatments set the length. By default one of the client's prepaid sessions for the treatment pays (get_client lists them). If the client has none for it, set usePackage to false: it is then paid at the treatment's list price, or priceEur. Some treatments only start at set times (a start pattern, e.g. every 20 minutes from :10): if a time is refused for that, offer the client the nearest times named in the error. Confirm the client, treatment, date and time first.",
     input_schema: {
       type: "object",
       properties: {
@@ -846,7 +846,8 @@ export const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: "reschedule_appointment",
-    description: "Move a client's appointment to a new date and/or time (duration is preserved). Confirm first.",
+    description:
+      "Move a client's appointment to a new date and/or time (duration is preserved). Some treatments only start at set times (a start pattern): if a new time is refused for that, offer the nearest times named in the error. Confirm first.",
     input_schema: {
       type: "object",
       properties: {
