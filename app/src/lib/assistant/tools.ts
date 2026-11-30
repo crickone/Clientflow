@@ -1,6 +1,7 @@
 import "server-only";
 import { voidBookingPayments } from "@/lib/bookingPayments";
 import { checkBookingSlot } from "@/lib/schedule";
+import { offPatternRefusal } from "@/lib/scheduling/onPattern";
 import { bookAppointment } from "@/lib/appointments/book";
 import { usablePackages } from "@/lib/packageBalance";
 import { perSessionValue } from "@/lib/packageBalanceModel";
@@ -1717,6 +1718,10 @@ async function createAppointment(ctx: ToolContext, input: Record<string, unknown
   const usePackage = input.usePackage !== false;
 
   return runWithTenant(ctx.tenantId, async () => {
+    // Adonis keeps to the treatment's start times (lib/scheduling/slotPattern);
+    // staff can still book an exception by hand on the booking screen.
+    const offPattern = offPatternRefusal(date, start, durationMinutes, treatments.map((t) => t.id));
+    if (offPattern) return JSON.stringify({ error: `Cannot book ${date} at ${start}: ${offPattern}` });
     // Bookings default to a prepaid session: the newest usable package for the treatment, as the screen picks.
     let pkg: ReturnType<typeof usablePackages>[number] | null = null;
     if (usePackage) {
@@ -2289,6 +2294,9 @@ function rescheduleAppointment(ctx: ToolContext, input: Record<string, unknown>)
   } catch {
     // An unreadable list checks as no treatments.
   }
+  // Only a new start time is held to the treatment's start times; moving the day keeps the booked time.
+  const offPattern = newStart === appt.startTime ? null : runWithTenant(ctx.tenantId, () => offPatternRefusal(newDate, newStart, dur, therapyIds, appt.id));
+  if (offPattern) return JSON.stringify({ error: `Cannot move it to ${newDate} at ${newStart}: ${offPattern}` });
   const slot = runWithTenant(ctx.tenantId, () => checkBookingSlot(newDate, newStart, dur, therapyIds, appt.id));
   if (!slot.ok) return JSON.stringify({ error: `Cannot move it to ${newDate} at ${newStart}: ${slot.reason}` });
   db.update(appointments).set({ date: newDate, startTime: newStart, endTime: addMinutes(newStart, dur) }).where(eq(appointments.id, appt.id)).run();

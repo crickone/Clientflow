@@ -8,6 +8,7 @@
  */
 
 import { hmToMin, minToHm } from "@/lib/scheduling/freeSlots";
+import { gridStarts, type SlotGrid } from "@/lib/scheduling/slotPattern";
 
 import { weekdayShort } from "./format";
 
@@ -24,8 +25,19 @@ export const STRIP_DAYS = 14;
 /**
  * Every start on the grid inside [open, close) whose session also ends by
  * close. An open time off the grid (08:10) starts at the next grid line (08:15).
+ *
+ * A treatment with its own start pattern (@/lib/scheduling/slotPattern)
+ * passes `grid`, and the starts follow it instead: Infrared every 20 minutes
+ * from :10 gives 09:10, 09:30, 09:50.
  */
-export function slotCandidates(open: string, close: string, durationMinutes: number, stepMinutes = BOOKING_STEP_MINUTES): string[] {
+export function slotCandidates(
+  open: string,
+  close: string,
+  durationMinutes: number,
+  stepMinutes = BOOKING_STEP_MINUTES,
+  grid: SlotGrid | null = null,
+): string[] {
+  if (grid) return gridStarts(hmToMin(open), hmToMin(close), durationMinutes, grid).map(minToHm);
   if (!(durationMinutes > 0) || !(stepMinutes > 0)) return [];
   const openMin = hmToMin(open);
   const closeMin = hmToMin(close);

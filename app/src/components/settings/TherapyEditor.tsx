@@ -22,6 +22,7 @@ import {
   toggleTherapyAction,
   updateTherapyAction,
 } from "@/app/settings/therapies/actions";
+import { parseSlotPattern } from "@/lib/scheduling/slotPattern";
 import { SaveStatus } from "./SaveStatus";
 import { useAutosave } from "./useAutosave";
 
@@ -172,6 +173,10 @@ interface TherapyValues {
   description: string;
   isActive: boolean;
   staffing: "whole" | "setup";
+  /** Booking pattern (lib/scheduling/slotPattern). Blank = not set. */
+  slotIntervalMinutes: string;
+  slotOffsetMinutes: string;
+  bufferMinutes: string;
 }
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
@@ -185,6 +190,9 @@ function toFormData(v: TherapyValues): FormData {
   fd.set("defaultPriceEur", v.defaultPriceEur);
   fd.set("description", v.description);
   fd.set("staffing", v.staffing);
+  fd.set("slotIntervalMinutes", v.slotIntervalMinutes);
+  fd.set("slotOffsetMinutes", v.slotOffsetMinutes);
+  fd.set("bufferMinutes", v.bufferMinutes);
   if (v.isActive) fd.set("isActive", "on");
   return fd;
 }
@@ -203,8 +211,27 @@ function isSavable(v: TherapyValues): boolean {
     Number.isInteger(duration) &&
     duration > 0 &&
     Number.isFinite(price) &&
-    price >= 0
+    price >= 0 &&
+    patternError(v) == null
   );
+}
+
+/** The booking-pattern fields' problem, if any, in the words the form shows. */
+function patternError(v: TherapyValues): string | null {
+  const parsed = parseSlotPattern({ interval: v.slotIntervalMinutes, offset: v.slotOffsetMinutes, gap: v.bufferMinutes });
+  return parsed.ok ? null : parsed.error;
+}
+
+/** One line saying what the start pattern gives, e.g. "Starts at 09:10, 09:30, 09:50 and so on." */
+function patternHint(v: TherapyValues): string {
+  const interval = Number(v.slotIntervalMinutes);
+  if (v.slotIntervalMinutes.trim() === "" || !Number.isInteger(interval)) {
+    return "Blank: the booking screen and Adonis offer any free 15-minute start.";
+  }
+  const offset = v.slotOffsetMinutes.trim() === "" ? 0 : Number(v.slotOffsetMinutes);
+  const at = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+  const first = Math.ceil((9 * 60 - offset) / interval) * interval + offset;
+  return `Starts at ${[0, 1, 2].map((i) => at(first + i * interval)).join(", ")} and so on. Staff can still type another time.`;
 }
 
 function TherapyForm({
@@ -227,6 +254,9 @@ function TherapyForm({
     description: therapy?.description ?? "",
     isActive: therapy?.isActive ?? true,
     staffing: therapy?.staffing ?? "whole",
+    slotIntervalMinutes: therapy?.slotIntervalMinutes != null ? String(therapy.slotIntervalMinutes) : "",
+    slotOffsetMinutes: therapy?.slotOffsetMinutes != null ? String(therapy.slotOffsetMinutes) : "",
+    bufferMinutes: therapy?.bufferMinutes != null ? String(therapy.bufferMinutes) : "",
   }));
   const [v, setV] = useState<TherapyValues>(opened);
 
@@ -239,7 +269,7 @@ function TherapyForm({
   const autosave = useAutosave({
     values: v,
     enabled: isEdit && isSavable(v),
-    blockedReason: "Needs a name, a #rrggbb colour, a duration and a price",
+    blockedReason: patternError(v) ?? "Needs a name, a #rrggbb colour, a duration and a price",
     save: async (next) => {
       if (!therapy) return;
       await updateTherapyAction(therapy.id, toFormData(next));
@@ -328,6 +358,53 @@ function TherapyForm({
             required
           />
         </div>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div>
+          <Label htmlFor="slotIntervalMinutes">Starts every (minutes)</Label>
+          <Input
+            id="slotIntervalMinutes"
+            type="number"
+            inputMode="numeric"
+            placeholder="Not set"
+            value={v.slotIntervalMinutes}
+            onChange={(e) => set("slotIntervalMinutes", e.target.value)}
+            min={5}
+            max={240}
+          />
+        </div>
+        <div>
+          <Label htmlFor="slotOffsetMinutes">First start past the hour (minutes)</Label>
+          <Input
+            id="slotOffsetMinutes"
+            type="number"
+            inputMode="numeric"
+            placeholder="0"
+            value={v.slotOffsetMinutes}
+            onChange={(e) => set("slotOffsetMinutes", e.target.value)}
+            min={0}
+            disabled={v.slotIntervalMinutes.trim() === "" && v.slotOffsetMinutes.trim() === ""}
+          />
+        </div>
+      </div>
+      <div>
+        <Label htmlFor="bufferMinutes">Turnaround time (minutes)</Label>
+        <Input
+          id="bufferMinutes"
+          type="number"
+          inputMode="numeric"
+          placeholder="Business default"
+          value={v.bufferMinutes}
+          onChange={(e) => set("bufferMinutes", e.target.value)}
+          min={0}
+          max={120}
+        />
+      </div>
+      <div
+        role={patternError(v) ? "alert" : undefined}
+        style={{ fontSize: 12, color: patternError(v) ? "#dc2626" : "var(--text-tertiary)", marginTop: -6 }}
+      >
+        {patternError(v) ?? patternHint(v)}
       </div>
       <div>
         <Label htmlFor="staffing">Who it needs</Label>

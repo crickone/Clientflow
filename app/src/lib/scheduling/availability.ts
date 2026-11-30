@@ -8,6 +8,7 @@ import { daysForBlock, dayOfWeek, checkBookingSlot } from "@/lib/schedule";
 import { computeFreeSlots, spreadSlots, hmToMin, type DayAvailability, type FreeSlot } from "./freeSlots";
 import { allResourceIds, demandForTherapies, demandResolver, resourceLimits } from "./resourceRepo";
 import { staffCoverResolver, staffingForTherapies, staffingResolver } from "./rotaRepo";
+import { gapResolver, patternForTherapies } from "./slotPatternRepo";
 
 /**
  * "What times can I offer this lead?" — the diary side of the lead engine.
@@ -43,7 +44,7 @@ const DUBLIN_HM = new Intl.DateTimeFormat("en-GB", {
 export interface ConsultationConfig {
   /** How long a consultation runs. */
   durationMinutes: number;
-  /** Candidate start times land on this grid. */
+  /** Candidate start times land on this grid, unless the first therapy has its own start pattern (./slotPattern). */
   granularityMinutes: number;
   /** Never offer a slot sooner than this from now — nobody books a 4pm at 3:55. */
   leadMinutes: number;
@@ -141,6 +142,10 @@ export function findFreeSlots(
   const limits = resourceLimits();
   const demandOf = demandResolver();
   const myDemand = demandForTherapies(config.therapyIds);
+  // The treatment's own start pattern and gap (./slotPattern); each booked
+  // appointment keeps the gap of the treatment it is for.
+  const pattern = patternForTherapies(config.therapyIds, bufferMinutes);
+  const gapOf = gapResolver(bufferMinutes);
   // A block-out closes the place, so it has to occupy everything — including
   // the virtual resources standing in for unmapped therapies. A span that
   // demands nothing blocks nothing (see resourceDemand.ts).
@@ -179,10 +184,11 @@ export function findFreeSlots(
           })),
         };
 
-    const busy = dayAppts.map((a) => ({
+    const busy: DayAvailability["busy"] = dayAppts.map((a) => ({
       startMin: hmToMin(a.startTime),
       endMin: hmToMin(a.endTime),
       demand: demandOf(a.therapyIds),
+      gapAfterMinutes: gapOf(a.therapyIds),
     }));
 
     for (const b of allBlocks) {
@@ -190,6 +196,7 @@ export function findFreeSlots(
         ? (b.date ?? "") <= date && date <= (b.endDate ?? b.date ?? "")
         : daysForBlock(b).includes(dayOfWeek(date));
       if (!hits) continue;
+      // No gap of its own: a block-out takes the gap of the booking being placed.
       busy.push({ startMin: hmToMin(b.startTime), endMin: hmToMin(b.endTime), demand: everything });
     }
 
@@ -206,8 +213,9 @@ export function findFreeSlots(
   const candidates = computeFreeSlots({
     days,
     durationMinutes: config.durationMinutes,
-    bufferMinutes,
+    bufferMinutes: pattern.gapMinutes,
     granularityMinutes: config.granularityMinutes,
+    grid: pattern.grid,
     demand: myDemand,
     limits,
     earliest: { date: earliestDate, min: earliestMinOnDay },

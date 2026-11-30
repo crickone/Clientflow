@@ -13,6 +13,7 @@
 
 import { firstConflict, type BookedSpan, type Demand, type ResourceLimit } from "./resourceDemand";
 import { firstStaffShortfall, type DayCover, type Staffing, type StaffedSpan } from "./staffDemand";
+import { firstGridStart, type SlotGrid } from "./slotPattern";
 
 export type { BookedSpan, Demand, ResourceLimit };
 
@@ -50,10 +51,19 @@ export interface FreeSlotsInput {
   days: DayAvailability[];
   /** How long the appointment runs. */
   durationMinutes: number;
-  /** Dead time enforced either side of an existing booking (settings.bufferMinutes). */
+  /**
+   * The new booking's gap after it ends (its treatment's, else
+   * settings.bufferMinutes). A busy span without `gapAfterMinutes` (a
+   * block-out) takes this too. See ./resourceDemand for the one rule.
+   */
   bufferMinutes: number;
-  /** Candidate starts land on this grid, e.g. 15 -> :00 :15 :30 :45. */
+  /** Candidate starts land on this grid, e.g. 15 -> :00 :15 :30 :45. Ignored when `grid` is set. */
   granularityMinutes: number;
+  /**
+   * The treatment's own start pattern (./slotPattern), e.g. every 20 minutes
+   * from :10. When set, candidates follow it instead of `granularityMinutes`.
+   */
+  grid?: SlotGrid | null;
   /** What one booking of this service consumes. */
   demand: Demand;
   /** Concurrency per resource. Absent = 1. */
@@ -83,10 +93,12 @@ export interface FreeSlot {
 export function computeFreeSlots(input: FreeSlotsInput): FreeSlot[] {
   const {
     days, durationMinutes, bufferMinutes, granularityMinutes,
-    demand, limits, earliest, limit, maxPerDay, staffing,
+    demand, limits, earliest, limit, maxPerDay, staffing, grid,
   } = input;
 
-  if (durationMinutes <= 0 || granularityMinutes <= 0 || limit <= 0) return [];
+  // The treatment's own pattern, else the plain grid anchored at midnight.
+  const pattern: SlotGrid = grid ?? { intervalMinutes: granularityMinutes, offsetMinutes: 0 };
+  if (durationMinutes <= 0 || pattern.intervalMinutes <= 0 || limit <= 0) return [];
 
   const out: FreeSlot[] = [];
 
@@ -100,11 +112,11 @@ export function computeFreeSlots(input: FreeSlotsInput): FreeSlot[] {
     const floor = day.date === earliest.date ? Math.max(day.openMin, earliest.min) : day.openMin;
 
     // Round the floor UP onto the grid: an "earliest" of 10:07 with a 15
-    // minute grid offers 10:15, never 10:07.
-    let start = Math.ceil(floor / granularityMinutes) * granularityMinutes;
+    // minute grid offers 10:15, never 10:07; with Infrared's 20/10, 10:10.
+    let start = firstGridStart(floor, pattern);
     let onThisDay = 0;
 
-    for (; start + durationMinutes <= day.closeMin; start += granularityMinutes) {
+    for (; start + durationMinutes <= day.closeMin; start += pattern.intervalMinutes) {
       if (out.length >= limit) break;
       if (maxPerDay != null && onThisDay >= maxPerDay) break;
 

@@ -36,6 +36,12 @@ export interface BookedSpan {
   startMin: number;
   endMin: number;
   demand: Demand;
+  /**
+   * Minutes this booking keeps its resources after it ends (its treatment's
+   * gap, else the business buffer; ./slotPattern). Absent = the gap of the
+   * booking being placed, which is how a block-out behaves.
+   */
+  gapAfterMinutes?: number;
 }
 
 /** Sum the demands of several services booked together (one appointment can carry several therapies). */
@@ -61,7 +67,10 @@ export interface ConflictInput {
   demand: Demand;
   /** Everything already booked that day. */
   booked: BookedSpan[];
-  /** Dead time enforced either side of an existing booking. */
+  /**
+   * The proposed booking's own gap: minutes it keeps its resources after it
+   * ends. Also the gap of any booked span that carries none of its own.
+   */
   bufferMinutes: number;
   /** Concurrency per resource. A resource absent from here is treated as concurrency 1. */
   limits: Map<number, ResourceLimit>;
@@ -78,10 +87,13 @@ export interface Conflict {
 /**
  * The first resource this booking would over-subscribe, or null if it fits.
  *
- * Only spans that actually overlap count, and the buffer widens the PROPOSED
- * booking rather than each existing one — same result, one subtraction instead
- * of thousands. Half-open throughout: 09:00-09:20 and 09:20-09:40 do not
- * overlap, so a zero-buffer diary can run back-to-back appointments.
+ * THE GAP RULE (one rule, both seams). Each booking holds its resources from
+ * its start until its end plus its own gap. Two bookings clash when those held
+ * spans overlap: the proposed one holds [start, end + bufferMinutes), a booked
+ * one holds [start, end + (gapAfterMinutes ?? bufferMinutes)). When every gap
+ * is the same this is exactly the old "buffer either side" rule; a treatment
+ * with gap 0 runs back-to-back. Half-open throughout: 09:00-09:20 and
+ * 09:20-09:40 do not overlap.
  *
  * A booking that consumes nothing (no therapies recorded) conflicts with
  * nothing. That is correct arithmetic and a poor assumption about a clinic, so
@@ -92,12 +104,12 @@ export function firstConflict(input: ConflictInput): Conflict | null {
   const { startMin, endMin, demand, booked, bufferMinutes, limits } = input;
   if (demand.size === 0) return null;
 
-  const from = startMin - bufferMinutes;
-  const to = endMin + bufferMinutes;
+  const heldTo = endMin + bufferMinutes;
 
   const inUse: Demand = new Map();
   for (const b of booked) {
-    if (!(from < b.endMin && b.startMin < to)) continue;
+    const bHeldTo = b.endMin + (b.gapAfterMinutes ?? bufferMinutes);
+    if (!(startMin < bHeldTo && b.startMin < heldTo)) continue;
     for (const [id, units] of b.demand) {
       if (!demand.has(id)) continue; // a resource this booking doesn't want cannot block it
       inUse.set(id, (inUse.get(id) ?? 0) + units);

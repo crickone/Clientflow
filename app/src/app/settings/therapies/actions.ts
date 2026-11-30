@@ -14,6 +14,7 @@ import {
   therapies,
 } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/auth";
+import { parseSlotPattern } from "@/lib/scheduling/slotPattern";
 
 const therapySchema = z.object({
   name: z.string().min(1),
@@ -24,6 +25,20 @@ const therapySchema = z.object({
   isActive: z.coerce.boolean().optional(),
   staffing: z.enum(["whole", "setup"]).optional(),
 });
+
+/**
+ * The three booking-pattern fields (lib/scheduling/slotPattern), blank = not
+ * set. Throws a plain message on a bad value, as the zod parse does.
+ */
+function readPattern(formData: FormData) {
+  const parsed = parseSlotPattern({
+    interval: String(formData.get("slotIntervalMinutes") ?? ""),
+    offset: String(formData.get("slotOffsetMinutes") ?? ""),
+    gap: String(formData.get("bufferMinutes") ?? ""),
+  });
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.value;
+}
 
 function readForm(formData: FormData) {
   return {
@@ -40,8 +55,10 @@ function readForm(formData: FormData) {
 export async function createTherapyAction(formData: FormData) {
   await requireAdmin();
   const parsed = therapySchema.parse(readForm(formData));
+  const pattern = readPattern(formData);
   db.insert(therapies)
     .values({
+      ...pattern,
       name: parsed.name,
       colourHex: parsed.colourHex,
       defaultDurationMinutes: parsed.defaultDurationMinutes,
@@ -57,8 +74,10 @@ export async function createTherapyAction(formData: FormData) {
 export async function updateTherapyAction(id: number, formData: FormData) {
   await requireAdmin();
   const parsed = therapySchema.parse(readForm(formData));
+  const pattern = readPattern(formData);
   db.update(therapies)
     .set({
+      ...pattern,
       name: parsed.name,
       colourHex: parsed.colourHex,
       defaultDurationMinutes: parsed.defaultDurationMinutes,

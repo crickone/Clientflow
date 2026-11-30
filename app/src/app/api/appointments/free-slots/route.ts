@@ -4,6 +4,7 @@ import { guard } from "@/lib/api/guard";
 import { BOOKING_STEP_MINUTES, blocksCoverDay, slotCandidates } from "@/lib/booking/slotModel";
 import { blockOutsForDate, checkBookingSlot, dayWindow } from "@/lib/schedule";
 import { mondayOf } from "@/lib/scheduling/rotaModel";
+import { patternForTherapies } from "@/lib/scheduling/slotPatternRepo";
 import { weekUnfilled } from "@/lib/scheduling/rotaRepo";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,9 @@ const MAX_DURATION = 24 * 60;
  * /api/appointments runs (opening hours, block-outs, resource limits, buffer,
  * and the staff rule when the rota is on), so a time shown as free is a time
  * the booking goes through at.
+ * The starts follow the first treatment's own start pattern when it has one
+ * (@/lib/scheduling/slotPattern), else every 15 minutes. A time off that
+ * pattern can still be typed in by hand.
  * Staff only.
  */
 export async function GET(req: NextRequest) {
@@ -42,9 +46,10 @@ export async function GET(req: NextRequest) {
 
   const win = dayWindow(date);
   const closed = win.closed || blocksCoverDay(win.open, win.close, blockOutsForDate(date));
+  const { grid } = patternForTherapies(therapyIds);
   const slots = closed
     ? []
-    : slotCandidates(win.open, win.close, duration, BOOKING_STEP_MINUTES).map((time) => {
+    : slotCandidates(win.open, win.close, duration, BOOKING_STEP_MINUTES, grid).map((time) => {
         const check = checkBookingSlot(date, time, duration, therapyIds);
         return check.ok ? { time, free: true } : { time, free: false, reason: check.reason ?? "Taken." };
       });
@@ -55,7 +60,7 @@ export async function GET(req: NextRequest) {
     closed,
     open: win.open,
     close: win.close,
-    stepMinutes: BOOKING_STEP_MINUTES,
+    stepMinutes: grid?.intervalMinutes ?? BOOKING_STEP_MINUTES,
     slots,
     // The booking screen shows a reminder when this week's rota is empty.
     rota: { unfilled: weekUnfilled(date), week: mondayOf(date) },

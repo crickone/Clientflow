@@ -7,6 +7,7 @@ import { conflictReason, firstConflict } from "./scheduling/resourceDemand";
 import { demandForTherapies, demandResolver, resourceLimits } from "./scheduling/resourceRepo";
 import { firstStaffShortfall, staffShortfallReason } from "./scheduling/staffDemand";
 import { staffCoverFor, staffingForTherapies, staffingResolver } from "./scheduling/rotaRepo";
+import { gapResolver, patternForTherapies } from "./scheduling/slotPatternRepo";
 
 /**
  * Convert "HH:mm" to minutes from midnight.
@@ -73,6 +74,12 @@ export interface OverlapCheckResult {
  * uses the rota.
  *
  * Times are inclusive-exclusive: [start, end).
+ *
+ * The gap around bookings is per treatment (./scheduling/slotPattern): each
+ * booking holds its resources until its end plus its treatment's gap, else
+ * the business buffer. A start OFF the treatment's start grid is NOT refused
+ * here: staff typing a time by hand can book an exception. The places that
+ * OFFER times (booking screen, Adonis) keep to the grid themselves.
  */
 export function checkBookingSlot(
   dateIso: string,
@@ -123,7 +130,8 @@ export function checkBookingSlot(
   //    only for a clinic with exactly one of every machine. A therapy with no
   //    resource mapped still falls back to exactly that (see resourceRepo), so
   //    an unconfigured tenant is unaffected.
-  const buffer = settings.bufferMinutes;
+  const buffer = patternForTherapies(therapyIds, settings.bufferMinutes).gapMinutes;
+  const gapOf = gapResolver(settings.bufferMinutes);
   const demandOf = demandResolver();
   const existing = db
     .select()
@@ -145,6 +153,7 @@ export function checkBookingSlot(
       startMin: hmToMin(a.startTime),
       endMin: hmToMin(a.endTime),
       demand: demandOf(a.therapyIds),
+      gapAfterMinutes: gapOf(a.therapyIds),
     })),
   });
   if (conflict) return { ok: false, reason: conflictReason(conflict) };
