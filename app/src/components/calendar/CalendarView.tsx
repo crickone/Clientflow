@@ -77,7 +77,7 @@ export function CalendarView({
 
       {/* Weekday header + month grid share one sideways scroller */}
       <div style={{ overflowX: "auto" }}>
-        <div style={{ minWidth: "calc(7 * var(--day-col-min))" }}>
+        <div style={{ minWidth: "calc(7 * var(--month-col-min))" }}>
           {/* Weekday header */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 1, marginBottom: 1 }}>
             {WEEKDAYS.map((d) => (

@@ -7,9 +7,10 @@
 /* ----------------------------------------------------------------------- */
 
 :root {
-  /* Minimum width of one day column in the timetable week, the appointments
-     week and the calendar month. Wider than the viewport scrolls sideways. */
-  --day-col-min: 210px;
+  /* Minimum width of one day column in the timetable week and the appointments
+     week, and in the calendar month. Wider than the viewport scrolls sideways. */
+  --day-col-min: 380px;
+  --month-col-min: 240px;
   /* App text faces. Body: San Francisco, Apple's system font (it cannot be
      shipped as a web font; this stack renders it on Apple devices and the
      platform UI font elsewhere). Heading: Helvetica Now where installed or
