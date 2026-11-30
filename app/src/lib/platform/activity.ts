@@ -96,7 +96,7 @@ export function getFleetActivity(now: number = Date.now()): ActivityResponse {
       const tdb = getTenantDbById(t.id);
       row.bookings7d = countBookings(tdb, day7, today);
       row.bookingsPrev7d = countBookings(tdb, day14, day7);
-      row.leads7d = tdb.select({ c: count() }).from(leads).where(and(gte(leads.createdAt, new Date(thisStart)), lt(leads.createdAt, new Date(end)))).get()?.c ?? 0;
+      row.leads7d = tdb.select({ c: count() }).from(leads).where(and(gte(leads.createdAt, new Date(thisStart)), lt(leads.createdAt, new Date(end)), eq(leads.inboxOnly, false))).get()?.c ?? 0;
       // Paid orders by when they were paid (created time for any row with no paid time).
       row.salesCents7d =
         tdb

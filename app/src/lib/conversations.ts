@@ -43,6 +43,8 @@ export interface ConversationSummary {
   unread: boolean;
   /** The latest message is inbound and has an AI draft waiting (drafted or held). AI only; decides neither flag above. */
   aiDraftWaiting: boolean;
+  /** A lead row kept off the board (leads.inbox_only): a DM chat, not a lead. Always false for a client. */
+  inboxOnly: boolean;
 }
 
 const PRIORITY_RANK: Record<string, number> = { high: 0, normal: 1, low: 2 };
@@ -128,6 +130,7 @@ export function listConversations(): ConversationSummary[] {
       createdAt: Date;
     },
     inbound: (Triageish & { createdAt: Date }) | undefined,
+    inboxOnly = false,
   ) => {
     const flags = chatFlags(
       { lastDirection: last.direction, lastInboundAt: inbound?.createdAt ?? null },
@@ -157,6 +160,7 @@ export function listConversations(): ConversationSummary[] {
       tags: tagsByOwner.get(`${kind}:${id}`) ?? [],
       ...flags,
       aiDraftWaiting,
+      inboxOnly,
     });
   };
 
@@ -172,7 +176,7 @@ export function listConversations(): ConversationSummary[] {
         l.phone ||
         l.email ||
         "Lead";
-      push("lead", leadId, name, `/leads/${leadId}`, msg, leadLastInbound.get(leadId));
+      push("lead", leadId, name, `/leads/${leadId}`, msg, leadLastInbound.get(leadId), l.inboxOnly);
     }
   }
 

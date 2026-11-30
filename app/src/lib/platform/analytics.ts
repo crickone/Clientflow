@@ -376,7 +376,7 @@ export function getPlatformAnalytics(): PlatformAnalytics {
     const gymMembers = safeNum(() => (tdb.select({ c: count() }).from(clients).get()?.c ?? 0));
     const { gmvCents, activeMembers: gymActive } = readMembershipStats(tdb);
     const gymRevenue = readRevenueThisMonthCents(tdb, `${currentMonth}-01`, today);
-    const gymLeads = safeNum(() => (tdb.select({ c: count() }).from(leads).get()?.c ?? 0));
+    const gymLeads = safeNum(() => (tdb.select({ c: count() }).from(leads).where(eq(leads.inboxOnly, false)).get()?.c ?? 0));
     const gymClasses = readClassesNext7Days(tdb, today);
 
     members += gymMembers;

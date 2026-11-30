@@ -1,7 +1,8 @@
 // Run: npm test -- src/lib/adonis/todayModel.test.ts
 //
 // The opening screen's "Needs you today": the week starts Monday 00:00 Irish
-// time; leads waiting are lead conversations whose last message came in;
+// time; leads waiting are lead conversations whose last message came in
+// (not Inbox-only DM chats);
 // drafts to approve are the inbox's unresolved AI drafts.
 import assert from "node:assert/strict";
 
@@ -15,11 +16,13 @@ assert.equal(weekStartDublin(Date.UTC(2026, 5, 28, 23, 30)), Date.UTC(2026, 5, 2
 
 assert.deepEqual(
   countInbox([
-    { kind: "lead", lastDirection: "inbound", aiDraftWaiting: true },
-    { kind: "lead", lastDirection: "outbound", aiDraftWaiting: false },
-    { kind: "client", lastDirection: "inbound", aiDraftWaiting: true },
-    { kind: "lead", lastDirection: "inbound", aiDraftWaiting: false },
-    { kind: "lead", lastDirection: "note", aiDraftWaiting: false },
+    { kind: "lead", lastDirection: "inbound", aiDraftWaiting: true, inboxOnly: false },
+    { kind: "lead", lastDirection: "outbound", aiDraftWaiting: false, inboxOnly: false },
+    { kind: "client", lastDirection: "inbound", aiDraftWaiting: true, inboxOnly: false },
+    { kind: "lead", lastDirection: "inbound", aiDraftWaiting: false, inboxOnly: false },
+    { kind: "lead", lastDirection: "note", aiDraftWaiting: false, inboxOnly: false },
+    // An Inbox-only DM chat is a message awaiting reply, not a lead.
+    { kind: "lead", lastDirection: "inbound", aiDraftWaiting: false, inboxOnly: true },
   ]),
   { leadsWaiting: 2, draftsToApprove: 2 },
 );

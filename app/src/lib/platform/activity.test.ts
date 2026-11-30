@@ -64,6 +64,8 @@ const DAY = 86400000;
       assert.equal(allLeads.length, 2);
       tdb.update(schema.leads).set({ createdAt: new Date(now - 2 * DAY) }).where(eq(schema.leads.id, allLeads[0].id)).run();
       tdb.update(schema.leads).set({ createdAt: new Date(now - 10 * DAY) }).where(eq(schema.leads.id, allLeads[1].id)).run();
+      // A DM sender kept off the board (Inbox only) is not a lead.
+      upsertLead({ source: "messenger", sourceLeadId: "dm", fullName: "Dm Sender", inboxOnly: true });
 
       // One paid order of 6400 cents, a day ago; one still pending.
       const offer = tdb
@@ -90,7 +92,7 @@ const DAY = 86400000;
     const { rows } = getFleetActivity(now);
     const good = rows.find((r) => r.tenantId === goodId);
     assert.ok(good, "row for the good tenant");
-    assert.equal(good.leads7d, 1);
+    assert.equal(good.leads7d, 1, "the recent lead; not the old one or the Inbox-only DM");
     assert.equal(good.salesCents7d, 6400);
     assert.equal(good.bookings7d, 1);
     assert.equal(good.bookingsPrev7d, 1);

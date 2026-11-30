@@ -107,7 +107,7 @@ const requireLocal = createRequire(import.meta.url);
   // actual set → value / unset → null behaviour deterministically.
   const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
   const { getTenantDbById, closeTenantConn } = requireLocal("../db/tenant") as typeof import("../db/tenant");
-  const { settings } = requireLocal("../db/schema") as typeof import("../db/schema");
+  const { settings, leads } = requireLocal("../db/schema") as typeof import("../db/schema");
 
   const mkScratchTenant = (slug: string, name: string) => {
     const dbFile = `tenants/${slug}/${slug}.db`;
@@ -142,7 +142,13 @@ const requireLocal = createRequire(import.meta.url);
     // still needs to run once so the tenant DB (+ its `settings` table) exists.
     getTenantDbById(unsetTenant.id);
 
+    // Lead totals leave out Inbox-only DM senders (leads.inbox_only).
+    const leadsBefore = getPlatformAnalytics().gyms.leads;
+    getTenantDbById(setTenant.id).insert(leads).values({ firstName: "Board", source: "form" }).run();
+    getTenantDbById(setTenant.id).insert(leads).values({ firstName: "Dm", source: "messenger", inboxOnly: true }).run();
+
     const a2 = getPlatformAnalytics();
+    assert.equal(a2.gyms.leads - leadsBefore, 1, "a lead on the board counts; an Inbox-only DM sender does not");
     const setRow = a2.gyms.perGym.find((r) => r.tenantId === setTenant.id);
     const unsetRow = a2.gyms.perGym.find((r) => r.tenantId === unsetTenant.id);
     assert.ok(setRow, "the explicitly-set scratch tenant appears in perGym");
