@@ -1,7 +1,15 @@
 // Run: npm test -- src/lib/sessionPackagesModel.test.ts
 import assert from "node:assert/strict";
 
-import { nextAdjustment, packageLedger, packageStatus, type LedgerBooking, type LedgerPackage } from "./sessionPackagesModel";
+import {
+  activationWindow,
+  bookingsFromCountStart,
+  nextAdjustment,
+  packageLedger,
+  packageStatus,
+  type LedgerBooking,
+  type LedgerPackage,
+} from "./sessionPackagesModel";
 
 const TODAY = "2026-06-15";
 const pkg = (over: Partial<LedgerPackage> & { id: number }): LedgerPackage => ({
@@ -121,6 +129,68 @@ const bk = (date: string, status = "booked", clientId = 1, startTime = "18:00"):
   const m = packageLedger([pkg({ id: 1, startDate: "2026-04-01", endDate: "2026-05-01" })], [bk("2026-04-10")], TODAY);
   assert.equal(m.get(1)!.status, "expired");
   assert.equal(m.get(1)!.booked, 1, "past bookings still count on an expired package");
+}
+
+// Allocation: a started package with room takes the booking before an older waiting one.
+{
+  const waiting = pkg({ id: 20, activated: false, startDate: "2026-05-01", endDate: "2026-06-01", sessionsTotal: 5 });
+  const started = pkg({ id: 21, startDate: "2026-06-01", endDate: "2026-07-01", sessionsTotal: 1 });
+  const m = packageLedger([waiting, started], [bk("2026-06-05")], TODAY);
+  assert.equal(m.get(21)!.booked, 1, "the started package takes it");
+  assert.equal(m.get(20)!.booked, 0);
+  assert.equal(m.get(20)!.activated, false, "the waiting one keeps waiting");
+
+  // Once the started one is full, the waiting one takes the next booking and starts on it.
+  const n = packageLedger([waiting, started], [bk("2026-06-05"), bk("2026-06-08")], TODAY);
+  assert.equal(n.get(21)!.booked, 1);
+  assert.equal(n.get(20)!.booked, 1);
+  assert.equal(n.get(20)!.activated, true);
+  assert.equal(n.get(20)!.startDate, "2026-06-08");
+
+  // Two started packages: the oldest with room first, whatever waits.
+  const a = pkg({ id: 30, startDate: "2026-05-20", endDate: "2026-06-20", sessionsTotal: 1 });
+  const b = pkg({ id: 31, startDate: "2026-06-01", endDate: "2026-07-01", sessionsTotal: 3 });
+  const w = pkg({ id: 32, activated: false, startDate: "2026-05-01", endDate: "2026-06-01" });
+  const o = packageLedger([w, b, a], [bk("2026-06-02"), bk("2026-06-03")], TODAY);
+  assert.equal(o.get(30)!.booked, 1);
+  assert.equal(o.get(31)!.booked, 1);
+  assert.equal(o.get(32)!.booked, 0);
+
+  // Every package full: the oldest started one takes it over the limit, not the waiting one.
+  const full = pkg({ id: 40, sessionsTotal: 1 });
+  const fullWaiting = pkg({ id: 41, activated: false, startDate: "2026-05-01", sessionsTotal: 1, adjustment: 1 });
+  const f = packageLedger([fullWaiting, full], [bk("2026-06-02"), bk("2026-06-03")], TODAY);
+  assert.equal(f.get(40)!.booked, 2);
+  assert.equal(f.get(41)!.activated, false);
+}
+
+// The activation window: the plan's validity from the start, the stored span without a plan, none for no end.
+{
+  const p = pkg({ id: 1, startDate: "2026-05-01", endDate: "2026-06-01" });
+  assert.deepEqual(activationWindow(p, "2026-06-10"), { startDate: "2026-06-10", endDate: "2026-07-10" });
+  assert.deepEqual(activationWindow({ ...p, validity: null }, "2026-06-10"), { startDate: "2026-06-10", endDate: "2026-07-11" });
+  assert.deepEqual(activationWindow({ ...p, endDate: null }, "2026-06-10"), { startDate: "2026-06-10", endDate: null });
+}
+
+// Counting start: classes before the instant (Irish wall clock) are left out
+// before the ledger runs, so they neither use a credit nor start a waiting package.
+{
+  // 10 June 2026 11:30 UTC is 12:30 in Dublin (summer time).
+  const startedAt = Date.UTC(2026, 5, 10, 11, 30);
+  const early = bk("2026-06-10", "attended", 1, "12:00");
+  const onTheDot = bk("2026-06-10", "booked", 1, "12:30");
+  const later = bk("2026-06-11", "booked", 1, "07:00");
+  const before = bk("2026-06-02", "attended", 1, "18:00");
+  const kept = bookingsFromCountStart([before, early, onTheDot, later], startedAt);
+  assert.deepEqual(kept.map((b) => b.id), [onTheDot.id, later.id], "12:00 Irish is 11:00 UTC, before the start");
+  assert.equal(bookingsFromCountStart([before], 0).length, 1, "no start set: every booking counts");
+
+  const waiting = pkg({ id: 1, activated: false, startDate: "2026-05-01", endDate: "2026-06-01" });
+  const m = packageLedger([waiting, pkg({ id: 2, adjustment: 3 })], bookingsFromCountStart([before, early], startedAt), TODAY);
+  assert.equal(m.get(1)!.activated, false, "an old booking does not start a waiting package");
+  assert.equal(m.get(1)!.booked, 0);
+  assert.equal(m.get(2)!.booked, 0, "an old booking does not use a credit");
+  assert.equal(m.get(2)!.sessionsUsed, 3, "the old manual count stays as the adjustment");
 }
 
 console.log("sessionPackagesModel.test.ts: ok");

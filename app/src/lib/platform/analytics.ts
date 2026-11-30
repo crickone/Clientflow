@@ -1,6 +1,6 @@
 import "server-only";
 
-import { count, eq } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 
 import { controlSqlite } from "@/lib/db/control";
 import { getTenantDbById, type TenantDb } from "@/lib/db/tenant";
@@ -168,8 +168,8 @@ function readMembershipStats(tdb: TenantDb): { gmvCents: number; activeMembers: 
       .select({
         clientId: clientMemberships.clientId,
         priceCents: clientMemberships.priceCents,
-        interval: membershipPlans.billingInterval,
-        count: membershipPlans.billingCount,
+        interval: sql<"week" | "month" | "year" | null>`coalesce(${clientMemberships.billingInterval}, ${membershipPlans.billingInterval})`,
+        count: sql<number | null>`coalesce(${clientMemberships.billingCount}, ${membershipPlans.billingCount})`,
       })
       .from(clientMemberships)
       .leftJoin(membershipPlans, eq(membershipPlans.id, clientMemberships.membershipId))

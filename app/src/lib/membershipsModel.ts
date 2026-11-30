@@ -65,17 +65,47 @@ export function billingPeriod(
   return { start: billingDateAt(startDate, interval, count, k - 1), end: billingDateAt(startDate, interval, count, k) };
 }
 
+export interface BillingCycle {
+  billingInterval: Interval;
+  billingCount: number;
+}
+
+/**
+ * A membership's billing cycle: the row's own snapshot when set (written on
+ * sign-up, and on existing holders when the plan's cycle is edited), else the
+ * plan's. Null when neither is known.
+ */
+export function membershipCycle(
+  row: { billingInterval?: Interval | null; billingCount?: number | null },
+  plan: { billingInterval: Interval | null; billingCount: number | null } | null | undefined,
+): BillingCycle | null {
+  if (row.billingInterval && row.billingCount) {
+    return { billingInterval: row.billingInterval, billingCount: row.billingCount };
+  }
+  if (plan?.billingInterval) {
+    return { billingInterval: plan.billingInterval, billingCount: plan.billingCount ?? 1 };
+  }
+  return null;
+}
+
 /**
  * The next billing date to show for a membership row: rolled forward from the
- * start by its plan; with no plan to read the cycle from, the stored date.
+ * start by its cycle (membershipCycle); with no cycle to read, the stored date.
  * Only an active membership has one.
  */
 export function nextBillingFor(
-  row: { status: string; startDate: string; nextBillingDate: string | null },
-  plan: { billingInterval: Interval; billingCount: number } | null | undefined,
+  row: {
+    status: string;
+    startDate: string;
+    nextBillingDate: string | null;
+    billingInterval?: Interval | null;
+    billingCount?: number | null;
+  },
+  plan: { billingInterval: Interval | null; billingCount: number | null } | null | undefined,
   today: string,
 ): string | null {
   if (row.status !== "active") return null;
-  if (!plan) return row.nextBillingDate;
-  return currentBillingDate(row.startDate, plan.billingInterval, plan.billingCount, today);
+  const cycle = membershipCycle(row, plan);
+  if (!cycle) return row.nextBillingDate;
+  return currentBillingDate(row.startDate, cycle.billingInterval, cycle.billingCount, today);
 }

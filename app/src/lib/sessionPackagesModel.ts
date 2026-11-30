@@ -3,9 +3,16 @@
 // A package's credits used = the client's booked or attended classes inside
 // the package window, plus the manual adjustment staff make with +/- (stored
 // in client_packages.sessions_used). When a client holds two packages, each
-// booking goes to the oldest package whose window holds the class date and
-// that still has a credit left. When every such package is full, the booking
-// still counts against the oldest one (shown as over the limit).
+// booking goes to the oldest started package whose window holds the class
+// date and that still has a credit left, then to the oldest waiting one.
+// When every such package is full, the booking still counts against the
+// oldest started one (shown as over the limit).
+//
+// Counting starts at a per-tenant instant (package_booking_count_started_at,
+// written once by the boot migration). Classes before it are left out before
+// the ledger runs (bookingsFromCountStart), so an old booking neither uses a
+// credit nor starts a waiting package. Credits used before then are in the
+// stored adjustment already.
 //
 // "Activate on first booking": the package waits, unactivated, until its
 // first booking on or after its start date. That class date becomes the
@@ -16,6 +23,10 @@
 // A cancelled package takes no bookings.
 
 import { addInterval, type Interval } from "@/lib/membershipsModel";
+import { dublinToMs } from "@/lib/remindersModel";
+
+/** The tenant settings key the boot migration (lib/db/tenant) writes once: ms since epoch. */
+export const PACKAGE_COUNT_START_KEY = "package_booking_count_started_at";
 
 export type PackageStatus = "active" | "expired" | "cancelled";
 
@@ -75,6 +86,33 @@ function shiftDays(iso: string, days: number) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/**
+ * The bookings the ledger counts: classes that start (Irish time) at or after
+ * the tenant's counting start. 0 means no start is set: every booking counts.
+ */
+export function bookingsFromCountStart<B extends { date: string; startTime: string }>(bookings: B[], startedAtMs: number): B[] {
+  if (!(startedAtMs > 0)) return bookings;
+  return bookings.filter((b) => dublinToMs(b.date, b.startTime || "00:00") >= startedAtMs);
+}
+
+/**
+ * The window of a waiting package that starts on `start`: the end is the
+ * plan's validity from there, or the stored span moved along when the plan
+ * row is gone. A package with no end date (unlimited duration) keeps none.
+ */
+export function activationWindow(
+  pkg: Pick<LedgerPackage, "startDate" | "endDate" | "validity">,
+  start: string,
+): { startDate: string; endDate: string | null } {
+  if (pkg.endDate === null) return { startDate: start, endDate: null };
+  return {
+    startDate: start,
+    endDate: pkg.validity
+      ? addInterval(start, pkg.validity.interval, pkg.validity.count)
+      : shiftDays(pkg.endDate, daysBetween(pkg.startDate, start)),
+  };
+}
+
 /** Read-time status: a stored-active package past its end date is expired. */
 export function packageStatus(
   stored: PackageStatus,
@@ -127,15 +165,17 @@ export function packageLedger(
   for (const b of ordered) {
     const candidates = (byClient.get(b.clientId) ?? []).filter((s) => covers(s, b.date));
     if (candidates.length === 0) continue;
-    const target = candidates.find(hasRoom) ?? candidates[0];
+    // Started packages first (oldest first), then waiting ones; when all are
+    // full, the oldest started one takes it over the limit.
+    const started = candidates.filter((s) => s.activated);
+    const waiting = candidates.filter((s) => !s.activated);
+    const target =
+      started.find(hasRoom) ?? waiting.find(hasRoom) ?? started[0] ?? candidates[0];
     if (!target.activated) {
       target.activated = true;
-      if (target.pkg.endDate !== null) {
-        target.endDate = target.pkg.validity
-          ? addInterval(b.date, target.pkg.validity.interval, target.pkg.validity.count)
-          : shiftDays(target.pkg.endDate, daysBetween(target.pkg.startDate, b.date));
-      }
-      target.startDate = b.date;
+      const w = activationWindow(target.pkg, b.date);
+      target.startDate = w.startDate;
+      target.endDate = w.endDate;
     }
     target.booked += 1;
     target.bookingIds.push(b.id);

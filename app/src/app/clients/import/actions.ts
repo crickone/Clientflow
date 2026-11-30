@@ -129,6 +129,8 @@ export async function importMembersAction(input: {
             status: "active",
             startDate,
             nextBillingDate: addInterval(startDate, plan.billingInterval, plan.billingCount),
+            billingInterval: plan.billingInterval,
+            billingCount: plan.billingCount,
           })
           .run();
         membershipsLinked++;

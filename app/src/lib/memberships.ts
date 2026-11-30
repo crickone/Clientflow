@@ -1,7 +1,7 @@
 import "server-only";
 import { membershipStatusDates } from "@/lib/statusDates";
 
-import { and, desc, eq, gte, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import {
@@ -16,7 +16,7 @@ import {
 // ── helpers ───────────────────────────────────────────────────────────────────
 
 export { addInterval } from "@/lib/membershipsModel";
-import { addInterval, billingPeriod, nextBillingFor } from "@/lib/membershipsModel";
+import { addInterval, billingPeriod, membershipCycle, nextBillingFor } from "@/lib/membershipsModel";
 import { todayIso } from "@/lib/timetable";
 
 export interface MembershipInput {
@@ -72,11 +72,30 @@ export function createMembership(input: MembershipInput): MembershipPlan {
   return row;
 }
 
+/**
+ * Saves a plan. When its billing cycle changes, the old cycle is first written
+ * onto the plan's holders that have no snapshot yet (same transaction), so
+ * existing members keep billing on the cycle they signed up on.
+ */
 export function updateMembership(id: number, input: MembershipInput) {
-  db.update(membershipPlans)
-    .set({ ...input, updatedAt: new Date() })
-    .where(eq(membershipPlans.id, id))
-    .run();
+  db.transaction((tx) => {
+    const prev = tx.select().from(membershipPlans).where(eq(membershipPlans.id, id)).get();
+    if (prev && (prev.billingInterval !== input.billingInterval || prev.billingCount !== input.billingCount)) {
+      tx.update(clientMemberships)
+        .set({ billingInterval: prev.billingInterval, billingCount: prev.billingCount })
+        .where(
+          and(
+            eq(clientMemberships.membershipId, id),
+            or(isNull(clientMemberships.billingInterval), isNull(clientMemberships.billingCount)),
+          ),
+        )
+        .run();
+    }
+    tx.update(membershipPlans)
+      .set({ ...input, updatedAt: new Date() })
+      .where(eq(membershipPlans.id, id))
+      .run();
+  });
 }
 
 /** Soft-delete: keep the row (purchase records reference it) but hide from catalog. */
@@ -118,8 +137,10 @@ export function listPurchased(opts: { status?: string; q?: string }): PurchasedR
       status: clientMemberships.status,
       startDate: clientMemberships.startDate,
       nextBillingDate: clientMemberships.nextBillingDate,
-      billingInterval: membershipPlans.billingInterval,
-      billingCount: membershipPlans.billingCount,
+      billingInterval: clientMemberships.billingInterval,
+      billingCount: clientMemberships.billingCount,
+      planInterval: membershipPlans.billingInterval,
+      planCount: membershipPlans.billingCount,
     })
     .from(clientMemberships)
     .innerJoin(clients, eq(clients.id, clientMemberships.clientId))
@@ -138,11 +159,7 @@ export function listPurchased(opts: { status?: string; q?: string }): PurchasedR
     priceCents: r.priceCents,
     status: r.status,
     startDate: r.startDate,
-    nextBillingDate: nextBillingFor(
-      r,
-      r.billingInterval ? { billingInterval: r.billingInterval, billingCount: r.billingCount ?? 1 } : null,
-      today,
-    ),
+    nextBillingDate: nextBillingFor(r, { billingInterval: r.planInterval, billingCount: r.planCount }, today),
   }));
 
   const q = opts.q?.trim().toLowerCase();
@@ -185,6 +202,8 @@ export function assignMembership(input: {
       status: "active",
       startDate: input.startDate,
       nextBillingDate: addInterval(input.startDate, m.billingInterval, m.billingCount),
+      billingInterval: m.billingInterval,
+      billingCount: m.billingCount,
     })
     .run();
   return { ok: true };
@@ -234,18 +253,19 @@ export function getPurchasedMembership(id: number): PurchasedDetail | null {
     .get();
   const plan = cm.membershipId ? getMembership(cm.membershipId) : undefined;
 
-  const billingInterval = plan?.billingInterval ?? "week";
-  const billingCount = plan?.billingCount ?? 4;
+  const cycle = membershipCycle(cm, plan);
+  const billingInterval = cycle?.billingInterval ?? "week";
+  const billingCount = cycle?.billingCount ?? 4;
   const sessionsQuantity = plan?.sessionsQuantity ?? 1;
   const unlimitedSessions = plan?.unlimitedSessions ?? false;
 
-  // Current billing period, rolled forward from the start by the plan: the
+  // Current billing period, rolled forward from the start by its cycle: the
   // stored next_billing_date is set once at sign-up and never moves. With no
-  // plan, the stored date is all there is to go on.
+  // cycle, the stored date is all there is to go on.
   const today = todayIso();
   let periodStart: string;
   let periodEnd: string;
-  if (plan) {
+  if (cycle) {
     ({ start: periodStart, end: periodEnd } = billingPeriod(cm.startDate, billingInterval, billingCount, today));
   } else {
     periodEnd = cm.nextBillingDate ?? addInterval(cm.startDate, billingInterval, billingCount);

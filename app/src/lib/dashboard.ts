@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gte, lte, ne } from "drizzle-orm";
+import { and, eq, gte, lte, ne, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import {
@@ -62,8 +62,8 @@ export function getGymDashboard(): GymDashboard {
     .select({
       clientId: clientMemberships.clientId,
       priceCents: clientMemberships.priceCents,
-      interval: membershipPlans.billingInterval,
-      count: membershipPlans.billingCount,
+      interval: sql<"week" | "month" | "year" | null>`coalesce(${clientMemberships.billingInterval}, ${membershipPlans.billingInterval})`,
+      count: sql<number | null>`coalesce(${clientMemberships.billingCount}, ${membershipPlans.billingCount})`,
     })
     .from(clientMemberships)
     .leftJoin(membershipPlans, eq(membershipPlans.id, clientMemberships.membershipId))

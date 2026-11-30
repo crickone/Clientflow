@@ -3629,4 +3629,24 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
   sqlite
     .prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('chat_read_tracking_started_at', ?)")
     .run(JSON.stringify(Date.now()));
+  // When gym package credits began to be counted from class bookings
+  // (lib/sessionPackagesModel). Classes before this instant are not counted:
+  // staff already counted them by hand with +/-, which stays as the
+  // adjustment. Same pattern as above: the first boot sets it, later boots
+  // leave it.
+  sqlite
+    .prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('package_booking_count_started_at', ?)")
+    .run(JSON.stringify(Date.now()));
+  // Membership billing cycle snapshot (lib/membershipsModel membershipCycle):
+  // null reads the plan's cycle. Written when a plan's cycle is edited, so
+  // existing holders keep the cycle they signed up on. Additive, no backfill.
+  {
+    const cols = sqlite.prepare("PRAGMA table_info(client_memberships)").all() as Array<{ name: string }>;
+    if (cols.length && !cols.some((c) => c.name === "billing_interval")) {
+      sqlite.exec("ALTER TABLE client_memberships ADD COLUMN billing_interval TEXT");
+    }
+    if (cols.length && !cols.some((c) => c.name === "billing_count")) {
+      sqlite.exec("ALTER TABLE client_memberships ADD COLUMN billing_count INTEGER");
+    }
+  }
 }

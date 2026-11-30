@@ -11,6 +11,7 @@ import {
   clients,
   giftVouchers,
   leads,
+  membershipPlans,
   offerOrders,
   packages,
   payments,
@@ -21,6 +22,8 @@ import {
 } from "./db/schema";
 import { CONVERTED_ROLES, type StageRole } from "./pipeline/roles";
 import { activeClientIds, activityCutoff, visitsByClient } from "./clientVisits";
+import { nextBillingFor } from "./membershipsModel";
+import { todayIso as todayLocalIso } from "./timetable";
 
 export async function listTherapies(): Promise<Therapy[]> {
   return db.select().from(therapies).where(eq(therapies.isActive, true)).all();
@@ -148,14 +151,28 @@ export async function listClientPackages(clientId: number) {
     .all();
 }
 
-/** One client's memberships (records-only, lib/memberships), newest first. */
+/**
+ * One client's memberships (records-only, lib/memberships), newest first.
+ * nextBillingDate is rolled forward on read (nextBillingFor), the same date
+ * the Memberships page shows; null unless active.
+ */
 export function listClientMemberships(clientId: number) {
+  const today = todayLocalIso();
   return db
-    .select()
+    .select({
+      row: clientMemberships,
+      planInterval: membershipPlans.billingInterval,
+      planCount: membershipPlans.billingCount,
+    })
     .from(clientMemberships)
+    .leftJoin(membershipPlans, eq(membershipPlans.id, clientMemberships.membershipId))
     .where(eq(clientMemberships.clientId, clientId))
     .orderBy(desc(clientMemberships.startDate), desc(clientMemberships.id))
-    .all();
+    .all()
+    .map(({ row, planInterval, planCount }) => ({
+      ...row,
+      nextBillingDate: nextBillingFor(row, { billingInterval: planInterval, billingCount: planCount }, today),
+    }));
 }
 
 export async function listClientPayments(clientId: number) {

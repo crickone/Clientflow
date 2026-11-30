@@ -2,24 +2,31 @@ import "server-only";
 
 import { and, desc, eq, inArray } from "drizzle-orm";
 
-import { db } from "@/lib/db";
+import { db as ambientDb } from "@/lib/db";
 import {
   classSessions,
   clientPackages,
   clients,
   packagePlans,
   sessionBookings,
+  settings,
   type ClientPackage,
   type PackagePlan,
 } from "@/lib/db/schema";
+import type { TenantDb } from "@/lib/db/tenant";
 import { addInterval } from "@/lib/membershipsModel";
 import {
+  PACKAGE_COUNT_START_KEY,
+  activationWindow,
+  bookingsFromCountStart,
   nextAdjustment,
   packageLedger,
   type PackageStatus,
   type PackageUse,
 } from "@/lib/sessionPackagesModel";
 import { todayIso } from "@/lib/timetable";
+
+const db = ambientDb;
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -121,12 +128,36 @@ export function deletePackagePlan(id: number) {
 // ── credits from bookings (D8) ────────────────────────────────────────────────
 
 /**
+ * When automatic counting began for this tenant (ms): set by the boot
+ * migration on the first boot with it. Classes before it are not counted.
+ * 0 when unset, which means every booking counts.
+ */
+export function packageCountStartedAt(h: TenantDb = ambientDb): number {
+  const row = h.select().from(settings).where(eq(settings.key, PACKAGE_COUNT_START_KEY)).get();
+  if (!row) return 0;
+  try {
+    const v = Number(JSON.parse(row.value));
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
  * Every client package (optionally one client's) with its credits worked out
  * from class bookings: see lib/sessionPackagesModel. The stored sessions_used
  * is the manual +/- adjustment; status, start, end and activated are read here.
+ * Bookings for classes before the tenant's counting start are left out first.
+ *
+ * `h` is the tenant DB; it defaults to the request's own. The Adonis business
+ * map passes its explicit connection and its own today.
  */
-function loadLedger(clientId?: number): { rows: ClientPackage[]; use: Map<number, PackageUse> } {
-  const rows = db
+export function loadLedger(
+  clientId?: number,
+  h: TenantDb = ambientDb,
+  today: string = todayIso(),
+): { rows: ClientPackage[]; use: Map<number, PackageUse> } {
+  const rows = h
     .select()
     .from(clientPackages)
     .where(clientId === undefined ? undefined : eq(clientPackages.clientId, clientId))
@@ -136,12 +167,12 @@ function loadLedger(clientId?: number): { rows: ClientPackage[]; use: Map<number
   const planIds = [...new Set(rows.flatMap((r) => (r.packageId === null ? [] : [r.packageId])))];
   const plans = new Map(
     (planIds.length
-      ? db.select().from(packagePlans).where(inArray(packagePlans.id, planIds)).all()
+      ? h.select().from(packagePlans).where(inArray(packagePlans.id, planIds)).all()
       : []
     ).map((p) => [p.id, p]),
   );
 
-  const bookings = db
+  const bookings = h
     .select({
       id: sessionBookings.id,
       clientId: sessionBookings.clientId,
@@ -160,25 +191,26 @@ function loadLedger(clientId?: number): { rows: ClientPackage[]; use: Map<number
     .all();
 
   const use = packageLedger(
-    rows.map((r) => {
-      const plan = r.packageId === null ? undefined : plans.get(r.packageId);
-      return {
-        id: r.id,
-        clientId: r.clientId,
-        status: r.status as PackageStatus,
-        startDate: r.startDate,
-        endDate: r.endDate,
-        activated: r.activated,
-        sessionsTotal: r.sessionsTotal,
-        unlimitedSessions: r.unlimitedSessions,
-        adjustment: r.sessionsUsed,
-        validity: plan ? { interval: plan.expirationInterval, count: plan.expirationCount } : null,
-      };
-    }),
-    bookings,
-    todayIso(),
+    rows.map((r) => ledgerPackage(r, r.packageId === null ? undefined : plans.get(r.packageId))),
+    bookingsFromCountStart(bookings, packageCountStartedAt(h)),
+    today,
   );
   return { rows, use };
+}
+
+function ledgerPackage(r: ClientPackage, plan: PackagePlan | undefined) {
+  return {
+    id: r.id,
+    clientId: r.clientId,
+    status: r.status as PackageStatus,
+    startDate: r.startDate,
+    endDate: r.endDate,
+    activated: r.activated,
+    sessionsTotal: r.sessionsTotal,
+    unlimitedSessions: r.unlimitedSessions,
+    adjustment: r.sessionsUsed,
+    validity: plan ? { interval: plan.expirationInterval, count: plan.expirationCount } : null,
+  };
 }
 
 // ── purchased packages ────────────────────────────────────────────────────────
@@ -257,6 +289,25 @@ export function listPurchasedPackages(opts: {
   return out;
 }
 
+/**
+ * One client's gym class packages, newest first, with credits from the
+ * ledger (the same rows the Packages page shows for them).
+ */
+export function listClientGymPackages(clientId: number): PurchasedPackageRow[] {
+  const { rows, use } = loadLedger(clientId);
+  if (rows.length === 0) return [];
+  const c = db
+    .select({ firstName: clients.firstName, lastName: clients.lastName })
+    .from(clients)
+    .where(eq(clients.id, clientId))
+    .get();
+  const name = c ? `${c.firstName} ${c.lastName ?? ""}`.trim() : "";
+  const today = todayIso();
+  return rows
+    .map((r) => toRow(r, use.get(r.id)!, name, today))
+    .sort((a, b) => b.startDate.localeCompare(a.startDate) || b.id - a.id);
+}
+
 export function assignPackage(input: {
   packageId: number;
   clientId: number;
@@ -309,14 +360,25 @@ export function setClientPackageStatus(id: number, status: "active" | "expired" 
 /**
  * Manual credit adjustment (+1 / -1) on top of the bookings counted. The
  * stored sessions_used is the adjustment; total used never goes below 0.
+ *
+ * +1 on a waiting package starts it, and the window is written so it holds
+ * from then on: from the class that started it on read, else from today,
+ * for the plan's validity.
  */
 export function adjustPackageCredits(id: number, delta: number) {
   const cp = db.select().from(clientPackages).where(eq(clientPackages.id, id)).get();
   if (!cp) return;
-  const booked = loadLedger(cp.clientId).use.get(id)?.booked ?? 0;
-  const next = nextAdjustment(cp.sessionsUsed, booked, delta);
+  const u = loadLedger(cp.clientId).use.get(id);
+  const next = nextAdjustment(cp.sessionsUsed, u?.booked ?? 0, delta);
+  if (cp.activated || delta <= 0) {
+    db.update(clientPackages).set({ sessionsUsed: next }).where(eq(clientPackages.id, id)).run();
+    return;
+  }
+  const plan = cp.packageId === null ? undefined : getPackagePlan(cp.packageId);
+  const start = u?.activated ? u.startDate : todayIso();
+  const w = activationWindow(ledgerPackage(cp, plan), start);
   db.update(clientPackages)
-    .set({ sessionsUsed: next, activated: cp.activated || delta > 0 })
+    .set({ sessionsUsed: next, activated: true, startDate: w.startDate, endDate: w.endDate })
     .where(eq(clientPackages.id, id))
     .run();
 }

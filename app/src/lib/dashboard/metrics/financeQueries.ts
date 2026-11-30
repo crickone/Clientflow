@@ -150,7 +150,7 @@ export type Renewal = { id: number; clientId: number; client: string; plan: stri
 
 /**
  * Active memberships billing between two ISO dates (inclusive), soonest first.
- * The billing date is rolled forward from the start by the plan (the stored
+ * The billing date is rolled forward from the start by its cycle (the stored
  * next_billing_date is set once and never moves); a membership billing more
  * than once in the range shows its first date.
  */
@@ -165,8 +165,10 @@ export async function renewalsBetween(fromIso: string, toIso: string, limit: num
       status: M.status,
       startDate: M.startDate,
       nextBillingDate: M.nextBillingDate,
-      billingInterval: P.billingInterval,
-      billingCount: P.billingCount,
+      billingInterval: M.billingInterval,
+      billingCount: M.billingCount,
+      planInterval: P.billingInterval,
+      planCount: P.billingCount,
       first: schema.clients.firstName,
       last: schema.clients.lastName,
     })
@@ -183,11 +185,7 @@ export async function renewalsBetween(fromIso: string, toIso: string, limit: num
       plan: r.plan,
       amountCents: r.amountCents,
       date:
-        nextBillingFor(
-          r,
-          r.billingInterval ? { billingInterval: r.billingInterval, billingCount: r.billingCount ?? 1 } : null,
-          fromIso,
-        ) ?? "",
+        nextBillingFor(r, { billingInterval: r.planInterval, billingCount: r.planCount }, fromIso) ?? "",
     }))
     .filter((r) => r.date !== "" && r.date >= fromIso && r.date <= toIso)
     .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)

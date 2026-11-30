@@ -2328,6 +2328,12 @@ export const clientMemberships = sqliteTable(
       .default(sql`(unixepoch() * 1000)`),
     /** When it left active (status_dates recorder); null while active. */
     endedAt: integer("ended_at", { mode: "timestamp_ms" }),
+    /**
+     * Billing cycle snapshot. Null reads the plan's cycle; set on sign-up, and
+     * on existing holders when the plan's cycle is edited (lib/memberships).
+     */
+    billingInterval: text("billing_interval", { enum: ["week", "month", "year"] }),
+    billingCount: integer("billing_count"),
   },
   (t) => ({
     byClient: index("idx_client_memberships_client").on(t.clientId),

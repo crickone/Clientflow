@@ -8,7 +8,12 @@
 //   - "Activate on first booking" activates on the first booking and its
 //     validity starts at that class;
 //   - a package past its end date reads expired, in the list filter and in
-//     the plan's active count.
+//     the plan's active count;
+//   - +1 on a waiting package writes its window, from the class that started
+//     it on read or else from today, so it neither snaps back nor expires;
+//   - classes before the tenant's counting start neither count nor start a
+//     waiting package;
+//   - the profile's per-client list matches the Packages page.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -59,6 +64,12 @@ const requireLocal = createRequire(import.meta.url);
         expirationCount: 1, expirationInterval: "month", singlePurchase: false, activateOnFirstBooking: false, autoRenewal: false,
         restrictToMembers: false, visibility: "all", openAccess: false, priorityBooking: false, forSale: true, ...over,
       }).id;
+      // The boot migration set the counting start to now; most checks below
+      // book past classes, so move it back for them.
+      const setCountStart = (ms: number) =>
+        db.update(schema.settings).set({ value: JSON.stringify(ms) }).where(eq(schema.settings.key, "package_booking_count_started_at")).run();
+      assert.ok(sp.packageCountStartedAt() > 0, "the boot migration writes the counting start");
+      setCountStart(1);
       const pkgOf = (clientId: number) => db.select().from(schema.clientPackages).where(eq(schema.clientPackages.clientId, clientId)).all();
       const used = (id: number) => sp.getPurchasedPackage(id)!.sessionsUsed;
 
@@ -144,6 +155,63 @@ const requireLocal = createRequire(import.meta.url);
       assert.ok(active.includes(annPkg.id));
       const fiveRow = sp.listPackagePlans().find((p) => p.id === five)!;
       assert.equal(fiveRow.activePayments, 2, "Ann and Ben; Dan's has expired");
+
+      // The profile's list for one client is the Packages page's rows for them.
+      assert.deepEqual(sp.listClientGymPackages(ben), sp.listPurchasedPackages({}).filter((r) => r.clientId === ben));
+      assert.deepEqual(sp.listClientGymPackages(client("Nobody")), []);
+
+      // +1 after a booking started a waiting package: the read-time window is written.
+      const eve = client("Eve");
+      sp.assignPackage({ packageId: waits, clientId: eve, startDate: day(-20) });
+      const [evePkg] = pkgOf(eve);
+      const eveClass = cls(1);
+      tt.bookClient(eveClass, eve);
+      assert.equal(sp.getPurchasedPackage(evePkg.id)!.startDate, day(1));
+      sp.adjustPackageCredits(evePkg.id, 1);
+      let stored = pkgOf(eve)[0];
+      assert.equal(stored.activated, true);
+      assert.equal(stored.startDate, day(1), "the start is the class that started it");
+      assert.equal(stored.endDate, addInterval(day(1), "week", 2));
+      tt.removeBooking(eveClass, eve);
+      d = sp.getPurchasedPackage(evePkg.id)!;
+      assert.equal(d.activated, true, "taking the booking off does not send it back to waiting");
+      assert.equal(d.startDate, day(1));
+      assert.equal(d.status, "active");
+      assert.equal(d.sessionsUsed, 1, "the +1 stays");
+
+      // +1 on an old waiting package with no bookings: it starts today, and does not read expired.
+      const finn = client("Finn");
+      sp.assignPackage({ packageId: waits, clientId: finn, startDate: day(-60) });
+      const [finnPkg] = pkgOf(finn);
+      sp.adjustPackageCredits(finnPkg.id, 1);
+      stored = pkgOf(finn)[0];
+      assert.equal(stored.startDate, today);
+      assert.equal(stored.endDate, addInterval(today, "week", 2));
+      d = sp.getPurchasedPackage(finnPkg.id)!;
+      assert.equal(d.status, "active", "not expired by its old stored end date");
+      assert.equal(d.activated, true);
+      assert.equal(d.sessionsUsed, 1);
+
+      // Counting start: classes before it neither count nor start a waiting package.
+      setCountStart(Date.now());
+      const gail = client("Gail");
+      sp.assignPackage({ packageId: waits, clientId: gail, startDate: day(-20) });
+      const [gailPkg] = pkgOf(gail);
+      tt.bookClient(cls(-2), gail);
+      d = sp.getPurchasedPackage(gailPkg.id)!;
+      assert.equal(d.activated, false, "an old class does not start it");
+      assert.equal(d.sessionsUsed, 0, "an old class does not use a credit");
+      tt.bookClient(cls(2), gail);
+      d = sp.getPurchasedPackage(gailPkg.id)!;
+      assert.equal(d.activated, true, "a class after the start does");
+      assert.equal(d.startDate, day(2));
+      assert.equal(d.sessionsUsed, 1);
+      const hugh = client("Hugh");
+      sp.assignPackage({ packageId: five, clientId: hugh, startDate: day(-5) });
+      const [hughPkg] = pkgOf(hugh);
+      sp.adjustPackageCredits(hughPkg.id, 1);
+      tt.bookClient(cls(-1), hugh);
+      assert.equal(used(hughPkg.id), 1, "the manual count before the start is the adjustment; the old class is not added");
     });
     console.log("sessionPackages.test.ts: ok");
   } finally {
