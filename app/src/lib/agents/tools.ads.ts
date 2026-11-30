@@ -32,6 +32,8 @@ import { AiCapError, assertAiAllowed } from "@/lib/ai/usage";
 import { listCarousels } from "@/lib/image/carousels";
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
 import { cleanMetaIds, type MetaLevel, type MetaStatusChange } from "@/lib/ads/controlsModel";
+import { campaignIdForSpec } from "@/lib/ads/campaignLink";
+import { getCampaign } from "@/lib/campaigns/store";
 
 /**
  * Adonis's ads tools (the ads manager, lib/ads). Reads run freely: listing
@@ -210,6 +212,11 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
       properties: {
         campaignId: { type: "integer", description: "An existing draft to replace; omit for a new one." },
         adAccountId: { type: "string", description: "act_... from list_ad_campaigns; defaults to the first connected ad account." },
+        marketingCampaignId: {
+          type: "integer",
+          description:
+            "The marketing campaign (id from get_campaign) these ads are part of. Optional: set automatically when every ad links to one campaign's page. Pass it for lead-form ads, so their leads go on that campaign's board and their spend shows on its page.",
+        },
         spec: SPEC_SCHEMA as unknown as Record<string, unknown>,
       },
       required: ["spec"],
@@ -338,6 +345,7 @@ export async function listAdCampaignsTool(ctx: ToolContext): Promise<ToolResult>
     adSets: c.spec.adSets.map((s, i) => ({ index: i, name: s.name, dailyBudget: usesCampaignBudget(c.spec) ? null : s.dailyBudget, ads: s.ads.length })),
     results: c.insights ? { spend: c.insights.spend, results: c.insights.results, label: c.insights.resultLabel, costPerResult: c.insights.costPerResult } : null,
     error: c.error,
+    partOfMarketingCampaignId: c.marketingCampaignId,
   }));
   const adAccounts = listAdAccounts(ctx.tenantId).map((a) => ({ adAccountId: a.adAccountId, name: a.name, currency: a.currency, active: a.accountStatus === 1 }));
   // Content Studio ads: made for ads (ad copy, a real button, feed + Stories sizes).
@@ -445,11 +453,17 @@ export function draftAdCampaignTool(ctx: ToolContext, input: Record<string, unkn
     const spec = input.spec as CampaignSpec;
     const adAccountId = typeof input.adAccountId === "string" && input.adAccountId ? input.adAccountId : listAdAccounts(ctx.tenantId)[0]?.adAccountId;
     if (!adAccountId) return { text: JSON.stringify({ error: "No ad account is connected. Connect Facebook and tick the ad account in Settings > Integrations > Facebook." }) };
-    const row = input.campaignId ? updateAdDraft(Number(input.campaignId), { adAccountId, spec }) : createAdDraft({ adAccountId, spec, createdBy: "Adonis" });
+    // Part of a marketing campaign: the one named, else the one every ad links to (else the saved link stays).
+    const marketingCampaignId = input.marketingCampaignId != null && input.marketingCampaignId !== "" ? Number(input.marketingCampaignId) : campaignIdForSpec(spec);
+    const row = input.campaignId
+      ? updateAdDraft(Number(input.campaignId), { adAccountId, spec, marketingCampaignId })
+      : createAdDraft({ adAccountId, spec, createdBy: "Adonis", marketingCampaignId });
     const problems = validateSpec(row.spec);
+    const partOf = row.marketingCampaignId != null ? getCampaign(row.marketingCampaignId) : null;
     return {
       text: JSON.stringify({
         result: `Draft saved as ad campaign #${row.id}.`,
+        partOfCampaign: partOf ? { id: partOf.id, name: partOf.name } : null,
         reviewUrl: `/marketing/ads/${row.id}`,
         stillToFix: problems,
       }),

@@ -3,13 +3,16 @@ import "server-only";
 import { getCurrentTenant } from "@/lib/db/tenant";
 import { GRAPH_BASE } from "@/lib/facebook/graph";
 import { getGrantToken, listAdAccounts } from "@/lib/facebook/grants";
+import { metaCampaignSlugs } from "@/lib/ads/campaignLink";
 import { spendBySlug, type MetaAd, type MetaAdSpend } from "./metaSpendModel";
 
 /**
  * A campaign's lifetime ad spend on Meta, read from the business's connected
- * ad accounts: every ad whose link goes to the campaign's landing page
- * (metaSpendModel). Read-only on Meta. One read per business covers every
- * campaign, kept for 15 minutes so the campaign pages stay quick.
+ * ad accounts: every ad whose link goes to the campaign's landing page, and
+ * the ads with no such link (lead-form ads) of an ad campaign linked to it
+ * (metaSpendModel, lib/ads/campaignLink.ts). Read-only on Meta. One read per
+ * business covers every campaign, kept for 15 minutes so the campaign pages
+ * stay quick; the links are applied on every call, so a new link shows at once.
  */
 
 const TTL_MS = 15 * 60 * 1000;
@@ -19,10 +22,12 @@ const ALL_STATUSES = ["ACTIVE", "PAUSED", "DELETED", "ARCHIVED", "CAMPAIGN_PAUSE
 
 export type MetaSpendResult = { ok: true; bySlug: Map<string, { cents: number; ads: number }> } | { ok: false; reason: string };
 
-type Cached = { at: number; result: MetaSpendResult };
-const g = globalThis as unknown as { __campaignMetaSpend?: Map<number, Cached>; __campaignMetaSpendInflight?: Map<number, Promise<MetaSpendResult>> };
-const cache = (g.__campaignMetaSpend ??= new Map());
-const inflight = (g.__campaignMetaSpendInflight ??= new Map());
+/** What Meta returned, before it is split per campaign. */
+type MetaRead = { ok: true; ads: MetaAd[]; spend: MetaAdSpend[] } | { ok: false; reason: string };
+type Cached = { at: number; result: MetaRead };
+const g = globalThis as unknown as { __campaignMetaSpendRaw?: Map<number, Cached>; __campaignMetaSpendRawInflight?: Map<number, Promise<MetaRead>> };
+const cache = (g.__campaignMetaSpendRaw ??= new Map());
+const inflight = (g.__campaignMetaSpendRawInflight ??= new Map());
 
 async function readAll<T>(path: string, params: Record<string, string>, token: string): Promise<T[]> {
   const out: T[] = [];
@@ -37,7 +42,7 @@ async function readAll<T>(path: string, params: Record<string, string>, token: s
   return out;
 }
 
-async function readTenant(tenantId: number): Promise<MetaSpendResult> {
+async function readTenant(tenantId: number): Promise<MetaRead> {
   const accounts = listAdAccounts(tenantId);
   if (accounts.length === 0) return { ok: false, reason: "No Meta ad account connected." };
   const token = getGrantToken(tenantId);
@@ -49,7 +54,7 @@ async function readTenant(tenantId: number): Promise<MetaSpendResult> {
       const act = `act_${a.adAccountId.replace(/^act_/, "")}`;
       const [adRows, spendRows] = await Promise.all([
         readAll<MetaAd>(`${act}/ads`, {
-          fields: "id,creative{link_url,object_story_spec,asset_feed_spec}",
+          fields: "id,campaign_id,creative{link_url,object_story_spec,asset_feed_spec}",
           filtering: JSON.stringify([{ field: "effective_status", operator: "IN", value: ALL_STATUSES }]),
           limit: "200",
         }, token),
@@ -58,7 +63,7 @@ async function readTenant(tenantId: number): Promise<MetaSpendResult> {
       ads.push(...adRows);
       spend.push(...spendRows);
     }
-    return { ok: true, bySlug: spendBySlug(ads, spend) };
+    return { ok: true, ads, spend };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[campaigns] Meta ad spend for tenant ${tenantId} failed: ${msg}`);
@@ -66,9 +71,20 @@ async function readTenant(tenantId: number): Promise<MetaSpendResult> {
   }
 }
 
-/** Spend per campaign slug for the current business (cached 15 minutes). */
+/** Spend per campaign slug for the current business (Meta read cached 15 minutes). */
 export async function metaSpendForTenant(): Promise<MetaSpendResult> {
-  const tenantId = getCurrentTenant().id;
+  const read = await readCached(getCurrentTenant().id);
+  if (!read.ok) return read;
+  let links = new Map<string, string>();
+  try {
+    links = metaCampaignSlugs();
+  } catch (err) {
+    console.error("[campaigns] reading ad campaign links failed:", err);
+  }
+  return { ok: true, bySlug: spendBySlug(read.ads, read.spend, links) };
+}
+
+async function readCached(tenantId: number): Promise<MetaRead> {
   const hit = cache.get(tenantId);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.result;
   const running = inflight.get(tenantId);
@@ -94,7 +110,7 @@ export type CampaignAdSpend = {
   metaNote: string | null;
 };
 
-/** One campaign's ad spend: Meta (by its landing page) plus the hand-typed other spend. */
+/** One campaign's ad spend: Meta (by its landing page or a linked ad campaign) plus the hand-typed other spend. */
 export async function campaignAdSpend(c: { slug: string; adSpendCents: number }): Promise<CampaignAdSpend> {
   let meta: MetaSpendResult;
   try {

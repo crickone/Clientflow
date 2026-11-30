@@ -99,6 +99,12 @@ export interface BuilderOfferPage {
   url: string;
 }
 
+/** A marketing campaign the ads can be part of (ad_campaigns.campaign_id). */
+export interface BuilderMarketingCampaign {
+  id: number;
+  name: string;
+}
+
 /** The Page identity the live preview shows. */
 export interface BuilderBrand {
   pageName: string;
@@ -167,6 +173,8 @@ export function AdCampaignBuilder({
   initialStep,
   videoAds = [],
   offerPages = [],
+  marketingCampaigns = [],
+  initialMarketingCampaignId = null,
 }: {
   campaignId: number | null;
   /** Step to open on (from ?step= in the URL), so a refresh lands where you were. */
@@ -183,6 +191,9 @@ export function AdCampaignBuilder({
   videoAds?: BuilderVideoAd[];
   /** Campaign pages with an offer, for a Sales campaign's link. */
   offerPages?: BuilderOfferPage[];
+  /** Marketing campaigns, for "Part of campaign". */
+  marketingCampaigns?: BuilderMarketingCampaign[];
+  initialMarketingCampaignId?: number | null;
 }) {
   const router = useRouter();
   const confirm = useConfirm();
@@ -192,6 +203,7 @@ export function AdCampaignBuilder({
     return s.objective === "leads" && !s.leadForm ? { ...s, leadForm: blankLeadForm(s.name) } : s;
   });
   const [adAccountId, setAdAccountId] = useState(initialAdAccountId);
+  const [marketingCampaignId, setMarketingCampaignId] = useState<number | null>(initialMarketingCampaignId);
   const [id, setId] = useState<number | null>(campaignId);
   const [busy, start] = useTransition();
   // One step per screen: Goal, Audience, Budget, Ads, Review. A saved draft
@@ -316,7 +328,7 @@ export function AdCampaignBuilder({
 
   async function save(opts: { quiet?: boolean; urlStep?: number } = {}): Promise<number | null> {
     setSaveState("saving");
-    const res = await saveAdDraftAction(idRef.current, adAccountId, spec);
+    const res = await saveAdDraftAction(idRef.current, adAccountId, spec, marketingCampaignId);
     if (!res.ok) {
       setSaveState("error");
       if (!opts.quiet) toast.error(res.error);
@@ -352,7 +364,7 @@ export function AdCampaignBuilder({
     const t = setTimeout(() => void save({ quiet: true }), 1500);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- save reads the latest spec through closure on each run
-  }, [spec, adAccountId]);
+  }, [spec, adAccountId, marketingCampaignId]);
 
   const [launching, setLaunching] = useState(false);
   // What the launch screen counts: every image Meta is sent, every ad set, every ad.
@@ -754,6 +766,24 @@ export function AdCampaignBuilder({
                         ))}
                       </select>
                     </div>
+                    {marketingCampaigns.length > 0 && (
+                      <div>
+                        <Label htmlFor="ad-part-of">Part of campaign (optional)</Label>
+                        <select
+                          id="ad-part-of"
+                          style={selectStyle}
+                          value={marketingCampaignId ?? ""}
+                          onChange={(e) => setMarketingCampaignId(e.target.value ? Number(e.target.value) : null)}
+                        >
+                          <option value="">None</option>
+                          {marketingCampaigns.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                     <div>
                       <Label htmlFor="ad-advertiser">Advertiser shown in the EU</Label>
                       <Input id="ad-advertiser" value={spec.advertiser ?? ""} onChange={(e) => patch({ advertiser: e.target.value })} placeholder={brand?.pageName ?? "Your Page name"} />

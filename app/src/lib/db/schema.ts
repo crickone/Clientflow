@@ -626,6 +626,12 @@ export const adCampaigns = sqliteTable(
     insightsAt: integer("insights_at", { mode: "timestamp_ms" }),
     launchedAt: integer("launched_at", { mode: "timestamp_ms" }),
     createdBy: text("created_by"),
+    /**
+     * The marketing campaign (campaigns.id) these ads are part of, or null.
+     * Lead-form ads have no landing page link, so their leads and spend reach
+     * the campaign through this (lib/ads/campaignLink.ts).
+     */
+    campaignId: integer("campaign_id"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(sql`(unixepoch() * 1000)`),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(sql`(unixepoch() * 1000)`),
   },

@@ -3207,6 +3207,14 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     console.error("[db] offer_orders refund columns migration failed:", err);
   }
 
+  // The marketing campaign an ad campaign is part of (lib/ads/campaignLink.ts). Additive.
+  try {
+    const cols = sqlite.prepare("PRAGMA table_info(ad_campaigns)").all() as Array<{ name: string }>;
+    if (cols.length && !cols.some((c) => c.name === "campaign_id")) sqlite.exec("ALTER TABLE ad_campaigns ADD COLUMN campaign_id INTEGER");
+  } catch (err) {
+    console.error("[db] ad_campaigns.campaign_id migration failed:", err);
+  }
+
   // Where an outbound WhatsApp came from ("phone" = the business's own WhatsApp, not Adonis). Additive.
   for (const table of ["lead_messages", "client_messages"]) {
     try {

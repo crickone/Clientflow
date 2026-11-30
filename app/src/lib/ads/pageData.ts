@@ -10,7 +10,7 @@ import { getLibraryAsset, listLibraryAssets } from "@/lib/image/library";
 import { renderFileUrl } from "@/lib/image/renderStore.client";
 import { postableRenders } from "@/lib/social/schedule";
 import { getPreferredPostingPageId } from "@/lib/social/publisher";
-import type { BuilderAdAccount, BuilderBrand, BuilderDesign, BuilderOfferPage, BuilderPhoto, BuilderVideoAd } from "@/components/ads/AdCampaignBuilder";
+import type { BuilderAdAccount, BuilderBrand, BuilderDesign, BuilderMarketingCampaign, BuilderOfferPage, BuilderPhoto, BuilderVideoAd } from "@/components/ads/AdCampaignBuilder";
 import { getCampaignLandingUrl, listAssets, listCampaigns } from "@/lib/campaigns/store";
 import { findApprovedLandingAsset } from "@/lib/campaigns/plan";
 import { listOffersForCampaign } from "@/lib/offers/store";
@@ -64,7 +64,7 @@ export function adPreviewData(designIds: number[], adAccountId?: string | null, 
   };
 }
 
-export function builderData(): { adAccounts: BuilderAdAccount[]; designs: BuilderDesign[]; photos: BuilderPhoto[]; brand: BuilderBrand; videoAds: BuilderVideoAd[] } {
+export function builderData(): { adAccounts: BuilderAdAccount[]; designs: BuilderDesign[]; photos: BuilderPhoto[]; brand: BuilderBrand; videoAds: BuilderVideoAd[]; marketingCampaigns: BuilderMarketingCampaign[] } {
   const tenantId = getCurrentMembership()!.tenant.id;
   const page = getPostingPage(tenantId, getPreferredPostingPageId(tenantId));
   return {
@@ -84,6 +84,8 @@ export function builderData(): { adAccounts: BuilderAdAccount[]; designs: Builde
     videoAds: listAdCreatives()
       .filter((a) => a.kind === "video" && a.status == null && a.videoUrls["9:16"] && a.videoUrls["1:1"])
       .map((a) => ({ id: a.id, name: a.name, videoUrl: a.videoUrls["9:16"]! })),
+    // For "Part of campaign" (ad_campaigns.campaign_id), newest first.
+    marketingCampaigns: listCampaigns().map((c) => ({ id: c.id, name: c.name })),
     brand: {
       pageName: page?.pageName || getBusinessProfile().businessName || "Your Page",
       instagramHandle: listFacebookPages(tenantId).find((p) => p.pageId === page?.pageId)?.igUsername ?? null,

@@ -48,10 +48,13 @@ async function run<T>(fn: () => Promise<T> | T, opts: { revalidate?: boolean } =
   }
 }
 
-export async function saveAdDraftAction(id: number | null, adAccountId: string, spec: CampaignSpec): Promise<AdsResult<{ id: number }>> {
+/** `marketingCampaignId`: the marketing campaign the ads are part of; null = none, undefined = leave it. */
+export async function saveAdDraftAction(id: number | null, adAccountId: string, spec: CampaignSpec, marketingCampaignId?: number | null): Promise<AdsResult<{ id: number }>> {
   return run(async () => {
     const me = await requireAdmin();
-    const row = id ? updateAdDraft(id, { adAccountId, spec }) : createAdDraft({ adAccountId, spec, createdBy: me.email ?? String(me.id) });
+    const row = id
+      ? updateAdDraft(id, { adAccountId, spec, marketingCampaignId })
+      : createAdDraft({ adAccountId, spec, createdBy: me.email ?? String(me.id), marketingCampaignId });
     return { id: row.id };
     // Drafts autosave as the operator types; the ads pages render fresh anyway.
   }, { revalidate: false });

@@ -19,6 +19,7 @@ import { getPreferredPostingPageId } from "@/lib/social/publisher";
 import { postableRenders } from "@/lib/social/schedule";
 import { renderFilePath } from "@/lib/image/renderStore";
 import { logActivity } from "@/lib/queries";
+import { getCampaign } from "@/lib/campaigns/store";
 import { actionCount, resultKindFor, RESULT_LABEL, reviewStateOf } from "@/lib/ads/accountInsightsModel";
 import {
   adSetIndexOf,
@@ -104,6 +105,8 @@ export interface AdCampaignRow {
   insightsAt: Date | null;
   launchedAt: Date | null;
   createdAt: Date;
+  /** The marketing campaign these ads are part of (campaigns.id), or null (lib/ads/campaignLink.ts). */
+  marketingCampaignId: number | null;
 }
 
 export interface AdInsights {
@@ -134,6 +137,7 @@ function toRow(r: typeof adCampaigns.$inferSelect): AdCampaignRow {
     insightsAt: r.insightsAt,
     launchedAt: r.launchedAt,
     createdAt: r.createdAt,
+    marketingCampaignId: r.campaignId ?? null,
   };
 }
 
@@ -344,8 +348,20 @@ async function uploadLibraryImages(adAccountId: string, token: string, assetIds:
 
 // ── Drafts ────────────────────────────────────────────────────────────────
 
-export function createAdDraft(input: { adAccountId: string; spec: CampaignSpec; createdBy: string }): AdCampaignRow {
+/** A marketing campaign id to save on an ad campaign: it must name a campaign. Null = not part of one. */
+function checkMarketingCampaign(id: number | null | undefined): void {
+  if (id == null) return;
+  if (!Number.isInteger(id) || !getCampaign(id)) throw new AdsError("That marketing campaign was not found.");
+}
+
+/**
+ * `marketingCampaignId`: the marketing campaign the ads are part of
+ * (ad_campaigns.campaign_id). On an update, undefined keeps the saved one
+ * and null clears it.
+ */
+export function createAdDraft(input: { adAccountId: string; spec: CampaignSpec; createdBy: string; marketingCampaignId?: number | null }): AdCampaignRow {
   requireAdAccount(input.adAccountId);
+  checkMarketingCampaign(input.marketingCampaignId);
   const row = db
     .insert(adCampaigns)
     .values({
@@ -355,20 +371,23 @@ export function createAdDraft(input: { adAccountId: string; spec: CampaignSpec; 
       status: "draft",
       spec: JSON.stringify(input.spec),
       createdBy: input.createdBy,
+      campaignId: input.marketingCampaignId ?? null,
     })
     .returning()
     .get();
   return toRow(row);
 }
 
-export function updateAdDraft(id: number, input: { adAccountId?: string; spec: CampaignSpec }): AdCampaignRow {
+export function updateAdDraft(id: number, input: { adAccountId?: string; spec: CampaignSpec; marketingCampaignId?: number | null }): AdCampaignRow {
   const current = getAdCampaign(id);
   if (!current) throw new AdsError("Campaign not found.");
   if (current.status !== "draft" && current.status !== "error") {
     throw new AdsError("This campaign is already on Meta. Change its budget or pause it instead of editing the plan.");
   }
   if (input.adAccountId) requireAdAccount(input.adAccountId);
+  checkMarketingCampaign(input.marketingCampaignId);
   update(id, {
+    ...(input.marketingCampaignId !== undefined ? { campaignId: input.marketingCampaignId } : {}),
     adAccountId: input.adAccountId ?? current.adAccountId,
     name: input.spec.name || current.name,
     objective: input.spec.objective,

@@ -4,6 +4,7 @@ import { controlSqlite } from "@/lib/db/control";
 import { runWithTenant } from "@/lib/db/tenant";
 import { upsertLead } from "@/lib/leads";
 import { joinRecentDmLead } from "@/lib/leads/mergeDmLead";
+import { withMarketingCampaign } from "@/lib/ads/campaignLink";
 import { logActivity } from "@/lib/queries";
 import { alertTenantAdmins } from "@/lib/alerts/tenantAlerts";
 import { fetchLeadAsInput, getFacebookPageByPageId } from "./pages";
@@ -89,7 +90,15 @@ async function processOne(row: QueueRow, now: number): Promise<boolean> {
     if (!page.pageAccessToken) throw new Error("The Page needs reconnecting.");
     const input = await fetchLeadAsInput(row.leadgen_id, page.pageAccessToken);
     await runWithTenant(page.tenantId, async () => {
-      const { lead, created } = upsertLead(input);
+      // A lead ad of an ad campaign that is part of a marketing campaign goes
+      // on that campaign's board, under its name. Never costs the lead.
+      let linked = input;
+      try {
+        linked = withMarketingCampaign(input);
+      } catch (err) {
+        console.error(`[meta leads] lead ${row.leadgen_id}: reading its marketing campaign failed:`, err);
+      }
+      const { lead, created } = upsertLead(linked);
       if (created) {
         const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || lead.email || lead.phone || "anonymous";
         await logActivity("lead.new", `New lead via facebook: ${name}`, { leadId: lead.id });
