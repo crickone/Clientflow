@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { useVocab } from "@/components/providers/VocabProvider";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 import {
   EMPTY_NEW_PACKAGE,
   bookingFormData,
@@ -79,6 +80,7 @@ export function NewBooking({
 }: Props) {
   const router = useRouter();
   const vocab = useVocab();
+  const confirm = useConfirm();
 
   // ------------------------------------------------------------ client
   // A ?client= that is not a positive id on the list (NaN, 0, a stranger) is ignored.
@@ -241,7 +243,11 @@ export function NewBooking({
     ? [family?.label ?? therapy.name, startTime ? `${shortDate(date)} ${chipTime(startTime)}` : shortDate(date)].join(", ")
     : `Pick a ${vocab.service.toLowerCase()}`;
 
-  async function book() {
+  function book() {
+    void submit(false);
+  }
+
+  async function submit(override: boolean) {
     const problem = bookingProblem(draft, vocab);
     if (problem) {
       toast.error(problem);
@@ -249,11 +255,19 @@ export function NewBooking({
     }
     setSubmitting(true);
     try {
-      const res = await fetch("/api/appointments", { method: "POST", body: bookingFormData(draft) });
-      const data = (await res.json().catch(() => ({ ok: false }))) as { ok: boolean; id?: number; error?: string };
+      const body = bookingFormData(draft);
+      if (override) body.append("override", "1");
+      const res = await fetch("/api/appointments", { method: "POST", body });
+      const data = (await res.json().catch(() => ({ ok: false }))) as { ok: boolean; id?: number; error?: string; canOverride?: boolean };
       if (!data.ok) {
-        toast.error(data.error ?? `Could not book ${vocab.booking.toLowerCase()}.`);
         setSubmitting(false);
+        // A full daily limit or the closing rule: staff may book anyway.
+        if (data.canOverride && !override) {
+          const anyway = await confirm({ title: "Book anyway?", body: data.error, confirmLabel: "Book anyway", cancelLabel: "Go back" });
+          if (anyway) await submit(true);
+          return;
+        }
+        toast.error(data.error ?? `Could not book ${vocab.booking.toLowerCase()}.`);
         return;
       }
       toast.success(`${vocab.booking} booked.`);

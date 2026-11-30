@@ -367,6 +367,25 @@ export const blockOuts = sqliteTable("block_outs", {
     .default(sql`(unixepoch() * 1000)`),
 });
 
+/**
+ * Daily treatment limits (lib/scheduling/dayLimits): no more than
+ * max_bookings bookings of these treatments on a day. Weekly (weekday set)
+ * or for one date (date set; replaces the weekly limit it covers).
+ */
+export const dayLimits = sqliteTable("day_limits", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  /** 0 = Sunday .. 6 = Saturday; null for a one-date limit. */
+  weekday: integer("weekday"),
+  /** "YYYY-MM-DD"; null for a weekly limit. */
+  date: text("date"),
+  therapyIdsJson: text("therapy_ids_json").notNull().default("[]"),
+  maxBookings: integer("max_bookings").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
+export type DayLimitRow = typeof dayLimits.$inferSelect;
+
 export const leads = sqliteTable("leads", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   source: text("source").notNull().default("manual"),

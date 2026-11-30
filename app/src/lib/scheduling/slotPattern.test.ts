@@ -100,12 +100,13 @@ const hbot = starts({ ...base, durationMinutes: 60, grid: HBOT, bufferMinutes: 0
 assert.deepEqual(hbot, ["09:00", "11:00", "12:00"], "HBOT runs back-to-back with gap 0");
 
 // The same HBOT diary with the business's 15 minutes on both bookings: 09:00 and 11:00 are lost.
+// (Closing moves to 13:15 so the 12:00 session's turnaround fits before it: the closing rule.)
 const hbotBuffered = starts({
   ...base,
   durationMinutes: 60,
   grid: HBOT,
   bufferMinutes: 15,
-  days: [day({ closeMin: hmToMin("13:00"), busy: [{ ...hbotBooked, gapAfterMinutes: 15 }] })],
+  days: [day({ closeMin: hmToMin("13:15"), busy: [{ ...hbotBooked, gapAfterMinutes: 15 }] })],
 });
 assert.deepEqual(hbotBuffered, ["12:00"], "a 15-minute gap keeps hourly sessions apart");
 
@@ -117,12 +118,13 @@ assert.deepEqual(
 );
 
 // Massage: no pattern, the business 15-minute buffer, booked 10:00-11:00 (no gap of its own).
+// Closing at 13:15 leaves the 12:00 session its turnaround.
 const massageBooked = { startMin: hmToMin("10:00"), endMin: hmToMin("11:00"), demand: WANTS_1 };
-const massage = starts({ ...base, durationMinutes: 60, grid: null, bufferMinutes: 15, days: [day({ closeMin: hmToMin("13:00"), busy: [massageBooked] })] });
+const massage = starts({ ...base, durationMinutes: 60, grid: null, bufferMinutes: 15, days: [day({ closeMin: hmToMin("13:15"), busy: [massageBooked] })] });
 assert.deepEqual(massage, ["11:15", "11:30", "11:45", "12:00"], "massage: 15-minute grid, 15 minutes either side, as before");
 // The same with the booked massage carrying the business gap explicitly: identical.
 assert.deepEqual(
-  starts({ ...base, durationMinutes: 60, grid: null, bufferMinutes: 15, days: [day({ closeMin: hmToMin("13:00"), busy: [{ ...massageBooked, gapAfterMinutes: 15 }] })] }),
+  starts({ ...base, durationMinutes: 60, grid: null, bufferMinutes: 15, days: [day({ closeMin: hmToMin("13:15"), busy: [{ ...massageBooked, gapAfterMinutes: 15 }] })] }),
   massage,
 );
 // No grid and no gaps anywhere: identical to the old engine on the 15-minute grid.

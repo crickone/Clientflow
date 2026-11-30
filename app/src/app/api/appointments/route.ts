@@ -97,8 +97,15 @@ export async function POST(req: NextRequest) {
       notes,
       status,
       userId: staff?.id ?? null,
+      // "Book anyway" past a full daily limit or the closing rule.
+      override: fd.get("override") === "1",
     });
-    if (!booked.ok) return NextResponse.json({ ok: false, error: booked.error }, { status: booked.status });
+    if (!booked.ok) {
+      return NextResponse.json(
+        { ok: false, error: booked.error, ...(booked.canOverride ? { canOverride: true } : {}) },
+        { status: booked.status },
+      );
+    }
     return NextResponse.json({ ok: true, id: booked.id });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Booking failed.";

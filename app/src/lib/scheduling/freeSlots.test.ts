@@ -129,7 +129,8 @@ check(
     ...base,
     bufferMinutes: 15,
     days: [day("2026-10-05", {
-      closeMin: hmToMin("11:00"),
+      // 11:15 leaves 10:30's turnaround room before closing (the closing rule).
+      closeMin: hmToMin("11:15"),
       busy: [{ startMin: hmToMin("09:30"), endMin: hmToMin("10:00"), demand: new Map([[1, 1]]) }],
     })],
   }).map((s) => s.startTime),

@@ -93,6 +93,21 @@ export function gapForTreatments(rows: Pick<TherapyPattern, "bufferMinutes">[], 
 }
 
 /**
+ * THE CLOSING RULE. The last start a treatment is offered is the latest one
+ * whose session AND turnaround end by closing: start + duration + gap <=
+ * close. The gap is the booking's own (gapForTreatments): the treatment's
+ * buffer_minutes, else the business buffer.
+ */
+export function lastStartBeforeClosing(closeMin: number, durationMinutes: number, gapMinutes: number): number {
+  return closeMin - durationMinutes - Math.max(0, gapMinutes);
+}
+
+/** True when the session fits by closing but its turnaround runs past it. */
+export function endsTooCloseToClosing(startMin: number, durationMinutes: number, gapMinutes: number, closeMin: number): boolean {
+  return startMin + durationMinutes <= closeMin && startMin > lastStartBeforeClosing(closeMin, durationMinutes, gapMinutes);
+}
+
+/**
  * Validate the three settings as typed into the treatment form. Blank = not
  * set. Returns the stored values, or a plain error to show.
  */
