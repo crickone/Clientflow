@@ -196,7 +196,7 @@ function ConversionsApi({
     : status?.lastError && (!status.lastOkAt || (status.lastErrorAt ?? 0) > status.lastOkAt)
       ? `Meta refused the last events (${when(status.lastErrorAt!)}): ${status.lastError}`
       : status?.lastOkAt
-        ? `Working. Meta last took events ${when(status.lastOkAt)}; ${status.sentLast7Days} sent in the last 7 days${status.waiting ? `, ${status.waiting} waiting` : ""}.`
+        ? `Working. Meta last took events ${when(status.lastOkAt)}; ${status.sentLast7Days} sent in the last 7 days${status.waiting ? `, ${status.waiting} waiting` : ""}${status.failed ? `, ${status.failed} failed` : ""}.`
         : "Nothing sent yet. Events go once a visitor who accepted cookies enquires, signs up or buys.";
   const statusBad = Boolean(hasPixel && status?.lastError && (!status.lastOkAt || (status.lastErrorAt ?? 0) > status.lastOkAt));
 

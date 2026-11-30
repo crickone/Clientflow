@@ -343,6 +343,8 @@ export interface CapiStatus {
   lastErrorAt: number | null;
   sentLast7Days: number;
   waiting: number;
+  /** Events given up on (refused past the retry window) in the last 7 days. */
+  failed: number;
 }
 
 /** What Settings shows next to the token: is Meta taking our events? */
@@ -351,17 +353,20 @@ export function capiStatus(tenantId: number, pixelId: string | null): CapiStatus
   const s = controlSqlite.prepare("SELECT last_ok_at, last_error, last_error_at FROM capi_status WHERE tenant_id = ? AND pixel_id = ?").get(tenantId, pixelId) as
     | { last_ok_at: number | null; last_error: string | null; last_error_at: number | null }
     | undefined;
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const counts = controlSqlite
     .prepare(
-      `SELECT SUM(CASE WHEN status = 'sent' AND sent_at > ? THEN 1 ELSE 0 END) AS sent, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS waiting
+      `SELECT SUM(CASE WHEN status = 'sent' AND sent_at > ? THEN 1 ELSE 0 END) AS sent, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS waiting,
+              SUM(CASE WHEN status = 'failed' AND created_at > ? THEN 1 ELSE 0 END) AS failed
          FROM capi_events WHERE tenant_id = ? AND pixel_id = ?`,
     )
-    .get(Date.now() - 7 * 24 * 60 * 60 * 1000, tenantId, pixelId) as { sent: number | null; waiting: number | null };
+    .get(weekAgo, weekAgo, tenantId, pixelId) as { sent: number | null; waiting: number | null; failed: number | null };
   return {
     lastOkAt: s?.last_ok_at ?? null,
     lastError: s?.last_error ?? null,
     lastErrorAt: s?.last_error_at ?? null,
     sentLast7Days: counts.sent ?? 0,
     waiting: counts.waiting ?? 0,
+    failed: counts.failed ?? 0,
   };
 }

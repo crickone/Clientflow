@@ -13,6 +13,8 @@
 //     live through the TICKER, not merely through the library function —
 //     the function was always correct, and the bug was that the only thing
 //     calling it ran once a day;
+//   - a post left in "posting" for over 15 minutes (a restart mid-post) is
+//     failed by the tick with "Interrupted, try again";
 //   - the nurture sequence (lib/automations/nurture): a lead created on a
 //     campaign is enrolled with the default three messages spaced by their
 //     delays; only the due one is attempted; a lead marked lost is
@@ -217,9 +219,28 @@ const requireLocal = createRequire(import.meta.url);
     const futurePost = await mkPost("Not yet", "scheduled", new Date(Date.now() + DAY));
     const draftPost = await mkPost("Just a draft", "draft", null);
 
+    // ── a post left in "posting" by a restart fails on the tick ──
+    const [stuckPost, freshPost] = await runWithTenant(tid, async () => {
+      const c = createCarousel({ name: "Interrupted" });
+      const mk = (startedAgo: number) =>
+        db
+          .insert(schema.scheduledPosts)
+          .values({ carouselSetId: c.id, scheduledFor: new Date(Date.now() - HOUR), status: "posting", lastAttemptAt: new Date(Date.now() - startedAgo) })
+          .returning()
+          .get();
+      return [mk(20 * 60_000), mk(2 * 60_000)];
+    });
+
     const { runDispatchForTenant } = requireLocal("./ticker") as typeof import("./ticker");
     const summary = await runDispatchForTenant(tid, "http://localhost:3000");
     assert.equal(summary.blogsPublished, 1, "the tick reports publishing exactly the one due post");
+
+    const postRow = async (id: number) =>
+      runWithTenant(tid, async () => db.select().from(schema.scheduledPosts).where(eq(schema.scheduledPosts.id, id)).get());
+    const stuckAfter = await postRow(stuckPost.id);
+    assert.equal(stuckAfter!.status, "failed", "posting for 20 minutes is failed by the tick");
+    assert.equal(stuckAfter!.error, "Interrupted, try again");
+    assert.equal((await postRow(freshPost.id))!.status, "posting", "a post that started 2 minutes ago is left to finish");
 
     const reload = async (id: number) =>
       runWithTenant(tid, async () =>

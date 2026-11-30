@@ -8,7 +8,7 @@ import { fillMissingDmNamesIfStale } from "@/lib/social/dm";
 import { tenants } from "@/lib/db/schema";
 import { getAppBaseUrl } from "@/lib/appUrl";
 import { dispatchDueEmailCampaigns } from "@/lib/marketing/schedule";
-import { dispatchDueScheduledPosts } from "@/lib/social/schedule";
+import { dispatchDueScheduledPosts, failStuckPosts } from "@/lib/social/schedule";
 import { dispatchDueAutomationQueue } from "@/lib/automations/nurture";
 import { publishDueScheduledPosts } from "@/lib/cms/blog";
 import { syncGoogleReviewsIfStale } from "@/lib/google/business";
@@ -84,6 +84,12 @@ async function runTenant(tenantId: number, baseUrl: string, summary: DispatchSum
       summary.emailsStarted += await dispatchDueEmailCampaigns(tenantId, baseUrl);
     } catch (err) {
       console.error(`[dispatch] tenant ${tenantId} email campaigns failed:`, err);
+    }
+    // A post left in "posting" by a restart mid-post fails with a reason instead of sitting there.
+    try {
+      failStuckPosts(tenantId);
+    } catch (err) {
+      console.error(`[dispatch] tenant ${tenantId} stuck posts failed:`, err);
     }
     try {
       summary.postsPublished += await dispatchDueScheduledPosts(tenantId, baseUrl);

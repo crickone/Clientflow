@@ -13,6 +13,7 @@ import { DESIGNED_TEMPLATE_ID } from "@/lib/image/paintSlide";
 import { getSocialPublisher, missingConnection, type SocialChannel } from "./publisher";
 import { renderTokensConfigured, signRenderToken } from "./renderToken";
 import { isStopped } from "@/lib/platform/killSwitch";
+import { INTERRUPTED_MESSAGE, isStuckPosting } from "./stuckPosts";
 
 /**
  * Booking a Content Studio design to go out on social at a time.
@@ -166,6 +167,27 @@ export function postableRenders(carouselId: number): { filenames: string[]; capt
 }
 
 const PER_TICK = 5;
+
+/**
+ * Posts left in "posting" for over 15 minutes (the process restarted while
+ * they went out) are failed with "Interrupted, try again", so the Schedule
+ * page shows them and they can be booked again. Run by the ticker before it
+ * dispatches. Returns how many it failed.
+ */
+export function failStuckPosts(tenantId: number, now: number = Date.now()): number {
+  const tdb = getTenantDbById(tenantId);
+  const posting = tdb.select().from(schema.scheduledPosts).where(eq(schema.scheduledPosts.status, "posting")).all();
+  let failed = 0;
+  for (const row of posting) {
+    if (!isStuckPosting(row, now)) continue;
+    failed += tdb
+      .update(schema.scheduledPosts)
+      .set({ status: "failed", error: INTERRUPTED_MESSAGE })
+      .where(and(eq(schema.scheduledPosts.id, row.id), eq(schema.scheduledPosts.status, "posting")))
+      .run().changes;
+  }
+  return failed;
+}
 
 /**
  * Post every due row for one tenant. Runs inside runWithTenant(tenantId).

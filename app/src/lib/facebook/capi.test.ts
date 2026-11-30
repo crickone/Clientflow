@@ -139,13 +139,19 @@ const requireLocal = createRequire(import.meta.url);
     assert.equal(failed.status, "pending");
     assert.equal(failed.attempts, 1);
     assert.match(String(capi.capiStatus(tid, "1234567890123456")?.lastError), /Conversions API token/);
+    // Given up on: counted as failed beside sent and waiting.
+    let status = capi.capiStatus(tid, "1234567890123456")!;
+    assert.deepEqual([status.sentLast7Days, status.waiting, status.failed], [3, 1, 0]);
+    controlSqlite.prepare("UPDATE capi_events SET status = 'failed' WHERE id = ?").run(failed.id);
+    status = capi.capiStatus(tid, "1234567890123456")!;
+    assert.deepEqual([status.sentLast7Days, status.waiting, status.failed], [3, 0, 1], "a given-up event is a third count");
 
     // No Pixel on any site: nothing to send to, nothing queued.
     getTenantDbById(tid).update(schema.sites).set({ metaPixelId: null }).where(eq(schema.sites.id, site.id)).run();
     capi.queueWebsiteLead({ tenantId: tid, siteId: site.id, leadId: 4, person: { email: "c@example.ie" }, ctx: ctx(true), contentName: "Website enquiry" });
     assert.equal(rows("event_key LIKE 'lead-%-4'").length, 0);
 
-    console.log("capi: hashing, consent, once-only, batching, purchase dedup, conversion leads, refusals; 42 checks passed.");
+    console.log("capi: hashing, consent, once-only, batching, purchase dedup, conversion leads, refusals, failed count; 44 checks passed.");
   } finally {
     cleanup();
   }
