@@ -23,6 +23,7 @@ import { fireTrigger } from "@/lib/automations";
 import { notifyOfferSale } from "@/lib/notifications/notify";
 import { renderEmailShell, sendEmailForTenant, textToParagraphs, type EmailAttachment } from "@/lib/email";
 import { receiptAttachment } from "@/lib/receipts/email";
+import { ensureReceipt } from "@/lib/receipts/store";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { getThemeForTenant } from "@/lib/settings";
 import type { CheckoutSession } from "@/lib/stripe/api";
@@ -218,6 +219,11 @@ export async function fulfilCheckout(
     });
 
     // The receipt is issued now; with automatic receipts on, its PDF rides on the confirmation.
+    try {
+      ensureReceipt(db, { kind: "offer_order", id: order.id });
+    } catch (err) {
+      console.error("[offers] receipt failed", err);
+    }
     const receipt = receiptAttachment(tenantId, { kind: "offer_order", id: order.id });
     if (email && offer) {
       void receipt

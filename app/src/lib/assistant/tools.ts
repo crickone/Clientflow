@@ -65,7 +65,7 @@ import { db as scopedDb } from "@/lib/db";
 import { dublinDay } from "@/lib/cashModel";
 import { isMoneyReceived } from "@/lib/dashboard/metrics/finance";
 import { moneyReceivedBetween, receivedRowsForDays } from "@/lib/money/received";
-import { emailReceipt, queueReceiptEmails } from "@/lib/receipts/email";
+import { emailReceipt, receiptsForRecordedMoney } from "@/lib/receipts/email";
 import { clientPaymentHistory, receiptBelongsTo, receiptByNumber } from "@/lib/receipts/store";
 import {
   STATE_LABEL as RECEIPT_STATE_LABEL,
@@ -1588,11 +1588,7 @@ function getClient(ctx: ToolContext, name: string): string {
   return JSON.stringify({ clients: out });
 }
 
-/**
- * A client's payment history with receipt numbers (lib/receipts). Listing
- * issues a number to any payment that should have one and has none, as the
- * client's Payments tab does; that is bookkeeping, not a change to the client.
- */
+/** A client's payment history with receipt numbers (lib/receipts). Read only. */
 function listClientReceiptsTool(ctx: ToolContext, input: Record<string, unknown>): string {
   const db = tdb(ctx);
   const c = findOneClient(db, String(input.clientName || ""));
@@ -1870,7 +1866,7 @@ async function logPayment(ctx: ToolContext, input: Record<string, unknown>): Pro
     }
   });
   // Its receipt (cash, card or bank transfer only), emailed when the business has automatic receipts on.
-  if (paid) void queueReceiptEmails(ctx.tenantId, [{ kind: "payment", id: paid.id }]);
+  if (paid) receiptsForRecordedMoney(ctx.tenantId, [{ kind: "payment", id: paid.id }]);
   return JSON.stringify({ result: `Logged ${eur(amount)} (${method}) for ${c.name}.` });
 }
 
@@ -2493,7 +2489,7 @@ async function assignPackage(ctx: ToolContext, input: Record<string, unknown>): 
           .values({ clientId: c.id, packageId, amountEur: tpl.priceEur, paymentMethod: method, notes: `Package: ${tpl.name}` })
           .returning({ id: payments.id })
           .all();
-        if (paid) void queueReceiptEmails(ctx.tenantId, [{ kind: "payment", id: paid.id }]);
+        if (paid) receiptsForRecordedMoney(ctx.tenantId, [{ kind: "payment", id: paid.id }]);
       }
       await logActivity("package.sold", `Package sold: ${tpl.name}`, { packageId, clientId: c.id, voucherId: null });
       try {

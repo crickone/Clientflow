@@ -4,6 +4,7 @@ import { and, eq, inArray, isNull, notLike, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { giftVouchers, payments, voucherRedemptions } from "@/lib/db/schema";
+import { voidReceiptsForPayments } from "@/lib/receipts/store";
 
 /**
  * Remove the payment a booking recorded, when the booking is cancelled or
@@ -39,6 +40,8 @@ export function voidBookingPayments(appointmentId: number): number {
     }
     if (uses.length) tx.delete(voucherRedemptions).where(inArray(voucherRedemptions.paymentId, ids)).run();
     tx.delete(payments).where(inArray(payments.id, ids)).run();
+    // Their receipts stay, marked void; the numbers are never reused (lib/receipts).
+    voidReceiptsForPayments(tx, ids);
     return ids.length;
   });
 }

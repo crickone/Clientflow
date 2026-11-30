@@ -18,6 +18,7 @@ import { sendWhatsApp } from "@/lib/whatsapp/send";
 import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
 import { loadAttachments } from "@/lib/attachments/load";
 import { forgetImportedPerson } from "@/lib/ghlImport/store";
+import { voidReceiptsForClient } from "@/lib/receipts/store";
 
 export async function sendClientWhatsAppAction(
   clientId: number,
@@ -217,6 +218,8 @@ export async function deleteClientAction(id: number) {
   await requireAdmin();
   forgetImportedPerson({ clientId: id });
   db.delete(clients).where(eq(clients.id, id)).run();
+  // Their payments went with them: the receipts stay, marked void (lib/receipts).
+  voidReceiptsForClient(db, id);
   await logActivity("client.delete", `Client #${id} deleted`);
   revalidatePath("/clients");
   redirect("/clients");

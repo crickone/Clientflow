@@ -3442,7 +3442,8 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       client_id INTEGER,
       issued_at INTEGER NOT NULL,
       total_cents INTEGER NOT NULL,
-      voided_at INTEGER
+      voided_at INTEGER,
+      emailed_at INTEGER
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_payment ON receipts(payment_id) WHERE payment_id IS NOT NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_offer_order ON receipts(offer_order_id) WHERE offer_order_id IS NOT NULL;
@@ -3499,6 +3500,10 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     addGiftColumn("colourway", "colourway TEXT");
     addGiftColumn("view_token", "view_token TEXT");
     addGiftColumn("cancelled_at", "cancelled_at INTEGER");
+    addGiftColumn("payment_method", "payment_method TEXT");
+    // receipts.emailed_at: in the CREATE above for new files; added here for a file made before it.
+    const receiptCols = sqlite.prepare("PRAGMA table_info(receipts)").all() as Array<{ name: string }>;
+    if (receiptCols.length && !receiptCols.some((c) => c.name === "emailed_at")) sqlite.exec("ALTER TABLE receipts ADD COLUMN emailed_at INTEGER");
     sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_gift_vouchers_view_token ON gift_vouchers(view_token) WHERE view_token IS NOT NULL");
   }
 

@@ -318,6 +318,8 @@ export const giftVouchers = sqliteTable("gift_vouchers", {
   /** The unguessable /v/<token> link. Unique when set (partial index in tenant.ts). */
   viewToken: text("view_token"),
   cancelledAt: integer("cancelled_at"),
+  /** How a desk sale was paid: cash, card or bank_transfer. Null for online sales and older desk sales. */
+  paymentMethod: text("payment_method"),
 });
 
 export const payments = sqliteTable(
@@ -4026,8 +4028,10 @@ export const receipts = sqliteTable("receipts", {
   clientId: integer("client_id"),
   issuedAt: integer("issued_at").notNull(),
   totalCents: integer("total_cents").notNull(),
-  /** Set when the payment it was for no longer exists (removed by staff). */
+  /** Set when the payment it was for was removed (a cancelled booking, a deleted client). */
   voidedAt: integer("voided_at"),
+  /** The last time it was emailed; automatic sends skip a receipt already emailed. */
+  emailedAt: integer("emailed_at"),
 });
 export type Receipt = typeof receipts.$inferSelect;
 

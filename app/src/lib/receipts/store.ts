@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { isRevenueMethod } from "@/lib/dashboard/metrics/finance";
@@ -209,13 +209,12 @@ function clientEmail(h: TenantDb, clientId: number): string | null {
 
 /**
  * Every payment, online order and voucher sale for one client, newest first,
- * with its receipt. With `issue` (the default), anything that should have a
- * receipt and has none is issued one now, oldest first, so numbers follow the
- * order things were paid. Vouchers and packages used to pay are listed with
- * no receipt: that money was received when the voucher or package was sold.
+ * with its receipt. Read only: receipts are issued when the money is recorded
+ * (and once at boot for older rows, backfill.ts), never here. Vouchers and
+ * packages used to pay are listed with no receipt: that money was received
+ * when the voucher or package was sold.
  */
-export function clientPaymentHistory(h: TenantDb, clientId: number, opts: { issue?: boolean; now?: number } = {}): HistoryRow[] {
-  const issue = opts.issue ?? true;
+export function clientPaymentHistory(h: TenantDb, clientId: number): HistoryRow[] {
   const names = therapyNames(h);
   type Item = Omit<HistoryRow, "receipt"> & { source: ReceiptSource | null; eligible: boolean };
   const items: Item[] = [];
@@ -277,7 +276,7 @@ export function clientPaymentHistory(h: TenantDb, clientId: number, opts: { issu
       key: `gift_voucher:${v.id}`,
       atMs: v.createdAt.getTime(),
       what: `Gift voucher ${voucherTitle({ kind: v.kind, valueEur: v.valueEur, therapyName: names.get(v.therapyId ?? -1) ?? null })}${v.recipientName ? ` for ${v.recipientName}` : ""}`,
-      method: methodLabel("desk"),
+      method: methodLabel(v.paymentMethod || "desk"),
       amountCents: Math.round(v.valueEur * 100),
       refundedCents: 0,
       state: v.cancelledAt != null ? "cancelled" : "paid",
@@ -310,13 +309,12 @@ export function clientPaymentHistory(h: TenantDb, clientId: number, opts: { issu
     }
   }
 
-  // Receipts for payments since removed: still listed, marked void.
+  // Receipts for payments since removed (a cancelled booking): still listed, void.
   const live = new Set(items.map((i) => i.key));
   const orphans = h.select().from(receipts).where(and(eq(receipts.clientId, clientId), isNotNull(receipts.paymentId))).all();
   for (const r of orphans) {
     if (live.has(`payment:${r.paymentId}`)) continue;
     if (h.select({ id: payments.id }).from(payments).where(eq(payments.id, r.paymentId!)).get()) continue;
-    if (r.voidedAt == null) h.update(receipts).set({ voidedAt: opts.now ?? Date.now() }).where(eq(receipts.id, r.id)).run();
     items.push({
       key: `payment:${r.paymentId}`,
       atMs: r.issuedAt,
@@ -333,23 +331,55 @@ export function clientPaymentHistory(h: TenantDb, clientId: number, opts: { issu
 
   const out: HistoryRow[] = [];
   for (const item of [...items].sort((a, b) => a.atMs - b.atMs || a.key.localeCompare(b.key))) {
-    const r = item.source ? (issue && item.eligible ? ensureReceipt(h, item.source, { clientId, now: opts.now }) : receiptForSource(h, item.source)) : null;
-    const { source: _s, eligible: _e, ...row } = item;
-    out.push({ ...row, receipt: r ? { id: r.id, number: r.number } : null, noReceipt: r ? null : row.noReceipt });
+    const r = item.source ? receiptForSource(h, item.source) : null;
+    const { source: _s, eligible, ...row } = item;
+    out.push({
+      ...row,
+      state: r?.voidedAt != null ? "void" : row.state,
+      receipt: r ? { id: r.id, number: r.number } : null,
+      noReceipt: r ? null : row.noReceipt ?? (eligible ? "No receipt issued" : null),
+    });
   }
   return out.reverse();
 }
 
-/** The client's receipts (issuing any missing), newest first, for one Irish calendar year or all. */
-export function clientReceipts(h: TenantDb, clientId: number, year: number | null = null, now?: number): Array<HistoryRow & { receipt: { id: number; number: string } }> {
-  return clientPaymentHistory(h, clientId, { issue: true, now })
+/** The client's receipts, newest first, for one Irish calendar year or all. Read only. */
+export function clientReceipts(h: TenantDb, clientId: number, year: number | null = null): Array<HistoryRow & { receipt: { id: number; number: string } }> {
+  return clientPaymentHistory(h, clientId)
     .filter((r): r is HistoryRow & { receipt: { id: number; number: string } } => r.receipt != null)
     .filter((r) => year == null || dublinYearOf(r.atMs) === year);
 }
 
 /** True when the receipt is one of this client's own (the member app's check). */
 export function receiptBelongsTo(h: TenantDb, clientId: number, receiptId: number): boolean {
-  return clientPaymentHistory(h, clientId, { issue: false }).some((r) => r.receipt?.id === receiptId);
+  return clientPaymentHistory(h, clientId).some((r) => r.receipt?.id === receiptId);
+}
+
+/** Issue the receipt for each source that should have one (write paths only). */
+export function issueReceipts(h: TenantDb, sources: ReceiptSource[], now?: number): Receipt[] {
+  const out: Receipt[] = [];
+  for (const s of sources) {
+    const r = ensureReceipt(h, s, { now });
+    if (r) out.push(r);
+  }
+  return out;
+}
+
+type WriteConn = Pick<TenantDb, "update">;
+
+/** The payments were removed (a cancelled or deleted booking): their receipts are void. Numbers are kept. */
+export function voidReceiptsForPayments(conn: WriteConn, paymentIds: number[], now = Date.now()): void {
+  if (paymentIds.length === 0) return;
+  conn.update(receipts).set({ voidedAt: now }).where(and(inArray(receipts.paymentId, paymentIds), isNull(receipts.voidedAt))).run();
+}
+
+/** A client was deleted (their payments go with them): their payment receipts are void. */
+export function voidReceiptsForClient(conn: WriteConn, clientId: number, now = Date.now()): void {
+  conn.update(receipts).set({ voidedAt: now }).where(and(eq(receipts.clientId, clientId), isNotNull(receipts.paymentId), isNull(receipts.voidedAt))).run();
+}
+
+export function markReceiptEmailed(h: TenantDb, receiptId: number, now = Date.now()): void {
+  h.update(receipts).set({ emailedAt: now }).where(eq(receipts.id, receiptId)).run();
 }
 
 // ─── The receipt itself ──────────────────────────────────────────────────────
@@ -428,8 +458,8 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
       notes,
       method: methodLabel(p.paymentMethod),
       totalCents: amountCents,
-      netCents: amountCents,
-      state: "paid",
+      netCents: r.voidedAt != null ? 0 : amountCents,
+      state: r.voidedAt != null ? "void" : "paid",
     };
   }
 
@@ -489,7 +519,7 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
     lines: [{ description: `Gift voucher: ${title}`, detail: [v.recipientName ? `For ${v.recipientName}` : "", `code ${v.code}`].filter(Boolean).join(", "), date: v.purchaseDate, practitioner: null, amountCents: cents }],
     credits: [],
     notes: ["A gift voucher sale. Treatments paid with the voucher get no separate receipt."],
-    method: methodLabel("desk"),
+    method: methodLabel(v.paymentMethod || "desk"),
     totalCents: cents,
     netCents: netCents(cents, 0, state),
     state,

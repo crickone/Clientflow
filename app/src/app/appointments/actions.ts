@@ -19,6 +19,7 @@ import { logActivity } from "@/lib/queries";
 import { appointmentStatusDates } from "@/lib/statusDates";
 import { checkBookingSlot } from "@/lib/schedule";
 import { onAppointmentStatus } from "@/lib/pipeline/stage";
+import { currentTenantIdOrNull, receiptsForCompletedAppointment } from "@/lib/receipts/email";
 
 export async function updateStatusAction(
   id: number,
@@ -49,6 +50,8 @@ export async function updateStatusAction(
   // A cancelled booking no longer owes or used anything: drop the payment it
   // recorded when it was made (gift voucher balance given back).
   if (status === "cancelled" && prev?.status !== "cancelled") voidBookingPayments(id);
+  // Completed: the booking's receipts go out now (lib/receipts), when the business has that on.
+  if (status === "completed" && prev?.status !== "completed") void receiptsForCompletedAppointment(currentTenantIdOrNull(), id);
   await logActivity(
     `appointment.${status}`,
     `Appointment #${id} marked ${status}`,
@@ -137,6 +140,9 @@ export async function completeAppointmentAction(formData: FormData) {
     .set({ status: "completed", updatedAt: new Date(), ...appointmentStatusDates(appt.status, "completed", new Date()) })
     .where(eq(appointments.id, appt.id))
     .run();
+
+  // The booking's receipts go out now (lib/receipts), when the business has that on.
+  if (appt.status !== "completed") void receiptsForCompletedAppointment(currentTenantIdOrNull(), appt.id);
 
   await logActivity(
     "session.complete",

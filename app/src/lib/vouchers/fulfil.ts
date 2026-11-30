@@ -25,6 +25,7 @@ import {
 } from "./store";
 import { sendVoucherEmail, type VoucherMailer } from "./email";
 import { deliverGift, sendReceipt } from "./deliver";
+import { ensureReceipt } from "@/lib/receipts/store";
 
 export type FulfilStatus = "fulfilled" | "already" | "unpaid" | "not_found" | "mismatch";
 
@@ -102,6 +103,12 @@ export async function fulfilVoucherCheckout(
       return v!;
     });
     if (!voucher) return { status: "already" as const, orderId: order.id };
+    // The sale's receipt is issued now (lib/receipts); its PDF rides on the buyer's email below.
+    try {
+      ensureReceipt(db, { kind: "voucher_order", id: order.id });
+    } catch (err) {
+      console.error("[vouchers] receipt failed", err);
+    }
 
     const paid = getVoucherOrder(order.id)!;
     try {

@@ -11,7 +11,7 @@ import { giftVouchers, packages, payments } from "@/lib/db/schema";
 import { logActivity } from "@/lib/queries";
 import { onPaymentRecorded } from "@/lib/pipeline/stage";
 import { createPackage } from "@/lib/packages";
-import { currentTenantIdOrNull, queueReceiptEmails } from "@/lib/receipts/email";
+import { currentTenantIdOrNull, receiptsForRecordedMoney } from "@/lib/receipts/email";
 import { recordVoucherUse, VoucherBalanceError } from "@/lib/vouchers/redeem";
 
 const sellSchema = z.object({
@@ -201,7 +201,7 @@ export async function sellPackageAction(formData: FormData): Promise<{ ok: false
       .returning({ id: payments.id })
       .all();
     // Its receipt, emailed when the business has automatic receipts on.
-    if (paid) void queueReceiptEmails(currentTenantIdOrNull(), [{ kind: "payment", id: paid.id }]);
+    if (paid) receiptsForRecordedMoney(currentTenantIdOrNull(), [{ kind: "payment", id: paid.id }]);
   }
 
   await logActivity(

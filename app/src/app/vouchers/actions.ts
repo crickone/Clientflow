@@ -11,7 +11,7 @@ import { logActivity } from "@/lib/queries";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { codePrefix, dublinDate, expiryDate as minExpiryDate, MIN_EXPIRY_YEARS } from "@/lib/vouchers/model";
 import { newVoucherCode } from "@/lib/vouchers/store";
-import { currentTenantIdOrNull, queueReceiptEmails } from "@/lib/receipts/email";
+import { currentTenantIdOrNull, receiptsForRecordedMoney } from "@/lib/receipts/email";
 
 const voucherSchema = z.object({
   purchaserName: z.string().min(1),
@@ -22,6 +22,7 @@ const voucherSchema = z.object({
   therapyId: z.string().optional(),
   valueEur: z.coerce.number().positive(),
   expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  paymentMethod: z.enum(["cash", "card", "bank_transfer"]).optional(),
 });
 
 function optionalId(raw: FormDataEntryValue | null) {
@@ -39,6 +40,7 @@ export async function createVoucherAction(formData: FormData) {
     therapyId: formData.get("therapyId"),
     valueEur: formData.get("valueEur"),
     expiryDate: formData.get("expiryDate"),
+    paymentMethod: optionalId(formData.get("paymentMethod")),
   });
 
   // A unique code with this business's own prefix ("OH-2026-K7QX").
@@ -63,11 +65,12 @@ export async function createVoucherAction(formData: FormData) {
       isRedeemed: false,
       purchaseDate,
       expiryDate: expiry,
+      paymentMethod: parsed.paymentMethod ?? null,
     })
     .returning({ id: giftVouchers.id })
     .all();
   // The sale's receipt, emailed to the buyer when the business has automatic receipts on.
-  if (sold) void queueReceiptEmails(currentTenantIdOrNull(), [{ kind: "gift_voucher", id: sold.id }]);
+  if (sold) receiptsForRecordedMoney(currentTenantIdOrNull(), [{ kind: "gift_voucher", id: sold.id }]);
 
   await logActivity(
     "voucher.new",

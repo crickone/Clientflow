@@ -148,14 +148,22 @@ function pdfText(bytes: Uint8Array): string {
     ok(store.ensureReceipt(h, { kind: "payment", id: p4.id }) === null, "a package redemption gets no receipt");
     ok(h.select().from(schema.receipts).all().length === 2, "nothing else was issued");
 
-    // ── History: everything listed, missing receipts issued in date order ───
+    // ── History is read only: it lists, it never issues ─────────────────────
+    const snapshot = () => JSON.stringify(h.select().from(schema.receipts).all());
+    const before = snapshot();
     const history = store.clientPaymentHistory(h, client!.id);
+    store.clientReceipts(h, client!.id, null);
+    store.receiptBelongsTo(h, client!.id, r1!.id);
+    ok(snapshot() === before, "listing history, receipts and ownership writes nothing");
     ok(history.length === 4, "four payments listed (a €0 package use is left out)");
     const voucherRow = history.find((r) => r.key === `payment:${p3.id}`)!;
     ok(voucherRow.receipt === null && /gift voucher/i.test(voucherRow.noReceipt ?? ""), "voucher redemption: no receipt, with the reason");
-    const p3bRow = history.find((r) => r.key === `payment:${p3b.id}`)!;
-    ok(p3bRow.receipt?.number === "R-000003", "the bank transfer got the next number");
-    ok(store.clientPaymentHistory(h, client!.id).find((r) => r.key === `payment:${p3b.id}`)!.receipt?.number === "R-000003", "listing again issues nothing new");
+    const unissued = history.find((r) => r.key === `payment:${p3b.id}`)!;
+    ok(unissued.receipt === null && unissued.noReceipt === "No receipt issued", "a payment recorded with no receipt is shown as such, not issued");
+    const [r3] = store.issueReceipts(h, [{ kind: "payment", id: p3b.id }]);
+    ok(r3?.number === "R-000003", "the write path issues the next number");
+    const p3bRow = store.clientPaymentHistory(h, client!.id).find((r) => r.key === `payment:${p3b.id}`)!;
+    ok(p3bRow.receipt?.number === "R-000003", "and the history then shows it");
     const v3b = store.receiptView(h, tid, p3bRow.receipt!.id)!;
     ok(v3b.notes.some((n) => n.includes("€50.00") && /gift voucher/.test(n)), "the voucher part of the booking is noted, not charged");
     ok(v3b.totalCents === 1000 && v3b.lines[0]!.description === "Sports massage" && v3b.lines[0]!.date === "2026-03-05", "line: treatment and its date");
@@ -236,9 +244,16 @@ function pdfText(bytes: Uint8Array): string {
     h.delete(schema.payments).where(eq(schema.payments.id, p2.id)).run();
     const hist3 = store.clientPaymentHistory(h, client!.id);
     const voided = hist3.find((r) => r.key === `payment:${p2.id}`);
-    ok(voided && voided.state === "void" && voided.receipt?.number === "R-000002", "the receipt is kept, void");
+    ok(voided && voided.state === "void" && voided.receipt?.number === "R-000002", "the receipt is kept, shown void");
+    ok(store.getReceipt(h, r2!.id)!.voidedAt === null, "reading did not write voided_at");
     ok(store.receiptView(h, tid, r2!.id)!.state === "void", "its PDF says void");
     ok(store.ensureReceipt(h, { kind: "payment", id: p2.id })?.number === "R-000002", "the number is never reused");
+    // A cancelled booking (the write path) voids its receipts.
+    const { voidBookingPayments } = requireLocal("../bookingPayments") as typeof import("../bookingPayments");
+    const { runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
+    ok(runWithTenant(tid, () => voidBookingPayments(a3)) === 2, "the booking's two payments are removed");
+    ok(store.getReceipt(h, r3!.id)!.voidedAt != null, "cancelling the booking marked its receipt void");
+    ok(store.clientPaymentHistory(h, client!.id).find((r) => r.receipt?.id === r3!.id)?.state === "void", "and the history shows it void");
     const next = pay({ amountEur: 25, paymentMethod: "cash", createdAt: at("2026-06-01") });
     ok(store.ensureReceipt(h, { kind: "payment", id: next.id })?.number === "R-000006", "numbers keep counting up");
 
@@ -264,9 +279,81 @@ function pdfText(bytes: Uint8Array): string {
       .all();
     ok((await emailMod.receiptAttachment(tid, { kind: "voucher_order", id: vo2!.id })) === null, "with it off, no PDF on the email");
     ok(store.receiptForSource(h, { kind: "voucher_order", id: vo2!.id })?.number === "R-000008", "but the receipt is still issued");
+    const sent: Array<{ to: string; files: string[] }> = [];
+    const send: import("./email").ReceiptSender = async (_t, o) => {
+      sent.push({ to: String(o.to), files: (o.attachments ?? []).map((a) => a.filename) });
+      return { ok: true as const, id: "test" };
+    };
     const strangerPay = h.insert(schema.payments).values({ clientId: stranger!.id, amountEur: 30, paymentMethod: "cash" }).returning().all()[0]!;
-    await emailMod.queueReceiptEmails(tid, [{ kind: "payment", id: strangerPay.id }]);
-    ok(store.receiptForSource(h, { kind: "payment", id: strangerPay.id })?.number === "R-000009", "a recorded payment is issued its receipt");
+    const recStranger = emailMod.receiptsForRecordedMoney(tid, [{ kind: "payment", id: strangerPay.id }], { send });
+    ok(recStranger.receipts[0]?.number === "R-000009", "a recorded payment is issued its receipt at once");
+    ok((await recStranger.emailing) === 0 && sent.length === 0, "with automatic receipts off, nothing is emailed");
+
+    // ── Automatic emails: a desk payment at once; a booking on completion ───
+    h.delete(schema.settings).where(eq(schema.settings.key, "receipts_auto_email")).run();
+    const deskPay = pay({ amountEur: 45, paymentMethod: "card", notes: "Top-up" });
+    const recDesk = emailMod.receiptsForRecordedMoney(tid, [{ kind: "payment", id: deskPay.id }], { send });
+    ok(recDesk.receipts[0]?.number === "R-000010", "issued before anything is sent");
+    ok((await recDesk.emailing) === 1 && sent[0]?.to === "sample.client@example.com" && sent[0]?.files.join() === "R-000010.pdf", "a payment not for a booking is emailed at once, with its PDF");
+    ok(store.getReceipt(h, recDesk.receipts[0]!.id)!.emailedAt != null, "and marked emailed");
+    const a5 = h.insert(schema.appointments).values({ clientId: client!.id, date: "2026-07-01", startTime: "10:00", endTime: "11:00", status: "scheduled", therapyIds: JSON.stringify([hbot!.id]), totalPriceEur: 80 }).returning().all()[0]!.id;
+    const bookingPay = pay({ appointmentId: a5, amountEur: 80, paymentMethod: "card" });
+    const recBooking = emailMod.receiptsForRecordedMoney(tid, [{ kind: "payment", id: bookingPay.id }], { send });
+    ok(recBooking.receipts[0]?.number === "R-000011", "a booking's payment is issued its receipt at booking");
+    ok((await recBooking.emailing) === 0 && sent.length === 1, "but not emailed at booking");
+    ok((await emailMod.receiptsForCompletedAppointment(tid, a5, { send })) === 1 && sent[1]?.files.join() === "R-000011.pdf", "it is emailed when the appointment is completed");
+    ok((await emailMod.receiptsForCompletedAppointment(tid, a5, { send })) === 0 && sent.length === 2, "completing again sends nothing more");
+    const manual = await emailMod.emailReceipt(tid, recBooking.receipts[0]!.id, { send });
+    ok(manual.ok && sent.length === 3, "staff can still email it by hand");
+
+    // ── Desk voucher sale paid by card: the method is on the receipt ────────
+    const [deskCard] = h
+      .insert(schema.giftVouchers)
+      .values({ code: "TC-2026-CARD", purchaserName: "Sample Client", purchaserClientId: client!.id, valueEur: 40, balanceEur: 40, purchaseDate: "2026-07-02", expiryDate: "2031-07-02", paymentMethod: "card" })
+      .returning()
+      .all();
+    const rCard = store.ensureReceipt(h, { kind: "gift_voucher", id: deskCard!.id })!;
+    ok(store.receiptView(h, tid, rCard.id)!.method === "Card", "the desk sale's payment method is printed");
+    ok(store.receiptView(h, tid, rDesk!.id)!.method === "Paid at the desk", "an older desk sale with none says Paid at the desk");
+
+    // ── Backfill: everything paid before receipts existed, in date order ────
+    const { TENANT_MIGRATIONS } = requireLocal("../db/migrations") as typeof import("../db/migrations");
+    ok(TENANT_MIGRATIONS.some((m) => m.id === "0013-receipts-backfill"), "the backfill is a tenant migration");
+    const { backfillReceipts } = requireLocal("./backfill") as typeof import("./backfill");
+    const third = scratchTenant("receipts-test-c", "Test Clinic C");
+    const hc = getTenantDbById(third);
+    const Database = requireLocal("better-sqlite3") as typeof import("better-sqlite3");
+    const raw = new Database(path.join(process.cwd(), "data", "tenants", "receipts-test-c", "receipts-test-c.db"));
+    try {
+      ok((raw.prepare("SELECT count(*) AS n FROM schema_migrations WHERE id = '0013-receipts-backfill'").get() as { n: number }).n === 1, "it ran once when the business's DB was opened");
+      const [cc] = hc.insert(schema.clients).values({ firstName: "Backfill", lastName: "Client", phone: "0000000002", email: "backfill@example.com" }).returning().all();
+      const cPay = (amountEur: number, paymentMethod: "cash" | "card" | "voucher", iso: string, notes: string | null = null) =>
+        hc.insert(schema.payments).values({ clientId: cc!.id, amountEur, paymentMethod, notes, createdAt: at(iso) }).returning().all()[0]!;
+      const cash2024 = cPay(30, "cash", "2024-05-01");
+      const card2023 = cPay(60, "card", "2023-01-01");
+      cPay(20, "voucher", "2023-06-01");
+      const ms = (iso: string) => at(iso).getTime();
+      const [o] = hc.insert(schema.offers).values({ title: "Pack", priceCents: 9000, itemsJson: "[]", useByDate: "2025-12-31", createdAt: ms("2023-12-01"), updatedAt: ms("2023-12-01") }).returning().all();
+      const oPay = cPay(90, "card", "2024-01-01", "Online: Pack (Stripe pi_x)");
+      const [paidOrder] = hc.insert(schema.offerOrders).values({ offerId: o!.id, stripeAccountId: "acct_c", amountCents: 9000, currency: "eur", status: "paid", clientId: cc!.id, createdAt: ms("2024-01-01"), paidAt: ms("2024-01-01"), paymentId: oPay.id }).returning().all();
+      const [refundedOrder] = hc.insert(schema.offerOrders).values({ offerId: o!.id, stripeAccountId: "acct_c", amountCents: 9000, currency: "eur", status: "refunded", refundedCents: 9000, clientId: cc!.id, createdAt: ms("2024-02-01"), paidAt: ms("2024-02-01") }).returning().all();
+      const [gv] = hc.insert(schema.giftVouchers).values({ code: "TC-2023-GV", purchaserName: "Backfill Client", purchaserClientId: cc!.id, valueEur: 50, balanceEur: 50, purchaseDate: "2023-09-01", expiryDate: "2028-09-01", createdAt: at("2023-09-01"), cancelledAt: ms("2023-10-01") }).returning().all();
+      const [vOrder] = hc.insert(schema.voucherOrders).values({ kind: "amount", valueCents: 4000, buyerName: "Backfill Client", buyerEmail: "Backfill@example.com", recipientName: "A Friend", fromName: "B", colourway: "{}", deliverTo: "buyer", status: "paid", stripeAccountId: "acct_c", siteUrl: "https://example.com", createdAt: ms("2024-03-01"), paidAt: ms("2024-03-01") }).returning().all();
+      ok(backfillReceipts(raw, ms("2026-11-30")) === 6, "six rows numbered (the voucher payment and the order's own payment are not)");
+      const numberOf = (s: import("./model").ReceiptSource) => store.receiptForSource(hc, s)?.number;
+      ok(numberOf({ kind: "payment", id: card2023.id }) === "R-000001", "oldest first: the 2023 card payment");
+      ok(numberOf({ kind: "gift_voucher", id: gv!.id }) === "R-000002", "then the desk voucher (cancelled, still numbered)");
+      ok(numberOf({ kind: "offer_order", id: paidOrder!.id }) === "R-000003", "then the online order");
+      ok(numberOf({ kind: "offer_order", id: refundedOrder!.id }) === "R-000004", "then the refunded order");
+      ok(numberOf({ kind: "voucher_order", id: vOrder!.id }) === "R-000005", "then the online voucher");
+      ok(numberOf({ kind: "payment", id: cash2024.id }) === "R-000006", "then the 2024 cash payment");
+      ok(numberOf({ kind: "payment", id: oPay.id }) === undefined, "an order's own payment row gets none");
+      ok(store.receiptForSource(hc, { kind: "voucher_order", id: vOrder!.id })?.clientId === cc!.id, "the online voucher is matched by email");
+      ok(backfillReceipts(raw) === 0, "a second run issues nothing");
+      ok(store.receiptView(hc, third, store.receiptForSource(hc, { kind: "offer_order", id: refundedOrder!.id })!.id)!.state === "refunded", "the refunded order's receipt says Refunded");
+    } finally {
+      raw.close();
+    }
 
     console.log(`receipts.test.ts: all ${passed} assertions passed`);
   } finally {

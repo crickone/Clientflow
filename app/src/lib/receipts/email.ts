@@ -1,26 +1,39 @@
 import "server-only";
 
+import { and, eq, inArray } from "drizzle-orm";
+
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
+import { payments } from "@/lib/db/schema";
 import { boundTenantId, getCurrentTenant, getTenantDbById, runWithTenant } from "@/lib/db/tenant";
-import { renderEmailShell, sendEmailForTenant, textToParagraphs, type EmailAttachment, type SendResult } from "@/lib/email";
+import { renderEmailShell, sendEmailForTenant, textToParagraphs, type EmailAttachment, type SendOpts, type SendResult } from "@/lib/email";
 import { logActivity } from "@/lib/queries";
 import { getThemeForTenant, readKeyForTenant, setKey } from "@/lib/settings";
 import { formatCents, type ReceiptSource } from "./model";
 import { receiptPdf } from "./files";
-import { ensureReceipt, getReceipt, receiptEmailTo } from "./store";
+import { ensureReceipt, getReceipt, issueReceipts, markReceiptEmailed, receiptEmailTo } from "./store";
+import type { Receipt } from "@/lib/db/schema";
 
 /**
- * Emailing receipts. A business has one setting, "Email receipts
- * automatically" (on unless switched off). With it on:
- *  - an online offer or voucher purchase carries its receipt PDF on the
- *    confirmation email it already gets (receiptAttachment), and
- *  - a cash, card or bank transfer payment staff record for a client with an
- *    email gets its own short email with the PDF (queueReceiptEmails).
- * Staff and Adonis can always email a receipt by hand (emailReceipt).
- * Every send is fail-soft: a receipt that can't go never stops the payment.
+ * Issuing and emailing receipts when money is recorded.
+ *
+ * Every receipt is issued (numbered) the moment the money is recorded. The
+ * business's setting "Email receipts automatically" (on unless switched off)
+ * decides what is emailed on its own:
+ *  - an online offer or voucher purchase: the PDF rides on the confirmation
+ *    email it already gets (receiptAttachment);
+ *  - a payment staff record that is not for a booking: emailed at once
+ *    (receiptsForRecordedMoney);
+ *  - a payment taken with a booking: emailed when the appointment is marked
+ *    completed (receiptsForCompletedAppointment), never at booking.
+ * An automatic send skips a receipt already emailed. Staff and Adonis can
+ * email any receipt by hand at any time (emailReceipt). Every send is
+ * fail-soft: a receipt that can't go never stops the payment.
  */
 
 const SETTING = "receipts_auto_email";
+
+/** How a receipt email is sent; tests pass their own. */
+export type ReceiptSender = (tenantId: number, opts: SendOpts) => Promise<SendResult>;
 
 /** The tenant a request or bound job is working for, or null with none. */
 export function currentTenantIdOrNull(): number | null {
@@ -43,8 +56,9 @@ export function setReceiptsAutoEmail(on: boolean): void {
 }
 
 /**
- * The receipt PDF for an online purchase's confirmation email, issued now if
- * it has none. Null when automatic receipts are off or it can't be made.
+ * The receipt PDF for an online purchase's confirmation email (the receipt is
+ * issued now if it has none). Null when automatic receipts are off or it
+ * can't be made.
  */
 export async function receiptAttachment(tenantId: number, source: ReceiptSource): Promise<EmailAttachment | null> {
   try {
@@ -60,7 +74,11 @@ export async function receiptAttachment(tenantId: number, source: ReceiptSource)
 }
 
 /** Email one receipt as a PDF to the client (or to `to`). Never throws. */
-export async function emailReceipt(tenantId: number, receiptId: number, opts: { to?: string | null; userId?: number | null } = {}): Promise<SendResult & { to?: string; number?: string }> {
+export async function emailReceipt(
+  tenantId: number,
+  receiptId: number,
+  opts: { to?: string | null; userId?: number | null; send?: ReceiptSender } = {},
+): Promise<SendResult & { to?: string; number?: string }> {
   try {
     const h = getTenantDbById(tenantId);
     const r = getReceipt(h, receiptId);
@@ -73,15 +91,19 @@ export async function emailReceipt(tenantId: number, receiptId: number, opts: { 
     const first = file.view.clientName.split(/\s+/)[0] ?? "";
     const what = file.view.lines.map((l) => l.description).join(", ");
     const body = `${first ? `Hi ${first},` : "Hi,"}\n\nYour receipt ${file.view.number} is attached. ${what ? `It is for ${what}. ` : ""}Total paid ${formatCents(file.view.netCents)}.\n\nKeep it for health insurance claims and tax relief.`;
-    const html = renderEmailShell({
-      businessName: business.businessName,
-      accent: getThemeForTenant(tenantId).accent,
-      heading: `Receipt ${file.view.number}`,
-      bodyHtml: textToParagraphs(body),
-      footer: `Sent by ${business.businessName}.`,
-    });
+    // Bound to the business so the email wears its brand, even when sent after the request.
+    const html = runWithTenant(tenantId, () =>
+      renderEmailShell({
+        businessName: business.businessName,
+        accent: getThemeForTenant(tenantId).accent,
+        heading: `Receipt ${file.view.number}`,
+        bodyHtml: textToParagraphs(body),
+        footer: `Sent by ${business.businessName}.`,
+      }),
+    );
+    const send = opts.send ?? sendEmailForTenant;
     const res = await runWithTenant(tenantId, () =>
-      sendEmailForTenant(tenantId, {
+      send(tenantId, {
         to,
         subject: `Your receipt ${file.view.number} from ${business.businessName}`,
         html,
@@ -89,6 +111,7 @@ export async function emailReceipt(tenantId: number, receiptId: number, opts: { 
       }),
     );
     if (res.ok) {
+      markReceiptEmailed(h, r.id);
       await runWithTenant(tenantId, () =>
         logActivity("receipt.emailed", `Receipt ${file.view.number} emailed to ${to}`, { receiptId: r.id, clientId: r.clientId, userId: opts.userId ?? null }),
       ).catch(() => undefined);
@@ -101,23 +124,76 @@ export async function emailReceipt(tenantId: number, receiptId: number, opts: { 
   }
 }
 
-/**
- * After staff record payments: issue each one's receipt and, with automatic
- * receipts on, email it to the client when they have an email. Runs in the
- * background; call it with `void`.
- */
-export async function queueReceiptEmails(tenantId: number | null, sources: ReceiptSource[]): Promise<void> {
-  if (tenantId == null || sources.length === 0) return;
-  for (const source of sources) {
+/** Email each receipt not yet emailed, when the business has automatic receipts on and there is an address. */
+async function autoEmail(tenantId: number, list: Receipt[], send?: ReceiptSender): Promise<number> {
+  if (list.length === 0 || !receiptsAutoEmailOn(tenantId)) return 0;
+  const h = getTenantDbById(tenantId);
+  let sent = 0;
+  for (const r of list) {
     try {
-      const h = getTenantDbById(tenantId);
-      const r = ensureReceipt(h, source);
-      if (!r || !receiptsAutoEmailOn(tenantId)) continue;
-      if (!receiptEmailTo(h, r)) continue;
-      const res = await emailReceipt(tenantId, r.id);
-      if (!res.ok) console.error(`[receipts] receipt ${r.number} not emailed:`, res.error);
+      const fresh = getReceipt(h, r.id);
+      if (!fresh || fresh.emailedAt != null || fresh.voidedAt != null || !receiptEmailTo(h, fresh)) continue;
+      const res = await emailReceipt(tenantId, fresh.id, { send });
+      if (res.ok) sent++;
+      else console.error(`[receipts] receipt ${fresh.number} not emailed:`, res.error);
     } catch (err) {
-      console.error(`[receipts] receipt for ${source.kind} ${source.id} failed:`, err);
+      console.error(`[receipts] receipt ${r.id} not emailed:`, err);
     }
+  }
+  return sent;
+}
+
+/**
+ * Money was recorded (a booking, a package sale, a desk voucher sale, a
+ * payment logged by hand): issue each receipt now, before this returns. A
+ * payment not for a booking is then emailed in the background; one taken
+ * with a booking waits for the appointment to be completed. `emailing`
+ * settles when the background sends are done (tests await it).
+ */
+export function receiptsForRecordedMoney(
+  tenantId: number | null,
+  sources: ReceiptSource[],
+  opts: { send?: ReceiptSender } = {},
+): { receipts: Receipt[]; emailing: Promise<number> } {
+  if (tenantId == null || sources.length === 0) return { receipts: [], emailing: Promise.resolve(0) };
+  let issued: Receipt[] = [];
+  try {
+    issued = issueReceipts(getTenantDbById(tenantId), sources);
+  } catch (err) {
+    console.error("[receipts] issuing failed:", err);
+    return { receipts: [], emailing: Promise.resolve(0) };
+  }
+  const h = getTenantDbById(tenantId);
+  const notForBooking = issued.filter((r) => {
+    if (r.paymentId == null) return true;
+    const p = h.select({ appointmentId: payments.appointmentId }).from(payments).where(eq(payments.id, r.paymentId)).get();
+    return p?.appointmentId == null;
+  });
+  const emailing = autoEmail(tenantId, notForBooking, opts.send).catch((err) => {
+    console.error("[receipts] automatic emails failed:", err);
+    return 0;
+  });
+  return { receipts: issued, emailing };
+}
+
+/**
+ * The appointment was marked completed: its booking's cash, card or bank
+ * transfer receipts go out now (automatic receipts on, client has an email,
+ * not emailed before). Never throws.
+ */
+export async function receiptsForCompletedAppointment(tenantId: number | null, appointmentId: number, opts: { send?: ReceiptSender } = {}): Promise<number> {
+  if (tenantId == null) return 0;
+  try {
+    const h = getTenantDbById(tenantId);
+    const rows = h
+      .select({ id: payments.id })
+      .from(payments)
+      .where(and(eq(payments.appointmentId, appointmentId), inArray(payments.paymentMethod, ["cash", "card", "bank_transfer"])))
+      .all();
+    const list = issueReceipts(h, rows.map((p) => ({ kind: "payment" as const, id: p.id })));
+    return await autoEmail(tenantId, list, opts.send);
+  } catch (err) {
+    console.error(`[receipts] completion receipts for appointment ${appointmentId} failed:`, err);
+    return 0;
   }
 }
