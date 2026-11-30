@@ -39,6 +39,50 @@ export const CONVERSION_EVENT_LABEL: Record<ConversionEvent, string> = {
   CONTENT_VIEW: "Offer page views (the most signal, the least intent)",
 };
 
+/** What a Website leads campaign optimises for: enquiries (Lead), or page views when Meta is not counting leads. */
+export const WEBSITE_LEAD_EVENTS = ["LEAD", "CONTENT_VIEW"] as const;
+export type WebsiteLeadEvent = (typeof WEBSITE_LEAD_EVENTS)[number];
+
+/**
+ * The standard website events whose absence at Meta makes a Pixel campaign
+ * optimise for content views instead (lib/facebook/capi.ts checkMetaCounts
+ * finds them; Meta's health and wellness rules can drop them). Never
+ * renamed to get past Meta: the campaign optimises for an event Meta counts.
+ */
+const LOWER_FUNNEL: Record<string, string> = { InitiateCheckout: "checkouts", Purchase: "purchases", Lead: "enquiries" };
+
+/** The lower-funnel events, of those Meta is not counting. */
+export function blockedLowerFunnel(uncounted: readonly string[]): string[] {
+  return Object.keys(LOWER_FUNNEL).filter((e) => uncounted.includes(e));
+}
+
+/**
+ * A Sales or Website leads campaign's default conversion event for a
+ * business: View content (CONTENT_VIEW) while Meta is not counting its
+ * checkout, purchase or lead events, else none (Purchase / Lead as before).
+ * Meta does not let a published ad set's event change, so it has to be
+ * right when the ad set is made.
+ */
+export function defaultConversionEvent(objective: Objective, uncounted: readonly string[]): "CONTENT_VIEW" | null {
+  if (!PIXEL_OBJECTIVES.has(objective)) return null;
+  return blockedLowerFunnel(uncounted).length ? "CONTENT_VIEW" : null;
+}
+
+/** The one line the builder shows when it defaults to View content, or null. */
+export function conversionDefaultNote(objective: Objective, uncounted: readonly string[]): string | null {
+  if (!defaultConversionEvent(objective, uncounted)) return null;
+  const words = blockedLowerFunnel(uncounted).map((e) => LOWER_FUNNEL[e]);
+  const list = words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+  return `Meta is not counting ${list} from your site, so this optimises for people viewing the ${objective === "sales" ? "offer" : "page"}.`;
+}
+
+/** A plan with no conversion event chosen gets the business's default (the operator's choice always stands). */
+export function withConversionDefault(spec: CampaignSpec, uncounted: readonly string[]): CampaignSpec {
+  if (spec.conversionEvent) return spec;
+  const d = defaultConversionEvent(spec.objective, uncounted);
+  return d ? { ...spec, conversionEvent: d } : spec;
+}
+
 /** Objectives that send people to a website and are measured by the Pixel. */
 export const PIXEL_OBJECTIVES: ReadonlySet<Objective> = new Set<Objective>(["sales", "website_leads"]);
 
@@ -205,8 +249,12 @@ export interface CampaignSpec {
   messageDestination?: "messenger" | "instagram";
   /** Where the ads show. Absent = both (Meta places them). */
   platforms?: Platforms;
-  /** For "sales": what Meta optimises for (default PURCHASE). */
-  conversionEvent?: ConversionEvent;
+  /**
+   * What Meta optimises for. "sales": PURCHASE (default), INITIATED_CHECKOUT
+   * or CONTENT_VIEW. "website_leads": LEAD (default) or CONTENT_VIEW.
+   * Absent: the business default (withConversionDefault).
+   */
+  conversionEvent?: ConversionEvent | WebsiteLeadEvent;
   /**
    * One daily budget for the whole campaign (Meta's Advantage campaign budget),
    * in major units. Meta shares it across the ad sets, so the ad sets carry no
@@ -322,7 +370,14 @@ export function objectiveSettings(spec: CampaignSpec): {
         pixelEvent: spec.conversionEvent && (CONVERSION_EVENTS as readonly string[]).includes(spec.conversionEvent) ? spec.conversionEvent : "PURCHASE",
       };
     case "website_leads":
-      return { metaObjective: "OUTCOME_LEADS", optimizationGoal: "OFFSITE_CONVERSIONS", billingEvent: "IMPRESSIONS", destinationType: "WEBSITE", needsPagePromotedObject: false, pixelEvent: "LEAD" };
+      return {
+        metaObjective: "OUTCOME_LEADS",
+        optimizationGoal: "OFFSITE_CONVERSIONS",
+        billingEvent: "IMPRESSIONS",
+        destinationType: "WEBSITE",
+        needsPagePromotedObject: false,
+        pixelEvent: spec.conversionEvent === "CONTENT_VIEW" ? "CONTENT_VIEW" : "LEAD",
+      };
     case "awareness":
       return { metaObjective: "OUTCOME_AWARENESS", optimizationGoal: "REACH", billingEvent: "IMPRESSIONS", needsPagePromotedObject: false };
     case "traffic":

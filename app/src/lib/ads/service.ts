@@ -10,7 +10,7 @@ import { adCampaigns, clients } from "@/lib/db/schema";
 import { getCurrentTenant } from "@/lib/db/tenant";
 import { GRAPH_BASE, isConnectionRefused, metaApiError } from "@/lib/facebook/graph";
 import { noteGrantRefusal } from "@/lib/facebook/health";
-import { pixelFor } from "@/lib/facebook/capi";
+import { metaUncountedEvents, pixelFor } from "@/lib/facebook/capi";
 import { normEmail, normPhone, sha256 } from "@/lib/facebook/capiModel";
 import { controlSqlite } from "@/lib/db/control";
 import { getGrantToken, listAdAccounts, type AdAccountRow } from "@/lib/facebook/grants";
@@ -32,6 +32,8 @@ import {
   dropAdSet,
   META_STATUS,
   describeOptimisation,
+  isPublishedAdSet,
+  PUBLISHED_OPTIMISATION_REFUSAL,
   optimisationParams,
   PIXEL_EVENT_OF,
   sameAdAccount,
@@ -68,6 +70,7 @@ import {
   toMinorUnits,
   usesCampaignBudget,
   validateSpec,
+  withConversionDefault,
   type AdSpec,
   type CampaignSpec,
   type ConversionEvent,
@@ -580,9 +583,20 @@ function checkMarketingCampaign(id: number | null | undefined): void {
  * (ad_campaigns.campaign_id). On an update, undefined keeps the saved one
  * and null clears it.
  */
+/**
+ * A Sales or Website leads plan with no conversion event chosen gets this
+ * business's default: View content while Meta is not counting its checkout,
+ * purchase or lead events (lib/facebook/capi.ts metaUncountedEvents). Meta
+ * does not let a published ad set's event change, so it is set before launch.
+ */
+function withBusinessConversionDefault(spec: CampaignSpec): CampaignSpec {
+  return withConversionDefault(spec, metaUncountedEvents(getCurrentTenant().id));
+}
+
 export function createAdDraft(input: { adAccountId: string; spec: CampaignSpec; createdBy: string; marketingCampaignId?: number | null }): AdCampaignRow {
   requireAdAccount(input.adAccountId);
   checkMarketingCampaign(input.marketingCampaignId);
+  input = { ...input, spec: withBusinessConversionDefault(input.spec) };
   const row = db
     .insert(adCampaigns)
     .values({
@@ -607,6 +621,7 @@ export function updateAdDraft(id: number, input: { adAccountId?: string; spec: C
   }
   if (input.adAccountId) requireAdAccount(input.adAccountId);
   checkMarketingCampaign(input.marketingCampaignId);
+  input = { ...input, spec: withBusinessConversionDefault(input.spec) };
   update(id, {
     ...(input.marketingCampaignId !== undefined ? { campaignId: input.marketingCampaignId } : {}),
     adAccountId: input.adAccountId ?? current.adAccountId,
@@ -831,7 +846,7 @@ export async function launchAdCampaign(id: number): Promise<AdCampaignRow> {
   const token = requireToken();
   requireAdAccount(current.adAccountId);
   const page = adsPage();
-  let spec = current.spec;
+  let spec = withBusinessConversionDefault(current.spec);
   const acct = current.adAccountId;
   requirePlacementPossible(spec, page);
   // Sales and website-lead ads are measured by the business's Pixel.
@@ -1264,7 +1279,15 @@ export async function setAdSetsOptimisation(adSetIds: string[], target: AdSetOpt
   const result: OptimisationChangeResult = { done: [], failed: [] };
   for (const info of infos) {
     try {
-      const cur = await graph<{ optimization_goal?: string; promoted_object?: Record<string, unknown> }>("GET", info.id, token, { fields: "optimization_goal,promoted_object" });
+      const cur = await graph<{ optimization_goal?: string; promoted_object?: Record<string, unknown>; status?: string; effective_status?: string }>("GET", info.id, token, {
+        fields: "optimization_goal,promoted_object,status,effective_status",
+      });
+      // Meta refuses to change a published ad set's event ("You can't edit
+      // your pixel, conversion event ... after the ad set is published"), so
+      // it is refused here, before any write, with the way forward.
+      if (isPublishedAdSet(cur)) throw new AdsError(PUBLISHED_OPTIMISATION_REFUSAL);
+      const stats = await graph<{ data?: Array<{ impressions?: string }> }>("GET", `${info.id}/insights`, token, { fields: "impressions", date_preset: "maximum" });
+      if (isPublishedAdSet({ ...cur, impressions: Number(stats.data?.[0]?.impressions ?? 0) })) throw new AdsError(PUBLISHED_OPTIMISATION_REFUSAL);
       const p = optimisationParams(target, cur.promoted_object ?? null, fallbackPixel);
       if (!p.ok) throw new AdsError(p.error);
       await graph("POST", info.id, token, p.params);

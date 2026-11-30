@@ -544,6 +544,27 @@ export async function checkMetaCounts(tenantId: number, pixelId: string, now = D
   return { missing, error };
 }
 
+/** A count check older than this no longer decides anything (no events sent since, so nothing was checked). */
+const UNCOUNTED_FRESH_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * The events this business sends that Meta's own counts showed none of at
+ * the last daily check, across its Pixels (e.g. ["InitiateCheckout",
+ * "Purchase"]). The ads builder and Adonis default new Sales and Website
+ * leads ad sets to View content while checkouts, purchases or leads are in
+ * here (lib/ads/spec.ts defaultConversionEvent). Never throws.
+ */
+export function metaUncountedEvents(tenantId: number, now = Date.now()): string[] {
+  try {
+    const rows = controlSqlite
+      .prepare("SELECT meta_missing FROM capi_status WHERE tenant_id = ? AND meta_check_at >= ? AND meta_missing IS NOT NULL AND meta_missing != ''")
+      .all(tenantId, now - UNCOUNTED_FRESH_MS) as Array<{ meta_missing: string }>;
+    return [...new Set(rows.flatMap((r) => r.meta_missing.split(",").filter(Boolean)))].sort();
+  } catch {
+    return [];
+  }
+}
+
 /** The Domains screen of the site that uses this Pixel, where the tracking card is. */
 function trackingHref(tenantId: number, pixelId: string): string {
   try {

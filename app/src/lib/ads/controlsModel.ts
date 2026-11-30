@@ -239,3 +239,21 @@ export function optimisationParams(
   }
   return { ok: true, params: { optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: { ...base, custom_event_type: event } } };
 }
+
+/**
+ * Meta does not let a published ad set's conversion event or optimisation
+ * change ("You can't edit your pixel, conversion event, custom conversion or
+ * optimization for an ad set after the ad set is published"). The way
+ * forward is new ad sets with the same ads, built as a draft.
+ */
+export const PUBLISHED_OPTIMISATION_REFUSAL =
+  "Meta does not allow changing what a published ad set optimises for. I can build new ad sets with the same ads, saved as a draft.";
+
+const PUBLISHED_STATUSES = new Set(["ACTIVE", "PAUSED", "ARCHIVED", "DELETED"]);
+
+/** Published: on or paused (or archived, deleted) on Meta, or it has ever delivered (impressions). */
+export function isPublishedAdSet(o: { status?: string | null; effective_status?: string | null; impressions?: number | null }): boolean {
+  if (PUBLISHED_STATUSES.has(String(o.status ?? "").toUpperCase())) return true;
+  if (PUBLISHED_STATUSES.has(String(o.effective_status ?? "").toUpperCase())) return true;
+  return Number(o.impressions ?? 0) > 0;
+}

@@ -10,6 +10,9 @@
 //     Sales plan follows;
 //   - another account's ad set refuses the whole change and nothing is sent;
 //   - Meta's own refusal comes back as the error;
+//   - a published ad set (active, paused, or one that ever delivered) is
+//     refused before any write, with the new-ad-sets way forward, since Meta
+//     does not allow changing it; unpublished ad sets still change;
 //   - the tool is gated, Adonis's, and its card names the ad sets.
 import assert from "node:assert/strict";
 import Module from "node:module";
@@ -48,6 +51,11 @@ function ok(name: string, cond: boolean) {
   ok("params: keeps pixel and other keys, swaps the event", swap.ok && JSON.stringify(swap.params) === JSON.stringify({ optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: { pixel_id: "333", custom_event_type: "CONTENT_VIEW", smart_pse_enabled: true } }));
   ok("params: landing page views is a goal only", (() => { const r = m.optimisationParams("landing_page_views", { pixel_id: "333" }, null); return r.ok && JSON.stringify(r.params) === JSON.stringify({ optimization_goal: "LANDING_PAGE_VIEWS" }); })());
   ok("params: no pixel anywhere refused", !m.optimisationParams("purchase", null, null).ok);
+  ok("published: active", m.isPublishedAdSet({ status: "ACTIVE" }));
+  ok("published: paused", m.isPublishedAdSet({ status: "PAUSED", effective_status: "ADSET_PAUSED" }));
+  ok("published: ever delivered", m.isPublishedAdSet({ status: "DRAFT", impressions: 12 }));
+  ok("unpublished: no status, never delivered", !m.isPublishedAdSet({ status: "DRAFT", impressions: 0 }));
+  ok("refusal names the way forward", /build new ad sets with the same ads, saved as a draft/.test(m.PUBLISHED_OPTIMISATION_REFUSAL));
   ok("params: fallback pixel used", (() => { const r = m.optimisationParams("purchase", null, "444"); return r.ok && (r.params.promoted_object as { pixel_id: string }).pixel_id === "444"; })());
 
   // ── against a faked Meta ──
@@ -76,13 +84,21 @@ function ok(name: string, cond: boolean) {
     }
   };
 
-  // Ad sets 600/601 on act_77 in campaign 500 (ours); 901 on someone else's account.
+  // Ad sets 600/601 on act_77 in campaign 500 (ours, not yet published: a
+  // stand-in status, as Meta has none for a draft); 700/701 published (active,
+  // paused); 702 unpublished by status but has delivered; 901 on someone
+  // else's account.
   const promoted = { pixel_id: "333", custom_event_type: "INITIATED_CHECKOUT", smart_pse_enabled: true };
   const objects: Record<string, Record<string, unknown>> = {
-    "600": { id: "600", name: "Massage - women", account_id: "77", campaign_id: "500", optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: promoted },
-    "601": { id: "601", name: "HBOT - women", account_id: "77", campaign_id: "500", optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: promoted },
+    "600": { id: "600", name: "Massage - women", account_id: "77", campaign_id: "500", optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: promoted, status: "DRAFT", effective_status: "DRAFT" },
+    "601": { id: "601", name: "HBOT - women", account_id: "77", campaign_id: "500", optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: promoted, status: "DRAFT", effective_status: "DRAFT" },
+    "700": { id: "700", name: "Infrared - men", account_id: "77", campaign_id: "510", optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: promoted, status: "ACTIVE", effective_status: "ACTIVE" },
+    "701": { id: "701", name: "Infrared - women", account_id: "77", campaign_id: "510", optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: promoted, status: "PAUSED", effective_status: "PAUSED" },
+    "702": { id: "702", name: "Delivered once", account_id: "77", campaign_id: "510", optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: promoted, status: "DRAFT", effective_status: "DRAFT" },
     "901": { id: "901", name: "not ours", account_id: "99", campaign_id: "900", optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: promoted },
   };
+  const impressions: Record<string, number> = { "702": 340 };
+  const insightsAsked: string[] = [];
   const posts: Array<{ id: string; body: Record<string, string> }> = [];
   let refuseNextPost: string | null = null;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -99,6 +115,10 @@ function ok(name: string, cond: boolean) {
       delete body.access_token;
       posts.push({ id, body });
       return json({ success: true });
+    }
+    if (url.pathname.split("/").filter(Boolean)[2] === "insights") {
+      insightsAsked.push(id);
+      return json({ data: [{ impressions: String(impressions[id] ?? 0) }] });
     }
     const o = objects[id];
     if (!o) return json({ error: { message: "Unsupported get request", code: 100 } }, 400);
@@ -148,6 +168,20 @@ function ok(name: string, cond: boolean) {
       ok("switch: nothing else sent", posts.every((p) => Object.keys(p.body).sort().join(",") === "optimization_goal,promoted_object"));
       ok("switch: result says from and to", r.changed.length === 2 && r.changed[0].change === "from Initiate checkout to View content" && /2 ad sets now optimise for View content/.test(r.result));
       ok("switch: saved Sales plan follows", getAdCampaign(cid)!.spec.conversionEvent === "CONTENT_VIEW");
+
+      // published ad sets: refused before any write, with the way forward
+      posts.length = 0;
+      const pub = JSON.parse((await tools.executeTool("set_ad_set_conversion_event", { adSetIds: ["700", "701"], event: "view_content" }, ctx)).text) as { error?: string };
+      ok("published: refused with the plain reason", pub.error === m.PUBLISHED_OPTIMISATION_REFUSAL);
+      ok("published: nothing posted", posts.length === 0);
+      ok("published: active/paused decided from the status, no delivery lookup", !insightsAsked.includes("700") && !insightsAsked.includes("701"));
+      const delivered = JSON.parse((await tools.executeTool("set_ad_set_conversion_event", { adSetIds: ["702"], event: "view_content" }, ctx)).text) as { error?: string };
+      ok("ever delivered: refused", delivered.error === m.PUBLISHED_OPTIMISATION_REFUSAL && posts.length === 0);
+      const mixed = JSON.parse((await tools.executeTool("set_ad_set_conversion_event", { adSetIds: ["700", "600"], event: "view_content" }, ctx)).text) as { changed: Array<{ id: string }>; notChanged: Array<{ id: string; error: string }> };
+      ok("mixed: the unpublished one changes", mixed.changed.map((c) => c.id).join(",") === "600" && posts.length === 1 && posts[0].id === "600");
+      ok("mixed: the published one says why", mixed.notChanged.length === 1 && mixed.notChanged[0].id === "700" && mixed.notChanged[0].error === m.PUBLISHED_OPTIMISATION_REFUSAL);
+      ok("tool description says published ad sets are refused", /UNPUBLISHED/.test(tools.TOOLS.find((t) => t.name === "set_ad_set_conversion_event")?.description ?? ""));
+      ok("Adonis offers new ad sets", /build new ad sets with the same ads/.test(SPECIALISTS.orchestrator.basePlaybook));
 
       // only one ad set of the plan: the plan's single event is left alone
       posts.length = 0;
