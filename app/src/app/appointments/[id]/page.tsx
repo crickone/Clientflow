@@ -213,7 +213,8 @@ export default async function AppointmentDetail(
                         <span style={{ color: "var(--text-secondary)", marginLeft: 8 }}>{p.redemption.detail}</span>
                       ) : null}
                     </td>
-                    <td className="dt-num">{formatEur(p.amountEur)}</td>
+                    {/* A prepaid session or voucher takes nothing today: the money was counted when it was bought (see the detail). */}
+                    <td className="dt-num">{p.redemption && !p.amountEur ? "Prepaid" : formatEur(p.amountEur)}</td>
                     <td>{formatDate(p.createdAt)}</td>
                   </tr>
                 ))}
