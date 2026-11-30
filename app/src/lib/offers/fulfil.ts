@@ -5,7 +5,7 @@ import { and, desc, eq, gte, isNotNull, ne, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { runWithTenant } from "@/lib/db/tenant";
-import { leads, offerOrders, packages, payments } from "@/lib/db/schema";
+import { activityLog, leads, offerOrders, packages, payments } from "@/lib/db/schema";
 import { getCampaign, getCampaignLandingUrl } from "@/lib/campaigns/store";
 import { ACCESS_PARAM, getOfferAccessKey } from "./access";
 import { cancelSequences, enrolLeadInSequence } from "@/lib/automations/nurture";
@@ -403,8 +403,10 @@ export async function recoverAbandonedCheckout(tenantId: number, session: Checko
       const offer = getOffer(order.offerId);
       if (!offer) return;
       if (email && db.select({ id: offerOrders.id }).from(offerOrders).where(sql`${offerOrders.offerId} = ${offer.id} and ${offerOrders.status} = 'paid' and lower(${offerOrders.email}) = ${email}`).get()) return;
+      // A repeat of this order's expiry (Stripe retries a webhook) changes nothing.
+      if (abandonedCheckoutLogged(order.id)) return;
       const campaign = offer.campaignId ? getCampaign(offer.campaignId) : null;
-      const { lead, created, reopened } = upsertLead({
+      const { lead } = upsertLead({
         source: "checkout",
         sourceLeadId: `checkout:${offer.id}:${email ?? phone}`,
         campaign: campaign?.name ?? offer.title,
@@ -415,9 +417,11 @@ export async function recoverAbandonedCheckout(tenantId: number, session: Checko
         notes: `Started checkout for ${offer.title} (${formatEur(order.amountCents)}) but did not pay.`,
         arrival: parseArrival(order.arrival),
       });
-      // A repeat of this checkout changes nothing; the same person enquiring
-      // again (an older lead put back in play) is followed up as a new one.
-      if (!created && !reopened) return;
+      // Every unfinished order gets the follow-up: a new lead, the same person
+      // already a lead (any card, open or reopened: created false, samePerson
+      // true), or someone who left this offer's checkout before (found by the
+      // checkout id, samePerson false). A sequence still running is not
+      // started twice (ifNotActive).
       let offerLink: string | null = null;
       if (campaign) {
         const url = await getCampaignLandingUrl(campaign.slug);
@@ -430,6 +434,17 @@ export async function recoverAbandonedCheckout(tenantId: number, session: Checko
   } catch (err) {
     console.error(`[offers] abandoned checkout follow-up for tenant ${tenantId} failed:`, err);
   }
+}
+
+/** True when this order's unfinished checkout was already followed up (its activity entry). */
+function abandonedCheckoutLogged(orderId: number): boolean {
+  return (
+    db
+      .select({ id: activityLog.id })
+      .from(activityLog)
+      .where(and(eq(activityLog.type, "offer_checkout_abandoned"), sql`json_extract(${activityLog.meta}, '$.orderId') = ${orderId}`))
+      .get() != null
+  );
 }
 
 async function sendConfirmation(

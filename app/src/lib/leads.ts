@@ -1,7 +1,7 @@
 import "server-only";
-import { and, desc, eq, inArray, isNotNull, like, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, like, or, sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
-import { automationQueue, leadMessages, leadSourceRefs, leads, pipelineStages, type Lead, type LeadMessage } from "./db/schema";
+import { activityLog, automationQueue, leadMessages, leadSourceRefs, leads, pipelineStages, type Lead, type LeadMessage } from "./db/schema";
 import type { MessageMedia } from "./inbox/mediaModel";
 import { normalizePhone } from "./whatsapp/phone";
 import { splitFullName } from "./humanName";
@@ -23,9 +23,10 @@ import { alertNewLead } from "./leadFlows/alerts";
 import type { ConsentSource } from "./leadFlows/consentModel";
 import { currentStageRecord, writeStageId } from "./pipeline/stage";
 import { logActivity } from "./queries";
-import { emailKey, findSamePerson, phoneTail } from "./people/samePersonModel";
+import { emailKey, findSamePerson, firstNamesCompatible, phoneTail } from "./people/samePersonModel";
 import { DM_LEAD_SOURCES, SAME_ENQUIRY_WINDOW_MS } from "./leads/sameEnquiryModel";
-import { enquirySourceLabel, reenquiryMove } from "./leads/reenquiryModel";
+import { enquirySourceLabel, isContactDerivedRef, isPairedReenquiry, reenquiryMove } from "./leads/reenquiryModel";
+import { stopFlows } from "./leadFlows/runs";
 
 export type LeadStatus = "new" | "contacted" | "replied" | "booked" | "lost";
 
@@ -105,12 +106,7 @@ export function upsertLead(input: NormalizedLeadInput): UpsertLeadResult {
   }
 
   if (sourceLeadId) {
-    const existing =
-      db
-        .select()
-        .from(leads)
-        .where(and(eq(leads.source, source), eq(leads.sourceLeadId, sourceLeadId)))
-        .get() ?? leadBySourceRef(source, sourceLeadId);
+    const existing = leadForSourceId(source, sourceLeadId, firstName);
     if (existing) {
       if (input.marketingConsent && existing.marketingConsentAt == null) recordIntakeConsent(existing.id, input.marketingConsent, { liftUnsubscribe: false });
       return { lead: existing, created: false, reopened: false, samePerson: false };
@@ -162,6 +158,27 @@ export function upsertLead(input: NormalizedLeadInput): UpsertLeadResult {
   return { lead, created: true, reopened: false, samePerson: false };
 }
 
+/**
+ * The lead `(source, sourceLeadId)` already is: on the lead itself, else as an
+ * earlier enquiry of it (lead_source_refs). An id built from contact details
+ * (lib/leads/reenquiryModel isContactDerivedRef: "website:<email>") is shared
+ * by a household, so it only counts when the first names are compatible; else
+ * undefined, and upsertLead goes on to the same-person search.
+ */
+function leadForSourceId(source: string, sourceLeadId: string, firstName: string | null | undefined): Lead | undefined {
+  const fits = (l: Lead) => !isContactDerivedRef(sourceLeadId) || firstNamesCompatible(firstName, l.firstName);
+  const own = db
+    .select()
+    .from(leads)
+    .where(and(eq(leads.source, source), eq(leads.sourceLeadId, sourceLeadId)))
+    .orderBy(leads.id)
+    .all()
+    .find(fits);
+  if (own) return own;
+  const ref = leadBySourceRef(source, sourceLeadId);
+  return ref && fits(ref) ? ref : undefined;
+}
+
 /** The lead an earlier enquiry `(source, sourceLeadId)` joined (lead_source_refs), or undefined. */
 function leadBySourceRef(source: string, sourceLeadId: string): Lead | undefined {
   const ref = db
@@ -172,9 +189,14 @@ function leadBySourceRef(source: string, sourceLeadId: string): Lead | undefined
   return ref ? getLead(ref.leadId) : undefined;
 }
 
-/** Remember that `(source, sourceLeadId)` is this lead, so a repeat delivery of it is a no-op. */
+/**
+ * Remember that `(source, sourceLeadId)` is this lead, so a repeat delivery of
+ * it is a no-op. Only provider ids: an id built from contact details names an
+ * email or phone, not a person, and kept here it would send the next person
+ * sharing it to this lead.
+ */
 function recordSourceRef(source: string | null, sourceLeadId: string | null, leadId: number): void {
-  if (!source || !sourceLeadId) return;
+  if (!source || !sourceLeadId || isContactDerivedRef(sourceLeadId)) return;
   db.insert(leadSourceRefs).values({ source, sourceLeadId, leadId }).onConflictDoNothing().run();
 }
 
@@ -284,16 +306,22 @@ function reuseSamePersonLead(
   const notes = nz(input.notes);
   // An Inbox-only conversation never enquired before: this is its first enquiry.
   const firstEnquiry = existing.inboxOnly && existing.stageId == null;
-  appendLeadNotes(id, `Enquired ${firstEnquiry ? "" : "again "}via ${label} on ${new Date().toISOString().slice(0, 10)}${notes ? `: ${notes.replace(/\s*\n\s*/g, " · ")}` : ""}`);
+  // A lead ad and its Messenger copy are one enquiry: the second half is not noted or logged again.
+  const paired = !firstEnquiry && pairedWithLoggedEnquiry(id, ctx.source);
+  if (!paired) {
+    appendLeadNotes(id, `Enquired ${firstEnquiry ? "" : "again "}via ${label} on ${new Date().toISOString().slice(0, 10)}${notes ? `: ${notes.replace(/\s*\n\s*/g, " · ")}` : ""}`);
+  }
   const campaign = nz(input.campaign);
   const actor = input.actor ?? "system";
   const forCampaign = ctx.boardAsked || (CAMPAIGN_SOURCES.has(ctx.source) && campaign != null);
 
   // Only in the Inbox so far: this enquiry makes it a lead, with a new lead's welcome.
   if (firstEnquiry) {
-    if (ctx.sourceLeadId) recordSourceRef(existing.source, existing.sourceLeadId, id);
+    const sourceLeadId = ctx.sourceLeadId ?? existing.sourceLeadId;
+    // The conversation's own pair (a Messenger "<page>:<psid>") stays findable when the lead takes another source.
+    if (existing.source !== ctx.source || existing.sourceLeadId !== sourceLeadId) recordSourceRef(existing.source, existing.sourceLeadId, id);
     db.update(leads)
-      .set({ source: ctx.source, sourceLeadId: ctx.sourceLeadId ?? existing.sourceLeadId, campaign: campaign ?? existing.campaign, pipelineId: ctx.pipelineId, updatedAt: new Date() })
+      .set({ source: ctx.source, sourceLeadId, campaign: campaign ?? existing.campaign, pipelineId: ctx.pipelineId, updatedAt: new Date() })
       .where(eq(leads.id, id))
       .run();
     addToPipeline(id, actor);
@@ -313,11 +341,19 @@ function reuseSamePersonLead(
     if (wasInboxOnly) {
       adoptEnquiryRef(lead, ctx.source, ctx.sourceLeadId);
       enrolInCallFlow(fresh());
+    } else if (ctx.source === "facebook" && ctx.sourceLeadId && !(lead.source === "facebook" && lead.sourceLeadId)) {
+      // A lead ad on a card with no lead-ad id of its own (its Messenger copy
+      // came first and reopened it): the card takes the leadgen id, so Meta
+      // conversion events (lib/facebook/capi.ts queueCrmStage) are sent for it.
+      adoptEnquiryRef(lead, ctx.source, ctx.sourceLeadId);
     } else recordSourceRef(ctx.source, ctx.sourceLeadId, id);
-    void logActivity("lead.reenquiry", `Enquired again via ${label}`, { leadId: id, source: ctx.source });
+    if (!paired) void logActivity("lead.reenquiry", `Enquired again via ${label}`, { leadId: id, source: ctx.source });
     return { lead: fresh(), created: false, reopened: wasInboxOnly, samePerson: true };
   }
   adoptEnquiryRef(lead, ctx.source, ctx.sourceLeadId);
+  // Its parked flows end here (Long-term nurture, a lost lead's last messages):
+  // the entry column's flow and the new-lead sequence start below.
+  stopFlows(id, "enquired again", "all");
 
   db.update(leads)
     .set({
@@ -332,7 +368,7 @@ function reuseSamePersonLead(
   const entryName = entryStageName(ctx.pipelineId, entryId);
   // The entry column's flow starts here (lib/leadFlows/columnEntry.ts), as for a lead that just came in.
   writeStageId(id, entryId, `Enquired again via ${label}: moved to ${entryName}`, "system");
-  void logActivity("lead.reenquiry", `Enquired again via ${label}`, { leadId: id, source: ctx.source, movedTo: entryName });
+  if (!paired) void logActivity("lead.reenquiry", `Enquired again via ${label}`, { leadId: id, source: ctx.source, movedTo: entryName });
   const moved = fresh();
   // Told and followed up as a new enquiry: the alerts name this enquiry's
   // source; a follow-up sequence already running is not started twice.
@@ -343,6 +379,29 @@ function reuseSamePersonLead(
   notifyNewLead(asEnquiry, input.actor, { again: true });
   alertNewLead(asEnquiry, input.actor, { again: true });
   return { lead: moved, created: false, reopened: true, samePerson: true };
+}
+
+/**
+ * True when this enquiry is the other half of one already logged on the lead
+ * in the last 24 hours (a lead ad and its Messenger or Instagram copy,
+ * lib/leads/reenquiryModel isPairedReenquiry).
+ */
+function pairedWithLoggedEnquiry(leadId: number, source: string, now = Date.now()): boolean {
+  const since = new Date(now - SAME_ENQUIRY_WINDOW_MS);
+  return db
+    .select({ meta: activityLog.meta, createdAt: activityLog.createdAt })
+    .from(activityLog)
+    .where(and(eq(activityLog.type, "lead.reenquiry"), gte(activityLog.createdAt, since), sql`json_extract(${activityLog.meta}, '$.leadId') = ${leadId}`))
+    .all()
+    .some((a) => {
+      let earlier: string | null = null;
+      try {
+        earlier = (JSON.parse(a.meta ?? "{}") as { source?: string }).source ?? null;
+      } catch {
+        return false;
+      }
+      return isPairedReenquiry(source, { source: earlier, at: a.createdAt.getTime() }, now, SAME_ENQUIRY_WINDOW_MS);
+    });
 }
 
 function entryStageName(pipelineId: number, stageId: number): string {

@@ -164,9 +164,11 @@ export async function POST(req: Request) {
           : `Repeat website enquiry: ${data.name}`,
       { leadId: lead.id, programme: data.programme, siteId: claim.siteId, created, reopened, about: data.about },
     );
-    // Meta Conversions API: a NEW lead, from a visitor who accepted
-    // advertising cookies, is queued as a Lead event (lib/facebook/capi.ts).
-    if (created) {
+    // Meta Conversions API: a new lead, or the same person on file enquiring
+    // again (an older lead, a GoHighLevel import), from a visitor who accepted
+    // advertising cookies, is queued as a Lead event (lib/facebook/capi.ts),
+    // a re-enquiry under its own event id.
+    if (created || samePerson) {
       queueWebsiteLead({
         tenantId: claim.tenantId,
         siteId: claim.siteId,
@@ -174,6 +176,7 @@ export async function POST(req: Request) {
         person: { email: lead.email, phone: lead.phone, firstName: lead.firstName, lastName: lead.lastName },
         ctx: adContextFromRequest(req),
         contentName: "Website enquiry",
+        reenquiryAt: created ? null : Date.now(),
       });
     } else {
       console.log(`[capi] tenant ${claim.tenantId} lead ${lead.id}: no Lead event, a repeat enquiry from a contact already on the board`);

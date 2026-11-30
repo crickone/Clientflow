@@ -21,26 +21,31 @@ export async function addContactAsLeadAction(from: { kind: "inbox" | "whatsapp" 
   if (!Number.isInteger(from.id) || from.id <= 0) return { ok: false, error: "This contact was not found." };
   let leadId: number | null = null;
   let label = "";
+  // Only a lead that is new on the board is logged as one; an existing lead is just opened.
+  let created = false;
   if (from.kind === "inbox") {
     const r = addToPipeline(from.id, "user");
     if (!r) return { ok: false, error: "This contact was not found." };
     leadId = r.lead.id;
+    created = r.added;
     label = [r.lead.firstName, r.lead.lastName].filter(Boolean).join(" ") || r.lead.phone || "";
   } else if (from.kind === "whatsapp") {
     const w = db.select().from(schema.whatsappContacts).where(eq(schema.whatsappContacts.id, from.id)).get();
     if (!w) return { ok: false, error: "This contact was not found." };
-    const { lead } = upsertLead({ source: "whatsapp", sourceLeadId: `wa:${w.phone}`, phone: `+${w.phone}`, fullName: w.name, actor: "user" });
-    leadId = lead.id;
+    const r = upsertLead({ source: "whatsapp", sourceLeadId: `wa:${w.phone}`, phone: `+${w.phone}`, fullName: w.name, actor: "user" });
+    leadId = r.lead.id;
+    created = r.created;
     label = w.name || `+${w.phone}`;
   } else {
     const m = db.select().from(schema.contacts).where(eq(schema.contacts.id, from.id)).get();
     if (!m) return { ok: false, error: "This contact was not found." };
     const email = m.email.trim().toLowerCase();
-    const { lead } = upsertLead({ source: "email", sourceLeadId: `email:${email}`, email, phone: m.phone, fullName: m.name, actor: "user" });
-    leadId = lead.id;
+    const r = upsertLead({ source: "email", sourceLeadId: `email:${email}`, email, phone: m.phone, fullName: m.name, actor: "user" });
+    leadId = r.lead.id;
+    created = r.created;
     label = m.name || email;
   }
-  await logActivity("lead.new", `Lead added from Contacts: ${label}`.trim(), { leadId });
+  if (created) await logActivity("lead.new", `Lead added from Contacts: ${label}`.trim(), { leadId });
   revalidatePath("/contacts");
   revalidatePath("/leads");
   return { ok: true, leadId };

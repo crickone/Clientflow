@@ -103,6 +103,17 @@ const requireLocal = createRequire(import.meta.url);
     assert.equal(rows().length, 1, "one event per lead");
     assert.ok(!String(rows()[0].payload).includes("jo@example"), "stored already hashed");
 
+    // The same person enquiring again: a Lead event of its own (Meta would drop a repeat of the
+    // first id), once per day however often they submit.
+    assert.equal(capi.websiteLeadEventId(tid, 2), `lead-${tid}-2`, "a new lead's event id");
+    const reAt = Date.parse("2030-03-04T10:00:00Z");
+    assert.equal(capi.websiteLeadEventId(tid, 2, reAt), `lead-${tid}-2-20300304`, "a re-enquiry's event id names its day");
+    for (let i = 0; i < 2; i++) {
+      capi.queueWebsiteLead({ tenantId: tid, siteId: site.id, leadId: 2, person: { email: "jo@example.ie" }, ctx: ctx(true), contentName: "Website enquiry", reenquiryAt: reAt + i * 60_000 });
+    }
+    assert.equal(rows("event_name = 'Lead'").length, 2, "the re-enquiry is queued once, beside the first event");
+    controlSqlite.prepare("DELETE FROM capi_events WHERE tenant_id = ? AND event_key = ?").run(tid, `lead-${tid}-2-20300304`);
+
     // Purchase: context remembered at checkout, sent with the browser's event id.
     capi.rememberCheckoutContext(tid, 7, ctx(true));
     capi.queuePurchase({ tenantId: tid, orderId: 7, valueCents: 6400, currency: "eur", person: { email: "buyer@example.ie" }, contentName: "Black Friday massage" });

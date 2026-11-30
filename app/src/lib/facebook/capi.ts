@@ -148,14 +148,29 @@ function safely(label: string, fn: () => void): void {
   }
 }
 
-/** A new lead from the website or a campaign page. */
-export function queueWebsiteLead(opts: { tenantId: number; siteId?: number | null; leadId: number; person: Person; ctx: AdContext; contentName: string }): void {
+/**
+ * The Lead event's id: `lead-<tenant>-<lead>` for a new lead, and for the same
+ * person enquiring again `lead-<tenant>-<lead>-<day>` (YYYYMMDD), so Meta does
+ * not drop it as a copy of the lead's first event, while a double submit the
+ * same day is still one event. No browser Pixel Lead event shares these ids:
+ * the Lead event is sent from the server only.
+ */
+export function websiteLeadEventId(tenantId: number, leadId: number, reenquiryAt?: number | null): string {
+  const base = `lead-${tenantId}-${leadId}`;
+  return reenquiryAt == null ? base : `${base}-${new Date(reenquiryAt).toISOString().slice(0, 10).replace(/-/g, "")}`;
+}
+
+/**
+ * A new lead from the website or a campaign page, or the same person
+ * enquiring again there (`reenquiryAt`: when, see websiteLeadEventId).
+ */
+export function queueWebsiteLead(opts: { tenantId: number; siteId?: number | null; leadId: number; person: Person; ctx: AdContext; contentName: string; reenquiryAt?: number | null }): void {
   safely(`lead ${opts.leadId}`, () => {
     // Every skip says why, so "nothing reached Meta" is answerable from the logs.
     if (!opts.ctx.consent) return void console.log(`[capi] tenant ${opts.tenantId} lead ${opts.leadId}: not sent, the visitor had not accepted advertising cookies`);
     const target = pixelFor(opts.tenantId, opts.siteId);
     if (!target) return void console.log(`[capi] tenant ${opts.tenantId} lead ${opts.leadId}: not sent, no Meta Pixel on the website`);
-    const eventId = `lead-${opts.tenantId}-${opts.leadId}`;
+    const eventId = websiteLeadEventId(opts.tenantId, opts.leadId, opts.reenquiryAt);
     enqueue(
       opts.tenantId,
       target,

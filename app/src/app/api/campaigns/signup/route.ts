@@ -131,7 +131,7 @@ export async function POST(req: NextRequest) {
     // is non-empty, so this key is always meaningful (never "landing:<id>:").
     const sourceLeadId = `landing:${claim.campaignId}:${(email || phone || "").toLowerCase()}`;
 
-    const { lead, created } = upsertLead({
+    const { lead, created, samePerson } = upsertLead({
       source: "landing",
       sourceLeadId,
       campaign: campaign.name,
@@ -144,15 +144,17 @@ export async function POST(req: NextRequest) {
       notes: message || null,
       arrival: parseArrival(bodyObj.arrival),
     });
-    // Meta Conversions API: a new sign-up from a visitor who accepted
-    // advertising cookies is queued as a Lead event (lib/facebook/capi.ts).
-    if (created) {
+    // Meta Conversions API: a new sign-up, or the same person already a lead
+    // signing up, from a visitor who accepted advertising cookies, is queued
+    // as a Lead event (lib/facebook/capi.ts), a re-enquiry under its own id.
+    if (created || samePerson) {
       queueWebsiteLead({
         tenantId: claim.tenantId,
         leadId: lead.id,
         person: { email: lead.email, phone: lead.phone, firstName: lead.firstName, lastName: lead.lastName },
         ctx: adContextFromRequest(req),
         contentName: campaign.name,
+        reenquiryAt: created ? null : Date.now(),
       });
     }
 

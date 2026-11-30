@@ -73,3 +73,37 @@ export function enquirySourceLabel(source: string | null | undefined): string {
   const s = (source ?? "").trim().toLowerCase();
   return SOURCE_LABEL[s] ?? (s || "an enquiry");
 }
+
+/**
+ * Source ids the app builds from a person's contact details (the website
+ * form's `website:<email>`, a campaign page's `landing:<id>:<email>`, an
+ * unfinished checkout's `checkout:<offer>:<email>`, a contact's `wa:<phone>`
+ * or `email:<email>`). A household shares them, so they say "this email",
+ * never "this person": a match on one needs a compatible first name too, and
+ * they are not kept as earlier enquiries (lead_source_refs). Provider ids (a
+ * Meta leadgen id, a Messenger "<page>:<psid>", an order id, a GoHighLevel
+ * contact id) name one person and are kept.
+ */
+const CONTACT_REF_PREFIXES = ["website:", "landing:", "checkout:", "wa:", "email:"] as const;
+
+export function isContactDerivedRef(sourceLeadId: string | null | undefined): boolean {
+  const id = (sourceLeadId ?? "").trim().toLowerCase();
+  return CONTACT_REF_PREFIXES.some((p) => id.startsWith(p));
+}
+
+/** A lead ad and its Messenger or Instagram copy are one enquiry when they arrive within the pairing window. */
+const PAIRED_SOURCES: Readonly<Record<string, readonly string[]>> = {
+  facebook: ["messenger", "instagram"],
+  messenger: ["facebook"],
+  instagram: ["facebook"],
+};
+
+/**
+ * True when an "Enquired again" from `source` is the other half of one
+ * already logged from `earlierSource` within `windowMs` (a lead ad and its
+ * Messenger copy): the enquiry is logged once.
+ */
+export function isPairedReenquiry(source: string, earlier: { source: string | null | undefined; at: number }, now: number, windowMs: number): boolean {
+  if (now - earlier.at > windowMs) return false;
+  return (PAIRED_SOURCES[source] ?? []).includes(earlier.source ?? "");
+}
