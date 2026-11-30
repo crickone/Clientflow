@@ -11,11 +11,12 @@ import { Badge } from "@/components/ui/Badge";
 import { Card, CardLabel, CardValue } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
-import { refreshAdInsightsAction, setAdCampaignStatusAction, setAdPlacementsAction, setAdSetBudgetAction, setCampaignBudgetAction } from "@/app/marketing/ads/actions";
+import { refreshAdInsightsAction, setAdCampaignStatusAction, setAdMarketingCampaignAction, setAdPlacementsAction, setAdSetBudgetAction, setCampaignBudgetAction } from "@/app/marketing/ads/actions";
 import type { AdInsights } from "@/lib/ads/service";
 import { adSetFigures } from "@/lib/ads/listFigures";
 import { PLATFORM_LABEL, PLATFORMS, type Platforms } from "@/lib/ads/spec";
 import { Segmented } from "./builder/controls";
+import { selectStyle, type BuilderMarketingCampaign } from "./AdCampaignBuilder";
 import { AD_STATUS, money, shownStatus } from "./status";
 
 /**
@@ -37,6 +38,8 @@ export function AdCampaignDetail({
   adAccountId,
   metaCampaignId,
   platforms,
+  marketingCampaigns = [],
+  marketingCampaignId = null,
 }: {
   id: number;
   status: string;
@@ -52,6 +55,9 @@ export function AdCampaignDetail({
   adAccountId: string;
   metaCampaignId: string | null;
   platforms: Platforms;
+  /** Marketing campaigns, for "Part of campaign". */
+  marketingCampaigns?: BuilderMarketingCampaign[];
+  marketingCampaignId?: number | null;
 }) {
   const router = useRouter();
   const confirm = useConfirm();
@@ -59,6 +65,7 @@ export function AdCampaignDetail({
   const [budgets, setBudgets] = useState(adSets.map((s) => String(s.dailyBudget)));
   const [shared, setShared] = useState(String(campaignBudget ?? ""));
   const [where, setWhere] = useState<Platforms>(platforms);
+  const [partOf, setPartOf] = useState<number | null>(marketingCampaignId);
   const st = AD_STATUS[shownStatus(status, insights?.reviewState)] ?? AD_STATUS.draft;
 
   function refresh(quiet = false) {
@@ -145,6 +152,20 @@ export function AdCampaignDetail({
       const r = await setAdPlacementsAction(id, where);
       if (!r.ok) return void toast.error(r.error);
       toast.success(`Now shows on ${PLATFORM_LABEL[where]}`);
+      router.refresh();
+    });
+  }
+
+  function savePartOf(next: number | null) {
+    const was = partOf;
+    setPartOf(next);
+    start(async () => {
+      const r = await setAdMarketingCampaignAction(id, next);
+      if (!r.ok) {
+        setPartOf(was);
+        return void toast.error(r.error);
+      }
+      toast.success(next == null ? "No longer part of a campaign" : "Saved");
       router.refresh();
     });
   }
@@ -267,6 +288,30 @@ export function AdCampaignDetail({
               Save
             </Button>
           </div>
+        </Card>
+      )}
+
+      {marketingCampaigns.length > 0 && (
+        <Card style={{ padding: 20, display: "grid", gap: 12 }}>
+          <CardLabel>Part of campaign (optional)</CardLabel>
+          <div style={{ maxWidth: 360 }}>
+            <select
+              id="ad-part-of"
+              aria-label="Part of campaign"
+              style={selectStyle}
+              value={partOf ?? ""}
+              disabled={busy}
+              onChange={(e) => savePartOf(e.target.value ? Number(e.target.value) : null)}
+            >
+              <option value="">None</option>
+              {marketingCampaigns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>Its lead-form leads and ad spend show on that campaign&apos;s page. Leads that came in before stay where they are.</span>
         </Card>
       )}
 

@@ -7,6 +7,7 @@ import {
   createAdDraft,
   getAdCampaign,
   launchAdCampaign,
+  linkMetaCampaign,
   listCampaignAdsLive,
   setAdSetsEndDate,
   setMetaStatus,
@@ -40,7 +41,8 @@ import { getCampaign } from "@/lib/campaigns/store";
  * campaigns, searching audiences, pulling results. Every write goes through
  * the approval gate (WRITE_TOOL_META): saving a draft, launching, pausing /
  * resuming / archiving, changing a budget, adding an ad to a campaign
- * (live ones included) and changing where a campaign shows. Launching,
+ * (live ones included), changing where a campaign shows and linking a Meta
+ * campaign to a marketing campaign (link_ad_campaign). Launching,
  * resuming, a budget change and an ad added to a live campaign spend the
  * business's money on its own ad account.
  */
@@ -316,6 +318,21 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
         names: { type: "array", items: { type: "string" }, description: "The ad sets' names, same order, for the approval card." },
       },
       required: ["adSetIds", "endAt"],
+    },
+  },
+  {
+    name: "link_ad_campaign",
+    description:
+      "Make a Meta campaign part of a marketing campaign, so its lead-form leads land on that campaign's board and its ad spend counts on the campaign page. Works for any campaign on the business's ad account, launched here or made in Meta Ads Manager (Meta ids from list_campaign_ads or get_ad_account_performance; marketing campaign ids from get_campaign). Pass campaignId null to unlink. It applies to leads that come in after it is saved. Changes nothing on Meta.",
+    input_schema: {
+      type: "object",
+      properties: {
+        metaCampaignId: { type: "string", description: "The Meta campaign id." },
+        campaignId: { type: ["integer", "null"], description: "The marketing campaign id, or null to unlink." },
+        metaCampaignName: { type: "string", description: "The Meta campaign's name, for the approval card." },
+        campaignName: { type: "string", description: "The marketing campaign's name, for the approval card." },
+      },
+      required: ["metaCampaignId", "campaignId"],
     },
   },
   {
@@ -616,6 +633,27 @@ export async function setAdEndDateTool(_ctx: ToolContext, input: Record<string, 
         result: `End date set to ${r.endsAt} on ${r.done.length} ad set${r.done.length === 1 ? "" : "s"}${r.failed.length ? `, ${r.failed.length} not changed` : ""}.`,
         changed: r.done,
         notChanged: r.failed,
+      }),
+    };
+  } catch (e) {
+    return err(e);
+  }
+}
+
+/** WRITE: changes which campaign page a Meta campaign's leads and spend count on. Nothing on Meta. */
+export async function linkAdCampaignTool(_ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
+  const raw = input.campaignId;
+  const campaignId = raw === null ? null : raw === undefined || raw === "" ? NaN : Number(raw);
+  if (campaignId !== null && !Number.isInteger(campaignId)) return { text: JSON.stringify({ error: "campaignId must be a marketing campaign id, or null to unlink." }) };
+  try {
+    const r = await linkMetaCampaign(String(input.metaCampaignId ?? ""), campaignId);
+    return {
+      text: JSON.stringify({
+        result: r.campaign
+          ? `Meta campaign "${r.name}" is part of "${r.campaign.name}". Its new lead-form leads go on that campaign's board and its ad spend counts there.`
+          : `Meta campaign "${r.name}" is no longer part of a campaign. New leads from it are not put on a campaign board.`,
+        metaCampaignId: r.metaCampaignId,
+        campaign: r.campaign,
       }),
     };
   } catch (e) {

@@ -3215,6 +3215,19 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     console.error("[db] ad_campaigns.campaign_id migration failed:", err);
   }
 
+  // A Meta campaign (any on the ad account) that is part of a marketing campaign (lib/ads/campaignLink.ts). Additive.
+  try {
+    sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS meta_campaign_links (
+        meta_campaign_id TEXT PRIMARY KEY,
+        campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+      );
+    `);
+  } catch (err) {
+    console.error("[db] meta_campaign_links migration failed:", err);
+  }
+
   // Where an outbound WhatsApp came from ("phone" = the business's own WhatsApp, not Adonis). Additive.
   for (const table of ["lead_messages", "client_messages"]) {
     try {

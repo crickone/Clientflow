@@ -83,6 +83,7 @@
     "set_ad_placements",
     "set_ads_status",
     "set_ad_end_date",
+    "link_ad_campaign",
     "set_offer_sale_dates",
     "set_offers_on_sale",
     "cancel_scheduled_item",
@@ -308,6 +309,10 @@
     "set_ad_end_date": [
       "End 0 ad sets on ?",
       "End 0 ad sets on ?"
+    ],
+    "link_ad_campaign": [
+      "Link Meta campaign #? to \"Summer\" so its leads and spend show there",
+      "Link Meta campaign #? to campaign #? so its leads and spend show there"
     ],
     "set_offer_sale_dates": [
       "Change the sale on campaign #4: ?",

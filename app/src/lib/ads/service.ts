@@ -20,11 +20,13 @@ import { postableRenders } from "@/lib/social/schedule";
 import { renderFilePath } from "@/lib/image/renderStore";
 import { logActivity } from "@/lib/queries";
 import { getCampaign } from "@/lib/campaigns/store";
+import { writeMetaCampaignLink } from "./campaignLink";
 import { actionCount, resultKindFor, RESULT_LABEL, reviewStateOf } from "@/lib/ads/accountInsightsModel";
 import {
   adSetIndexOf,
   checkEndDate,
   checkOwnership,
+  cleanMetaIds,
   dropAd,
   dropAdSet,
   META_STATUS,
@@ -899,6 +901,39 @@ async function checkedObjects(level: MetaLevel, ids: string[], token: string): P
   const ok = checkOwnership(level, infos, ids, connectedAdAccountIds());
   if (!ok.ok) throw new AdsError(ok.error);
   return infos as MetaObjectInfo[];
+}
+
+/**
+ * Link a Meta campaign on the business's ad account to a marketing campaign
+ * (null unlinks), so its lead-form leads and spend count there. Works for
+ * campaigns made in Meta Ads Manager too. Changes nothing on Meta.
+ */
+export async function linkMetaCampaign(
+  metaCampaignId: string,
+  marketingCampaignId: number | null,
+): Promise<{ metaCampaignId: string; name: string; campaign: { id: number; name: string } | null }> {
+  const ids = cleanMetaIds([metaCampaignId]);
+  if (!ids.ok) throw new AdsError(ids.error);
+  checkMarketingCampaign(marketingCampaignId);
+  const campaign = marketingCampaignId == null ? null : getCampaign(marketingCampaignId)!;
+  const [info] = await checkedObjects("campaign", ids.ids, requireToken());
+  writeMetaCampaignLink(info.id, campaign?.id ?? null);
+  await logActivity(
+    "ads.campaign.link",
+    (campaign ? `Meta campaign "${info.name}" linked to "${campaign.name}"` : `Meta campaign "${info.name}" unlinked from its campaign`).slice(0, 500),
+    { metaCampaignId: info.id, campaignId: campaign?.id ?? null },
+  );
+  return { metaCampaignId: info.id, name: info.name, campaign: campaign ? { id: campaign.id, name: campaign.name } : null };
+}
+
+/** The marketing campaign an AdonisAgent ad campaign is part of, at any status (null = none). */
+export function setAdCampaignMarketingCampaign(id: number, marketingCampaignId: number | null): AdCampaignRow {
+  const current = getAdCampaign(id);
+  if (!current) throw new AdsError("Campaign not found.");
+  checkMarketingCampaign(marketingCampaignId);
+  if (current.metaIds.campaignId) writeMetaCampaignLink(current.metaIds.campaignId, marketingCampaignId);
+  else update(id, { campaignId: marketingCampaignId });
+  return getAdCampaign(id)!;
 }
 
 export interface StatusChangeResult {

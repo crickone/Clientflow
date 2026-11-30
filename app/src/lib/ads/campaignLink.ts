@@ -1,9 +1,9 @@
 import "server-only";
 
-import { isNotNull } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { adCampaigns, campaigns, type Campaign } from "@/lib/db/schema";
+import { adCampaigns, campaigns, metaCampaignLinks, type Campaign } from "@/lib/db/schema";
 import { getCampaign, getCampaignBySlug } from "@/lib/campaigns/store";
 import { pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
 import type { NormalizedLeadInput } from "@/lib/leads";
@@ -11,11 +11,19 @@ import type { CampaignSpec } from "./spec";
 import { leadFormArrival, specLandingSlug } from "./campaignLinkModel";
 
 /**
- * An ad campaign built here can be part of a marketing campaign
- * (ad_campaigns.campaign_id, decision D7). Lead-form ads have no landing page
- * link, so this link is how their leads reach the campaign's board and their
- * spend reaches its scoreboard (lib/campaigns/metaSpend.ts). Rules are pure
- * in ./campaignLinkModel.ts.
+ * A Meta campaign can be part of a marketing campaign (decision D7). Lead-form
+ * ads have no landing page link, so this link is how their leads reach the
+ * campaign's board and their spend reaches its scoreboard
+ * (lib/campaigns/metaSpend.ts). Rules are pure in ./campaignLinkModel.ts.
+ *
+ * Where a link is kept:
+ *   - meta_campaign_links, by Meta campaign id: any campaign on the ad
+ *     account, launched here or made in Meta Ads Manager;
+ *   - ad_campaigns.campaign_id: a draft built here, which has no Meta id yet.
+ *     A launched draft keeps it, so the link holds without a copy.
+ * linkedMetaCampaigns() is the one lookup over both (the table wins), and
+ * writeMetaCampaignLink() keeps an AdonisAgent row's column in step with the
+ * table, so the two never disagree and unlinking really unlinks.
  */
 
 function metaCampaignIdOf(metaIds: string | null): string | null {
@@ -28,7 +36,7 @@ function metaCampaignIdOf(metaIds: string | null): string | null {
   }
 }
 
-/** Every linked ad campaign that is on Meta: Meta campaign id -> marketing campaign id. */
+/** Every linked Meta campaign: Meta campaign id -> marketing campaign id. */
 function linkedMetaCampaigns(): Map<string, number> {
   const rows = db
     .select({ metaIds: adCampaigns.metaIds, campaignId: adCampaigns.campaignId })
@@ -40,7 +48,33 @@ function linkedMetaCampaigns(): Map<string, number> {
     const metaId = metaCampaignIdOf(r.metaIds);
     if (metaId && r.campaignId != null) out.set(metaId, r.campaignId);
   }
+  for (const l of db.select().from(metaCampaignLinks).all()) out.set(l.metaCampaignId, l.campaignId);
   return out;
+}
+
+/**
+ * Link a Meta campaign to a marketing campaign, or unlink it (null). The
+ * caller has checked the Meta campaign is on the business's ad account and
+ * the campaign exists. An AdonisAgent ad campaign holding this Meta campaign
+ * gets the same link on its row.
+ */
+export function writeMetaCampaignLink(metaCampaignId: string, campaignId: number | null): void {
+  const metaId = metaCampaignId.trim();
+  if (!metaId) return;
+  const rows = db
+    .select({ id: adCampaigns.id, metaIds: adCampaigns.metaIds })
+    .from(adCampaigns)
+    .all()
+    .filter((r) => metaCampaignIdOf(r.metaIds) === metaId);
+  db.transaction((tx) => {
+    if (campaignId == null) tx.delete(metaCampaignLinks).where(eq(metaCampaignLinks.metaCampaignId, metaId)).run();
+    else
+      tx.insert(metaCampaignLinks)
+        .values({ metaCampaignId: metaId, campaignId })
+        .onConflictDoUpdate({ target: metaCampaignLinks.metaCampaignId, set: { campaignId } })
+        .run();
+    for (const r of rows) tx.update(adCampaigns).set({ campaignId, updatedAt: new Date() }).where(eq(adCampaigns.id, r.id)).run();
+  });
 }
 
 /** Meta campaign id -> marketing campaign slug, for spendBySlug. A link to a deleted campaign is skipped. */

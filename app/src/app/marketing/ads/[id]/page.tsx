@@ -77,6 +77,8 @@ export default async function AdCampaignPage(
           adAccountId={campaign.adAccountId}
           metaCampaignId={campaign.metaIds.campaignId ?? null}
           platforms={platformsOf(campaign.spec)}
+          marketingCampaigns={marketingCampaigns}
+          marketingCampaignId={campaign.marketingCampaignId}
         />
       )}
     </div>

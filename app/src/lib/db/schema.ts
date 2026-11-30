@@ -1530,6 +1530,22 @@ export const campaignAssets = sqliteTable("campaign_assets", {
 export type Campaign = typeof campaigns.$inferSelect;
 export type CampaignAsset = typeof campaignAssets.$inferSelect;
 
+/**
+ * A Meta campaign on the business's ad account that is part of a marketing
+ * campaign: launched in AdonisAgent or made in Meta Ads Manager. Its lead-form
+ * leads and spend count on the campaign page (lib/ads/campaignLink.ts). A
+ * draft that is not on Meta yet keeps its link on ad_campaigns.campaign_id.
+ */
+export const metaCampaignLinks = sqliteTable("meta_campaign_links", {
+  metaCampaignId: text("meta_campaign_id").primaryKey(),
+  campaignId: integer("campaign_id")
+    .notNull()
+    .references(() => campaigns.id, { onDelete: "cascade" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
+
 export const blogPosts = sqliteTable("blog_posts", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   title: text("title").notNull(),

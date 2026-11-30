@@ -17,6 +17,7 @@ import {
   refreshAdInsights,
   searchAdCities,
   searchAdInterests,
+  setAdCampaignMarketingCampaign,
   setAdCampaignPlatforms,
   setAdCampaignStatus,
   setAdSetBudget,
@@ -67,6 +68,11 @@ export async function deleteAdDraftAction(id: number): Promise<AdsResult> {
 /** Where a campaign's ads show; on a live campaign every ad set is updated on Meta. */
 export async function setAdPlacementsAction(id: number, platforms: Platforms): Promise<AdsResult> {
   return run(async () => { await setAdCampaignPlatforms(id, platforms); return undefined; });
+}
+
+/** The marketing campaign a launched ad campaign is part of (null = none). Changes nothing on Meta. */
+export async function setAdMarketingCampaignAction(id: number, marketingCampaignId: number | null): Promise<AdsResult> {
+  return run(async () => { setAdCampaignMarketingCampaign(id, marketingCampaignId); return undefined; });
 }
 
 export async function launchAdCampaignAction(id: number): Promise<AdsResult> {

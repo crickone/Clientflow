@@ -113,7 +113,7 @@ export interface BuilderBrand {
 }
 
 
-const selectStyle: React.CSSProperties = {
+export const selectStyle: React.CSSProperties = {
   width: "100%",
   height: 40,
   padding: "0 12px",
