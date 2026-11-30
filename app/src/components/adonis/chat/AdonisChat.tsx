@@ -5,7 +5,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ArrowDown, History, Plus } from "lucide-react";
 import { toast } from "sonner";
 
+import { attachmentLine } from "@/lib/agents/attachmentLine";
 import type { ConversationSummary, ConversationView } from "@/lib/agents/conversationModel";
+import { uploadVideoToLibrary } from "@/lib/image/videoUploadClient";
+import { videoTypeOf } from "@/lib/image/videoUploadModel";
 import type { TodayCounts } from "@/lib/adonis/todayModel";
 import { deriveCampaignProgress } from "@/components/messaging/campaignProgress";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -242,20 +245,36 @@ export function AdonisChat({
    * An attachment is uploaded to the media library the moment it is picked,
    * so Adonis is handed an id it can act on (place that photograph, read that
    * document). The message names each file and its id on a line of its own.
+   * Videos go up in pieces (lib/image/videoUploadClient.ts), so a finished ad
+   * of up to 500 MB gets through.
    */
   async function attachFiles(files: File[]) {
     setAttaching(true);
     try {
-      const form = new FormData();
-      for (const f of files) form.append("file", f);
-      const res = await fetch("/api/content-studio/image-library", { method: "POST", body: form });
-      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; assets?: { id: number; originalName: string; kind: string }[] };
-      if (!res.ok || !json.ok || !json.assets) {
-        toast.error(json.error || "Could not attach that file.");
-        return;
+      const videos = files.filter((f) => videoTypeOf(f));
+      const others = files.filter((f) => !videoTypeOf(f));
+      if (others.length) {
+        const form = new FormData();
+        for (const f of others) form.append("file", f);
+        const res = await fetch("/api/content-studio/image-library", { method: "POST", body: form });
+        const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; assets?: { id: number; originalName: string; kind: string }[] };
+        if (!res.ok || !json.ok || !json.assets) {
+          toast.error(json.error || "Could not attach that file.");
+        } else {
+          const added = json.assets.map((a) => ({ id: a.id, name: a.originalName, kind: a.kind }));
+          setAttachments((prev) => [...prev, ...added]);
+        }
       }
-      const added = json.assets.map((a) => ({ id: a.id, name: a.originalName, kind: a.kind }));
-      setAttachments((prev) => [...prev, ...added]);
+      for (const v of videos) {
+        const t = toast.loading(`Uploading ${v.name}`);
+        try {
+          const a = await uploadVideoToLibrary(v, (f) => toast.loading(`Uploading ${v.name}: ${Math.round(f * 100)}%`, { id: t }));
+          toast.dismiss(t);
+          setAttachments((prev) => [...prev, { id: a.id, name: a.originalName, kind: a.kind }]);
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : "Could not attach that video.", { id: t });
+        }
+      }
     } catch {
       toast.error("Could not attach that file.");
     } finally {
@@ -343,7 +362,7 @@ export function AdonisChat({
   /** `fromComposer`: the words were typed in the box, so a failed send puts them back there (and only then). */
   function send(text: string, fromComposer = false) {
     // The id is the useful part: it is what every tool that touches a picture or a document takes.
-    const attachLine = attachments.map((a) => `[Attached to the library: "${a.name}" — ${a.kind} #${a.id}]`).join("\n");
+    const attachLine = attachments.map(attachmentLine).join("\n");
     const q = [text.trim(), attachLine].filter(Boolean).join("\n\n");
     if (!q || busy || !activeId) return;
     const sentAttachments = attachments;

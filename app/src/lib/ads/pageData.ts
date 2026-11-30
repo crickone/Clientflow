@@ -10,7 +10,7 @@ import { getLibraryAsset, listLibraryAssets } from "@/lib/image/library";
 import { renderFileUrl } from "@/lib/image/renderStore.client";
 import { postableRenders } from "@/lib/social/schedule";
 import { getPreferredPostingPageId } from "@/lib/social/publisher";
-import type { BuilderAdAccount, BuilderBrand, BuilderDesign, BuilderMarketingCampaign, BuilderOfferPage, BuilderPhoto, BuilderVideoAd } from "@/components/ads/AdCampaignBuilder";
+import type { BuilderAdAccount, BuilderBrand, BuilderDesign, BuilderLibraryVideo, BuilderMarketingCampaign, BuilderOfferPage, BuilderPhoto, BuilderVideoAd } from "@/components/ads/AdCampaignBuilder";
 import { getCampaignLandingUrl, listAssets, listCampaigns } from "@/lib/campaigns/store";
 import { findApprovedLandingAsset } from "@/lib/campaigns/plan";
 import { listOffersForCampaign } from "@/lib/offers/store";
@@ -28,7 +28,12 @@ import { adVersionImages, listAdCreatives } from "@/lib/ads/creatives";
  * Page's name, handle and logo, and each named design's images in order.
  * Unknown or unrendered designs come back with no images.
  */
-export function adPreviewData(designIds: number[], adAccountId?: string | null, photoIds: number[] = []): { brand: BuilderBrand; designs: Record<number, string[]>; currency: string; socialPosts: number[]; versions: Record<number, { feed: string | null; tall: string | null }>; photos: Record<number, string> } {
+export function adPreviewData(
+  designIds: number[],
+  adAccountId?: string | null,
+  photoIds: number[] = [],
+  videoIds: number[] = [],
+): { brand: BuilderBrand; designs: Record<number, string[]>; currency: string; socialPosts: number[]; versions: Record<number, { feed: string | null; tall: string | null }>; photos: Record<number, string>; videos: Record<number, string> } {
   const tenantId = getCurrentMembership()!.tenant.id;
   const page = getPostingPage(tenantId, getPreferredPostingPageId(tenantId));
   const designs: Record<number, string[]> = {};
@@ -50,8 +55,15 @@ export function adPreviewData(designIds: number[], adAccountId?: string | null, 
     const a = getLibraryAsset(id);
     if (a && a.kind !== "video" && a.kind !== "file") photos[id] = `/api/content-studio/image-library/file/${encodeURIComponent(a.filename)}`;
   }
+  // Library videos an ad runs as uploaded (creative.source "library_video").
+  const videos: Record<number, string> = {};
+  for (const id of videoIds.slice(0, 20)) {
+    const a = getLibraryAsset(id);
+    if (a && a.kind === "video") videos[id] = `/api/content-studio/image-library/file/${encodeURIComponent(a.filename)}`;
+  }
   return {
     photos,
+    videos,
     versions,
     socialPosts,
     currency,
@@ -64,7 +76,7 @@ export function adPreviewData(designIds: number[], adAccountId?: string | null, 
   };
 }
 
-export function builderData(): { adAccounts: BuilderAdAccount[]; designs: BuilderDesign[]; photos: BuilderPhoto[]; brand: BuilderBrand; videoAds: BuilderVideoAd[]; marketingCampaigns: BuilderMarketingCampaign[] } {
+export function builderData(): { adAccounts: BuilderAdAccount[]; designs: BuilderDesign[]; photos: BuilderPhoto[]; brand: BuilderBrand; videoAds: BuilderVideoAd[]; libraryVideos: BuilderLibraryVideo[]; marketingCampaigns: BuilderMarketingCampaign[] } {
   const tenantId = getCurrentMembership()!.tenant.id;
   const page = getPostingPage(tenantId, getPreferredPostingPageId(tenantId));
   return {
@@ -84,6 +96,14 @@ export function builderData(): { adAccounts: BuilderAdAccount[]; designs: Builde
     videoAds: listAdCreatives()
       .filter((a) => a.kind === "video" && a.status == null && a.videoUrls["9:16"] && a.videoUrls["1:1"])
       .map((a) => ({ id: a.id, name: a.name, videoUrl: a.videoUrls["9:16"]! })),
+    // The business's own finished videos, run as uploaded (creative.source "library_video").
+    libraryVideos: listLibraryAssets()
+      .filter((a: { kind?: string | null }) => a.kind === "video")
+      .map((a: { id: number; filename: string; originalName?: string | null; label?: string | null }) => ({
+        id: a.id,
+        name: a.label || a.originalName || `Video ${a.id}`,
+        videoUrl: `/api/content-studio/image-library/file/${encodeURIComponent(a.filename)}`,
+      })),
     // For "Part of campaign" (ad_campaigns.campaign_id), newest first.
     marketingCampaigns: listCampaigns().map((c) => ({ id: c.id, name: c.name })),
     brand: {

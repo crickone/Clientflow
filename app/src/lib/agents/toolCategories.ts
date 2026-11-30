@@ -37,7 +37,7 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
   {
     key: "ads",
     label: "Ads & social numbers",
-    tools: ["get_social_metrics", "get_google_metrics", "list_google_reviews", "reply_to_google_review", "list_ad_campaigns", "search_ad_audience", "get_ad_results", "get_ad_account_performance", "draft_ad_campaign", "launch_ad_campaign", "set_ad_campaign_status", "set_ad_budget", "add_ad_to_campaign", "set_ad_placements", "create_ad", "list_campaign_ads", "set_ads_status", "set_ad_end_date", "link_ad_campaign", "list_campaign_offers", "set_offer_sale_dates", "set_offers_on_sale"],
+    tools: ["get_social_metrics", "get_google_metrics", "list_google_reviews", "reply_to_google_review", "list_ad_campaigns", "search_ad_audience", "get_ad_results", "get_ad_account_performance", "draft_ad_campaign", "launch_ad_campaign", "set_ad_campaign_status", "set_ad_budget", "add_ad_to_campaign", "add_video_ad_to_ad_set", "set_ad_placements", "create_ad", "list_campaign_ads", "set_ads_status", "set_ad_end_date", "link_ad_campaign", "list_campaign_offers", "set_offer_sale_dates", "set_offers_on_sale"],
   },
   {
     key: "clients",

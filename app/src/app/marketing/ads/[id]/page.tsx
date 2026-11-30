@@ -20,7 +20,7 @@ export default async function AdCampaignPage(
   await requireAdminPage();
   const campaign = getAdCampaign(Number(params.id));
   if (!campaign) notFound();
-  const { adAccounts, designs, photos, brand, videoAds, marketingCampaigns } = builderData();
+  const { adAccounts, designs, photos, brand, videoAds, libraryVideos, marketingCampaigns } = builderData();
   const offerPages = await offerPagesForAds();
   const editable = campaign.status === "draft" || campaign.status === "error";
   const currency = adAccounts.find((a) => a.adAccountId === campaign.adAccountId)?.currency ?? "EUR";
@@ -62,7 +62,7 @@ export default async function AdCampaignPage(
         </div>
       )}
       {editable ? (
-        <AdCampaignBuilder campaignId={campaign.id} initialSpec={campaign.spec} initialAdAccountId={campaign.adAccountId} adAccounts={adAccounts} designs={designs} photos={photos} brand={brand} videoAds={videoAds} offerPages={offerPages} marketingCampaigns={marketingCampaigns} initialMarketingCampaignId={campaign.marketingCampaignId} />
+        <AdCampaignBuilder campaignId={campaign.id} initialSpec={campaign.spec} initialAdAccountId={campaign.adAccountId} adAccounts={adAccounts} designs={designs} photos={photos} brand={brand} videoAds={videoAds} libraryVideos={libraryVideos} offerPages={offerPages} marketingCampaigns={marketingCampaigns} initialMarketingCampaignId={campaign.marketingCampaignId} />
       ) : (
         <AdCampaignDetail
           id={campaign.id}

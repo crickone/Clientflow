@@ -4,6 +4,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 
 import {
   addAdsToCampaign,
+  addLibraryVideoAdToAdSet,
   createAdDraft,
   getAdCampaign,
   launchAdCampaign,
@@ -21,7 +22,8 @@ import {
   setCampaignBudget,
   updateAdDraft,
 } from "@/lib/ads/service";
-import { listLibraryAssets } from "@/lib/image/library";
+import { libraryFilePath, listLibraryAssets } from "@/lib/image/library";
+import { probe } from "@/lib/video/ffmpeg";
 import { OBJECTIVES, PLATFORM_LABEL, PLATFORMS, platformsOf, totalDailyBudget, usesCampaignBudget, validateSpec, type AdSpec, type CampaignSpec, type Platforms } from "@/lib/ads/spec";
 import { listAdAccounts } from "@/lib/facebook/grants";
 import { getAdsOverview } from "@/lib/ads/accountInsights";
@@ -41,7 +43,8 @@ import { getCampaign } from "@/lib/campaigns/store";
  * campaigns, searching audiences, pulling results. Every write goes through
  * the approval gate (WRITE_TOOL_META): saving a draft, launching, pausing /
  * resuming / archiving, changing a budget, adding an ad to a campaign
- * (live ones included), changing where a campaign shows and linking a Meta
+ * (live ones included), adding a library video ad to any ad set by its Meta
+ * id (add_video_ad_to_ad_set, Ads Manager campaigns too), changing where a campaign shows and linking a Meta
  * campaign to a marketing campaign (link_ad_campaign). Launching,
  * resuming, a budget change and an ad added to a live campaign spend the
  * business's money on its own ad account.
@@ -56,14 +59,18 @@ const AD_SCHEMA = {
       properties: {
         source: {
           type: "string",
-          enum: ["design", "library"],
+          enum: ["design", "library", "library_video"],
           description:
-            "Where the picture comes from. 'library' = the business's own photos from the Content Studio photo library (list_ad_campaigns 'libraryPhotos'), used exactly as uploaded: one photo makes a single-image ad, 2-10 make a carousel. Use 'library' whenever the operator has uploaded their own ad images. 'design' (default) = a Content Studio ad design (designId).",
+            "Where the picture comes from. 'library' = the business's own photos from the Content Studio photo library (list_ad_campaigns 'libraryPhotos'), used exactly as uploaded: one photo makes a single-image ad, 2-10 make a carousel. Use 'library' whenever the operator has uploaded their own ad images. 'library_video' = a video the business made and uploaded (list_ad_campaigns 'libraryVideos', or the video #id in an attachment line), run exactly as uploaded with format 'single'. 'design' (default) = a Content Studio ad design (designId).",
         },
         imageAssetIds: {
           type: "array",
           items: { type: "integer" },
           description: "For source 'library': the photo ids (list_ad_campaigns 'libraryPhotos'), in order, 1-10.",
+        },
+        videoAssetId: {
+          type: "integer",
+          description: "For source 'library_video': the video's id (list_ad_campaigns 'libraryVideos', or the number after 'video #' in the attachment line).",
         },
         designId: {
           type: "integer",
@@ -179,7 +186,7 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
   {
     name: "list_ad_campaigns",
     description:
-      "List the business's Facebook/Instagram ad campaigns (status, daily budget, spend and results), the connected ad accounts, the Content Studio ad designs, the business's own photo library (libraryPhotos, usable directly as ad images with creative.source 'library'), and offerPages: campaign pages a Sales ad can link to. Every offerPage is live now with working Buy buttons (a 'ready' campaign's page is public); the campaign does not need launching first.",
+      "List the business's Facebook/Instagram ad campaigns (status, daily budget, spend and results), the connected ad accounts, the Content Studio ad designs, the business's own photo library (libraryPhotos, usable directly as ad images with creative.source 'library'), its own videos (libraryVideos: finished videos the operator uploaded or attached in the chat, usable directly as video ads with creative.source 'library_video' or add_video_ad_to_ad_set), and offerPages: campaign pages a Sales ad can link to. Every offerPage is live now with working Buy buttons (a 'ready' campaign's page is public); the campaign does not need launching first.",
     input_schema: { type: "object", properties: {} },
   },
   {
@@ -258,7 +265,7 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
   {
     name: "add_ad_to_campaign",
     description:
-      "Add one ad to an ad set of an existing campaign. On a draft it joins the plan. On a LIVE or paused campaign it is created on Meta straight away inside that ad set and, once Meta approves it, shows and spends from that ad set's existing budget. Show the operator the ad (design, texts, button) first. Same copy house rules as draft_ad_campaign.",
+      "Add one ad to an ad set of an existing AdonisAgent campaign (campaignId from list_ad_campaigns): an image ad, or a video ad from the library (creative.source 'library_video' with videoAssetId). For a campaign made in Meta Ads Manager use add_video_ad_to_ad_set instead. On a draft it joins the plan. On a LIVE or paused campaign it is created on Meta straight away inside that ad set and, once Meta approves it, shows and spends from that ad set's existing budget. Show the operator the ad (design, texts, button) first. Same copy house rules as draft_ad_campaign.",
     input_schema: {
       type: "object",
       properties: {
@@ -267,6 +274,29 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
         ad: AD_SCHEMA as unknown as Record<string, unknown>,
       },
       required: ["campaignId", "ad"],
+    },
+  },
+  {
+    name: "add_video_ad_to_ad_set",
+    description:
+      "Add a video ad, using a video from the business's library (libraryVideos, or the video #id in an attachment line), to an ad set by its Meta id. Works for ANY campaign on the business's ad account, including ones made in Meta Ads Manager (get the ad set and ad ids from list_campaign_ads). For 'like the existing ones', pass copyFromAdId: an ad in the same campaign whose link, button (its instant form or Messenger destination too), main text, headline, description, url tags and Pixel tracking are copied, with the video swapped in. Any of primaryText, headline, description, linkUrl or cta given replaces the copied one. The ad is created on Meta straight away and, once Meta approves it, shows and spends from that ad set's existing budget. Meta takes a few minutes to process a large video; that waiting is done for you. For several ad sets (e.g. one per gender), call it once per ad set.",
+    input_schema: {
+      type: "object",
+      properties: {
+        adSetId: { type: "string", description: "The Meta ad set id (list_campaign_ads metaAdSetId)." },
+        videoAssetId: { type: "integer", description: "The library video id." },
+        name: { type: "string", description: "The new ad's name, e.g. 'Black Friday video'." },
+        copyFromAdId: { type: "string", description: "Meta id of an ad in the same campaign to copy the link, button, texts and tracking from (list_campaign_ads metaAdId)." },
+        primaryText: { type: "string" },
+        headline: { type: "string" },
+        description: { type: "string" },
+        linkUrl: { type: "string", description: "https link the button opens." },
+        cta: { type: "string", enum: ["LEARN_MORE", "BOOK_NOW", "SIGN_UP", "CONTACT_US", "GET_OFFER", "SHOP_NOW", "MESSAGE_PAGE", "APPLY_NOW", "SUBSCRIBE"] },
+        adSetName: { type: "string", description: "The ad set's name, for the approval card." },
+        copyFromAdName: { type: "string", description: "The copied ad's name, for the approval card." },
+        videoName: { type: "string", description: "The video's name, for the approval card." },
+      },
+      required: ["adSetId", "videoAssetId", "name"],
     },
   },
   {
@@ -396,7 +426,39 @@ export async function listAdCampaignsTool(ctx: ToolContext): Promise<ToolResult>
     .filter((a: { kind?: string | null }) => a.kind !== "video" && a.kind !== "file")
     .slice(0, 40)
     .map((a: { id: number; originalName?: string | null; label?: string | null }) => ({ id: a.id, name: a.label || a.originalName || `Photo ${a.id}` }));
-  return { text: fenceUntrusted(JSON.stringify({ adAccounts, campaigns, ads, socialPosts, libraryPhotos, offerPages })) };
+  // The business's own finished videos: usable as-is with creative.source "library_video" or add_video_ad_to_ad_set.
+  const libraryVideos = await libraryVideosForAds();
+  return { text: fenceUntrusted(JSON.stringify({ adAccounts, campaigns, ads, socialPosts, libraryPhotos, libraryVideos, offerPages })) };
+}
+
+/** Newest first; duration (seconds) when the file can be read here. */
+async function libraryVideosForAds(): Promise<Array<{ id: number; name: string; durationSeconds: number | null; width: number | null; height: number | null; sizeMb: number }>> {
+  const videos = listLibraryAssets().filter((a: { kind?: string | null }) => a.kind === "video").slice(0, 20);
+  return Promise.all(
+    videos.map(async (a) => ({
+      id: a.id,
+      name: a.label || a.originalName || `Video ${a.id}`,
+      durationSeconds: await videoDuration(a.filename),
+      width: a.width ?? null,
+      height: a.height ?? null,
+      sizeMb: Math.round((a.sizeBytes / 1024 / 1024) * 10) / 10,
+    })),
+  );
+}
+
+/** Library files never change, so a duration read once is kept for the process. */
+const durations = new Map<string, number | null>();
+async function videoDuration(filename: string): Promise<number | null> {
+  if (durations.has(filename)) return durations.get(filename)!;
+  let d: number | null = null;
+  try {
+    const p = await probe(libraryFilePath(filename));
+    d = p.durationSeconds > 0 ? Math.round(p.durationSeconds * 10) / 10 : null;
+  } catch {
+    d = null;
+  }
+  durations.set(filename, d);
+  return d;
 }
 
 /** READ */
@@ -546,6 +608,34 @@ export async function addAdToCampaignTool(_ctx: ToolContext, input: Record<strin
           ? `Added to "${c.spec.adSets[adSetIndex]?.name}" in "${c.name}". Meta reviews new ads before they run, usually within a few hours.`
           : `Added to the draft "${c.name}". Nothing runs until it is launched.`,
         url: `/marketing/ads/${c.id}`,
+      }),
+    };
+  } catch (e) {
+    return err(e);
+  }
+}
+
+/** WRITE: a new ad in a live ad set spends from that ad set's budget once Meta approves it. */
+export async function addVideoAdToAdSetTool(_ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  try {
+    const r = await addLibraryVideoAdToAdSet({
+      adSetId: String(input.adSetId ?? ""),
+      videoAssetId: Number(input.videoAssetId),
+      name: String(input.name ?? ""),
+      copyFromAdId: str(input.copyFromAdId),
+      primaryText: str(input.primaryText),
+      headline: str(input.headline),
+      description: str(input.description),
+      linkUrl: str(input.linkUrl),
+      cta: str(input.cta),
+    });
+    return {
+      text: JSON.stringify({
+        result: `Video ad "${String(input.name ?? "").trim()}" added to "${r.adSetName}"${r.copiedFrom ? ` with the link, button and text of "${r.copiedFrom.name}"` : ""}. Meta reviews new ads before they run, usually within a few hours.`,
+        metaAdId: r.adId,
+        metaAdSetId: r.adSetId,
+        ...(r.adonisCampaignId ? { url: `/marketing/ads/${r.adonisCampaignId}` } : {}),
       }),
     };
   } catch (e) {

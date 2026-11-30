@@ -44,7 +44,7 @@ const hostOf = (url?: string) => {
  * the operator approves what people will actually see.
  */
 export function AdApprovalPreview({ name, input }: { name: string; input: Record<string, unknown> }) {
-  const [data, setData] = useState<{ brand: Brand; designs: Record<number, string[]>; currency: string; socialPosts: number[]; versions: Record<number, { feed: string | null; tall: string | null }>; photos?: Record<number, string> } | null>(null);
+  const [data, setData] = useState<{ brand: Brand; designs: Record<number, string[]>; currency: string; socialPosts: number[]; versions: Record<number, { feed: string | null; tall: string | null }>; photos?: Record<number, string>; videos?: Record<number, string> } | null>(null);
   const currency = data?.currency ?? "EUR";
   const ads = useMemo(
     () => adsOf(name, input, (n) => new Intl.NumberFormat("en-IE", { style: "currency", currency, maximumFractionDigits: n % 1 ? 2 : 0 }).format(n)),
@@ -57,31 +57,40 @@ export function AdApprovalPreview({ name, input }: { name: string; input: Record
     () => [...new Set(ads.flatMap((a) => (a.ad.creative?.source === "library" ? (a.ad.creative.imageAssetIds ?? []).map(Number) : [])).filter((n) => n > 0))].join(","),
     [ads],
   );
+  // Library videos an ad runs as uploaded (creative.source "library_video").
+  const videoKey = useMemo(
+    () => [...new Set(ads.map((a) => (a.ad.creative?.source === "library_video" ? Number(a.ad.creative.videoAssetId) : 0)).filter((n) => n > 0))].join(","),
+    [ads],
+  );
   const account = typeof input.adAccountId === "string" ? input.adAccountId : "";
   const [i, setI] = useState(0);
 
   useEffect(() => {
-    if (!designKey && !photoKey && name !== "draft_ad_campaign" && name !== "add_ad_to_campaign") return;
+    if (!designKey && !photoKey && !videoKey && name !== "draft_ad_campaign" && name !== "add_ad_to_campaign") return;
     let live = true;
-    fetch(`/api/ads/preview?designs=${designKey}&photos=${photoKey}&account=${encodeURIComponent(account)}`)
+    fetch(`/api/ads/preview?designs=${designKey}&photos=${photoKey}&videos=${videoKey}&account=${encodeURIComponent(account)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => live && d && setData(d))
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [designKey, photoKey, account, name]);
+  }, [designKey, photoKey, videoKey, account, name]);
 
   if (!ads.length) return null;
   const cur = ads[Math.min(i, ads.length - 1)];
   const c = cur.ad.creative;
   const fromLibrary = c?.source === "library";
-  const images = fromLibrary
-    ? (c?.imageAssetIds ?? []).map((id) => data?.photos?.[Number(id)]).filter((u): u is string => Boolean(u))
-    : (data?.designs[Number(c?.designId)] ?? []);
+  const isVideo = c?.source === "library_video";
+  const video = isVideo ? data?.videos?.[Number(c?.videoAssetId)] ?? null : null;
+  const images = isVideo
+    ? []
+    : fromLibrary
+      ? (c?.imageAssetIds ?? []).map((id) => data?.photos?.[Number(id)]).filter((u): u is string => Boolean(u))
+      : (data?.designs[Number(c?.designId)] ?? []);
   // A Content Studio ad version: the 4:5 feed image in feeds and the 9:16 one in
   // Stories and Reels, as the campaign will run it. A design shows its slides.
-  const version = fromLibrary ? undefined : data?.versions[Number(c?.designId)];
+  const version = fromLibrary || isVideo ? undefined : data?.versions[Number(c?.designId)];
   const shown = version?.feed ? [version.feed] : fromLibrary ? images : c?.format === "single" ? images.slice(0, 1) : images;
   const preview: PreviewAd = {
     pageName: data?.brand.pageName ?? "Your Page",
@@ -92,6 +101,7 @@ export function AdApprovalPreview({ name, input }: { name: string; input: Record
     description: c?.description,
     ctaLabel: cur.objective === "messages" ? "Send message" : CTA_LABEL[c?.cta ?? "LEARN_MORE"] ?? "Learn more",
     images: shown,
+    video,
     linkHost: cur.objective === "leads" || cur.objective === "messages" ? null : hostOf(c?.linkUrl),
     story: version?.tall ? { kind: "image", url: version.tall } : null,
   };
@@ -116,7 +126,8 @@ export function AdApprovalPreview({ name, input }: { name: string; input: Record
       </div>
       <div className="aap-where">{cur.where}</div>
       <div className="aap-mock">{data ? <AdPreview ad={preview} platforms={cur.platforms} /> : <div className="aap-loading">Loading the ad…</div>}</div>
-      {data && images.length === 0 && (
+      {data && isVideo && !video && <div className="aap-warn">That video is no longer in your library. Attach it again, or the ad can&apos;t launch.</div>}
+      {data && !isVideo && images.length === 0 && (
         <div className="aap-warn">
           {fromLibrary ? "That photo is no longer in your library. Pick another, or the ad can't launch." : "This design has no images yet. Generate it in Content Studio first, or the ad can't launch."}
         </div>
