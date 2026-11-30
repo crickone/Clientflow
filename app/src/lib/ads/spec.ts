@@ -129,15 +129,18 @@ export function websiteAudienceRule(pixelId: string, retarget: Retarget): Record
 export interface AdCreativeSpec {
   /**
    * Where the picture comes from: a Content Studio design's rendered slides
-   * (the default), or photos from the Content Studio library (uploads).
+   * (the default), photos from the Content Studio library (uploads), a
+   * Content Studio video ad, or a video the business uploaded to the library.
    */
-  source?: "design" | "library" | "video";
+  source?: "design" | "library" | "video" | "library_video";
   /** Content Studio design (carousel set) whose rendered slides are the images. */
   designId: number;
   /** source "library": the photos, in order. One = single image, more = carousel. */
   imageAssetIds?: number[];
   /** source "video": the Content Studio video ad (ad_creatives id) whose renders run. */
   adCreativeId?: number;
+  /** source "library_video": the video in the Content Studio library (asset id), run as it was uploaded. */
+  videoAssetId?: number;
   /**
    * With several images: "single" uses the first only; "carousel" shows them
    * all, in order, as carousel cards; "options" gives Meta every image to
@@ -282,6 +285,8 @@ export function validateSpec(spec: CampaignSpec): string[] {
         if (n > 10) errors.push(`${at}: at most 10 photos in one ad.`);
       } else if (c?.source === "video") {
         if (!c.adCreativeId) errors.push(`${at} needs a video ad from Content Studio.`);
+      } else if (c?.source === "library_video") {
+        if (!(Number(c.videoAssetId) > 0)) errors.push(`${at} needs a video from your library.`);
       } else if (!c?.designId) errors.push(`${at} needs a Content Studio design.`);
       if ((c?.extraTexts?.length ?? 0) > 4) errors.push(`${at}: at most 5 main texts.`);
       if ((c?.extraHeadlines?.length ?? 0) > 4) errors.push(`${at}: at most 5 headlines.`);
@@ -664,15 +669,24 @@ export function buildPlacementImageParams(spec: CampaignSpec, ad: AdSpec, ctx: C
 export interface VideoAsset {
   videoId: string;
   /** A still from the video, uploaded as an ad image. */
-  thumbnailHash: string;
+  thumbnailHash?: string | null;
+  /** Meta's own thumbnail for the video, used when no still could be taken. */
+  thumbnailUrl?: string | null;
+}
+
+/** The thumbnail Meta takes beside a video: our still's hash, else Meta's own picture. */
+function thumbFields(v: VideoAsset, hashKey: "image_hash" | "thumbnail_hash", urlKey: "image_url" | "thumbnail_url"): Record<string, string> {
+  if (v.thumbnailHash) return { [hashKey]: v.thumbnailHash };
+  if (v.thumbnailUrl) return { [urlKey]: v.thumbnailUrl };
+  return {};
 }
 
 /** One video ad, the square video in feeds and the 9:16 one in Stories and Reels. */
 export function buildPlacementVideoParams(spec: CampaignSpec, ad: AdSpec, ctx: CreativeContext, videos: { feed: VideoAsset; tall: VideoAsset }): Record<string, unknown> {
   const { feed, storySpec } = placementFeed(spec, ad, ctx);
   feed.videos = [
-    { video_id: videos.feed.videoId, thumbnail_hash: videos.feed.thumbnailHash, adlabels: [{ name: "feed_video" }] },
-    { video_id: videos.tall.videoId, thumbnail_hash: videos.tall.thumbnailHash, adlabels: [{ name: "tall_video" }] },
+    { video_id: videos.feed.videoId, ...thumbFields(videos.feed, "thumbnail_hash", "thumbnail_url"), adlabels: [{ name: "feed_video" }] },
+    { video_id: videos.tall.videoId, ...thumbFields(videos.tall, "thumbnail_hash", "thumbnail_url"), adlabels: [{ name: "tall_video" }] },
   ];
   feed.ad_formats = ["SINGLE_VIDEO"];
   feed.asset_customization_rules = [
@@ -688,17 +702,44 @@ export function buildSingleVideoParams(spec: CampaignSpec, ad: AdSpec, ctx: Crea
     object_story_spec: { link_data: { link: string; message: string; name: string; description?: string; call_to_action: Record<string, unknown> } };
   };
   const ld = base.object_story_spec.link_data;
-  const videoData: Record<string, unknown> = {
-    video_id: video.videoId,
-    image_hash: video.thumbnailHash,
+  return buildVideoCreativeParams({
+    name: ad.name,
+    pageId: ctx.pageId,
+    instagramUserId: ctx.instagramUserId,
+    video,
     message: ld.message,
     title: ad.creative.headline,
-    call_to_action: ld.call_to_action,
+    description: ad.creative.description ?? null,
+    callToAction: ld.call_to_action,
+  });
+}
+
+/**
+ * A plain video ad from its parts: the video and its thumbnail, the main
+ * text, headline, optional description and the button (type and value as
+ * Meta takes them: a link, a lead form or a Messenger destination).
+ */
+export function buildVideoCreativeParams(p: {
+  name: string;
+  pageId: string;
+  instagramUserId: string | null;
+  video: VideoAsset;
+  message: string;
+  title: string;
+  description?: string | null;
+  callToAction: Record<string, unknown>;
+}): Record<string, unknown> {
+  const videoData: Record<string, unknown> = {
+    video_id: p.video.videoId,
+    ...thumbFields(p.video, "image_hash", "image_url"),
+    message: p.message,
+    title: p.title,
+    call_to_action: p.callToAction,
   };
-  if (ad.creative.description) videoData.link_description = ad.creative.description;
-  const storySpec: Record<string, unknown> = { page_id: ctx.pageId, video_data: videoData };
-  if (ctx.instagramUserId) storySpec.instagram_user_id = ctx.instagramUserId;
-  return { name: ad.name, object_story_spec: storySpec };
+  if (p.description) videoData.link_description = p.description;
+  const storySpec: Record<string, unknown> = { page_id: p.pageId, video_data: videoData };
+  if (p.instagramUserId) storySpec.instagram_user_id = p.instagramUserId;
+  return { name: p.name, object_story_spec: storySpec };
 }
 
 /**

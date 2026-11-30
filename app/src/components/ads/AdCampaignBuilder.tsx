@@ -84,6 +84,13 @@ export interface BuilderVideoAd {
   videoUrl: string;
 }
 
+/** A finished video the business uploaded to the library, run as it is. */
+export interface BuilderLibraryVideo {
+  id: number;
+  name: string;
+  videoUrl: string;
+}
+
 export interface BuilderDesign {
   id: number;
   name: string;
@@ -172,6 +179,7 @@ export function AdCampaignBuilder({
   brand = null,
   initialStep,
   videoAds = [],
+  libraryVideos = [],
   offerPages = [],
   marketingCampaigns = [],
   initialMarketingCampaignId = null,
@@ -189,6 +197,8 @@ export function AdCampaignBuilder({
   brand?: BuilderBrand | null;
   /** Finished video ads from Content Studio. */
   videoAds?: BuilderVideoAd[];
+  /** The business's own videos in the library. */
+  libraryVideos?: BuilderLibraryVideo[];
   /** Campaign pages with an offer, for a Sales campaign's link. */
   offerPages?: BuilderOfferPage[];
   /** Marketing campaigns, for "Part of campaign". */
@@ -440,7 +450,7 @@ export function AdCampaignBuilder({
 
   // What the preview shows: the ad being edited, with its real pictures.
   const imagesFor = (c: AdSpec["creative"]): string[] => {
-    if (c.source === "video") return [];
+    if (c.source === "video" || c.source === "library_video") return [];
     if (c.source === "library") {
       return (c.imageAssetIds ?? [])
         .map((pid) => photos.find((p) => p.id === pid))
@@ -474,6 +484,7 @@ export function AdCampaignBuilder({
         description: ad.creative.description,
         ctaLabel: spec.objective === "messages" ? "Send message" : CTA_LABEL[ad.creative.cta],
         images: pvOptionImages.length ? [pvOptionImages[pvi % pvOptionImages.length]] : pvImages,
+        video: ad.creative.source === "library_video" ? libraryVideos.find((v) => v.id === ad.creative.videoAssetId)?.videoUrl ?? null : null,
         linkHost: spec.objective === "leads" || spec.objective === "messages" ? null : hostOf(ad.creative.linkUrl),
       }
     : null;
@@ -895,9 +906,28 @@ export function AdCampaignBuilder({
                             { key: "design", label: "Content Studio design" },
                             { key: "library", label: "Your photos" },
                             ...(videoAds.length ? [{ key: "video" as const, label: "Video ad" }] : []),
+                            ...(libraryVideos.length || source === "library_video" ? [{ key: "library_video" as const, label: "Your videos" }] : []),
                           ]}
                         />
-                        {source === "video" ? (
+                        {source === "library_video" ? (
+                          libraryVideos.length === 0 ? (
+                            <span className="adb-hint">No videos in your library yet. Attach one in the Adonis chat or upload it in Content Studio.</span>
+                          ) : (
+                            <>
+                              <div className="adb-designs" role="radiogroup" aria-label="Video">
+                                {libraryVideos.map((v) => (
+                                  <button key={v.id} type="button" role="radio" aria-checked={v.id === a.creative.videoAssetId} className="adb-design" data-on={v.id === a.creative.videoAssetId} onClick={() => patchAd(si, k, { videoAssetId: v.id, format: "single" })}>
+                                    <span className="adb-design-img">
+                                      <video src={`${v.videoUrl}#t=0.5`} preload="metadata" muted playsInline style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                                    </span>
+                                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{v.name}</span>
+                                  </button>
+                                ))}
+                              </div>
+                              <span className="adb-hint">The video runs as you made it, in every placement.</span>
+                            </>
+                          )
+                        ) : source === "video" ? (
                           <>
                             <div className="adb-designs" role="radiogroup" aria-label="Video ad">
                               {videoAds.map((v) => (

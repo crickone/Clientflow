@@ -35,6 +35,14 @@
       "lastName": "Doe",
       "source": "walk-in",
       "notes": "Sample notes"
+    },
+    "add_video_ad_to_ad_set": {
+      "name": "Black Friday video",
+      "adSetId": "600",
+      "adSetName": "Massage - women",
+      "copyFromAdId": "1001",
+      "copyFromAdName": "BF square",
+      "videoAssetId": 12
     }
   },
   "frozenWriteTools": [
@@ -88,6 +96,7 @@
     "set_ad_budget",
     "create_ad",
     "add_ad_to_campaign",
+    "add_video_ad_to_ad_set",
     "set_ad_placements",
     "set_ads_status",
     "set_ad_end_date",
@@ -198,6 +207,14 @@
       "Send a WhatsApp to Jane Doe — “Hi there”",
       "Send a WhatsApp to lead #?"
     ],
+    "reply_to_google_review": [
+      "Post a public reply on Google to review #? — “Hi there”",
+      "Post a public reply on Google to review #?"
+    ],
+    "send_dm_reply": [
+      "Reply on Messenger/Instagram to contact #? — “Hi there”",
+      "Reply on Messenger/Instagram to contact #?"
+    ],
     "set_lead_stage": [
       "Move Jane Doe to \"Won\"",
       "Move lead #? to \"a new stage\""
@@ -205,6 +222,10 @@
     "log_lead_touch": [
       "Log a touch for Jane Doe",
       "Log a touch for lead #?"
+    ],
+    "book_consultation": [
+      "Book Jane Doe in for 2026-09-01 at 10:00",
+      "Book lead #? in for a date at a time"
     ],
     "save_blog_post": [
       "Save blog post \"Sample Title\" as a draft",
@@ -226,29 +247,21 @@
       "Launch \"Summer\"",
       "Launch campaign #?"
     ],
-    "send_client_whatsapp": [
-      "Send a WhatsApp to Jane Doe — “Hi there”",
-      "Send a WhatsApp to client #?"
-    ],
     "create_social_post": [
       "Create the post \"Sample Name\" in Content Studio",
       "Create the post \"Untitled\" in Content Studio"
-    ],
-    "cancel_scheduled_item": [
-      "Cancel the scheduled item \"Sample Name\"",
-      "Cancel the scheduled item"
-    ],
-    "schedule_email_campaign": [
-      "Send \"Sample Name\" at the scheduled time",
-      "Send email campaign #? at the scheduled time"
     ],
     "schedule_social_post": [
       "Schedule \"Sample Name\" to go out on social",
       "Schedule post #? to go out on social"
     ],
-    "schedule_blog_post": [
-      "Put blog post #3 live at the scheduled time",
-      "Put blog post #? live at the scheduled time"
+    "publish_social_post": [
+      "Post \"Sample Name\" to social now",
+      "Post design #? to social now"
+    ],
+    "schedule_email_campaign": [
+      "Send \"Sample Name\" at the scheduled time",
+      "Send email campaign #? at the scheduled time"
     ],
     "edit_website_text": [
       "Change wording on a page: \"\" -> \"\"",
@@ -258,10 +271,6 @@
       "Replace an image on a page with website image #?",
       "Replace an image on a page with website image #?"
     ],
-    "book_consultation": [
-      "Book Jane Doe in for 2026-09-01 at 10:00",
-      "Book lead #? in for a date at a time"
-    ],
     "create_website_page": [
       "Create the page (new page) \"Sample Title\" as an unpublished copy of an existing page",
       "Create the page (new page) as an unpublished copy of an existing page"
@@ -270,9 +279,9 @@
       "Put a page live on the website",
       "Put a page live on the website"
     ],
-    "send_dm_reply": [
-      "Reply on Messenger/Instagram to contact #? — “Hi there”",
-      "Reply on Messenger/Instagram to contact #?"
+    "schedule_blog_post": [
+      "Put blog post #3 live at the scheduled time",
+      "Put blog post #? live at the scheduled time"
     ],
     "draft_ad_campaign": [
       "Save the ad campaign draft #4",
@@ -290,25 +299,21 @@
       "Set ad set 1 of ad campaign #4 to ? a day",
       "Set ad set 1 of ad campaign #? to ? a day"
     ],
-    "publish_social_post": [
-      "Post \"Sample Name\" to social now",
-      "Post design #? to social now"
-    ],
-    "reply_to_google_review": [
-      "Post a public reply on Google to review #? — “Hi there”",
-      "Post a public reply on Google to review #?"
+    "create_ad": [
+      "Make a new image ad in Content Studio",
+      "Make a new image ad in Content Studio"
     ],
     "add_ad_to_campaign": [
       "Add the ad (unnamed) to ad set 1 of ad campaign #4 (on a live campaign it runs once Meta approves it)",
       "Add the ad (unnamed) to ad set 1 of ad campaign #? (on a live campaign it runs once Meta approves it)"
     ],
+    "add_video_ad_to_ad_set": [
+      "Add video ad \"Black Friday video\" to ad set \"Massage - women\" (copies link, button and text from \"BF square\")",
+      "Add video ad (unnamed) to ad set #?"
+    ],
     "set_ad_placements": [
       "Show ad campaign #4 on ?",
       "Show ad campaign #? on ?"
-    ],
-    "create_ad": [
-      "Make a new image ad in Content Studio",
-      "Make a new image ad in Content Studio"
     ],
     "set_ads_status": [
       "Pause 0 ads on Meta",
@@ -329,6 +334,14 @@
     "set_offers_on_sale": [
       "Take every offer on campaign #4 off sale",
       "Take every offer on campaign #? off sale"
+    ],
+    "cancel_scheduled_item": [
+      "Cancel the scheduled item \"Sample Name\"",
+      "Cancel the scheduled item"
+    ],
+    "send_client_whatsapp": [
+      "Send a WhatsApp to Jane Doe — “Hi there”",
+      "Send a WhatsApp to client #?"
     ]
   },
   "readSamplesAllFalse": [
