@@ -259,7 +259,8 @@ const WRITE_TOOL_META: Record<string, WriteToolMeta> = {
   create_workout_program: { label: "Create workout program", summarize: ({ v }) => `Create workout program “${v("title")}”` },
   assign_nutrition_plan: { label: "Assign nutrition plan", summarize: ({ v, who }) => `Assign nutrition plan “${v("planTitle")}” to ${who || "a client"}` },
   assign_workout_program: { label: "Assign workout program", summarize: ({ v, who }) => `Assign workout program “${v("programTitle") || v("title")}” to ${who || "a client"}` },
-  create_lead: { label: "Create lead", summarize: ({ who }) => `Create lead ${who}`.trim() },
+  // The schema sends firstName/lastName (not clientName): show the person's name.
+  create_lead: { label: "Create lead", summarize: ({ v, who }) => `Create lead ${[v("firstName"), v("lastName")].filter(Boolean).join(" ") || who}`.trim() },
   assign_membership: { label: "Assign membership", summarize: ({ v, who }) => `Give ${who || "a client"} the ${v("planName") || "membership"}` },
   create_class: { label: "Create class", summarize: ({ v }) => `Create a class${v("name") ? ` “${v("name")}”` : ""}` },
   book_client_into_class: { label: "Book into class", summarize: ({ who }) => `Book ${who || "a client"} into a class` },

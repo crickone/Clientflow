@@ -29,6 +29,14 @@
       3
     ]
   },
+  "fullByTool": {
+    "create_lead": {
+      "firstName": "Jane",
+      "lastName": "Doe",
+      "source": "walk-in",
+      "notes": "Sample notes"
+    }
+  },
   "frozenWriteTools": [
     "create_calendar_event",
     "create_client",

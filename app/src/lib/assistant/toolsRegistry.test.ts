@@ -59,6 +59,8 @@ function ok(name: string, cond: boolean) {
     fs.readFileSync(path.join(__dirname, "toolsRegistry.golden.json"), "utf8"),
   ) as {
     full: Record<string, unknown>;
+    /** A tool whose schema does not match `full`'s shared fields gets its own full input. */
+    fullByTool?: Record<string, Record<string, unknown>>;
     frozenWriteTools: string[];
     golden: Record<string, [string, string]>;
     readSamplesAllFalse: string[];
@@ -77,7 +79,7 @@ function ok(name: string, cond: boolean) {
   // 3. summarizeToolAction byte-identical for full + empty input, every write tool.
   for (const n of fixture.frozenWriteTools) {
     const [full, empty] = fixture.golden[n];
-    assert.strictEqual(summarizeToolAction(n, fixture.full), full, `summarizeToolAction("${n}", full) drifted`);
+    assert.strictEqual(summarizeToolAction(n, fixture.fullByTool?.[n] ?? fixture.full), full, `summarizeToolAction("${n}", full) drifted`);
     assert.strictEqual(summarizeToolAction(n, {}), empty, `summarizeToolAction("${n}", {}) drifted`);
     passed += 2;
   }
