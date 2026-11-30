@@ -584,9 +584,9 @@ function checkMarketingCampaign(id: number | null | undefined): void {
  * and null clears it.
  */
 /**
- * A Sales or Website leads plan with no conversion event chosen gets this
- * business's default: View content while Meta is not counting its checkout,
- * purchase or lead events (lib/facebook/capi.ts metaUncountedEvents). Meta
+ * A Sales plan with no conversion event chosen gets this business's
+ * default: View content while Meta is not counting its checkout or
+ * purchase events (lib/facebook/capi.ts metaUncountedEvents). Meta
  * does not let a published ad set's event change, so it is set before launch.
  */
 function withBusinessConversionDefault(spec: CampaignSpec): CampaignSpec {

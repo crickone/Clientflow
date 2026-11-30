@@ -108,7 +108,7 @@ export function builderData(): { adAccounts: BuilderAdAccount[]; designs: Builde
     // For "Part of campaign" (ad_campaigns.campaign_id), newest first.
     marketingCampaigns: listCampaigns().map((c) => ({ id: c.id, name: c.name })),
     // Events Meta is not counting for this business (the daily check): a new
-    // Sales or Website leads plan then defaults to View content.
+    // Sales plan then defaults to View content.
     metaUncounted: metaUncountedEvents(tenantId),
     brand: {
       pageName: page?.pageName || getBusinessProfile().businessName || "Your Page",

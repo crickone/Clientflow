@@ -2,13 +2,13 @@
 //
 // Meta does not let a published ad set's conversion event change, so it has
 // to be right when the ad set is made. When the daily count check finds Meta
-// is not counting a business's checkouts, purchases or leads (Meta's health
-// and wellness rules can drop them), new Sales and Website leads plans
-// default to View content, and say why. Events are never renamed. Checks:
+// is not counting a business's checkouts or purchases (Meta's health and
+// wellness rules can drop them), new Sales plans default to View content,
+// and say why. Website leads keep Lead. Events are never renamed. Checks:
 //   - the rules: the default, the one line, the operator's choice stands,
-//     Website leads can optimise for page views
-//   - per business: what Meta is not counting, from the last check (a stale
-//     check no longer counts)
+//     Website leads untouched
+//   - per business: what Meta is not counting, the running verdict across
+//     Pixels (kept however old, until Meta counts the event again)
 //   - Adonis: list_ad_campaigns says what Meta is not counting; a draft with
 //     no event gets View content and the reason; an explicit event is kept,
 //     once Meta counts them again, new plans go back to Purchase
@@ -41,22 +41,22 @@ const requireLocal = createRequire(import.meta.url);
 
   // ── the rules ──
   assert.equal(spec.defaultConversionEvent("sales", ["InitiateCheckout", "Purchase"]), "CONTENT_VIEW");
-  assert.equal(spec.defaultConversionEvent("website_leads", ["Lead"]), "CONTENT_VIEW");
-  assert.equal(spec.defaultConversionEvent("sales", ["ViewContent"]), null, "only checkouts, purchases and leads count");
+  assert.equal(spec.defaultConversionEvent("website_leads", ["Lead", "Purchase"]), null, "website leads keep Lead");
+  assert.equal(spec.defaultConversionEvent("sales", ["ViewContent"]), null, "only checkouts and purchases count");
+  assert.equal(spec.defaultConversionEvent("sales", ["Lead"]), null, "a lead event does not move a Sales plan");
   assert.equal(spec.defaultConversionEvent("sales", []), null);
   assert.equal(spec.defaultConversionEvent("leads", ["Lead"]), null, "instant-form leads do not use the Pixel");
   assert.equal(spec.conversionDefaultNote("sales", ["InitiateCheckout"]), "Meta is not counting checkouts from your site, so this optimises for people viewing the offer.");
   assert.equal(spec.conversionDefaultNote("sales", ["InitiateCheckout", "Purchase"]), "Meta is not counting checkouts and purchases from your site, so this optimises for people viewing the offer.");
-  assert.equal(spec.conversionDefaultNote("website_leads", ["Lead"]), "Meta is not counting enquiries from your site, so this optimises for people viewing the page.");
+  assert.equal(spec.conversionDefaultNote("website_leads", ["Lead"]), null);
   assert.equal(spec.conversionDefaultNote("sales", []), null);
   const plan = { name: "BF", objective: "sales" as const, adSets: [] };
   assert.equal(spec.withConversionDefault(plan, ["Purchase"]).conversionEvent, "CONTENT_VIEW");
   assert.equal(spec.withConversionDefault({ ...plan, conversionEvent: "PURCHASE" }, ["Purchase"]).conversionEvent, "PURCHASE", "the operator's choice stands");
   assert.equal(spec.withConversionDefault(plan, []).conversionEvent, undefined, "nothing missing: Purchase as before");
   assert.equal(spec.objectiveSettings({ ...plan, conversionEvent: "CONTENT_VIEW" }).pixelEvent, "CONTENT_VIEW");
-  assert.equal(spec.objectiveSettings({ ...plan, objective: "website_leads", conversionEvent: "CONTENT_VIEW" }).pixelEvent, "CONTENT_VIEW", "website leads can optimise for page views");
+  assert.equal(spec.objectiveSettings({ ...plan, objective: "website_leads", conversionEvent: "CONTENT_VIEW" }).pixelEvent, "LEAD", "website leads always optimise for Lead");
   assert.equal(spec.objectiveSettings({ ...plan, objective: "website_leads" }).pixelEvent, "LEAD");
-  assert.equal(spec.objectiveSettings({ ...plan, conversionEvent: "LEAD" }).pixelEvent, "PURCHASE", "LEAD is for website leads only");
 
   // ── per business, and Adonis ──
   const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
@@ -85,9 +85,9 @@ const requireLocal = createRequire(import.meta.url);
     assert.deepEqual(capi.metaUncountedEvents(tid), [], "never checked: nothing known");
     const status = controlSqlite.prepare("INSERT INTO capi_status (tenant_id, pixel_id, meta_check_at, meta_missing) VALUES (?, ?, ?, ?)");
     status.run(tid, "1111111111111111", Date.now() - 20 * 24 * 60 * 60 * 1000, "Lead");
-    assert.deepEqual(capi.metaUncountedEvents(tid), [], "a check from weeks ago no longer counts");
+    assert.deepEqual(capi.metaUncountedEvents(tid), ["Lead"], "the verdict is kept however old (a quiet stretch proves nothing)");
     status.run(tid, "2222222222222222", Date.now() - 60_000, "Purchase,InitiateCheckout");
-    assert.deepEqual(capi.metaUncountedEvents(tid), ["InitiateCheckout", "Purchase"], "the last check, per business");
+    assert.deepEqual(capi.metaUncountedEvents(tid), ["InitiateCheckout", "Lead", "Purchase"], "across the business's Pixels");
 
     grants.saveGrant(tid, "EAAtokdefault0000000000000000000000", "system_user", null, 1);
     grants.saveAdAccounts(tid, [{ id: "act_88", name: "Test account", currency: "EUR" }]);
@@ -97,7 +97,7 @@ const requireLocal = createRequire(import.meta.url);
 
     await runWithTenant(tid, async () => {
       const list = JSON.parse(String((await tools.executeTool("list_ad_campaigns", {}, ctx)).text).replace(/^[^{]*/, "").replace(/[^}]*$/, "")) as { metaNotCounting: string[]; conversionNote: string };
-      assert.deepEqual(list.metaNotCounting, ["InitiateCheckout", "Purchase"], "Adonis sees what Meta is not counting");
+      assert.deepEqual(list.metaNotCounting, ["InitiateCheckout", "Lead", "Purchase"], "Adonis sees what Meta is not counting");
       assert.equal(list.conversionNote, "Meta is not counting checkouts and purchases from your site, so this optimises for people viewing the offer.");
 
       const drafted = JSON.parse((await tools.executeTool("draft_ad_campaign", { adAccountId: "act_88", spec: salesSpec }, ctx)).text) as { result: string; optimisesFor?: string; why?: string };

@@ -304,26 +304,21 @@ export function AdCampaignBuilder({
       ),
     }));
 
-  // What a Sales / Website leads plan optimises for when nothing was chosen:
-  // View content while Meta is not counting this business's checkouts,
-  // purchases or leads (Meta does not allow changing it after launch).
+  // What a Sales plan optimises for when nothing (or nothing valid) was
+  // chosen: View content while Meta is not counting this business's
+  // checkouts or purchases (Meta does not allow changing it after launch).
+  // The picker always shows, whatever a saved draft holds.
   const salesEvent: ConversionEvent =
     spec.conversionEvent && (CONVERSION_EVENTS as readonly string[]).includes(spec.conversionEvent)
-      ? (spec.conversionEvent as ConversionEvent)
+      ? spec.conversionEvent
       : defaultConversionEvent("sales", metaUncounted) ?? "PURCHASE";
-  const leadsEvent = spec.conversionEvent === "CONTENT_VIEW" || spec.conversionEvent === "LEAD" ? spec.conversionEvent : defaultConversionEvent("website_leads", metaUncounted) ?? "LEAD";
   const conversionNote = conversionDefaultNote(spec.objective, metaUncounted);
 
   function setObjective(objective: Objective) {
     patch({
       objective,
       // Saved explicitly, so the plan launches with what the screen shows.
-      conversionEvent:
-        objective === "sales"
-          ? defaultConversionEvent("sales", metaUncounted) ?? "PURCHASE"
-          : objective === "website_leads"
-            ? defaultConversionEvent("website_leads", metaUncounted) ?? "LEAD"
-            : undefined,
+      conversionEvent: objective === "sales" ? defaultConversionEvent("sales", metaUncounted) ?? "PURCHASE" : undefined,
       leadForm:
         objective === "leads"
           ? spec.leadForm ?? blankLeadForm(spec.name)
@@ -706,22 +701,6 @@ export function AdCampaignBuilder({
                         </select>
                       )}
                     </div>
-                  </div>
-                )}
-
-                {spec.objective === "website_leads" && conversionNote && (
-                  <div className="adb-section">
-                    <h3>What should Meta find more of?</h3>
-                    <Segmented
-                      label="Optimise for"
-                      value={leadsEvent}
-                      onChange={(v) => patch({ conversionEvent: v })}
-                      options={[
-                        { key: "CONTENT_VIEW", label: "Page views" },
-                        { key: "LEAD", label: "Enquiries" },
-                      ]}
-                    />
-                    <span className="adb-hint">{conversionNote}</span>
                   </div>
                 )}
 

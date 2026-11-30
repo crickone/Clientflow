@@ -102,9 +102,9 @@ const SPEC_SCHEMA = {
     messageDestination: { type: "string", enum: ["messenger", "instagram"], description: "For objective 'messages': which inbox the ad opens." },
     conversionEvent: {
       type: "string",
-      enum: ["PURCHASE", "INITIATED_CHECKOUT", "CONTENT_VIEW", "LEAD"],
+      enum: ["PURCHASE", "INITIATED_CHECKOUT", "CONTENT_VIEW"],
       description:
-        "For objective 'sales' (ads to an offer page, measured by the Pixel): what Meta optimises for. PURCHASE once the offer sells a few a week; INITIATED_CHECKOUT or CONTENT_VIEW give Meta more to learn from while sales are few. Every ad's linkUrl must be the offer page (list_ad_campaigns 'offerPages'). For 'website_leads': LEAD (enquiries) or CONTENT_VIEW. Leave it out to get the business default: CONTENT_VIEW while Meta is not counting the business's checkout, purchase or lead events (list_ad_campaigns 'metaNotCounting', with 'conversionNote' to tell the operator), else PURCHASE for sales and LEAD for website leads. Meta does not allow changing it once the ad sets are published, so agree it before launch.",
+        "For objective 'sales' (ads to an offer page, measured by the Pixel): what Meta optimises for. PURCHASE once the offer sells a few a week; INITIATED_CHECKOUT or CONTENT_VIEW give Meta more to learn from while sales are few. Every ad's linkUrl must be the offer page (list_ad_campaigns 'offerPages'). 'website_leads' always optimises for Lead. Leave it out to get the business default: CONTENT_VIEW while Meta is not counting the business's checkout or purchase events (list_ad_campaigns 'metaNotCounting', with 'conversionNote' to tell the operator), else PURCHASE. Meta does not allow changing it once the ad sets are published, so agree it before launch.",
     },
     campaignBudget: {
       type: "number",
@@ -445,8 +445,8 @@ export async function listAdCampaignsTool(ctx: ToolContext): Promise<ToolResult>
   // The business's own finished videos: usable as-is with creative.source "library_video" or add_video_ad_to_ad_set.
   const libraryVideos = await libraryVideosForAds();
   // Website events Meta's own counts show none of (the daily check): new
-  // Sales / Website leads ad sets default to View content while checkouts,
-  // purchases or leads are among them.
+  // Sales ad sets default to View content while checkouts or purchases are
+  // among them.
   const metaNotCounting = metaUncountedEvents(ctx.tenantId);
   const conversionNote = conversionDefaultNote("sales", metaNotCounting);
   return { text: fenceUntrusted(JSON.stringify({ adAccounts, campaigns, ads, socialPosts, libraryPhotos, libraryVideos, offerPages, metaNotCounting, conversionNote })) };
