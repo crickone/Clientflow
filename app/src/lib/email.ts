@@ -262,11 +262,15 @@ export async function sendPlatformEmail(opts: {
   fromName?: string;
   /** Where replies go (e.g. the business's own email). Omitted when blank. */
   replyTo?: string;
+  /** Files to attach (a receipt PDF); the same limits as sendEmail. */
+  attachments?: EmailAttachment[];
 }): Promise<SendResult> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     return { ok: false, error: "Platform email isn't configured (missing RESEND_API_KEY)." };
   }
+  const refusal = emailAttachmentsRefusal(opts.attachments);
+  if (refusal) return { ok: false, error: refusal };
   const fromEmail = process.env.PLATFORM_EMAIL_FROM || "no-reply@adonisagent.ie";
   const from = `${sanitizeName(opts.fromName || "AdonisAgent")} <${fromEmail}>`;
   try {
@@ -278,6 +282,9 @@ export async function sendPlatformEmail(opts: {
       html: opts.html,
       text: opts.text ?? htmlToText(opts.html),
       ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
+      ...(opts.attachments?.length
+        ? { attachments: opts.attachments.map((a) => ({ filename: a.filename, content: a.content, contentType: a.mime })) }
+        : {}),
     });
     if (error) return { ok: false, error: error.message || "Resend rejected the message." };
     return { ok: true, id: data?.id ?? "" };

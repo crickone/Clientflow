@@ -15,6 +15,7 @@ import { fireTrigger } from "@/lib/automations";
 import { createPackage, expiryFromMonths } from "@/lib/packages";
 import { formatDate } from "@/lib/utils";
 import { findOrCreateClient } from "@/lib/people/clients";
+import { currentTenantIdOrNull, queueReceiptEmails } from "@/lib/receipts/email";
 
 /**
  * Booking a 1:1 appointment: the one function the booking screen
@@ -269,6 +270,15 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
     onPaymentRecorded(resolvedClientId);
   } catch (err) {
     console.error("[pipeline] booking hook failed:", err);
+  }
+
+  // Receipts for cash, card or bank transfer taken with this booking (lib/receipts):
+  // issued now, and emailed when the business has automatic receipts on.
+  try {
+    const paid = db.select({ id: payments.id }).from(payments).where(eq(payments.appointmentId, apptId)).all();
+    void queueReceiptEmails(currentTenantIdOrNull(), paid.map((p) => ({ kind: "payment" as const, id: p.id })));
+  } catch (err) {
+    console.error("[receipts] booking receipts failed:", err);
   }
 
   return {

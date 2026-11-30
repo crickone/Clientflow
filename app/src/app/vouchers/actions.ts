@@ -11,6 +11,7 @@ import { logActivity } from "@/lib/queries";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { codePrefix, dublinDate, expiryDate as minExpiryDate, MIN_EXPIRY_YEARS } from "@/lib/vouchers/model";
 import { newVoucherCode } from "@/lib/vouchers/store";
+import { currentTenantIdOrNull, queueReceiptEmails } from "@/lib/receipts/email";
 
 const voucherSchema = z.object({
   purchaserName: z.string().min(1),
@@ -48,7 +49,7 @@ export async function createVoucherAction(formData: FormData) {
   const floor = minExpiryDate(purchaseDate, MIN_EXPIRY_YEARS);
   const expiry = parsed.expiryDate < floor ? floor : parsed.expiryDate;
 
-  db.insert(giftVouchers)
+  const [sold] = db.insert(giftVouchers)
     .values({
       code,
       purchaserName: parsed.purchaserName,
@@ -63,7 +64,10 @@ export async function createVoucherAction(formData: FormData) {
       purchaseDate,
       expiryDate: expiry,
     })
-    .run();
+    .returning({ id: giftVouchers.id })
+    .all();
+  // The sale's receipt, emailed to the buyer when the business has automatic receipts on.
+  if (sold) void queueReceiptEmails(currentTenantIdOrNull(), [{ kind: "gift_voucher", id: sold.id }]);
 
   await logActivity(
     "voucher.new",

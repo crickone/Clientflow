@@ -65,6 +65,15 @@ import { db as scopedDb } from "@/lib/db";
 import { dublinDay } from "@/lib/cashModel";
 import { isMoneyReceived } from "@/lib/dashboard/metrics/finance";
 import { moneyReceivedBetween, receivedRowsForDays } from "@/lib/money/received";
+import { emailReceipt, queueReceiptEmails } from "@/lib/receipts/email";
+import { clientPaymentHistory, receiptBelongsTo, receiptByNumber } from "@/lib/receipts/store";
+import {
+  STATE_LABEL as RECEIPT_STATE_LABEL,
+  dublinDayOf as receiptDayOf,
+  dublinYearOf as receiptYearOf,
+  formatCents,
+  parseYear as parseReceiptYear,
+} from "@/lib/receipts/model";
 import { dateKey } from "@/lib/trainingProgress";
 import {
   SALES_TOOLS,
@@ -362,6 +371,10 @@ const WRITE_TOOL_META: Record<string, WriteToolMeta> = {
   // from the sales agent's lead-scoped send_whatsapp above) — gated. The 2 read
   // tools (list_no_shows, list_lapsed_members) are absent and run freely.
   send_client_whatsapp: { label: "Send WhatsApp", summarize: ({ v, who }) => `Send a WhatsApp to ${who || `client #${v("clientId") || "?"}`}${v("text") ? ` — “${v("text")}”` : ""}` },
+
+  // Receipts (lib/receipts): emails one receipt PDF to the client. The read
+  // tool list_client_receipts is absent and runs freely.
+  email_receipt: { label: "Email receipt", summarize: ({ v, who }) => `Email receipt${v("receiptNumber") ? ` ${v("receiptNumber")}` : ""} to ${who || "the client"}` },
 };
 
 /** The write-approval gate's tool set — derived from WRITE_TOOL_META (see above). */
@@ -573,6 +586,32 @@ export const TOOLS: Anthropic.Tool[] = [
         method: { type: "string", enum: ["cash", "card", "voucher", "bank_transfer", "package"] },
       },
       required: ["clientName", "amountEur"],
+    },
+  },
+  {
+    name: "list_client_receipts",
+    description:
+      "A client's payment history with receipt numbers, newest first: each cash, card or bank transfer payment, online purchase and gift voucher they bought, with what it was for, how it was paid, the amount and whether it was refunded. Payments made with a gift voucher or a prepaid package have no receipt (the money was received when the voucher or package was sold). Optional year (e.g. 2026) for one calendar year. Call it before email_receipt.",
+    input_schema: {
+      type: "object",
+      properties: {
+        clientName: { type: "string" },
+        year: { type: "number", description: "One calendar year, e.g. 2026. Leave out for all years." },
+      },
+      required: ["clientName"],
+    },
+  },
+  {
+    name: "email_receipt",
+    description:
+      "Email one of a client's receipts to them as a PDF, to the email on file. Take the receipt number from list_client_receipts. Needs the operator's approval.",
+    input_schema: {
+      type: "object",
+      properties: {
+        receiptNumber: { type: "string", description: "The receipt number, e.g. R-000123." },
+        clientName: { type: "string" },
+      },
+      required: ["receiptNumber", "clientName"],
     },
   },
   {
@@ -1048,6 +1087,10 @@ export async function executeTool(
         return { text: await createAppointment(ctx, input) };
       case "log_payment":
         return { text: await logPayment(ctx, input) };
+      case "list_client_receipts":
+        return { text: listClientReceiptsTool(ctx, input) };
+      case "email_receipt":
+        return { text: await emailReceiptTool(ctx, input) };
       case "send_client_email":
         return await sendClientEmailTool(ctx, input);
       case "add_food":
@@ -1545,6 +1588,47 @@ function getClient(ctx: ToolContext, name: string): string {
   return JSON.stringify({ clients: out });
 }
 
+/**
+ * A client's payment history with receipt numbers (lib/receipts). Listing
+ * issues a number to any payment that should have one and has none, as the
+ * client's Payments tab does; that is bookkeeping, not a change to the client.
+ */
+function listClientReceiptsTool(ctx: ToolContext, input: Record<string, unknown>): string {
+  const db = tdb(ctx);
+  const c = findOneClient(db, String(input.clientName || ""));
+  if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}".` });
+  if ("ambiguous" in c) return JSON.stringify({ error: `Multiple clients match: ${c.ambiguous.join(", ")}. Be more specific.` });
+  const year = parseReceiptYear(input.year == null ? null : String(input.year));
+  const rows = clientPaymentHistory(db, c.id).filter((r) => year == null || receiptYearOf(r.atMs) === year);
+  return JSON.stringify({
+    client: c.name,
+    email: c.email ?? null,
+    year: year ?? "all",
+    payments: rows.map((r) => ({
+      date: receiptDayOf(r.atMs),
+      for: r.what,
+      method: r.method,
+      amount: formatCents(r.amountCents),
+      ...(r.refundedCents > 0 ? { refunded: formatCents(r.refundedCents) } : {}),
+      state: RECEIPT_STATE_LABEL[r.state],
+      receipt: r.receipt?.number ?? null,
+      ...(r.noReceipt ? { noReceipt: r.noReceipt } : {}),
+    })),
+  });
+}
+
+async function emailReceiptTool(ctx: ToolContext, input: Record<string, unknown>): Promise<string> {
+  const db = tdb(ctx);
+  const c = findOneClient(db, String(input.clientName || ""));
+  if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}".` });
+  if ("ambiguous" in c) return JSON.stringify({ error: `Multiple clients match: ${c.ambiguous.join(", ")}. Be more specific.` });
+  const r = receiptByNumber(db, String(input.receiptNumber || ""));
+  if (!r || !receiptBelongsTo(db, c.id, r.id)) return JSON.stringify({ error: `${c.name} has no receipt ${String(input.receiptNumber || "").trim() || "with that number"}. Call list_client_receipts for their receipt numbers.` });
+  if (!c.email) return JSON.stringify({ error: `${c.name} has no email address on file.` });
+  const res = await emailReceipt(ctx.tenantId, r.id, { to: c.email, userId: ctx.userId });
+  return JSON.stringify(res.ok ? { result: `Emailed receipt ${r.number} to ${c.name} (${c.email}).` } : { error: `Receipt ${r.number} was not sent: ${res.error}` });
+}
+
 function getClientNutrition(ctx: ToolContext, input: Record<string, unknown>): string {
   const db = tdb(ctx);
   const c = findOneClient(db, String(input.clientName || ""));
@@ -1776,7 +1860,7 @@ async function logPayment(ctx: ToolContext, input: Record<string, unknown>): Pro
   const method = (allowed as readonly string[]).includes(String(input.method))
     ? (String(input.method) as (typeof allowed)[number])
     : "card";
-  db.insert(payments).values({ clientId: c.id, amountEur: amount, paymentMethod: method }).run();
+  const [paid] = db.insert(payments).values({ clientId: c.id, amountEur: amount, paymentMethod: method }).returning({ id: payments.id }).all();
   // A payment moves the client's lead card (won, then repeat customer), as on the screens.
   runWithTenant(ctx.tenantId, () => {
     try {
@@ -1785,6 +1869,8 @@ async function logPayment(ctx: ToolContext, input: Record<string, unknown>): Pro
       console.error("[pipeline] payment hook failed:", err);
     }
   });
+  // Its receipt (cash, card or bank transfer only), emailed when the business has automatic receipts on.
+  if (paid) void queueReceiptEmails(ctx.tenantId, [{ kind: "payment", id: paid.id }]);
   return JSON.stringify({ result: `Logged ${eur(amount)} (${method}) for ${c.name}.` });
 }
 
@@ -2403,9 +2489,11 @@ async function assignPackage(ctx: ToolContext, input: Record<string, unknown>): 
         expiryDate: expiryFromMonths(tpl.validityMonths),
       });
       if (tpl.priceEur > 0) {
-        db.insert(payments)
+        const [paid] = db.insert(payments)
           .values({ clientId: c.id, packageId, amountEur: tpl.priceEur, paymentMethod: method, notes: `Package: ${tpl.name}` })
-          .run();
+          .returning({ id: payments.id })
+          .all();
+        if (paid) void queueReceiptEmails(ctx.tenantId, [{ kind: "payment", id: paid.id }]);
       }
       await logActivity("package.sold", `Package sold: ${tpl.name}`, { packageId, clientId: c.id, voucherId: null });
       try {

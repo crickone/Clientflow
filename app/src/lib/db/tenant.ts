@@ -3432,6 +3432,23 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_voucher_redemptions_voucher ON voucher_redemptions(voucher_id, created_at);
+    CREATE TABLE IF NOT EXISTS receipts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      number TEXT NOT NULL UNIQUE,
+      payment_id INTEGER,
+      offer_order_id INTEGER,
+      voucher_order_id INTEGER,
+      gift_voucher_id INTEGER,
+      client_id INTEGER,
+      issued_at INTEGER NOT NULL,
+      total_cents INTEGER NOT NULL,
+      voided_at INTEGER
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_payment ON receipts(payment_id) WHERE payment_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_offer_order ON receipts(offer_order_id) WHERE offer_order_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_voucher_order ON receipts(voucher_order_id) WHERE voucher_order_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_receipts_gift_voucher ON receipts(gift_voucher_id) WHERE gift_voucher_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_receipts_client ON receipts(client_id);
     CREATE TABLE IF NOT EXISTS notifications (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
       kind        TEXT NOT NULL,

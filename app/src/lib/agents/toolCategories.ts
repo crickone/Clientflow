@@ -47,7 +47,7 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
   {
     key: "money",
     label: "Money & invoices",
-    tools: ["list_invoices", "bundle_invoices", "upload_invoices_to_drive", "financial_summary", "log_payment"],
+    tools: ["list_invoices", "bundle_invoices", "upload_invoices_to_drive", "financial_summary", "log_payment", "list_client_receipts", "email_receipt"],
   },
   {
     key: "appointments",

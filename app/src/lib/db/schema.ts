@@ -4008,6 +4008,29 @@ export const voucherRedemptions = sqliteTable("voucher_redemptions", {
 });
 export type VoucherRedemption = typeof voucherRedemptions.$inferSelect;
 
+/**
+ * A receipt for money received (lib/receipts). One per source row: a cash,
+ * card or bank transfer payment, an online offer order, an online voucher
+ * order, or a gift voucher sold at the desk. `number` (R-000123) is made from
+ * the AUTOINCREMENT id when the receipt is first issued, so it is sequential
+ * per business and never reused. No foreign keys: a full refund deletes the
+ * order's payment row and the receipt stays, marked refunded or void.
+ */
+export const receipts = sqliteTable("receipts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  number: text("number").notNull().unique(),
+  paymentId: integer("payment_id"),
+  offerOrderId: integer("offer_order_id"),
+  voucherOrderId: integer("voucher_order_id"),
+  giftVoucherId: integer("gift_voucher_id"),
+  clientId: integer("client_id"),
+  issuedAt: integer("issued_at").notNull(),
+  totalCents: integer("total_cents").notNull(),
+  /** Set when the payment it was for no longer exists (removed by staff). */
+  voidedAt: integer("voided_at"),
+});
+export type Receipt = typeof receipts.$inferSelect;
+
 /** The member's own training days for one assigned programme ("1,3,5" = Mon, Wed, Fri). */
 export const trainingPlans = sqliteTable("training_plans", {
   clientId: integer("client_id").primaryKey().references(() => clients.id, { onDelete: "cascade" }),

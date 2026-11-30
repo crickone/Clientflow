@@ -35,6 +35,10 @@
       "lastName": "Doe",
       "source": "walk-in",
       "notes": "Sample notes"
+    },
+    "email_receipt": {
+      "receiptNumber": "R-000123",
+      "clientName": "Jane Doe"
     }
   },
   "frozenWriteTools": [
@@ -95,7 +99,8 @@
     "set_offer_sale_dates",
     "set_offers_on_sale",
     "cancel_scheduled_item",
-    "send_client_whatsapp"
+    "send_client_whatsapp",
+    "email_receipt"
   ],
   "golden": {
     "create_calendar_event": [
@@ -329,6 +334,10 @@
     "set_offers_on_sale": [
       "Take every offer on campaign #4 off sale",
       "Take every offer on campaign #? off sale"
+    ],
+    "email_receipt": [
+      "Email receipt R-000123 to Jane Doe",
+      "Email receipt to the client"
     ]
   },
   "readSamplesAllFalse": [
