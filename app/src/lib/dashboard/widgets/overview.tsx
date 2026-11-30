@@ -168,7 +168,7 @@ export const OVERVIEW_WIDGETS = {
       const k = await kpis(ctx);
       return [
         { label: "Earnings", sub: "Sessions completed today", value: formatEur(k.todaysEarnings), href: "/dashboard/money/services?range=today" },
-        { label: "Cash taken", sub: "Cash, card, transfer and vouchers sold today", value: formatEur(await todayCash(ctx)), href: "/dashboard/money/cash?range=today" },
+        { label: "Cash taken", sub: "Cash, card, transfer and vouchers sold today", value: formatEur(await todayCash(ctx)), href: "/dashboard/money/payments?range=today" },
         { label: "Deferred revenue", sub: "Unused credits and open vouchers", value: formatEur(prepaidOutstanding(dublinIso(ctx.now.getTime()))), href: "/dashboard/money/deferred" },
       ];
     },
