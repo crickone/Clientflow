@@ -188,8 +188,10 @@ export function listNoShowsTool(ctx: ToolContext, input: Record<string, unknown>
  * 30 days) then joins clients for phone/email (clientActivity doesn't return
  * contact info). "appointments" reuses listClients({filter:"inactive"}) (no
  * activity in 90d, the lapse rule in @/lib/clientVisits) and adds each client's last
- * completed-appointment date, mirroring the same "last visit" definition
- * @/lib/queries.ts's getClientStats already uses (status="completed").
+ * completed-appointment date (status="completed") as lastVisitDate. That is
+ * appointments only: the profile's last visit (getClientStats, via
+ * visitsByClient) also counts attended classes, so the two can differ for a
+ * client who also comes to classes.
  */
 export async function listLapsedMembersTool(ctx: ToolContext, _input: Record<string, unknown>): Promise<ToolResult> {
   const today = iso(new Date());

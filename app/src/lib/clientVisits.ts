@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 
 import { db as ambientDb } from "@/lib/db";
 import type { TenantDb } from "@/lib/db/tenant";
+import { dublinDay } from "@/lib/cashModel";
 
 /**
  * One rule for "is this client active" and "when were they last in", shared
@@ -12,8 +13,9 @@ import type { TenantDb } from "@/lib/db/tenant";
  * everywhere as a clinic client who books appointments.
  *
  * Active (within ACTIVE_DAYS): an appointment dated in the window (past visit
- * or upcoming booking), a payment taken in the window, a class attended or
- * booked in the window, or a membership that is active now.
+ * or upcoming booking) that was not cancelled or missed, a payment taken in
+ * the window, a class attended in the window, a class booked for today or
+ * later that is still on, or a membership that is active now.
  *
  * A visit: a completed appointment or an attended class.
  *
@@ -23,20 +25,29 @@ import type { TenantDb } from "@/lib/db/tenant";
 
 export const ACTIVE_DAYS = 90;
 
-/** The window's start as a calendar date (UTC) and as ms. */
-export function activityCutoff(nowMs: number = Date.now(), days: number = ACTIVE_DAYS): { cutoffIso: string; cutoffMs: number } {
+export interface ActivityCutoff {
+  /** The window's start as a calendar date (UTC). */
+  cutoffIso: string;
+  cutoffMs: number;
+  /** Today (Irish): a class booked for today or later counts. */
+  todayIso: string;
+}
+
+/** The window's start as a calendar date (UTC) and as ms, plus today. */
+export function activityCutoff(nowMs: number = Date.now(), days: number = ACTIVE_DAYS): ActivityCutoff {
   const cutoffMs = nowMs - days * 86_400_000;
-  return { cutoffIso: new Date(cutoffMs).toISOString().slice(0, 10), cutoffMs };
+  return { cutoffIso: new Date(cutoffMs).toISOString().slice(0, 10), cutoffMs, todayIso: dublinDay(nowMs) };
 }
 
 /** Ids of every client active since the cutoff. One query. */
-export function activeClientIds(cutoff: { cutoffIso: string; cutoffMs: number }, h: TenantDb = ambientDb): Set<number> {
+export function activeClientIds(cutoff: ActivityCutoff, h: TenantDb = ambientDb): Set<number> {
   const rows = h.all<{ id: number }>(sql`
-    SELECT client_id AS id FROM appointments WHERE date >= ${cutoff.cutoffIso}
+    SELECT client_id AS id FROM appointments
+      WHERE date >= ${cutoff.cutoffIso} AND status NOT IN ('cancelled', 'no_show')
     UNION SELECT client_id FROM payments WHERE created_at >= ${cutoff.cutoffMs}
     UNION SELECT b.client_id FROM session_bookings b JOIN class_sessions s ON s.id = b.session_id
-      WHERE s.date >= ${cutoff.cutoffIso}
-        AND (b.status = 'attended' OR (b.status = 'booked' AND s.status = 'scheduled'))
+      WHERE (b.status = 'attended' AND s.date >= ${cutoff.cutoffIso})
+         OR (b.status = 'booked' AND s.status = 'scheduled' AND s.date >= ${cutoff.todayIso})
     UNION SELECT client_id FROM client_memberships WHERE status = 'active'
   `);
   return new Set(rows.map((r) => Number(r.id)));

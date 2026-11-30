@@ -2,6 +2,9 @@
 import "server-only";
 
 /** Expected answers, worked out from the seeded databases by SQL (and, for stage-based ones, the map's own Person rows). */
+import { getTenantDbById } from "@/lib/db/tenant";
+import { nextBillingFor, type Interval } from "@/lib/membershipsModel";
+import { loadLedger } from "@/lib/sessionPackages";
 import { addDays, weekStart, weekdayName, dublinDate } from "../engine";
 import { loadRows, makeLoadCtx } from "../load";
 import { sqliteFor } from "../peopleData";
@@ -110,12 +113,29 @@ export function computeTruth(a: { gymId: number; clinicId: number; today: string
          AND (SELECT COUNT(*) FROM session_bookings b JOIN class_sessions s ON s.id = b.session_id WHERE b.client_id = c.id AND b.status = 'attended') < 3`,
     ).all(Date.parse(`${addDays(today, -60)}T00:00:00Z`))),
     plans: Object.fromEntries((sq.prepare("SELECT membership_name AS plan, COUNT(*) AS n FROM client_memberships WHERE status = 'active' GROUP BY membership_name").all() as { plan: string; n: number }[]).map((r) => [r.plan, r.n])),
-    renewSoon: names(sq.prepare(
-      "SELECT c.first_name || ' ' || c.last_name AS name FROM client_memberships m JOIN clients c ON c.id = m.client_id WHERE m.status = 'active' AND m.next_billing_date BETWEEN ? AND ?",
-    ).all(today, addDays(today, 14))),
-    expiringPackages: names(sq.prepare(
-      "SELECT c.first_name || ' ' || c.last_name AS name FROM client_packages p JOIN clients c ON c.id = p.client_id WHERE p.status = 'active' AND p.end_date BETWEEN ? AND ? AND p.sessions_total - p.sessions_used > 2",
-    ).all(today, addDays(today, 30))),
+    // The rolled next billing date (nextBillingFor), the one the Memberships page shows.
+    renewSoon: names((sq.prepare(
+      `SELECT c.first_name || ' ' || c.last_name AS name, m.status, m.start_date, m.next_billing_date, m.billing_interval, m.billing_count,
+          p.billing_interval AS plan_interval, p.billing_count AS plan_count
+         FROM client_memberships m JOIN clients c ON c.id = m.client_id LEFT JOIN membership_plans p ON p.id = m.membership_id
+         WHERE m.status = 'active'`,
+    ).all() as { name: string; status: string; start_date: string; next_billing_date: string | null; billing_interval: Interval | null; billing_count: number | null; plan_interval: Interval | null; plan_count: number | null }[]).filter((r) => {
+      const next = nextBillingFor(
+        { status: r.status, startDate: r.start_date, nextBillingDate: r.next_billing_date, billingInterval: r.billing_interval, billingCount: r.billing_count },
+        { billingInterval: r.plan_interval, billingCount: r.plan_count },
+        today,
+      );
+      return next !== null && next >= today && next <= addDays(today, 14);
+    })),
+    // Credits and status from the package ledger (lib/sessionPackages), as the Packages page reads them.
+    expiringPackages: (() => {
+      const { rows, use } = loadLedger(undefined, getTenantDbById(a.gymId), today);
+      const clientName = new Map((sq.prepare("SELECT id, first_name || ' ' || last_name AS name FROM clients").all() as { id: number; name: string }[]).map((c) => [c.id, c.name]));
+      return names(rows.filter((r) => {
+        const u = use.get(r.id);
+        return !!u && u.status === "active" && u.endDate !== null && u.endDate >= today && u.endDate <= addDays(today, 30) && r.sessionsTotal - u.sessionsUsed > 2;
+      }).map((r) => ({ name: clientName.get(r.clientId) ?? "" })));
+    })(),
     // Everyone tied with the 10th-placed visitor counts as a top-10 answer: regulars attend in
     // groups with identical counts, so a hard LIMIT 10 would cut a tie at an alphabetical line.
     topVisitors: (() => {

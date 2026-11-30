@@ -8,7 +8,6 @@ import {
   classSessions,
   clientMemberships,
   clientMessages,
-  clientPackages,
   clients,
   giftVouchers,
   leadMessages,
@@ -25,6 +24,7 @@ import {
 } from "@/lib/db/schema";
 import { describeArrival, parseArrival } from "@/lib/arrival";
 import { isOnlinePurchasePayment, orderJourney, toMs, type JourneyEvent } from "@/lib/journeyModel";
+import { listClientGymPackages } from "@/lib/sessionPackages";
 
 const SOURCE_LABEL: Record<string, string> = {
   offer: "Bought online from a campaign page",
@@ -195,7 +195,9 @@ export function getClientJourney(clientId: number): JourneyEvent[] {
 
   // Gym side. Class packages and memberships (records-only, lib/sessionPackages
   // and lib/memberships), dated by their start; an ended membership by when it left active.
-  for (const k of db.select().from(clientPackages).where(eq(clientPackages.clientId, clientId)).all()) {
+  // A package's start is the ledger's: a package that waited for its first
+  // booking starts on that class.
+  for (const k of listClientGymPackages(clientId)) {
     const at = toMs(k.startDate);
     if (at === null) continue;
     const size = k.unlimitedSessions ? "Unlimited sessions" : `${k.sessionsTotal} sessions`;

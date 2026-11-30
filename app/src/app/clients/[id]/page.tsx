@@ -82,7 +82,7 @@ import { ClientBodyScans } from "@/components/clients/ClientBodyScans";
 import { ClientJourney } from "@/components/clients/ClientJourney";
 import { getClientJourney } from "@/lib/clientJourney";
 import { classBookingsFor } from "@/lib/clientVisits";
-import { listPurchasedPackages } from "@/lib/sessionPackages";
+import { listClientGymPackages } from "@/lib/sessionPackages";
 import { dailyTarget, mealCount, mealsBetween, targetSource } from "@/lib/meals";
 import { weekOf } from "@/lib/mealsModel";
 import { parseMedia } from "@/lib/inbox/mediaModel";
@@ -119,7 +119,7 @@ export default async function ClientProfile(
   const classBookings = classBookingsFor(id);
   const classesAttended = classBookings.filter((b) => b.status === "attended");
   const memberships = listClientMemberships(id);
-  const gymPackages = listPurchasedPackages({}).filter((p) => p.clientId === id);
+  const gymPackages = listClientGymPackages(id);
   const bookingRows = [
     ...appointments.map((a) => ({ key: `a${a.id}`, date: a.date, time: a.startTime, appt: a, klass: null })),
     ...classBookings.map((b) => ({ key: `c${b.id}`, date: b.date, time: b.startTime, appt: null, klass: b })),
@@ -224,7 +224,7 @@ export default async function ClientProfile(
             clientId={id}
             clientName={`${client.firstName} ${client.lastName}`}
             appointmentCount={appointments.length}
-            packageCount={packages.length}
+            packageCount={planCount}
           />
         </div>
       </header>

@@ -16,6 +16,7 @@ const { runWithTenant } = requireLocal("./db/tenant") as typeof import("./db/ten
 const { db, schema } = requireLocal("./db") as typeof import("./db");
 const { getClientStats, listClients } = requireLocal("./queries") as typeof import("./queries");
 const { getClientJourney } = requireLocal("./clientJourney") as typeof import("./clientJourney");
+const { toMs } = requireLocal("./journeyModel") as typeof import("./journeyModel");
 
 let n = 0;
 const ok = (cond: boolean, name: string) => {
@@ -66,6 +67,14 @@ const s = h.makeScratchTenant("client-journey-test");
       ok(titles.includes("Started the Annual membership") && !titles.includes("Annual membership ended"), "journey: an active membership has no end");
       ok(titles.includes("Started 10 class pass"), "journey: class package");
       ok(titles.includes("Bought a €50 voucher at the desk"), "journey: voucher bought at the desk");
+
+      // A package that waited for its first booking is dated by that class (the ledger's start).
+      const wren = client("Wren");
+      db.insert(schema.clientPackages).values({ clientId: wren, packageName: "Starter pass", priceCents: 3000, sessionsTotal: 4, startDate: iso(now - 40 * DAY), endDate: iso(now - 10 * DAY), activated: false }).run();
+      const sid = db.insert(schema.classSessions).values({ date: iso(now + 2 * DAY), startTime: "07:00", endTime: "08:00", name: "Spin" }).returning({ id: schema.classSessions.id }).get().id;
+      db.insert(schema.sessionBookings).values({ sessionId: sid, clientId: wren, status: "booked" }).run();
+      const started = getClientJourney(wren).find((e) => e.title === "Started Starter pass");
+      ok(!!started && started.at === toMs(iso(now + 2 * DAY)), "journey: a package started by its first booking is dated by that class");
     });
     console.log(`client journey: ${n} checks passed.`);
   } finally {

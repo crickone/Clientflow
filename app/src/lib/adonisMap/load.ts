@@ -7,6 +7,9 @@ import "server-only";
  * Hidden fields (medical notes, addresses, Stripe ids, raw payloads ...) are
  * never selected.
  */
+import { getTenantDbById } from "@/lib/db/tenant";
+import { nextBillingFor, type Interval } from "@/lib/membershipsModel";
+import { loadLedger } from "@/lib/sessionPackages";
 import { addDays, dublinDate, dublinDateTime } from "./engine";
 import { leadDisplayName, loadPeopleData, sqliteFor, type LeadFull, type PeopleData, type Sqlite } from "./peopleData";
 import { emailKey, personStage, phoneKey } from "./person";
@@ -30,6 +33,7 @@ export interface LoadCtx {
   sq: Sqlite;
   cache: Map<string, Row[]>;
   peopleData?: PeopleData;
+  packageLedger?: ReturnType<typeof loadLedger>;
 }
 
 export function makeLoadCtx(tenantId: number, modules: MapModules, nowMs = Date.now()): LoadCtx {
@@ -39,6 +43,15 @@ export function makeLoadCtx(tenantId: number, modules: MapModules, nowMs = Date.
 export function people(lc: LoadCtx): PeopleData {
   lc.peopleData ??= loadPeopleData(lc.sq);
   return lc.peopleData;
+}
+
+/**
+ * Gym class packages with credits from class bookings: the same ledger the
+ * Packages page reads (lib/sessionPackages), on this business's own DB.
+ */
+function gymPackages(lc: LoadCtx): ReturnType<typeof loadLedger> {
+  lc.packageLedger ??= loadLedger(undefined, getTenantDbById(lc.tenantId), lc.today);
+  return lc.packageLedger;
 }
 
 export function loadRows(lc: LoadCtx, type: TypeName, args: LoadArgs = {}): Row[] {
@@ -181,13 +194,23 @@ function monthsBetween(from: string, to: string): number {
 }
 
 function loadMemberships(lc: LoadCtx): Row[] {
-  const rows = lc.sq.prepare("SELECT id, client_id, membership_name, price_cents, status, start_date, next_billing_date, ended_at FROM client_memberships").all() as { id: number; client_id: number; membership_name: string; price_cents: number; status: string; start_date: string; next_billing_date: string | null; ended_at: number | null }[];
+  const rows = lc.sq.prepare(
+    `SELECT m.id, m.client_id, m.membership_name, m.price_cents, m.status, m.start_date, m.next_billing_date, m.ended_at,
+        m.billing_interval, m.billing_count, p.billing_interval AS plan_interval, p.billing_count AS plan_count
+       FROM client_memberships m LEFT JOIN membership_plans p ON p.id = m.membership_id`,
+  ).all() as { id: number; client_id: number; membership_name: string; price_cents: number; status: string; start_date: string; next_billing_date: string | null; ended_at: number | null; billing_interval: Interval | null; billing_count: number | null; plan_interval: Interval | null; plan_count: number | null }[];
   return rows.map((r) => {
     const personId = `c:${r.client_id}`;
     const ended = msDate(r.ended_at);
+    // Rolled forward from the start, the date the Memberships page shows.
+    const nextBillingDate = nextBillingFor(
+      { status: r.status, startDate: r.start_date, nextBillingDate: r.next_billing_date, billingInterval: r.billing_interval, billingCount: r.billing_count },
+      { billingInterval: r.plan_interval, billingCount: r.plan_count },
+      lc.today,
+    );
     return {
       id: `m:${r.id}`, plan: r.membership_name, priceEur: r.price_cents / 100, status: r.status, startDate: r.start_date,
-      nextBillingDate: r.next_billing_date, endedAt: ended, monthsOnPlan: monthsBetween(r.start_date, ended ?? lc.today),
+      nextBillingDate, endedAt: ended, monthsOnPlan: monthsBetween(r.start_date, ended ?? lc.today),
       personId, personName: nameOf(lc, personId),
     };
   });
@@ -197,15 +220,18 @@ function loadMemberships(lc: LoadCtx): Row[] {
 
 function loadPackages(lc: LoadCtx): Row[] {
   const out: Row[] = [];
-  for (const r of lc.sq.prepare("SELECT id, client_id, package_name, price_cents, sessions_total, unlimited_sessions, sessions_used, status, activated, start_date, end_date FROM client_packages").all() as { id: number; client_id: number; package_name: string; price_cents: number; sessions_total: number; unlimited_sessions: number; sessions_used: number; status: string; activated: number; start_date: string; end_date: string | null }[]) {
-    const personId = `c:${r.client_id}`;
-    const unlimited = r.unlimited_sessions === 1;
+  // Used, start, end, started and status come from the package ledger (credits
+  // from class bookings plus the +/- adjustment; expiry read at today).
+  const { rows: held, use } = gymPackages(lc);
+  for (const r of held) {
+    const u = use.get(r.id);
+    if (!u) continue;
+    const personId = `c:${r.clientId}`;
+    const unlimited = r.unlimitedSessions;
     out.push({
-      id: `p:${r.id}`, name: r.package_name, kind: "package", sessionsTotal: r.sessions_total, sessionsUsed: r.sessions_used,
-      sessionsLeft: unlimited ? null : Math.max(0, r.sessions_total - r.sessions_used), unlimited, started: r.activated === 1,
-      // Same expiry rule the Person stage uses: a stored "active" past its end date is expired.
-      status: r.status === "cancelled" ? "cancelled" : r.end_date !== null && r.end_date < lc.today ? "expired" : r.status,
-      startDate: r.start_date, endDate: r.end_date, priceEur: r.price_cents / 100, personId, personName: nameOf(lc, personId),
+      id: `p:${r.id}`, name: r.packageName, kind: "package", sessionsTotal: r.sessionsTotal, sessionsUsed: u.sessionsUsed,
+      sessionsLeft: unlimited ? null : Math.max(0, r.sessionsTotal - u.sessionsUsed), unlimited, started: u.activated,
+      status: u.status, startDate: u.startDate, endDate: u.endDate, priceEur: r.priceCents / 100, personId, personName: nameOf(lc, personId),
     });
   }
   for (const r of lc.sq.prepare("SELECT id, client_id, package_name, total_sessions, sessions_used, price_paid_eur, purchase_date, expiry_date, is_active FROM packages").all() as { id: number; client_id: number; package_name: string; total_sessions: number; sessions_used: number; price_paid_eur: number; purchase_date: string; expiry_date: string; is_active: number }[]) {
@@ -348,10 +374,17 @@ function loadPersons(lc: LoadCtx): Row[] {
      ) GROUP BY client_id`,
   ).all(today, today) as { id: number; n: number }[]).map((r) => [r.id, r.n]));
   const activeMembership = new Set((sq.prepare("SELECT DISTINCT client_id AS id FROM client_memberships WHERE status = 'active'").all() as { id: number }[]).map((r) => r.id));
+  // A gym package counts while the ledger reads it active and started, with a credit left.
   const activePackage = new Set((sq.prepare(
-    `SELECT client_id AS id FROM client_packages WHERE status = 'active' AND activated = 1 AND (unlimited_sessions = 1 OR sessions_used < sessions_total) AND (end_date IS NULL OR end_date >= ?)
-     UNION SELECT client_id FROM packages WHERE is_active = 1 AND sessions_used < total_sessions AND expiry_date >= ?`,
-  ).all(today, today) as { id: number }[]).map((r) => r.id));
+    "SELECT client_id AS id FROM packages WHERE is_active = 1 AND sessions_used < total_sessions AND expiry_date >= ?",
+  ).all(today) as { id: number }[]).map((r) => r.id));
+  {
+    const { rows: held, use } = gymPackages(lc);
+    for (const r of held) {
+      const u = use.get(r.id);
+      if (u && u.status === "active" && u.activated && (r.unlimitedSessions || u.sessionsUsed < r.sessionsTotal)) activePackage.add(r.clientId);
+    }
+  }
 
   const spend = new Map<string, number>();
   const addSpend = (pid: string, eur: number) => spend.set(pid, (spend.get(pid) ?? 0) + eur);

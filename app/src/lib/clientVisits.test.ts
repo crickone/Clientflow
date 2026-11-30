@@ -2,7 +2,9 @@
 //
 // The shared activity and visit rule on a scratch business: a gym member who
 // only comes to classes, one on an active membership, a clinic client with a
-// completed appointment, and one with nothing recent.
+// completed appointment, one who only paid, and ones with nothing that counts
+// (old classes, cancelled or missed appointments, a past class booked but
+// never attended).
 import "./leadFlows/testing/stubs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -44,6 +46,17 @@ try {
   // Ciara: a completed appointment 10 days ago, and a cancelled one tomorrow.
   const ciara = client("Ciara");
   conn.insert(schema.appointments).values({ clientId: ciara, date: iso(now - 10 * DAY), startTime: "10:00", endTime: "11:00", status: "completed" }).run();
+  conn.insert(schema.appointments).values({ clientId: ciara, date: iso(now + DAY), startTime: "10:00", endTime: "11:00", status: "cancelled" }).run();
+  // Cathy: only a cancelled appointment tomorrow and a no-show last week.
+  const cathy = client("Cathy");
+  conn.insert(schema.appointments).values({ clientId: cathy, date: iso(now + DAY), startTime: "10:00", endTime: "11:00", status: "cancelled" }).run();
+  conn.insert(schema.appointments).values({ clientId: cathy, date: iso(now - 7 * DAY), startTime: "10:00", endTime: "11:00", status: "no_show" }).run();
+  // Paula: a payment last month, nothing else.
+  const paula = client("Paula");
+  conn.insert(schema.payments).values({ clientId: paula, amountEur: 40, paymentMethod: "card", createdAt: new Date(now - 30 * DAY) }).run();
+  // Bob: booked a class last week and never came (still marked booked).
+  const bob = client("Bob");
+  book(klass(iso(now - 6 * DAY)), bob, "booked");
   // Old: one attended class 200 days ago, a cancelled class booking and a
   // booking on a class that was called off, both last week.
   const old = client("Olive");
@@ -58,6 +71,9 @@ try {
   ok(active.has(gina), "a member attending classes is active");
   ok(active.has(mark), "a member on an active membership is active");
   ok(active.has(ciara), "a client with a recent appointment is active");
+  ok(!active.has(cathy), "a cancelled or no-show appointment is not activity");
+  ok(active.has(paula), "a payment in the window is activity");
+  ok(!active.has(bob), "a past class booked but not attended is not activity");
   ok(!active.has(old), "a cancelled class booking, or a booking on a cancelled class, is not activity");
   ok(!active.has(pat), "an expired membership is not activity");
 

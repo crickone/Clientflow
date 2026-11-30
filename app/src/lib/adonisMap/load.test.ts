@@ -181,13 +181,40 @@ const requireLocal = createRequire(import.meta.url);
     assert.equal(stale.status, "expired");
     assert.equal(stale.started, true);
 
+    // ── Package and Membership read what the screens read: the package ledger
+    // (credits from bookings after the counting start, plus the adjustment;
+    // a waiting package started by its first booking) and the rolled next billing date ──
+    const { addInterval, currentBillingDate } = requireLocal("../membershipsModel") as typeof import("../membershipsModel");
+    const rita = db.insert(S.clients).values({ firstName: "Rita", lastName: "Doyle", phone: "0870000007", createdAt: at(-30) }).returning().get();
+    const ritaPlan = db.insert(S.packagePlans).values({ name: "Ten pass", priceCents: 8000, sessionsQuantity: 10, expirationCount: 1, expirationInterval: "month", activateOnFirstBooking: true }).returning().get();
+    db.insert(S.clientPackages).values({ packageId: ritaPlan.id, clientId: rita.id, packageName: "Ten pass", priceCents: 8000, sessionsTotal: 10, sessionsUsed: 1, status: "active", startDate: day(-30), endDate: day(0), activated: false }).run();
+    const oldClass = sess(-5, "Spin"), nextClass = sess(3, "Spin");
+    db.insert(S.sessionBookings).values({ sessionId: oldClass.id, clientId: rita.id, status: "attended" }).run();
+    db.insert(S.sessionBookings).values({ sessionId: nextClass.id, clientId: rita.id, status: "booked" }).run();
+    const tom = db.insert(S.clients).values({ firstName: "Tom", lastName: "Hayes", phone: "0870000008", createdAt: at(-70) }).returning().get();
+    const tomPlan = db.insert(S.membershipPlans).values({ name: "Monthly plan", priceCents: 5000, billingInterval: "month", billingCount: 1 }).returning().get();
+    db.insert(S.clientMemberships).values({ membershipId: tomPlan.id, clientId: tom.id, membershipName: "Monthly plan", priceCents: 5000, status: "active", startDate: day(-70), nextBillingDate: day(-40) }).run();
+
+    const lc2 = makeLoadCtx(tid, ALL_MODULES);
+    const ritaPkg = loadRows(lc2, "Package").find((p) => p.personId === `c:${rita.id}`)!;
+    assert.equal(ritaPkg.started, true, "the first booking after the counting start starts it");
+    assert.equal(ritaPkg.startDate, day(3));
+    assert.equal(ritaPkg.endDate, addInterval(day(3), "month", 1));
+    assert.equal(ritaPkg.status, "active", "not expired by its stored end date");
+    assert.equal(ritaPkg.sessionsUsed, 2, "the booked class plus the +1; the class before the counting start is left out");
+    assert.equal(ritaPkg.sessionsLeft, 8);
+    assert.equal(byId(loadRows(lc2, "Person")).get(`c:${rita.id}`)!.stage, "member", "a started package with credits left");
+    const tomM = loadRows(lc2, "Membership").find((m) => m.personId === `c:${tom.id}`)!;
+    assert.equal(tomM.nextBillingDate, currentBillingDate(day(-70), "month", 1, today), "rolled forward, not the stored first bill");
+    assert.equal(ms.find((m) => m.personId === `c:${niamh.id}`)!.nextBillingDate, day(5), "no plan: the stored date");
+
     // ── the row guard ──
     const sq = sqliteFor(tid);
     const ins = sq.prepare("INSERT INTO class_sessions (date, start_time, end_time, name, capacity, status, color, visibility) VALUES (?, '06:00', '06:30', 'Bulk', 10, 'scheduled', '#3b82f6', 'public')");
     sq.transaction(() => { for (let i = 0; i < 5001; i++) ins.run(day(-200)); })();
     const fresh = makeLoadCtx(tid, ALL_MODULES);
     assert.throws(() => loadRows(fresh, "Class"), (e: unknown) => e instanceof MapError && /more than 5000\. Add a date range on date/.test(e.message));
-    assert.equal(loadRows(fresh, "Class", { range: { from: day(-10), to: day(10) } }).length, 3);
+    assert.equal(loadRows(fresh, "Class", { range: { from: day(-10), to: day(10) } }).length, 5, "three above plus the two Rita booked");
   });
   console.log("load.test.ts: all assertions passed");
 })();
