@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gt, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { logActivity } from "@/lib/queries";
@@ -12,6 +12,7 @@ import { alertHotLead } from "@/lib/leadFlows/alerts";
 import { applyColumnEntry } from "@/lib/leadFlows/columnEntry";
 import { stopFlows } from "@/lib/leadFlows/runs";
 import { runWithTenant } from "@/lib/db/tenant";
+import { purchaseCount } from "@/lib/money/purchases";
 import { EMAIL_MAX_AGE_MS } from "@/lib/notifications/model";
 import { isPositiveReply } from "@/lib/leadFlows/flowPlan";
 import { beginThinkingReplyCheck, queueThinkingNurtureMove, takeReplyCheck } from "@/lib/leadFlows/replies";
@@ -333,8 +334,8 @@ export function onAppointmentStatus(appointmentId: number, status: string): void
 /** leadId: the card to move when the caller knows it (an online purchase); else the client's first lead. */
 export function onPaymentRecorded(clientId: number, forLeadId?: number): void {
   const leadId = forLeadId ?? leadIdForClient(clientId);
-  const row = db.select({ n: sql<number>`count(*)` }).from(schema.payments).where(and(eq(schema.payments.clientId, clientId), gt(schema.payments.amountEur, 0))).get();
-  const paid = Number(row?.n ?? 0);
+  // Purchases, not payment rows: a sale part-paid by a voucher is one purchase (lib/money/purchases.ts).
+  const paid = purchaseCount(clientId);
   if (leadId) {
     if (paid >= 2) advanceStage(leadId, "repeat");
     else if (paid >= 1) advanceStage(leadId, "won");
