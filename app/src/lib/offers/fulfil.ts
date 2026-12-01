@@ -1,6 +1,6 @@
 import "server-only";
 import { arrivalToInherit, INHERIT_WINDOW_MS, parseArrival } from "@/lib/arrival";
-import { and, desc, eq, gte, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { runWithTenant } from "@/lib/db/tenant";
@@ -8,11 +8,10 @@ import { activityLog, leads, offerOrders, packages } from "@/lib/db/schema";
 import { getCampaign, getCampaignLandingUrl } from "@/lib/campaigns/store";
 import { ACCESS_PARAM, getOfferAccessKey } from "./access";
 import { cancelSequences, enrolLeadInSequence } from "@/lib/automations/nurture";
-import { addToPipeline, upsertLead } from "@/lib/leads";
+import { enquiryArrived } from "@/lib/leads/intake";
 import { defaultPipelineId, pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
 import { splitFullName } from "@/lib/humanName";
 import { findOrCreateClient } from "@/lib/people/clients";
-import { firstNamesCompatible } from "@/lib/people/samePersonModel";
 import { logActivity } from "@/lib/queries";
 import { recordMoney, recordRefund } from "@/lib/money/record";
 import { fireTrigger } from "@/lib/automations";
@@ -122,7 +121,7 @@ export async function fulfilCheckout(
         buyer: { label: fullName || email || "Someone", email, phone: phone || null, firstName: firstName || null, lastName: lastName || null },
       },
       {
-        afterWrite: ({ paymentIds }) => {
+        afterWrite: async ({ paymentIds }) => {
           // A buyer back on a later visit (the "Checkout not finished" email, a saved
           // link) pays with no record of the ad: the order keeps the earlier visit's.
           const inherited = email ? arrivalToInherit(parseArrival(order.arrival), earlierArrivals(email, order.id, paidAtMs), paidAtMs) : null;
@@ -142,52 +141,20 @@ export async function fulfilCheckout(
             .run();
 
           // The campaign's board: a lead for the buyer, linked to the client, so
-          // the payment just recorded moves it to won.
+          // the payment just recorded moves it to won. Enquiry intake keeps it
+          // one card per person (a buyer already on this board is updated).
           try {
-            const pipelineId = campaign ? pipelineForCampaign(campaign.id)?.id ?? null : null;
-            const boughtNote = `Bought ${offer?.title ?? "an offer"} online for ${formatEur(order.amountCents)}.`;
-            // One card per person: a buyer already on this board (an earlier
-            // purchase, or a lead with the same email) gets their card updated, not
-            // a second card that never moves (two orders made two cards before).
-            const sameBoard = pipelineId ?? defaultPipelineId();
-            // A lead with the buyer's email counts only when it is the same person
-            // (a compatible first name, lib/people): a partner's card is not theirs.
-            const already = db
-              .select({ id: leads.id, notes: leads.notes, inboxOnly: leads.inboxOnly, clientId: leads.clientId, firstName: leads.firstName })
-              .from(leads)
-              .where(
-                and(
-                  eq(leads.pipelineId, sameBoard),
-                  email ? or(eq(leads.clientId, client.id), sql`lower(${leads.email}) = ${email}`) : eq(leads.clientId, client.id),
-                ),
-              )
-              .orderBy(sql`${leads.clientId} = ${client.id} desc`, desc(leads.id))
-              .all()
-              .find((l) => l.clientId === client.id || (l.clientId == null && firstNamesCompatible(l.firstName, client.firstName)));
-            let leadId: number;
-            if (already) {
-              leadId = already.id;
-              db.update(leads)
-                .set({ clientId: client.id, notes: already.notes ? `${already.notes}\n${boughtNote}` : boughtNote, updatedAt: new Date() })
-                .where(eq(leads.id, leadId))
-                .run();
-              // A buyer who had only written to the Inbox is a customer now: on the board.
-              if (already.inboxOnly) addToPipeline(leadId, "system");
-            } else {
-              const { lead } = upsertLead({
-                source: "offer",
-                sourceLeadId: `offer:${order.id}`,
-                campaign: campaign?.name ?? offer?.title ?? "Online offer",
-                pipelineId,
-                fullName: fullName || null,
-                email,
-                phone: phone || null,
-                notes: boughtNote,
-                arrival,
-              });
-              leadId = lead.id;
-              db.update(leads).set({ clientId: client.id }).where(eq(leads.id, leadId)).run();
-            }
+            const { lead } = await enquiryArrived({
+              channel: "online_order",
+              orderId: order.id,
+              client: { id: client.id, firstName: client.firstName },
+              campaignId: campaign?.id ?? null,
+              campaign: campaign?.name ?? offer?.title ?? "Online offer",
+              person: { fullName: fullName || null, email, phone: phone || null },
+              notes: `Bought ${offer?.title ?? "an offer"} online for ${formatEur(order.amountCents)}.`,
+              arrival,
+            });
+            const leadId = lead.id;
             // They bought: an earlier unfinished checkout of theirs stops chasing them.
             if (email) {
               for (const a of db.select({ id: leads.id }).from(leads).where(sql`${leads.source} = 'checkout' and lower(${leads.email}) = ${email}`).all()) {
@@ -320,14 +287,12 @@ export async function recoverAbandonedCheckout(tenantId: number, session: Checko
       // A repeat of this order's expiry (Stripe retries a webhook) changes nothing.
       if (abandonedCheckoutLogged(order.id)) return;
       const campaign = offer.campaignId ? getCampaign(offer.campaignId) : null;
-      const { lead } = upsertLead({
-        source: "checkout",
-        sourceLeadId: `checkout:${offer.id}:${email ?? phone}`,
+      const { lead } = await enquiryArrived({
+        channel: "checkout",
+        offerId: offer.id,
+        campaignId: campaign?.id ?? null,
         campaign: campaign?.name ?? offer.title,
-        pipelineId: campaign ? pipelineForCampaign(campaign.id)?.id ?? null : null,
-        fullName: (details.name ?? "").trim() || null,
-        email,
-        phone,
+        person: { fullName: (details.name ?? "").trim() || null, email, phone },
         notes: `Started checkout for ${offer.title} (${formatEur(order.amountCents)}) but did not pay.`,
         arrival: parseArrival(order.arrival),
       });
