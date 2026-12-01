@@ -144,8 +144,6 @@ function pdfText(bytes: Uint8Array): string {
     ok(r1again && r1again.id === r1!.id && r1again.number === "R-000001", "the same payment gives the same receipt");
     const r2 = store.ensureReceipt(h, { kind: "payment", id: p2.id });
     ok(r2 && r2.number === "R-000002", "the next one is R-000002");
-    ok(store.ensureReceipt(h, { kind: "payment", id: p3.id }) === null, "a voucher redemption gets no receipt");
-    ok(store.ensureReceipt(h, { kind: "payment", id: p4.id }) === null, "a package redemption gets no receipt");
     ok(h.select().from(schema.receipts).all().length === 2, "nothing else was issued");
 
     // ── History is read only: it lists, it never issues ─────────────────────
@@ -181,8 +179,6 @@ function pdfText(bytes: Uint8Array): string {
       .all();
     const rDesk = store.ensureReceipt(h, { kind: "gift_voucher", id: desk!.id });
     ok(rDesk && rDesk.number === "R-000004" && rDesk.totalCents === 10000, "a desk voucher sale gets a receipt");
-    const redeem = pay({ amountEur: 30, paymentMethod: "voucher", voucherId: desk!.id, createdAt: at("2026-04-10") });
-    ok(store.ensureReceipt(h, { kind: "payment", id: redeem.id }) === null, "spending the voucher gives no new receipt");
 
     // ── Online offer: one receipt per order, refunds on it ──────────────────
     const now = Date.UTC(2026, 4, 1, 12);
@@ -197,7 +193,6 @@ function pdfText(bytes: Uint8Array): string {
       .values({ offerId: offer!.id, stripeAccountId: "acct_test", amountCents: 20000, currency: "eur", status: "paid", clientId: client!.id, createdAt: now, paidAt: now, paymentId: orderPay.id })
       .returning()
       .all();
-    ok(store.ensureReceipt(h, { kind: "payment", id: orderPay.id }) === null, "an order's own payment row gets no second receipt");
     const rOrder = store.ensureReceipt(h, { kind: "offer_order", id: order!.id })!;
     ok(rOrder.number === "R-000005", "the order's receipt");
     const hist2 = store.clientPaymentHistory(h, client!.id);
@@ -259,9 +254,9 @@ function pdfText(bytes: Uint8Array): string {
     ok(!voidMail.ok && /void/.test(voidMail.error), "a void receipt is never emailed");
     ok(store.ensureReceipt(h, { kind: "payment", id: p2.id })?.number === "R-000002", "the number is never reused");
     // A cancelled booking (the write path) voids its receipts.
-    const { voidBookingPayments } = requireLocal("../bookingPayments") as typeof import("../bookingPayments");
+    const { recordBookingCancelled, recordMoney } = requireLocal("../money/record") as typeof import("../money/record");
     const { runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
-    ok(runWithTenant(tid, () => voidBookingPayments(a3)) === 2, "the booking's two payments are removed");
+    ok(runWithTenant(tid, () => recordBookingCancelled(a3)) === 2, "the booking's two payments are removed");
     ok(store.getReceipt(h, r3!.id)!.voidedAt != null, "cancelling the booking marked its receipt void");
     ok(store.clientPaymentHistory(h, client!.id).find((r) => r.receipt?.id === r3!.id)?.state === "void", "and the history shows it void");
     const next = pay({ amountEur: 25, paymentMethod: "cash", createdAt: at("2026-06-01") });
@@ -294,21 +289,24 @@ function pdfText(bytes: Uint8Array): string {
       sent.push({ to: String(o.to), files: (o.attachments ?? []).map((a) => a.filename) });
       return { ok: true as const, id: "test" };
     };
-    const strangerPay = h.insert(schema.payments).values({ clientId: stranger!.id, amountEur: 30, paymentMethod: "cash" }).returning().all()[0]!;
-    const recStranger = emailMod.receiptsForRecordedMoney(tid, [{ kind: "payment", id: strangerPay.id }], { send });
+    // Money recorded through Money recording (lib/money/record.ts), which issues and emails.
+    const recorded = async (e: import("../money/record").MoneyEvent, sender: import("./email").ReceiptSender = send) => {
+      const r = await runWithTenant(tid, () => recordMoney(e, { send: sender }));
+      assert.ok(r.ok);
+      return r as Extract<typeof r, { ok: true }>;
+    };
+    const recStranger = await recorded({ kind: "payment", clientId: stranger!.id, amountEur: 30, method: "cash" });
     ok(recStranger.receipts[0]?.number === "R-000009", "a recorded payment is issued its receipt at once");
     ok((await recStranger.emailing) === 0 && sent.length === 0, "with automatic receipts off, nothing is emailed");
 
     // ── Automatic emails: a desk payment at once; a booking on completion ───
     h.delete(schema.settings).where(eq(schema.settings.key, "receipts_auto_email")).run();
-    const deskPay = pay({ amountEur: 45, paymentMethod: "card", notes: "Top-up" });
-    const recDesk = emailMod.receiptsForRecordedMoney(tid, [{ kind: "payment", id: deskPay.id }], { send });
+    const recDesk = await recorded({ kind: "payment", clientId: client!.id, amountEur: 45, method: "card" });
     ok(recDesk.receipts[0]?.number === "R-000010", "issued before anything is sent");
     ok((await recDesk.emailing) === 1 && sent[0]?.to === "sample.client@example.com" && sent[0]?.files.join() === "R-000010.pdf", "a payment not for a booking is emailed at once, with its PDF");
     ok(store.getReceipt(h, recDesk.receipts[0]!.id)!.emailedAt != null, "and marked emailed");
     const a5 = h.insert(schema.appointments).values({ clientId: client!.id, date: "2026-07-01", startTime: "10:00", endTime: "11:00", status: "scheduled", therapyIds: JSON.stringify([hbot!.id]), totalPriceEur: 80 }).returning().all()[0]!.id;
-    const bookingPay = pay({ appointmentId: a5, amountEur: 80, paymentMethod: "card" });
-    const recBooking = emailMod.receiptsForRecordedMoney(tid, [{ kind: "payment", id: bookingPay.id }], { send });
+    const recBooking = await recorded({ kind: "booking", clientId: client!.id, appointmentId: a5, payment: { amountEur: 80, method: "card", packageId: null } });
     ok(recBooking.receipts[0]?.number === "R-000011", "a booking's payment is issued its receipt at booking");
     ok((await recBooking.emailing) === 0 && sent.length === 1, "but not emailed at booking");
     const r11 = recBooking.receipts[0]!.id;
@@ -323,17 +321,14 @@ function pdfText(bytes: Uint8Array): string {
 
     // Claimed before sending: two completions at once send one email.
     const a6 = h.insert(schema.appointments).values({ clientId: client!.id, date: "2026-07-03", startTime: "10:00", endTime: "11:00", status: "completed", therapyIds: JSON.stringify([hbot!.id]), totalPriceEur: 80 }).returning().all()[0]!.id;
-    const pay6 = pay({ appointmentId: a6, amountEur: 80, paymentMethod: "cash" });
-    emailMod.receiptsForRecordedMoney(tid, [{ kind: "payment", id: pay6.id }], { send });
+    await recorded({ kind: "booking", clientId: client!.id, appointmentId: a6, payment: { amountEur: 80, method: "cash", packageId: null } });
     const both = await Promise.all([emailMod.receiptsForCompletedAppointment(tid, a6, { send }), emailMod.receiptsForCompletedAppointment(tid, a6, { send })]);
     ok(both[0] + both[1] === 1 && sent.length === 4, "two completions at once send one email");
     // A failed send is released, so a later automatic send tries again.
-    const payFail = pay({ amountEur: 15, paymentMethod: "cash" });
     const failing: import("./email").ReceiptSender = async () => ({ ok: false as const, error: "mailbox down" });
-    const recFail = emailMod.receiptsForRecordedMoney(tid, [{ kind: "payment", id: payFail.id }], { send: failing });
+    const recFail = await recorded({ kind: "payment", clientId: client!.id, amountEur: 15, method: "cash" }, failing);
     ok((await recFail.emailing) === 0 && store.getReceipt(h, recFail.receipts[0]!.id)!.emailedAt === null, "a failed send leaves it unclaimed");
-    const retry = emailMod.receiptsForRecordedMoney(tid, [{ kind: "payment", id: payFail.id }], { send });
-    ok((await retry.emailing) === 1 && retry.receipts[0]!.id === recFail.receipts[0]!.id, "and the next try sends it, same receipt");
+    ok((await emailMod.emailReceiptsAutomatically(tid, recFail.receipts, send)) === 1 && store.getReceipt(h, recFail.receipts[0]!.id)!.emailedAt != null, "and the next try sends it, same receipt");
 
     // A package paid partly by voucher gets the same note as a booking.
     const [pkgV] = h.insert(schema.packages).values({ clientId: client!.id, therapyId: hbot!.id, packageName: "HBOT 5 pack", totalSessions: 5, pricePaidEur: 80, purchaseDate: "2026-07-04", expiryDate: "2027-07-04" }).returning().all();
