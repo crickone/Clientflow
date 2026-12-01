@@ -319,7 +319,6 @@ const LEGACY_WRITE_META: Record<string, WriteToolMeta> = {
   // Sales agent (Task 7): WhatsApp send + lead-mutating tools — never
   // auto-execute; deferred to the Approve card like every other write above.
   // The 3 read tools (list_leads, get_lead_health, draft_lead_reply) are absent.
-  reply_to_google_review: { label: "Reply to Google review", summarize: ({ v }) => `Post a public reply on Google${v("reviewer") ? ` to ${v("reviewer")}'s review` : ` to review #${v("reviewId") || "?"}`}${v("text") ? ` — “${v("text").slice(0, 120)}”` : ""}` },
   // Booking writes an appointment and converts the lead to a client, so it is
   // gated like any other write. Its partner `offer_slots` is READ-ONLY and is
   // deliberately absent from this map — the agent must be free to check the
@@ -349,21 +348,7 @@ const LEGACY_WRITE_META: Record<string, WriteToolMeta> = {
   // Ads manager (tools.ads.ts): saving a draft leaves a row; launching,
   // resuming and budget changes spend the business's own ad money. The 3
   // reads (list_ad_campaigns, search_ad_audience, get_ad_results) are absent.
-  draft_ad_campaign: { label: "Save ad campaign draft", summarize: ({ v, input }) => { const spec = (input.spec ?? {}) as { name?: string; objective?: string; platforms?: string; adSets?: Array<{ dailyBudget?: number }>; campaignBudget?: number | null }; const total = Number(spec.campaignBudget) > 0 ? Number(spec.campaignBudget) : (spec.adSets ?? []).reduce((s, a) => s + (Number(a.dailyBudget) || 0), 0); const where = spec.platforms === "facebook" ? ", Facebook only" : spec.platforms === "instagram" ? ", Instagram only" : spec.objective ? ", Facebook and Instagram" : ""; return `Save the ad campaign draft ${spec.name ? `"${spec.name}"` : v("campaignId") ? `#${v("campaignId")}` : "(untitled)"}${spec.objective ? ` (${spec.objective})` : ""}${where}${total ? `, ${total} a day once launched` : ""}`; } },
-  launch_ad_campaign: { label: "Launch ad campaign", summarize: ({ v }) => `Launch ad campaign #${v("campaignId") || "?"} on Meta (starts spending)` },
-  set_ad_campaign_status: { label: "Change ad campaign status", summarize: ({ v }) => `${v("status") === "active" ? "Resume (starts spending)" : v("status") === "archived" ? "Archive" : "Pause"} ad campaign #${v("campaignId") || "?"}` },
-  set_ad_budget: { label: "Change ad budget", summarize: ({ v }) => `Set ad set ${Number(v("adSetIndex") || 0) + 1} of ad campaign #${v("campaignId") || "?"} to ${v("dailyBudget") || "?"} a day` },
-  create_ad: { label: "Make a new ad", summarize: ({ v }) => `Make a new image ad in Content Studio${v("versions") ? ` with ${v("versions")} versions` : ""}${v("goal") ? ` (${v("goal")})` : ""}${v("offer") ? `: ${String(v("offer")).slice(0, 80)}` : ""}` },
-  add_ad_to_campaign: { label: "Add an ad to a campaign", summarize: ({ v, input }) => { const ad = (input.ad ?? {}) as { name?: string }; return `Add the ad ${ad.name ? `"${ad.name}"` : "(unnamed)"} to ad set ${Number(v("adSetIndex") || 0) + 1} of ad campaign #${v("campaignId") || "?"} (on a live campaign it runs once Meta approves it)`; } },
   // A library video into any ad set by Meta id (Ads Manager campaigns too): live at once, spends once Meta approves it.
-  add_video_ad_to_ad_set: { label: "Add a video ad", summarize: ({ v }) => { const set = v("adSetName") ? `"${v("adSetName")}"` : `#${v("adSetId") || "?"}`; const from = v("copyFromAdName") ? `"${v("copyFromAdName")}"` : v("copyFromAdId") ? `#${v("copyFromAdId")}` : ""; return `Add video ad ${v("name") ? `"${v("name")}"` : "(unnamed)"} to ad set ${set}${from ? ` (copies link, button and text from ${from})` : ""}; it runs once Meta approves it and spends from that ad set's budget`; } },
-  set_ad_placements: { label: "Change where ads show", summarize: ({ v }) => `Show ad campaign #${v("campaignId") || "?"} on ${v("platforms") === "facebook" ? "Facebook only" : v("platforms") === "instagram" ? "Instagram only" : v("platforms") === "both" ? "Facebook and Instagram" : "?"}` },
-  set_ads_status: { label: "Change ads on Meta", summarize: ({ v, input }) => { const ids = Array.isArray(input.ids) ? input.ids : []; const names = Array.isArray(input.names) ? input.names.map(String).filter(Boolean) : []; const level = v("level"); const noun = level === "ad_set" ? "ad set" : level === "campaign" ? "campaign" : "ad"; const n = ids.length; const verb = v("status") === "active" ? "Resume (starts spending)" : v("status") === "deleted" ? "Delete (cannot be undone)" : "Pause"; const list = names.length ? `: ${names.slice(0, 6).map((x: string) => `"${x}"`).join(", ")}${names.length > 6 ? ` and ${names.length - 6} more` : ""}` : ""; return `${verb} ${n} ${noun}${n === 1 ? "" : "s"} on Meta${list}`; } },
-  set_ad_end_date: { label: "Change ad end date", summarize: ({ v, input }) => { const n = Array.isArray(input.adSetIds) ? input.adSetIds.length : 0; const names = Array.isArray(input.names) ? input.names.map(String).filter(Boolean) : []; const when = parseWhen(v("endAt")); return `End ${n} ad set${n === 1 ? "" : "s"}${names.length ? ` (${names.slice(0, 4).map((x: string) => `"${x}"`).join(", ")}${names.length > 4 ? " and more" : ""})` : ""} on ${when ? formatDublin(when.getTime()) : v("endAt") || "?"}`; } },
-  set_ad_set_conversion_event: { label: "Change what ad sets optimise for", summarize: ({ v, input }) => { const n = Array.isArray(input.adSetIds) ? input.adSetIds.length : 0; const names = Array.isArray(input.names) ? input.names.map(String).filter(Boolean) : []; const ev = String(v("event") || ""); const to = isAdSetOptimisation(ev) ? AD_SET_OPTIMISATION_LABEL[ev] : ev || "?"; const list = names.length ? `: ${names.slice(0, 6).map((x: string) => `"${x}"`).join(", ")}${names.length > 6 ? ` and ${names.length - 6} more` : ""}` : ""; return `Change what ${n} ad set${n === 1 ? "" : "s"} optimise${n === 1 ? "s" : ""} for to ${to}${list} (Meta re-learns; budgets and ads unchanged)`; } },
-  link_ad_campaign: { label: "Link Meta campaign to a campaign", summarize: ({ v, input }) => { const meta = v("metaCampaignName") ? `"${v("metaCampaignName")}"` : `#${v("metaCampaignId") || "?"}`; const camp = v("campaignName") ? `"${v("campaignName")}"` : `campaign #${v("campaignId") || "?"}`; return input.unlink === true || input.campaignId === null ? `Unlink Meta campaign ${meta} from its campaign` : `Link Meta campaign ${meta} to ${camp} so its leads and spend show there`; } },
-  set_offer_sale_dates: { label: "Change sale dates", summarize: ({ v }) => { const parts: string[] = []; const end = parseWhen(v("saleEndsAt")); const start = parseWhen(v("saleStartsAt")); if (start) parts.push(`starts ${formatDublin(start.getTime())}`); if (end) parts.push(`ends ${formatDublin(end.getTime())}`); if (v("useByDate")) parts.push(`use by ${v("useByDate")}`); return `Change the sale on campaign #${v("campaignId") || "?"}: ${parts.join(", ") || "?"}`; } },
-  set_offers_on_sale: { label: "Offers on or off sale", summarize: ({ v, input }) => `${input.onSale === true ? "Put" : "Take"} every offer on campaign #${v("campaignId") || "?"} ${input.onSale === true ? "on sale" : "off sale"}` },
 
   // Operations agent (Operations Task 1): WhatsApp send to a CLIENT (distinct
   // from the sales agent's lead-scoped send_whatsapp above) — gated. The 2 read
@@ -377,7 +362,6 @@ const LEGACY_WRITE_META: Record<string, WriteToolMeta> = {
   // Treatments (tools.therapies.ts): changes several treatments at once; the
   // card names them and lists each change. `freeze` pins the matched
   // treatments and their values; approval refuses if they changed.
-  update_therapies: { label: "Change treatments", summarize: ({ input }) => summarizeUpdateTherapies(input), freeze: freezeUpdateTherapies },
 };
 
 const DAY = 86_400_000;
@@ -1042,11 +1026,11 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   ...legacy(FILES_TOOLS),
 
   // ── Ads manager: Facebook/Instagram ads on the business's own ad account. ──
-  ...legacy(ADS_TOOLS),
-  ...legacy(OFFERS_TOOLS),
-  ...legacy(THERAPY_TOOLS),
-  ...legacy(GOOGLE_TOOLS),
-  ...legacy(SOCIAL_METRICS_TOOLS),
+  ...ADS_TOOLS,
+  ...OFFERS_TOOLS,
+  ...THERAPY_TOOLS,
+  ...GOOGLE_TOOLS,
+  ...SOCIAL_METRICS_TOOLS,
 
   // ── Operations agent (Operations Task 1): no-show + lapsed-member tools ──
   ...legacy(OPERATIONS_TOOLS),
@@ -1164,56 +1148,6 @@ async function legacyExecute(
         return { text: createForm(ctx, input) };
       case "load_skill":
         return loadSkillTool(ctx, ctx.agentKey ?? "orchestrator", input);
-      case "get_social_metrics":
-        return await getSocialMetricsTool(ctx, input);
-      case "get_google_metrics":
-        return await getGoogleMetricsTool(ctx, input);
-      case "list_google_reviews":
-        return await listGoogleReviewsTool(ctx, input);
-      case "reply_to_google_review":
-        return await replyToGoogleReviewTool(ctx, input);
-      case "list_ad_campaigns":
-        return listAdCampaignsTool(ctx);
-      case "search_ad_audience":
-        return await searchAdAudienceTool(ctx, input);
-      case "get_ad_results":
-        return await getAdResultsTool(ctx, input);
-      case "get_ad_account_performance":
-        return await getAdAccountPerformanceTool(ctx, input);
-      case "draft_ad_campaign":
-        return draftAdCampaignTool(ctx, input);
-      case "launch_ad_campaign":
-        return await launchAdCampaignTool(ctx, input);
-      case "set_ad_campaign_status":
-        return await setAdCampaignStatusTool(ctx, input);
-      case "set_ad_budget":
-        return await setAdBudgetTool(ctx, input);
-      case "create_ad":
-        return createAdTool(ctx, input);
-      case "add_ad_to_campaign":
-        return await addAdToCampaignTool(ctx, input);
-      case "add_video_ad_to_ad_set":
-        return await addVideoAdToAdSetTool(ctx, input);
-      case "set_ad_placements":
-        return await setAdPlacementsTool(ctx, input);
-      case "list_campaign_ads":
-        return await listCampaignAdsTool(ctx, input);
-      case "set_ads_status":
-        return await setAdsStatusTool(ctx, input);
-      case "set_ad_end_date":
-        return await setAdEndDateTool(ctx, input);
-      case "set_ad_set_conversion_event":
-        return await setAdSetConversionEventTool(ctx, input);
-      case "link_ad_campaign":
-        return await linkAdCampaignTool(ctx, input);
-      case "list_campaign_offers":
-        return listCampaignOffersTool(ctx, input);
-      case "set_offer_sale_dates":
-        return setOfferSaleDatesTool(ctx, input);
-      case "set_offers_on_sale":
-        return setOffersOnSaleTool(ctx, input);
-      case "update_therapies":
-        return updateTherapiesTool(ctx, input);
       case "read_attached_file":
         return await readAttachedFileTool(ctx, input);
       case "draft_program_from_file":

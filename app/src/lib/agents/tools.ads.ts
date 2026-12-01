@@ -1,6 +1,5 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
 
 import {
   addAdsToCampaign,
@@ -39,6 +38,8 @@ import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/
 import { AD_SET_OPTIMISATIONS, AD_SET_OPTIMISATION_LABEL, cleanMetaIds, isAdSetOptimisation, type MetaLevel, type MetaStatusChange } from "@/lib/ads/controlsModel";
 import { campaignIdForSpec } from "@/lib/ads/campaignLink";
 import { getCampaign } from "@/lib/campaigns/store";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
+import { formatDublin, parseWhen } from "@/lib/agents/tools.schedule";
 
 /**
  * Adonis's ads tools (the ads manager, lib/ads). Reads run freely: listing
@@ -184,41 +185,53 @@ const SPEC_SCHEMA = {
   required: ["name", "objective", "adSets"],
 } as const;
 
-export const ADS_TOOLS: Anthropic.Tool[] = [
-  {
+export const ADS_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "list_ad_campaigns",
     description:
       "List the business's Facebook/Instagram ad campaigns (status, daily budget, spend and results), the connected ad accounts, the Content Studio ad designs, the business's own photo library (libraryPhotos, usable directly as ad images with creative.source 'library'), its own videos (libraryVideos: finished videos the operator uploaded or attached in the chat, usable directly as video ads with creative.source 'library_video' or add_video_ad_to_ad_set), and offerPages: campaign pages a Sales ad can link to. Every offerPage is live now with working Buy buttons (a 'ready' campaign's page is public); the campaign does not need launching first.",
-    input_schema: { type: "object", properties: {} },
-  },
-  {
+    inputSchema: { type: "object", properties: {} },
+    category: "ads",
+    stepLabel: "Checking the ad campaigns",
+    run: (ctx) => listAdCampaignsTool(ctx),
+  }),
+  defineTool({
     name: "search_ad_audience",
     description: "Look up Meta targeting ids: interests (e.g. 'yoga') or towns/cities (e.g. 'Clonmel') to use in an ad set's audience.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: { type: { type: "string", enum: ["interest", "city"] }, query: { type: "string" } },
       required: ["type", "query"],
     },
-  },
-  {
+    category: "ads",
+    stepLabel: "Searching the audience",
+    run: (ctx, input) => searchAdAudienceTool(ctx, input),
+  }),
+  defineTool({
     name: "get_ad_account_performance",
     description:
       "Every campaign on the business's ad account with Meta's numbers for a period, INCLUDING campaigns made in Meta Ads Manager: spend, people reached, impressions, link clicks, click rate, results (leads, conversations, link clicks... by objective) and cost per result, plus account totals. Use this for 'how are my ads doing'.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: { range: { type: "string", enum: ["7d", "30d", "this_month", "last_month", "max"], description: "Default 30d." } },
     },
-  },
-  {
+    category: "ads",
+    stepLabel: "Checking the ads",
+    run: (ctx, input) => getAdAccountPerformanceTool(ctx, input),
+  }),
+  defineTool({
     name: "get_ad_results",
     description: "Pull a launched ad campaign's latest spend and results from Meta (spend, results, cost per result, reach, per ad set).",
-    input_schema: { type: "object", properties: { campaignId: { type: "integer" } }, required: ["campaignId"] },
-  },
-  {
+    inputSchema: { type: "object", properties: { campaignId: { type: "integer" } }, required: ["campaignId"] },
+    category: "ads",
+    stepLabel: "Reading the ad results",
+    run: (ctx, input) => getAdResultsTool(ctx, input),
+  }),
+  defineTool({
     name: "draft_ad_campaign",
     description:
       "Save an ad campaign plan as a DRAFT in the ads manager (nothing goes to Meta and nothing spends). Pass campaignId to replace an existing draft. Show the operator the plan (objective, audience, daily budget, ad copy) before calling. House rules for ad copy: no money-back guarantees, no free consults, no prices, no made-up claims.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         campaignId: { type: "integer", description: "An existing draft to replace; omit for a new one." },
@@ -232,27 +245,36 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
       },
       required: ["spec"],
     },
-  },
-  {
+    category: "ads",
+    write: { label: "Save ad campaign draft", summarize: ({ v, input }) => { const spec = (input.spec ?? {}) as { name?: string; objective?: string; platforms?: string; adSets?: Array<{ dailyBudget?: number }>; campaignBudget?: number | null }; const total = Number(spec.campaignBudget) > 0 ? Number(spec.campaignBudget) : (spec.adSets ?? []).reduce((s, a) => s + (Number(a.dailyBudget) || 0), 0); const where = spec.platforms === "facebook" ? ", Facebook only" : spec.platforms === "instagram" ? ", Instagram only" : spec.objective ? ", Facebook and Instagram" : ""; return `Save the ad campaign draft ${spec.name ? `"${spec.name}"` : v("campaignId") ? `#${v("campaignId")}` : "(untitled)"}${spec.objective ? ` (${spec.objective})` : ""}${where}${total ? `, ${total} a day once launched` : ""}`; } },
+    run: (ctx, input) => draftAdCampaignTool(ctx, input),
+  }),
+  defineTool({
     name: "launch_ad_campaign",
     description:
       "Launch a draft ad campaign on Meta, on the platforms its plan names (Facebook and Instagram, Facebook only, or Instagram only). It goes live immediately and spends up to its total daily budget from the business's ad account. Only when the operator has explicitly asked to launch it.",
-    input_schema: { type: "object", properties: { campaignId: { type: "integer" } }, required: ["campaignId"] },
-  },
-  {
+    inputSchema: { type: "object", properties: { campaignId: { type: "integer" } }, required: ["campaignId"] },
+    category: "ads",
+    write: { label: "Launch ad campaign", summarize: ({ v }) => `Launch ad campaign #${v("campaignId") || "?"} on Meta (starts spending)`, chatOnly: true },
+    run: (ctx, input) => launchAdCampaignTool(ctx, input),
+  }),
+  defineTool({
     name: "set_ad_campaign_status",
     description: "Pause, resume or archive a launched ad campaign. Resuming starts spending again.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: { campaignId: { type: "integer" }, status: { type: "string", enum: ["active", "paused", "archived"] } },
       required: ["campaignId", "status"],
     },
-  },
-  {
+    category: "ads",
+    write: { label: "Change ad campaign status", summarize: ({ v }) => `${v("status") === "active" ? "Resume (starts spending)" : v("status") === "archived" ? "Archive" : "Pause"} ad campaign #${v("campaignId") || "?"}` },
+    run: (ctx, input) => setAdCampaignStatusTool(ctx, input),
+  }),
+  defineTool({
     name: "create_ad",
     description:
       "Make a NEW image ad in Content Studio, the same as Content Studio > New ad: 1 to 5 versions (default 3) with different angles, each with its own main text, headline and button, designed in the brand's style in a feed size and a Stories/Reels size. For 'four variations' make ONE ad with versions 4, not two ads. Runs in the background for a few minutes. Do NOT ask the operator to check back: when it finishes, this chat resumes by itself with a message saying it is ready, and you then show the versions by proposing draft_ad_campaign or add_ad_to_campaign (the approval card previews each ad). Costs AI usage. Same copy house rules: no money-back guarantees, no free consults, no prices, no made-up claims.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         offer: { type: "string", description: "What the ad is for, in a sentence or two: the service, offer or event, and anything it must say." },
@@ -263,12 +285,15 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
       },
       required: ["offer", "goal"],
     },
-  },
-  {
+    category: "ads",
+    write: { label: "Make a new ad", summarize: ({ v }) => `Make a new image ad in Content Studio${v("versions") ? ` with ${v("versions")} versions` : ""}${v("goal") ? ` (${v("goal")})` : ""}${v("offer") ? `: ${String(v("offer")).slice(0, 80)}` : ""}` },
+    run: (ctx, input) => createAdTool(ctx, input),
+  }),
+  defineTool({
     name: "add_ad_to_campaign",
     description:
       "Add one ad to an ad set of an existing AdonisAgent campaign (campaignId from list_ad_campaigns): an image ad, or a video ad from the library (creative.source 'library_video' with videoAssetId). For a campaign made in Meta Ads Manager use add_video_ad_to_ad_set instead. On a draft it joins the plan. On a LIVE or paused campaign it is created on Meta straight away inside that ad set and, once Meta approves it, shows and spends from that ad set's existing budget. Show the operator the ad (design, texts, button) first. Same copy house rules as draft_ad_campaign.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         campaignId: { type: "integer" },
@@ -277,12 +302,15 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
       },
       required: ["campaignId", "ad"],
     },
-  },
-  {
+    category: "ads",
+    write: { label: "Add an ad to a campaign", summarize: ({ v, input }) => { const ad = (input.ad ?? {}) as { name?: string }; return `Add the ad ${ad.name ? `"${ad.name}"` : "(unnamed)"} to ad set ${Number(v("adSetIndex") || 0) + 1} of ad campaign #${v("campaignId") || "?"} (on a live campaign it runs once Meta approves it)`; }, chatOnly: true },
+    run: (ctx, input) => addAdToCampaignTool(ctx, input),
+  }),
+  defineTool({
     name: "add_video_ad_to_ad_set",
     description:
       "Add a video ad, using a video from the business's library (libraryVideos, or the video #id in an attachment line), to an ad set by its Meta id. Works for ANY campaign on the business's ad account, including ones made in Meta Ads Manager (get the ad set and ad ids from list_campaign_ads). For 'like the existing ones', pass copyFromAdId: an ad in the same campaign whose link, button (its instant form or Messenger destination too), main text, headline, description, url tags and Pixel tracking are copied, with the video swapped in. Any of primaryText, headline, description, linkUrl or cta given replaces the copied one. The ad is created on Meta straight away and, once Meta approves it, shows and spends from that ad set's existing budget. Meta takes a few minutes to process a large video; that waiting is done for you. For several ad sets (e.g. one per gender), call it once per ad set.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         adSetId: { type: "string", description: "The Meta ad set id (list_campaign_ads metaAdSetId)." },
@@ -300,34 +328,42 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
       },
       required: ["adSetId", "videoAssetId", "name"],
     },
-  },
-  {
+    category: "ads",
+    write: { label: "Add a video ad", summarize: ({ v }) => { const set = v("adSetName") ? `"${v("adSetName")}"` : `#${v("adSetId") || "?"}`; const from = v("copyFromAdName") ? `"${v("copyFromAdName")}"` : v("copyFromAdId") ? `#${v("copyFromAdId")}` : ""; return `Add video ad ${v("name") ? `"${v("name")}"` : "(unnamed)"} to ad set ${set}${from ? ` (copies link, button and text from ${from})` : ""}; it runs once Meta approves it and spends from that ad set's budget`; }, chatOnly: true },
+    run: (ctx, input) => addVideoAdToAdSetTool(ctx, input),
+  }),
+  defineTool({
     name: "set_ad_placements",
     description:
       "Change where a campaign's ads show: 'both' (Facebook and Instagram), 'facebook' (Facebook only) or 'instagram' (Instagram only). Works on drafts and on live or paused campaigns (every ad set is updated on Meta).",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: { campaignId: { type: "integer" }, platforms: { type: "string", enum: [...PLATFORMS] } },
       required: ["campaignId", "platforms"],
     },
-  },
-  {
+    category: "ads",
+    write: { label: "Change where ads show", summarize: ({ v }) => `Show ad campaign #${v("campaignId") || "?"} on ${v("platforms") === "facebook" ? "Facebook only" : v("platforms") === "instagram" ? "Instagram only" : v("platforms") === "both" ? "Facebook and Instagram" : "?"}` },
+    run: (ctx, input) => setAdPlacementsTool(ctx, input),
+  }),
+  defineTool({
     name: "list_campaign_ads",
     description:
       "Every ad set and every single ad in one campaign, live from Meta: Meta ids, names, status (running, paused, in review, rejected), daily budgets, start and end dates, and each ad's lifetime spend, impressions, link clicks and results. Works for AdonisAgent campaigns (campaignId) and for campaigns made in Meta Ads Manager (metaCampaignId, from get_ad_account_performance). Call it before changing single ads or ad sets, to get their ids.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         campaignId: { type: "integer", description: "An AdonisAgent campaign id (list_ad_campaigns)." },
         metaCampaignId: { type: "string", description: "A Meta campaign id, for a campaign made in Meta Ads Manager." },
       },
     },
-  },
-  {
+    category: "ads",
+    run: (ctx, input) => listCampaignAdsTool(ctx, input),
+  }),
+  defineTool({
     name: "set_ads_status",
     description:
       "Pause, resume or delete single ads, whole ad sets, or campaigns on Meta, by their Meta ids from list_campaign_ads (or get_ad_account_performance for campaigns). Works on any campaign on the business's ad account, including ones made in Meta Ads Manager. Several ids of the same level go in one call, so the operator approves once. Resuming starts spending again. Deleting cannot be undone on Meta; prefer paused unless the operator asks to delete. In an AdonisAgent campaign a deleted ad or ad set also leaves the saved plan.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         level: { type: "string", enum: ["ad", "ad_set", "campaign"] },
@@ -337,12 +373,15 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
       },
       required: ["level", "ids", "status"],
     },
-  },
-  {
+    category: "ads",
+    write: { label: "Change ads on Meta", summarize: ({ v, input }) => { const ids = Array.isArray(input.ids) ? input.ids : []; const names = Array.isArray(input.names) ? input.names.map(String).filter(Boolean) : []; const level = v("level"); const noun = level === "ad_set" ? "ad set" : level === "campaign" ? "campaign" : "ad"; const n = ids.length; const verb = v("status") === "active" ? "Resume (starts spending)" : v("status") === "deleted" ? "Delete (cannot be undone)" : "Pause"; const list = names.length ? `: ${names.slice(0, 6).map((x: string) => `"${x}"`).join(", ")}${names.length > 6 ? ` and ${names.length - 6} more` : ""}` : ""; return `${verb} ${n} ${noun}${n === 1 ? "" : "s"} on Meta${list}`; } },
+    run: (ctx, input) => setAdsStatusTool(ctx, input),
+  }),
+  defineTool({
     name: "set_ad_end_date",
     description:
       "Move the end date of one or more ad sets on Meta (Meta ids from list_campaign_ads), e.g. to run a sale longer. The date must be in the future. This changes only the ads; a sale's offer dates on the campaign page are separate.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         adSetIds: { type: "array", items: { type: "string" } },
@@ -351,12 +390,15 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
       },
       required: ["adSetIds", "endAt"],
     },
-  },
-  {
+    category: "ads",
+    write: { label: "Change ad end date", summarize: ({ v, input }) => { const n = Array.isArray(input.adSetIds) ? input.adSetIds.length : 0; const names = Array.isArray(input.names) ? input.names.map(String).filter(Boolean) : []; const when = parseWhen(v("endAt")); return `End ${n} ad set${n === 1 ? "" : "s"}${names.length ? ` (${names.slice(0, 4).map((x: string) => `"${x}"`).join(", ")}${names.length > 4 ? " and more" : ""})` : ""} on ${when ? formatDublin(when.getTime()) : v("endAt") || "?"}`; } },
+    run: (ctx, input) => setAdEndDateTool(ctx, input),
+  }),
+  defineTool({
     name: "set_ad_set_conversion_event",
     description:
       "Change what one or more UNPUBLISHED ad sets optimise for on Meta (Meta ids from list_campaign_ads). Meta does not allow it on an ad set that is published (active, paused, or has ever delivered): the tool refuses those before calling Meta, and the way forward is new ad sets with the same ads, optimising for the new event, saved as a draft (draft_ad_campaign). Pixel events (view_content, initiate_checkout, purchase, lead, complete_registration, add_to_cart) keep the ad set's Pixel and settings and change only the event. landing_page_views and link_clicks change the optimisation goal; Meta allows those for some campaign objectives only and may refuse them on a Sales campaign. Budgets and ads are not changed; Meta's delivery re-learns. Works for any campaign on the business's ad account, including ones made in Meta Ads Manager.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         adSetIds: { type: "array", items: { type: "string" }, description: "Meta ad set ids, at most 50." },
@@ -365,12 +407,15 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
       },
       required: ["adSetIds", "event"],
     },
-  },
-  {
+    category: "ads",
+    write: { label: "Change what ad sets optimise for", summarize: ({ v, input }) => { const n = Array.isArray(input.adSetIds) ? input.adSetIds.length : 0; const names = Array.isArray(input.names) ? input.names.map(String).filter(Boolean) : []; const ev = String(v("event") || ""); const to = isAdSetOptimisation(ev) ? AD_SET_OPTIMISATION_LABEL[ev] : ev || "?"; const list = names.length ? `: ${names.slice(0, 6).map((x: string) => `"${x}"`).join(", ")}${names.length > 6 ? ` and ${names.length - 6} more` : ""}` : ""; return `Change what ${n} ad set${n === 1 ? "" : "s"} optimise${n === 1 ? "s" : ""} for to ${to}${list} (Meta re-learns; budgets and ads unchanged)`; } },
+    run: (ctx, input) => setAdSetConversionEventTool(ctx, input),
+  }),
+  defineTool({
     name: "link_ad_campaign",
     description:
       "Make a Meta campaign part of a marketing campaign, so its lead-form leads land on that campaign's board and its ad spend counts on the campaign page. Works for any campaign on the business's ad account, launched here or made in Meta Ads Manager (Meta ids from list_campaign_ads or get_ad_account_performance; marketing campaign ids from get_campaign). Pass campaignId to link, or unlink true to unlink (exactly one of them). It applies to leads that come in after it is saved. Changes nothing on Meta.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         metaCampaignId: { type: "string", description: "The Meta campaign id." },
@@ -381,16 +426,22 @@ export const ADS_TOOLS: Anthropic.Tool[] = [
       },
       required: ["metaCampaignId"],
     },
-  },
-  {
+    category: "ads",
+    write: { label: "Link Meta campaign to a campaign", summarize: ({ v, input }) => { const meta = v("metaCampaignName") ? `"${v("metaCampaignName")}"` : `#${v("metaCampaignId") || "?"}`; const camp = v("campaignName") ? `"${v("campaignName")}"` : `campaign #${v("campaignId") || "?"}`; return input.unlink === true || input.campaignId === null ? `Unlink Meta campaign ${meta} from its campaign` : `Link Meta campaign ${meta} to ${camp} so its leads and spend show there`; } },
+    run: (ctx, input) => linkAdCampaignTool(ctx, input),
+  }),
+  defineTool({
     name: "set_ad_budget",
     description: "Change a daily budget on a launched campaign. For a campaign with its own ad set budgets, it changes one ad set's budget (adSetIndex is 0-based, in the order list_ad_campaigns shows). When list_ad_campaigns shows a campaignBudget, the whole campaign shares that one budget: this changes the campaign budget and adSetIndex is ignored (pass 0).",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: { campaignId: { type: "integer" }, adSetIndex: { type: "integer" }, dailyBudget: { type: "number" } },
       required: ["campaignId", "adSetIndex", "dailyBudget"],
     },
-  },
+    category: "ads",
+    write: { label: "Change ad budget", summarize: ({ v }) => `Set ad set ${Number(v("adSetIndex") || 0) + 1} of ad campaign #${v("campaignId") || "?"} to ${v("dailyBudget") || "?"} a day` },
+    run: (ctx, input) => setAdBudgetTool(ctx, input),
+  }),
 ];
 
 const err = (e: unknown): ToolResult => ({ text: JSON.stringify({ error: e instanceof Error ? e.message : String(e) }) });

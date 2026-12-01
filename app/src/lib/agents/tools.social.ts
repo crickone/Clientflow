@@ -1,25 +1,28 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
 
 import { postTotals, topPosts } from "@/lib/dashboard/metrics/social";
 import { getReach, getSocialAccounts, getSocialPosts, hasSocialConnection } from "@/lib/social/metrics";
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
 /**
  * READ-ONLY: the business's Facebook Page + Instagram numbers for a period
  * (lib/social/metrics, live from Meta). No approval gate.
  */
-export const SOCIAL_METRICS_TOOLS: Anthropic.Tool[] = [
-  {
+export const SOCIAL_METRICS_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "get_social_metrics",
     description:
       "Facebook Page and Instagram numbers for the last N days (default 30): followers, Instagram reach and profile views, Facebook views, post engagement per channel, and the best posts. Compare against the previous period of the same length when asked how something is trending.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: { days: { type: "integer", description: "1-90, default 30." } },
     },
-  },
+    category: "ads",
+    stepLabel: "Reading the social numbers",
+    run: (ctx, input) => getSocialMetricsTool(ctx, input),
+  }),
 ];
 
 export async function getSocialMetricsTool(ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {

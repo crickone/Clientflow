@@ -1,6 +1,5 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
 
 import { boundTenantId, resolveCurrentTenant } from "@/lib/db/tenant";
 import { scheduleRedraft } from "@/lib/inbox/redraft";
@@ -16,6 +15,7 @@ import {
 } from "@/lib/therapies/bulk";
 import { applyBulkTherapyUpdate, loadTherapyRows, previewBulkUpdate, therapyNoun } from "@/lib/therapies/bulkApply";
 import type { ToolContext, ToolResult } from "@/lib/agents/toolKit";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
 /**
  * Adonis changes several treatments at once (Settings > treatments, Edit
@@ -35,12 +35,12 @@ import type { ToolContext, ToolResult } from "@/lib/agents/toolKit";
  * a custom start pattern is startEvery + startingAt, the standard gap is
  * gapStandard, and each price change has its own field.
  */
-export const THERAPY_TOOLS: Anthropic.Tool[] = [
-  {
+export const THERAPY_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "update_therapies",
     description:
       "Change several treatments at once: start times, gap after each session, who it needs, price, session length, active. Pick them with nameContains (e.g. \"massage\" for every massage) and/or therapyIds. Only the fields in `set` change; everything else stays as it is. Refuses when nothing matches, and on approval when the treatments changed since it was suggested.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         therapyIds: { type: "array", items: { type: "integer" }, description: "Treatment ids. With nameContains, only treatments matching both." },
@@ -65,7 +65,10 @@ export const THERAPY_TOOLS: Anthropic.Tool[] = [
       },
       required: ["set"],
     },
-  },
+    category: "appointments",
+    write: { label: "Change treatments", summarize: ({ input }) => summarizeUpdateTherapies(input), freeze: freezeUpdateTherapies },
+    run: (ctx, input) => updateTherapiesTool(ctx, input),
+  }),
 ];
 
 const fail = (error: string, extra?: object): ToolResult => ({ text: JSON.stringify({ error, ...extra }) });

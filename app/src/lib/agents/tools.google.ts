@@ -1,6 +1,5 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
 
 import {
   GoogleApiError,
@@ -16,6 +15,7 @@ import {
 } from "@/lib/google/business";
 import { profileTotals } from "@/lib/google/businessApi";
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
 /**
  * Adonis's Google tools. Reads run freely: the Business Profile numbers,
@@ -24,30 +24,36 @@ import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/
  * Posting to Google is not here: it is a channel on schedule_social_post /
  * publish_social_post.
  */
-export const GOOGLE_TOOLS: Anthropic.Tool[] = [
-  {
+export const GOOGLE_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "get_google_metrics",
     description:
       "The business's Google numbers for the last N days (default 30), each with the previous period of the same length: Business Profile views in Search and Maps, calls, website clicks and direction requests from the listing, last month's search terms that showed it, and, when connected, Search Console clicks and top searches to the website and Google Analytics visits. Parts that are not connected or not yet approved by Google come back with the reason.",
-    input_schema: { type: "object", properties: { days: { type: "integer", description: "1-90, default 30." } } },
-  },
-  {
+    inputSchema: { type: "object", properties: { days: { type: "integer", description: "1-90, default 30." } } },
+    category: "ads",
+    stepLabel: "Reading the Google numbers",
+    run: (ctx, input) => getGoogleMetricsTool(ctx, input),
+  }),
+  defineTool({
     name: "list_google_reviews",
     description:
       "The business's Google reviews, newest first, with the rating, what they wrote and the business's reply if there is one, plus the average rating. Set unansweredOnly to list only reviews without a reply. Refreshes from Google first.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         unansweredOnly: { type: "boolean" },
         limit: { type: "integer", description: "1-50, default 20." },
       },
     },
-  },
-  {
+    category: "ads",
+    stepLabel: "Reading Google reviews",
+    run: (ctx, input) => listGoogleReviewsTool(ctx, input),
+  }),
+  defineTool({
     name: "reply_to_google_review",
     description:
       "Post (or replace) the business's PUBLIC reply to a Google review (id from list_google_reviews). Show the operator the exact reply first. Rules: thank them, refer to what they said, never argue, never discuss health conditions or outcomes, never offer discounts or incentives, invite unhappy reviewers to contact the business directly, plain text, no emojis, sign off with the business name.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         reviewId: { type: "integer" },
@@ -56,7 +62,10 @@ export const GOOGLE_TOOLS: Anthropic.Tool[] = [
       },
       required: ["reviewId", "text"],
     },
-  },
+    category: "ads",
+    write: { label: "Reply to Google review", summarize: ({ v }) => `Post a public reply on Google${v("reviewer") ? ` to ${v("reviewer")}'s review` : ` to review #${v("reviewId") || "?"}`}${v("text") ? ` — “${v("text").slice(0, 120)}”` : ""}` },
+    run: (ctx, input) => replyToGoogleReviewTool(ctx, input),
+  }),
 ];
 
 const why = (err: unknown) => (err instanceof GoogleApiError ? err.message : "Google did not answer.");
