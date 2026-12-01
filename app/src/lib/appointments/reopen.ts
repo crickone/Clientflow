@@ -1,6 +1,7 @@
 import "server-only";
 
-import { checkBookingSlot } from "@/lib/schedule";
+import { check } from "@/lib/scheduling/bookingRules";
+import { dayPlan } from "@/lib/scheduling/bookingRulesRepo";
 
 /**
  * Bringing a cancelled or no-show booking back (scheduled or confirmed) puts
@@ -25,7 +26,7 @@ export function reopenCheck(
   } catch {
     // An unreadable list checks as no treatments.
   }
-  const slot = checkBookingSlot(appt.date, appt.startTime, dur, therapyIds, appt.id, { override });
+  const slot = check(dayPlan(appt.date), { start: appt.startTime, durationMinutes: dur, therapyIds, excludeAppointmentId: appt.id, override });
   if (slot.ok) return { ok: true };
   const error = `It no longer fits: ${slot.reason}`;
   return slot.canOverride ? { ok: false, error, canOverride: true } : { ok: false, error };
