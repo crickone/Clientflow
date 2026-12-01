@@ -30,6 +30,30 @@ export function classRowStates(classes: readonly TimedClass[], nowHHMM: string):
   return out;
 }
 
+/**
+ * States for any one day's classes (the Timetable's phone day list): a day
+ * gone by is all finished, a later day all plain, today goes by the clock.
+ * A cancelled class is dimmed and never "next". With no clock yet (the first
+ * render, before the browser knows the time) today has no "next" and nothing
+ * finished.
+ */
+export function dayClassRowStates(
+  classes: readonly (TimedClass & { cancelled?: boolean })[],
+  dayIso: string,
+  todayIso: string,
+  nowHHMM: string | null,
+): Map<number, ClassRowState> {
+  const out = new Map<number, ClassRowState>();
+  const live = classes.filter((c) => !c.cancelled);
+  const byClock =
+    dayIso === todayIso && nowHHMM != null ? classRowStates(live, nowHHMM) : new Map<number, ClassRowState>();
+  for (const c of classes) {
+    if (c.cancelled || dayIso < todayIso) out.set(c.id, "past");
+    else out.set(c.id, byClock.get(c.id) ?? "upcoming");
+  }
+  return out;
+}
+
 /** "HH:mm" in Irish time, for comparing with class times. */
 export function dublinHHMM(at: Date): string {
   return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Europe/Dublin" }).format(at);
