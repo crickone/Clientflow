@@ -5,10 +5,8 @@ import { eq, isNotNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { adCampaigns, campaigns, metaCampaignLinks, type Campaign } from "@/lib/db/schema";
 import { getCampaign, getCampaignBySlug } from "@/lib/campaigns/store";
-import { pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
-import type { NormalizedLeadInput } from "@/lib/leads";
 import type { CampaignSpec } from "./spec";
-import { leadFormArrival, specLandingSlug } from "./campaignLinkModel";
+import { specLandingSlug } from "./campaignLinkModel";
 
 /**
  * A Meta campaign can be part of a marketing campaign (decision D7). Lead-form
@@ -96,23 +94,6 @@ export function marketingCampaignForMetaCampaign(metaCampaignId: string | null |
   if (!id) return null;
   const campaignId = linkedMetaCampaigns().get(id);
   return campaignId != null ? getCampaign(campaignId) : null;
-}
-
-/**
- * A lead-form lead whose Meta campaign is linked to a marketing campaign
- * takes that campaign's name and board (its entry column, set by upsertLead),
- * and an arrival naming the Meta campaign id. Anything else is returned as it is.
- */
-export function withMarketingCampaign(input: NormalizedLeadInput, now = Date.now()): NormalizedLeadInput {
-  const raw = (input.rawPayload && typeof input.rawPayload === "object" ? input.rawPayload : null) as { campaign_id?: unknown; ad_id?: unknown } | null;
-  const campaign = marketingCampaignForMetaCampaign(typeof raw?.campaign_id === "string" ? raw.campaign_id : null);
-  if (!campaign) return input;
-  return {
-    ...input,
-    campaign: campaign.name,
-    pipelineId: pipelineForCampaign(campaign.id)?.id ?? input.pipelineId ?? null,
-    arrival: input.arrival ?? leadFormArrival(raw, now),
-  };
 }
 
 /** The marketing campaign whose page every ad in the plan links to, or undefined. */

@@ -61,30 +61,47 @@ export interface NormalizedLeadInput {
    * someone adds them as a lead (addToPipeline).
    */
   inboxOnly?: boolean;
-  /** The column on the board to land in. Omitted, or not a column of the board = its entry column. New leads only. */
-  stageId?: number | null;
-  /** When the lead was first added (an import's Date added). New leads only. */
+}
+
+/**
+ * A row of a lead-list import (lib/leads/intake.ts importedEnquiry). Its
+ * source is always LEAD_IMPORT_SOURCE.
+ */
+export interface ImportedLeadInput {
+  campaign?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  fullName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  therapyInterest?: string | null;
+  notes?: string | null;
+  /** When the lead was first added (the list's Date added). New leads only. */
   createdAt?: Date | null;
   /** The client this person already is (lib/people same-person rule). Set on a new lead, or on a lead with none. */
   clientId?: number | null;
-  /**
-   * A row of a lead-list import (lib/leads/importList.ts). Its source is
-   * always LEAD_IMPORT_SOURCE, whatever `source` says.
-   *  - The same person already a lead: their empty fields are filled and
-   *    nothing else happens (the card stays where it is, nothing is noted,
-   *    sent or announced). An Inbox-only conversation goes on the board in
-   *    the chosen column, as a new lead would.
-   *  - A new lead: no new-lead alerts. No follow-ups, call or sequence
-   *    unless `followUps`; with it, the lead starts what a new lead in that
-   *    column starts.
-   * Without `followUps` a lead it puts on the board is marked import_quiet
-   * (never "waiting", lib/pipeline/waitingModel). `place` is the board and
-   * column, looked up once for the whole file (importPlacement); pipelineId
-   * and stageId are not read. `findLead` looks for the same person in the
-   * import's own index (loaded once, lib/people personIndex: the same rule
-   * as findSamePersonLead).
-   */
-  bulk?: { followUps: boolean; place: ImportPlacement; findLead?: (want: PersonKeys) => Lead | undefined };
+  actor?: StageActor;
+}
+
+/**
+ * How a lead-list import places its rows:
+ *  - The same person already a lead (`findLead`, the import's own index,
+ *    loaded once: lib/people personIndex, the same rule as
+ *    findSamePersonLead): their empty fields are filled and nothing else
+ *    happens (the card stays where it is, nothing is noted, sent or
+ *    announced). An Inbox-only conversation goes on the board in the chosen
+ *    column, as a new lead would.
+ *  - A new lead: in `place` (the board and column, looked up once for the
+ *    whole file, importPlacement), with no new-lead alerts. No follow-ups,
+ *    call or sequence unless `followUps`; with it, the lead starts what a
+ *    new lead in that column starts.
+ * Without `followUps` a lead it puts on the board is marked import_quiet
+ * (never "waiting", lib/pipeline/waitingModel).
+ */
+export interface ImportBulk {
+  followUps: boolean;
+  place: ImportPlacement;
+  findLead: (want: PersonKeys) => Lead | undefined;
 }
 
 /** Where a lead-list import puts its leads, looked up once per import (importPlacement). */
@@ -126,33 +143,29 @@ export interface UpsertLeadResult {
 }
 
 /**
- * Idempotent lead intake. If `(source, sourceLeadId)` already exists (on the
- * lead, or as an earlier enquiry of it in lead_source_refs) we don't create a
- * duplicate — we just return the existing one. This is what makes the same
- * Zapier event firing twice a no-op.
+ * The lead store's create-or-reopen step for one enquiry. App code reaches it
+ * through Enquiry intake (lib/leads/intake.ts enquiryArrived), which decides
+ * the source, board and everything around it; tests use it to make a lead.
+ *
+ * Idempotent: if `(source, sourceLeadId)` already exists (on the lead, or as
+ * an earlier enquiry of it in lead_source_refs) we don't create a duplicate —
+ * we just return the existing one. This is what makes the same Zapier event
+ * firing twice a no-op.
  *
  * Then one card per person: when an existing lead (Inbox-only ones too) is
  * the same person (same email or phone AND a compatible first name, see
  * lib/people/samePersonModel.ts), that lead is reused instead of a second
  * one being inserted (reuseSamePersonLead). Someone else sharing the email
  * or phone (a partner, a family member) gets their own lead.
+ *
+ * `skipRecentDmLeads`: a lead ad's own Messenger copy from the last 24 hours
+ * is not reused here, because intake joins it the other way round right
+ * after (lib/leads/mergeDmLead.ts joinRecentDmLead keeps the form lead).
  */
-export function upsertLead(input: NormalizedLeadInput): UpsertLeadResult {
-  const place = input.bulk?.place;
-  const source = place ? LEAD_IMPORT_SOURCE : input.source?.trim() || "manual";
+export function upsertLead(input: NormalizedLeadInput, opts: { skipRecentDmLeads?: boolean } = {}): UpsertLeadResult {
+  const source = input.source?.trim() || "manual";
   const sourceLeadId = input.sourceLeadId?.trim() || null;
-
-  // When no explicit first name is given but a single `fullName` is, split it
-  // server-side — so an integration (Zapier/Make/Facebook) can send one "Full
-  // name" field instead of splitting it in every scenario. An explicit
-  // firstName always wins.
-  let firstName = input.firstName;
-  let lastName = input.lastName;
-  if (!nz(firstName) && nz(input.fullName)) {
-    const split = splitFullName(input.fullName);
-    firstName = split.firstName;
-    lastName = split.lastName;
-  }
+  const { firstName, lastName } = namesOf(input);
 
   if (sourceLeadId) {
     const existing = leadForSourceId(source, sourceLeadId, firstName);
@@ -165,85 +178,106 @@ export function upsertLead(input: NormalizedLeadInput): UpsertLeadResult {
   // A lead lands on the board it was asked for (a campaign's own pipeline,
   // from its landing page) or on the default board. An id that names no
   // board falls back to the default rather than stranding the lead on a
-  // board that does not exist. An import's board was checked once (place).
-  const requestedPipeline = place ? place.pipelineId : input.pipelineId ?? null;
-  const boardAsked = requestedPipeline != null && (place != null || getPipeline(requestedPipeline) != null);
+  // board that does not exist.
+  const requestedPipeline = input.pipelineId ?? null;
+  const boardAsked = requestedPipeline != null && getPipeline(requestedPipeline) != null;
   const pipelineId = boardAsked ? requestedPipeline : defaultPipelineId();
 
   // The same person already a lead: their card, never a second one.
-  const want = { firstName, email: input.email, phone: input.phone };
-  const same = input.bulk?.findLead
-    ? input.bulk.findLead(want)
-    : findSamePersonLead(
-        want,
-        // A lead ad's own Messenger copy from the last 24 hours is joined the
-        // other way round (lib/leads/mergeDmLead.ts joinRecentDmLead keeps the
-        // form lead), so it is not reused here.
-        { skipRecentDmLeads: source === "facebook" },
-      );
-  if (same && input.bulk) return fillFromImport(same, input, input.bulk, { firstName, lastName });
+  const same = findSamePersonLead({ firstName, email: input.email, phone: input.phone }, { skipRecentDmLeads: opts.skipRecentDmLeads === true });
   if (same) return reuseSamePersonLead(same, input, { source, sourceLeadId, firstName, lastName, pipelineId, boardAsked });
 
-  const stage = input.inboxOnly ? null : place ? place.stage : landingStage(pipelineId, input.stageId);
-  // A column asked for is written as the board's stage writer writes it
-  // (pipeline/stage.ts stageColumns); otherwise the entry column, as before.
-  const stageCols = !stage ? {} : place || input.stageId != null ? stageColumns(stage.id, stage) : { stageId: stage.id };
-
-  const inserted = db
-    .insert(leads)
-    .values({
-      source,
-      sourceLeadId,
-      campaign: nz(input.campaign),
-      firstName: nz(firstName),
-      lastName: nz(lastName),
-      email: nz(input.email),
-      phone: nz(input.phone),
-      therapyInterest: nz(input.therapyInterest),
-      notes: nz(input.notes),
-      rawPayload: input.rawPayload ? JSON.stringify(input.rawPayload) : null,
-      arrival: input.arrival ? JSON.stringify(input.arrival) : null,
-      assignedUserId: input.inboxOnly ? null : place ? place.assigneeId : defaultAssigneeForNewLead(),
-      pipelineId,
-      ...stageCols,
-      inboxOnly: input.inboxOnly === true,
-      ...(place && !input.bulk?.followUps ? { importQuiet: true } : {}),
-      ...(input.clientId != null ? { clientId: input.clientId } : {}),
-      ...(input.createdAt ? { createdAt: input.createdAt } : {}),
-    })
-    .returning()
-    .all();
-  const lead = inserted[0];
+  const stage = input.inboxOnly ? null : entryStage(pipelineId);
+  const lead = insertLead({
+    source,
+    sourceLeadId,
+    campaign: nz(input.campaign),
+    firstName: nz(firstName),
+    lastName: nz(lastName),
+    email: nz(input.email),
+    phone: nz(input.phone),
+    therapyInterest: nz(input.therapyInterest),
+    notes: nz(input.notes),
+    rawPayload: input.rawPayload ? JSON.stringify(input.rawPayload) : null,
+    arrival: input.arrival ? JSON.stringify(input.arrival) : null,
+    assignedUserId: input.inboxOnly ? null : defaultAssigneeForNewLead(),
+    pipelineId,
+    ...(stage ? { stageId: stage.id } : {}),
+    inboxOnly: input.inboxOnly === true,
+  });
   if (input.marketingConsent) recordIntakeConsent(lead.id, input.marketingConsent);
   if (!lead.inboxOnly) {
-    if (input.bulk) placeImportedLead(lead, null, input.actor, input.bulk);
-    else welcomeLead(lead, input.actor);
-    // A lead-ads lead's first column is its first conversion-lead stage
-    // (pipeline/crmStage.ts). A backdated import older than 7 days is not sent.
-    notifyCrmStage(lead.id, stage, input.createdAt ? input.createdAt.getTime() : undefined);
+    welcomeLead(lead, input.actor);
+    // A lead-ads lead's first column is its first conversion-lead stage (pipeline/crmStage.ts).
+    notifyCrmStage(lead.id, stage);
   }
   return { lead, created: true, reopened: false, samePerson: false };
 }
 
-/** The column a new lead lands in: `wanted` when it is a column of the board, else the board's entry column. */
-function landingStage(pipelineId: number, wanted: number | null | undefined): StageRecord | null {
-  const stages = listStages(pipelineId);
-  const asked = wanted != null ? stages.find((s) => s.id === wanted) : undefined;
-  if (asked) return asked;
+/**
+ * One row of a lead-list import (lib/leads/intake.ts importedEnquiry): the
+ * same person already a lead is filled in, anyone else is a new lead in the
+ * chosen column (see ImportBulk).
+ */
+export function upsertImportedLead(input: ImportedLeadInput, bulk: ImportBulk): UpsertLeadResult {
+  const { firstName, lastName } = namesOf(input);
+  const same = bulk.findLead({ firstName, email: input.email, phone: input.phone });
+  if (same) return fillFromImport(same, input, bulk, { firstName, lastName });
+
+  const { place } = bulk;
+  const lead = insertLead({
+    source: LEAD_IMPORT_SOURCE,
+    sourceLeadId: null,
+    campaign: nz(input.campaign),
+    firstName: nz(firstName),
+    lastName: nz(lastName),
+    email: nz(input.email),
+    phone: nz(input.phone),
+    therapyInterest: nz(input.therapyInterest),
+    notes: nz(input.notes),
+    rawPayload: null,
+    arrival: null,
+    assignedUserId: place.assigneeId,
+    pipelineId: place.pipelineId,
+    // The chosen column, written as the board's stage writer writes it (pipeline/stage.ts stageColumns).
+    ...stageColumns(place.stage.id, place.stage),
+    inboxOnly: false,
+    ...(bulk.followUps ? {} : { importQuiet: true }),
+    ...(input.clientId != null ? { clientId: input.clientId } : {}),
+    ...(input.createdAt ? { createdAt: input.createdAt } : {}),
+  });
+  placeImportedLead(lead, null, input.actor, bulk);
+  // A lead-ads lead's first column is its first conversion-lead stage. A backdated import older than 7 days is not sent.
+  notifyCrmStage(lead.id, place.stage, input.createdAt ? input.createdAt.getTime() : undefined);
+  return { lead, created: true, reopened: false, samePerson: false };
+}
+
+/** First and last name: a lone full name is split server-side, so an integration can send one "Full name" field. An explicit first name wins. */
+function namesOf(input: { firstName?: string | null; lastName?: string | null; fullName?: string | null }): { firstName?: string | null; lastName?: string | null } {
+  if (!nz(input.firstName) && nz(input.fullName)) return splitFullName(input.fullName);
+  return { firstName: input.firstName, lastName: input.lastName };
+}
+
+function insertLead(values: typeof leads.$inferInsert): Lead {
+  return db.insert(leads).values(values).returning().all()[0];
+}
+
+/** The board's entry column, or null when it has none. */
+function entryStage(pipelineId: number): StageRecord | null {
   const entryId = resolveEntryStageId(pipelineId);
-  return stages.find((s) => s.id === entryId) ?? null;
+  return listStages(pipelineId).find((s) => s.id === entryId) ?? null;
 }
 
 /**
- * An import row for someone already a lead (see NormalizedLeadInput.bulk):
- * empty fields filled, never overwritten, and updated_at left alone (a bulk
- * fill is not activity on the lead). An Inbox-only conversation goes on the
- * board in the chosen column.
+ * An import row for someone already a lead (see ImportBulk): empty fields
+ * filled, never overwritten, and updated_at left alone (a bulk fill is not
+ * activity on the lead). An Inbox-only conversation goes on the board in the
+ * chosen column.
  */
 function fillFromImport(
   existing: Lead,
-  input: NormalizedLeadInput,
-  bulk: NonNullable<NormalizedLeadInput["bulk"]>,
+  input: ImportedLeadInput,
+  bulk: ImportBulk,
   ctx: { firstName?: string | null; lastName?: string | null },
 ): UpsertLeadResult {
   const id = existing.id;
@@ -287,7 +321,7 @@ function fillFromImport(
  * sequence (as welcomeLead). In another column: that column's own flow, if
  * it has one. Never the new-lead alerts: the import sends one summary.
  */
-function placeImportedLead(lead: Lead, fromStageId: number | null, actor: StageActor | undefined, bulk: NonNullable<NormalizedLeadInput["bulk"]>): void {
+function placeImportedLead(lead: Lead, fromStageId: number | null, actor: StageActor | undefined, bulk: ImportBulk): void {
   if (lead.stageId == null) return;
   recordStageEvent(db, { leadId: lead.id, pipelineId: lead.pipelineId, fromStageId, toStageId: lead.stageId, actor: actor ?? "system" });
   if (!bulk.followUps) return;

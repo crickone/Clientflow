@@ -4,8 +4,8 @@ import { asc } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { leads } from "@/lib/db/schema";
-import { importPlacement, upsertLead } from "@/lib/leads";
-import { LEAD_IMPORT_SOURCE, cleanLeadMapping, importNotes, leadRowDate, mapLeadRow, validateLeadRow, type LeadColumnMapping } from "@/lib/leadImport";
+import { importPlacement, importedEnquiry } from "@/lib/leads/intake";
+import { cleanLeadMapping, importNotes, leadRowDate, mapLeadRow, validateLeadRow, type LeadColumnMapping } from "@/lib/leadImport";
 import { MAX_IMPORT_ROWS, parseCsv } from "@/lib/memberImport";
 import { notify } from "@/lib/notifications/notify";
 import { clientIndex } from "@/lib/people/clients";
@@ -15,8 +15,9 @@ import { logActivity } from "@/lib/queries";
 
 /**
  * Import a lead list (a CSV matched to lead fields, lib/leadImport.ts) onto a
- * board and column. Ambient tenant. Every row goes through upsertLead as a
- * bulk row, so one person is one lead (lib/people same-person rule):
+ * board and column. Ambient tenant. Every row goes through Enquiry intake's
+ * bulk entry point (lib/leads/intake.ts importedEnquiry), so one person is
+ * one lead (lib/people same-person rule):
  *   - the same person already a lead: empty fields filled, the card stays;
  *   - the same person as a client: a new lead linked to that client;
  *   - anyone else: a new lead in the chosen column.
@@ -119,30 +120,27 @@ export function importLeadList(input: LeadImportInput): LeadImportOutcome {
     }
     const client = clientIdx.find({ firstName: r.firstName || null, email: r.email, phone: r.phone });
     const day = leadRowDate(r);
-    let res: ReturnType<typeof upsertLead>;
+    let res: ReturnType<typeof importedEnquiry>;
     try {
       res = db.transaction(() =>
-        upsertLead({
-          source: LEAD_IMPORT_SOURCE,
-          sourceLeadId: null,
-          campaign: r.campaign || null,
-          firstName: r.firstName || null,
-          lastName: r.lastName || null,
-          email: r.email || null,
-          phone: r.phone || null,
-          therapyInterest: r.therapyInterest || null,
-          notes: importNotes(r) || null,
-          createdAt: day ? new Date(`${day}T00:00:00`) : null,
-          clientId: client?.id ?? null,
-          actor: "user",
-          bulk: { followUps, place: placement, findLead: (want) => leadIdx.find(want) },
-        }),
+        importedEnquiry(
+          {
+            person: { firstName: r.firstName || null, lastName: r.lastName || null, email: r.email || null, phone: r.phone || null },
+            campaign: r.campaign || null,
+            therapyInterest: r.therapyInterest || null,
+            notes: importNotes(r) || null,
+            createdAt: day ? new Date(`${day}T00:00:00`) : null,
+            clientId: client?.id ?? null,
+            actor: "user",
+          },
+          { followUps, place: placement, findLead: (want) => leadIdx.find(want) },
+        ),
       );
     } catch (err) {
       fail(rowNumber, err);
       return;
     }
-    if (res.created) {
+    if (res.outcome === "created") {
       counts.added++;
       counts.placed++;
       if (client) counts.linkedToClients++;
@@ -151,7 +149,7 @@ export function importLeadList(input: LeadImportInput): LeadImportOutcome {
       return;
     }
     leadIdx.replace(res.lead);
-    if (res.reopened) counts.placed++;
+    if (res.outcome === "reopened") counts.placed++;
     // A repeat of an earlier row counts as a repeat whether or not it added anything (as the preview shows it).
     if (createdHere.has(res.lead.id)) counts.repeats++;
     else if (res.filled) counts.updated++;

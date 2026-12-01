@@ -3,10 +3,7 @@ import { z } from "zod";
 
 import { verifyApiKey } from "@/lib/apiKeys";
 import { runWithTenant } from "@/lib/db/tenant";
-import { logActivity } from "@/lib/queries";
-import { upsertLead } from "@/lib/leads";
-import { joinRecentDmLead } from "@/lib/leads/mergeDmLead";
-import { inboundWithMarketingCampaign } from "@/lib/leads/inboundCampaign";
+import { enquiryArrived } from "@/lib/leads/intake";
 import { isConsentYes } from "@/lib/leadFlows/consentModel";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
 
@@ -125,55 +122,29 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 4. Run the upsert (+ activity log) bound to the key's tenant, so every `db`
-  //    access inside resolves to THAT tenant's DB — never the default.
+  // 4. Enquiry intake bound to the key's tenant, so every `db` access inside
+  //    resolves to THAT tenant's DB — never the default. A Facebook lead ad
+  //    (source "facebook") is handled as the direct lead-ad webhook handles
+  //    it: its linked marketing campaign's board and its Messenger copy joined.
   const result = await runWithTenant(verified.tenantId, async () => {
-    // A Facebook lead ad from a Meta campaign linked to a marketing campaign
-    // goes on that campaign's board (as lib/facebook/leadQueue does).
-    const { lead, created, reopened } = upsertLead(inboundWithMarketingCampaign({
+    const { lead, outcome } = await enquiryArrived({
+      channel: "inbound_integration",
       source: parsed.data.source,
-      sourceLeadId: parsed.data.sourceLeadId,
+      providerRef: parsed.data.sourceLeadId,
       campaign: parsed.data.campaign,
-      firstName: parsed.data.firstName,
-      lastName: parsed.data.lastName,
-      fullName: parsed.data.fullName,
-      email: parsed.data.email || null,
-      phone: parsed.data.phone,
+      person: {
+        firstName: parsed.data.firstName,
+        lastName: parsed.data.lastName,
+        fullName: parsed.data.fullName,
+        email: parsed.data.email || null,
+        phone: parsed.data.phone,
+      },
       therapyInterest: parsed.data.therapyInterest,
-      marketingConsent: isConsentYes(parsed.data.marketingConsent) ? "api" : null,
+      consent: isConsentYes(parsed.data.marketingConsent) ? "api" : null,
       notes: parsed.data.notes,
-      rawPayload: parsed.data.raw ?? body,
-    }));
-
-    // A person already on file who enquired again is reopened, not doubled
-    // (upsertLead logged it and told the team); the Messenger join applies to
-    // them as to a new lead.
-    if (created || reopened) {
-      if (created) {
-        const name =
-          [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() ||
-          lead.email ||
-          lead.phone ||
-          "anonymous";
-        await logActivity(
-          "lead.new",
-          `New lead via ${lead.source}: ${name}` +
-            (lead.therapyInterest ? ` · ${lead.therapyInterest}` : ""),
-          { leadId: lead.id },
-        );
-      }
-      // A Facebook lead ad (through Make/Zapier) also arrives as a Messenger
-      // message. When that came in first it is a lead of its own: it joins this one.
-      if ((parsed.data.source ?? "").trim() === "facebook") {
-        try {
-          joinRecentDmLead(lead);
-        } catch (err) {
-          console.error(`[leads inbound] lead #${lead.id}: joining its Messenger lead failed:`, err);
-        }
-      }
-    }
-
-    return { leadId: lead.id, created, reopened };
+      raw: parsed.data.raw ?? body,
+    });
+    return { leadId: lead.id, created: outcome === "created", reopened: outcome === "reopened" };
   });
 
   return NextResponse.json({
