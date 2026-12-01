@@ -407,27 +407,39 @@ export const TENANT_MIGRATIONS: Migration[] = [
     description:
       "Gym Dashboard redesign (2026-12, owner approved a one-time reset): every saved Overview tab (dashboards rows with preset_key 'overview', each person's own and the team default) of a business whose dashboard is the gym one is rewritten to the new gym Overview: Classes today beside Needs attention, the This month strip, then the other tiles in their old order. Any widget the business had added that the new layout lacks is kept, appended in its saved order. The four widgets the new layout replaces (active members, recurring revenue and attendance tiles, now the strip; Needs you, now Needs attention) are dropped. Every other tab, and every clinic business, is left alone. 'Gym' is the dashboard's own test (app/dashboard/page.tsx): the scheduling mode is timetable, set explicitly or defaulted from venue type gym. Running it again changes nothing.",
     up: (sqlite) => {
-      if (resolveSchedulingModeRaw(sqlite) !== "timetable") return;
-      const rows = sqlite
-        .prepare("SELECT id, widgets FROM dashboards WHERE preset_key = 'overview'")
-        .all() as { id: number; widgets: string }[];
-      const update = sqlite.prepare("UPDATE dashboards SET widgets = ?, updated_at = ? WHERE id = ?");
-      const now = Date.now();
-      for (const r of rows) {
-        let saved: unknown;
-        try {
-          saved = JSON.parse(r.widgets);
-        } catch {
-          saved = [];
-        }
-        const next = JSON.stringify(
-          resetGymOverview(Array.isArray(saved) ? (saved as WidgetRef[]) : [], (k) => CATALOG_BY_KEY.has(k), MAX_WIDGETS_PER_TAB),
-        );
-        if (next !== r.widgets) update.run(next, now, r.id);
+      // A layout reset must never stop the business's DB opening: on an
+      // unexpected error the saved tabs stay as they were (each row's rewrite
+      // is whole on its own) and the migration is still recorded as done.
+      try {
+        resetGymOverviewTabs(sqlite);
+      } catch (err) {
+        console.error("[db] 0014-gym-overview-reset skipped:", err instanceof Error ? err.message : err);
       }
     },
   },
 ];
+
+/** 0014's work: rewrite each saved Overview tab of a timetable-mode business onto the new gym layout. */
+function resetGymOverviewTabs(sqlite: BetterSqlite3): void {
+  if (resolveSchedulingModeRaw(sqlite) !== "timetable") return;
+  const rows = sqlite
+    .prepare("SELECT id, widgets FROM dashboards WHERE preset_key = 'overview'")
+    .all() as { id: number; widgets: string }[];
+  const update = sqlite.prepare("UPDATE dashboards SET widgets = ?, updated_at = ? WHERE id = ?");
+  const now = Date.now();
+  for (const r of rows) {
+    let saved: unknown;
+    try {
+      saved = JSON.parse(r.widgets);
+    } catch {
+      saved = [];
+    }
+    const next = JSON.stringify(
+      resetGymOverview(Array.isArray(saved) ? (saved as WidgetRef[]) : [], (k) => CATALOG_BY_KEY.has(k), MAX_WIDGETS_PER_TAB),
+    );
+    if (next !== r.widgets) update.run(next, now, r.id);
+  }
+}
 
 /**
  * The scheduling mode straight from a tenant DB's settings rows, with the
