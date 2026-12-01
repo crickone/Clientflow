@@ -42,15 +42,18 @@ one a timeout.
 | lib/facebook/capi.ts events send + Pixel stats | 15 s | 15 s |
 | lib/campaigns/metaSpend.ts | 10 s | 10 s |
 | lib/social/dm.ts file sends | 60 s | 60 s |
-| lib/social/dm.ts text sends | none | 30 s |
-| lib/social/dm.ts profile + conversation reads | none | 30 s |
-| lib/ads/accountInsights.ts (4 reads per account) | none | 30 s |
-| lib/facebook/pages.ts subscribe, unsubscribe, lead fetch | none | 30 s |
-| lib/facebook/grants.ts discovery reads | none | 30 s |
-| lib/facebook/oauth.ts token exchange, debug_token | none | 30 s |
-| lib/social/publisher.ts posts | none | 120 s (explicit: a post Meta finishes after the limit would invite a duplicate) |
-| lib/social/metrics.ts | none | 30 s |
-| lib/research/adLibrary.ts | none | 30 s |
+| lib/social/dm.ts text sends | undici default 300 s | 60 s (same as files, same plain timeout message) |
+| lib/social/dm.ts profile + conversation reads | undici default 300 s | 30 s |
+| lib/ads/accountInsights.ts (4 reads per account) | undici default 300 s | 60 s |
+| lib/facebook/pages.ts subscribe, unsubscribe, lead fetch | undici default 300 s | 30 s |
+| lib/facebook/grants.ts discovery reads | undici default 300 s | 30 s |
+| lib/facebook/oauth.ts token exchange, debug_token | undici default 300 s | 30 s |
+| lib/social/publisher.ts posts | undici default 300 s | 120 s (explicit: a post Meta finishes after the limit would invite a duplicate) |
+| lib/social/metrics.ts | undici default 300 s | 30 s |
+| lib/research/adLibrary.ts | undici default 300 s | 60 s |
+
+("undici default 300 s": these calls set no signal, so only Node's fetch
+header/body timeouts of 300 s applied.)
 
 Each caller keeps what it returns or throws to its callers: service.ts still
 throws AdsError with the same messages and log lines; capi records the same
@@ -112,9 +115,12 @@ fillLead (they cover non-Graph hosts too).
 
 ## Concerns (behaviour not kept byte-identical)
 
-1. Messenger file sends: the token moved from the query string to the
-   first multipart field (the ads resumable upload already sent it that
-   way; Graph accepts either). Not checked against the real Meta.
+1. Ads DELETE (service.ts, removing a half-made campaign after a failed
+   launch): the token and params now go in the query string; before they
+   were sent in a form body. Graph's DELETE takes them in the query.
+   (Multipart uploads keep each old placement: the token in the query on
+   the Graph host, Messenger files; the first form field on the video host,
+   the ads resumable upload.)
 2. Callers that only checked `res.ok` (grants, pages lead fetch and
    subscribe, publisher, metrics, dm profile reads, oauth) now treat a 2xx
    carrying an `error` body as a refusal.
@@ -127,10 +133,26 @@ fillLead (they cover non-Graph hosts too).
 5. accountInsights marks a refused grant per read (including the fail-soft
    ads read) instead of once per account; alertTenantAdmins claims its slot
    atomically, so still one email.
-6. New time limits where there were none (table above). A dm text send that
-   times out now throws the underlying TimeoutError message (before, it
-   could hang).
+6. Time limits shorter than Node's 300 s default where a call set none
+   (table above). A dm text send that times out says "Messenger took more
+   than a minute to take the message. Check the conversation before you
+   send it again." (the file wording).
 7. Network failures in pages.ts subscribe and fetchLeadAsInput, capi,
    publisher and metaSpend now surface as MetaApiError of kind network with
    the same message as the underlying error (all are caught and logged or
    stored by message).
+
+## Review follow-ups (applied)
+
+- upload(): token in the query on the Graph host, first form field on the
+  video host; an access_token entry in the caller's form is dropped.
+- dm: text sends take 60 s with the plain timeout message; a 2xx with no
+  message_id is a refusal with Meta's real status (client option
+  `requireField`), not a hard-coded 200.
+- adLibrary and accountInsights reads: 60 s.
+- pages(): a non-null next link off the Graph host is dropped with a
+  console.warn naming the path only.
+- setGraphTransport throws when NODE_ENV is "production" (the test runner
+  leaves NODE_ENV unset).
+- graph.test covers each of these (42 checks); dmSend, adLibrary and
+  accountInsights tests check the new limits.
