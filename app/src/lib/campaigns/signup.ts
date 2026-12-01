@@ -8,7 +8,7 @@
  * shapes/validates the human-entered fields (name/contact/message). The
  * route (src/app/api/campaigns/signup/route.ts) is a thin wrapper: size cap
  * → JSON.parse → isHoneypotTripped → rateLimit → validateSignup →
- * verifyCampaignSignupToken → runWithTenant(upsertLead).
+ * verifyCampaignSignupToken → runWithTenant(enquiryArrived).
  *
  * "Fix wave 1" (closing a CRITICAL cross-tenant lead-injection hole in the
  * original commit 89c08ad — see the Task 2 report's "Fix wave 1" section)
