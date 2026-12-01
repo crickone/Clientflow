@@ -2,8 +2,8 @@
 //
 // The staff rule through both seams on a scratch tenant: the booking check
 // (checkBookingSlot), the booking screen's free times (GET
-// /api/appointments/free-slots) and the lead engine's search (findFreeSlots
-// without its final re-check) agree on the same diary, and with the rota off
+// /api/appointments/free-slots) and the lead engine's search (findFreeSlots)
+// agree on the same diary, and with the rota off
 // every answer is exactly what it was before any rota data existed.
 import Module from "node:module";
 
@@ -45,9 +45,9 @@ const scratch = makeScratchTenant("staff-rule-test");
     return (await res.json()) as Body;
   };
   const freeTimes = (b: Body) => b.slots.filter((s) => s.free).map((s) => s.time);
-  // The lead engine's search for a day, without the final re-check.
+  // The lead engine's search for a day.
   const search = (date: string) =>
-    findFreeSlots({ limit: 1000, now: new Date("2030-01-06T12:00:00Z"), recheck: false }).slots.filter((s) => s.date === date).map((s) => s.startTime);
+    findFreeSlots({ limit: 1000, now: new Date("2030-01-06T12:00:00Z") }).slots.filter((s) => s.date === date).map((s) => s.startTime);
 
   try {
     await runWithTenant(scratch.tid, async () => {

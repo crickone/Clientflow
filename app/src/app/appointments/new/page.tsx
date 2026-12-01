@@ -9,7 +9,8 @@ import { formatDate, formatEur } from "@/lib/utils";
 import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
 import { dublinDay } from "@/lib/cashModel";
-import { blockOutsForDate, dayWindow } from "@/lib/schedule";
+import { dayWindow } from "@/lib/schedule";
+import { blockOutsForDate } from "@/lib/scheduling/bookingRulesRepo";
 import { STRIP_DAYS, blocksCoverDay, dayStrip, stripStart } from "@/lib/booking/slotModel";
 
 export const dynamic = "force-dynamic";

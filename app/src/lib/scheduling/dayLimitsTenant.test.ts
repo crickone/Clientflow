@@ -141,11 +141,9 @@ const NOW = new Date("2030-01-09T12:00:00Z");
       setKey("consultation_lead_minutes", 0);
       setKey("consultation_horizon_days", 3);
       setKey("consultation_therapy_ids", [deep.id]);
-      const searchAlone = findFreeSlots({ limit: 1000, now: NOW, recheck: false }).slots;
-      assert.ok(!searchAlone.some((s) => s.date === THU), "the search alone skips the full day");
-      assert.ok(searchAlone.some((s) => s.date === FRI), "Friday is offered");
-      const rechecked = findFreeSlots({ limit: 1000, now: NOW }).slots;
-      assert.ok(!rechecked.some((s) => s.date === THU) && rechecked.some((s) => s.date === FRI), "and after the booking re-check");
+      const search = findFreeSlots({ limit: 1000, now: NOW }).slots;
+      assert.ok(!search.some((s) => s.date === THU), "the search skips the full day");
+      assert.ok(search.some((s) => s.date === FRI), "Friday is offered");
 
       const [lead] = db.insert(schema.leads).values({ firstName: "Lead", lastName: "Example", phone: "0800 000 001" }).returning().all();
       const consult = await tool("book_consultation", { leadId: lead.id, date: THU, startTime: "15:00" });
@@ -175,7 +173,7 @@ const NOW = new Date("2030-01-09T12:00:00Z");
       assert.equal(limitLoads, 1, "the booking screen's free times");
       limitLoads = 0;
       findFreeSlots({ limit: 1000, now: NOW });
-      assert.equal(limitLoads, 1, "the lead engine search and its re-check");
+      assert.equal(limitLoads, 1, "the lead engine search over the whole window");
 
       // ── The settings save checks the treatments are real and never throws.
       assert.deepEqual(saveDayLimitFromForm({ id: null, weekday: 2, date: null, therapyIds: [deep.id, 99999], maxBookings: 2 }), { ok: false, error: "Pick treatments from the list." });
@@ -189,7 +187,7 @@ const NOW = new Date("2030-01-09T12:00:00Z");
       saveDayLimit(null, { weekday: null, date: THU, therapyIds: [deep.id, sports.id], maxBookings: 5 });
       assert.equal(checkBookingSlot(THU, "15:00", 60, [sports.id]).ok, true, "the date limit lifts the weekly cap");
       assert.ok(freeTimes(await route(THU, 60, [deep.id])).includes("15:00"));
-      assert.ok(findFreeSlots({ limit: 1000, now: NOW, recheck: false }).slots.some((s) => s.date === THU), "and the lead engine offers it again");
+      assert.ok(findFreeSlots({ limit: 1000, now: NOW }).slots.some((s) => s.date === THU), "and the lead engine offers it again");
 
       // ── Closing at 20:00: a massage (business 15 minutes) starts by 18:45; HBOT (its own 0) by 19:00.
       const near = checkBookingSlot(FRI, "19:00", 60, [deep.id]);
@@ -203,7 +201,7 @@ const NOW = new Date("2030-01-09T12:00:00Z");
       assert.equal(freeTimes(friMassage).at(-1), "18:45", "the screen's last free massage start");
       assert.equal(friMassage.slots.find((s) => s.time === "19:00")?.canOverride, true);
       assert.equal(freeTimes(await route(FRI, 60, [hbot.id])).at(-1), "19:00");
-      const friSearch = findFreeSlots({ limit: 1000, now: NOW, recheck: false }).slots.filter((s) => s.date === FRI).map((s) => s.startTime);
+      const friSearch = findFreeSlots({ limit: 1000, now: NOW }).slots.filter((s) => s.date === FRI).map((s) => s.startTime);
       assert.equal(friSearch.at(-1), "18:45", "the lead engine's last start");
       const lateAdonis = await tool("create_appointment", { clientName: "Test Client", treatments: ["Deep tissue massage"], usePackage: false, date: FRI, startTime: "19:00" });
       assert.match(lateAdonis.error ?? "", /too close to closing/, JSON.stringify(lateAdonis));

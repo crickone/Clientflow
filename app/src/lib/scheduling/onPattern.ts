@@ -4,7 +4,6 @@ import { checkBookingSlot, dayWindow } from "@/lib/schedule";
 import { hmToMin, minToHm } from "./clock";
 import { gridStarts, onSlotGrid, startsNearest } from "./slotPattern";
 import { patternForTherapies } from "./slotPatternRepo";
-import { listDayLimits } from "@/lib/scheduling/dayLimitRepo";
 
 /**
  * Adonis books on the operator's behalf, so it keeps to the start pattern the
@@ -29,9 +28,8 @@ export function offPatternRefusal(
   const pattern = `every ${grid.intervalMinutes} minutes from :${String(grid.offsetMinutes % 60).padStart(2, "0")}`;
   const win = dayWindow(date);
   const starts = win.closed ? [] : gridStarts(hmToMin(win.open), hmToMin(win.close), durationMinutes, grid);
-  const dayLimits = starts.length > 0 ? listDayLimits() : [];
   const free = startsNearest(startMin, starts)
-    .filter((s) => checkBookingSlot(date, minToHm(s), durationMinutes, therapyIds, excludeAppointmentId, { dayLimits }).ok)
+    .filter((s) => checkBookingSlot(date, minToHm(s), durationMinutes, therapyIds, excludeAppointmentId).ok)
     .slice(0, 2)
     .sort((a, b) => a - b)
     .map(minToHm);

@@ -1,32 +1,22 @@
 import "server-only";
-import { and, gte, lte, ne } from "drizzle-orm";
 
-import { db } from "@/lib/db";
-import { appointments, blockOuts } from "@/lib/db/schema";
-import { getSettings, readKey } from "@/lib/settings";
-import { daysForBlock, dayOfWeek, checkBookingSlot } from "@/lib/schedule";
-import { computeFreeSlots, spreadSlots, type DayAvailability, type FreeSlot } from "./freeSlots";
-import { hmToMin } from "./clock";
-import { allResourceIds, demandForTherapies, demandResolver, resourceLimits } from "./resourceRepo";
-import { staffCoverResolver, staffingForTherapies, staffingResolver } from "./rotaRepo";
-import { gapResolver, patternForTherapies } from "./slotPatternRepo";
-import { firstFullLimit, limitsForDay, parseIds } from "./dayLimits";
-import { listDayLimits } from "@/lib/scheduling/dayLimitRepo";
+import { readKey } from "@/lib/settings";
+import { offer } from "./bookingRules";
+import { dayPlans } from "./bookingRulesRepo";
+import { hmToMin, minToHm } from "./clock";
+import { spreadSlots, type FreeSlot } from "./freeSlots";
 
 /**
  * "What times can I offer this lead?" — the diary side of the lead engine.
  *
- * The arithmetic lives in ./freeSlots (pure, tested). This module is only the
- * data-loading shell: it reads opening hours, block-outs and the appointments
- * in range ONCE for the whole window and hands them over. Both it and
- * `checkBookingSlot` apply the SAME two rules (./resourceDemand for spaces and
- * equipment, ./staffDemand for who is on), so a slot offered here is a slot
- * the booking path accepts. The closing rule (./slotPattern) and the daily
- * treatment limits (./dayLimits) apply here too, and are never overridden:
- * only staff on the booking screen can book past them. The final re-check
- * through `checkBookingSlot` is kept anyway: it is cheap over a handful of
- * slots, it catches a diary that moved between loading and offering, and it
- * fails closed.
+ * The rules are the Booking rules' (./bookingRules): every day in the window
+ * gets a day plan, loaded ONCE for the whole window (./bookingRulesRepo
+ * `dayPlans`), and `offer` lists its free starts. That is the same `check`
+ * the booking path runs, so a slot offered here is a slot `book_consultation`
+ * accepts. The closing rule and the daily treatment limits are never
+ * overridden here: only staff on the booking screen can book past them.
+ * `book_consultation` still re-checks inside its transaction, which catches a
+ * diary that moved between offering and booking.
  *
  * Time zone: every date here is a Europe/Dublin calendar date, never the
  * server's (Railway runs UTC, the clinic does not). See @/lib/billing/dates
@@ -55,7 +45,7 @@ export interface ConsultationConfig {
   leadMinutes: number;
   /** How far ahead to look. */
   horizonDays: number;
-  /** Therapies a consultation occupies. Empty means it clashes with nothing, which is wrong for a single-room clinic — see the note in freeSlots.ts. */
+  /** Therapies a consultation occupies. Empty means it uses no room or machine, which is wrong for a single-room clinic. */
   therapyIds: number[];
 }
 
@@ -87,7 +77,7 @@ function addDays(dateIso: string, n: number): string {
 }
 
 export interface AvailabilityWindow {
-  /** Free slots, earliest first, already re-validated. */
+  /** Free slots, earliest first. */
   slots: FreeSlot[];
   /** What the caller asked for, so a message can say "20 minutes". */
   config: ConsultationConfig;
@@ -99,18 +89,7 @@ export interface AvailabilityWindow {
  * `now` is injectable so a caller (and a test) can pin the clock; it defaults
  * to the real one.
  */
-export function findFreeSlots(
-  opts: {
-    limit?: number;
-    maxPerDay?: number;
-    now?: Date;
-    /**
-     * Defaults to true. False skips the final checkBookingSlot filter; tests
-     * use it to see what the search alone offers.
-     */
-    recheck?: boolean;
-  } = {},
-): AvailabilityWindow {
+export function findFreeSlots(opts: { limit?: number; maxPerDay?: number; now?: Date } = {}): AvailabilityWindow {
   const config = consultationConfig();
   const now = opts.now ?? new Date();
   const limit = opts.limit ?? 24;
@@ -129,125 +108,32 @@ export function findFreeSlots(
   }
 
   const lastDate = addDays(today, Math.max(1, config.horizonDays));
-  const { openingHours, bufferMinutes } = getSettings();
-
-  // One query each, for the whole window.
-  const booked = db
-    .select({
-      date: appointments.date,
-      startTime: appointments.startTime,
-      endTime: appointments.endTime,
-      therapyIds: appointments.therapyIds,
-      id: appointments.id,
-      status: appointments.status,
-    })
-    .from(appointments)
-    .where(and(gte(appointments.date, earliestDate), lte(appointments.date, lastDate), ne(appointments.status, "cancelled")))
-    .all();
-  const allBlocks = db.select().from(blockOuts).all();
-  const allDayLimits = listDayLimits();
-
-  const limits = resourceLimits();
-  const demandOf = demandResolver();
-  const myDemand = demandForTherapies(config.therapyIds);
-  // The treatment's own start pattern and gap (./slotPattern); each booked
-  // appointment keeps the gap of the treatment it is for.
-  const pattern = patternForTherapies(config.therapyIds, bufferMinutes);
-  const gapOf = gapResolver(bufferMinutes);
-  // A block-out closes the place, so it has to occupy everything — including
-  // the virtual resources standing in for unmapped therapies. A span that
-  // demands nothing blocks nothing (see resourceDemand.ts).
-  const everything = new Map(allResourceIds().map((id) => [id, Number.MAX_SAFE_INTEGER]));
-
-  const byDate = new Map<string, typeof booked>();
-  for (const a of booked) {
-    const list = byDate.get(a.date);
-    if (list) list.push(a);
-    else byDate.set(a.date, [a]);
-  }
-
-  const coverOf = staffCoverResolver();
-  const staffingOfAppt = staffingResolver();
-
-  const days: DayAvailability[] = [];
+  const dates: string[] = [];
   for (let i = 0; ; i++) {
     const date = addDays(earliestDate, i);
     if (date > lastDate) break;
-    const oh = openingHours.find((o) => o.dow === dayOfWeek(date));
-    if (!oh || oh.closed) {
-      days.push({ date, closed: true, openMin: 0, closeMin: 0, busy: [] });
-      continue;
-    }
-
-    const dayAppts = byDate.get(date) ?? [];
-    const cover = coverOf(date);
-    const staff = cover.mode === "off"
-      ? undefined
-      : {
-          cover,
-          booked: dayAppts.map((a) => ({
-            startMin: hmToMin(a.startTime),
-            endMin: hmToMin(a.endTime),
-            ...staffingOfAppt(a.therapyIds),
-          })),
-        };
-
-    const busy: DayAvailability["busy"] = dayAppts.map((a) => ({
-      startMin: hmToMin(a.startTime),
-      endMin: hmToMin(a.endTime),
-      demand: demandOf(a.therapyIds),
-      gapAfterMinutes: gapOf(a.therapyIds),
-    }));
-
-    for (const b of allBlocks) {
-      const hits = b.type === "one_off"
-        ? (b.date ?? "") <= date && date <= (b.endDate ?? b.date ?? "")
-        : daysForBlock(b).includes(dayOfWeek(date));
-      if (!hits) continue;
-      // No gap of its own: a block-out takes the gap of the booking being placed.
-      busy.push({ startMin: hmToMin(b.startTime), endMin: hmToMin(b.endTime), demand: everything });
-    }
-
-    // A full daily limit for these treatments (./dayLimits) takes the day out.
-    const dayLimitsInForce = limitsForDay(allDayLimits, date, dayOfWeek(date));
-    const limitReached = dayLimitsInForce.length > 0 && firstFullLimit({
-      limits: dayLimitsInForce,
-      bookings: dayAppts.map((a) => ({ id: a.id, therapyIds: parseIds(a.therapyIds), status: a.status })),
-      therapyIds: config.therapyIds,
-    }) != null;
-
-    days.push({
-      date,
-      closed: false,
-      openMin: hmToMin(oh.open ?? "00:00"),
-      closeMin: hmToMin(oh.close ?? "23:59"),
-      busy,
-      staff,
-      limitReached,
-    });
+    dates.push(date);
   }
 
-  const candidates = computeFreeSlots({
-    days,
-    durationMinutes: config.durationMinutes,
-    bufferMinutes: pattern.gapMinutes,
-    granularityMinutes: config.granularityMinutes,
-    grid: pattern.grid,
-    demand: myDemand,
-    limits,
-    earliest: { date: earliestDate, min: earliestMinOnDay },
-    limit: limit * 3, // over-fetch so `spreadSlots` has room to pick across days
-    maxPerDay: opts.maxPerDay,
-    staffing: staffingForTherapies(config.therapyIds),
-  });
-
-  // Fail closed against the booking API's own validator.
-  const slots = (
-    opts.recheck === false
-      ? candidates
-      : candidates.filter((s) => checkBookingSlot(s.date, s.startTime, config.durationMinutes, config.therapyIds, undefined, { dayLimits: allDayLimits }).ok)
-  ).slice(0, limit);
-
+  const slots: FreeSlot[] = [];
+  if (!(config.durationMinutes > 0) || limit <= 0) return { slots, config };
+  for (const plan of dayPlans(dates)) {
+    if (slots.length >= limit) break;
+    const day = offer(plan, {
+      therapyIds: config.therapyIds,
+      durationMinutes: config.durationMinutes,
+      stepMinutes: config.granularityMinutes,
+      fromMin: plan.date === earliestDate ? earliestMinOnDay : undefined,
+    });
+    let onThisDay = 0;
+    for (const t of day.times) {
+      if (!t.free) continue;
+      // At most `maxPerDay` a day, so three offers don't all land on Tuesday.
+      if (slots.length >= limit || (opts.maxPerDay != null && onThisDay >= opts.maxPerDay)) break;
+      slots.push({ date: plan.date, startTime: t.time, endTime: minToHm(hmToMin(t.time) + config.durationMinutes) });
+      onThisDay++;
+    }
+  }
   return { slots, config };
 }
 
