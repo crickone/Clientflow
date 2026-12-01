@@ -125,8 +125,12 @@ export async function emailReceipt(
   }
 }
 
-/** Email each receipt not yet emailed, when the business has automatic receipts on and there is an address. */
-async function autoEmail(tenantId: number, list: Receipt[], send?: ReceiptSender): Promise<number> {
+/**
+ * Email each receipt not yet emailed, when the business has automatic
+ * receipts on and there is an address. Money recording (lib/money/record.ts)
+ * calls it for money it emails at once; a booking's wait for completion.
+ */
+export async function emailReceiptsAutomatically(tenantId: number, list: Receipt[], send?: ReceiptSender): Promise<number> {
   if (list.length === 0 || !receiptsAutoEmailOn(tenantId)) return 0;
   const h = getTenantDbById(tenantId);
   let sent = 0;
@@ -178,7 +182,7 @@ export function receiptsForRecordedMoney(
     const p = h.select({ appointmentId: payments.appointmentId }).from(payments).where(eq(payments.id, r.paymentId)).get();
     return p?.appointmentId == null;
   });
-  const emailing = autoEmail(tenantId, notForBooking, opts.send).catch((err) => {
+  const emailing = emailReceiptsAutomatically(tenantId, notForBooking, opts.send).catch((err) => {
     console.error("[receipts] automatic emails failed:", err);
     return 0;
   });
@@ -200,7 +204,7 @@ export async function receiptsForCompletedAppointment(tenantId: number | null, a
       .where(and(eq(payments.appointmentId, appointmentId), inArray(payments.paymentMethod, ["cash", "card", "bank_transfer"])))
       .all();
     const list = issueReceipts(h, rows.map((p) => ({ kind: "payment" as const, id: p.id })));
-    return await autoEmail(tenantId, list, opts.send);
+    return await emailReceiptsAutomatically(tenantId, list, opts.send);
   } catch (err) {
     console.error(`[receipts] completion receipts for appointment ${appointmentId} failed:`, err);
     return 0;
