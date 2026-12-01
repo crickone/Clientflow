@@ -70,6 +70,12 @@ export const LEGACY_OVERVIEW_KEYS: Record<Venue, readonly (readonly string[])[]>
       "overview.newLeads", "overview.unreadMessages", "overview.pipelineSnapshot", "overview.todaysClasses",
       "overview.recentActivity", "overview.revenueTrend", "overview.upcomingPosts",
     ],
+    // The gym Overview from the 2026-10 redesign until 2026-12.
+    [
+      "overview.activeMembers", "overview.mrr", "overview.classesThisWeek", "overview.attendance",
+      "overview.needsYou", "overview.newLeads", "overview.unreadMessages", "overview.pipelineSnapshot",
+      "overview.todaysClasses", "overview.recentActivity", "overview.revenueTrend", "overview.upcomingPosts",
+    ],
   ],
 };
 
@@ -91,17 +97,20 @@ export const PRESETS: Preset[] = [
         { key: "overview.pipelineSnapshot", size: "M" },
         { key: "overview.upcomingPosts", size: "M" },
       ],
+      // Gyms (2026-12): the day first. Classes today beside Needs attention,
+      // the month's figures in one strip under them, then the rest in their
+      // old order. The strip replaces the activeMembers, mrr and attendance
+      // tiles; Needs attention replaces needsYou. Saved gym Overview tabs were
+      // moved onto this once (migration 0014, resetGymOverview below).
       gym: [
-        { key: "overview.activeMembers", size: "S" },
-        { key: "overview.mrr", size: "S" },
-        { key: "overview.classesThisWeek", size: "S" },
-        { key: "overview.attendance", size: "S" },
-        { key: "overview.needsYou", size: "L" },
+        { key: "overview.todaysClasses", size: "M" },
+        { key: "overview.attention", size: "M" },
+        { key: "overview.thisMonth", size: "XL" },
         { key: "overview.newLeads", size: "S" },
         { key: "overview.unreadMessages", size: "S" },
         { key: "overview.pipelineSnapshot", size: "M" },
-        { key: "overview.todaysClasses", size: "L" },
-        { key: "overview.recentActivity", size: "S" },
+        { key: "overview.classesThisWeek", size: "S" },
+        { key: "overview.recentActivity", size: "L" },
         { key: "overview.revenueTrend", size: "XL" },
         { key: "overview.upcomingPosts", size: "M" },
       ],
@@ -542,4 +551,33 @@ export const PRESET_BY_KEY: Map<string, Preset> = new Map(PRESETS.map((p) => [p.
 export function presetWidgets(key: string, venue: Venue): WidgetRef[] | null {
   const p = PRESET_BY_KEY.get(key);
   return p && presetAppliesTo(p, venue) ? p.widgets[venue].map((r) => ({ ...r })) : null;
+}
+
+/**
+ * Widgets the 2026-12 gym Overview replaced: the This month strip shows the
+ * first three, Needs attention the last. Moving a saved gym Overview onto the
+ * current preset drops these rather than keeping them as extras.
+ */
+export const GYM_OVERVIEW_REPLACED: readonly string[] = [
+  "overview.activeMembers",
+  "overview.mrr",
+  "overview.attendance",
+  "overview.needsYou",
+];
+
+/**
+ * A saved gym Overview moved onto the current preset: the preset's widgets in
+ * its order and sizes, then every other widget the business had added, in its
+ * saved order with its saved size. Replaced widgets (GYM_OVERVIEW_REPLACED)
+ * and keys `known` rejects (no longer in the catalog) are dropped, and the
+ * result holds at most `max` widgets. Running it on its own output changes
+ * nothing. Pure.
+ */
+export function resetGymOverview(saved: readonly WidgetRef[], known: (key: string) => boolean, max: number): WidgetRef[] {
+  const preset = presetWidgets(OVERVIEW_PRESET_KEY, "gym")!;
+  const inPreset = new Set(preset.map((r) => r.key));
+  const extras = saved
+    .filter((r) => !!r && typeof r.key === "string" && !inPreset.has(r.key) && !GYM_OVERVIEW_REPLACED.includes(r.key) && known(r.key))
+    .map((r) => ({ ...r }));
+  return [...preset, ...extras].slice(0, Math.max(max, preset.length));
 }

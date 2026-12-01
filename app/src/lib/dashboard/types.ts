@@ -64,6 +64,12 @@ export interface WidgetMeta {
   requires?: readonly Requirement[];
   /** Event recorder backing this widget; drives the "Collecting since" note. */
   recorder?: RecorderKey;
+  /**
+   * Drawn without a card: the widget renders its own heading and sits on
+   * hairline dividers (the gym Dashboard's top blocks). Edit mode still
+   * shows the usual tile so it can be moved, resized and removed.
+   */
+  bare?: boolean;
 }
 
 /** One widget as saved on a tab. */
@@ -85,6 +91,12 @@ export interface WidgetCtx {
   recorderStart: (key: RecorderKey) => Date | null;
   /** Per-request memo shared by every widget on the page. */
   cache: Map<string, Promise<unknown>>;
+  /**
+   * Whether the viewer may see another widget (role + visibility settings).
+   * A widget that combines figures uses it to leave out one the viewer may
+   * not see. Missing means no: hide it.
+   */
+  canSeeKey?: (key: string) => boolean;
 }
 
 export interface WidgetImpl<T = unknown> {

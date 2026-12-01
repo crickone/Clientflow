@@ -23,7 +23,8 @@ import { Card } from "@/components/ui/Card";
 import { Sheet, SheetContent } from "@/components/ui/Sheet";
 import { SIZE_ORDER, type WidgetMeta, type WidgetRef, type WidgetSize } from "@/lib/dashboard/types";
 
-export type GridItem = { ref: WidgetRef; title: string; href?: string; node: React.ReactNode };
+/** `bare`: no card around it; the widget draws its own heading (WidgetMeta.bare). */
+export type GridItem = { ref: WidgetRef; title: string; href?: string; bare?: boolean; node: React.ReactNode };
 export type CatalogEntry = Pick<WidgetMeta, "key" | "title" | "description" | "domain" | "sizes" | "defaultSize"> & {
   domainLabel: string;
 };
@@ -34,7 +35,23 @@ const SPAN: Record<WidgetSize, number> = { S: 1, M: 2, L: 3, XL: 4 };
 let uidSeq = 0;
 const nextUid = () => `w${++uidSeq}`;
 
-export function DashboardGrid({ tabIndex, items, catalog }: { tabIndex: number; items: GridItem[]; catalog: CatalogEntry[] }) {
+/**
+ * `splitToday`: the tab opens with Classes today then Needs attention. On a
+ * phone (globals.css, `.dash-grid--split`) the next class then goes first,
+ * Needs attention second and the rest of the day after it. Off while editing,
+ * since dragging needs every tile to be a real box.
+ */
+export function DashboardGrid({
+  tabIndex,
+  items,
+  catalog,
+  splitToday = false,
+}: {
+  tabIndex: number;
+  items: GridItem[];
+  catalog: CatalogEntry[];
+  splitToday?: boolean;
+}) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft[]>([]);
@@ -185,7 +202,7 @@ export function DashboardGrid({ tabIndex, items, catalog }: { tabIndex: number; 
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={view.map((d) => d.uid)} strategy={rectSortingStrategy}>
-          <div className="dash-grid">
+          <div className={`dash-grid${splitToday && !editing ? " dash-grid--split" : ""}`}>
             {view.map((d) => (
               <Tile
                 key={d.uid}
@@ -248,11 +265,26 @@ function Tile({
     if (window.getSelection()?.toString()) return;
     router.push(item.href!);
   };
+  // A bare widget draws its own heading and rows with no card. While
+  // customising it gets the usual tile so it can be moved, resized and removed.
+  if (item.bare && !editing) {
+    return (
+      <div
+        ref={setNodeRef}
+        style={style}
+        className={`dash-tile dash-tile--bare dash-span-${SPAN[item.ref.size]}`}
+        data-widget={item.ref.key}
+      >
+        {item.node}
+      </div>
+    );
+  }
   return (
     <div
       ref={setNodeRef}
       style={style}
       className={`dash-tile dash-span-${SPAN[item.ref.size]}`}
+      data-widget={item.ref.key}
       {...(editing ? pointerDrag : {})}
     >
       <Card
