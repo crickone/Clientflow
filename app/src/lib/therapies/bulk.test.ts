@@ -80,18 +80,18 @@ eq(p.value.lines, ["Gap after each session: Standard (15) -> 10 on 3 treatments"
 
 p = plan({ price: { mode: "increase", amount: 5 } });
 assert.ok(p.ok);
-eq(p.value.lines, ["Price: EUR 50 -> 55 on 2, EUR 40 -> 45 on 1, EUR 80 -> 85 on 1"], "price grouped by old and new, biggest group first");
+eq(p.value.lines, ["Price: €50 -> 55 on 2, €40 -> 45 on 1, €80 -> 85 on 1"], "price grouped by old and new, biggest group first");
 
 p = plan({ price: { mode: "set", amount: 50 } });
 assert.ok(p.ok);
-eq(p.value.lines, ["Price: EUR 40 -> 50 on 1, EUR 80 -> 50 on 1, already EUR 50 on 2"], "set price notes the rows already there");
+eq(p.value.lines, ["Price: €40 -> 50 on 1, €80 -> 50 on 1, already €50 on 2"], "set price notes the rows already there");
 
 p = plan({ price: { mode: "decrease", amount: 45 } });
-eq(p, { ok: false, error: "The price of Infrared Sauna would go below EUR 0." }, "a price below 0 is refused by name");
+eq(p, { ok: false, error: "The price of Infrared Sauna would go below €0." }, "a price below 0 is refused by name");
 
 p = plan({ price: { mode: "increase", amount: 2.5 } }, [rows[0]]);
 assert.ok(p.ok);
-eq(p.value.lines, ["Price: EUR 80 -> 82.50 on 1 treatment"], "cents shown, one treatment");
+eq(p.value.lines, ["Price: €80 -> 82.50 on 1 treatment"], "cents shown, one treatment");
 
 p = plan({ start: { preset: "hour" }, staffing: "setup", durationMinutes: 60, isActive: false });
 assert.ok(p.ok);
@@ -133,7 +133,7 @@ eq(fromToolSet({ startEvery: 20, startingAt: 10, gapMinutes: 0, staffing: "setup
 eq(fromToolSet(undefined), {}, "no set");
 const req = checkBulkChanges(fromToolSet({ startPreset: "every30", priceDecreaseBy: 5 }));
 assert.ok(req.ok);
-eq(describeRequest(req.value), ["Start times: Every 30 minutes", "Price: down by EUR 5"], "the request alone");
+eq(describeRequest(req.value), ["Start times: Every 30 minutes", "Price: down by €5"], "the request alone");
 
 eq(namesLine(["A", "B", "C"]), "A, B and C", "short list");
 eq(namesLine(["A", "B", "C", "D", "E", "F", "G"]), "A, B, C, D, E and 2 more", "first 5 and N more");

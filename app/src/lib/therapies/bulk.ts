@@ -168,7 +168,7 @@ export function rowUpdate(row: BulkTherapyRow, ch: BulkTherapyChanges): Checked<
   if (ch.staffing && row.staffing !== ch.staffing) set.staffing = ch.staffing;
   if (ch.price) {
     const next = nextPrice(row.defaultPriceEur, ch.price);
-    if (next == null) return { ok: false, error: `The price of ${row.name} would go below EUR 0.` };
+    if (next == null) return { ok: false, error: `The price of ${row.name} would go below €0.` };
     if (next !== row.defaultPriceEur) set.defaultPriceEur = next;
   }
   if (ch.durationMinutes !== undefined && row.defaultDurationMinutes !== ch.durationMinutes) set.defaultDurationMinutes = ch.durationMinutes;
@@ -179,7 +179,7 @@ export function rowUpdate(row: BulkTherapyRow, ch: BulkTherapyChanges): Checked<
 export interface BulkPlan {
   /** One entry per row that changes. */
   updates: { id: number; name: string; set: TherapySet }[];
-  /** One line per requested change, e.g. "Price: EUR 80 -> 85 on 5, EUR 50 -> 55 on 6". */
+  /** One line per requested change, e.g. "Price: €80 -> 85 on 5, €50 -> 55 on 6". */
   lines: string[];
 }
 
@@ -241,7 +241,7 @@ export function planBulkUpdate(
       pair: (r, n) => (ch.gap ? { from: gapLabel(r.bufferMinutes, opts.businessGapMinutes), to: gapLabel(n.bufferMinutes, opts.businessGapMinutes) } : null),
     },
     { title: "Who it needs", pair: (r, n) => (ch.staffing ? { from: STAFFING_LABEL[r.staffing], to: STAFFING_LABEL[n.staffing] } : null) },
-    { title: "Price", pair: (r, n) => (ch.price ? { from: `EUR ${money(r.defaultPriceEur)}`, to: money(n.defaultPriceEur) } : null) },
+    { title: "Price", pair: (r, n) => (ch.price ? { from: `€${money(r.defaultPriceEur)}`, to: money(n.defaultPriceEur) } : null) },
     {
       title: "Session length",
       pair: (r, n) => (ch.durationMinutes !== undefined ? { from: `${r.defaultDurationMinutes} min`, to: `${n.defaultDurationMinutes} min` } : null),
@@ -258,8 +258,8 @@ export function planBulkUpdate(
       const p = f.pair(row, next);
       if (!p) continue;
       asked = true;
-      // Price labels differ ("EUR 80" vs "80"), so compare without the prefix.
-      if (p.from.replace(/^EUR /, "") === p.to) {
+      // Price labels differ ("€80" vs "80"), so compare without the prefix.
+      if (p.from.replace(/^€/, "") === p.to) {
         same.set(p.to, (same.get(p.to) ?? 0) + 1);
         continue;
       }
@@ -270,7 +270,7 @@ export function planBulkUpdate(
     }
     if (!asked) continue;
     const list = [...groups.values()].sort((a, b) => b.n - a.n || a.from.localeCompare(b.from));
-    const kept = [...same.entries()].map(([to, n]) => `already ${f.title === "Price" ? `EUR ${to}` : to} on ${n}`);
+    const kept = [...same.entries()].map(([to, n]) => `already ${f.title === "Price" ? `€${to}` : to} on ${n}`);
     if (list.length === 0) {
       lines.push(`${f.title}: no change, ${kept.join(", ")}`);
     } else if (list.length === 1) {
@@ -328,7 +328,7 @@ export function namesLine(names: string[], max = 5): string {
   return `${names.slice(0, max).join(", ")} and ${names.length - max} more`;
 }
 
-/** The asked-for values alone, for when the treatments cannot be read: "Price: up by EUR 5; Active: Inactive". */
+/** The asked-for values alone, for when the treatments cannot be read: "Price: up by €5; Active: Inactive". */
 export function describeRequest(ch: BulkTherapyChanges): string[] {
   const out: string[] = [];
   if (ch.start) out.push(`Start times: ${startLabel(ch.start.slotIntervalMinutes, ch.start.slotOffsetMinutes)}`);
@@ -336,7 +336,7 @@ export function describeRequest(ch: BulkTherapyChanges): string[] {
   if (ch.staffing) out.push(`Who it needs: ${STAFFING_LABEL[ch.staffing]}`);
   if (ch.price) {
     const a = money(ch.price.amount);
-    out.push(`Price: ${ch.price.mode === "set" ? `EUR ${a}` : ch.price.mode === "increase" ? `up by EUR ${a}` : `down by EUR ${a}`}`);
+    out.push(`Price: ${ch.price.mode === "set" ? `€${a}` : ch.price.mode === "increase" ? `up by €${a}` : `down by €${a}`}`);
   }
   if (ch.durationMinutes !== undefined) out.push(`Session length: ${ch.durationMinutes} min`);
   if (ch.isActive !== undefined) out.push(`Active: ${ch.isActive ? "Active" : "Inactive"}`);

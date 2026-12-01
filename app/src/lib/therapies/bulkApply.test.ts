@@ -76,7 +76,7 @@ const requireLocal = createRequire(import.meta.url);
         [
           "Start times: Any free time -> On the hour on 2 therapies",
           "Gap after each session: 5 -> 10 on 1, Standard (0) -> 10 on 1",
-          "Price: EUR 50 -> 55 on 1, EUR 80 -> 85 on 1",
+          "Price: €50 -> 55 on 1, €80 -> 85 on 1",
         ],
         "the summary lines",
       );
@@ -116,7 +116,7 @@ const requireLocal = createRequire(import.meta.url);
       const card = tools.summarizeToolAction("update_therapies", input);
       eq(
         card,
-        "Change 2 therapies (Swedish Massage and Sports Massage). Start times: Any free time -> On the hour on 2 therapies; Gap after each session: 5 -> 10 on 1, Standard (0) -> 10 on 1; Price: EUR 50 -> 55 on 1, EUR 80 -> 85 on 1",
+        "Change 2 therapies (Swedish Massage and Sports Massage). Start times: Any free time -> On the hour on 2 therapies; Gap after each session: 5 -> 10 on 1, Standard (0) -> 10 on 1; Price: €50 -> 55 on 1, €80 -> 85 on 1",
         "the card lists the treatments and each change",
       );
       const out = JSON.parse((await tools.executeTool("update_therapies", input, { tenantId: tid, userId: 7 })).text) as { result?: string; changes?: string[] };

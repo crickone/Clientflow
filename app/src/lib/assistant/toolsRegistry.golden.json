@@ -378,7 +378,7 @@
       "Email receipt to the client"
     ],
     "update_therapies": [
-      "Change the treatments named \"massage\": Start times: On the hour; Gap after each session: 10; Price: up by EUR 5",
+      "Change the treatments named \"massage\": Start times: On the hour; Gap after each session: 10; Price: up by €5",
       "Change the treatments (none picked): Pick at least one change."
     ]
   },
