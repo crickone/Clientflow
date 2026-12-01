@@ -141,6 +141,7 @@ import {
   linkAdCampaignTool,
 } from "@/lib/agents/tools.ads";
 import { OFFERS_TOOLS, listCampaignOffersTool, setOfferSaleDatesTool, setOffersOnSaleTool } from "@/lib/agents/tools.offers";
+import { THERAPY_TOOLS, summarizeUpdateTherapies, updateTherapiesTool } from "@/lib/agents/tools.therapies";
 import { SOCIAL_METRICS_TOOLS, getSocialMetricsTool } from "@/lib/agents/tools.social";
 import { GOOGLE_TOOLS, getGoogleMetricsTool, listGoogleReviewsTool, replyToGoogleReviewTool } from "@/lib/agents/tools.google";
 import {
@@ -386,6 +387,10 @@ const WRITE_TOOL_META: Record<string, WriteToolMeta> = {
   // Receipts (lib/receipts): emails one receipt PDF to the client. The read
   // tool list_client_receipts is absent and runs freely.
   email_receipt: { label: "Email receipt", summarize: ({ v, who }) => `Email receipt${v("receiptNumber") ? ` ${v("receiptNumber")}` : ""} to ${who || "the client"}` },
+
+  // Treatments (tools.therapies.ts): changes several treatments at once; the
+  // card names them and lists each change.
+  update_therapies: { label: "Change treatments", summarize: ({ input }) => summarizeUpdateTherapies(input) },
 };
 
 /** The write-approval gate's tool set — derived from WRITE_TOOL_META (see above). */
@@ -1027,6 +1032,7 @@ export const TOOLS: Anthropic.Tool[] = [
   // ── Ads manager: Facebook/Instagram ads on the business's own ad account. ──
   ...ADS_TOOLS,
   ...OFFERS_TOOLS,
+  ...THERAPY_TOOLS,
   ...GOOGLE_TOOLS,
   ...SOCIAL_METRICS_TOOLS,
 
@@ -1264,6 +1270,8 @@ export async function executeTool(
         return setOfferSaleDatesTool(ctx, input);
       case "set_offers_on_sale":
         return setOffersOnSaleTool(ctx, input);
+      case "update_therapies":
+        return updateTherapiesTool(ctx, input);
       case "read_attached_file":
         return await readAttachedFileTool(ctx, input);
       case "draft_program_from_file":

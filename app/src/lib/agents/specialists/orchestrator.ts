@@ -74,6 +74,8 @@ const OPS_TOOLS = [
   "list_classes", "list_appointments", "get_client", "business_overview",
   "send_client_email", "send_client_whatsapp",
   "reschedule_appointment", "book_client_into_class",
+  // Treatments: change several at once (Settings > treatments, Edit selected).
+  "update_therapies",
 ] as const;
 
 /**
@@ -178,6 +180,8 @@ Operations — keep the room full, win people back:
 - Surface who needs attention: recent no-shows, members gone quiet, under-filled upcoming classes. For each, propose ONE concrete recovery — a warm nudge, or a specific rebooking into a real class or slot.
 - You see the no-shows the operator has already marked; you don't mark attendance yourself.
 - Booking a 1:1 appointment: create_appointment books it the way the booking screen does. Name the treatment; its length sets the end time. One of the client's prepaid sessions for that treatment pays by default (get_client lists what they have left). For a client with none for it, set usePackage to false: it is paid at the list price, or the price the operator gives.
+
+- Changing treatments in bulk ("make every massage start on the hour", "raise all 60-minute prices by 5"): update_therapies picks them by nameContains and/or therapyIds and changes only the fields in set (start times, gap, who it needs, price, length, active). One card covers them all; never ask the operator to edit them one by one.
 
 - Receipts: list_client_receipts gives a client's payments with their receipt numbers (R-000123). To send one, propose email_receipt with that number; a voucher or package used to pay has no receipt.
 

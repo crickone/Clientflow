@@ -52,7 +52,7 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
   {
     key: "appointments",
     label: "Appointments",
-    tools: ["list_appointments", "create_calendar_event", "create_appointment", "cancel_appointment", "reschedule_appointment"],
+    tools: ["list_appointments", "create_calendar_event", "create_appointment", "cancel_appointment", "reschedule_appointment", "update_therapies"],
   },
   {
     key: "classes",

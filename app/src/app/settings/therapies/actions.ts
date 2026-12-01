@@ -15,6 +15,8 @@ import {
 } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { parseSlotPattern } from "@/lib/scheduling/slotPattern";
+import type { BulkTherapyInput } from "@/lib/therapies/bulk";
+import { applyBulkTherapyUpdate, type BulkApplyResult } from "@/lib/therapies/bulkApply";
 
 const therapySchema = z.object({
   name: z.string().min(1),
@@ -149,4 +151,22 @@ export async function deleteTherapyAction(
   revalidatePath("/settings/therapies");
   revalidatePath("/appointments/new");
   return { ok: true };
+}
+
+/**
+ * Change several treatments at once (the list's Edit selected). The same
+ * checks as the single editor (lib/therapies/bulk), one transaction, one
+ * activity entry. Returns a plain error instead of throwing.
+ */
+export async function bulkUpdateTherapiesAction(ids: number[], input: BulkTherapyInput): Promise<BulkApplyResult> {
+  await requireAdmin();
+  const res = applyBulkTherapyUpdate(ids, input, { source: "settings" });
+  if (res.ok && res.changed > 0) {
+    revalidatePath("/settings/therapies");
+    revalidatePath("/appointments/rota");
+    revalidatePath("/appointments/new");
+    // Waiting AI drafts quote the old price until they are rewritten.
+    scheduleRedraft(getCurrentTenant().id);
+  }
+  return res;
 }

@@ -38,6 +38,7 @@ import {
   type StartPreset,
 } from "@/lib/scheduling/bookingTimes";
 import { SaveStatus } from "./SaveStatus";
+import { TherapyBulkBar } from "./TherapyBulkEdit";
 import { useAutosave } from "./useAutosave";
 
 /** What the Booking times lines are worked out from: the business's opening hours and standard gap. */
@@ -47,17 +48,41 @@ export interface BookingContext {
 }
 
 export function TherapyList({ items, booking }: { items: Therapy[]; booking: BookingContext }) {
+  // Ticked rows for Edit selected. A row that is gone (deleted) drops out.
+  const [ticked, setTicked] = useState<Set<number>>(() => new Set());
+  const selected = new Set(items.filter((t) => ticked.has(t.id)).map((t) => t.id));
+  function toggle(id: number) {
+    setTicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {items.length > 0 && (
+        <TherapyBulkBar items={items} selected={selected} onSelect={(ids) => setTicked(new Set(ids))} booking={booking} />
+      )}
       {items.map((t) => (
-        <TherapyRow key={t.id} therapy={t} booking={booking} />
+        <TherapyRow key={t.id} therapy={t} booking={booking} selected={selected.has(t.id)} onToggle={() => toggle(t.id)} />
       ))}
       <NewTherapyButton booking={booking} />
     </div>
   );
 }
 
-function TherapyRow({ therapy, booking }: { therapy: Therapy; booking: BookingContext }) {
+function TherapyRow({
+  therapy,
+  booking,
+  selected,
+  onToggle,
+}: {
+  therapy: Therapy;
+  booking: BookingContext;
+  selected: boolean;
+  onToggle: () => void;
+}) {
   const confirm = useConfirm();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
@@ -71,6 +96,7 @@ function TherapyRow({ therapy, booking }: { therapy: Therapy; booking: BookingCo
         padding: 18,
       }}
     >
+      <input type="checkbox" checked={selected} onChange={onToggle} aria-label={`Select ${therapy.name}`} />
       <span
         aria-hidden
         style={{

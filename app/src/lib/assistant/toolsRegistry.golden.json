@@ -58,6 +58,14 @@
         "Massage - women",
         "HBOT - women"
       ]
+    },
+    "update_therapies": {
+      "nameContains": "massage",
+      "set": {
+        "startPreset": "hourly",
+        "gapMinutes": 10,
+        "priceIncreaseBy": 5
+      }
     }
   },
   "frozenWriteTools": [
@@ -121,7 +129,8 @@
     "set_offers_on_sale",
     "cancel_scheduled_item",
     "send_client_whatsapp",
-    "email_receipt"
+    "email_receipt",
+    "update_therapies"
   ],
   "golden": {
     "create_calendar_event": [
@@ -367,6 +376,10 @@
     "email_receipt": [
       "Email receipt R-000123 to Jane Doe",
       "Email receipt to the client"
+    ],
+    "update_therapies": [
+      "Change the treatments named \"massage\": Start times: On the hour; Gap after each session: 10; Price: up by EUR 5",
+      "Change the treatments (none picked): Pick at least one change."
     ]
   },
   "readSamplesAllFalse": [

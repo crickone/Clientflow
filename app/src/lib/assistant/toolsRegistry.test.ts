@@ -68,9 +68,9 @@ function ok(name: string, cond: boolean) {
 
   // 1. WRITE_TOOLS membership + order frozen.
   assert.deepStrictEqual([...WRITE_TOOLS], fixture.frozenWriteTools,
-    "WRITE_TOOLS drifted from the frozen 61 (membership or order changed)");
+    "WRITE_TOOLS drifted from the frozen 62 (membership or order changed)");
   passed++;
-  ok("WRITE_TOOLS has exactly 61 entries", WRITE_TOOLS.size === 61);
+  ok("WRITE_TOOLS has exactly 62 entries", WRITE_TOOLS.size === 62);
 
   // 2. isWriteTool agrees with WRITE_TOOLS, and stays false for read tools.
   for (const n of fixture.frozenWriteTools) ok(`isWriteTool("${n}") is true`, isWriteTool(n) === true);
