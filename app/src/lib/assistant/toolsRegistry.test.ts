@@ -10,8 +10,9 @@
 //
 // This test pins the PRE-refactor behaviour byte-for-byte so the consolidation
 // can be proven behaviour-preserving:
-//   1. WRITE_TOOLS still contains EXACTLY the same 33 names, in the same order
-//      (the security boundary — a tool silently dropping out would auto-execute
+//   1. WRITE_TOOLS still contains EXACTLY the frozen names (the count is the
+//      fixture's length; order is not pinned since the set is derived from
+//      the tool definitions in list order) (the security boundary — a tool silently dropping out would auto-execute
 //      a write without operator approval; a tool silently added would gate a
 //      read).
 //   2. summarizeToolAction returns the IDENTICAL string (curly vs straight
@@ -66,11 +67,14 @@ function ok(name: string, cond: boolean) {
     readSamplesAllFalse: string[];
   };
 
-  // 1. WRITE_TOOLS membership + order frozen.
-  assert.deepStrictEqual([...WRITE_TOOLS], fixture.frozenWriteTools,
-    "WRITE_TOOLS drifted from the frozen 62 (membership or order changed)");
+  // 1. WRITE_TOOLS membership frozen. The set is derived from the tool
+  // definitions in list order, so membership is compared, not insertion order
+  // (the old order was WRITE_TOOL_META's, which no longer exists).
+  const frozenCount = fixture.frozenWriteTools.length;
+  assert.deepStrictEqual([...WRITE_TOOLS].sort(), [...fixture.frozenWriteTools].sort(),
+    `WRITE_TOOLS drifted from the frozen ${frozenCount} (membership changed)`);
   passed++;
-  ok("WRITE_TOOLS has exactly 62 entries", WRITE_TOOLS.size === 62);
+  ok(`WRITE_TOOLS has exactly ${frozenCount} entries`, WRITE_TOOLS.size === frozenCount);
 
   // 2. isWriteTool agrees with WRITE_TOOLS, and stays false for read tools.
   for (const n of fixture.frozenWriteTools) ok(`isWriteTool("${n}") is true`, isWriteTool(n) === true);

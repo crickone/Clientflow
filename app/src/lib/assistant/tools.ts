@@ -1,4 +1,8 @@
 import "server-only";
+import { TOOL_CATEGORIES as LEGACY_TOOL_CATEGORIES } from "@/lib/agents/toolCategories";
+import { TOOL_LABEL as LEGACY_STEP_LABELS } from "@/components/adonis/chat/toolLabels";
+import { CHAT_ONLY_WRITE_TOOLS as LEGACY_CHAT_ONLY } from "@/lib/assistant/chatOnlyTools";
+import { defineTool, toolRegistry, type ToolCategoryKey, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import { voidBookingPayments } from "@/lib/bookingPayments";
 import { checkBookingSlot } from "@/lib/schedule";
 import { offPatternRefusal } from "@/lib/scheduling/onPattern";
@@ -255,9 +259,9 @@ type SummarizeArgs = { v: (k: string) => string; who: string; input: Record<stri
  * approval runs exactly it. A tool uses it to pin what the operator sees
  * (update_therapies pins the matched treatments and their current values).
  */
-type WriteToolMeta = { label: string; summarize?: (a: SummarizeArgs) => string; freeze?: (input: Record<string, unknown>) => Record<string, unknown> };
+type WriteToolMeta = { label: string; summarize: (a: SummarizeArgs) => string; freeze?: (input: Record<string, unknown>) => Record<string, unknown> };
 
-const WRITE_TOOL_META: Record<string, WriteToolMeta> = {
+const LEGACY_WRITE_META: Record<string, WriteToolMeta> = {
   create_calendar_event: { label: "Add calendar event", summarize: ({ v }) => `Add “${v("title")}” to the calendar${v("date") ? ` on ${v("date")}` : ""}` },
   create_client: { label: "Create client", summarize: ({ v, who }) => `Create client “${[v("firstName"), v("lastName")].filter(Boolean).join(" ") || who}”` },
   create_appointment: {
@@ -400,28 +404,6 @@ const WRITE_TOOL_META: Record<string, WriteToolMeta> = {
   update_therapies: { label: "Change treatments", summarize: ({ input }) => summarizeUpdateTherapies(input), freeze: freezeUpdateTherapies },
 };
 
-/** The write-approval gate's tool set — derived from WRITE_TOOL_META (see above). */
-export const WRITE_TOOLS = new Set<string>(Object.keys(WRITE_TOOL_META));
-
-export function isWriteTool(name: string): boolean {
-  return WRITE_TOOLS.has(name);
-}
-
-/** A proposed write's input as it is stored for approval: the tool's `freeze` step, else unchanged. */
-export function freezeToolInput(name: string, input: Record<string, unknown>): Record<string, unknown> {
-  const freeze = WRITE_TOOL_META[name]?.freeze;
-  return freeze ? freeze(input) : input;
-}
-
-/** One-line, human-readable description of a pending write, for the Approve card. */
-export function summarizeToolAction(name: string, input: Record<string, unknown>): string {
-  const meta = WRITE_TOOL_META[name];
-  if (!meta) return name.replace(/_/g, " ");
-  const v = (k: string) => { const x = input[k]; return x == null ? "" : String(x).trim(); };
-  const who = v("clientName") || v("name");
-  return meta.summarize ? meta.summarize({ v, who, input }) : meta.label;
-}
-
 const DAY = 86_400_000;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const eur = (n: number) => `€${n.toFixed(2)}`;
@@ -435,7 +417,7 @@ function clientName(row: { firstName: string; lastName: string }) {
 
 // ─── Tool schemas (what the model sees) ──────────────────────────────────────
 
-export const TOOLS: Anthropic.Tool[] = [
+const LEGACY_TOOLS: Anthropic.Tool[] = [
   {
     name: "business_overview",
     description:
@@ -1062,37 +1044,63 @@ export const TOOLS: Anthropic.Tool[] = [
   ...MAP_TOOLS,
 ];
 
-/**
- * The general assistant's tool slice — every `TOOLS` entry scoped to the
- * account's scheduling mode (1:1 Appointments vs group-class Timetable) and
- * Google Drive connection state. Extracted (Concierge Task 1) from an inline
- * filter a now-deleted route (`/api/assistant/chat`) used to compute for
- * itself — SAME two Sets, SAME conditions, SAME fallback — so its tool list is
- * byte-for-byte what that route always built inline. Keep this the one place
- * that logic lives.
- *
- * Callers today: the Dashboard/`/adonis` assistant, and Adonis's own toolNames
- * union (`specialists/orchestrator.ts`, which takes this slice across both
- * scheduling modes). It no longer excludes `delegate_to_*` tools — there are
- * none: the delegation subsystem was removed with the single-agent merge.
- */
-export function conciergeToolSlice(
-  schedulingMode: "appointments" | "timetable",
-  driveConnected: boolean,
-): Anthropic.Tool[] {
-  const APPT_ONLY = new Set(["create_appointment", "cancel_appointment", "reschedule_appointment"]);
-  const TIMETABLE_ONLY = new Set(["create_class", "list_classes", "book_client_into_class", "cancel_class", "cancel_booking"]);
-  return TOOLS.filter((t) => {
-    if (APPT_ONLY.has(t.name)) return schedulingMode === "appointments";
-    if (TIMETABLE_ONLY.has(t.name)) return schedulingMode === "timetable";
-    if (t.name === "upload_invoices_to_drive") return driveConnected;
-    return true;
+
+// ─── Adapter (transitional): the legacy structures above as tool definitions ──
+
+const LEGACY_CATEGORY = new Map<string, ToolCategoryKey>(
+  LEGACY_TOOL_CATEGORIES.flatMap((c) => c.tools.map((t) => [t, c.key as ToolCategoryKey] as const)),
+);
+const LEGACY_APPT_ONLY = new Set(["create_appointment", "cancel_appointment", "reschedule_appointment"]);
+const LEGACY_TIMETABLE_ONLY = new Set(["create_class", "list_classes", "book_client_into_class", "cancel_class", "cancel_booking"]);
+
+function legacyDefinition(t: Anthropic.Tool): ToolDefinition {
+  const meta = LEGACY_WRITE_META[t.name];
+  return defineTool({
+    name: t.name,
+    description: t.description ?? "",
+    inputSchema: t.input_schema,
+    category: LEGACY_CATEGORY.get(t.name) ?? "general",
+    stepLabel: Object.hasOwn(LEGACY_STEP_LABELS, t.name) ? LEGACY_STEP_LABELS[t.name] : undefined,
+    modes: LEGACY_APPT_ONLY.has(t.name)
+      ? { scheduling: "appointments" }
+      : LEGACY_TIMETABLE_ONLY.has(t.name)
+        ? { scheduling: "timetable" }
+        : t.name === "upload_invoices_to_drive"
+          ? { needsDrive: true }
+          : undefined,
+    write: meta
+      ? { label: meta.label, summarize: meta.summarize, freeze: meta.freeze, chatOnly: LEGACY_CHAT_ONLY.has(t.name) ? true : undefined }
+      : undefined,
+    run: (ctx, input) => legacyExecute(t.name, input, ctx),
   });
 }
 
+// ─── The registry ────────────────────────────────────────────────────────────
+
+/** Every Adonis tool, in the order the model is offered them. */
+export const TOOL_DEFINITIONS: readonly ToolDefinition[] = LEGACY_TOOLS.map(legacyDefinition);
+
+const registry = toolRegistry(TOOL_DEFINITIONS);
+
+export const TOOLS: Anthropic.Tool[] = registry.tools;
+/** The write-approval gate's tool set. */
+export const WRITE_TOOLS: ReadonlySet<string> = registry.writeTools;
+export const isWriteTool = registry.isWrite;
+/** A proposed write's input as it is stored for approval: the tool's freeze step, else unchanged. */
+export const freezeToolInput = registry.freeze;
+/** One-line, human-readable description of a pending write, for the Approve card. */
+export const summarizeToolAction = registry.summarize;
+export const executeTool = registry.execute;
+/** Why /api/assistant/execute refuses a write (approve it from the chat), or null. */
+export const outsideChatRefusal = registry.outsideChatRefusal;
+/** The tools offered for the account's scheduling mode and Google Drive connection. */
+export const conciergeToolSlice = registry.slice;
+/** Step label per tool, for the chat's steps panel. */
+export const TOOL_STEP_LABELS = registry.stepLabels;
+
 // ─── Executors ───────────────────────────────────────────────────────────────
 
-export async function executeTool(
+async function legacyExecute(
   name: string,
   input: Record<string, unknown>,
   ctx: ToolContext,
@@ -1288,7 +1296,7 @@ export async function executeTool(
       case "read_attached_file":
         return await readAttachedFileTool(ctx, input);
       case "draft_program_from_file":
-        return await draftProgramFromFileTool(ctx, input, { summarize: summarizeToolAction });
+        return await draftProgramFromFileTool(ctx, input, { summarize: (n, i) => summarizeToolAction(n, i) });
       case "list_website_pages":
         return listWebsitePagesTool(ctx, input);
       case "read_website_page":
