@@ -3,7 +3,7 @@
 import { useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Send, Upload } from "lucide-react";
+import { Plus, Send, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -41,17 +41,19 @@ export function ClientsToolbar({ addLabel }: { addLabel: string }) {
     });
 
   return (
-    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-      <Button variant="outline" size="sm" onClick={inviteAll} loading={pending}>
-        <Send size={14} /> Invite to app
+    <div className="dash-head-actions">
+      <Button variant="outline" onClick={inviteAll} loading={pending} aria-label="Invite to app" title="Invite to app">
+        <Send size={15} aria-hidden /> <span className="mdir-btn-label">Invite to app</span>
       </Button>
-      <Link href="/clients/import">
-        <Button variant="outline" size="sm">
-          <Upload size={14} /> Import
+      <Link href="/clients/import" aria-label="Import" title="Import">
+        <Button variant="outline">
+          <Upload size={15} aria-hidden /> <span className="mdir-btn-label">Import</span>
         </Button>
       </Link>
       <Link href="/clients/new">
-        <Button size="sm">{addLabel}</Button>
+        <Button>
+          <Plus size={15} /> {addLabel}
+        </Button>
       </Link>
     </div>
   );

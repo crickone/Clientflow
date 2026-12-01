@@ -1,26 +1,31 @@
 import Link from "next/link";
-import { UserPlus, Users } from "lucide-react";
-import { PageHeader } from "@/components/layout/PageHeader";
+import { Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
-import { Avatar } from "@/components/ui/Avatar";
-import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Reveal, RevealGroup } from "@/components/motion/Reveal";
 import { ClientSearch } from "@/components/clients/ClientSearch";
 import { ClientsToolbar } from "@/components/clients/ClientsToolbar";
 import { FilterTabs } from "@/components/clients/FilterTabs";
+import { listClients } from "@/lib/queries";
+import { dublinDay } from "@/lib/cashModel";
+import { activeClientIds, activityCutoff } from "@/lib/clientVisits";
+import { allClientIds, directoryFacts } from "@/lib/clients/directory";
 import {
-  listClients,
-  type ClientListFilter,
-  getTherapyMap,
-} from "@/lib/queries";
-import { db, schema } from "@/lib/db";
-import { desc, eq, inArray } from "drizzle-orm";
-import { formatDate, initialsOf } from "@/lib/utils";
+  NO_FACTS,
+  directoryLabels,
+  endsText,
+  filterByActivity,
+  lastText,
+  leftText,
+  nextText,
+  parseDirectoryFilter,
+  phoneLastLine,
+  phonePlanText,
+  type DirectoryLabels,
+  type DirectoryPlan,
+  type DirectoryVisit,
+} from "@/lib/clients/directoryModel";
 import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
-import { visitsByClient } from "@/lib/clientVisits";
 
 export const dynamic = "force-dynamic";
 
@@ -28,177 +33,150 @@ interface Props {
   searchParams: Promise<{ q?: string; filter?: string }>;
 }
 
+/**
+ * Members (Clients in a clinic): one table, Member / Membership / Last
+ * attended / Next booking. The facts come from lib/clients/directory in a
+ * fixed number of queries; contact details and treatments live on each
+ * person's own page. On a phone each person is two lines.
+ */
 export default async function ClientsPage(props: Props) {
   const searchParams = await props.searchParams;
-  const vocab = getVocab(getVenueType());
-  const filter = (searchParams.filter ?? "all") as ClientListFilter;
+  const venue = getVenueType();
+  const vocab = getVocab(venue);
+  const labels = directoryLabels(venue, vocab);
+  const filter = parseDirectoryFilter(searchParams.filter);
   const q = searchParams.q ?? "";
-  const list = await listClients({ q, filter });
-  const therapyMap = await getTherapyMap();
 
-  // Last visit: the last completed appointment or attended class, the
-  // profile's rule (lib/clientVisits), one grouped query for every client.
-  const visits = visitsByClient();
-  // Therapy badges from each client's appointments.
-  const ids = list.map((c) => c.id);
-  const clientAppointments = ids.length
-    ? db
-        .select()
-        .from(schema.appointments)
-        .where(inArray(schema.appointments.clientId, ids))
-        .orderBy(desc(schema.appointments.date))
-        .all()
-    : [];
+  const nowMs = Date.now();
+  const today = dublinDay(nowMs);
+  // Active = the shared activity rule (lib/clientVisits); Lapsed is everyone else.
+  const activeIds = activeClientIds(activityCutoff(nowMs));
+  const everyone = allClientIds();
+  const activeCount = everyone.filter((id) => activeIds.has(id)).length;
+  const lapsedCount = everyone.length - activeCount;
 
-  const therapiesByClient = new Map<number, Set<number>>();
-  for (const a of clientAppointments) {
-    const set = therapiesByClient.get(a.clientId) ?? new Set();
-    for (const tid of JSON.parse(a.therapyIds || "[]") as number[]) set.add(tid);
-    therapiesByClient.set(a.clientId, set);
-  }
+  const list = filterByActivity(await listClients({ q }), activeIds, filter);
+  const facts = list.length ? directoryFacts(nowMs) : new Map();
+  const addLabel = `Add ${vocab.member.toLowerCase()}`;
 
   return (
     <div className="app-page">
-      <PageHeader
-        eyebrow="People"
-        title={vocab.members}
-        actions={<ClientsToolbar addLabel={`Add ${vocab.member.toLowerCase()}`} />}
-      />
+      <header className="dash-head">
+        <div style={{ minWidth: 0 }}>
+          <h1 className="dash-title">{vocab.members}</h1>
+          {everyone.length > 0 && (
+            <div className="dash-date dash-date--under mdir-count">
+              {activeCount} active &middot; {lapsedCount} lapsed
+            </div>
+          )}
+        </div>
+        <ClientsToolbar addLabel={addLabel} />
+      </header>
 
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 16,
-          marginBottom: 24,
-          flexWrap: "wrap",
-        }}
-      >
+      <div className="mdir-bar">
         <ClientSearch />
         <FilterTabs />
-        <div style={{ marginLeft: "auto", color: "var(--text-tertiary)", fontSize: 13 }}>
-          {list.length}{" "}
-          {list.length === 1
-            ? vocab.member.toLowerCase()
-            : vocab.members.toLowerCase()}
-        </div>
       </div>
 
       {list.length === 0 ? (
         <EmptyState
           icon={<Users size={32} strokeWidth={1.4} />}
-          title={q ? "No matches" : `No ${vocab.members.toLowerCase()} yet`}
+          title={q ? "No matches" : filter !== "all" && everyone.length > 0 ? `No ${filter} ${vocab.members.toLowerCase()}` : `No ${vocab.members.toLowerCase()} yet`}
           message={
             q
               ? "Try a different search term."
-              : `Add your first ${vocab.member.toLowerCase()} to start tracking sessions.`
+              : filter !== "all" && everyone.length > 0
+                ? "Try another filter."
+                : `Add your first ${vocab.member.toLowerCase()} to start tracking sessions.`
           }
           action={
-            !q && (
+            !q && everyone.length === 0 && (
               <Link href="/clients/new">
                 <Button>
-                  <UserPlus size={15} />
-                  Add {vocab.member.toLowerCase()}
+                  <Plus size={15} />
+                  {addLabel}
                 </Button>
               </Link>
             )
           }
         />
       ) : (
-        <RevealGroup
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
-            gap: 16,
-          }}
-        >
-          {list.map((c) => {
-            const lastVisit = visits.get(c.id)?.last;
-            const classes = visits.get(c.id)?.classes ?? 0;
-            const tids = [...(therapiesByClient.get(c.id) ?? [])];
-            return (
-              <Reveal key={c.id}>
-              <Link
-                href={`/clients/${c.id}`}
-                style={{ display: "block" }}
-              >
-                <Card interactive>
-                  <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                    <Avatar initials={initialsOf(c.firstName, c.lastName)} size={44} />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div
-                        style={{
-                          color: "var(--text-primary)",
-                          fontWeight: 500,
-                          fontSize: 15,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {c.firstName} {c.lastName}
-                      </div>
-                      <div
-                        style={{
-                          color: "var(--text-tertiary)",
-                          fontSize: 12,
-                          marginTop: 2,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {c.email ?? c.phone}
-                      </div>
-                    </div>
-                  </div>
-                  <div
-                    style={{
-                      marginTop: 14,
-                      display: "flex",
-                      flexWrap: "wrap",
-                      gap: 6,
-                    }}
-                  >
-                    {tids.length === 0 ? (
-                      <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>
-                        {classes > 0 ? `${classes} class${classes === 1 ? "" : "es"} attended` : "No sessions yet"}
-                      </span>
-                    ) : (
-                      tids.map((tid) => {
-                        const t = therapyMap.get(tid);
-                        if (!t) return null;
-                        return (
-                          <Badge key={tid} colour={t.colourHex}>
-                            {t.name}
-                          </Badge>
-                        );
-                      })
-                    )}
-                  </div>
-                  <div
-                    style={{
-                      marginTop: 14,
-                      paddingTop: 14,
-                      borderTop: "1px solid var(--hairline)",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      color: "var(--text-tertiary)",
-                      fontSize: 12,
-                    }}
-                  >
-                    <span>{c.phone}</span>
-                    <span>
-                      {lastVisit ? `Last visit ${formatDate(lastVisit)}` : "Not visited"}
-                    </span>
-                  </div>
-                </Card>
-              </Link>
-              </Reveal>
-            );
-          })}
-        </RevealGroup>
+        <div className="dt-wrap mdir">
+          <table className="dt mdir-table">
+            <thead>
+              <tr>
+                <th>{labels.person}</th>
+                <th>{labels.plan}</th>
+                <th>{labels.last}</th>
+                <th>{labels.next}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((c) => {
+                const f = facts.get(c.id) ?? NO_FACTS;
+                const name = `${c.firstName} ${c.lastName ?? ""}`.trim() || "No name";
+                return (
+                  <tr key={c.id}>
+                    <td className="mdir-who">
+                      <Link href={`/clients/${c.id}`} className="mdir-name">
+                        {name}
+                      </Link>
+                      <span className="mdir-phone-plan">{phonePlanText(f.plan, today, labels)}</span>
+                      <span className="mdir-phone-last">{phoneLastLine(f.last, today, labels)}</span>
+                    </td>
+                    <td>
+                      <PlanCell plan={f.plan} today={today} labels={labels} />
+                    </td>
+                    <td>
+                      <VisitCell visit={f.last} text={f.last ? lastText(f.last, today) : labels.never} />
+                    </td>
+                    <td>
+                      <VisitCell visit={f.next} text={f.next ? nextText(f.next, today) : labels.noneBooked} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
+    </div>
+  );
+}
+
+function PlanCell({ plan, today, labels }: { plan: DirectoryPlan | null; today: string; labels: DirectoryLabels }) {
+  if (!plan) {
+    return (
+      <span className="mdir-plan mdir-plan--none">
+        <i aria-hidden />
+        {labels.noPlan}
+      </span>
+    );
+  }
+  const ends = endsText(plan, today);
+  const left = leftText(plan);
+  return (
+    <div className="dt-cell">
+      <span className={`mdir-plan mdir-plan--${plan.state}`}>
+        <i aria-hidden />
+        {plan.name}
+      </span>
+      {(ends || left) && (
+        <span className="dt-meta">
+          {ends && <span>{ends}</span>}
+          {left && <span>{left}</span>}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function VisitCell({ visit, text }: { visit: DirectoryVisit | null; text: string }) {
+  if (!visit) return <span className="dt-muted">{text}</span>;
+  return (
+    <div className="dt-cell">
+      <span className="dt-nowrap">{text}</span>
+      {visit.name && <span className="dt-meta">{visit.name}</span>}
     </div>
   );
 }
