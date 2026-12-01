@@ -2,7 +2,7 @@ import "server-only";
 
 import { controlSqlite } from "@/lib/db/control";
 import { encryptToken, decryptToken } from "@/lib/google/tokenCrypto";
-import { GRAPH_BASE } from "./graph";
+import { graph, MetaApiError } from "./graph";
 
 /**
  * A tenant's Meta grant: the one token the Facebook Login for Business connect
@@ -37,25 +37,33 @@ export interface GraphAdAccount {
 const PAGE_FIELDS = "id,name,access_token,instagram_business_account{id,username}";
 const AD_ACCOUNT_FIELDS = "id,name,currency,timezone_name,account_status";
 
+/**
+ * These reads check a token that may not be stored yet, so a refusal is not
+ * a stored grant to mark: it comes back as a plain Error with Meta's message
+ * (what the discovery notes and the connect screen show); a network failure
+ * or timeout as the underlying error.
+ */
+function plainError(path: string, err: unknown): unknown {
+  if (!(err instanceof MetaApiError)) return err;
+  if (err.kind !== "refused") return err.cause ?? err;
+  return new Error(err.metaMessage || `Facebook ${path} failed (${err.status})`);
+}
+
 async function getJson<T>(path: string, token: string, params: Record<string, string> = {}): Promise<T> {
-  const res = await fetch(`${GRAPH_BASE}/${path}?` + new URLSearchParams({ ...params, access_token: token }));
-  const body = (await res.json().catch(() => ({}))) as T & { error?: { message?: string } };
-  if (!res.ok) throw new Error(body.error?.message || `Facebook ${path} failed (${res.status})`);
-  return body;
+  try {
+    return await graph.get<T>(path, token, params);
+  } catch (err) {
+    throw plainError(path, err);
+  }
 }
 
 /** Every page of a Graph list edge (bounded, so a huge business cannot loop forever). */
 async function listAll<T>(path: string, token: string, fields: string): Promise<T[]> {
-  const out: T[] = [];
-  let url: string | null = `${GRAPH_BASE}/${path}?` + new URLSearchParams({ fields, limit: "100", access_token: token });
-  for (let i = 0; url && i < 20; i++) {
-    const res: Response = await fetch(url);
-    const body = (await res.json().catch(() => ({}))) as { data?: T[]; paging?: { next?: string }; error?: { message?: string } };
-    if (!res.ok) throw new Error(body.error?.message || `Facebook ${path} failed (${res.status})`);
-    out.push(...(body.data ?? []));
-    url = body.paging?.next ?? null;
+  try {
+    return await graph.pages<T>(path, token, { fields, limit: "100" }, { maxPages: 20 });
+  } catch (err) {
+    throw plainError(path, err);
   }
-  return out;
 }
 
 /**

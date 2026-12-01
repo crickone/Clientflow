@@ -20,8 +20,7 @@ import { getAppBaseUrl } from "@/lib/appUrl";
  * Review (Advanced Access) to work for Pages the app's own roles don't manage.
  */
 
-import { GRAPH_BASE, GRAPH_VERSION } from "./graph";
-export { GRAPH_BASE };
+import { graph, GRAPH_VERSION, MetaApiError } from "./graph";
 const OAUTH_DIALOG = `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth`;
 
 export const FACEBOOK_SCOPES = [
@@ -87,18 +86,25 @@ export interface ExchangedToken {
   fbUserId: string | null;
 }
 
+/** A Graph failure as these calls have always thrown it: a network failure or timeout as the underlying error. */
+function unwrap(err: unknown): unknown {
+  return err instanceof MetaApiError && err.kind !== "refused" ? (err.cause ?? err) : err;
+}
+
 async function tokenRequest(params: Record<string, string>): Promise<string> {
-  const res = await fetch(
-    `${GRAPH_BASE}/oauth/access_token?` +
-      new URLSearchParams({
-        client_id: process.env.FACEBOOK_APP_ID ?? "",
-        client_secret: process.env.FACEBOOK_APP_SECRET ?? "",
-        ...params,
-      }),
-  );
-  // Never put the response body in the error: it can echo request parameters.
-  if (!res.ok) throw new Error(`Facebook token exchange failed (${res.status})`);
-  const body = (await res.json()) as { access_token?: string };
+  let body: { access_token?: string };
+  try {
+    // No access token: the exchange authenticates with the app secret.
+    body = await graph.get<{ access_token?: string }>("oauth/access_token", null, {
+      client_id: process.env.FACEBOOK_APP_ID ?? "",
+      client_secret: process.env.FACEBOOK_APP_SECRET ?? "",
+      ...params,
+    });
+  } catch (err) {
+    // Never put the response body in the error: it can echo request parameters.
+    if (err instanceof MetaApiError && err.kind === "refused") throw new Error(`Facebook token exchange failed (${err.status})`);
+    throw unwrap(err);
+  }
   if (!body.access_token) throw new Error("Facebook token exchange returned no token");
   return body.access_token;
 }
@@ -124,8 +130,14 @@ export async function exchangeCode(code: string): Promise<ExchangedToken> {
 
 async function inspectToken(token: string): Promise<{ type: string; expiresAt: number | null; userId: string | null }> {
   const appToken = `${process.env.FACEBOOK_APP_ID ?? ""}|${process.env.FACEBOOK_APP_SECRET ?? ""}`;
-  const res = await fetch(`${GRAPH_BASE}/debug_token?` + new URLSearchParams({ input_token: token, access_token: appToken }));
-  const body = (await res.json().catch(() => ({}))) as { data?: { type?: string; expires_at?: number; user_id?: string } };
+  type Inspected = { data?: { type?: string; expires_at?: number; user_id?: string } };
+  let body: Inspected = {};
+  try {
+    body = await graph.get<Inspected>("debug_token", appToken, { input_token: token });
+  } catch (err) {
+    // A refusal reads as an ordinary user token; only a failure to reach Meta throws.
+    if (!(err instanceof MetaApiError) || err.kind !== "refused") throw unwrap(err);
+  }
   const exp = body.data?.expires_at;
   return { type: body.data?.type ?? "USER", expiresAt: exp ? exp * 1000 : null, userId: body.data?.user_id ?? null };
 }
