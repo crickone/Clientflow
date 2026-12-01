@@ -77,6 +77,7 @@ const requireLocal = createRequire(import.meta.url);
   const schema = requireLocal("../db/schema") as typeof import("../db/schema");
   const { eq } = requireLocal("drizzle-orm") as typeof import("drizzle-orm");
   const capi = requireLocal("./capi") as typeof import("./capi");
+  const { installFakeGraph, metaError } = requireLocal("./fakeGraph") as typeof import("./fakeGraph");
 
   const slug = "capi-test";
   controlSqlite.prepare("DELETE FROM tenants WHERE slug = ?").run(slug);
@@ -93,26 +94,26 @@ const requireLocal = createRequire(import.meta.url);
     }
   };
 
-  const sent: Array<{ url: string; body: { data: Array<Record<string, unknown>>; test_event_code?: string } }> = [];
+  type Call = import("./fakeGraph").FakeGraphCall;
+  const sent: Array<Call & { body: { data: Array<Record<string, unknown>>; test_event_code?: string } }> = [];
   let refuse = false;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    if (refuse) return new Response(JSON.stringify({ error: { message: "Invalid OAuth access token.", code: 190 } }), { status: 400 });
-    if (url.includes("/stats?")) {
-      statsAsked.push(url);
-      assert.ok(init?.signal, "the stats read has a timeout");
-      if (statsCounts === "error") return new Response(JSON.stringify({ error: { message: "Service temporarily unavailable", code: 2 } }), { status: 503 });
+  const meta = installFakeGraph((call) => {
+    if (refuse) return metaError(190, "Invalid OAuth access token.");
+    if (call.path.endsWith("/stats")) {
+      statsAsked.push(call);
+      assert.equal(call.timeoutMs, 15_000, "the stats read has a 15 s limit");
+      if (statsCounts === "error") return metaError(2, "Service temporarily unavailable", { status: 503 });
       // Meta's Pixel stats: hourly buckets of { value: event name, count }.
       const rowsOf = Object.entries(statsCounts).map(([value, count]) => ({ value, count }));
-      return new Response(JSON.stringify({ data: [{ start_time: "x", data: rowsOf }, { start_time: "y", data: [{ value: "PageView", count: 1 }] }] }), { status: 200 });
+      return { data: [{ start_time: "x", data: rowsOf }, { start_time: "y", data: [{ value: "PageView", count: 1 }] }] };
     }
-    assert.ok(init?.signal, "the events send has a timeout");
-    assert.equal(init?.method, "POST", "only the events call writes; everything else is a read");
-    const body = JSON.parse(String(init?.body ?? "{}"));
-    sent.push({ url, body });
-    return new Response(JSON.stringify({ events_received: body.data.length, messages: [], fbtrace_id: "TRACE123" }), { status: 200 });
-  }) as typeof fetch;
-  const statsAsked: string[] = [];
+    assert.equal(call.timeoutMs, 15_000, "the events send has a 15 s limit");
+    assert.equal(call.method, "POST", "only the events call writes; everything else is a read");
+    const body = call.json as (typeof sent)[number]["body"];
+    sent.push({ ...call, body });
+    return { events_received: body.data.length, messages: [], fbtrace_id: "TRACE123" };
+  });
+  const statsAsked: Call[] = [];
   // What Meta's stats say: Lead counted, Purchase missing.
   let statsCounts: Record<string, number> | "error" = { PageView: 9, Lead: 1 };
 
@@ -183,7 +184,8 @@ const requireLocal = createRequire(import.meta.url);
     // Send: one batch to the Pixel, with the site's own token and test code.
     assert.equal(await capi.processDueCapiEvents(), 4);
     assert.equal(sent.length, 1, "one request per Pixel");
-    assert.match(sent[0].url, /\/1234567890123456\/events\?access_token=EAAcapitoken/);
+    assert.equal(sent[0].path, "1234567890123456/events");
+    assert.match(sent[0].token ?? "", /^EAAcapitoken/);
     assert.equal(sent[0].body.test_event_code, "TEST123");
     const byName = Object.fromEntries(sent[0].body.data.map((e) => [e.event_name, e]));
     assert.equal(byName.Purchase.event_id, "offer-order-7", "the browser Purchase uses this id, so Meta keeps one");
@@ -219,7 +221,9 @@ const requireLocal = createRequire(import.meta.url);
     const result = await capi.checkMetaCounts(tid, PIXEL, later);
     assert.deepEqual(result, { missing: ["Purchase"], added: ["Purchase"], removed: [], error: null });
     assert.equal(statsAsked.length, 1);
-    assert.match(statsAsked[0], /\/1234567890123456\/stats\?aggregation=event&start_time=\d+&end_time=\d+/);
+    assert.equal(statsAsked[0].path, "1234567890123456/stats");
+    assert.equal(statsAsked[0].params.aggregation, "event");
+    assert.match(`${statsAsked[0].params.start_time}:${statsAsked[0].params.end_time}`, /^\d+:\d+$/);
     const check = capi.capiStatus(tid, "1234567890123456")!.metaCheck!;
     assert.deepEqual(check.missing, ["Purchase"]);
     assert.equal(check.message, "Meta is not counting Purchase events from your site. It may be restricting health-related events.");
@@ -289,6 +293,7 @@ const requireLocal = createRequire(import.meta.url);
 
     console.log("capi: hashing, consent, once-only, batching, purchase dedup, conversion leads, external ids, fbc from fbclid, Meta's answer, daily count check, refusals, failed count; all checks passed.");
   } finally {
+    meta.restore();
     cleanup();
   }
 })().catch((err) => {

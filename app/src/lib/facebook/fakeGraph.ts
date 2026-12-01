@@ -30,6 +30,8 @@ export interface FakeGraphCall {
   /** upload's file part, if any. */
   file?: { field: string; name: string; type: string; size: number };
   token: string | null;
+  /** The call's time limit. */
+  timeoutMs: number;
 }
 
 const STATUS = Symbol("fakeGraphStatus");
@@ -69,7 +71,7 @@ export interface FakeGraph {
 }
 
 function recordOf(req: GraphRequest): FakeGraphCall {
-  const rec: FakeGraphCall = { method: req.method, host: req.host, path: req.path, params: { ...req.params }, token: req.token };
+  const rec: FakeGraphCall = { method: req.method, host: req.host, path: req.path, params: { ...req.params }, token: req.token, timeoutMs: req.timeoutMs };
   if (req.json !== undefined) rec.json = req.json;
   if (req.form) {
     for (const [k, v] of req.form.entries()) {

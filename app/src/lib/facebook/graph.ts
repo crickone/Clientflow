@@ -149,7 +149,8 @@ export interface GraphRequest {
   json?: unknown;
   /** upload: the multipart form (without the token). */
   form?: FormData;
-  /** Aborts when the call's time limit passes. */
+  /** The call's time limit, and the signal that aborts when it passes. */
+  timeoutMs: number;
   signal: AbortSignal;
 }
 
@@ -230,8 +231,10 @@ async function noteRefusal(connection: GraphOptions["connection"], err: MetaApiE
   }
 }
 
-async function call<T>(req: Omit<GraphRequest, "signal">, opts: GraphOptions = {}): Promise<T> {
-  const signal = AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_GRAPH_TIMEOUT_MS);
+async function call<T>(base: Omit<GraphRequest, "signal" | "timeoutMs">, opts: GraphOptions = {}): Promise<T> {
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_GRAPH_TIMEOUT_MS;
+  const signal = AbortSignal.timeout(timeoutMs);
+  const req: GraphRequest = { ...base, timeoutMs, signal };
   let reply: GraphReply;
   try {
     let onAbort: () => void = () => undefined;
@@ -240,7 +243,7 @@ async function call<T>(req: Omit<GraphRequest, "signal">, opts: GraphOptions = {
       signal.addEventListener("abort", onAbort, { once: true });
     });
     try {
-      reply = await Promise.race([transport({ ...req, signal }), aborted]);
+      reply = await Promise.race([transport(req), aborted]);
     } finally {
       signal.removeEventListener("abort", onAbort);
       aborted.catch(() => undefined);

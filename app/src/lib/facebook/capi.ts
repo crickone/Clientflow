@@ -12,7 +12,7 @@ import { isValidPixelId } from "@/lib/cms/trackingIds";
 import { SITE_HOST_HEADER } from "@/lib/cms/proxyHost";
 import { getGrantToken } from "./grants";
 import { cleanEventUrl } from "./eventUrl";
-import { GRAPH_BASE, isConnectionRefused, metaApiError } from "./graph";
+import { graph, isConnectionRefused } from "./graph";
 import {
   ADS_CONSENT_COOKIE,
   CAPI_GIVE_UP_MS,
@@ -354,15 +354,13 @@ export async function processDueCapiEvents(now = Date.now()): Promise<number> {
     try {
       const { token, testCode } = tokenFor(tenantId, siteId);
       if (!token) throw new Error("No Conversions API token for this Pixel, and Facebook is not connected.");
-      const res = await fetch(`${GRAPH_BASE}/${encodeURIComponent(pixelId)}/events?` + new URLSearchParams({ access_token: token }), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data: events.filter(Boolean), ...(testCode ? { test_event_code: testCode } : {}) }),
+      const json = await graph.postJson<{ events_received?: number; messages?: unknown; fbtrace_id?: unknown }>(
+        `${encodeURIComponent(pixelId)}/events`,
+        token,
+        { data: events.filter(Boolean), ...(testCode ? { test_event_code: testCode } : {}) },
         // A hung Meta must not hold the minute ticker: the batch is retried.
-        signal: AbortSignal.timeout(META_FETCH_TIMEOUT_MS),
-      });
-      const json = (await res.json().catch(() => ({}))) as { events_received?: number; messages?: unknown; fbtrace_id?: unknown; error?: unknown };
-      if (!res.ok || json.error) throw metaApiError(json, res.status, `Meta refused the events (${res.status}).`);
+        { timeoutMs: META_FETCH_TIMEOUT_MS, fallback: (status) => `Meta refused the events (${status}).` },
+      );
       // Meta's answer for the batch, kept on each row: how many it says it
       // received (beside how many we sent), its messages and the trace id
       // Meta support asks for. A success that received fewer is visible.
@@ -483,18 +481,13 @@ function statsTokens(tenantId: number, pixelId: string): string[] {
 
 /** Meta's count per event name for the Pixel in [from, to). Read only. Throws with Meta's reason. */
 async function metaCountsByEvent(pixelId: string, token: string, from: number, to: number): Promise<Record<string, number>> {
-  const counts: Record<string, number> = {};
-  let url: string | null =
-    `${GRAPH_BASE}/${encodeURIComponent(pixelId)}/stats?` +
-    new URLSearchParams({ aggregation: "event", start_time: String(Math.floor(from / 1000)), end_time: String(Math.floor(to / 1000)), access_token: token });
-  for (let page = 0; url && page < 10; page++) {
-    const res: Response = await fetch(url, { signal: AbortSignal.timeout(META_FETCH_TIMEOUT_MS) });
-    const json = (await res.json().catch(() => ({}))) as { error?: unknown; paging?: { next?: string } };
-    if (!res.ok || json.error) throw metaApiError(json, res.status, `Meta did not return the Pixel's counts (${res.status}).`);
-    for (const [k, v] of Object.entries(statsCountsByEvent(json))) counts[k] = (counts[k] ?? 0) + v;
-    url = typeof json.paging?.next === "string" && json.paging.next.startsWith(GRAPH_BASE) ? json.paging.next : null;
-  }
-  return counts;
+  const buckets = await graph.pages(
+    `${encodeURIComponent(pixelId)}/stats`,
+    token,
+    { aggregation: "event", start_time: String(Math.floor(from / 1000)), end_time: String(Math.floor(to / 1000)) },
+    { timeoutMs: META_FETCH_TIMEOUT_MS, maxPages: 10, fallback: (status) => `Meta did not return the Pixel's counts (${status}).` },
+  );
+  return statsCountsByEvent({ data: buckets });
 }
 
 /** Stored on capi_status.meta_check_error while the site sends test events, which Meta's live counts never show. */

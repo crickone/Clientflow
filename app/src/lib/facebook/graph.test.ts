@@ -53,6 +53,10 @@ function ok(cond: boolean, name: string) {
   ok(c0.method === "GET" && c0.path === "act_1/campaigns" && c0.token === "tok-1", "get: method, path and token recorded");
   ok(c0.params.fields === "id,name" && c0.params.filtering === '[{"field":"x"}]' && !("skip" in c0.params), "params: strings kept, others as JSON, undefined dropped");
   ok(!("access_token" in c0.params), "params never carry the token");
+  ok(c0.timeoutMs === 30_000, "one default time limit: 30 s");
+  await graph.get("act_1/campaigns", "tok-1", {}, { timeoutMs: 120_000 });
+  ok(meta.calls[1].timeoutMs === 120_000, "overridable per call");
+  meta.calls.length = 0;
   const posted = await graph.post<{ got: string }>("601", "tok-1", { status: "PAUSED" });
   ok(posted.got === "PAUSED", "post: form params reach Meta");
   meta.on("POST", "px/events", (c) => ({ events_received: (c.json as { data: unknown[] }).data.length }));
