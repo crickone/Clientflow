@@ -1,7 +1,7 @@
 import "server-only";
 
 import { getCurrentTenant } from "@/lib/db/tenant";
-import { GRAPH_BASE } from "@/lib/facebook/graph";
+import { graph, MetaApiError } from "@/lib/facebook/graph";
 import { getGrantToken, listAdAccounts } from "@/lib/facebook/grants";
 import { metaCampaignSlugs } from "@/lib/ads/campaignLink";
 import { spendBySlug, type MetaAd, type MetaAdSpend } from "./metaSpendModel";
@@ -30,16 +30,12 @@ const cache = (g.__campaignMetaSpendRaw ??= new Map());
 const inflight = (g.__campaignMetaSpendRawInflight ??= new Map());
 
 async function readAll<T>(path: string, params: Record<string, string>, token: string): Promise<T[]> {
-  const out: T[] = [];
-  let url: string | null = `${GRAPH_BASE}/${path}?${new URLSearchParams({ ...params, access_token: token })}`;
-  for (let page = 0; url && page < MAX_PAGES; page++) {
-    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    const json = (await res.json().catch(() => ({}))) as { data?: T[]; paging?: { next?: string }; error?: { message?: string; code?: number } };
-    if (!res.ok || json.error) throw new Error(`Meta refused ${path.replace(/^act_\d+/, "act_*")}: ${json.error?.code ?? res.status} ${json.error?.message ?? ""}`.trim());
-    out.push(...(json.data ?? []));
-    url = json.paging?.next ?? null;
+  try {
+    return await graph.pages<T>(path, token, params, { timeoutMs: 10_000, maxPages: MAX_PAGES });
+  } catch (err) {
+    if (!(err instanceof MetaApiError) || err.kind !== "refused") throw err;
+    throw new Error(`Meta refused ${path.replace(/^act_\d+/, "act_*")}: ${err.code ?? err.status} ${err.metaMessage ?? ""}`.trim());
   }
-  return out;
 }
 
 async function readTenant(tenantId: number): Promise<MetaRead> {

@@ -4,7 +4,7 @@ import { controlSqlite } from "@/lib/db/control";
 import { decryptToken, encryptToken } from "@/lib/google/tokenCrypto";
 import { openStored, SEALED_PREFIX } from "./pageTokenAtRest";
 import { splitFullName } from "@/lib/humanName";
-import { GRAPH_BASE, metaApiError } from "./graph";
+import { graph, MetaApiError } from "./graph";
 import type { GraphPage } from "./grants";
 import type { NormalizedLeadInput } from "@/lib/leads";
 
@@ -204,17 +204,19 @@ export async function subscribePageToWebhook(pageId: string, pageAccessToken: st
   // and lead ads" for a Page that would never deliver a DM. Meta's reason is
   // logged either way (never the token).
   for (const fields of [PAGE_FIELDS_FULL, "leadgen"]) {
-    const res = await fetch(`${GRAPH_BASE}/${encodeURIComponent(pageId)}/subscribed_apps`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ subscribed_fields: fields, access_token: pageAccessToken }),
-    });
-    const body = (await res.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string } };
-    if (res.ok && body.success !== false) {
-      console.log(`[facebook] Page ${pageId} subscribed to ${fields}`);
-      return fields === PAGE_FIELDS_FULL;
+    let failure: string;
+    try {
+      const body = await graph.post<{ success?: boolean }>(`${encodeURIComponent(pageId)}/subscribed_apps`, pageAccessToken, { subscribed_fields: fields });
+      if (body.success !== false) {
+        console.log(`[facebook] Page ${pageId} subscribed to ${fields}`);
+        return fields === PAGE_FIELDS_FULL;
+      }
+      failure = "(200): no reason given";
+    } catch (err) {
+      if (!(err instanceof MetaApiError) || err.kind !== "refused") throw err;
+      failure = `(${err.status}): ${err.metaMessage ?? "no reason given"}`;
     }
-    console.error(`[facebook] Page ${pageId} subscribe to ${fields} failed (${res.status}): ${body.error?.message ?? "no reason given"}`);
+    console.error(`[facebook] Page ${pageId} subscribe to ${fields} failed ${failure}`);
   }
   return false;
 }
@@ -332,11 +334,7 @@ export async function disconnectFacebookPage(tenantId: number, pageId: string): 
     .run(Date.now(), tenantId, pageId);
   if (row) {
     try {
-      await fetch(
-        `${GRAPH_BASE}/${encodeURIComponent(pageId)}/subscribed_apps?` +
-          new URLSearchParams({ access_token: openPageToken(row.page_access_token) }),
-        { method: "DELETE" },
-      );
+      await graph.del(`${encodeURIComponent(pageId)}/subscribed_apps`, openPageToken(row.page_access_token));
     } catch {
       // best-effort — the row is already revoked, so the webhook ignores this Page.
     }
@@ -358,18 +356,14 @@ export async function disconnectFacebookPage(tenantId: number, pageId: string): 
 export async function fetchLeadAsInput(leadgenId: string, pageAccessToken: string): Promise<NormalizedLeadInput> {
   const fields =
     "id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform";
-  const res = await fetch(
-    `${GRAPH_BASE}/${encodeURIComponent(leadgenId)}?` +
-      new URLSearchParams({ fields, access_token: pageAccessToken }),
-  );
-  if (!res.ok) throw metaApiError(await res.json().catch(() => ({})), res.status, `Facebook lead fetch failed (${res.status})`);
-  const lead = (await res.json()) as {
+  // A refusal is thrown as is: the lead queue marks the Page when it is one.
+  const lead = await graph.get<{
     id?: string;
     created_time?: string;
     field_data?: Array<{ name?: string; values?: string[] }>;
     ad_id?: string; ad_name?: string; adset_id?: string; adset_name?: string;
     campaign_id?: string; campaign_name?: string; form_id?: string; platform?: string;
-  };
+  }>(encodeURIComponent(leadgenId), pageAccessToken, { fields }, { fallback: (status) => `Facebook lead fetch failed (${status})` });
 
   const answers: Record<string, string> = {};
   let email: string | null = null;
