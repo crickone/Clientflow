@@ -197,11 +197,6 @@ function therapyStaffingRows(ids: number[]): { id: number; name: string; staffin
     .all();
 }
 
-export function staffingForTherapies(ids: number[]): Staffing {
-  const rows = new Map(therapyStaffingRows(ids).map((r) => [r.id, r.staffing]));
-  return staffingOf(ids.map((id) => rows.get(id) ?? "whole"));
-}
-
 /** Staffing and a label per appointment, keyed by its therapy_ids JSON (combinations repeat, so each is resolved once). */
 export function staffingResolver(): (therapyIdsJson: string | null) => { staffing: Staffing; label: string } {
   const cache = new Map<string, { staffing: Staffing; label: string }>();

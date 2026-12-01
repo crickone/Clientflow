@@ -11,26 +11,10 @@ import {
   overrideLabel,
   onGrid,
   periodOf,
-  slotCandidates,
   stripStart,
 } from "./slotModel";
 
 assert.equal(BOOKING_STEP_MINUTES, 15);
-
-// ------------------------------------------------------------ candidates
-const day = slotCandidates("09:00", "19:00", 60);
-assert.equal(day[0], "09:00", "first start is opening time");
-assert.equal(day[1], "09:15", "then every 15 minutes");
-assert.equal(day[day.length - 1], "18:00", "the last start still ends by closing");
-assert.equal(day.length, 37, "09:00 to 18:00 on a 15-minute grid");
-
-assert.deepEqual(slotCandidates("09:00", "10:00", 45), ["09:00", "09:15"], "a session never runs past close");
-assert.deepEqual(slotCandidates("09:00", "10:00", 60), ["09:00"], "a session may end exactly at close");
-assert.deepEqual(slotCandidates("09:00", "10:00", 90), [], "too long for the day");
-assert.deepEqual(slotCandidates("08:10", "09:00", 30), ["08:15", "08:30"], "an off-grid opening starts at the next grid line");
-assert.deepEqual(slotCandidates("09:00", "10:00", 30, 30), ["09:00", "09:30"], "the grid can be changed");
-assert.deepEqual(slotCandidates("09:00", "17:00", 0), [], "no length, no times");
-assert.deepEqual(slotCandidates("09:00", "17:00", 30, 0), [], "no grid, no times");
 
 // ------------------------------------------------------------ block-outs
 assert.equal(blocksCoverDay("09:00", "17:00", []), false);
