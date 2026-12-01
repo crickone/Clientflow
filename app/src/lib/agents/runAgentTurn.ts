@@ -2,7 +2,7 @@ import "server-only";
 
 import type Anthropic from "@anthropic-ai/sdk";
 
-import { executeTool, isWriteTool, summarizeToolAction, type ToolArtifact } from "@/lib/assistant/tools";
+import { executeTool, freezeToolInput, isWriteTool, summarizeToolAction, type ToolArtifact } from "@/lib/assistant/tools";
 import { assertAiAllowed, meterAndCharge } from "@/lib/ai/usage";
 import { getProvider, type ModelProvider, type NeutralMessage } from "@/lib/ai/providers";
 
@@ -156,8 +156,11 @@ export async function runAgentTurn(
       for (const call of r.toolCalls) {
         if (isWriteTool(call.name)) {
           // NEVER execute a write in the loop. Collect it and hand it back
-          // to the caller for an explicit Approve click.
-          pendingWrites.push({ name: call.name, input: call.input, summary: summarizeToolAction(call.name, call.input) });
+          // to the caller for an explicit Approve click. The stored input is
+          // the frozen one (a tool's WRITE_TOOL_META.freeze), so the card and
+          // the approval see the same thing.
+          const input = freezeToolInput(call.name, call.input);
+          pendingWrites.push({ name: call.name, input, summary: summarizeToolAction(call.name, input) });
         } else {
           onTool?.(call.name);
           // Pass this loop's `model` as `callerModel` so a tool that runs a

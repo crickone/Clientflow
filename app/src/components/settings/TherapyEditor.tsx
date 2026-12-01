@@ -39,6 +39,7 @@ import {
 } from "@/lib/scheduling/bookingTimes";
 import { SaveStatus } from "./SaveStatus";
 import { TherapyBulkBar } from "./TherapyBulkEdit";
+import { errorStyle, hintStyle, selectStyle } from "./therapyFormStyles";
 import { useAutosave } from "./useAutosave";
 
 /** What the Booking times lines are worked out from: the business's opening hours and standard gap. */
@@ -281,21 +282,6 @@ function ownGap(gap: string): number | null {
   const parsed = parseSlotPattern({ interval: "", offset: "", gap });
   return parsed.ok ? parsed.value.bufferMinutes : null;
 }
-
-const hintStyle: React.CSSProperties = { fontSize: 12, color: "var(--text-tertiary)", marginTop: 6 };
-const errorStyle: React.CSSProperties = { ...hintStyle, color: "#dc2626" };
-
-const selectStyle: React.CSSProperties = {
-  width: "100%",
-  height: 42,
-  padding: "0 12px",
-  borderRadius: "var(--radius)",
-  border: "1px solid var(--hairline)",
-  background: "var(--surface-1)",
-  color: "var(--text-primary)",
-  fontSize: 14,
-  fontFamily: "inherit",
-};
 
 function TherapyForm({
   therapy,

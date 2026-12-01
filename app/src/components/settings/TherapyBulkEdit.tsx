@@ -37,6 +37,7 @@ import {
   type QuickPick,
 } from "@/lib/therapies/bulk";
 import type { BookingContext } from "./TherapyEditor";
+import { errorStyle, hintStyle, selectStyle } from "./therapyFormStyles";
 
 /**
  * The treatments list's bulk tools: select all, the Select menu (quick
@@ -119,20 +120,6 @@ export function TherapyBulkBar({
 type StartMode = "keep" | PresetKey | "custom";
 type GapMode = "keep" | "standard" | "set";
 type PriceMode = "keep" | "set" | "increase" | "decrease";
-
-const hintStyle: React.CSSProperties = { fontSize: 12, color: "var(--text-tertiary)", marginTop: 6 };
-const errorStyle: React.CSSProperties = { ...hintStyle, color: "#dc2626" };
-const selectStyle: React.CSSProperties = {
-  width: "100%",
-  height: 42,
-  padding: "0 12px",
-  borderRadius: "var(--radius)",
-  border: "1px solid var(--hairline)",
-  background: "var(--surface-1)",
-  color: "var(--text-primary)",
-  fontSize: 14,
-  fontFamily: "inherit",
-};
 
 function BulkForm({
   rows,
@@ -291,13 +278,13 @@ function BulkForm({
           <Label htmlFor="bulkPrice">Price</Label>
           <select id="bulkPrice" value={priceMode} onChange={(e) => setPriceMode(e.target.value as PriceMode)} style={selectStyle}>
             <option value="keep">Keep as is</option>
-            <option value="set">Set to EUR x</option>
-            <option value="increase">Increase by EUR x</option>
-            <option value="decrease">Decrease by EUR x</option>
+            <option value="set">Set to €x</option>
+            <option value="increase">Increase by €x</option>
+            <option value="decrease">Decrease by €x</option>
           </select>
         </div>
         <div>
-          <Label htmlFor="bulkAmount">Amount (EUR)</Label>
+          <Label htmlFor="bulkAmount">Amount (€)</Label>
           <Input
             id="bulkAmount"
             type="number"

@@ -53,11 +53,15 @@ export function loadTherapyRows(ids?: number[]): BulkTherapyRow[] {
   }));
 }
 
-/** The plan for these rows, without writing anything. */
-export function previewBulkUpdate(rows: BulkTherapyRow[], input: BulkTherapyInput): { ok: true; value: BulkPlan } | { ok: false; error: string } {
+/** The plan for these rows, without writing anything. `noun` is the tenant's word (therapyNoun), read once by the caller. */
+export function previewBulkUpdate(
+  rows: BulkTherapyRow[],
+  input: BulkTherapyInput,
+  noun: Noun = therapyNoun(),
+): { ok: true; value: BulkPlan } | { ok: false; error: string } {
   const checked = checkBulkChanges(input);
   if (!checked.ok) return checked;
-  return planBulkUpdate(rows, checked.value, { businessGapMinutes: getSettings().bufferMinutes, noun: therapyNoun() });
+  return planBulkUpdate(rows, checked.value, { businessGapMinutes: getSettings().bufferMinutes, noun });
 }
 
 /**
@@ -67,13 +71,14 @@ export function previewBulkUpdate(rows: BulkTherapyRow[], input: BulkTherapyInpu
 export function applyBulkTherapyUpdate(
   ids: number[],
   input: BulkTherapyInput,
-  opts: { source: "settings" | "adonis" },
+  opts: { source: "settings" | "adonis"; noun?: Noun },
 ): BulkApplyResult {
+  const noun = opts.noun ?? therapyNoun();
   const unique = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
   if (unique.length === 0) return { ok: false, error: "Tick at least one treatment." };
   const rows = loadTherapyRows(unique);
   if (rows.length !== unique.length) return { ok: false, error: "Some of the ticked treatments no longer exist. Reload and try again." };
-  const plan = previewBulkUpdate(rows, input);
+  const plan = previewBulkUpdate(rows, input, noun);
   if (!plan.ok) return plan;
   const { updates, lines } = plan.value;
   const names = rows.map((r) => r.name);
@@ -84,7 +89,7 @@ export function applyBulkTherapyUpdate(
     tx.insert(activityLog)
       .values({
         type: "therapies.bulk_update",
-        message: `Changed ${updates.length} of ${rows.length} ${rows.length === 1 ? therapyNoun().one : therapyNoun().many}: ${lines.join("; ")}`,
+        message: `Changed ${updates.length} of ${rows.length} ${rows.length === 1 ? noun.one : noun.many}: ${lines.join("; ")}`,
         meta: JSON.stringify({ source: opts.source, therapyIds: updates.map((u) => u.id), lines }),
       })
       .run();

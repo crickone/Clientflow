@@ -141,7 +141,7 @@ import {
   linkAdCampaignTool,
 } from "@/lib/agents/tools.ads";
 import { OFFERS_TOOLS, listCampaignOffersTool, setOfferSaleDatesTool, setOffersOnSaleTool } from "@/lib/agents/tools.offers";
-import { THERAPY_TOOLS, summarizeUpdateTherapies, updateTherapiesTool } from "@/lib/agents/tools.therapies";
+import { THERAPY_TOOLS, freezeUpdateTherapies, summarizeUpdateTherapies, updateTherapiesTool } from "@/lib/agents/tools.therapies";
 import { SOCIAL_METRICS_TOOLS, getSocialMetricsTool } from "@/lib/agents/tools.social";
 import { GOOGLE_TOOLS, getGoogleMetricsTool, listGoogleReviewsTool, replyToGoogleReviewTool } from "@/lib/agents/tools.google";
 import {
@@ -249,7 +249,13 @@ function packageTemplatePrice(term: string): number | null {
 }
 
 type SummarizeArgs = { v: (k: string) => string; who: string; input: Record<string, unknown> };
-type WriteToolMeta = { label: string; summarize?: (a: SummarizeArgs) => string };
+/**
+ * `freeze`, when present, rewrites a proposed call's input before it is
+ * stored as a pending write: the card is built from the frozen input and the
+ * approval runs exactly it. A tool uses it to pin what the operator sees
+ * (update_therapies pins the matched treatments and their current values).
+ */
+type WriteToolMeta = { label: string; summarize?: (a: SummarizeArgs) => string; freeze?: (input: Record<string, unknown>) => Record<string, unknown> };
 
 const WRITE_TOOL_META: Record<string, WriteToolMeta> = {
   create_calendar_event: { label: "Add calendar event", summarize: ({ v }) => `Add “${v("title")}” to the calendar${v("date") ? ` on ${v("date")}` : ""}` },
@@ -389,8 +395,9 @@ const WRITE_TOOL_META: Record<string, WriteToolMeta> = {
   email_receipt: { label: "Email receipt", summarize: ({ v, who }) => `Email receipt${v("receiptNumber") ? ` ${v("receiptNumber")}` : ""} to ${who || "the client"}` },
 
   // Treatments (tools.therapies.ts): changes several treatments at once; the
-  // card names them and lists each change.
-  update_therapies: { label: "Change treatments", summarize: ({ input }) => summarizeUpdateTherapies(input) },
+  // card names them and lists each change. `freeze` pins the matched
+  // treatments and their values; approval refuses if they changed.
+  update_therapies: { label: "Change treatments", summarize: ({ input }) => summarizeUpdateTherapies(input), freeze: freezeUpdateTherapies },
 };
 
 /** The write-approval gate's tool set — derived from WRITE_TOOL_META (see above). */
@@ -398,6 +405,12 @@ export const WRITE_TOOLS = new Set<string>(Object.keys(WRITE_TOOL_META));
 
 export function isWriteTool(name: string): boolean {
   return WRITE_TOOLS.has(name);
+}
+
+/** A proposed write's input as it is stored for approval: the tool's `freeze` step, else unchanged. */
+export function freezeToolInput(name: string, input: Record<string, unknown>): Record<string, unknown> {
+  const freeze = WRITE_TOOL_META[name]?.freeze;
+  return freeze ? freeze(input) : input;
 }
 
 /** One-line, human-readable description of a pending write, for the Approve card. */

@@ -7,7 +7,12 @@
 //   - one activity entry per apply;
 //   - Adonis's update_therapies (a gated write) goes through the same library
 //     and gives the same result; its card names the treatments and each
-//     change; it refuses when nothing matches.
+//     change; it refuses when nothing matches;
+//   - the approval runs only what the card showed: the gate freezes the
+//     matched treatments and their values, and approval refuses when they
+//     changed, when the match changed, or when the input was never frozen;
+//   - an unknown id and a conflicting set are refused with a plain reason;
+//   - a card whose treatments cannot be read says so.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -34,6 +39,7 @@ const requireLocal = createRequire(import.meta.url);
   const schema = requireLocal("../db/schema") as typeof import("../db/schema");
   const { applyBulkTherapyUpdate } = requireLocal("./bulkApply") as typeof import("./bulkApply");
   const tools = requireLocal("../assistant/tools") as typeof import("../assistant/tools");
+  const { eq: eqOp, sql: sqlTag } = requireLocal("drizzle-orm") as typeof import("drizzle-orm");
   const { SPECIALISTS } = requireLocal("../agents/specialists") as typeof import("../agents/specialists");
 
   const slug = "therapies-bulk-test";
@@ -76,7 +82,7 @@ const requireLocal = createRequire(import.meta.url);
         [
           "Start times: Any free time -> On the hour on 2 therapies",
           "Gap after each session: 5 -> 10 on 1, Standard (0) -> 10 on 1",
-          "Price: €50 -> 55 on 1, €80 -> 85 on 1",
+          "Price: €50 -> €55 on 1, €80 -> €85 on 1",
         ],
         "the summary lines",
       );
@@ -112,11 +118,20 @@ const requireLocal = createRequire(import.meta.url);
       eq(new Set(SPECIALISTS.orchestrator.toolNames).has("update_therapies"), true, "Adonis has it");
       tdb.delete(schema.therapies).run();
       const b = insert();
-      const input = { nameContains: "MASSAGE", set: { startPreset: "hourly", gapMinutes: 10, priceIncreaseBy: 5 } };
+      const asked = { nameContains: "MASSAGE", set: { startPreset: "hourly", gapMinutes: 10, priceIncreaseBy: 5 } };
+      const input = tools.freezeToolInput("update_therapies", { ...asked, expected: [{ id: 1 }] });
+      eq(
+        (input.expected as { id: number; name: string }[]).map((e) => [e.id, e.name]),
+        [[b[0].id, "Swedish Massage"], [b[1].id, "Sports Massage"]],
+        "the gate freezes the matched treatments (the model's own expected is dropped)",
+      );
+      eq(Object.keys((input.expected as object[])[0]).sort(), ["bufferMinutes", "defaultPriceEur", "id", "name", "slotIntervalMinutes", "slotOffsetMinutes"], "with the columns the change touches");
+      const notFrozen = JSON.parse((await tools.executeTool("update_therapies", asked, { tenantId: tid, userId: 7 })).text) as { error?: string };
+      eq(notFrozen.error, "This change was not checked against the therapies before it was approved. Ask again.", "an input the gate never froze is refused");
       const card = tools.summarizeToolAction("update_therapies", input);
       eq(
         card,
-        "Change 2 therapies (Swedish Massage and Sports Massage). Start times: Any free time -> On the hour on 2 therapies; Gap after each session: 5 -> 10 on 1, Standard (0) -> 10 on 1; Price: €50 -> 55 on 1, €80 -> 85 on 1",
+        "Change 2 therapies (Swedish Massage and Sports Massage). Start times: Any free time -> On the hour on 2 therapies; Gap after each session: 5 -> 10 on 1, Standard (0) -> 10 on 1; Price: €50 -> €55 on 1, €80 -> €85 on 1",
         "the card lists the treatments and each change",
       );
       const out = JSON.parse((await tools.executeTool("update_therapies", input, { tenantId: tid, userId: 7 })).text) as { result?: string; changes?: string[] };
@@ -124,6 +139,53 @@ const requireLocal = createRequire(import.meta.url);
       eq(out.changes, res.lines, "the same summary as the page");
       eq(read(b.map((r) => r.id)).map(strip), after.map(strip), "the same rows as the page's apply");
       eq(JSON.parse(logs()[1].meta ?? "{}").source, "adonis", "logged as Adonis");
+
+      // ── what the card showed changed before approval ──
+      const runFrozen = async (sel: Record<string, unknown>) => {
+        const frozen = tools.freezeToolInput("update_therapies", sel);
+        return { frozen, run: async () => JSON.parse((await tools.executeTool("update_therapies", frozen, { tenantId: tid, userId: 7 })).text) as { error?: string; result?: string } };
+      };
+      const staleMsg = "The therapies changed since this was suggested. Ask again.";
+      const pinned = read(b.map((r) => r.id));
+      const logCount = logs().length;
+
+      let pending = await runFrozen({ nameContains: "massage", set: { priceIncreaseBy: 5 } });
+      tdb.update(schema.therapies).set({ defaultPriceEur: 99 }).where(eqOp(schema.therapies.id, b[1].id)).run();
+      eq(
+        tools.summarizeToolAction("update_therapies", pending.frozen),
+        `Change 2 therapies (Swedish Massage and Sports Massage): ${staleMsg}`,
+        "a card rebuilt after a price moved says so",
+      );
+      eq((await pending.run()).error, staleMsg, "a price that moved since the card is refused");
+      eq(read([b[0].id])[0].defaultPriceEur, pinned[0].defaultPriceEur, "the other massage was not changed either");
+      tdb.update(schema.therapies).set({ defaultPriceEur: pinned[1].defaultPriceEur }).where(eqOp(schema.therapies.id, b[1].id)).run();
+
+      pending = await runFrozen({ nameContains: "massage", set: { active: false } });
+      const added = tdb.insert(schema.therapies).values({ name: "Hot stone massage", colourHex: "#555555", defaultDurationMinutes: 60, defaultPriceEur: 70 }).returning().get();
+      eq((await pending.run()).error, staleMsg, "a massage added since the card is refused");
+      tdb.delete(schema.therapies).where(eqOp(schema.therapies.id, added.id)).run();
+
+      pending = await runFrozen({ therapyIds: [b[0].id, b[1].id], set: { durationMinutes: 45 } });
+      tdb.update(schema.therapies).set({ name: "Swedish Massage 60" }).where(eqOp(schema.therapies.id, b[0].id)).run();
+      eq((await pending.run()).error, staleMsg, "a renamed treatment is refused");
+      tdb.update(schema.therapies).set({ name: "Swedish Massage" }).where(eqOp(schema.therapies.id, b[0].id)).run();
+
+      pending = await runFrozen({ nameContains: "massage", set: { durationMinutes: 45 } });
+      tdb.update(schema.therapies).set({ bufferMinutes: 30 }).where(eqOp(schema.therapies.id, b[0].id)).run();
+      eq((await pending.run()).result, "Changed 2 of 2 therapies.", "a column the change does not touch does not block it");
+      tdb.update(schema.therapies).set({ defaultDurationMinutes: pinned[0].defaultDurationMinutes, bufferMinutes: pinned[0].bufferMinutes }).where(eqOp(schema.therapies.id, b[0].id)).run();
+      tdb.update(schema.therapies).set({ defaultDurationMinutes: pinned[1].defaultDurationMinutes }).where(eqOp(schema.therapies.id, b[1].id)).run();
+      eq(read(b.map((r) => r.id)), pinned, "back as they were");
+      eq(logs().length, logCount + 1, "only the approved, unchanged one was logged");
+
+      // ── unknown ids and conflicting fields are refused ──
+      pending = await runFrozen({ therapyIds: [b[0].id, 999999], set: { active: false } });
+      eq(pending.frozen.expected, undefined, "nothing is frozen for an unknown id");
+      eq((await pending.run()).error, "Treatment #999999 does not exist.", "an unknown id is refused, never dropped");
+      eq(tools.summarizeToolAction("update_therapies", pending.frozen), `Change therapies #${b[0].id}, #999999: Treatment #999999 does not exist.`, "the card says so");
+      pending = await runFrozen({ nameContains: "massage", set: { priceSet: 60, priceDecreaseBy: 5 } });
+      eq((await pending.run()).error, "Give only one of priceSet, priceIncreaseBy and priceDecreaseBy.", "two price changes are refused");
+      eq(read(b.map((r) => r.id)), pinned, "nothing changed");
 
       // ── the card for many names ──
       tdb.insert(schema.therapies).values(["One", "Two", "Three", "Four", "Five", "Six", "Seven"].map((n) => ({ name: `${n} massage`, colourHex: "#444444", defaultDurationMinutes: 60, defaultPriceEur: 70 }))).run();
@@ -145,6 +207,23 @@ const requireLocal = createRequire(import.meta.url);
       eq(tools.summarizeToolAction("update_therapies", { nameContains: "reiki", set: { active: false } }), 'Change therapies named "reiki": none match, nothing will change', "the card says nothing matches");
       eq(tdb.select().from(schema.therapies).all().every((r) => r.isActive), true, "nothing was switched off");
       eq(logs().length, countBefore, "no activity entry");
+
+      // ── a card whose treatments cannot be read says so ──
+      const errors: unknown[] = [];
+      const realError = console.error;
+      console.error = (...a: unknown[]) => void errors.push(a);
+      tdb.run(sqlTag`ALTER TABLE therapies RENAME TO therapies_hidden`);
+      try {
+        eq(
+          tools.summarizeToolAction("update_therapies", { nameContains: "massage", set: { active: false } }),
+          'Change the treatments named "massage": the treatment details could not be read. Asked for: Active: Inactive',
+          "a read error shows on the card",
+        );
+      } finally {
+        tdb.run(sqlTag`ALTER TABLE therapies_hidden RENAME TO therapies`);
+        console.error = realError;
+      }
+      eq(errors.length, 1, "and is logged");
     });
     console.log(`therapies bulk apply: ${checks} checks passed.`);
   } finally {
