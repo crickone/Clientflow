@@ -16,3 +16,8 @@ export function minToHm(mins: number): string {
   const m = mins % 60;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
+
+/** 0 = Sunday .. 6 = Saturday for an ISO date, on the server's calendar as the opening hours always were. */
+export function dayOfWeek(dateIso: string): number {
+  return new Date(`${dateIso}T00:00:00`).getDay();
+}
