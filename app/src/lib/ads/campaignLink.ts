@@ -1,12 +1,15 @@
 import "server-only";
 
-import { eq, isNotNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { adCampaigns, campaigns, metaCampaignLinks, type Campaign } from "@/lib/db/schema";
-import { getCampaign, getCampaignBySlug } from "@/lib/campaigns/store";
+import { adCampaigns, campaigns, metaCampaignLinks } from "@/lib/db/schema";
+import { getCampaignBySlug } from "@/lib/campaigns/store";
 import type { CampaignSpec } from "./spec";
 import { specLandingSlug } from "./campaignLinkModel";
+import { linkedMetaCampaigns, metaCampaignIdOf } from "./metaCampaignLinks";
+
+export { marketingCampaignForMetaCampaign } from "./metaCampaignLinks";
 
 /**
  * A Meta campaign can be part of a marketing campaign (decision D7). Lead-form
@@ -19,36 +22,11 @@ import { specLandingSlug } from "./campaignLinkModel";
  *     account, launched here or made in Meta Ads Manager;
  *   - ad_campaigns.campaign_id: a draft built here, which has no Meta id yet.
  *     A launched draft keeps it, so the link holds without a copy.
- * linkedMetaCampaigns() is the one lookup over both (the table wins), and
+ * linkedMetaCampaigns() (./metaCampaignLinks.ts, the read side, which
+ * Enquiry intake uses) is the one lookup over both (the table wins), and
  * writeMetaCampaignLink() keeps an AdonisAgent row's column in step with the
  * table, so the two never disagree and unlinking really unlinks.
  */
-
-function metaCampaignIdOf(metaIds: string | null): string | null {
-  if (!metaIds) return null;
-  try {
-    const id = (JSON.parse(metaIds) as { campaignId?: unknown }).campaignId;
-    return typeof id === "string" && id.trim() ? id.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Every linked Meta campaign: Meta campaign id -> marketing campaign id. */
-function linkedMetaCampaigns(): Map<string, number> {
-  const rows = db
-    .select({ metaIds: adCampaigns.metaIds, campaignId: adCampaigns.campaignId })
-    .from(adCampaigns)
-    .where(isNotNull(adCampaigns.campaignId))
-    .all();
-  const out = new Map<string, number>();
-  for (const r of rows) {
-    const metaId = metaCampaignIdOf(r.metaIds);
-    if (metaId && r.campaignId != null) out.set(metaId, r.campaignId);
-  }
-  for (const l of db.select().from(metaCampaignLinks).all()) out.set(l.metaCampaignId, l.campaignId);
-  return out;
-}
 
 /**
  * Link a Meta campaign to a marketing campaign, or unlink it (null). The
@@ -86,14 +64,6 @@ export function metaCampaignSlugs(): Map<string, string> {
     if (slug) out.set(metaId, slug);
   }
   return out;
-}
-
-/** The marketing campaign a Meta campaign's ads are part of, or null. */
-export function marketingCampaignForMetaCampaign(metaCampaignId: string | null | undefined): Campaign | null {
-  const id = typeof metaCampaignId === "string" ? metaCampaignId.trim() : "";
-  if (!id) return null;
-  const campaignId = linkedMetaCampaigns().get(id);
-  return campaignId != null ? getCampaign(campaignId) : null;
 }
 
 /** The marketing campaign whose page every ad in the plan links to, or undefined. */
