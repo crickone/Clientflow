@@ -14,20 +14,10 @@
 import { firstConflict, type BookedSpan, type Demand, type ResourceLimit } from "./resourceDemand";
 import { firstStaffShortfall, type DayCover, type Staffing, type StaffedSpan } from "./staffDemand";
 import { firstGridStart, lastStartBeforeClosing, type SlotGrid } from "./slotPattern";
+import { minToHm } from "./clock";
 
 export type { BookedSpan, Demand, ResourceLimit };
 
-/** Minutes from midnight for "HH:mm". Duplicated from @/lib/schedule so this module stays DB-free. */
-export function hmToMin(hm: string): number {
-  const [h, m] = hm.split(":").map(Number);
-  return h * 60 + m;
-}
-
-export function minToHm(mins: number): string {
-  const h = Math.floor(mins / 60) % 24;
-  const m = mins % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
 
 /** One booked or blocked span on a given day, in minutes from midnight. */
 export type BusySpan = BookedSpan;

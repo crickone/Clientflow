@@ -1,6 +1,7 @@
 import "server-only";
 
-import { checkBookingSlot, dayWindow, hmToMin, minToHm } from "@/lib/schedule";
+import { checkBookingSlot, dayWindow } from "@/lib/schedule";
+import { hmToMin, minToHm } from "./clock";
 import { gridStarts, onSlotGrid, startsNearest } from "./slotPattern";
 import { patternForTherapies } from "./slotPatternRepo";
 import { listDayLimits } from "@/lib/scheduling/dayLimitRepo";

@@ -10,7 +10,7 @@ import { appointmentStatusDates } from "@/lib/statusDates";
 import { onAppointmentBooked } from "@/lib/pipeline/stage";
 import { fireTrigger } from "@/lib/automations";
 import { consultationConfig } from "./availability";
-import { hmToMin, minToHm } from "./freeSlots";
+import { hmToMin, minToHm } from "./clock";
 
 /**
  * Put a lead in the diary.

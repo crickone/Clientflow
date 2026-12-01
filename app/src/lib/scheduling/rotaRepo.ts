@@ -16,7 +16,7 @@ import {
   type ShiftRow,
   type TreatmentStaffing,
 } from "./rotaModel";
-import { hmToMin } from "./freeSlots";
+import { hmToMin } from "./clock";
 import { staffingOf, type DayCover, type Staffing } from "./staffDemand";
 
 /**

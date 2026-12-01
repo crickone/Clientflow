@@ -7,7 +7,7 @@
  * app/api/appointments/free-slots/route.ts.
  */
 
-import { hmToMin, minToHm } from "@/lib/scheduling/freeSlots";
+import { hmToMin, minToHm } from "@/lib/scheduling/clock";
 import { gridStarts, type SlotGrid } from "@/lib/scheduling/slotPattern";
 
 import { weekdayShort } from "./format";

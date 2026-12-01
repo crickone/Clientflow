@@ -4,7 +4,8 @@
  */
 import assert from "node:assert/strict";
 
-import { computeFreeSlots, spreadSlots, hmToMin, minToHm, type DayAvailability } from "./freeSlots";
+import { computeFreeSlots, spreadSlots, type DayAvailability } from "./freeSlots";
+import { hmToMin, minToHm } from "./clock";
 import type { ResourceLimit } from "./resourceDemand";
 
 /** The clinic shape: one machine, concurrency 1. Resource 99 is a second, unrelated machine. */

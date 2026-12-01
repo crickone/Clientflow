@@ -4,7 +4,8 @@
  */
 import assert from "node:assert/strict";
 
-import { computeFreeSlots, hmToMin, minToHm, type DayAvailability } from "./freeSlots";
+import { computeFreeSlots, type DayAvailability } from "./freeSlots";
+import { hmToMin, minToHm } from "./clock";
 import {
   countTowards,
   dayLimitReason,

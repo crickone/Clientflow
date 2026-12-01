@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 
 import { slotCandidates } from "@/lib/booking/slotModel";
-import { computeFreeSlots, hmToMin, minToHm, type DayAvailability } from "./freeSlots";
+import { computeFreeSlots, type DayAvailability } from "./freeSlots";
+import { hmToMin, minToHm } from "./clock";
 import { firstConflict, type ResourceLimit } from "./resourceDemand";
 import {
   firstGridStart,

@@ -9,23 +9,10 @@ import { firstStaffShortfall, staffShortfallReason } from "./scheduling/staffDem
 import { staffCoverFor, staffingForTherapies, staffingResolver } from "./scheduling/rotaRepo";
 import { gapResolver, patternForTherapies } from "./scheduling/slotPatternRepo";
 import { endsTooCloseToClosing } from "./scheduling/slotPattern";
+import { hmToMin, minToHm } from "./scheduling/clock";
 // Imported by its @/ path so a test can count the loads (dayLimitsTenant.test.ts).
 import { dayLimitRefusal, listDayLimits } from "@/lib/scheduling/dayLimitRepo";
 import type { DayLimit } from "./scheduling/dayLimits";
-
-/**
- * Convert "HH:mm" to minutes from midnight.
- */
-export function hmToMin(hm: string): number {
-  const [h, m] = hm.split(":").map(Number);
-  return h * 60 + m;
-}
-
-export function minToHm(mins: number): string {
-  const h = Math.floor(mins / 60) % 24;
-  const m = mins % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
 
 export function dayOfWeek(dateIso: string): number {
   return new Date(`${dateIso}T00:00:00`).getDay();

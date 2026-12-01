@@ -29,7 +29,7 @@ import { setKey } from "@/lib/settings";
 import { checkBookingSlot } from "@/lib/schedule";
 
 import { findFreeSlots, offerableSlots } from "./availability";
-import { hmToMin } from "./freeSlots";
+import { hmToMin } from "./clock";
 import { onSlotGrid } from "./slotPattern";
 
 interface Slot { time: string; free: boolean; reason?: string }

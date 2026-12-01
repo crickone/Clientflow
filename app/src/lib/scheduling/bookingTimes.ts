@@ -9,7 +9,7 @@
  */
 
 import { BOOKING_STEP_MINUTES } from "@/lib/booking/slotModel";
-import { hmToMin } from "./freeSlots";
+import { hmToMin } from "./clock";
 import { firstGridStart, gridOf, lastStartBeforeClosing, parseSlotPattern, type SlotGrid } from "./slotPattern";
 
 export type StartPreset = "any" | "hour" | "every30" | "every20" | "custom";
