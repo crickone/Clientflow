@@ -2,7 +2,7 @@ import "server-only";
 
 import JSZip from "jszip";
 import { fenceUntrusted, tdb, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
-import { clients, payments } from "@/lib/db/schema";
+import { clients } from "@/lib/db/schema";
 import { gmailDownloadAttachment, gmailGetMessageDetail, gmailSearchMessageIds, isDriveConnected, isGmailConnected } from "@/lib/gmail";
 import { uploadFilesToDrive } from "@/lib/google/drive";
 import { saveDownload } from "@/lib/assistant/downloadStore";
@@ -10,10 +10,10 @@ import { runWithTenant } from "@/lib/db/tenant";
 import { dublinDay } from "@/lib/cashModel";
 import { isMoneyReceived } from "@/lib/dashboard/metrics/finance";
 import { receivedRowsForDays } from "@/lib/money/received";
-import { emailReceipt, receiptsForRecordedMoney } from "@/lib/receipts/email";
+import { emailReceipt } from "@/lib/receipts/email";
 import { clientPaymentHistory, receiptBelongsTo, receiptByNumber, receiptView } from "@/lib/receipts/store";
 import { STATE_LABEL as RECEIPT_STATE_LABEL, dublinDayOf as receiptDayOf, dublinYearOf as receiptYearOf, formatCents, parseYear as parseReceiptYear } from "@/lib/receipts/model";
-import { onPaymentRecorded } from "@/lib/pipeline/stage";
+import { recordMoney } from "@/lib/money/record";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import { DAY, eur, clientName, findOneClient } from "@/lib/agents/toolLookups";
 
@@ -278,17 +278,10 @@ async function logPayment(ctx: ToolContext, input: Record<string, unknown>): Pro
   const method = (allowed as readonly string[]).includes(String(input.method))
     ? (String(input.method) as (typeof allowed)[number])
     : "card";
-  const [paid] = db.insert(payments).values({ clientId: c.id, amountEur: amount, paymentMethod: method }).returning({ id: payments.id }).all();
-  // A payment moves the client's lead card (won, then repeat customer), as on the screens.
-  runWithTenant(ctx.tenantId, () => {
-    try {
-      onPaymentRecorded(c.id);
-    } catch (err) {
-      console.error("[pipeline] payment hook failed:", err);
-    }
-  });
-  // Its receipt (cash, card or bank transfer only), emailed when the business has automatic receipts on.
-  if (paid) receiptsForRecordedMoney(ctx.tenantId, [{ kind: "payment", id: paid.id }]);
+  // The payment, its receipt (cash, card or bank transfer only, emailed when the
+  // business has automatic receipts on) and the client's lead card move (won,
+  // then repeat customer), as on the screens (lib/money/record.ts).
+  await runWithTenant(ctx.tenantId, () => recordMoney({ kind: "payment", clientId: c.id, amountEur: amount, method }));
   return JSON.stringify({ result: `Logged ${eur(amount)} (${method}) for ${c.name}.` });
 }
 

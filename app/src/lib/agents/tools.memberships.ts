@@ -2,16 +2,14 @@ import "server-only";
 
 import { and, eq, like, or } from "drizzle-orm";
 import { tdb, type ToolContext } from "@/lib/agents/toolKit";
-import { clientMemberships, clients, membershipPlans, packagePlans, packageTemplates, payments } from "@/lib/db/schema";
+import { clientMemberships, clients, membershipPlans, packagePlans, packageTemplates } from "@/lib/db/schema";
 import { runWithTenant } from "@/lib/db/tenant";
 import { db as scopedDb } from "@/lib/db";
-import { receiptsForRecordedMoney } from "@/lib/receipts/email";
-import { logActivity } from "@/lib/queries";
 import { assignMembership as assignMembershipPlan } from "@/lib/memberships";
 import { assignPackage as assignSessionPackage } from "@/lib/sessionPackages";
 import { createPackage, expiryFromMonths } from "@/lib/packages";
 import { getSchedulingMode } from "@/lib/settings";
-import { onPaymentRecorded } from "@/lib/pipeline/stage";
+import { recordMoney } from "@/lib/money/record";
 import { membershipStatusDates } from "@/lib/statusDates";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import { iso, eur, clientName, findOneClient, findByTitle, str, paidWords } from "@/lib/agents/toolLookups";
@@ -198,19 +196,8 @@ async function assignPackage(ctx: ToolContext, input: Record<string, unknown>): 
         pricePaidEur: tpl.priceEur,
         expiryDate: expiryFromMonths(tpl.validityMonths),
       });
-      if (tpl.priceEur > 0) {
-        const [paid] = db.insert(payments)
-          .values({ clientId: c.id, packageId, amountEur: tpl.priceEur, paymentMethod: method, notes: `Package: ${tpl.name}` })
-          .returning({ id: payments.id })
-          .all();
-        if (paid) receiptsForRecordedMoney(ctx.tenantId, [{ kind: "payment", id: paid.id }]);
-      }
-      await logActivity("package.sold", `Package sold: ${tpl.name}`, { packageId, clientId: c.id, voucherId: null });
-      try {
-        onPaymentRecorded(c.id);
-      } catch (err) {
-        console.error("[pipeline] package payment hook failed:", err);
-      }
+      // The sale's payment, receipt, activity entry and lead move (lib/money/record.ts).
+      await recordMoney({ kind: "package_sale", clientId: c.id, packageId, packageName: tpl.name, priceEur: tpl.priceEur, method });
       return JSON.stringify({
         result: `Gave ${c.name} the "${tpl.name}" package (${tpl.totalSessions} sessions, use by ${expiryFromMonths(tpl.validityMonths)})${tpl.priceEur > 0 ? `, ${paidWords(method)} (${eur(tpl.priceEur)}) recorded` : ""}.`,
       });

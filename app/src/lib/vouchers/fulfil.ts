@@ -26,7 +26,7 @@ import {
 } from "./store";
 import { sendVoucherEmail, type VoucherMailer } from "./email";
 import { deliverGift, sendReceipt, voucherWhatsApp, type VoucherWhatsApp } from "./deliver";
-import { ensureReceipt } from "@/lib/receipts/store";
+import { recordMoney } from "@/lib/money/record";
 
 export type FulfilStatus = "fulfilled" | "already" | "unpaid" | "not_found" | "mismatch";
 
@@ -121,23 +121,18 @@ export async function fulfilVoucherCheckout(
       return v!;
     });
     if (!voucher) return { status: "already" as const, orderId: order.id };
-    // The sale's receipt is issued now (lib/receipts); its PDF rides on the buyer's email below.
-    try {
-      ensureReceipt(db, { kind: "voucher_order", id: order.id });
-    } catch (err) {
-      console.error("[vouchers] receipt failed", err);
-    }
+    // The sale's receipt is issued now, with its activity entry (lib/money/record.ts,
+    // fail-soft, so neither stops the receipt and gift emails); its PDF rides on the buyer's email below.
+    await recordMoney({
+      kind: "online_voucher_sale",
+      orderId: order.id,
+      voucherId: voucher.id,
+      buyerName: order.buyerName,
+      recipientName: order.recipientName,
+      title: voucherTitle({ kind: order.kind, valueEur: order.valueCents / 100, therapyName: therapyName(order.therapyId) }),
+    });
 
     const paid = getVoucherOrder(order.id)!;
-    try {
-      await logActivity("voucher_sale", `${order.buyerName} bought a gift voucher online for ${order.recipientName} (${voucherTitle({ kind: order.kind, valueEur: order.valueCents / 100, therapyName: therapyName(order.therapyId) })})`, {
-        orderId: order.id,
-        voucherId: voucher.id,
-      });
-    } catch (err) {
-      // A log failure must not stop the receipt and gift emails.
-      console.error("[vouchers] sale log failed", err);
-    }
     // Only this caller won the claim above, so the admins hear about it once.
     notifyVoucherSale({
       orderId: order.id,

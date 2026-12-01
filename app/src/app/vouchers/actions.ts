@@ -6,10 +6,9 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { getBusinessProfile } from "@/lib/businessProfile";
-import { logActivity } from "@/lib/queries";
 import { codePrefix, dublinDate, expiryDate as minExpiryDate, MIN_EXPIRY_YEARS } from "@/lib/vouchers/model";
 import { createDeskVoucher } from "@/lib/vouchers/store";
-import { currentTenantIdOrNull, receiptsForRecordedMoney } from "@/lib/receipts/email";
+import { recordMoney } from "@/lib/money/record";
 
 const voucherSchema = z.object({
   purchaserName: z.string().min(1),
@@ -74,10 +73,9 @@ export async function createVoucherAction(formData: FormData): Promise<{ ok: fal
     paymentMethod: p.paymentMethod ?? null,
   });
   if (!made.ok) return made;
-  // The sale's receipt, emailed to the buyer when the business has automatic receipts on.
-  receiptsForRecordedMoney(currentTenantIdOrNull(), [{ kind: "gift_voucher", id: made.voucher.id }]);
-
-  await logActivity("voucher.new", `Voucher ${made.voucher.code} sold to ${p.purchaserName}`, { code: made.voucher.code });
+  // The sale's receipt (emailed to the buyer when the business has automatic
+  // receipts on) and its activity entry (lib/money/record.ts).
+  await recordMoney({ kind: "desk_voucher_sale", voucherId: made.voucher.id, code: made.voucher.code, purchaserName: p.purchaserName });
 
   revalidatePath("/vouchers");
   redirect("/vouchers");
