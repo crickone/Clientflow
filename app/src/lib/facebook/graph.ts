@@ -113,11 +113,6 @@ type GraphErrorBody = {
   error_data?: unknown;
 };
 
-/** @deprecated Callers move to `graph`; removed once none build errors themselves. */
-export function metaApiError(json: unknown, status: number, fallback: string): MetaApiError {
-  return refusalOf(json, "", status, fallback);
-}
-
 /** Meta's refusal as a MetaApiError: its user message, else its message, else `fallback`. */
 function refusalOf(json: unknown, text: string, status: number, fallback: string): MetaApiError {
   const e = (json as { error?: GraphErrorBody } | null)?.error;

@@ -23,6 +23,8 @@ export interface FakeGraphCall {
   method: GraphRequest["method"];
   host: GraphRequest["host"];
   path: string;
+  /** How the params travelled: the query (GET, DELETE), a form body (post), JSON (postJson) or multipart (upload). */
+  body: "query" | "form" | "json" | "multipart";
   /** Query or form fields (multipart text fields included), never the token. */
   params: Record<string, string>;
   /** postJson's body. */
@@ -71,7 +73,8 @@ export interface FakeGraph {
 }
 
 function recordOf(req: GraphRequest): FakeGraphCall {
-  const rec: FakeGraphCall = { method: req.method, host: req.host, path: req.path, params: { ...req.params }, token: req.token, timeoutMs: req.timeoutMs };
+  const body = req.form ? "multipart" : req.json !== undefined ? "json" : req.method === "POST" ? "form" : "query";
+  const rec: FakeGraphCall = { method: req.method, host: req.host, path: req.path, body, params: { ...req.params }, token: req.token, timeoutMs: req.timeoutMs };
   if (req.json !== undefined) rec.json = req.json;
   if (req.form) {
     for (const [k, v] of req.form.entries()) {

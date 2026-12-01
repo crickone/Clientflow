@@ -87,6 +87,7 @@ function ok(name: string, cond: boolean) {
   const grants = requireLocal("../facebook/grants") as typeof import("../facebook/grants");
   const tools = requireLocal("../assistant/tools") as typeof import("../assistant/tools");
   const { getAdCampaign } = requireLocal("./service") as typeof import("./service");
+  const { installFakeGraph, metaError, fakeReply } = requireLocal("../facebook/fakeGraph") as typeof import("../facebook/fakeGraph");
   const { SPECIALISTS } = requireLocal("../agents/specialists") as typeof import("../agents/specialists");
 
   const slug = "ads-controls-test";
@@ -121,32 +122,26 @@ function ok(name: string, cond: boolean) {
     "1999": { id: "1999", name: "not ours", account_id: "99", campaign_id: "900", adset_id: "901" },
   };
   const posts: Array<{ id: string; body: Record<string, string> }> = [];
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input));
-    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-    const parts = url.pathname.split("/").filter(Boolean);
-    const id = parts[1];
-    const edge = parts[2];
-    if (init?.method === "POST") {
-      const body = Object.fromEntries(new URLSearchParams(String(init.body)));
-      delete body.access_token;
-      posts.push({ id, body });
-      return json({ success: true });
+  const meta = installFakeGraph((call) => {
+    const [id, edge] = call.path.split("/");
+    if (call.method === "POST") {
+      posts.push({ id, body: call.params });
+      return { success: true };
     }
     const o = objects[id];
-    if (!o) return json({ error: { message: "Unsupported get request", code: 100 } }, 400);
+    if (!o) return metaError(100, "Unsupported get request");
     if (!edge) {
-      const wanted = (url.searchParams.get("fields") ?? "").split(",");
+      const wanted = (call.params.fields ?? "").split(",");
       // Meta refuses a field the object does not have.
-      if (wanted.some((f) => f && f !== "start_time" && f !== "effective_status" && !(f in o))) return json({ error: { message: "nonexisting field", code: 100 } }, 400);
-      return json(Object.fromEntries(Object.entries(o).filter(([k]) => wanted.includes(k))));
+      if (wanted.some((f) => f && f !== "start_time" && f !== "effective_status" && !(f in o))) return metaError(100, "nonexisting field");
+      return Object.fromEntries(Object.entries(o).filter(([k]) => wanted.includes(k)));
     }
     const children = (key: string) => Object.values(objects).filter((x) => x[key] === id);
-    if (edge === "adsets") return json({ data: children("campaign_id").filter((x) => !x.adset_id).map((x) => ({ ...x, effective_status: "ACTIVE", daily_budget: "500", end_time: "2026-12-01T23:59:00+0000" })) });
-    if (edge === "ads") return json({ data: children("campaign_id").filter((x) => x.adset_id).map((x) => ({ ...x, effective_status: x.id === "1001" ? "ACTIVE" : "PENDING_REVIEW" })) });
-    if (edge === "insights") return json({ data: [{ ad_id: "1001", spend: "12.5", impressions: "900", inline_link_clicks: "30", actions: [{ action_type: "offsite_conversion.fb_pixel_purchase", value: "2" }] }] });
-    return json({}, 404);
-  }) as typeof fetch;
+    if (edge === "adsets") return { data: children("campaign_id").filter((x) => !x.adset_id).map((x) => ({ ...x, effective_status: "ACTIVE", daily_budget: "500", end_time: "2026-12-01T23:59:00+0000" })) };
+    if (edge === "ads") return { data: children("campaign_id").filter((x) => x.adset_id).map((x) => ({ ...x, effective_status: x.id === "1001" ? "ACTIVE" : "PENDING_REVIEW" })) };
+    if (edge === "insights") return { data: [{ ad_id: "1001", spend: "12.5", impressions: "900", inline_link_clicks: "30", actions: [{ action_type: "offsite_conversion.fb_pixel_purchase", value: "2" }] }] };
+    return fakeReply(404, {});
+  });
 
   const ctx = { tenantId: tid, userId: 7 };
   const unfence = (t: string) => t.slice(t.indexOf("\n") + 1, t.indexOf("\n</untrusted_external_content>"));
@@ -245,6 +240,7 @@ function ok(name: string, cond: boolean) {
     ok("card: delete says it cannot be undone", /^Delete \(cannot be undone\) 1 ad set on Meta/.test(tools.summarizeToolAction("set_ads_status", { level: "ad_set", ids: ["1"], status: "deleted" })));
     ok("card: resume says it spends", /^Resume \(starts spending\)/.test(tools.summarizeToolAction("set_ads_status", { level: "campaign", ids: ["1"], status: "active" })));
   } finally {
+    meta.restore();
     cleanup();
   }
   console.log(`controls.test.ts: all ${passed} assertions passed`);
