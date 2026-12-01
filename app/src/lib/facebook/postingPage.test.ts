@@ -26,7 +26,7 @@ const requireLocal = createRequire(import.meta.url);
   const pages = requireLocal("./pages") as typeof import("./pages");
 
   // disconnect calls Graph to unsubscribe the Page; never reach the network.
-  globalThis.fetch = (async () => new Response("{}", { status: 200 })) as typeof fetch;
+  const meta = (requireLocal("./fakeGraph") as typeof import("./fakeGraph")).installFakeGraph(() => ({}));
 
   const mk = (slug: string) =>
     (controlSqlite
@@ -65,6 +65,7 @@ const requireLocal = createRequire(import.meta.url);
     assert.equal(pages.getPostingPage(a, null), null, "every Page disconnected -> nothing to post through");
     console.log("postingPage: 9 checks passed.");
   } finally {
+    meta.restore();
     cleanup();
   }
 })().catch((err) => {

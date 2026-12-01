@@ -10,7 +10,7 @@ import { mediaPlaceholder, nameFromUrl, type MessageMedia } from "@/lib/inbox/me
 import { attachmentLabel, checkOutgoingSet, type OutgoingFile } from "@/lib/attachments/outgoingModel";
 import { publicFileUrl } from "@/lib/attachments/publicLink";
 import { getAppBaseUrl } from "@/lib/appUrl";
-import { GRAPH_BASE, metaApiError } from "@/lib/facebook/graph";
+import { graph, MetaApiError } from "@/lib/facebook/graph";
 import { notePageRefusal } from "@/lib/facebook/health";
 import { getPageTokenForTenant } from "@/lib/facebook/pages";
 import type { MessagingEvent } from "@/lib/facebook/webhook";
@@ -81,22 +81,15 @@ async function fetchProfile(
 ): Promise<{ firstName?: string; lastName?: string; name?: string; username?: string }> {
   const fields = channel === "messenger" ? "first_name,last_name" : "name,username";
   try {
-    const res = await fetch(`${GRAPH_BASE}/${encodeURIComponent(customerId)}?` + new URLSearchParams({ fields, access_token: page.pageAccessToken }));
-    if (res.ok) {
-      const b = (await res.json()) as { first_name?: string; last_name?: string; name?: string; username?: string };
-      if (b.first_name || b.name || b.username) return { firstName: b.first_name, lastName: b.last_name, name: b.name, username: b.username };
-    }
+    const b = await graph.get<{ first_name?: string; last_name?: string; name?: string; username?: string }>(encodeURIComponent(customerId), page.pageAccessToken, { fields });
+    if (b.first_name || b.name || b.username) return { firstName: b.first_name, lastName: b.last_name, name: b.name, username: b.username };
   } catch {
     // fall through to the conversation list
   }
   if (channel !== "messenger") return {};
   try {
-    const res = await fetch(
-      `${GRAPH_BASE}/${encodeURIComponent(page.pageId)}/conversations?` +
-        new URLSearchParams({ platform: "messenger", user_id: customerId, fields: "participants", access_token: page.pageAccessToken }),
-    );
-    if (!res.ok) return {};
-    const name = participantName(await res.json(), customerId);
+    const list = await graph.get(`${encodeURIComponent(page.pageId)}/conversations`, page.pageAccessToken, { platform: "messenger", user_id: customerId, fields: "participants" });
+    const name = participantName(list, customerId);
     return name ? { name } : {};
   } catch {
     return {};
@@ -366,7 +359,7 @@ export function dmAttachmentUrlBody(input: { recipientId: string; window: ReplyW
   };
 }
 
-/** How long a file send may take before it is given up on. */
+/** How long a send (text or file) may take before it is given up on. */
 export const DM_FILE_TIMEOUT_MS = 60_000;
 
 /**
@@ -393,28 +386,30 @@ export async function sendDm(input: SendDmInput): Promise<{ messageId: number; p
   const token = getPageTokenForTenant(tenantId, target.pageId);
   if (!token) throw new Error("The Facebook Page for this conversation is no longer connected.");
 
-  const url = `${GRAPH_BASE}/${encodeURIComponent(target.pageId)}/messages?` + new URLSearchParams({ access_token: token });
-  const post = async (init: RequestInit): Promise<string> => {
-    let res: Response;
+  const messagesPath = `${encodeURIComponent(target.pageId)}/messages`;
+  /** One message: a JSON body, or a file as multipart. Either may take up to DM_FILE_TIMEOUT_MS. */
+  const post = async (body: { json: unknown } | { form: FormData }, isFile: boolean): Promise<string> => {
+    // An answer without a message id is a failed send, with Meta's real status.
+    const opts = { timeoutMs: DM_FILE_TIMEOUT_MS, requireField: "message_id", fallback: (status: number) => `${label} send failed (${status}).` };
+    let json: { message_id?: string };
     try {
-      res = await fetch(url, { method: "POST", ...init });
+      json = "json" in body ? await graph.postJson(messagesPath, token, body.json, opts) : await graph.upload(messagesPath, token, body.form, opts);
     } catch (err) {
-      if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
-        throw new Error(`${label} took more than a minute to take the file. Check the conversation before you send it again.`);
+      if (!(err instanceof MetaApiError)) throw err;
+      if (err.kind === "timeout") {
+        throw new Error(`${label} took more than a minute to take the ${isFile ? "file" : "message"}. Check the conversation before you send it again.`);
       }
-      throw err;
-    }
-    const json = (await res.json().catch(() => ({}))) as { message_id?: string; error?: { message?: string } };
-    if (!res.ok || !json.message_id) {
-      const err = metaApiError(json, res.status, `${label} send failed (${res.status}).`);
+      if (err.kind !== "refused") throw err.cause ?? err;
       if (/HUMAN_AGENT/.test(err.message)) throw new Error(lateReplyMessage(label));
-      // A refused token marks the Page for reconnect and tells the admins.
+      // A refused token marks the Page for reconnect and tells the admins. Not
+      // the Graph client's `connection` option: a closed HUMAN_AGENT window
+      // above must not mark the Page.
       if (await notePageRefusal(target.pageId, err).catch(() => false)) {
         throw new Error(`Facebook stopped accepting this Page's connection. Reconnect Facebook in Settings, then send again. (${err.message})`);
       }
       throw err;
     }
-    return json.message_id;
+    return json.message_id as string;
   };
   const owner: Owner = { ownerType: input.subjectType, ownerId: input.subjectId };
   const store = (row: { content: string; providerMessageId: string | null; media?: MessageMedia[]; status?: "sent" | "failed"; error?: string }) =>
@@ -427,7 +422,7 @@ export async function sendDm(input: SendDmInput): Promise<{ messageId: number; p
       message: { text },
       ...messagingFields(target.window),
     };
-    const providerMessageId = await post({ headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const providerMessageId = await post({ json: body }, false);
     const stored = store({ content: text, providerMessageId });
     first = { messageId: stored.id, providerMessageId };
   }
@@ -438,21 +433,16 @@ export async function sendDm(input: SendDmInput): Promise<{ messageId: number; p
   let waiting: Array<{ media: MessageMedia; error: string }> = [];
   for (const f of files) {
     try {
-      let init: RequestInit;
+      let body: { json: unknown } | { form: FormData };
       if (target.channel === "instagram") {
         // Instagram fetches the file from a URL; Messenger takes the upload.
         const link = publicFileUrl(getAppBaseUrl(), { tenantId, file: f.media.file });
         if (!link) throw new Error("Files can't be sent on Instagram from this server yet.");
-        init = {
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(dmAttachmentUrlBody({ recipientId: target.externalId, window: target.window, kind: f.media.kind, url: link })),
-        };
+        body = { json: dmAttachmentUrlBody({ recipientId: target.externalId, window: target.window, kind: f.media.kind, url: link }) };
       } else {
-        init = {
-          body: dmAttachmentForm({ recipientId: target.externalId, window: target.window, file: { kind: f.media.kind, mime: f.media.mime, name: f.media.name, bytes: f.bytes } }),
-        };
+        body = { form: dmAttachmentForm({ recipientId: target.externalId, window: target.window, file: { kind: f.media.kind, mime: f.media.mime, name: f.media.name, bytes: f.bytes } }) };
       }
-      const providerMessageId = await post({ ...init, signal: AbortSignal.timeout(DM_FILE_TIMEOUT_MS) });
+      const providerMessageId = await post(body, true);
       for (const w of waiting) store({ content: mediaPlaceholder(w.media.kind), providerMessageId: null, media: [w.media], status: "failed", error: w.error });
       waiting = [];
       const stored = store({ content: mediaPlaceholder(f.media.kind), providerMessageId, media: [f.media] });

@@ -74,6 +74,7 @@ const requireLocal = createRequire(import.meta.url);
   const grants = requireLocal("../facebook/grants") as typeof import("../facebook/grants");
   const health = requireLocal("../facebook/health") as typeof import("../facebook/health");
   const { getAdsOverview } = requireLocal("./accountInsights") as typeof import("./accountInsights");
+  const { installFakeGraph, metaError } = requireLocal("../facebook/fakeGraph") as typeof import("../facebook/fakeGraph");
 
   const slug = "ads-overview-test";
   controlSqlite.prepare("DELETE FROM tenants WHERE slug = ?").run(slug);
@@ -94,23 +95,21 @@ const requireLocal = createRequire(import.meta.url);
 
   let refused = false;
   let adsDown = false;
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = new URL(String(input));
-    if (refused) return new Response(JSON.stringify({ error: { message: "Error validating access token", code: 190 } }), { status: 400 });
-    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
-    if (url.pathname.endsWith("/act_77/campaigns")) {
-      return json({
+  const meta = installFakeGraph((call) => {
+    if (refused) return metaError(190, "Error validating access token");
+    if (call.path === "act_77/campaigns") {
+      return {
         data: [
           { id: "c-lead", name: "Black Friday massage", objective: "OUTCOME_LEADS", effective_status: "ACTIVE" },
           { id: "c-old", name: "Summer HBOT", objective: "OUTCOME_TRAFFIC", effective_status: "PAUSED" },
           { id: "c-paused-spent", name: "Infrared push", objective: "OUTCOME_TRAFFIC", effective_status: "PAUSED" },
           { id: "c-ours", name: "Built here", objective: "OUTCOME_ENGAGEMENT", effective_status: "ACTIVE" },
         ],
-      });
+      };
     }
-    if (url.pathname.endsWith("/act_77/ads")) {
-      if (adsDown) return new Response(JSON.stringify({ error: { message: "Unsupported request", code: 100 } }), { status: 400 });
-      return json({
+    if (call.path === "act_77/ads") {
+      if (adsDown) return metaError(100, "Unsupported request");
+      return {
         data: [
           { id: "a1", campaign_id: "c-ours", effective_status: "PENDING_REVIEW" },
           { id: "a2", campaign_id: "c-ours", effective_status: "IN_PROCESS" },
@@ -118,22 +117,22 @@ const requireLocal = createRequire(import.meta.url);
           { id: "a4", campaign_id: "c-lead", effective_status: "DISAPPROVED" },
           { id: "a5", campaign_id: "c-paused-spent", effective_status: "DISAPPROVED" },
         ],
-      });
+      };
     }
-    if (url.pathname.endsWith("/act_77/insights") && url.searchParams.get("level") === "campaign") {
-      return json({
+    if (call.path === "act_77/insights" && call.params.level === "campaign") {
+      return {
         data: [
           { campaign_id: "c-lead", spend: "80", impressions: "4000", reach: "3000", inline_link_clicks: "60", actions: [{ action_type: "lead", value: "8" }] },
           { campaign_id: "c-paused-spent", spend: "120", impressions: "9000", reach: "6000", inline_link_clicks: "150", actions: [{ action_type: "link_click", value: "150" }] },
           { campaign_id: "c-ours", spend: "10", impressions: "1000", reach: "900", inline_link_clicks: "5", actions: [{ action_type: "onsite_conversion.messaging_conversation_started_7d", value: "4" }] },
         ],
-      });
+      };
     }
-    if (url.pathname.endsWith("/act_77/insights")) {
-      return json({ data: [{ spend: "210", impressions: "14000", reach: "8500", inline_link_clicks: "215" }] });
+    if (call.path === "act_77/insights") {
+      return { data: [{ spend: "210", impressions: "14000", reach: "8500", inline_link_clicks: "215" }] };
     }
-    return new Response("{}", { status: 404 });
-  }) as typeof fetch;
+    return metaError(100, "Unknown path", { status: 404 });
+  });
 
   try {
     grants.saveGrant(tid, "EAAtokads000000000000000000000000", "system_user", null, 1);
@@ -149,6 +148,7 @@ const requireLocal = createRequire(import.meta.url);
       assert.ok(o);
       const a = o!.accounts[0];
       assert.equal(a.error, null);
+      assert.ok(meta.calls.length > 0 && meta.calls.every((c) => c.timeoutMs === 60_000), "every read has a 60 s limit");
       assert.deepEqual(a.campaigns.map((c) => c.id), ["c-lead", "c-ours", "c-paused-spent"], "running first by spend, then the rest; quiet ones left out");
       assert.equal(a.quiet, 1, "the paused campaign with no spend is counted, not listed");
       const lead = a.campaigns[0];
@@ -185,6 +185,7 @@ const requireLocal = createRequire(import.meta.url);
     });
     console.log("accountInsights: every campaign on the ad account, results by objective, totals, refusals, review state; all checks passed.");
   } finally {
+    meta.restore();
     cleanup();
   }
 })().catch((err) => {

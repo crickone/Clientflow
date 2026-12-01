@@ -124,17 +124,19 @@ const NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby";
 const GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json";
 const AD_LIBRARY_URL_BASE = "https://graph.facebook.com/v26.0/ads_archive";
 
+/** An ads_archive query param of a mock-fetch URL, decoded (the Graph client form-encodes the query). */
+function adLibraryParam(url: string, key: string): string | null {
+  return url.startsWith(`${AD_LIBRARY_URL_BASE}?`) ? new URL(url).searchParams.get(key) : null;
+}
+
 /** Matches an ads_archive mock-fetch URL to the competitor `name` it was searched for (via the `search_terms` query param), mirroring adLibrary.test.ts's own request-shape checks. */
 function isAdLibraryCallFor(url: string, name: string): boolean {
-  return url.startsWith(AD_LIBRARY_URL_BASE) && url.includes(`search_terms=${encodeURIComponent(name)}`);
+  return adLibraryParam(url, "search_terms") === name;
 }
 
 /** Exact Page-ID ad matching (Task 1) counterpart to isAdLibraryCallFor above -- matches a mock-fetch URL to the `pageId` it was searched for via the `search_page_ids` query param. */
 function isAdLibraryCallForPageId(url: string, pageId: string): boolean {
-  return (
-    url.startsWith(AD_LIBRARY_URL_BASE) &&
-    url.includes(`search_page_ids=${encodeURIComponent(JSON.stringify([pageId]))}`)
-  );
+  return adLibraryParam(url, "search_page_ids") === JSON.stringify([pageId]);
 }
 
 (async () => {
