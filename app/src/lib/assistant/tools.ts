@@ -353,7 +353,6 @@ const LEGACY_WRITE_META: Record<string, WriteToolMeta> = {
   // Operations agent (Operations Task 1): WhatsApp send to a CLIENT (distinct
   // from the sales agent's lead-scoped send_whatsapp above) — gated. The 2 read
   // tools (list_no_shows, list_lapsed_members) are absent and run freely.
-  send_client_whatsapp: { label: "Send WhatsApp", summarize: ({ v, who }) => `Send a WhatsApp to ${who || `client #${v("clientId") || "?"}`}${v("text") ? ` — “${v("text")}”` : ""}` },
 
   // Receipts (lib/receipts): emails one receipt PDF to the client. The read
   // tool list_client_receipts is absent and runs freely.
@@ -1033,16 +1032,16 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   ...SOCIAL_METRICS_TOOLS,
 
   // ── Operations agent (Operations Task 1): no-show + lapsed-member tools ──
-  ...legacy(OPERATIONS_TOOLS),
+  ...OPERATIONS_TOOLS,
 
   // ── Skills: read one the operator switched on for this agent. Read-only,
   // so no approval gate; see lib/agents/tools.skills.ts. ──
-  ...legacy(SKILL_TOOLS),
+  ...SKILL_TOOLS,
 
   // ── Business map: four read tools over people, bookings, classes, memberships,
   // packages, orders and messages. Offered only where adonis_map is on
   // (lib/agents/chatAgent.ts); read-only, so never in WRITE_TOOLS. ──
-  ...legacy(MAP_TOOLS),
+  ...MAP_TOOLS,
 ];
 
 const registry = toolRegistry(TOOL_DEFINITIONS);
@@ -1146,23 +1145,10 @@ async function legacyExecute(
         return { text: await assignPackage(ctx, input) };
       case "create_form":
         return { text: createForm(ctx, input) };
-      case "load_skill":
-        return loadSkillTool(ctx, ctx.agentKey ?? "orchestrator", input);
       case "read_attached_file":
         return await readAttachedFileTool(ctx, input);
       case "draft_program_from_file":
         return await draftProgramFromFileTool(ctx, input, { summarize: (n, i) => summarizeToolAction(n, i) });
-      case "list_no_shows":
-        return listNoShowsTool(ctx, input);
-      case "list_lapsed_members":
-        return await listLapsedMembersTool(ctx, input);
-      case "send_client_whatsapp":
-        return await sendClientWhatsappTool(ctx, input);
-      case "map_find":
-      case "map_get":
-      case "map_follow":
-      case "map_count":
-        return await executeMapTool(name, input, ctx);
       default:
         return { text: `Unknown tool: ${name}` };
     }

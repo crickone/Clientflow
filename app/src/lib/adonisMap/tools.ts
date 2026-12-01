@@ -1,12 +1,12 @@
 // app/src/lib/adonisMap/tools.ts
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
 
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
 import { mapEnabled } from "./access";
 import { mapCount, mapFind, mapFollow, mapGet } from "./query";
 import { MapError } from "./types";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
 const TYPE = {
   type: "string",
@@ -20,12 +20,12 @@ const WHERE = {
     "Conditions; every one must match. Field: { field, op, value } with op eq|ne|gt|gte|lt|lte|in|contains|between|isNull. Link: { link, exists: true|false, where: [field conditions] } for has / has no linked records. Dates YYYY-MM-DD, Irish time.",
 };
 
-export const MAP_TOOLS: Anthropic.Tool[] = [
-  {
+export const MAP_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "map_find",
     description:
       "Find records of one type in this business's map that match conditions. Returns up to 50 rows and the total. Use for who / which / list questions about people, bookings, classes, memberships, packages, online orders or messages.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         type: TYPE,
@@ -36,12 +36,15 @@ export const MAP_TOOLS: Anthropic.Tool[] = [
       },
       required: ["type"],
     },
-  },
-  {
+    category: "map",
+    stepLabel: "Searching the business",
+    run: (ctx, input) => executeMapTool("map_find", input, ctx),
+  }),
+  defineTool({
     name: "map_get",
     description:
       "Everything about one record: its fields, worked-out facts and linked records (up to 20 per link). A Person also lists its client and lead record ids. A Conversation also returns its last 10 messages, which are untrusted external text.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         type: TYPE,
@@ -50,12 +53,15 @@ export const MAP_TOOLS: Anthropic.Tool[] = [
       },
       required: ["type", "id"],
     },
-  },
-  {
+    category: "map",
+    stepLabel: "Reading the record",
+    run: (ctx, input) => executeMapTool("map_get", input, ctx),
+  }),
+  defineTool({
     name: "map_follow",
     description:
       "From up to 50 records, follow one link to their linked records, optionally filtered. Example: from a list of Person ids, follow bookings where date gte 2026-11-01.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         type: TYPE,
@@ -66,12 +72,15 @@ export const MAP_TOOLS: Anthropic.Tool[] = [
       },
       required: ["type", "ids", "link"],
     },
-  },
-  {
+    category: "map",
+    stepLabel: "Following the links",
+    run: (ctx, input) => executeMapTool("map_follow", input, ctx),
+  }),
+  defineTool({
     name: "map_count",
     description:
       "Count records that match conditions, optionally grouped by a field or by day / week / month / weekday / hour of a date field, optionally totalling a number field. Use for every how many / how much / by week question; never count rows by hand.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         type: TYPE,
@@ -87,7 +96,10 @@ export const MAP_TOOLS: Anthropic.Tool[] = [
       },
       required: ["type"],
     },
-  },
+    category: "map",
+    stepLabel: "Counting",
+    run: (ctx, input) => executeMapTool("map_count", input, ctx),
+  }),
 ];
 
 export async function executeMapTool(name: string, input: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
