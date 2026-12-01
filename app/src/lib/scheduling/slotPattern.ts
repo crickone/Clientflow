@@ -120,16 +120,15 @@ export function parseSlotPattern(raw: { interval: string; offset: string; gap: s
   const gap = num(raw.gap);
 
   if (interval != null && (!Number.isInteger(interval) || interval < INTERVAL_MIN || interval > INTERVAL_MAX)) {
-    return { ok: false, error: `Starts every: a whole number from ${INTERVAL_MIN} to ${INTERVAL_MAX}.` };
+    return { ok: false, error: `Every must be a whole number from ${INTERVAL_MIN} to ${INTERVAL_MAX}.` };
   }
   if (offset != null) {
-    if (interval == null) return { ok: false, error: "Set Starts every before First start past the hour." };
-    if (!Number.isInteger(offset) || offset < 0 || offset > interval - 1) {
-      return { ok: false, error: `First start past the hour: a whole number from 0 to ${interval - 1}.` };
-    }
+    if (interval == null) return { ok: false, error: "Set Every before Starting at." };
+    if (!Number.isInteger(offset) || offset < 0) return { ok: false, error: "Starting at must be a whole number, 0 or more." };
+    if (offset > interval - 1) return { ok: false, error: "Starting at must be less than Every." };
   }
   if (gap != null && (!Number.isInteger(gap) || gap < 0 || gap > GAP_MAX)) {
-    return { ok: false, error: `Turnaround time: a whole number from 0 to ${GAP_MAX}, or blank for the business default.` };
+    return { ok: false, error: `Gap after each session must be a whole number from 0 to ${GAP_MAX}, or blank for your standard gap.` };
   }
   return {
     ok: true,

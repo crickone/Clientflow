@@ -22,22 +22,42 @@ import {
   toggleTherapyAction,
   updateTherapyAction,
 } from "@/app/settings/therapies/actions";
-import { parseSlotPattern } from "@/lib/scheduling/slotPattern";
+import { gapOf, parseSlotPattern } from "@/lib/scheduling/slotPattern";
+import {
+  START_OPTIONS,
+  customStartError,
+  firstStartOn,
+  gapHint,
+  lastStartLine,
+  latestClosingDay,
+  presetOf,
+  presetValues,
+  startsPreview,
+  typicalDay,
+  type DayHours,
+  type StartPreset,
+} from "@/lib/scheduling/bookingTimes";
 import { SaveStatus } from "./SaveStatus";
 import { useAutosave } from "./useAutosave";
 
-export function TherapyList({ items }: { items: Therapy[] }) {
+/** What the Booking times lines are worked out from: the business's opening hours and standard gap. */
+export interface BookingContext {
+  openingHours: DayHours[];
+  businessGapMinutes: number;
+}
+
+export function TherapyList({ items, booking }: { items: Therapy[]; booking: BookingContext }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {items.map((t) => (
-        <TherapyRow key={t.id} therapy={t} />
+        <TherapyRow key={t.id} therapy={t} booking={booking} />
       ))}
-      <NewTherapyButton />
+      <NewTherapyButton booking={booking} />
     </div>
   );
 }
 
-function TherapyRow({ therapy }: { therapy: Therapy }) {
+function TherapyRow({ therapy, booking }: { therapy: Therapy; booking: BookingContext }) {
   const confirm = useConfirm();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
@@ -114,6 +134,7 @@ function TherapyRow({ therapy }: { therapy: Therapy }) {
         <DialogContent title={`Edit ${therapy.name}`} width={520}>
           <TherapyForm
             therapy={therapy}
+            booking={booking}
             onDone={() => {
               setOpen(false);
               toast.success(`${vocab.service} updated.`);
@@ -142,7 +163,7 @@ function TherapyRow({ therapy }: { therapy: Therapy }) {
   );
 }
 
-function NewTherapyButton() {
+function NewTherapyButton({ booking }: { booking: BookingContext }) {
   const [open, setOpen] = useState(false);
   const vocab = useVocab();
   return (
@@ -155,6 +176,7 @@ function NewTherapyButton() {
       </DialogTrigger>
       <DialogContent title={`New ${vocab.service.toLowerCase()}`} width={520}>
         <TherapyForm
+          booking={booking}
           onDone={() => {
             setOpen(false);
             toast.success(`${vocab.service} added.`);
@@ -222,23 +244,40 @@ function patternError(v: TherapyValues): string | null {
   return parsed.ok ? null : parsed.error;
 }
 
-/** One line saying what the start pattern gives, e.g. "Starts at 09:10, 09:30, 09:50 and so on." */
-function patternHint(v: TherapyValues): string {
-  const interval = Number(v.slotIntervalMinutes);
-  if (v.slotIntervalMinutes.trim() === "" || !Number.isInteger(interval)) {
-    return "Blank: the booking screen and Adonis offer any free 15-minute start.";
-  }
-  const offset = v.slotOffsetMinutes.trim() === "" ? 0 : Number(v.slotOffsetMinutes);
-  const at = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
-  const first = Math.ceil((9 * 60 - offset) / interval) * interval + offset;
-  return `Starts at ${[0, 1, 2].map((i) => at(first + i * interval)).join(", ")} and so on. Staff can still type another time.`;
+/** The gap field's own problem, if any. */
+function gapError(gap: string): string | null {
+  const parsed = parseSlotPattern({ interval: "", offset: "", gap });
+  return parsed.ok ? null : parsed.error;
 }
+
+/** The parsed gap, or null when blank or not yet valid. */
+function ownGap(gap: string): number | null {
+  const parsed = parseSlotPattern({ interval: "", offset: "", gap });
+  return parsed.ok ? parsed.value.bufferMinutes : null;
+}
+
+const hintStyle: React.CSSProperties = { fontSize: 12, color: "var(--text-tertiary)", marginTop: 6 };
+const errorStyle: React.CSSProperties = { ...hintStyle, color: "#dc2626" };
+
+const selectStyle: React.CSSProperties = {
+  width: "100%",
+  height: 42,
+  padding: "0 12px",
+  borderRadius: "var(--radius)",
+  border: "1px solid var(--hairline)",
+  background: "var(--surface-1)",
+  color: "var(--text-primary)",
+  fontSize: 14,
+  fontFamily: "inherit",
+};
 
 function TherapyForm({
   therapy,
+  booking,
   onDone,
 }: {
   therapy?: Therapy;
+  booking: BookingContext;
   onDone: () => void;
 }) {
   const [pending, start] = useTransition();
@@ -259,6 +298,9 @@ function TherapyForm({
     bufferMinutes: therapy?.bufferMinutes != null ? String(therapy.bufferMinutes) : "",
   }));
   const [v, setV] = useState<TherapyValues>(opened);
+  // The Start times choice. Held apart from the values so picking Custom
+  // stays on Custom while typed numbers happen to match a preset.
+  const [mode, setMode] = useState<StartPreset>(() => presetOf(opened.slotIntervalMinutes, opened.slotOffsetMinutes));
 
   function set<K extends keyof TherapyValues>(key: K, value: TherapyValues[K]) {
     setV((prev) => ({ ...prev, [key]: value }));
@@ -266,10 +308,13 @@ function TherapyForm({
 
   // Editing an existing row autosaves. Creating one cannot — there is no row to
   // save into until it is added, and a half-typed name is not a therapy.
+  const customError = mode === "custom" ? customStartError(v.slotIntervalMinutes, v.slotOffsetMinutes) : null;
+  const savable = isSavable(v) && customError == null;
+
   const autosave = useAutosave({
     values: v,
-    enabled: isEdit && isSavable(v),
-    blockedReason: patternError(v) ?? "Needs a name, a #rrggbb colour, a duration and a price",
+    enabled: isEdit && savable,
+    blockedReason: customError ?? patternError(v) ?? "Needs a name, a #rrggbb colour, a duration and a price",
     save: async (next) => {
       if (!therapy) return;
       await updateTherapyAction(therapy.id, toFormData(next));
@@ -277,6 +322,41 @@ function TherapyForm({
   });
 
   const changedSinceOpen = JSON.stringify(v) !== JSON.stringify(opened);
+
+  function pickStart(next: StartPreset) {
+    setMode(next);
+    const values = presetValues(next);
+    if (values) setV((prev) => ({ ...prev, ...values }));
+  }
+
+  // The Booking times lines, worked out live from this form's numbers.
+  const duration = Number(v.defaultDurationMinutes);
+  const gapProblem = gapError(v.bufferMinutes);
+  const effectiveGap = gapOf({ bufferMinutes: ownGap(v.bufferMinutes) }, booking.businessGapMinutes);
+  const typical = typicalDay(booking.openingHours);
+  const preview = startsPreview({
+    interval: v.slotIntervalMinutes,
+    offset: v.slotOffsetMinutes,
+    durationMinutes: duration,
+    gapMinutes: effectiveGap,
+    day: typical,
+  });
+  const gapLine = gapHint({
+    gap: v.bufferMinutes,
+    durationMinutes: duration,
+    businessGapMinutes: booking.businessGapMinutes,
+    exampleStartMin: firstStartOn(v.slotIntervalMinutes, v.slotOffsetMinutes, typical),
+  });
+  const lastLine =
+    customError == null && gapProblem == null
+      ? lastStartLine({
+          interval: v.slotIntervalMinutes,
+          offset: v.slotOffsetMinutes,
+          durationMinutes: duration,
+          gapMinutes: effectiveGap,
+          day: latestClosingDay(booking.openingHours),
+        })
+      : null;
 
   function create(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -336,7 +416,7 @@ function TherapyForm({
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <div>
-          <Label htmlFor="defaultDurationMinutes">Duration (minutes)</Label>
+          <Label htmlFor="defaultDurationMinutes">Session length (minutes)</Label>
           <Input
             id="defaultDurationMinutes"
             type="number"
@@ -359,70 +439,91 @@ function TherapyForm({
           />
         </div>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        <div>
-          <Label htmlFor="slotIntervalMinutes">Starts every (minutes)</Label>
-          <Input
-            id="slotIntervalMinutes"
-            type="number"
-            inputMode="numeric"
-            placeholder="Not set"
-            value={v.slotIntervalMinutes}
-            onChange={(e) => set("slotIntervalMinutes", e.target.value)}
-            min={5}
-            max={240}
-          />
-        </div>
-        <div>
-          <Label htmlFor="slotOffsetMinutes">First start past the hour (minutes)</Label>
-          <Input
-            id="slotOffsetMinutes"
-            type="number"
-            inputMode="numeric"
-            placeholder="0"
-            value={v.slotOffsetMinutes}
-            onChange={(e) => set("slotOffsetMinutes", e.target.value)}
-            min={0}
-            disabled={v.slotIntervalMinutes.trim() === "" && v.slotOffsetMinutes.trim() === ""}
-          />
-        </div>
+      <div style={{ ...hintStyle, marginTop: -6 }}>
+        How long the treatment takes. Used on bookings, receipts and by Adonis.
       </div>
-      <div>
-        <Label htmlFor="bufferMinutes">Turnaround time (minutes)</Label>
-        <Input
-          id="bufferMinutes"
-          type="number"
-          inputMode="numeric"
-          placeholder="Business default"
-          value={v.bufferMinutes}
-          onChange={(e) => set("bufferMinutes", e.target.value)}
-          min={0}
-          max={120}
-        />
-      </div>
-      <div
-        role={patternError(v) ? "alert" : undefined}
-        style={{ fontSize: 12, color: patternError(v) ? "#dc2626" : "var(--text-tertiary)", marginTop: -6 }}
+      <section
+        aria-labelledby="booking-times-title"
+        style={{ display: "flex", flexDirection: "column", gap: 14, borderTop: "1px solid var(--hairline)", paddingTop: 14 }}
       >
-        {patternError(v) ?? patternHint(v)}
-      </div>
+        <div>
+          <div id="booking-times-title" style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
+            Booking times
+          </div>
+          <div style={{ ...hintStyle, marginTop: 4 }}>When this treatment can start, and the gap before the next one.</div>
+        </div>
+        <div>
+          <Label htmlFor="startPreset">Start times</Label>
+          <select
+            id="startPreset"
+            value={mode}
+            onChange={(e) => pickStart(e.target.value as StartPreset)}
+            style={selectStyle}
+          >
+            {START_OPTIONS.map((o) => (
+              <option key={o.key} value={o.key}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          {mode === "custom" && (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
+              <div>
+                <Label htmlFor="slotIntervalMinutes">Every (minutes)</Label>
+                <Input
+                  id="slotIntervalMinutes"
+                  type="number"
+                  inputMode="numeric"
+                  placeholder="20"
+                  value={v.slotIntervalMinutes}
+                  onChange={(e) => set("slotIntervalMinutes", e.target.value)}
+                  min={5}
+                  max={240}
+                />
+              </div>
+              <div>
+                <Label htmlFor="slotOffsetMinutes">Starting at (minutes past the hour)</Label>
+                <Input
+                  id="slotOffsetMinutes"
+                  type="number"
+                  inputMode="numeric"
+                  placeholder="0"
+                  value={v.slotOffsetMinutes}
+                  onChange={(e) => set("slotOffsetMinutes", e.target.value)}
+                  min={0}
+                />
+              </div>
+            </div>
+          )}
+          <div role={customError ? "alert" : undefined} style={customError ? errorStyle : hintStyle}>
+            {customError ?? preview}
+          </div>
+        </div>
+        <div>
+          <Label htmlFor="bufferMinutes">Gap after each session (minutes)</Label>
+          <Input
+            id="bufferMinutes"
+            type="number"
+            inputMode="numeric"
+            placeholder={`Standard (${booking.businessGapMinutes})`}
+            value={v.bufferMinutes}
+            onChange={(e) => set("bufferMinutes", e.target.value)}
+            min={0}
+            max={120}
+          />
+          <div role={gapProblem ? "alert" : undefined} style={gapProblem ? errorStyle : hintStyle}>
+            {gapProblem ?? gapLine}
+          </div>
+        </div>
+        {lastLine && <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>{lastLine}</div>}
+      </section>
       <div>
         <Label htmlFor="staffing">Who it needs</Label>
         <select
           id="staffing"
           value={v.staffing}
           onChange={(e) => set("staffing", e.target.value === "setup" ? "setup" : "whole")}
-          style={{
-            width: "100%",
-            height: 42,
-            padding: "0 12px",
-            borderRadius: "var(--radius)",
-            border: "1px solid var(--hairline)",
-            background: "var(--surface-1)",
-            color: "var(--text-primary)",
-            fontSize: 14,
-            fontFamily: "inherit",
-          }}
+          style={selectStyle}
         >
           <option value="whole">Whole time: a therapist is with the client throughout</option>
           <option value="setup">Sets it up: one therapist can look after several</option>
@@ -457,7 +558,10 @@ function TherapyForm({
             type="button"
             variant="ghost"
             disabled={!changedSinceOpen}
-            onClick={() => setV(opened)}
+            onClick={() => {
+              setV(opened);
+              setMode(presetOf(opened.slotIntervalMinutes, opened.slotOffsetMinutes));
+            }}
           >
             Undo changes
           </Button>
@@ -477,7 +581,7 @@ function TherapyForm({
               Cancel
             </Button>
           </DialogClose>
-          <Button type="submit" disabled={pending || !isSavable(v)}>
+          <Button type="submit" disabled={pending || !savable}>
             {pending ? "Saving…" : `Add ${vocab.service.toLowerCase()}`}
           </Button>
         </div>
