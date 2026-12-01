@@ -85,6 +85,18 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(tabs.resolveTabs(901, "clinic").tabs[0].widgets[0].key, "overview.todaysSchedule", "an untouched legacy Overview is upgraded");
       insertTab(902, legacy.slice(1));
       assert.equal(tabs.resolveTabs(902, "clinic").tabs[0].widgets[0].key, "overview.todaysEarnings", "a customised Overview is not");
+      // The gym Overview of 2026-10 to 2026-12, never changed, moves onto the current gym preset.
+      const gymLegacy = [
+        "overview.activeMembers", "overview.mrr", "overview.classesThisWeek", "overview.attendance",
+        "overview.needsYou", "overview.newLeads", "overview.unreadMessages", "overview.pipelineSnapshot",
+        "overview.todaysClasses", "overview.recentActivity", "overview.revenueTrend", "overview.upcomingPosts",
+      ].map((key) => ({ key, size: "S" }));
+      insertTab(903, gymLegacy);
+      assert.deepEqual(
+        tabs.resolveTabs(903, "gym").tabs[0].widgets.slice(0, 3).map((w) => w.key),
+        ["overview.todaysClasses", "overview.attention", "overview.thisMonth"],
+        "an untouched 2026-10 gym Overview is upgraded",
+      );
       getTenantDbById(tid).delete(schema.dashboards).run();
 
       // 3: first edit materialises the user's own rows.

@@ -29,7 +29,10 @@ const DAY = 86_400_000;
 export type TodayClass = {
   id: number;
   name: string;
+  /** Start, "HH:mm". */
   time: string;
+  /** End, "HH:mm". */
+  endTime: string;
   capacity: number;
   booked: number;
   instructor: string | null;
@@ -112,6 +115,7 @@ export function getGymDashboard(): GymDashboard {
     id: s.id,
     name: s.name,
     time: s.startTime,
+    endTime: s.endTime,
     capacity: s.capacity,
     instructor: s.instructor,
     booked: db

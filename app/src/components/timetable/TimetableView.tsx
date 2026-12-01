@@ -146,6 +146,7 @@ export function TimetableView({
   dayIso,
   sessions,
   clients,
+  initialSessionId = null,
 }: {
   weekStart: string;
   prevWeek: string;
@@ -155,12 +156,24 @@ export function TimetableView({
   dayIso: string;
   sessions: ClientSession[];
   clients: ClientLite[];
+  /** From ?session=<id>: open that class's booking list on arrival. */
+  initialSessionId?: number | null;
 }) {
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
   const [createDate, setCreateDate] = useState<string>(today);
   const [createTime, setCreateTime] = useState<string>("09:00");
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(initialSessionId);
+  // Closing a class opened from a link drops ?session= so a reload or a
+  // shared link of the page does not open it again.
+  const closeSession = () => {
+    setSelectedId(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("session")) {
+      url.searchParams.delete("session");
+      window.history.replaceState(null, "", url.pathname + url.search);
+    }
+  };
   const [editing, setEditing] = useState<ClientSession | null>(null);
 
   const selected = selectedId
@@ -362,7 +375,7 @@ export function TimetableView({
       <SessionSheet
         session={selected}
         clients={clients}
-        onClose={() => setSelectedId(null)}
+        onClose={closeSession}
         onChanged={() => router.refresh()}
         onEdit={(s) => setEditing(s)}
       />

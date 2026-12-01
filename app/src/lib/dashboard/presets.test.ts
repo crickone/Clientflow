@@ -4,7 +4,16 @@
 // sizes, and no widget that does not apply to that venue. Pure.
 import assert from "node:assert/strict";
 import { CATALOG_BY_KEY, validateLayout } from "./catalog";
-import { ALL_VENUES, OVERVIEW_PRESET_KEY, PRESETS, presetAppliesTo, presetWidgets } from "./presets";
+import {
+  ALL_VENUES,
+  GYM_OVERVIEW_REPLACED,
+  LEGACY_OVERVIEW_KEYS,
+  OVERVIEW_PRESET_KEY,
+  PRESETS,
+  presetAppliesTo,
+  presetWidgets,
+  resetGymOverview,
+} from "./presets";
 
 const keys = new Set<string>();
 for (const p of PRESETS) {
@@ -79,6 +88,53 @@ assert.deepEqual(
     "overview.upcomingPosts",
   ],
 );
+// Gym Overview (2026-12): classes and needs attention side by side, the month
+// strip, then the other tiles in their earlier relative order. The strip
+// stands in for the three figure tiles, so they are not shown twice.
+const gym = presetWidgets("overview", "gym")!;
+assert.deepEqual(
+  gym.map((r) => `${r.key}:${r.size}`),
+  [
+    "overview.todaysClasses:M",
+    "overview.attention:M",
+    "overview.thisMonth:XL",
+    "overview.newLeads:S",
+    "overview.unreadMessages:S",
+    "overview.pipelineSnapshot:M",
+    "overview.classesThisWeek:S",
+    "overview.recentActivity:L",
+    "overview.revenueTrend:XL",
+    "overview.upcomingPosts:M",
+  ],
+);
+for (const k of GYM_OVERVIEW_REPLACED) assert.ok(!gym.some((r) => r.key === k), `${k} is replaced on the gym Overview`);
+for (const k of ["overview.todaysClasses", "overview.attention", "overview.thisMonth"]) {
+  assert.equal(CATALOG_BY_KEY.get(k)!.bare, true, `${k} is drawn without a card`);
+}
+// Every tile of the previous gym Overview is still there, or replaced.
+for (const k of LEGACY_OVERVIEW_KEYS.gym[LEGACY_OVERVIEW_KEYS.gym.length - 1]) {
+  assert.ok(gym.some((r) => r.key === k) || GYM_OVERVIEW_REPLACED.includes(k), `${k} kept or replaced`);
+}
+
+// resetGymOverview: preset first, the business's own extras after in saved
+// order and size, replaced and unknown keys dropped, capped, idempotent.
+const known = (k: string) => CATALOG_BY_KEY.has(k);
+const saved = [
+  { key: "overview.mrr", size: "S" as const },
+  { key: "classes.noShows", size: "M" as const },
+  { key: "overview.newLeads", size: "M" as const },
+  { key: "gone.widget", size: "S" as const },
+  { key: "overview.needsYou", size: "L" as const },
+  { key: "finance.churn", size: "S" as const, range: "90d" as const },
+];
+const reset = resetGymOverview(saved, known, 40);
+assert.deepEqual(reset, [...gym, { key: "classes.noShows", size: "M" }, { key: "finance.churn", size: "S", range: "90d" }]);
+assert.deepEqual(resetGymOverview(reset, known, 40), reset, "idempotent");
+assert.deepEqual(resetGymOverview([], known, 40), gym, "an empty tab gets the preset");
+assert.equal(resetGymOverview(saved, known, gym.length + 1).length, gym.length + 1, "capped at max");
+reset[0].size = "XL";
+assert.equal(presetWidgets("overview", "gym")![0].size, "M", "the reset returns copies");
+
 // presetWidgets returns a copy: mutating it must not change the preset.
 clinic[0].size = "M";
 assert.equal(presetWidgets("overview", "clinic")![0].size, "L");

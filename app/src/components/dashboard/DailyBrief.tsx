@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, RefreshCw } from "lucide-react";
 
-import type { BriefItem } from "@/lib/dashboard/briefItems";
+import type { BriefItem, BriefKind } from "@/lib/dashboard/briefItems";
 
 /**
  * Needs you: up to three action rows the AI picks from live data
@@ -16,7 +16,24 @@ import type { BriefItem } from "@/lib/dashboard/briefItems";
 const TTL_MS = 10 * 60 * 1000;
 type State = { items: BriefItem[]; message?: string; at: number };
 
-export function DailyBrief({ tenantId, bare = false }: { tenantId: number; bare?: boolean }) {
+const QUIET = "Nothing needs you right now.";
+
+/**
+ * `exclude` drops items of those kinds (Needs attention shows its own lead
+ * and message counts). `quiet` is the line for a day with nothing to show;
+ * null shows nothing at all.
+ */
+export function DailyBrief({
+  tenantId,
+  bare = false,
+  exclude,
+  quiet = QUIET,
+}: {
+  tenantId: number;
+  bare?: boolean;
+  exclude?: readonly BriefKind[];
+  quiet?: string | null;
+}) {
   const storeKey = `cf_priorities_${tenantId}`;
   const [state, setState] = useState<State | null>(null);
   const [loading, setLoading] = useState(true);
@@ -57,6 +74,7 @@ export function DailyBrief({ tenantId, bare = false }: { tenantId: number; bare?
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId]);
 
+  const items = (state?.items ?? []).filter((i) => !exclude?.includes(i.kind));
   const time = state ? new Date(state.at).toLocaleTimeString("en-IE", { hour: "2-digit", minute: "2-digit" }) : "";
 
   const body = loading ? (
@@ -70,11 +88,11 @@ export function DailyBrief({ tenantId, bare = false }: { tenantId: number; bare?
     </div>
   ) : state?.message ? (
     <p className="needs-quiet">{state.message}</p>
-  ) : !state?.items.length ? (
-    <p className="needs-quiet">Nothing needs you right now.</p>
+  ) : !items.length ? (
+    quiet === null ? null : <p className="needs-quiet">{quiet}</p>
   ) : (
     <div>
-      {state.items.map((item) => (
+      {items.map((item) => (
         <Link key={item.kind} href={item.href} className="needs-row">
           <span className="needs-dot" />
           <span className="needs-text">

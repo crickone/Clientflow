@@ -2855,6 +2855,73 @@ a {
 .needs-quiet { margin: 0; padding: 10px 0 14px; font-size: 14px; color: var(--text-secondary); }
 .needs-foot { display: flex; justify-content: flex-end; }
 
+/* ── Gym Dashboard (2026-12): header, bare blocks, class rows, month strip ──
+   Bare widgets (WidgetMeta.bare) sit on the page with no card: a heading line
+   and rows on hairline dividers. */
+.dash-title { margin: 0; font-family: var(--font-heading), sans-serif; font-size: clamp(24px, 3vw, 30px); font-weight: 600; letter-spacing: -0.01em; text-transform: none; line-height: 1.1; color: var(--text-primary); }
+.dash-date--under { margin: 6px 0 0; }
+.dash-tile--bare { padding: 2px 0 6px; }
+.block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--hairline); }
+.block-title { margin: 0; font-family: var(--font-body), sans-serif; font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-primary); }
+.block-aside { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bare-label { font-size: 11.5px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-tertiary); }
+.bare-quiet { margin: 0; padding: 14px 0; font-size: 14px; color: var(--text-secondary); }
+.bare-foot { padding-top: 12px; }
+.bare-link { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 13px; color: var(--text-secondary); }
+.bare-link:hover { color: var(--text-primary); }
+.bare-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.bare-loading .skeleton { margin-top: 12px; }
+
+/* One class per row (components/classes/ClassRow.tsx). */
+.class-row { position: relative; display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 12px 8px 12px 14px; border-bottom: 1px solid var(--hairline); color: inherit; text-decoration: none; transition: background-color 0.15s var(--ease); }
+.class-row:hover { background: var(--surface-1); }
+.class-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+.class-row__time { font-family: var(--font-heading), sans-serif; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.class-row__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.class-row__name { font-size: 14px; font-weight: 500; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.class-row__who { font-size: 12.5px; color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.class-row__count { font-size: 13.5px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; }
+.class-row__count--full { font-weight: 600; color: var(--text-primary); }
+.class-row__tag { display: inline-block; margin-left: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-primary); vertical-align: 1px; }
+.class-row--past { opacity: 0.5; }
+.class-row--next::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: var(--accent); }
+
+/* Needs attention: the counts, then the daily brief's rows, one divider each. */
+.attn-list .needs-row { padding: 12px 0; border-top: 0; border-bottom: 1px solid var(--hairline); }
+.attn-list .needs-quiet { padding: 12px 0; }
+.attn-list .needs-foot { padding-top: 6px; }
+.attn-line { font-size: 14px; color: var(--text-primary); }
+.attn-line--none { color: var(--text-tertiary); }
+.attn-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+.attn-go { flex-shrink: 0; color: var(--text-tertiary); transition: transform 0.2s var(--ease), color 0.15s var(--ease); }
+.needs-row:hover .attn-go { color: var(--text-primary); transform: translateX(3px); }
+
+/* This month: three figures in one row, no boxes. */
+.month-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.month-fig { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: inherit; text-decoration: none; border-radius: 8px; }
+.month-fig:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.month-label, .month-sub { font-size: 12px; color: var(--text-tertiary); }
+.month-value { font-family: var(--font-heading), sans-serif; font-size: 26px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--text-primary); overflow-wrap: anywhere; }
+.month-fig:hover .month-label { color: var(--text-secondary); }
+
+/* Classes today: the phone parts (next class, rest of the day) stay hidden
+   unless the grid is split (DashboardGrid splitToday) and the screen is narrow. */
+.tc-next, .tc-rest { display: none; }
+.tc-next .bare-label, .tc-rest .bare-label { padding-bottom: 8px; border-bottom: 1px solid var(--hairline); }
+@media (max-width: 640px) {
+  .month-value { font-size: 22px; }
+  .dash-grid--split > [data-widget="overview.todaysClasses"] { display: contents; }
+  .dash-grid--split .tc--split { display: contents; }
+  .dash-grid--split .tc--split > .tc-full { display: none; }
+  .dash-grid--split .tc--split > .tc-next,
+  .dash-grid--split .tc--split > .tc-rest { display: block; }
+  .dash-grid--split > .dash-tile { order: 3; }
+  .dash-grid--split > [data-widget="overview.todaysClasses"] > * { order: 1; }
+  .dash-grid--split .tc-next { order: 1; }
+  .dash-grid--split > [data-widget="overview.attention"] { order: 2; }
+  .dash-grid--split .tc-rest { order: 3; }
+}
+
 .stat-list { display: flex; flex-direction: column; }
 .stat-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid var(--hairline); color: inherit; text-decoration: none; }
 .stat-row:first-child { border-top: 0; padding-top: 2px; }

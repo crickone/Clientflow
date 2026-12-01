@@ -12,6 +12,10 @@ import { DailyBrief } from "@/components/dashboard/DailyBrief";
 import { StageBars } from "@/components/dashboard/views/StageBars";
 import { WidgetEmpty } from "@/components/dashboard/views/WidgetEmpty";
 import { TodaysClassesView } from "@/components/dashboard/views/TodaysClassesView";
+import { NeedsAttentionView } from "@/components/dashboard/views/NeedsAttentionView";
+import { MonthStrip, type MonthFigure } from "@/components/dashboard/views/MonthStrip";
+import { dublinHHMM } from "@/lib/classes/classRowState";
+import { countLeadsInEntryStage } from "@/lib/leads";
 import { TodaysScheduleView } from "@/components/dashboard/views/TodaysScheduleView";
 import { getGymDashboard } from "@/lib/dashboard";
 import { db, schema } from "@/lib/db";
@@ -229,7 +233,38 @@ export const OVERVIEW_WIDGETS = {
     async load(ctx) {
       return (await gym(ctx)).todayClasses;
     },
-    render: (classes) => <TodaysClassesView classes={classes} />,
+    render: (classes, ctx) => (
+      <TodaysClassesView classes={classes} dateIso={dublinIso(ctx.now.getTime())} nowHHMM={dublinHHMM(ctx.now)} />
+    ),
+  },
+  "overview.attention": {
+    async load(ctx) {
+      // Leads: the board's and the sidebar badge's "waiting" (entry stage,
+      // nobody has messaged them, never inbox-only). Messages: the Inbox's
+      // unread count, as the Unread messages tile.
+      return { leadsWaiting: countLeadsInEntryStage(), unread: (await unread(ctx)).total, tenantId: ctx.tenantId };
+    },
+    render: (d) => <NeedsAttentionView leadsWaiting={d.leadsWaiting} unread={d.unread} tenantId={d.tenantId} />,
+  },
+  "overview.thisMonth": {
+    async load(ctx): Promise<MonthFigure[]> {
+      const g = await gym(ctx);
+      const figures: MonthFigure[] = [
+        { label: `Active ${ctx.vocab.members.toLowerCase()}`, value: String(g.activeMembers), sub: "On active memberships", href: "/memberships" },
+      ];
+      // Recurring revenue is a money figure: only for people who may see the Monthly recurring tile.
+      if (ctx.canSeeKey?.("overview.mrr")) {
+        figures.push({ label: "Recurring revenue", value: formatEur(g.mrrCents / 100), sub: "A month, from active memberships", href: "/memberships" });
+      }
+      figures.push({
+        label: "Attendance",
+        value: g.attendanceRatePct === null ? "None yet" : `${g.attendanceRatePct}%`,
+        sub: "Of bookings attended, last 30 days",
+        href: "/attendance",
+      });
+      return figures;
+    },
+    render: (figures) => <MonthStrip figures={figures} />,
   },
   "overview.newLeads": {
     href: "/leads",

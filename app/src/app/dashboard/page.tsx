@@ -29,6 +29,9 @@ import { getSetupSummary, isSetupDismissed, setSetupDismissed } from "@/lib/setu
 import { getVocab } from "@/lib/vocabulary";
 
 const NEEDS_YOU_KEY = "overview.needsYou";
+/** Gym Overview: carries the daily brief's items, so the page-wide Needs you card stays off that tab. */
+const ATTENTION_KEY = "overview.attention";
+const CLASSES_TODAY_KEY = "overview.todaysClasses";
 
 /** Remember the tab on a breakdown link so its back link returns to it. */
 function withTab(href: string, tab: number): string {
@@ -75,6 +78,10 @@ export default async function DashboardPage(
     if (!startMemo.has(key)) startMemo.set(key, getRecorderStart(key));
     return startMemo.get(key) ?? null;
   };
+  const canSeeKey = (key: string): boolean => {
+    const m = CATALOG_BY_KEY.get(key);
+    return !!m && appliesToVenue(m, venue) && canSee(m, membership.role, overrides);
+  };
   const needsReqs = refs.some((r) => (CATALOG_BY_KEY.get(r.key)?.requires?.length ?? 0) > 0);
   const reqs = needsReqs ? await checkRequirements(tenantId) : ({} as Awaited<ReturnType<typeof checkRequirements>>);
   // Connected to Google but no listing yet: say that, not "Connect Google".
@@ -88,19 +95,34 @@ export default async function DashboardPage(
         : ref.range
           ? resolveRange(ref.range, now)
           : tabRange;
-    const ctx: WidgetCtx = { venue, vocab, range, previous: previousRange(range), now, cache, tenantId, recorderStart };
+    const ctx: WidgetCtx = { venue, vocab, range, previous: previousRange(range), now, cache, tenantId, recorderStart, canSeeKey };
     const unmet = (meta.requires as readonly Requirement[] | undefined)?.find((r) => !reqs[r]);
     const impl = (WIDGET_IMPLS as Record<string, { label?: (c: WidgetCtx) => string; href?: string | ((c: WidgetCtx) => string) }>)[ref.key];
     const href = typeof impl?.href === "function" ? withTab(impl.href(ctx), active) : impl?.href;
+    const title = impl?.label?.(ctx) ?? meta.title;
     return {
       ref,
-      title: impl?.label?.(ctx) ?? meta.title,
+      title,
       href,
+      bare: meta.bare === true,
       node: unmet ? (
         <RequirementCta requirement={unmet === "google" && googleAccount ? "googleListingPending" : unmet} />
       ) : (
         <WidgetErrorBoundary>
-          <Suspense fallback={<WidgetSkeleton rows={ref.size !== "S"} />}>
+          <Suspense
+            fallback={
+              meta.bare ? (
+                <div className="bare-loading">
+                  <div className="block-head">
+                    <h2 className="block-title">{title}</h2>
+                  </div>
+                  <WidgetSkeleton rows />
+                </div>
+              ) : (
+                <WidgetSkeleton rows={ref.size !== "S"} />
+              )
+            }
+          >
             <WidgetSlot widgetKey={ref.key} ctx={ctx} tenantId={tenantId} />
           </Suspense>
         </WidgetErrorBoundary>
@@ -129,33 +151,47 @@ export default async function DashboardPage(
   })).filter((p) => p.count > 0);
 
   const dateLine = now.toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Dublin" });
+  // A tab with its own Needs attention block gets no page-wide brief above it.
+  const showBrief = !refs.some((r) => r.key === ATTENTION_KEY);
+  // Classes today then Needs attention at the very top: on a phone the next
+  // class goes first, then Needs attention, then the rest of the day.
+  const splitToday = items[0]?.ref.key === CLASSES_TODAY_KEY && items[1]?.ref.key === ATTENTION_KEY;
 
   return (
     <div className="app-page">
-      <header className="dash-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="dash-date">{dateLine}</div>
-          <h1 className="dash-greeting">{greeting(now, membership.user.name)}</h1>
-        </div>
-        <div className="dash-head-actions">
-          <Link href="/adonis">
-            <Button variant="outline">Ask Adonis</Button>
-          </Link>
-          {venue === "gym" ? (
+      {venue === "gym" ? (
+        // Gyms: "Dashboard", the date under it, one button.
+        <header className="dash-head">
+          <div style={{ minWidth: 0 }}>
+            <h1 className="dash-title">Dashboard</h1>
+            <div className="dash-date dash-date--under">{dateLine}</div>
+          </div>
+          <div className="dash-head-actions">
             <Link href="/clients/new">
               <Button>
-                <Plus size={15} /> Add member
+                <Plus size={15} /> Add {vocab.member.toLowerCase()}
               </Button>
             </Link>
-          ) : (
+          </div>
+        </header>
+      ) : (
+        <header className="dash-head">
+          <div style={{ minWidth: 0 }}>
+            <div className="dash-date">{dateLine}</div>
+            <h1 className="dash-greeting">{greeting(now, membership.user.name)}</h1>
+          </div>
+          <div className="dash-head-actions">
+            <Link href="/adonis">
+              <Button variant="outline">Ask Adonis</Button>
+            </Link>
             <Link href="/appointments/new">
               <Button>
                 <CalendarPlus size={15} /> {vocab.bookCta}
               </Button>
             </Link>
-          )}
-        </div>
-      </header>
+          </div>
+        </header>
+      )}
 
       {((setup && !setup.allResolved) || (isAdmin && !briefComplete)) && (
         <SetupProgressCard
@@ -175,10 +211,16 @@ export default async function DashboardPage(
         custom={tabRange.key === "custom" ? { from: tabRange.fromIso, to: tabRange.toIso } : undefined}
       />
 
-      {/* Below the tab bar, the same on every tab. */}
-      <DailyBrief tenantId={tenantId} />
+      {/* Below the tab bar, the same on every tab that has no Needs attention block of its own. */}
+      {showBrief && <DailyBrief tenantId={tenantId} />}
 
-      <DashboardGrid key={`${active}:${tab.widgets.map((w) => w.key + w.size).join(",")}`} tabIndex={active} items={items} catalog={catalog} />
+      <DashboardGrid
+        key={`${active}:${tab.widgets.map((w) => w.key + w.size).join(",")}`}
+        tabIndex={active}
+        items={items}
+        catalog={catalog}
+        splitToday={splitToday}
+      />
     </div>
   );
 }
