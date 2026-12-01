@@ -159,6 +159,22 @@ files pass; the one failure is `src/lib/programs/memberPrograms.test.ts`
    status is set to "replied" after it is put on the board instead of before
    (nothing on the welcome path reads the status).
 
+## Review minors and merge (after approval)
+
+- 5bf4c3e7: `lib/ads/metaCampaignLinks.ts` holds the read side of the Meta
+  campaign link (no campaign store), so the intake, dm.ts and the webhooks no
+  longer load lib/auth; dm.test.ts is back to main's version.
+- 1ba20c00: a joined DM form copy always returns the joined lead and never
+  fills or boards the card it left; lead.new logging never throws; a Meta Lead
+  event with no bound business is warned about.
+- f7e4ca05: the structural guard catches any mention in code (calls, imports,
+  aliases) of upsertLead, upsertImportedLead, the three Messenger joins,
+  queueWebsiteLead and reopenLostLead outside their defining modules and the
+  intake; .test.tsx excluded.
+- 2f01f1bf: merged main 7322f369 (conversationOwner) with no conflicts; both
+  the intake calls and the owner routing are kept. Full npm test 585/586
+  (memberPrograms.test.ts only), typecheck clean, next build succeeds.
+
 ## Concerns
 
 - `upsertLead` stays exported because ~40 test files use it as a fixture; the
