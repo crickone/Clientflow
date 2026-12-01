@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, isNotNull, like, or, sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
-import { activityLog, automationQueue, leadMessages, leadSourceRefs, leads, pipelineStages, type Lead, type LeadMessage } from "./db/schema";
+import { activityLog, automationQueue, clientMessages, leadMessages, leadSourceRefs, leads, pipelineStages, type Lead, type LeadMessage } from "./db/schema";
 import type { MessageMedia } from "./inbox/mediaModel";
 import { normalizePhone } from "./whatsapp/phone";
 import { splitFullName } from "./humanName";
@@ -856,7 +856,8 @@ export type LeadWithSla = Lead & {
 /**
  * All leads for the pipeline board, each with `firstOutboundAt` computed in a
  * single grouped left-join (no N+1). `firstOutboundAt` = MIN(sent_at) over that
- * lead's SENT outbound messages (drafts have null sent_at and are excluded).
+ * lead's SENT outbound messages (drafts have null sent_at and are excluded),
+ * its linked client's sent messages and its follow-up flow's sent messages.
  * A second left-join resolves each lead's `stage` (pipeline_stages row) —
  * null when a lead has no stage_id. Ordered newest-first; the board buckets
  * by stage client-side.
@@ -871,6 +872,16 @@ export function listLeadsForBoard(pipelineId?: number): LeadWithSla[] {
     .where(and(eq(leadMessages.direction, "outbound"), isNotNull(leadMessages.sentAt)))
     .groupBy(leadMessages.leadId)
     .as("first_outbound");
+  // A sent message to the linked client is contact too (the client may own the lead's chat, lib/messaging/conversationOwner).
+  const clientFirst = new Map(
+    db
+      .select({ clientId: clientMessages.clientId, at: sql<number>`min(${clientMessages.sentAt})` })
+      .from(clientMessages)
+      .where(and(eq(clientMessages.direction, "outbound"), isNotNull(clientMessages.sentAt)))
+      .groupBy(clientMessages.clientId)
+      .all()
+      .map((r) => [r.clientId, Number(r.at)]),
+  );
   // A follow-up flow's message is contact too (they are not lead messages).
   const flowFirst = new Map(
     db
@@ -896,7 +907,9 @@ export function listLeadsForBoard(pipelineId?: number): LeadWithSla[] {
     .all();
 
   return rows.map((r) => {
-    const mine = r.firstOutboundAt ?? null;
+    const own = r.firstOutboundAt ?? null;
+    const toClient = r.lead.clientId != null ? (clientFirst.get(r.lead.clientId) ?? null) : null;
+    const mine = own == null ? toClient : toClient == null ? own : Math.min(own, toClient);
     const flow = flowFirst.get(r.lead.id) ?? null;
     return {
     ...r.lead,

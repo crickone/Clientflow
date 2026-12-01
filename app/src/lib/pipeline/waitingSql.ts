@@ -1,7 +1,7 @@
 /**
  * The SQL form of the "waiting" rule in waitingModel.ts, for counting in the
  * database instead of loading every lead: no sent lead message, no sent
- * follow-up flow message, not imported with nobody to chase here
+ * message to the linked client (leads.client_id), no sent follow-up flow message, not imported with nobody to chase here
  * (waitingModel.importedNotChased: from GoHighLevel, or a list imported with
  * follow-ups off), and (when lead_figures_since is set) created on or
  * after it. Column names are spelled
@@ -15,6 +15,8 @@ export function waitingConditions(sinceMs: number | null): SQL[] {
   const conds: SQL[] = [
     sql`NOT EXISTS (SELECT 1 FROM lead_messages lm WHERE lm.lead_id = "leads"."id" AND lm.direction = 'outbound' AND lm.sent_at IS NOT NULL)`,
     sql`NOT EXISTS (SELECT 1 FROM automation_queue aq WHERE aq.lead_id = "leads"."id" AND aq.kind = 'message' AND aq.status = 'sent' AND aq.sent_at IS NOT NULL)`,
+    // A sent message to the linked client is contact too (the client may own the lead's chat, lib/messaging/conversationOwner).
+    sql`NOT EXISTS (SELECT 1 FROM client_messages cm WHERE cm.client_id = "leads"."client_id" AND cm.direction = 'outbound' AND cm.sent_at IS NOT NULL)`,
     sql`COALESCE("leads"."source", '') <> 'gohighlevel'`,
     sql`COALESCE("leads"."import_quiet", 0) = 0`,
   ];

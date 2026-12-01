@@ -55,6 +55,7 @@ const requireLocal = createRequire(import.meta.url);
   const { countLeadsInEntryStage, listLeadsForBoard } = requireLocal("../leads") as typeof import("../leads");
   const { uncontactedEntryLeadCount } = requireLocal("../dashboard/metrics/salesQueries") as typeof import("../dashboard/metrics/salesQueries");
   const { readKey } = requireLocal("../settings") as typeof import("../settings");
+  const { eq } = requireLocal("drizzle-orm") as typeof import("drizzle-orm");
   const { resolveEntryStageId, listStages } = requireLocal("./stageRepo") as typeof import("./stageRepo");
   const { defaultPipelineId } = requireLocal("./pipelineRepo") as typeof import("./pipelineRepo");
   const { setKey } = requireLocal("../settings") as typeof import("../settings");
@@ -98,6 +99,16 @@ const requireLocal = createRequire(import.meta.url);
       mk("Old", { createdMs: nowMs - 60 * DAY });
       mk("Worked", { stageId: other.id });
       mk("Dm", { inboxOnly: true });
+      // Linked to a client who was messaged (the client may own the lead's chat): contacted.
+      const member = db.insert(schema.clients).values({ firstName: "Member", lastName: "Example", phone: "+353870000041" }).returning().get();
+      const linked = mk("Linked");
+      db.update(schema.leads).set({ clientId: member.id }).where(eq(schema.leads.id, linked.id)).run();
+      db.insert(schema.clientMessages).values({ clientId: member.id, direction: "outbound", channel: "whatsapp", content: "hi", sentAt: new Date(nowMs - DAY / 2) }).run();
+      // Linked to a client with only an unsent row: a client row with no sent_at is not contact, so still waiting.
+      const member2 = db.insert(schema.clients).values({ firstName: "Member", lastName: "Two", phone: "+353870000042" }).returning().get();
+      const linkedUnsent = mk("Linked unsent");
+      db.update(schema.leads).set({ clientId: member2.id }).where(eq(schema.leads.id, linkedUnsent.id)).run();
+      db.insert(schema.clientMessages).values({ clientId: member2.id, direction: "outbound", channel: "whatsapp", content: "draft" }).run();
 
       db.insert(schema.leadMessages).values([
         { leadId: messaged.id, direction: "outbound", channel: "sms", content: "hi", sentAt: new Date(nowMs - DAY / 2) },
@@ -118,14 +129,14 @@ const requireLocal = createRequire(import.meta.url);
       };
 
       // No lead_figures_since: the old lead still waits.
-      assert.equal(countLeadsInEntryStage(), 3, "waiting, draft only and old; not messaged, flow-messaged, imported, a quiet list import, other column or a DM");
-      assert.equal(modelCount(), 3, "the model marks the same three cards waiting");
-      assert.equal(uncontactedEntryLeadCount(), 3, "the SLA count applies the same exclusions");
+      assert.equal(countLeadsInEntryStage(), 4, "waiting, draft only, old and linked to an unmessaged client; not messaged, flow-messaged, linked to a messaged client, imported, a quiet list import, other column or a DM");
+      assert.equal(modelCount(), 4, "the model marks the same four cards waiting");
+      assert.equal(uncontactedEntryLeadCount(), 4, "the SLA count applies the same exclusions");
 
       setKey("lead_figures_since", new Date(nowMs - 30 * DAY).toISOString().slice(0, 10));
-      assert.equal(countLeadsInEntryStage(), 2, "a lead from before lead_figures_since is not waiting");
-      assert.equal(modelCount(), 2, "the model agrees once lead_figures_since is set");
-      assert.equal(uncontactedEntryLeadCount(), 2, "the SLA count agrees too");
+      assert.equal(countLeadsInEntryStage(), 3, "a lead from before lead_figures_since is not waiting");
+      assert.equal(modelCount(), 3, "the model agrees once lead_figures_since is set");
+      assert.equal(uncontactedEntryLeadCount(), 3, "the SLA count agrees too");
     });
     console.log("waitingModel.test.ts: ok");
   } finally {

@@ -1,7 +1,7 @@
 /**
  * The "waiting" rule: a lead is waiting for its first message when nobody
- * has messaged them yet (a sent lead message or a sent follow-up flow
- * message), unless they were imported with nobody to chase here (see
+ * has messaged them yet (a sent lead message, a sent message to the client
+ * the lead is linked to, or a sent follow-up flow message), unless they were imported with nobody to chase here (see
  * importedNotChased) or came in before the business started running its
  * leads here (setting lead_figures_since). The board's speed-to-lead timer
  * (components/pipeline/LeadCard.tsx) and the sidebar's Leads badge
@@ -11,7 +11,7 @@
 import { zonedTimeToUtc } from "../leadFlows/sendingWindow";
 
 export type WaitingLead = {
-  /** Epoch ms of the first sent outbound message (lead message or flow message), or null. */
+  /** Epoch ms of the first sent outbound message (lead message, linked client's message or flow message), or null. */
   firstOutboundAt: number | null;
   source: string | null;
   /** leads.import_quiet: imported from a list with follow-ups off. */
