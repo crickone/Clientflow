@@ -1,6 +1,5 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { leadMessages, leads, pipelineStages } from "@/lib/db/schema";
@@ -15,6 +14,7 @@ import { draftFollowup } from "@/lib/ai/draftFollowup";
 import { offerableSlots } from "@/lib/scheduling/availability";
 import { bookConsultation } from "@/lib/scheduling/bookConsultation";
 import { fenceUntrusted, tdb, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
 /**
  * Sales-agent tools: leads listing/health, a no-send draft helper, and three
@@ -39,12 +39,12 @@ const leadName = (l: { firstName: string | null; lastName: string | null }) =>
 
 // ─── Tool schemas (what the model sees) ──────────────────────────────────────
 
-export const SALES_TOOLS: Anthropic.Tool[] = [
-  {
+export const SALES_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "list_leads",
     description:
       "List pipeline leads with their pipeline stage, name, contact details, last-touch date and lead score (readiness to buy out of 100, with a suggested next step: book, call, message, wait or close; null when not scored yet). Optionally filter to a single stage, or sort hottest first. Use for 'who's in the pipeline' / 'who should I call today' / 'show me hot leads' etc.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         stage: {
@@ -57,32 +57,41 @@ export const SALES_TOOLS: Anthropic.Tool[] = [
         sort: { type: "string", enum: ["recent", "hottest"], description: "recent (default): most recently active first. hottest: highest lead score first." },
       },
     },
-  },
-  {
+    category: "leads",
+    stepLabel: "Checking the pipeline",
+    run: (ctx, input) => listLeadsTool(ctx, input),
+  }),
+  defineTool({
     name: "get_lead_health",
     description:
       "Health check for a single lead: current pipeline stage, days since the last contact/touch, and a snippet of their most recent inbound message (if any). Use before deciding whether/how to follow up.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: { leadId: { type: "integer", description: "The lead's id (see list_leads)." } },
       required: ["leadId"],
     },
-  },
-  {
+    category: "leads",
+    stepLabel: "Checking lead health",
+    run: (ctx, input) => getLeadHealthTool(ctx, input),
+  }),
+  defineTool({
     name: "draft_lead_reply",
     description:
       "Draft a follow-up message to a lead based on their details and conversation history. Returns ONLY a suggested draft — it does NOT send anything. Show the draft to the user and get explicit approval before calling send_whatsapp.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: { leadId: { type: "integer", description: "The lead's id." } },
       required: ["leadId"],
     },
-  },
-  {
+    category: "leads",
+    stepLabel: "Drafting a reply",
+    run: (ctx, input) => draftLeadReplyTool(ctx, input),
+  }),
+  defineTool({
     name: "send_whatsapp",
     description:
       "Send a WhatsApp text message to a lead. ONLY call this when the user has explicitly asked to SEND (not just draft) — show them the exact text first and get a clear go-ahead.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         leadId: { type: "integer", description: "The lead's id." },
@@ -90,12 +99,16 @@ export const SALES_TOOLS: Anthropic.Tool[] = [
       },
       required: ["leadId", "text"],
     },
-  },
-  {
+    category: "messaging",
+    stepLabel: "Sending the WhatsApp",
+    write: { label: "Send WhatsApp", summarize: ({ v, who }) => `Send a WhatsApp to ${who || `lead #${v("leadId") || "?"}`}${v("text") ? ` — “${v("text")}”` : ""}` },
+    run: (ctx, input) => sendWhatsappTool(ctx, input),
+  }),
+  defineTool({
     name: "send_dm_reply",
     description:
       "Reply to a lead's or client's Facebook Messenger or Instagram DM conversation (whichever they last wrote on). Meta only allows replies: within 24 hours of their last message, or up to 7 days for a reply a person has approved; after that it fails until they write again. ONLY call this when the user has explicitly asked to SEND, with the exact text shown first.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         contactType: { type: "string", enum: ["lead", "client"], description: "Whether the contact is a lead or a client." },
@@ -104,12 +117,15 @@ export const SALES_TOOLS: Anthropic.Tool[] = [
       },
       required: ["contactType", "contactId", "text"],
     },
-  },
-  {
+    category: "messaging",
+    write: { label: "Send DM reply", summarize: ({ v }) => `Reply on Messenger/Instagram to ${v("contactType") || "contact"} #${v("contactId") || "?"}${v("text") ? ` — “${v("text")}”` : ""}` },
+    run: (ctx, input) => sendDmReplyTool(ctx, input),
+  }),
+  defineTool({
     name: "set_lead_stage",
     description:
       "Manually set a lead's pipeline stage (bypasses the normal forward-only auto-advance — use to correct a stage or mark it Lost/Lapsed). Confirm with the user first.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         leadId: { type: "integer", description: "The lead's id." },
@@ -122,12 +138,16 @@ export const SALES_TOOLS: Anthropic.Tool[] = [
       },
       required: ["leadId", "stage"],
     },
-  },
-  {
+    category: "leads",
+    stepLabel: "Updating the pipeline stage",
+    write: { label: "Change lead stage", summarize: ({ v, who }) => `Move ${who || `lead #${v("leadId") || "?"}`} to "${v("stage") || "a new stage"}"` },
+    run: (ctx, input) => setLeadStageTool(ctx, input),
+  }),
+  defineTool({
     name: "log_lead_touch",
     description:
       "Record that a lead was contacted outside the system (e.g. a phone call or in-person chat) — logs a timestamped note on their timeline without sending a message.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         leadId: { type: "integer", description: "The lead's id." },
@@ -140,28 +160,37 @@ export const SALES_TOOLS: Anthropic.Tool[] = [
       },
       required: ["leadId"],
     },
-  },
-  {
+    category: "leads",
+    stepLabel: "Logging a touch",
+    write: { label: "Log lead touch", summarize: ({ v, who }) => `Log a touch for ${who || `lead #${v("leadId") || "?"}`}` },
+    run: (ctx, input) => logLeadTouchTool(ctx, input),
+  }),
+  // A read: the agent must be free to check the diary without an approval
+  // round-trip, or it cannot hold a conversation. Its partner book_consultation
+  // writes the appointment and converts the lead, so it is gated.
+  defineTool({
     name: "offer_slots",
     description:
       "Look at the real diary and return appointment times that are actually free. READ-ONLY — books nothing. " +
       "Call this before offering a lead any time: never invent, guess or repeat a previously offered slot, because " +
       "the diary moves. Returns times already spread across different days, in Europe/Dublin.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         count: { type: "integer", description: "How many times to offer. Two is usually right; three at most." },
       },
     },
-  },
-  {
+    category: "booking",
+    run: (ctx, input) => offerSlotsTool(ctx, input),
+  }),
+  defineTool({
     name: "book_consultation",
     description:
       "Book a lead into a free slot. Converts the lead to a client, creates the appointment and moves them to the " +
       "booked stage. Only call with a date and time that came back from offer_slots AND that the lead has agreed to. " +
       "If the slot was taken in the meantime this returns slot_taken and books nothing — call offer_slots again and " +
       "offer the lead the new times.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         leadId: { type: "integer", description: "The lead's id." },
@@ -171,8 +200,14 @@ export const SALES_TOOLS: Anthropic.Tool[] = [
       },
       required: ["leadId", "date", "startTime"],
     },
-  }
-];
+    category: "booking",
+    write: {
+      label: "Book consultation",
+      summarize: ({ v, who }) =>
+        `Book ${who || `lead #${v("leadId") || "?"}`} in for ${v("date") || "a date"} at ${v("startTime") || "a time"}`,
+    },
+    run: (ctx, input) => bookConsultationTool(ctx, input),
+  })];
 
 // ─── Executors ───────────────────────────────────────────────────────────────
 // Read tools (list_leads, get_lead_health, draft_lead_reply) scope explicitly

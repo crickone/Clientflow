@@ -1,6 +1,5 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
@@ -14,6 +13,7 @@ import { getCarousel } from "@/lib/image/carousels";
 import { getSiteBlogPost, listSiteBlogPosts, setPublishState } from "@/lib/cms/blog";
 import { resolveSite } from "@/lib/agents/tools.marketing";
 import type { ToolContext, ToolResult } from "@/lib/agents/toolKit";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
 /**
  * Scheduling from the chat: book a post or an email send for a time the
@@ -91,12 +91,12 @@ export function formatDublin(ms: number): string {
 
 // ─── Tool schemas (what the model sees) ──────────────────────────────────────
 
-export const SCHEDULE_TOOLS: Anthropic.Tool[] = [
-  {
+export const SCHEDULE_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "schedule_social_post",
     description:
       "Book a finished Content Studio post (from create_social_post / list_social_posts) to go out on Facebook and/or Instagram at a date and time. The post is published automatically at that time through the business's connected Facebook Page (and its linked Instagram account); if no Page is connected yet it waits in the schedule, clearly labelled, and goes out once one is connected in Settings > Integrations > Facebook. Only schedule posts the operator has approved the time for.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         postId: { type: "integer", description: "The design's id (list_social_posts / create_social_post)." },
@@ -107,12 +107,15 @@ export const SCHEDULE_TOOLS: Anthropic.Tool[] = [
       },
       required: ["postId", "when"],
     },
-  },
-  {
+    category: "content",
+    write: { label: "Schedule social post", summarize: ({ v }) => { const when = parseWhen(v("when")); return `Schedule ${v("name") ? `"${v("name")}"` : `post #${v("postId") || "?"}`} to go out${when ? ` on ${formatDublin(when.getTime())}` : " on social"}`; } },
+    run: (ctx, input) => scheduleSocialPostTool(ctx, input),
+  }),
+  defineTool({
     name: "publish_social_post",
     description:
       "Post a finished Content Studio post (from create_social_post / list_social_posts) to Facebook and/or Instagram RIGHT NOW through the business's connected Page and its linked Instagram. Use it only when the operator asks for the post to go out now; for any later time use schedule_social_post. The post must show postable: true in list_social_posts. The result says whether it went out; it is recorded in the schedule history either way.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         postId: { type: "integer", description: "The design's id (list_social_posts / create_social_post)." },
@@ -122,12 +125,15 @@ export const SCHEDULE_TOOLS: Anthropic.Tool[] = [
       },
       required: ["postId"],
     },
-  },
-  {
+    category: "content",
+    write: { label: "Publish social post now", summarize: ({ v }) => `Post ${v("name") ? `"${v("name")}"` : `design #${v("postId") || "?"}`} to social now` },
+    run: (ctx, input) => publishSocialPostTool(ctx, input),
+  }),
+  defineTool({
     name: "schedule_email_campaign",
     description:
       "Book an email campaign draft (e.g. one of a launched campaign kit's three emails, ids from launch_campaign; or any draft in Email campaigns) to send at a date and time. At that time the real send runs with its usual checks (verified sending domain, credits, audience); if a check fails the campaign goes back to draft with the reason recorded. Only schedule a send the operator has approved the time for.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         emailCampaignId: { type: "integer", description: "The email campaign's id." },
@@ -136,12 +142,15 @@ export const SCHEDULE_TOOLS: Anthropic.Tool[] = [
       },
       required: ["emailCampaignId", "when"],
     },
-  },
-  {
+    category: "content",
+    write: { label: "Schedule email send", summarize: ({ v }) => { const when = parseWhen(v("when")); return `Send ${v("name") ? `"${v("name")}"` : `email campaign #${v("emailCampaignId") || "?"}`}${when ? ` on ${formatDublin(when.getTime())}` : " at the scheduled time"}`; } },
+    run: (ctx, input) => scheduleEmailCampaignTool(ctx, input),
+  }),
+  defineTool({
     name: "schedule_blog_post",
     description:
       "Book a finished blog post to go live on the website at a date and time. The post stays invisible to visitors until then and publishes itself at that moment. Use this instead of publish_blog_post whenever the operator wants it live later — publish_blog_post puts it live immediately. Only schedule a time the operator has approved.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         postId: { type: "integer", description: "The blog post's id (from save_blog_post, or the campaign launch summary)." },
@@ -150,11 +159,14 @@ export const SCHEDULE_TOOLS: Anthropic.Tool[] = [
       },
       required: ["postId", "when"],
     },
-  },
-  {
+    category: "content",
+    write: { label: "Schedule blog post", summarize: ({ v }) => { const when = parseWhen(v("when")); return `Put blog post #${v("postId") || "?"} live${when ? ` on ${formatDublin(when.getTime())}` : " at the scheduled time"}`; } },
+    run: (ctx, input) => scheduleBlogPostTool(ctx, input),
+  }),
+  defineTool({
     name: "cancel_scheduled_item",
     description: "Take a scheduled social post, email send or blog post off the schedule. A cancelled email goes back to draft; a cancelled social post stays in Content Studio; a cancelled blog post goes back to a draft and stays unpublished.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         kind: { type: "string", enum: ["post", "email", "blog"] },
@@ -163,13 +175,19 @@ export const SCHEDULE_TOOLS: Anthropic.Tool[] = [
       },
       required: ["kind", "id"],
     },
-  },
-  {
+    category: "content",
+    write: { label: "Cancel scheduled item", summarize: ({ v }) => `Cancel the scheduled ${v("kind") || "item"}${v("name") ? ` "${v("name")}"` : ""}` },
+    run: (ctx, input) => cancelScheduledItemTool(ctx, input),
+  }),
+  defineTool({
     name: "list_schedule",
     description:
       "Everything booked for a time, soonest first: scheduled social posts (with whether posting is connected yet), scheduled email sends, scheduled blog posts, and how many nurture-sequence messages are still to go (waitingForFollowUpOn: of those, how many wait for a follow-up that is switched off). Also lists email campaign drafts that could be scheduled. Use before scheduling, and to answer 'what's going out this week'.",
-    input_schema: { type: "object", properties: {} },
-  },
+    inputSchema: { type: "object", properties: {} },
+    category: "content",
+    stepLabel: "Checking the schedule",
+    run: (ctx, input) => listScheduleTool(ctx, input),
+  }),
 ];
 
 // ─── Executors ───────────────────────────────────────────────────────────────

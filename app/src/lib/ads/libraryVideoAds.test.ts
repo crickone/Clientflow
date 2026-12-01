@@ -535,8 +535,7 @@ function ok(name: string, cond: boolean) {
     ok("mapLimit: three at most, order kept", peak === 3 && doubled.join(",") === "2,4,6,8,10,12,14");
 
     // ── long ad writes are approved in the chat only ──
-    const { CHAT_ONLY_WRITE_TOOLS } = requireLocal("../assistant/chatOnlyTools") as typeof import("../assistant/chatOnlyTools");
-    ok("execute route refuses the video ad tool", CHAT_ONLY_WRITE_TOOLS.has("add_video_ad_to_ad_set") && CHAT_ONLY_WRITE_TOOLS.has("add_ad_to_campaign"));
+    ok("execute route refuses the video ad tool", tools.outsideChatRefusal("add_video_ad_to_ad_set") !== null && tools.outsideChatRefusal("add_ad_to_campaign") !== null);
 
     // ── copyCreative, pure ──
     const lead = copy.copyableCreative({ object_story_spec: { page_id: "1", video_data: { message: "m", title: "t", call_to_action: { type: "SIGN_UP", value: { lead_gen_form_id: "42" } } } } });

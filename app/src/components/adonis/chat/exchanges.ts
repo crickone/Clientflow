@@ -10,7 +10,7 @@ import type { ConvArtifact, ConvMessage } from "@/lib/agents/conversationModel";
 import type { LivePhase } from "@/lib/agents/liveEvents";
 import { splitAttachments } from "@/components/messaging/chatText";
 import { splitFollowups } from "./followups";
-import { toolLabel } from "./toolLabels";
+import { toolLabel, type ToolLabels } from "./toolLabels";
 
 export type ExchangeReply = { index: number; message: ConvMessage; body: string };
 
@@ -65,8 +65,8 @@ export type StepRow = { key: string; label: string; state: "running" | "done" };
  * start, then every tool is ticked and "Writing the answer" spins. Without a
  * phase from the stream (polling), the latest tool is taken as running.
  */
-export function stepRows(tools: string[], live: boolean, phase: LivePhase | null): StepRow[] {
-  const rows: StepRow[] = tools.map((t, i) => ({ key: `t${i}`, label: toolLabel(t), state: "done" }));
+export function stepRows(tools: string[], live: boolean, phase: LivePhase | null, labels: ToolLabels): StepRow[] {
+  const rows: StepRow[] = tools.map((t, i) => ({ key: `t${i}`, label: toolLabel(t, labels), state: "done" }));
   if (!live || rows.length === 0) return rows;
   if (phase === "writing") return [...rows, { key: "write", label: "Writing the answer", state: "running" }];
   rows[rows.length - 1] = { ...rows[rows.length - 1], state: "running" };

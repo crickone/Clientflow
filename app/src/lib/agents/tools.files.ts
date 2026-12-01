@@ -1,11 +1,11 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
-
 import { readLibraryFile } from "@/lib/files/libraryFile";
 import { importProgramFromLibraryFile, type ImportResult } from "@/lib/workoutImport/convert";
 import type { ProgramInput } from "@/lib/workoutModel";
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
+import { defineTool, summarizeDefinition, type ToolDefinition } from "@/lib/agents/toolDefinition";
+import { COACHING_TOOLS } from "@/lib/agents/tools.coaching";
 
 /**
  * Reading a file the operator attached in the chat (or that sits in the
@@ -15,12 +15,12 @@ import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/
  * from anywhere, so they are fenced as untrusted data like an inbound email.
  */
 
-export const FILES_TOOLS: Anthropic.Tool[] = [
-  {
+export const FILES_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "read_attached_file",
     description:
       "Read a spreadsheet (.xlsx, .csv) or text file (.txt, .md, .json) that the operator attached in the chat or that is in the library, and return its cells as text. A chat message that carries a file ends with a line like [Attached to the library: \"name\" \u2014 file #12]; pass that number as fileId before you answer about the file. Large spreadsheets come back cut off at a size limit with a note saying where; call again with sheet, fromRow and toRow to read the rest. It cannot read PDF, Word or PowerPoint files, and it does not change anything.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         fileId: { type: "integer", description: "The number after # in the attachment line." },
@@ -30,19 +30,26 @@ export const FILES_TOOLS: Anthropic.Tool[] = [
       },
       required: ["fileId"],
     },
-  },
-  {
+    category: "general",
+    stepLabel: "Reading the file",
+    run: (ctx, input) => readAttachedFileTool(ctx, input),
+  }),
+  defineTool({
     name: "draft_program_from_file",
     description:
       "Copy a coach's training program from a spreadsheet (.xlsx, .csv) the operator attached in the chat into a workout program: weeks, days and exercises with sets, reps, load, rest and notes exactly as the sheet has them. Pass the number after # in the attachment line as fileId. Use it when the operator asks to build, import or copy a program from the file. It takes about a minute. It saves nothing itself: it hands back a create_workout_program card for the operator to approve, and lists anything in the sheet it could not place.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         fileId: { type: "integer", description: "The number after # in the attachment line." },
       },
       required: ["fileId"],
     },
-  },
+    category: "coaching",
+    stepLabel: "Reading the program",
+    run: (ctx, input) =>
+      draftProgramFromFileTool(ctx, input, { summarize: (_name, writeInput) => summarizeDefinition(COACHING_TOOLS.create_workout_program, writeInput) }),
+  }),
 ];
 
 function optionalRow(v: unknown): number | undefined {
@@ -82,7 +89,7 @@ const MAX_UNPLACED_LINES = 30;
 const MAX_UNPLACED_CHARS = 300;
 
 export type DraftProgramDeps = {
-  /** The pending write's card line: assistant/tools passes summarizeToolAction (this file cannot import it back). */
+  /** The pending write's card line: create_workout_program's own card (its definition in tools.coaching.ts). */
   summarize: (name: string, input: Record<string, unknown>) => string;
   /** The sheet-to-program converter. A seam for tests; defaults to the real, metered one. */
   importProgram?: (fileId: number) => Promise<ImportResult>;

@@ -8,6 +8,7 @@ import { AdApprovalPreview } from "@/components/ads/AdApprovalPreview";
 import type { ConvMessage } from "@/lib/agents/conversationModel";
 import { actionChanges, campaignAction } from "./approvalModel";
 import { toolLabel } from "./toolLabels";
+import { useToolLabels } from "./ToolLabelsContext";
 
 type Pending = NonNullable<ConvMessage["pending"]>;
 
@@ -31,6 +32,7 @@ export type ApprovalCardProps = {
  * and a preview of any ad it would save.
  */
 export function ApprovalCard({ pending, busy, canApprove, onApprove, onApproveAll, onCancel, onChange }: ApprovalCardProps) {
+  const labels = useToolLabels();
   const [changing, setChanging] = useState(false);
   const [tweak, setTweak] = useState("");
   const approving = pending.status === "approving";
@@ -52,8 +54,8 @@ export function ApprovalCard({ pending, busy, canApprove, onApprove, onApproveAl
         const { changes, more } = actionChanges(a);
         return (
           <div className="ax-act" key={`a${i}`}>
-            <div className="ax-act-t">{a.summary || toolLabel(a.name)}</div>
-            <div className="ax-act-m">{toolLabel(a.name)}</div>
+            <div className="ax-act-t">{a.summary || toolLabel(a.name, labels)}</div>
+            <div className="ax-act-m">{toolLabel(a.name, labels)}</div>
             {changes.map((c, k) => (
               <div className="ax-diff" key={`d${k}`}>
                 <s>{c.from}</s> <b>{c.to}</b>

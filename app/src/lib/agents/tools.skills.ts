@@ -1,9 +1,8 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
-
 import { skillBodyByName } from "./skills";
 import type { ToolContext, ToolResult } from "./toolKit";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
 /**
  * Reading a skill the agent decided it needs.
@@ -19,12 +18,12 @@ import type { ToolContext, ToolResult } from "./toolKit";
  * surely as on a campaign build. An on-demand skill costs its name and
  * description until a job actually needs it, and then costs its body once.
  */
-export const SKILL_TOOLS: Anthropic.Tool[] = [
-  {
+export const SKILL_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "load_skill",
     description:
       "Read the full instructions for one of the skills listed under AVAILABLE SKILLS in your system prompt. Call this BEFORE starting work the skill covers — a design skill before you write a page, a writing skill before you draft copy — not afterwards to check. Returns the skill's text; it changes nothing.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         name: {
@@ -34,7 +33,10 @@ export const SKILL_TOOLS: Anthropic.Tool[] = [
       },
       required: ["name"],
     },
-  },
+    category: "general",
+    stepLabel: "Reading a skill",
+    run: (ctx, input) => loadSkillTool(ctx, ctx.agentKey ?? "orchestrator", input),
+  }),
 ];
 
 export function loadSkillTool(
