@@ -216,6 +216,8 @@ export function leadIdForClient(clientId: number): number | null {
 export interface LeadReply {
   text: string;
   messageId?: number;
+  /** Which table messageId is in: a lead's reply can be stored on its client (lib/messaging/conversationOwner). Default "lead". */
+  messageOwner?: "lead" | "client";
   channel?: string;
 }
 
@@ -239,8 +241,14 @@ export function onInboundFromLead(leadId: number, reply?: LeadReply): void {
 }
 
 /** The inbox triage has read a lead's message: settles a waiting Thinking about it reply check. */
-export function onLeadReplyTriaged(leadId: number, messageId: number, triage: { category: string; priority?: string | null }): void {
-  const check = takeReplyCheck(leadId, messageId);
+export function onLeadReplyTriaged(
+  leadId: number,
+  messageId: number,
+  triage: { category: string; priority?: string | null },
+  /** Which table messageId is in (the lead's reply may be stored on its client). */
+  messageOwner: "lead" | "client" = "lead",
+): void {
+  const check = takeReplyCheck(leadId, messageId, messageOwner);
   if (!check) return;
   resolveThinkingReply(leadId, check.text, isPositiveReply(triage));
 }

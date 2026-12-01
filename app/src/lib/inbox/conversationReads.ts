@@ -7,6 +7,7 @@ import { readKey } from "@/lib/settings";
 import { conversationReads } from "@/lib/db/schema";
 import { chatBucket, inboxChannel } from "./chatFlags";
 import { inUnreadView } from "./emailDisplay";
+import { personMessagesSql, personReadsSql } from "@/lib/messaging/conversationOwner";
 
 /**
  * Read markers for WhatsApp / Messenger / Instagram conversations (D6). Staff
@@ -69,54 +70,25 @@ export function readMarkers(): Map<string, number> {
 }
 
 /**
- * SQL for every lead / client message row with the conversation it belongs
- * to: a lead linked to a client counts as the client's conversation
- * (lib/messaging/conversationOwner), so one person is one conversation.
- * Columns: kind ('lead' | 'client'), owner_id, src ('lead' | 'client'), id,
- * direction, channel, created_at, at (sent_at, else created_at), ai_category.
- */
-export const PERSON_MESSAGES_SQL = sql.raw(`
-  SELECT 'client' AS kind, m.client_id AS owner_id, 'client' AS src, m.id, m.direction, m.channel,
-         m.created_at, coalesce(m.sent_at, m.created_at) AS at, m.ai_category
-  FROM client_messages m
-  UNION ALL
-  SELECT CASE WHEN c.id IS NULL THEN 'lead' ELSE 'client' END, coalesce(c.id, m.lead_id), 'lead', m.id, m.direction, m.channel,
-         m.created_at, coalesce(m.sent_at, m.created_at), m.ai_category
-  FROM lead_messages m
-  LEFT JOIN leads l ON l.id = m.lead_id
-  LEFT JOIN clients c ON c.id = l.client_id
-`);
-
-/** Read markers keyed the same way: a read under a linked lead counts for its client. */
-const PERSON_READS_SQL = sql.raw(`
-  SELECT CASE WHEN r.owner_type = 'lead' AND c.id IS NOT NULL THEN 'client' ELSE r.owner_type END AS kind,
-         CASE WHEN r.owner_type = 'lead' AND c.id IS NOT NULL THEN c.id ELSE r.owner_id END AS owner_id,
-         r.read_at
-  FROM conversation_reads r
-  LEFT JOIN leads l ON r.owner_type = 'lead' AND l.id = r.owner_id
-  LEFT JOIN clients c ON c.id = l.client_id
-`);
-
-/**
  * Chats the inbox's Unread view lists: the latest inbound message is newer
  * than the read marker (the same rule as chatFlags().unread), and the chat is
  * in the people pile (chatBucket, from the latest inbound message's AI
- * category, so spam is left out). One person is one chat (a linked lead's
- * messages and reads count for its client). The unread test runs in SQL, so
+ * category, so spam is left out). One person is one chat (a lead whose chat
+ * its client owns counts for the client, lib/messaging/conversationOwner). The unread test runs in SQL, so
  * only unread chats leave the database and the nav badge never loads the
  * message list.
  */
 export function countUnreadChats(): number {
   const since = readTrackingStartedAt();
   const rows = db.all<{ cat: string | null }>(sql`
-    WITH pm AS (${PERSON_MESSAGES_SQL}),
+    WITH pm AS (${personMessagesSql()}),
     inbound AS (
       SELECT kind, owner_id, ai_category, created_at, src,
              row_number() OVER (PARTITION BY kind, owner_id ORDER BY created_at DESC, src = 'client' DESC, id DESC) AS rn
       FROM pm WHERE direction = 'inbound'
     ),
     reads AS (
-      SELECT kind, owner_id, max(read_at) AS read_at FROM (${PERSON_READS_SQL}) GROUP BY kind, owner_id
+      SELECT kind, owner_id, max(read_at) AS read_at FROM (${personReadsSql()}) GROUP BY kind, owner_id
     )
     SELECT i.ai_category AS cat
     FROM inbound i

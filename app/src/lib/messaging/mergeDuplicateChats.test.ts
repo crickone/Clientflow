@@ -21,6 +21,7 @@ import * as schema from "@/lib/db/schema";
 import { makeScratchTenant } from "@/lib/leadFlows/testing/harness";
 
 const SLUG = "merge-chats-test";
+const PHOTO = '[{"kind":"image","file":"0123456789abcdef0123456789abcdef.jpg","mime":"image/jpeg"}]';
 const dir = path.join(process.cwd(), "data", "tenants", SLUG);
 fs.rmSync(dir, { recursive: true, force: true });
 const scratch = makeScratchTenant(SLUG);
@@ -45,8 +46,10 @@ function runScript(apply: boolean): { status: number | null; out: string } {
   const at = (ms: number) => new Date(ms);
   try {
     const ids = await runWithTenant(scratch.tid, async () => {
-      const client = db.insert(schema.clients).values({ firstName: "Client", lastName: "Example", phone: "+353870000002" }).returning().get();
+      const client = db.insert(schema.clients).values({ firstName: "Client", lastName: "Example", phone: "+353870000001" }).returning().get();
       const linked = db.insert(schema.leads).values({ source: "ghl", firstName: "Client", phone: "087 000 0001", clientId: client.id }).returning().get();
+      // Linked under a different number: its own chat, left alone.
+      const elsewhere = db.insert(schema.leads).values({ source: "facebook", firstName: "Client", phone: "087 000 0008", clientId: client.id }).returning().get();
       const solo = db.insert(schema.leads).values({ source: "whatsapp", firstName: "Solo", phone: "087 000 0003" }).returning().get();
       const chat = (i: number, dir: "inbound" | "outbound", id: string | null, text: string, channel: "whatsapp" | "messenger" = "whatsapp") => ({
         direction: dir,
@@ -56,9 +59,13 @@ function runScript(apply: boolean): { status: number | null; out: string } {
         sentAt: at(now - (10 - i) * H),
         createdAt: at(now - (10 - i) * H),
       });
+      db.insert(schema.leadMessages).values({ leadId: elsewhere.id, ...chat(1, "inbound", "in-1", "Hi there") }).run();
       const both = [chat(1, "inbound", "in-1", "Hi there"), chat(2, "outbound", "out-1", "Hello"), chat(3, "inbound", null, "Thanks")];
       db.insert(schema.clientMessages).values(both.map((m) => ({ clientId: client.id, ...m }))).run();
-      db.insert(schema.leadMessages).values(both.map((m) => ({ leadId: linked.id, ...m }))).run();
+      // The lead's copy of "Hello" has the photo and the AI read the client's copy lacks.
+      db.insert(schema.leadMessages).values(both.map((m) => ({ leadId: linked.id, ...m, ...(m.providerMessageId === "out-1" ? { media: PHOTO, aiCategory: "booking" as const, aiTriagedAt: at(now) } : {}) }))).run();
+      // Two alike id-less messages on the lead alone: two messages, both move.
+      db.insert(schema.leadMessages).values([{ leadId: linked.id, ...chat(3.5, "inbound", null, "ok") }, { leadId: linked.id, ...chat(3.5, "inbound", null, "ok") }]).run();
       db.insert(schema.leadMessages).values([
         { leadId: linked.id, ...chat(4, "outbound", "lead-page-1", "Sent from the lead page"), aiCategory: "booking" as const },
         { leadId: linked.id, ...chat(5, "inbound", "dm-1", "On Messenger", "messenger") },
@@ -78,7 +85,7 @@ function runScript(apply: boolean): { status: number | null; out: string } {
         { ownerType: "lead", ownerId: linked.id, tagId: t2.id },
         { ownerType: "client", ownerId: client.id, tagId: t2.id },
       ]).run();
-      return { client: client.id, linked: linked.id, solo: solo.id };
+      return { client: client.id, linked: linked.id, solo: solo.id, elsewhere: elsewhere.id };
     });
 
     const snapshot = () =>
@@ -86,6 +93,7 @@ function runScript(apply: boolean): { status: number | null; out: string } {
         lead: db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, ids.linked)).all(),
         client: db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, ids.client)).all(),
         solo: db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, ids.solo)).all(),
+        elsewhere: db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, ids.elsewhere)).all(),
         thread: conversationMessages({ type: "client", id: ids.client }).map((m) => `${m.direction}|${m.channel}|${m.content}`),
         contacts: db.select().from(schema.socialContacts).all(),
         reads: db.select().from(schema.conversationReads).all(),
@@ -96,8 +104,9 @@ function runScript(apply: boolean): { status: number | null; out: string } {
     // ── dry run ──
     const dry = runScript(false);
     ok(dry.status === 0, `dry run exits cleanly: ${dry.out}`);
-    ok(/chat messages to move to the client: 2/.test(dry.out), "dry run: 2 to move (the lead page send and the Messenger message)");
+    ok(/chat messages to move to the client: 4/.test(dry.out), "dry run: 4 to move (the lead page send, the Messenger message, two alike id-less messages)");
     ok(/duplicate chat messages to delete from the lead: 3/.test(dry.out), "dry run: 3 duplicates (two by id, one by the fallback key)");
+    ok(/client copies to fill in from the lead's copy \(files, AI triage\): 1/.test(dry.out), "dry run: one client copy to fill in");
     ok(/Messenger \/ Instagram contacts to re-point: 1/.test(dry.out) && /read markers to re-point: 1/.test(dry.out) && /conversation tags to re-point: 2/.test(dry.out), "dry run: contacts, reads and tags counted");
     ok(!/Hi there|Client|087/.test(dry.out), "counts only: no names, numbers or message text");
     ok(JSON.stringify(snapshot()) === JSON.stringify(before), "dry run writes nothing");
@@ -109,11 +118,16 @@ function runScript(apply: boolean): { status: number | null; out: string } {
     const backups = fs.readdirSync(path.join(dir, "backups"));
     ok(backups.length === 1 && backups[0].startsWith(`merge-duplicate-chats-${SLUG}-`), "a backup was written");
     const backup = JSON.parse(fs.readFileSync(path.join(dir, "backups", backups[0]), "utf8"));
-    ok(backup.leads[0].movedLeadMessages.length === 2 && backup.leads[0].deletedLeadMessages.length === 3, "the backup holds every moved and deleted row");
+    ok(backup.leads.length === 1 && backup.leads[0].movedLeadMessages.length === 4 && backup.leads[0].deletedLeadMessages.length === 3, "the backup holds every moved and deleted row");
+    ok(backup.leads[0].filledClientMessages.length === 1 && backup.leads[0].filledClientMessages[0].before.media === null, "and the client row as it was before it was filled in");
 
     const after = snapshot();
     ok(after.lead.map((m) => m.content).sort().join("|") === "Draft|Our prices", "the lead keeps only its email and its unsent draft");
-    ok(after.client.length === before.client.length + 2, "the client gained the two messages it lacked");
+    ok(after.client.length === before.client.length + 4, "the client gained the four messages it lacked");
+    ok(after.client.filter((m) => m.content === "ok").length === 2, "both alike id-less messages, not one");
+    const hello = after.client.find((m) => m.providerMessageId === "out-1")!;
+    ok(hello.media === PHOTO && hello.aiCategory === "booking" && hello.aiTriagedAt != null, "the client's copy took the lead copy's photo and AI read");
+    ok(JSON.stringify(after.elsewhere) === JSON.stringify(before.elsewhere), "a linked lead under another number keeps its chat");
     const moved = after.client.find((m) => m.providerMessageId === "lead-page-1");
     ok(!!moved && moved.aiCategory === "booking" && moved.direction === "outbound" && moved.sentAt?.getTime() === before.lead.find((m) => m.providerMessageId === "lead-page-1")!.sentAt?.getTime(), "a moved message keeps its columns");
     ok(JSON.stringify(after.thread) === JSON.stringify(before.thread), "the person's thread reads the same");

@@ -22,7 +22,7 @@ export const REPLY_CHECK_FALLBACK_MS = 15 * 60_000;
 export const THINKING_NURTURE_AFTER_MS = 7 * 86_400_000;
 
 /** Start a reply check when the lead is in Thinking about it with its flow on. True when one started. */
-export function beginThinkingReplyCheck(leadId: number, inThinkingColumn: boolean, reply?: { text: string; messageId?: number }): boolean {
+export function beginThinkingReplyCheck(leadId: number, inThinkingColumn: boolean, reply?: { text: string; messageId?: number; messageOwner?: "lead" | "client" }): boolean {
   if (!inThinkingColumn) return false;
   if (!getFlowDefinition(THINKING_FLOW).enabled) return false;
   const run = activeRun(leadId, THINKING_FLOW);
@@ -48,21 +48,32 @@ export function beginThinkingReplyCheck(leadId: number, inThinkingColumn: boolea
       channel: "chat",
       body: "Reply check",
       dueAt: new Date(now + REPLY_CHECK_FALLBACK_MS),
-      payload: JSON.stringify({ text: reply?.text ?? "", messageId: reply?.messageId }),
+      // The message's table too: a lead message and a client message can share an id.
+      payload: JSON.stringify({ text: reply?.text ?? "", messageId: reply?.messageId, ...(reply?.messageId != null ? { messageOwner: reply.messageOwner ?? "lead" } : {}) }),
     })
     .run();
   return true;
 }
 
-/** Settle the reply check for this message (or the oldest one). Returns what they said, or null when none is waiting. */
-export function takeReplyCheck(leadId: number, messageId?: number): { text: string } | null {
+/**
+ * Settle the reply check for this message (or the oldest one). The message is
+ * matched by id and by its table (a check from before the table was stored
+ * counts as a lead message). Returns what they said, or null when none is waiting.
+ */
+export function takeReplyCheck(leadId: number, messageId?: number, messageOwner: "lead" | "client" = "lead"): { text: string } | null {
   const rows = db
     .select()
     .from(schema.automationQueue)
     .where(and(eq(schema.automationQueue.leadId, leadId), eq(schema.automationQueue.status, "queued"), eq(schema.automationQueue.kind, "reply_check")))
     .orderBy(asc(schema.automationQueue.id))
     .all();
-  const row = messageId != null ? rows.find((r) => parsePayload(r.payload).messageId === messageId) : rows[0];
+  const row =
+    messageId != null
+      ? rows.find((r) => {
+          const p = parsePayload(r.payload);
+          return p.messageId === messageId && (p.messageOwner ?? "lead") === messageOwner;
+        })
+      : rows[0];
   if (!row) return null;
   db.update(schema.automationQueue)
     .set({ status: "sent", error: "Settled by the inbox triage.", sentAt: new Date(flowNow()) })

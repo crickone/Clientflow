@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { buildDirectory, type DirectoryRecord, type Person } from "./directoryModel";
+import { leadsOwnedByClients } from "@/lib/messaging/conversationOwner";
 
 /**
  * Everyone in the system for the Contacts page: clients, leads (with their
@@ -29,11 +30,18 @@ export function loadDirectory(): Person[] {
       .all()
       .map((r) => [r.id, Number(r.at)]),
   );
+  // A lead whose chat its client owns (lib/messaging/conversationOwner): the
+  // chat is one, so each record's last activity is the later of the two.
+  const later = (a: number | undefined, b: number | undefined) => (a == null ? b : b == null ? a : Math.max(a, b));
+  const owned = leadsOwnedByClients();
+  const clientLastAll = new Map(clientLast);
+  for (const [leadId, clientId] of owned) clientLastAll.set(clientId, later(clientLastAll.get(clientId), leadLast.get(leadId)) as number);
+  for (const [leadId, clientId] of owned) leadLast.set(leadId, later(leadLast.get(leadId), clientLastAll.get(clientId)) as number);
   const fullName = (a: string | null, b: string | null) => [a, b].filter(Boolean).join(" ").trim();
 
   const records: DirectoryRecord[] = [];
   for (const c of db.select({ id: schema.clients.id, firstName: schema.clients.firstName, lastName: schema.clients.lastName, email: schema.clients.email, phone: schema.clients.phone }).from(schema.clients).all()) {
-    records.push({ kind: "client", id: c.id, name: fullName(c.firstName, c.lastName), email: c.email, phone: c.phone || null, lastAt: clientLast.get(c.id) ?? null });
+    records.push({ kind: "client", id: c.id, name: fullName(c.firstName, c.lastName), email: c.email, phone: c.phone || null, lastAt: clientLastAll.get(c.id) ?? null });
   }
   const leads = db
     .select({

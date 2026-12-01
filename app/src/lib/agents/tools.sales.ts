@@ -2,7 +2,9 @@ import "server-only";
 
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
-import { leadMessages, leads, pipelineStages } from "@/lib/db/schema";
+import { leads, pipelineStages } from "@/lib/db/schema";
+import { runWithTenant } from "@/lib/db/tenant";
+import { leadPageMessages } from "@/lib/messaging/conversationOwner";
 import { addMessage, getLead } from "@/lib/leads";
 import { currentStageRecord, setStageToId } from "@/lib/pipeline/stage";
 import { listStages, listAllStagesOnConn } from "@/lib/pipeline/stageRepo";
@@ -255,13 +257,8 @@ export function listLeadsTool(ctx: ToolContext, input: Record<string, unknown>):
     .all();
 
   const out = rows.map((l) => {
-    const last = db
-      .select({ createdAt: leadMessages.createdAt })
-      .from(leadMessages)
-      .where(eq(leadMessages.leadId, l.id))
-      .orderBy(desc(leadMessages.createdAt))
-      .limit(1)
-      .get();
+    // What the lead page shows: its own rows and its client's chat when the client owns it.
+    const last = leadThread(ctx, l.id).at(-1);
     return {
       leadId: l.id,
       name: leadName(l),
@@ -281,6 +278,11 @@ export function listLeadsTool(ctx: ToolContext, input: Record<string, unknown>):
   return { text: JSON.stringify({ count: out.length, leads: out }) };
 }
 
+/** The lead page's messages (lib/messaging/conversationOwner leadPageMessages), oldest first, in the tool's tenant. */
+function leadThread(ctx: ToolContext, leadId: number) {
+  return runWithTenant(ctx.tenantId, () => leadPageMessages(leadId));
+}
+
 /** READ — stage, days since last touch, last inbound snippet. Lead-authored text is fenced. */
 export function getLeadHealthTool(ctx: ToolContext, input: Record<string, unknown>): ToolResult {
   const db = tdb(ctx);
@@ -290,12 +292,8 @@ export function getLeadHealthTool(ctx: ToolContext, input: Record<string, unknow
   const lead = db.select().from(leads).where(eq(leads.id, leadId)).get();
   if (!lead) return { text: JSON.stringify({ error: `No lead with id ${leadId}.` }) };
 
-  const messages = db
-    .select()
-    .from(leadMessages)
-    .where(eq(leadMessages.leadId, leadId))
-    .orderBy(desc(leadMessages.createdAt))
-    .all();
+  // Newest first, from what the lead page shows (its client's chat too when the client owns it).
+  const messages = [...leadThread(ctx, leadId)].reverse();
 
   // The live column name, as list_leads reports it; the frozen legacy text only for a lead with no stageId.
   const stageRow = lead.stageId != null ? db.select({ name: pipelineStages.name }).from(pipelineStages).where(eq(pipelineStages.id, lead.stageId)).get() : undefined;
@@ -334,12 +332,7 @@ export async function draftLeadReplyTool(ctx: ToolContext, input: Record<string,
   const lead = db.select().from(leads).where(eq(leads.id, leadId)).get();
   if (!lead) return { text: JSON.stringify({ error: `No lead with id ${leadId}.` }) };
 
-  const history = db
-    .select()
-    .from(leadMessages)
-    .where(eq(leadMessages.leadId, leadId))
-    .orderBy(leadMessages.createdAt)
-    .all();
+  const history = leadThread(ctx, leadId).map(({ from: _from, ...m }) => ({ ...m, leadId }));
 
   try {
     // draftFollowup meters itself (assertUnderCap + recordUsage, agentKey

@@ -1,6 +1,6 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
-import { conversationRecords } from "@/lib/messaging/conversationOwner";
+import { conversationMessages, conversationRecords } from "@/lib/messaging/conversationOwner";
 
 import { db } from "@/lib/db";
 import { getCurrentTenant, runWithTenant } from "@/lib/db/tenant";
@@ -41,6 +41,9 @@ export interface RunTriageArgs {
   /** Never auto-send, whatever the confidence: a REWRITE of a waiting draft
    *  (prices changed) must wait for staff, not go out days after the message. */
   draftOnly?: boolean;
+  /** A client message that came from a lead of theirs (that lead's number or DM
+   *  contact): that lead's card is the one rescored and whose reply check settles. */
+  viaLeadId?: number;
 }
 
 export interface RunTriageOutcome {
@@ -75,36 +78,27 @@ function gatherContext(
         [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || null;
       isExistingClient = lead.clientId != null;
     }
-    const rows = db
-      .select()
-      .from(leadMessages)
-      .where(eq(leadMessages.leadId, ownerId))
-      .orderBy(desc(leadMessages.createdAt))
-      .limit(7)
-      .all()
-      .reverse();
-    const history = rows
-      .filter((r) => r.id !== excludeMessageId)
-      .map((r) => ({ direction: r.direction, content: r.content }));
-    return { senderName, isExistingClient, history };
+    return { senderName, isExistingClient, history: recentHistory(ownerType, ownerId, excludeMessageId) };
   }
 
   const client = db.select().from(clients).where(eq(clients.id, ownerId)).get();
   if (client) {
     senderName = `${client.firstName} ${client.lastName}`.trim() || null;
   }
-  const rows = db
-    .select()
-    .from(clientMessages)
-    .where(eq(clientMessages.clientId, ownerId))
-    .orderBy(desc(clientMessages.createdAt))
-    .limit(7)
-    .all()
-    .reverse();
-  const history = rows
-    .filter((r) => r.id !== excludeMessageId)
+  return { senderName, isExistingClient, history: recentHistory(ownerType, ownerId, excludeMessageId) };
+}
+
+/**
+ * The last seven messages before this one, from the person's whole
+ * conversation (the owner's rows and the chat of the leads it owns,
+ * lib/messaging/conversationOwner), each once.
+ */
+function recentHistory(ownerType: OwnerType, ownerId: number, excludeMessageId: number): TriageHistoryItem[] {
+  return conversationMessages({ type: ownerType, id: ownerId })
+    .slice(-8)
+    .filter((r) => !(r.from.type === ownerType && r.from.id === ownerId && r.id === excludeMessageId))
+    .slice(-7)
     .map((r) => ({ direction: r.direction, content: r.content }));
-  return { senderName, isExistingClient, history };
 }
 
 /** Link AI-applied tags to the conversation, creating suggested tags as needed. */
@@ -203,13 +197,15 @@ async function runTriageBound(
   args: RunTriageArgs,
 ): Promise<RunTriageOutcome> {
   const { ownerType, ownerId, messageId, messageText, channel } = args;
+  // The lead card this message is a reply on: the lead itself, or the lead of the client's it came from.
+  const replyLeadId = ownerType === "lead" ? ownerId : (args.viaLeadId ?? null);
   // Available because runTriage always calls this via runWithTenant(tenantId, ...)
   // — see runTriage below. Threaded into triageMessage so its cap-check/metering
   // is against the right gym, never a default.
   const tenantId = getCurrentTenant().id;
   const ctx = gatherContext(ownerType, ownerId, messageId);
   // A message from a lead changes how ready they are: rescore now, not at the next ticker run.
-  if (ownerType === "lead") void scoreLead(tenantId, ownerId).catch(() => null);
+  if (replyLeadId != null) void scoreLead(tenantId, replyLeadId).catch(() => null);
 
   // NOTE on AiCapError: triageMessage's assertUnderCap is deliberately left to
   // propagate from here — same reference pattern as runAgentTurn.ts. Both of
@@ -273,10 +269,11 @@ async function runTriageBound(
 
   applyTags(ownerType, ownerId, triage.tags);
 
-  // The Thinking about it flow waits on this read of a lead's reply (lib/leadFlows/replies.ts).
-  if (ownerType === "lead") {
+  // The Thinking about it flow waits on this read of a lead's reply (lib/leadFlows/replies.ts),
+  // also when the reply is stored on the client (keyed by the message's table).
+  if (replyLeadId != null) {
     try {
-      onLeadReplyTriaged(ownerId, messageId, { category: triage.category, priority: triage.priority });
+      onLeadReplyTriaged(replyLeadId, messageId, { category: triage.category, priority: triage.priority }, ownerType);
     } catch (err) {
       console.error("[triage] lead flow reply check failed:", err);
     }
@@ -318,36 +315,14 @@ export async function retriageConversation(
   ownerId: number,
   opts: { draftOnly?: boolean } = {},
 ): Promise<RunTriageOutcome | null> {
-  const msg =
-    ownerType === "lead"
-      ? db
-          .select()
-          .from(leadMessages)
-          .where(
-            and(
-              eq(leadMessages.leadId, ownerId),
-              eq(leadMessages.direction, "inbound"),
-            ),
-          )
-          .orderBy(desc(leadMessages.createdAt))
-          .limit(1)
-          .get()
-      : db
-          .select()
-          .from(clientMessages)
-          .where(
-            and(
-              eq(clientMessages.clientId, ownerId),
-              eq(clientMessages.direction, "inbound"),
-            ),
-          )
-          .orderBy(desc(clientMessages.createdAt))
-          .limit(1)
-          .get();
+  // The latest inbound message on any record of the person's conversation; it is triaged where it is stored.
+  const msg = conversationMessages({ type: ownerType, id: ownerId })
+    .filter((m) => m.direction === "inbound")
+    .at(-1);
   if (!msg) return null;
   return runTriage({
-    ownerType,
-    ownerId,
+    ownerType: msg.from.type,
+    ownerId: msg.from.id,
     messageId: msg.id,
     messageText: msg.content,
     channel: msg.channel ?? "whatsapp",

@@ -143,7 +143,7 @@ export async function POST(req: NextRequest) {
           { clientId: client.id },
         );
         if (viaLead) {
-          // Matched by the linked lead's number: the lead's own record still hears about the reply.
+          // A lead of theirs with this number: its card still hears about the reply.
           setLeadStatus(viaLead.id, "replied");
           withdrawConsentOnStopReply(viaLead.id, inbound.text);
         }
@@ -153,20 +153,21 @@ export async function POST(req: NextRequest) {
           recordConsent(tenant.id, client, business, "sms", false, "unsubscribe");
           const reply = `You won't get news and offers from ${business} on WhatsApp again. Messages about your bookings still come.`;
           try {
-            const { providerMessageId } = await bridge.sendText(client.phone || inbound.fromPhone, reply);
+            const { providerMessageId } = await bridge.sendText(inbound.fromPhone, reply);
             addClientMessage({ clientId: client.id, direction: "outbound", channel: "whatsapp", content: reply, providerMessageId, status: "sent", sentAt: new Date() });
           } catch (err) {
             console.error("[whatsapp] stop confirmation failed:", err);
           }
         }
         try {
-          // The reply carries no messageId: the id is a client message's, which the
-          // Thinking about it reply check cannot match (its 15-minute fallback covers it).
-          const reply = { text: inbound.text, channel: "whatsapp" };
-          if (!onInboundFromClient(client.id, reply)) {
+          if (viaLead) {
+            // The card of the lead that wrote, never another lead of the client. The
+            // message id is the client's row, so the reply check is keyed by its owner type.
+            onInboundFromLead(viaLead.id, { text: inbound.text, messageId: inboundMsg.id, messageOwner: "client", channel: "whatsapp" });
+          } else if (!onInboundFromClient(client.id, { text: inbound.text, channel: "whatsapp" })) {
             // No lead is linked to this client, but a lead may share the number.
             const sameNumber = findLeadByPhone(inbound.fromPhone);
-            if (sameNumber) onInboundFromLead(sameNumber.id, reply);
+            if (sameNumber) onInboundFromLead(sameNumber.id, { text: inbound.text, channel: "whatsapp" });
           }
         } catch (err) {
           console.error("[pipeline] client inbound hook failed:", err);
@@ -187,6 +188,7 @@ export async function POST(req: NextRequest) {
           messageId: inboundMsg.id,
           messageText: inbound.text,
           channel: "whatsapp",
+          viaLeadId: viaLead?.id,
         }).catch((err) => logTriageOutcome("client inbound", err));
       } else {
         let lead = route?.owner === "lead" ? route.lead : undefined;

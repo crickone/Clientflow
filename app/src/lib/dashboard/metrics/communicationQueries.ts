@@ -5,12 +5,12 @@ import { and, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getGmailConnection } from "@/lib/gmail";
 import { getImapConnection } from "@/lib/imapEmail";
-import { countUnreadChats, PERSON_MESSAGES_SQL } from "@/lib/inbox/conversationReads";
+import { countUnreadChats } from "@/lib/inbox/conversationReads";
 import { countUnreadEmailThreads } from "@/lib/inbox/unified";
 import { PENDING_STATUSES } from "@/lib/leadFlows/flowModel";
 import type { MsgRow } from "./communication";
-import { leadsOwnedByClients } from "@/lib/messaging/conversationOwner";
-import { MessageSet } from "@/lib/messaging/conversationOwnerModel";
+import { leadsOwnedByClients, personMessagesSql } from "@/lib/messaging/conversationOwner";
+import { isOwnedChatRow, MessageSet } from "@/lib/messaging/conversationOwnerModel";
 
 const d = (ms: number) => new Date(ms);
 
@@ -71,8 +71,9 @@ function toRow(source: "lead" | "client", convo: string, r: Triaged): MsgRow {
  * Every real message (lead, client and Gmail) with a time in [fromMs, toMs).
  * Notes and the manual/system channels are not conversation; Gmail rows with
  * no internalDate cannot be placed in time and are skipped. A lead linked to
- * a client is the client's conversation (lib/messaging/conversationOwner):
- * its rows count there, and a message stored on both records counts once.
+ * a client that owns its chat is the client's conversation
+ * (lib/messaging/conversationOwner): its chat rows count there, and a
+ * message stored on both records counts once.
  */
 export function loadMessages(fromMs: number, toMs: number): MsgRow[] {
   const out: MsgRow[] = [];
@@ -116,7 +117,7 @@ export function loadMessages(fromMs: number, toMs: number): MsgRow[] {
     createdAt: Number(r.at),
   });
   for (const r of clientRows) {
-    seenFor(r.clientId).add(keyed(r));
+    seenFor(r.clientId).add(keyed(r), "client");
     out.push(toRow("client", `client:${r.clientId}`, r));
   }
 
@@ -134,6 +135,8 @@ export function loadMessages(fromMs: number, toMs: number): MsgRow[] {
       triagedAt: schema.leadMessages.aiTriagedAt,
       providerMessageId: schema.leadMessages.providerMessageId,
       content: schema.leadMessages.content,
+      aiGenerated: schema.leadMessages.aiGenerated,
+      sentAt: schema.leadMessages.sentAt,
     })
     .from(schema.leadMessages)
     .where(
@@ -147,13 +150,14 @@ export function loadMessages(fromMs: number, toMs: number): MsgRow[] {
     .all();
   for (const r of leadRows) {
     const clientId = ownedBy.get(r.leadId);
-    if (!clientId) {
+    // Only chat rows belong to the client's conversation; the lead's email stays the lead's.
+    if (!clientId || !isOwnedChatRow(r)) {
       out.push(toRow("lead", `lead:${r.leadId}`, r));
       continue;
     }
     const set = seenFor(clientId);
-    if (set.has(keyed(r))) continue;
-    set.add(keyed(r));
+    if (set.has(keyed(r), "lead")) continue;
+    set.add(keyed(r), "lead");
     out.push(toRow("lead", `client:${clientId}`, r));
   }
 
@@ -250,7 +254,7 @@ type LatestRow = { kind: "lead" | "client"; contactId: number; src: "lead" | "cl
  * Conversations whose latest real message is inbound, longest-waiting first.
  * One windowed query picks each conversation's latest non-note,
  * non-manual/system message (a lead linked to a client is the client's
- * conversation, lib/inbox/conversationReads PERSON_MESSAGES_SQL); only the
+ * conversation, lib/messaging/conversationOwner personMessagesSql); only the
  * winners' names and summaries are then read.
  */
 export function awaitingReply(limit = 10): AwaitingReply[] {
@@ -259,7 +263,7 @@ export function awaitingReply(limit = 10): AwaitingReply[] {
       SELECT kind, owner_id AS contactId, src, id AS messageId, channel, at FROM (
         SELECT kind, owner_id, src, id, channel, direction, at,
                row_number() OVER (PARTITION BY kind, owner_id ORDER BY at DESC, src = 'client' DESC, id DESC) AS rn
-        FROM (${PERSON_MESSAGES_SQL})
+        FROM (${personMessagesSql()})
         WHERE direction != 'note' AND (channel IS NULL OR channel NOT IN ('manual', 'system'))
       ) WHERE rn = 1 AND direction = 'inbound'
       ORDER BY at ASC

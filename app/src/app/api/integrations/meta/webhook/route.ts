@@ -98,6 +98,9 @@ export async function POST(req: Request) {
           if (inbound.ownerType === "lead") {
             // Meta's copy of a lead-ad form that joined its lead is not a reply: nothing moves.
             if (!inbound.formCopy) onInboundFromLead(inbound.ownerId, { text: ev.text, messageId: inbound.messageId, channel: ev.channel });
+          } else if (inbound.viaLeadId != null) {
+            // Stored on the client that owns the contact's lead's chat: that lead's card moves, never another of the client's.
+            onInboundFromLead(inbound.viaLeadId, { text: ev.text, messageId: inbound.messageId, messageOwner: "client", channel: ev.channel });
           } else onInboundFromClient(inbound.ownerId, { text: ev.text, channel: ev.channel });
         } catch (err) {
           console.error("[pipeline] DM inbound hook failed:", err);
@@ -108,6 +111,7 @@ export async function POST(req: Request) {
           messageId: inbound.messageId,
           messageText: ev.text,
           channel: ev.channel,
+          viaLeadId: inbound.viaLeadId ?? undefined,
         }).catch((err) => logTriageOutcome(`${ev.channel} inbound`, err));
       });
     } catch (err) {

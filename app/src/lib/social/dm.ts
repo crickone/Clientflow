@@ -134,6 +134,11 @@ export interface RecordedInbound extends Owner {
    * caller does not treat it as a reply (no Hot lead move).
    */
   formCopy: boolean;
+  /**
+   * Stored on a client that owns the chat of the contact's lead: that lead,
+   * whose card hears about the reply. Null otherwise.
+   */
+  viaLeadId: number | null;
 }
 
 /**
@@ -177,9 +182,11 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
     if (!contact) return null;
   }
 
-  // A lead linked to a client: the client owns the conversation (lib/messaging/conversationOwner).
+  // A lead whose chat its client owns: the message goes on the client
+  // (lib/messaging/conversationOwner); the contact's lead still hears about it (viaLeadId).
   const resolved = conversationOwner({ type: contact.ownerType, id: contact.ownerId });
   let owner: Owner = { ownerType: resolved.type, ownerId: resolved.id };
+  const viaLeadId = contact.ownerType === "lead" && resolved.type === "client" ? contact.ownerId : null;
   const sentAt = new Date(ev.timestamp);
   const stored = storeMessage(owner, {
     direction: ev.isEcho ? "outbound" : "inbound",
@@ -201,10 +208,13 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
   let senderName = contact.name ?? contact.username ?? null;
   let formCopy = false;
   let leadRemoved = false;
-  if (owner.ownerType === "lead") {
+  // The lead card this message is a reply on: the owner, or the contact's lead when its client owns the chat.
+  let leadId = owner.ownerType === "lead" ? owner.ownerId : viaLeadId;
+  if (leadId != null) {
     // A click-to-Messenger ad form arrives as "Full name: ... / Email: ... / Phone number: ..." in the message itself.
     const form = parseFormDetails(ev.text);
-    if (hasFormDetails(form) && isInboxOnly(owner.ownerId)) {
+    // Joining a form copy moves a conversation between leads: only for a message stored on the lead.
+    if (owner.ownerType === "lead" && hasFormDetails(form) && isInboxOnly(owner.ownerId)) {
       // A lead ad sends the same form as a lead too: when that lead (or another
       // from the last 24 hours with this email or phone) is on the board, the
       // conversation joins it instead of becoming a second card. Otherwise,
@@ -222,16 +232,17 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
       }
       if (joined) {
         owner = { ownerType: "lead", ownerId: joined.toLeadId };
+        leadId = joined.toLeadId;
         formCopy = true;
         leadRemoved = joined.dropped;
       }
     }
     if (!formCopy) {
-      setLeadStatus(owner.ownerId, "replied");
+      setLeadStatus(leadId, "replied");
       if (hasFormDetails(form)) {
-        fillLeadContact(owner.ownerId, form);
+        fillLeadContact(leadId, form);
         // An ad's Messenger form is an enquiry: it goes on the board as a lead.
-        addToPipeline(owner.ownerId, "system");
+        addToPipeline(leadId, "system");
       }
     }
     // The first profile lookup can fail (Meta's name access, a slow API): try again while we still have no name.
@@ -242,7 +253,7 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
         senderName = display;
         db.update(socialContacts).set({ name: display, username: profile.username ?? contact.username ?? null }).where(eq(socialContacts.id, contact.id)).run();
         const split = profile.firstName ? { firstName: profile.firstName, lastName: profile.lastName ?? null } : splitFullName(profile.name);
-        fillLeadContact(owner.ownerId, split);
+        fillLeadContact(leadId, split);
       }
     }
   }
@@ -260,7 +271,7 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
     messageId: stored.id,
     providerMessageId: ev.messageId,
   });
-  return { ...owner, messageId: stored.id, created: created && !leadRemoved, formCopy };
+  return { ...owner, messageId: stored.id, created: created && !leadRemoved, formCopy, viaLeadId };
 }
 
 export interface DmTarget {

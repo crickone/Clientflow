@@ -4,7 +4,9 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
 import { onLeadScored } from "@/lib/pipeline/stage";
-import { leadMessages, leads, pipelineStages } from "@/lib/db/schema";
+import { clientMessages, leadMessages, leads, pipelineStages } from "@/lib/db/schema";
+import { leadPageMessages, leadsOwnedByClients } from "@/lib/messaging/conversationOwner";
+import { CHAT_CHANNELS } from "@/lib/messaging/conversationOwnerModel";
 import { isImportedLeadSource } from "@/lib/leadImport";
 import { jevConfigured, jevDecide } from "@/lib/ai/jev";
 import { LEAD_SCORE_QUESTIONS, leadScoreState, readLeadScore, scoreDue, type LeadFacts, type LeadScore } from "@/lib/leadScoreModel";
@@ -29,14 +31,9 @@ function factsFor(tenantId: number, leadId: number): LeadFacts | null {
     .get();
   if (!row || row.lead.inboxOnly) return null;
   const l = row.lead;
-  const msgs = tdb
-    .select()
-    .from(leadMessages)
-    .where(eq(leadMessages.leadId, leadId))
-    .orderBy(desc(leadMessages.createdAt))
-    .limit(30)
-    .all()
-    .reverse()
+  // What the lead page shows: its own rows and its client's chat when the client owns it (lib/messaging/conversationOwner).
+  const msgs = runWithTenant(tenantId, () => leadPageMessages(leadId))
+    .slice(-30)
     // An unsent AI draft isn't something we said.
     .filter((m) => !(m.direction === "outbound" && m.aiGenerated && m.sentAt === null));
   return {
@@ -94,6 +91,7 @@ export async function scoreLeadsIfDue(tenantId: number): Promise<number> {
     .where(eq(leadMessages.direction, "inbound"))
     .groupBy(leadMessages.leadId)
     .as("last_in");
+  const clientChat = clientChatTimes(tenantId);
   const rows = tdb
     .select({ id: leads.id, source: leads.source, scoredAt: leads.leadScoredAt, updatedAt: leads.updatedAt, clientId: leads.clientId, role: pipelineStages.role, lastMsgAt: lastMsg.at, lastInboundAt: lastInbound.at })
     .from(leads)
@@ -102,7 +100,13 @@ export async function scoreLeadsIfDue(tenantId: number): Promise<number> {
     .leftJoin(lastInbound, eq(lastInbound.leadId, leads.id))
     // An Inbox-only conversation is not a lead: not scored until someone adds them.
     .where(eq(leads.inboxOnly, false))
-    .all();
+    .all()
+    .map((r) => {
+      const c = clientChat.get(r.id);
+      if (!c) return r;
+      const max = (a: number | null, b: number | null) => (a == null ? b : b == null ? a : Math.max(a, b));
+      return { ...r, lastMsgAt: max(r.lastMsgAt == null ? null : Number(r.lastMsgAt), c.lastMsgAt), lastInboundAt: max(r.lastInboundAt == null ? null : Number(r.lastInboundAt), c.lastInboundAt) };
+    });
   const now = Date.now();
   const due = rows
     .filter((r) => scoreDue({ scoredAt: r.scoredAt, lastActivity: Math.max(r.updatedAt.getTime(), Number(r.lastMsgAt) || 0), stageRole: r.role ?? null, isClient: r.clientId !== null, importedUntouched: isImportedLeadSource(r.source) && !r.lastInboundAt }, now))
@@ -116,6 +120,35 @@ export async function scoreLeadsIfDue(tenantId: number): Promise<number> {
     n += done.filter(Boolean).length;
   }
   return n;
+}
+
+/**
+ * A lead whose chat its client owns (lib/messaging/conversationOwner): its
+ * client's chat messages count as its activity and its replies too.
+ */
+function clientChatTimes(tenantId: number): Map<number, { lastMsgAt: number; lastInboundAt: number | null }> {
+  return runWithTenant(tenantId, () => {
+    const owned = leadsOwnedByClients();
+    const clientIds = [...new Set(owned.values())];
+    const out = new Map<number, { lastMsgAt: number; lastInboundAt: number | null }>();
+    if (!clientIds.length) return out;
+    const rows = getTenantDbById(tenantId)
+      .select({
+        clientId: clientMessages.clientId,
+        at: sql<number>`max(${clientMessages.createdAt})`,
+        inAt: sql<number | null>`max(case when ${clientMessages.direction} = 'inbound' then ${clientMessages.createdAt} end)`,
+      })
+      .from(clientMessages)
+      .where(and(inArray(clientMessages.clientId, clientIds), inArray(clientMessages.channel, [...CHAT_CHANNELS])))
+      .groupBy(clientMessages.clientId)
+      .all();
+    const byClient = new Map(rows.map((r) => [r.clientId, { lastMsgAt: Number(r.at), lastInboundAt: r.inAt == null ? null : Number(r.inAt) }]));
+    for (const [leadId, clientId] of owned) {
+      const t = byClient.get(clientId);
+      if (t) out.set(leadId, t);
+    }
+    return out;
+  });
 }
 
 /** Scores for a set of leads, for Adonis's lead tools. */

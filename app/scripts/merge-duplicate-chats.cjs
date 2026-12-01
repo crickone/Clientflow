@@ -6,14 +6,19 @@
  * before it, the same chat could be stored on both records, so the inbox
  * showed two conversations for one person.
  *
- * For each lead with a client_id whose client exists:
+ * For each lead with a client_id whose client owns its chat (same phone
+ * number, or the client has none: conversationOwnerModel.clientOwnsLeadChat;
+ * a lead with a different number keeps its own chat and is left alone):
  *   - each of the lead's chat messages (channel whatsapp, messenger or
  *     instagram) that the client does not have yet moves to client_messages;
- *   - each one the client already has is deleted from lead_messages. Two
+ *   - each one the client already has is deleted from lead_messages, after
+ *     the client's copy takes what only the lead's copy had (files, AI
+ *     triage, auto-reply status; the client copy's own values win). Two
  *     messages are the same when they carry the same provider message id;
  *     when either has none, when channel, direction, the second it was sent
- *     and the words all match (src/lib/messaging/conversationOwnerModel.ts
- *     fallbackKey, the same rule the inbox reads with);
+ *     and the words all match a CLIENT row (src/lib/messaging/
+ *     conversationOwnerModel.ts fallbackKey, the same rule the inbox reads
+ *     with; never between two rows of the lead);
  *   - unsent drafts and the lead's email, notes and other channels stay on
  *     the lead;
  *   - the lead's Messenger / Instagram contacts (social_contacts), read
@@ -23,10 +28,11 @@
  * Prints counts only (no names, numbers or message text). Dry run by default.
  * With APPLY=1 (or --apply) it first writes a JSON backup of every row it
  * changes or deletes to data/backups/, then applies everything in one
- * transaction: if anything fails, nothing is written.
+ * immediate transaction (it takes the write lock first): if anything fails,
+ * nothing is written. Apply off-hours: webhooks wait while it runs.
  *
  *   node scripts/merge-duplicate-chats.cjs <tenant-slug> [--apply]
- *   TENANT_SLUG=<slug> APPLY=1 node scripts/merge-duplicate-chats.cjs
+ *   TENANT_SLUG=<slug> APPLY=1 node scripts/merge-duplicate-chats.cjs   (off-hours)
  *
  * Run from app/ (it reads data/control.db and the tenant's database file).
  * Against production that means inside the container
@@ -77,28 +83,35 @@ const db = new Database(dbPath);
 db.pragma("foreign_keys = ON");
 db.pragma("busy_timeout = 5000");
 
+// ── the phone rule (src/lib/whatsapp/phone.ts normalizePhone, Irish default) ──
+function normalizePhone(raw) {
+  if (!raw) return "";
+  let s = String(raw).replace(/[^\d+]/g, "");
+  if (s.startsWith("+")) s = s.slice(1);
+  else if (s.startsWith("00")) s = s.slice(2);
+  else if (s.startsWith("0")) s = "353" + s.slice(1);
+  return s.replace(/\D/g, "");
+}
+/** conversationOwnerModel.clientOwnsLeadChat: the same number, or the client has none. */
+function clientOwnsLeadChat(leadPhone, clientPhone) {
+  const c = normalizePhone(clientPhone);
+  return !c || normalizePhone(leadPhone) === c;
+}
+
 // ── the same-message rule (src/lib/messaging/conversationOwnerModel.ts) ──
 function fallbackKey(m) {
   const at = Math.floor(Number(m.sent_at ?? m.created_at ?? 0) / 1000);
   return `${m.channel ?? ""}|${m.direction}|${at}|${String(m.content ?? "").trim()}`;
 }
-function messageSet() {
-  const ids = new Set();
-  const keysWithoutId = new Set();
-  const allKeys = new Set();
-  return {
-    has(m) {
-      const key = fallbackKey(m);
-      if (m.provider_message_id) return ids.has(m.provider_message_id) || keysWithoutId.has(key);
-      return allKeys.has(key);
-    },
-    add(m) {
-      const key = fallbackKey(m);
-      if (m.provider_message_id) ids.add(m.provider_message_id);
-      else keysWithoutId.add(key);
-      allKeys.add(key);
-    },
-  };
+/** conversationOwnerModel.MERGED_FIELDS, as columns. */
+const MERGED_COLS = ["media", "ai_category", "ai_priority", "ai_summary", "ai_confidence", "ai_sensitive", "ai_triaged_at", "ai_suggested_reply"];
+const blank = (v) => v === null || v === undefined || v === "";
+/** What the kept copy lacks and the duplicate has (conversationOwnerModel.mergeCopies). Empty when nothing. */
+function fillFrom(kept, dup) {
+  const set = {};
+  for (const c of MERGED_COLS) if (c in dup && blank(kept[c]) && !blank(dup[c])) set[c] = dup[c];
+  if ((blank(kept.auto_reply_status) || kept.auto_reply_status === "none") && !blank(dup.auto_reply_status) && dup.auto_reply_status !== "none") set.auto_reply_status = dup.auto_reply_status;
+  return set;
 }
 
 // ── the plan ──
@@ -110,22 +123,32 @@ const copyCols = leadCols.filter((c) => clientCols.has(c) && c !== "id" && c !==
 
 function plan() {
   const links = db
-    .prepare("SELECT l.id AS leadId, c.id AS clientId FROM leads l JOIN clients c ON c.id = l.client_id ORDER BY l.id")
-    .all();
-  const seenByClient = new Map();
-  const seenFor = (clientId) => {
-    let set = seenByClient.get(clientId);
-    if (!set) {
-      set = messageSet();
-      for (const m of db.prepare("SELECT * FROM client_messages WHERE client_id = ? ORDER BY created_at, id").all(clientId)) set.add(m);
-      seenByClient.set(clientId, set);
+    .prepare("SELECT l.id AS leadId, l.phone AS leadPhone, c.id AS clientId, c.phone AS clientPhone FROM leads l JOIN clients c ON c.id = l.client_id ORDER BY l.id")
+    .all()
+    .filter((r) => clientOwnsLeadChat(r.leadPhone, r.clientPhone))
+    .map((r) => ({ leadId: r.leadId, clientId: r.clientId }));
+  // Per client: its rows by provider id and (id-less or not) by fallback key, plus
+  // rows moved from its leads by provider id. The fallback key only matches a client row.
+  const indexByClient = new Map();
+  const indexFor = (clientId) => {
+    let ix = indexByClient.get(clientId);
+    if (!ix) {
+      ix = { byId: new Map(), byKeyNoId: new Map(), byKey: new Map() };
+      for (const m of db.prepare("SELECT * FROM client_messages WHERE client_id = ? ORDER BY created_at, id").all(clientId)) {
+        const kept = { table: "client", row: m };
+        if (m.provider_message_id && !ix.byId.has(m.provider_message_id)) ix.byId.set(m.provider_message_id, kept);
+        const key = fallbackKey(m);
+        if (!m.provider_message_id && !ix.byKeyNoId.has(key)) ix.byKeyNoId.set(key, kept);
+        if (!ix.byKey.has(key)) ix.byKey.set(key, kept);
+      }
+      indexByClient.set(clientId, ix);
     }
-    return set;
+    return ix;
   };
   const placeholders = CHAT_CHANNELS.map(() => "?").join(",");
   const out = [];
   for (const { leadId, clientId } of links) {
-    const seen = seenFor(clientId);
+    const ix = indexFor(clientId);
     const rows = db
       .prepare(
         `SELECT * FROM lead_messages WHERE lead_id = ? AND channel IN (${placeholders})
@@ -136,10 +159,22 @@ function plan() {
     const move = [];
     const drop = [];
     for (const m of rows) {
-      if (seen.has(m)) drop.push(m);
-      else {
-        seen.add(m);
-        move.push(m);
+      const key = fallbackKey(m);
+      const hit = m.provider_message_id ? ix.byId.get(m.provider_message_id) || ix.byKeyNoId.get(key) : ix.byKey.get(key);
+      if (hit) {
+        // The kept copy takes what only this copy has: a client row is updated, a row still to move is filled in.
+        const fill = fillFrom(hit.row, m);
+        if (hit.table === "client") {
+          drop.push({ row: m, keptClientId: hit.row.id, fill, keptBefore: Object.keys(fill).length ? hit.row : null });
+          hit.row = { ...hit.row, ...fill };
+        } else {
+          Object.assign(hit.row, fill);
+          drop.push({ row: m, keptClientId: null, fill: {}, keptBefore: null });
+        }
+      } else {
+        const moved = { ...m };
+        move.push(moved);
+        if (m.provider_message_id && !ix.byId.has(m.provider_message_id)) ix.byId.set(m.provider_message_id, { table: "moved", row: moved });
       }
     }
     const contacts = db.prepare("SELECT * FROM social_contacts WHERE owner_type = 'lead' AND owner_id = ?").all(leadId);
@@ -156,6 +191,7 @@ const counts = {
   linkedLeads: planned.length,
   messagesMoved: total("move"),
   duplicatesDeleted: total("drop"),
+  clientCopiesFilledIn: planned.reduce((n, p) => n + p.drop.filter((d) => Object.keys(d.fill).length > 0).length, 0),
   socialContacts: total("contacts"),
   readMarkers: total("reads"),
   tags: total("tags"),
@@ -164,6 +200,7 @@ console.log(`tenant: ${slug}`);
 console.log(`linked leads with something to move: ${counts.linkedLeads}`);
 console.log(`chat messages to move to the client: ${counts.messagesMoved}`);
 console.log(`duplicate chat messages to delete from the lead: ${counts.duplicatesDeleted}`);
+console.log(`client copies to fill in from the lead's copy (files, AI triage): ${counts.clientCopiesFilledIn}`);
 console.log(`Messenger / Instagram contacts to re-point: ${counts.socialContacts}`);
 console.log(`read markers to re-point: ${counts.readMarkers}`);
 console.log(`conversation tags to re-point: ${counts.tags}`);
@@ -198,7 +235,9 @@ fs.writeFileSync(
         leadId: p.leadId,
         clientId: p.clientId,
         movedLeadMessages: p.move,
-        deletedLeadMessages: p.drop,
+        deletedLeadMessages: p.drop.map((d) => d.row),
+        // The client rows as they were before taking the lead copy's files / AI triage.
+        filledClientMessages: p.drop.filter((d) => d.keptBefore).map((d) => ({ before: d.keptBefore, set: d.fill })),
         socialContacts: p.contacts,
         conversationReads: p.reads,
         conversationTags: p.tags,
@@ -224,8 +263,15 @@ const run = db.transaction(() => {
       insertClientMessage.run(p.clientId, ...copyCols.map((c) => m[c]));
       if (deleteLeadMessage.run(m.id, p.leadId).changes !== 1) throw new Error(`lead message ${m.id} is gone`);
     }
-    for (const m of p.drop) {
-      if (deleteLeadMessage.run(m.id, p.leadId).changes !== 1) throw new Error(`lead message ${m.id} is gone`);
+    for (const d of p.drop) {
+      const fill = Object.entries(d.fill);
+      if (d.keptClientId != null && fill.length) {
+        const res = db
+          .prepare(`UPDATE client_messages SET ${fill.map(([c]) => `${c} = ?`).join(", ")} WHERE id = ? AND client_id = ?`)
+          .run(...fill.map(([, v]) => v), d.keptClientId, p.clientId);
+        if (res.changes !== 1) throw new Error(`client message ${d.keptClientId} is gone`);
+      }
+      if (deleteLeadMessage.run(d.row.id, p.leadId).changes !== 1) throw new Error(`lead message ${d.row.id} is gone`);
     }
     db.prepare("UPDATE social_contacts SET owner_type = 'client', owner_id = ? WHERE owner_type = 'lead' AND owner_id = ?").run(p.clientId, p.leadId);
     db.prepare(
@@ -242,7 +288,8 @@ const run = db.transaction(() => {
 });
 
 try {
-  run();
+  // Immediate: the write lock is taken before the re-check, so nothing lands in between.
+  run.immediate();
 } catch (err) {
   console.error(`failed, nothing written: ${err instanceof Error ? err.message : String(err)}`);
   db.close();

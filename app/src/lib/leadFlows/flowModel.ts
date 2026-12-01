@@ -146,6 +146,8 @@ export interface QueuePayload {
   /** reply_check: what they said, and which inbound message it was. */
   text?: string;
   messageId?: number;
+  /** reply_check: the table messageId is in ("lead" when missing). */
+  messageOwner?: "lead" | "client";
   /** staff_alert: an in-app alert for one person, and/or a WhatsApp to the alert number. */
   userId?: number | null;
   title?: string;

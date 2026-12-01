@@ -15,8 +15,8 @@ import { chatOwnerForPhone, conversationOwner, conversationRecords, storedProvid
  * earlier tool (GoHighLevel) sent from the same number, and replies that
  * arrived before the person had a record here. Read from the provider's copy
  * of the chat and stored as lead or client messages, once each (matched by
- * the provider's message id). A lead linked to a client has its chat filled
- * in on the client (lib/messaging/conversationOwner).
+ * the provider's message id). A lead whose chat its client owns has it
+ * filled in on the client (lib/messaging/conversationOwner).
  *
  * Nothing here sends, alerts, scores, moves a card or wakes a flow: it only
  * fills in the record. Runs in the ambient tenant.
@@ -73,17 +73,18 @@ function ownerPhone(owner: HistoryOwner): string | null {
 }
 
 /**
- * Bring a lead's or client's WhatsApp chat up to date from the provider. A
- * lead linked to a client fills in the client's chat (the client owns it).
+ * Bring a lead's or client's WhatsApp chat up to date from the provider: the
+ * chat of the record's own number, stored on the conversation's owner (the
+ * client when it owns the lead's chat, lib/messaging/conversationOwner).
  * At most once every five minutes per conversation unless forced; fails soft
  * with a reason.
  */
 export async function syncWhatsAppHistory(record: HistoryOwner, opts: { force?: boolean } = {}): Promise<{ added: number } | { skipped: string }> {
   const owner = conversationOwner(record);
-  let phone = ownerPhone(owner);
+  // The chat of the record's own number; stored on the owner.
+  let phone = ownerPhone(record);
   if (phone === null) return { skipped: record.type === "lead" ? "No such lead." : "No such client." };
-  // The client may have no number on file while the linked lead has one.
-  if (!phone && owner.type !== record.type) phone = ownerPhone(record) ?? "";
+  if (!phone && owner.type !== record.type) phone = ownerPhone(owner) ?? "";
   if (!phone) return { skipped: "No phone number." };
   if (!isWhatsAppConfigured()) return { skipped: "WhatsApp is not connected." };
   const bridge = getWhatsAppBridge();

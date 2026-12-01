@@ -15,8 +15,8 @@ import { lastInboundChannel, type ReplyChannel } from "@/lib/messaging/reply";
 import { getDmTarget, humanAgentApproved, lateReplyMessage, META_INBOX_URL } from "@/lib/social/dm";
 import { chatFlags } from "@/lib/inbox/chatFlags";
 import { readMarkers, readTrackingStartedAt } from "@/lib/inbox/conversationReads";
-import { conversationMessages, conversationOwner, leadsOwnedByClients } from "@/lib/messaging/conversationOwner";
-import { readThroughId } from "@/lib/messaging/conversationOwnerModel";
+import { conversationMessages, conversationOwner, conversationPhone, leadsOwnedByClients } from "@/lib/messaging/conversationOwner";
+import { isOwnedChatRow, readThroughId } from "@/lib/messaging/conversationOwnerModel";
 
 export interface ConvTag {
   label: string;
@@ -65,8 +65,8 @@ type Triageish = {
 };
 
 export function listConversations(): ConversationSummary[] {
-  // A lead linked to a client is the client's conversation (one row per
-  // person, lib/messaging/conversationOwner): its rows count for the client.
+  // A lead whose chat its client owns is the client's conversation (one row
+  // per person, lib/messaging/conversationOwner): its chat rows count there.
   const ownedBy = leadsOwnedByClients();
   const leadsOf = new Map<number, number[]>();
   for (const [leadId, clientId] of ownedBy) leadsOf.set(clientId, [...(leadsOf.get(clientId) ?? []), leadId]);
@@ -81,13 +81,17 @@ export function listConversations(): ConversationSummary[] {
     if (!cur || m.createdAt.getTime() > cur.createdAt.getTime()) last.set(key, m);
     if (m.direction === "inbound") {
       const curIn = lastInbound.get(key);
-      if (!curIn || m.createdAt.getTime() > curIn.createdAt.getTime()) lastInbound.set(key, m);
+      // At the same moment (a doubled message), the copy with an AI read carries it.
+      const sameMoment = !!curIn && m.createdAt.getTime() === curIn.createdAt.getTime();
+      if (!curIn || m.createdAt.getTime() > curIn.createdAt.getTime() || (sameMoment && curIn.aiCategory == null && m.aiCategory != null)) lastInbound.set(key, m);
     }
   };
   for (const m of db.select().from(clientMessages).orderBy(desc(clientMessages.createdAt)).all()) take(`client:${m.clientId}`, m);
   for (const m of db.select().from(leadMessages).orderBy(desc(leadMessages.createdAt)).all()) {
     const clientId = ownedBy.get(m.leadId);
-    take(clientId ? `client:${clientId}` : `lead:${m.leadId}`, m);
+    if (!clientId) take(`lead:${m.leadId}`, m);
+    // Only its chat is the client's; the lead's emails, notes and drafts stay on the lead page.
+    else if (isOwnedChatRow(m)) take(`client:${clientId}`, m);
   }
   const leadLast = new Map<number, Row>();
   const clientLast = new Map<number, Row>();
@@ -353,9 +357,10 @@ function toThread(rows: Array<{
 
 /**
  * Full thread + contact details for one conversation, oldest-first. Powers the
- * right pane of the Communication inbox. A lead linked to a client opens the
- * client's conversation (lib/messaging/conversationOwner), which holds both
- * records' messages, each once. Returns null if the contact is gone.
+ * right pane of the Communication inbox. A lead whose chat its client owns
+ * opens the client's conversation (lib/messaging/conversationOwner), which
+ * holds both records' chat messages, each once. Returns null if the contact
+ * is gone.
  */
 export function getConversationThread(
   kind: "lead" | "client",
@@ -399,8 +404,9 @@ export function getConversationThread(
     name: `${client.firstName} ${client.lastName}`.trim(),
     href: `/clients/${owner.id}`,
     phone: client.phone,
-    hasPhone: !!client.phone,
-    ...replyState("client", owner.id, !!client.phone),
+    // No number on the client: a reply goes to the number of a lead whose chat it owns.
+    hasPhone: !!conversationPhone(owner),
+    ...replyState("client", owner.id, !!conversationPhone(owner)),
     messages: toThread(rows),
     ...triageOf(rows),
   };

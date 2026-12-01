@@ -1,15 +1,34 @@
 /**
  * Pure rules for one person's chat when it sits on two records: a lead that
- * is linked to a client (leads.client_id). The client owns the WhatsApp /
- * Messenger / Instagram conversation (lib/messaging/conversationOwner.ts);
- * rows written before that rule may sit on both records, so readers merge
- * them and show each message once. No DB, no server-only.
+ * is linked to a client (leads.client_id) whose client owns the chat
+ * (lib/messaging/conversationOwner.ts). Rows written before that rule may
+ * sit on both records, so readers merge them and show each message once.
+ * No DB, no server-only.
  */
 
 export const CHAT_CHANNELS = ["whatsapp", "messenger", "instagram"] as const;
 
 export function isChatChannel(channel: string | null | undefined): boolean {
   return channel === "whatsapp" || channel === "messenger" || channel === "instagram";
+}
+
+/** An outbound AI draft nobody sent yet: it belongs to the page it was drafted on. */
+export function isUnsentDraft(m: { direction: string; aiGenerated?: boolean | null; sentAt?: unknown }): boolean {
+  return m.direction === "outbound" && !!m.aiGenerated && m.sentAt == null;
+}
+
+/** A linked lead's row that is part of the chat its client owns: a chat channel, not an unsent draft. */
+export function isOwnedChatRow(m: { channel: string | null; direction: string; aiGenerated?: boolean | null; sentAt?: unknown }): boolean {
+  return isChatChannel(m.channel) && !isUnsentDraft(m);
+}
+
+/**
+ * The owner rule's phone test, on normalised numbers: a linked lead's chat
+ * belongs to its client only when both have the same number or the client
+ * has none. Otherwise they are two WhatsApp chats and the lead keeps its own.
+ */
+export function clientOwnsLeadChat(leadPhone: string, clientPhone: string): boolean {
+  return !clientPhone || leadPhone === clientPhone;
 }
 
 type At = Date | number | null | undefined;
@@ -23,6 +42,9 @@ export interface KeyedMessage {
   createdAt: At;
 }
 
+/** Which table a row came from. The fallback key only matches across tables. */
+export type RowTable = "lead" | "client";
+
 const ms = (v: At): number => (v == null ? 0 : typeof v === "number" ? v : v.getTime());
 
 /**
@@ -35,36 +57,74 @@ export function fallbackKey(m: KeyedMessage): string {
 }
 
 /**
- * Messages seen so far. Two messages are the same when they carry the same
- * provider id; when either has no provider id, when their fallback keys match.
- * Two different provider ids are never the same message.
+ * Messages seen so far, each with the table it came from. Two messages are
+ * the same when they carry the same provider id. When either has no provider
+ * id, they are the same when their fallback keys match AND they come from
+ * different tables (a lead row against a client row): two id-less rows of
+ * one record are two messages, however alike. Two different provider ids are
+ * never the same message.
  */
-export class MessageSet {
-  private ids = new Set<string>();
-  private keysWithoutId = new Set<string>();
-  private allKeys = new Set<string>();
+export class MessageSet<T extends KeyedMessage = KeyedMessage> {
+  private ids = new Map<string, T>();
+  private keysWithoutId: Record<RowTable, Map<string, T>> = { lead: new Map(), client: new Map() };
+  private allKeys: Record<RowTable, Map<string, T>> = { lead: new Map(), client: new Map() };
 
-  has(m: KeyedMessage): boolean {
+  /** The copy already seen that this message duplicates, or undefined. */
+  find(m: KeyedMessage, table: RowTable): T | undefined {
+    const other: RowTable = table === "lead" ? "client" : "lead";
     const key = fallbackKey(m);
-    if (m.providerMessageId) return this.ids.has(m.providerMessageId) || this.keysWithoutId.has(key);
-    return this.allKeys.has(key);
+    if (m.providerMessageId) return this.ids.get(m.providerMessageId) ?? this.keysWithoutId[other].get(key);
+    return this.allKeys[other].get(key);
   }
 
-  add(m: KeyedMessage): void {
+  has(m: KeyedMessage, table: RowTable): boolean {
+    return this.find(m, table) !== undefined;
+  }
+
+  add(m: T, table: RowTable): void {
     const key = fallbackKey(m);
-    if (m.providerMessageId) this.ids.add(m.providerMessageId);
-    else this.keysWithoutId.add(key);
-    this.allKeys.add(key);
+    if (m.providerMessageId) {
+      if (!this.ids.has(m.providerMessageId)) this.ids.set(m.providerMessageId, m);
+    } else if (!this.keysWithoutId[table].has(key)) this.keysWithoutId[table].set(key, m);
+    if (!this.allKeys[table].has(key)) this.allKeys[table].set(key, m);
   }
 }
 
-/** Each message once, keeping the first copy seen (list the owner's rows first). Order kept. */
-export function dedupeMessages<T extends KeyedMessage>(rows: T[]): T[] {
-  const seen = new MessageSet();
+/** Fields a duplicate copy may hold that the kept copy lacks: its files and its AI triage. */
+export const MERGED_FIELDS = ["media", "aiCategory", "aiPriority", "aiSummary", "aiConfidence", "aiSensitive", "aiTriagedAt", "aiSuggestedReply"] as const;
+
+/**
+ * The kept copy with whatever it lacks taken from the duplicate: files, the
+ * AI triage fields and the auto-reply status (when the kept copy's is
+ * "none"). The kept copy's own values always win. Returns a new object.
+ */
+export function mergeCopies<T extends object>(kept: T, dup: T): T {
+  const k = kept as Record<string, unknown>;
+  const d = dup as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...k };
+  for (const f of MERGED_FIELDS) if (f in d && (out[f] == null || out[f] === "") && d[f] != null && d[f] !== "") out[f] = d[f];
+  if ("autoReplyStatus" in d && (out.autoReplyStatus == null || out.autoReplyStatus === "none") && d.autoReplyStatus != null && d.autoReplyStatus !== "none") {
+    out.autoReplyStatus = d.autoReplyStatus;
+  }
+  return out as T;
+}
+
+/**
+ * Each message once, keeping the first copy seen (list the owner's rows
+ * first) and filling in what it lacks from the duplicates (mergeCopies).
+ * Order kept. `tableOf` says which table each row came from.
+ */
+export function dedupeMessages<T extends KeyedMessage>(rows: T[], tableOf: (m: T) => RowTable): T[] {
+  const seen = new MessageSet<{ index: number } & KeyedMessage>();
   const out: T[] = [];
   for (const r of rows) {
-    if (seen.has(r)) continue;
-    seen.add(r);
+    const table = tableOf(r);
+    const hit = seen.find(r, table);
+    if (hit) {
+      out[hit.index] = mergeCopies(out[hit.index], r);
+      continue;
+    }
+    seen.add({ ...r, index: out.length }, table);
     out.push(r);
   }
   return out;
@@ -82,7 +142,7 @@ export function readThroughId(id: number): number {
 }
 
 /** Oldest first; on the same moment the earlier position wins (stable). */
-export function byTime<T extends { sentAt?: At; createdAt: At }>(rows: T[]): T[] {
+export function byTime<T extends { createdAt: At }>(rows: T[]): T[] {
   return rows
     .map((r, i) => ({ r, i }))
     .sort((a, b) => ms(a.r.createdAt) - ms(b.r.createdAt) || a.i - b.i)

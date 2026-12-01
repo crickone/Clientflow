@@ -9,7 +9,7 @@ import { getWhatsAppBridge } from "@/lib/whatsapp";
 import { logActivity } from "@/lib/queries";
 import { attachmentLabel, checkOutgoingSet, type OutgoingFile } from "@/lib/attachments/outgoingModel";
 import { mediaPlaceholder, type MessageMedia } from "@/lib/inbox/mediaModel";
-import { conversationOwner, type ChatOwner } from "@/lib/messaging/conversationOwner";
+import { conversationOwner, conversationPhone, type ChatOwner } from "@/lib/messaging/conversationOwner";
 
 export interface SendWhatsAppInput {
   subjectType: "lead" | "client";
@@ -19,6 +19,8 @@ export interface SendWhatsAppInput {
   aiGenerated?: boolean;
   /** Files to send after the text, one WhatsApp message each. */
   attachments?: OutgoingFile[];
+  /** The number to send to, when the caller knows which record wrote (lib/messaging/reply). Else the subject's own number. */
+  phone?: string;
 }
 
 export interface SendWhatsAppResult {
@@ -75,9 +77,9 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
     name = `${client.firstName} ${client.lastName}`.trim();
   }
   const owner = conversationOwner({ type: input.subjectType, id: input.subjectId });
-  if (!phone && owner.type !== input.subjectType) {
-    phone = db.select({ phone: clients.phone }).from(clients).where(eq(clients.id, owner.id)).get()?.phone ?? null;
-  }
+  if (input.phone?.trim()) phone = input.phone;
+  // No number on the subject: the number of another record of the conversation.
+  if (!phone) phone = conversationPhone({ type: input.subjectType, id: input.subjectId });
   if (!phone) throw new Error("No phone number on file for this contact.");
 
   const bridge = getWhatsAppBridge();

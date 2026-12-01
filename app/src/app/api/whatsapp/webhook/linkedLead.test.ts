@@ -1,17 +1,38 @@
 // Run: npm test -- src/app/api/whatsapp/webhook/linkedLead.test.ts
 //
-// The real webhook POST on a scratch business: an inbound WhatsApp from the
-// number of a lead that is linked to a client lands on the client (the
-// client owns that person's chat), once; the lead still reads as replied.
-// An inbound from a lead with no client lands on the lead, as before. AI
-// triage is stubbed out; no provider is reached.
+// The real webhook POST on a scratch business, with the AI triage stubbed to
+// read every message as "other" (not a yes):
+//   - a client with two linked leads: an older one under another number and
+//     one under the client's own number, in Thinking about it. A "no thanks"
+//     from that number lands on the client once, sets that lead replied, and
+//     is read by the triage as that lead's reply: its reply check settles
+//     and it is queued for Long-term nurture (not the 15-minute "wants to
+//     talk" fallback). The older lead is left alone.
+//   - a message from the older lead's own number lands on that lead: a
+//     different number keeps its own chat.
+//   - a STOP from the linked lead of a client with no number lands on the
+//     client and its confirmation goes to the number that wrote.
+// No provider is reached.
 import Module from "node:module";
 
 type Loader = (request: string, ...rest: unknown[]) => unknown;
 const mod = Module as unknown as { _load: Loader };
 const realLoad = mod._load;
 mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
-  if (request === "@/lib/inbox/triagePipeline") return { runTriage: async () => null };
+  if (request === "@/lib/ai/triageMessage")
+    return {
+      triageMessage: async () => ({
+        category: "other",
+        priority: "low",
+        tags: [],
+        summary: "Not interested for now.",
+        confidence: 0.9,
+        sensitive: false,
+        autoReplyEligible: false,
+        suggestedReply: null,
+        usage: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
+      }),
+    };
   return realLoad.call(this, request, ...rest);
 };
 
@@ -20,12 +41,12 @@ import "@/lib/leadFlows/testing/stubs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { runWithTenant } from "@/lib/db/tenant";
 import { db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
-import { makeScratchTenant } from "@/lib/leadFlows/testing/harness";
+import { makeScratchTenant, setFlowEnabled } from "@/lib/leadFlows/testing/harness";
 
 const SLUG = "wa-linked-lead-test";
 const SECRET = "linked-lead-test-secret-0123456789";
@@ -34,7 +55,21 @@ const scratch = makeScratchTenant(SLUG);
 
 (async () => {
   const { setWhatsAppConfig } = await import("@/lib/whatsapp/config");
+  const { listStages } = await import("@/lib/pipeline/stageRepo");
+  const { setStageToId } = await import("@/lib/pipeline/stage");
   const { POST } = await import("./route");
+
+  const sentTo: string[] = [];
+  const realFetch = globalThis.fetch;
+  // Whapi sends are recorded, never made.
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("/messages/text")) {
+      sentTo.push(String((JSON.parse(String(init?.body ?? "{}")) as { to?: string }).to ?? ""));
+      return new Response(JSON.stringify({ sent: true, message: { id: `out-${sentTo.length}` } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
 
   const inbound = (id: string, fromDigits: string, text: string) =>
     POST(
@@ -46,6 +81,9 @@ const scratch = makeScratchTenant(SLUG);
         }),
       }) as never,
     );
+  const settle = async (check: () => boolean) => {
+    for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 20));
+  };
 
   let n = 0;
   const ok = (c: boolean, m: string) => {
@@ -55,27 +93,60 @@ const scratch = makeScratchTenant(SLUG);
   try {
     const ids = await runWithTenant(scratch.tid, async () => {
       setWhatsAppConfig({ provider: "whapi", token: "whapi-test-token", channel: "", baseUrl: "", webhookSecret: SECRET, webhookHeaderMode: true });
-      const client = db.insert(schema.clients).values({ firstName: "Client", lastName: "Example", phone: "+353870000002" }).returning().get();
-      const linked = db.insert(schema.leads).values({ source: "ghl", firstName: "Client", phone: "087 000 0001", clientId: client.id }).returning().get();
-      const solo = db.insert(schema.leads).values({ source: "whatsapp", firstName: "Solo", phone: "087 000 0003" }).returning().get();
-      return { client: client.id, linked: linked.id, solo: solo.id };
+      setFlowEnabled(scratch.tid, "lead_thinking", true);
+      const thinking = listStages().find((s) => s.systemKey === "thinking")!;
+      const client = db.insert(schema.clients).values({ firstName: "Client", lastName: "Example", phone: "+353870000001" }).returning().get();
+      // The older lead, under another number: the first row leadIdForClient would pick.
+      const older = db.insert(schema.leads).values({ source: "ghl", firstName: "Client", phone: "087 000 0009", clientId: client.id }).returning().get();
+      const current = db.insert(schema.leads).values({ source: "facebook", firstName: "Client", phone: "087 000 0001", clientId: client.id }).returning().get();
+      setStageToId(current.id, thinking.id);
+      return { client: client.id, older: older.id, current: current.id, olderStage: older.stageId, thinking: thinking.id };
     });
 
-    ok((await inbound("wamid-linked-1", "353870000001", "Can I come at 4?")).status === 200, "accepted");
-    ok((await inbound("wamid-solo-1", "353870000003", "Are you open Sunday?")).status === 200, "accepted");
+    ok((await inbound("wamid-1", "353870000001", "No thanks, not for now")).status === 200, "accepted");
 
     await runWithTenant(scratch.tid, async () => {
-      const onClient = db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, ids.client)).all();
-      const onLinked = db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, ids.linked)).all();
-      ok(onClient.length === 1 && onClient[0].providerMessageId === "wamid-linked-1" && onClient[0].direction === "inbound", "the linked lead's message lands on the client");
-      ok(onLinked.length === 0, "and not on the lead");
-      ok(db.select().from(schema.leads).where(eq(schema.leads.id, ids.linked)).get()?.status === "replied", "the lead reads as replied");
-      const onSolo = db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, ids.solo)).all();
-      ok(onSolo.length === 1 && onSolo[0].providerMessageId === "wamid-solo-1", "an unlinked lead's message lands on the lead, as before");
+      const onClient = () => db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, ids.client)).all();
+      await settle(() => onClient()[0]?.aiTriagedAt != null);
+      ok(onClient().length === 1 && onClient()[0].providerMessageId === "wamid-1", "the message lands on the client, once");
+      ok(db.select().from(schema.leadMessages).all().length === 0, "on no lead");
+      const lead = (id: number) => db.select().from(schema.leads).where(eq(schema.leads.id, id)).get()!;
+      ok(lead(ids.current).status === "replied", "the lead under that number reads as replied");
+      const queue = (leadId: number, kind: "reply_check" | "move") =>
+        db.select().from(schema.automationQueue).where(and(eq(schema.automationQueue.leadId, leadId), eq(schema.automationQueue.kind, kind))).all();
+      const checks = queue(ids.current, "reply_check");
+      ok(checks.length === 1 && JSON.parse(checks[0].payload!).messageOwner === "client", "a reply check keyed to the client's message");
+      ok(checks[0].status === "sent" && /inbox triage/.test(checks[0].error ?? ""), "settled by the triage, not the 15-minute fallback");
+      ok(queue(ids.current, "move").some((m) => m.status === "queued" && JSON.parse(m.payload!).column === "key:nurture"), "not a yes: Long-term nurture queued");
+      ok(lead(ids.current).stageId === ids.thinking, "still in Thinking about it for now");
+      ok(lead(ids.older).stageId === ids.olderStage && lead(ids.older).status !== "replied", "the client's other lead is left alone");
+      ok(queue(ids.older, "reply_check").length === 0, "and has no reply check");
+    });
+
+    ok((await inbound("wamid-2", "353870000009", "Hello again")).status === 200, "accepted");
+    await runWithTenant(scratch.tid, async () => {
+      const onOlder = db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, ids.older)).all();
+      ok(onOlder.length === 1 && onOlder[0].providerMessageId === "wamid-2", "a different number keeps its own chat: on the older lead");
+      ok(db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, ids.client)).all().length === 1, "not on the client");
       ok(db.select().from(schema.leads).all().length === 2, "no new lead was made");
+    });
+
+    // STOP from a linked lead of a client with no number: the confirmation goes to the number that wrote.
+    const bare = await runWithTenant(scratch.tid, async () => {
+      const { recordConsent } = await import("@/lib/marketingConsent");
+      const c = db.insert(schema.clients).values({ firstName: "Bare", lastName: "Example", phone: "" }).returning().get();
+      db.insert(schema.leads).values({ source: "ghl", firstName: "Bare", phone: "087 000 0007", clientId: c.id }).run();
+      recordConsent(scratch.tid, c, "Example Studio", "sms", true, "staff");
+      return c.id;
+    });
+    ok((await inbound("wamid-3", "353870000007", "STOP")).status === 200, "accepted");
+    ok(sentTo.length === 1 && sentTo[0] === "353870000007", "the STOP confirmation goes to the number that wrote");
+    await runWithTenant(scratch.tid, async () => {
+      ok(db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, bare)).all().length === 2, "the STOP and its confirmation are on the client");
     });
     console.log(`whatsapp webhook, linked lead: ${n} checks passed.`);
   } finally {
+    globalThis.fetch = realFetch;
     scratch.cleanup();
   }
 })().catch((err) => {

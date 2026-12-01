@@ -1,19 +1,26 @@
 // Run: npm test -- src/lib/messaging/conversationOwner.test.ts
 //
-// One person who is both a lead (linked to the client) and a client, with
-// their WhatsApp chat stored on both records, on a scratch business:
-//   - the inbox shows one conversation (the client's), each message once,
-//     with the lead's tags and read marker counting for it;
-//   - unread, needs-reply, the badge count, "awaiting reply" and the
-//     dashboard message rows all count the person once;
-//   - a reply sent from the lead page, a phone send and the history fill all
-//     land on the client; the lead page shows the client's chat;
-//   - a lead with no client keeps its own conversation, as before.
+// The single-owner rule on a scratch business. A lead linked to a client
+// hands its chat to the client only on the same number, or when the client
+// has none; with a different number the lead keeps its own chat.
+//   - Same number, chat stored on both records: the inbox shows one
+//     conversation (the client's), each message once, the lead copy's photo
+//     and AI read kept, the lead's tags and read marker counting for it, and
+//     no lead email or draft in it; unread, the badge, "awaiting reply" and
+//     the dashboard rows count the person once; a lead-page reply, a phone
+//     send and the history fill land on the client; the lead page shows the
+//     client's chat.
+//   - Different number: the lead keeps its chat and replies go to the lead's
+//     number, the client's to the client's.
+//   - Client with no number: a reply to the client goes to its lead's number,
+//     and a Messenger message from its linked lead lands on the client and
+//     sets that lead replied.
 // The WhatsApp bridge is a stand-in; no provider is reached.
 import Module from "node:module";
 import type { ChatMessage } from "@/lib/whatsapp/historyModel";
 
 let history: ChatMessage[] = [];
+const listed: string[] = [];
 const sent: Array<{ to: string; text: string }> = [];
 let seq = 0;
 type Loader = (request: string, ...rest: unknown[]) => unknown;
@@ -24,7 +31,10 @@ mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
     return {
       isWhatsAppConfigured: () => true,
       getWhatsAppBridge: () => ({
-        listChat: async () => history,
+        listChat: async (phone: string) => {
+          listed.push(phone);
+          return history;
+        },
         sendText: async (to: string, text: string) => {
           sent.push({ to, text });
           return { providerMessageId: `sent-${++seq}` };
@@ -58,9 +68,11 @@ const scratch = makeScratchTenant(SLUG);
   const q = await import("@/lib/dashboard/metrics/communicationQueries");
   const { setKey } = await import("@/lib/settings");
   const { sendWhatsApp } = await import("@/lib/whatsapp/send");
-  const { lastInboundChannel } = await import("./reply");
+  const { sendReply, lastInbound } = await import("./reply");
   const { syncLeadWhatsApp, recordPhoneSent } = await import("@/lib/whatsapp/history");
   const { clearConversationDraft } = await import("@/lib/inbox/triagePipeline");
+  const { getDmTarget, recordDmEvent } = await import("@/lib/social/dm");
+  const { loadDirectory } = await import("@/lib/contacts/directory");
 
   let n = 0;
   const ok = (c: boolean, m: string) => {
@@ -74,13 +86,6 @@ const scratch = makeScratchTenant(SLUG);
   try {
     await runWithTenant(scratch.tid, async () => {
       setKey(reads.READ_TRACKING_KEY, now - 30 * 24 * H);
-
-      const client = db.insert(schema.clients).values({ firstName: "Client", lastName: "Example", phone: "+353870000002" }).returning().get();
-      // Imported from the old tool, linked to the client, under another number.
-      const linked = db.insert(schema.leads).values({ source: "ghl", firstName: "Client", phone: "087 000 0001", clientId: client.id }).returning().get();
-      const solo = db.insert(schema.leads).values({ source: "whatsapp", firstName: "Solo", phone: "087 000 0003" }).returning().get();
-
-      // The same chat on both records, plus what each page sent on its own.
       const chat = (i: number, dir: "inbound" | "outbound", id: string | null, text: string) => ({
         direction: dir,
         channel: "whatsapp" as const,
@@ -89,74 +94,97 @@ const scratch = makeScratchTenant(SLUG);
         sentAt: at(now - (10 - i) * H),
         createdAt: at(now - (10 - i) * H),
       });
+
+      // ── A: same number, the chat stored on both records ──
+      const client = db.insert(schema.clients).values({ firstName: "Client", lastName: "Example", phone: "+353870000001" }).returning().get();
+      const linked = db.insert(schema.leads).values({ source: "ghl", firstName: "Client", phone: "087 000 0001", clientId: client.id }).returning().get();
       const both = [chat(1, "inbound", "in-1", "Hi there"), chat(2, "outbound", "out-1", "Hello, how can we help?"), chat(3, "inbound", null, "Thanks"), chat(6, "inbound", "in-2", "See you Friday")];
       db.insert(schema.clientMessages).values(both.map((m) => ({ clientId: client.id, ...m }))).run();
-      db.insert(schema.leadMessages).values(both.map((m) => ({ leadId: linked.id, ...m }))).run();
+      db.insert(schema.leadMessages).values(both.map((m) => ({ leadId: linked.id, ...m, ...(m.providerMessageId === "in-2" ? { media: '[{"kind":"image","file":"0123456789abcdef0123456789abcdef.jpg","mime":"image/jpeg"}]', aiCategory: "booking" as const } : {}) }))).run();
       db.insert(schema.leadMessages).values({ leadId: linked.id, ...chat(4, "outbound", "lead-page-1", "Sent from the lead page") }).run();
       db.insert(schema.clientMessages).values({ clientId: client.id, ...chat(5, "outbound", "client-page-1", "Sent from the client page") }).run();
-      // An email on the lead stays the lead's.
-      db.insert(schema.leadMessages).values({ leadId: linked.id, direction: "outbound", channel: "email", content: "Our prices", sentAt: at(now - 9.5 * H), createdAt: at(now - 9.5 * H) }).run();
-      db.insert(schema.leadMessages).values({ leadId: solo.id, ...chat(7, "inbound", "solo-1", "Are you open Sunday?") }).run();
-
+      // Two id-less messages alike on the client itself stay two.
+      db.insert(schema.clientMessages).values([{ clientId: client.id, ...chat(5.5, "inbound", null, "ok") }, { clientId: client.id, ...chat(5.5, "inbound", null, "ok") }]).run();
+      // The lead's email and unsent draft stay on the lead.
+      db.insert(schema.leadMessages).values([
+        { leadId: linked.id, direction: "outbound", channel: "email", content: "Our prices", sentAt: at(now - 9.5 * H), createdAt: at(now - 9.5 * H) },
+        { leadId: linked.id, direction: "outbound", channel: "whatsapp", content: "Draft", aiGenerated: true, sentAt: null, createdAt: at(now - 3 * H) },
+      ]).run();
       const tag = db.insert(schema.tags).values({ label: "Booking", slug: "booking" }).returning().get();
       db.insert(schema.conversationTags).values({ ownerType: "lead", ownerId: linked.id, tagId: tag.id }).run();
 
+      // ── B: a different number, the lead keeps its chat ──
+      const other = db.insert(schema.clients).values({ firstName: "Other", lastName: "Example", phone: "+353870000005" }).returning().get();
+      const own = db.insert(schema.leads).values({ source: "facebook", firstName: "Other", phone: "087 000 0006", clientId: other.id }).returning().get();
+      db.insert(schema.leadMessages).values({ leadId: own.id, ...chat(7, "inbound", "own-1", "Is Saturday free?") }).run();
+
+      // ── C: a client with no number ──
+      const bare = db.insert(schema.clients).values({ firstName: "Bare", lastName: "Example", phone: "" }).returning().get();
+      const bareLead = db.insert(schema.leads).values({ source: "ghl", firstName: "Bare", phone: "087 000 0007", clientId: bare.id }).returning().get();
+      db.insert(schema.leadMessages).values({ leadId: bareLead.id, ...chat(8, "inbound", "bare-1", "Can I bring a friend?") }).run();
+
       // ── the rule ──
-      ok(owner.conversationOwner({ type: "lead", id: linked.id }).type === "client", "a linked lead's conversation belongs to its client");
-      ok(owner.conversationOwner({ type: "lead", id: linked.id }).id === client.id, "to that client");
-      ok(owner.conversationOwner({ type: "lead", id: solo.id }).type === "lead", "a lead with no client owns its own");
+      ok(owner.conversationOwner({ type: "lead", id: linked.id }).type === "client", "same number: the client owns the chat");
+      ok(owner.conversationOwner({ type: "lead", id: own.id }).type === "lead", "a different number: the lead keeps its chat");
+      ok(owner.conversationOwner({ type: "lead", id: bareLead.id }).type === "client", "a client with no number owns its lead's chat");
       const route = owner.routeChatByPhone("353870000001");
-      ok(route?.owner === "client" && route.client.id === client.id && route.viaLead?.id === linked.id, "the linked lead's number routes to the client");
-      ok(owner.routeChatByPhone("353870000003")?.owner === "lead", "the unlinked lead's number routes to the lead");
+      ok(route?.owner === "client" && route.client.id === client.id && route.viaLead?.id === linked.id, "the shared number routes to the client, via its lead");
+      ok(owner.routeChatByPhone("353870000006")?.owner === "lead", "the lead's own number routes to the lead");
+      const bareRoute = owner.routeChatByPhone("353870000007");
+      ok(bareRoute?.owner === "client" && bareRoute.client.id === bare.id && bareRoute.viaLead?.id === bareLead.id, "the number of a client with none routes to the client, via its lead");
 
       // ── the inbox: one conversation for the person ──
       const convs = listConversations();
       ok(!convs.some((c) => c.kind === "lead" && c.contactId === linked.id), "no separate lead conversation");
       const mine = convs.filter((c) => c.kind === "client" && c.contactId === client.id);
       ok(mine.length === 1, "one client conversation");
-      ok(convs.some((c) => c.kind === "lead" && c.contactId === solo.id), "the unlinked lead keeps its conversation");
-      ok(mine[0].lastMessage === "See you Friday" && mine[0].needsReply, "latest message is theirs: needs a reply");
+      ok(convs.some((c) => c.kind === "lead" && c.contactId === own.id), "a lead with its own number keeps its conversation");
+      ok(convs.some((c) => c.kind === "client" && c.contactId === bare.id) && !convs.some((c) => c.kind === "lead" && c.contactId === bareLead.id), "the numberless client's conversation holds its lead's chat");
+      ok(mine[0].lastMessage === "See you Friday" && mine[0].needsReply, "latest message is theirs: needs a reply, the lead's draft does not count");
+      ok(mine[0].aiCategory === "booking", "the AI read from the lead's copy");
       ok(mine[0].tags.some((t) => t.label === "Booking"), "the lead's tag shows on the client's conversation");
       const items = listInboxItems("sent-log").filter((i) => i.type === "conversation");
-      ok(items.length === 2, "two conversation rows in the inbox: the person and the unlinked lead");
+      ok(items.length === 3, "three conversation rows: the person, the lead with its own number, the numberless client");
 
       const thread = getConversationThread("client", client.id)!;
-      const ids = thread.messages.map((m) => m.content);
-      ok(new Set(ids).size === ids.length, "each message once in the thread");
-      ok(ids.includes("Sent from the lead page") && ids.includes("Sent from the client page") && ids.includes("Thanks"), "both pages' replies and the id-less message show");
-      ok(thread.messages.filter((m) => m.channel === "whatsapp").length === 6, "6 WhatsApp messages: 4 on both records (one without an id), 1 from each page");
+      const texts = thread.messages.map((m) => m.content);
+      ok(texts.filter((t) => t !== "ok").length === new Set(texts.filter((t) => t !== "ok")).size, "each message once in the thread");
+      ok(texts.filter((t) => t === "ok").length === 2, "two alike id-less messages of the client stay two");
+      ok(texts.includes("Sent from the lead page") && texts.includes("Sent from the client page") && texts.includes("Thanks"), "both pages' replies and the id-less message show");
+      ok(!texts.includes("Our prices") && !texts.includes("Draft"), "no lead email or draft in the client's thread");
+      const friday = thread.messages.find((m) => m.content === "See you Friday")!;
+      ok(!!friday.media?.length && thread.aiCategory === "booking", "the lead copy's photo and AI read are kept");
       ok(new Set(thread.messages.map((m) => m.id)).size === thread.messages.length, "message ids do not collide");
       const viaLead = getConversationThread("lead", linked.id)!;
       ok(viaLead.kind === "client" && viaLead.contactId === client.id, "opening the lead opens the client's conversation");
+      const bareThread = getConversationThread("client", bare.id)!;
+      ok(bareThread.canReply && bareThread.hasPhone, "a client with no number can be answered on its lead's number");
 
       // ── unread and the badge ──
-      ok(reads.countUnreadChats() === 2, "badge: the person once, plus the unlinked lead");
+      ok(reads.countUnreadChats() === 3, "badge: the person once, plus the other two");
       ok(mine[0].unread, "never opened: unread");
       reads.markConversationRead("lead", linked.id, "whatsapp", now);
-      ok(reads.countUnreadChats() === 1, "a read under the lead counts for the client");
+      ok(reads.countUnreadChats() === 2, "a read under the lead counts for the client");
       ok(listConversations().find((c) => c.kind === "client" && c.contactId === client.id)!.unread === false, "the list agrees");
-      ok(q.countUnreadInbox({ twoWayEmail: false }).chats === 1, "the nav badge agrees");
+      ok(q.countUnreadInbox({ twoWayEmail: false }).chats === 2, "the nav badge agrees");
 
-      // ── awaiting reply and the dashboard rows ──
+      // ── awaiting reply, the dashboard rows, the contacts list ──
       const waiting = q.awaitingReply(10);
       ok(waiting.filter((w) => w.contactId === client.id && w.kind === "client").length === 1, "awaiting reply lists the person once, as the client");
       ok(!waiting.some((w) => w.kind === "lead" && w.contactId === linked.id), "never as the lead");
+      ok(waiting.some((w) => w.kind === "lead" && w.contactId === own.id), "the lead with its own number is its own");
       const rows = q.loadMessages(now - 24 * H, now + H);
-      ok(rows.filter((r) => r.convo === `client:${client.id}`).length === 7, "dashboard rows: 6 WhatsApp + the email, each once, on the client");
-      ok(!rows.some((r) => r.convo === `lead:${linked.id}`), "none on the lead");
+      ok(rows.filter((r) => r.convo === `client:${client.id}`).length === 8, "dashboard rows: the person's 8 WhatsApp messages once each, on the client");
+      ok(rows.filter((r) => r.convo === `lead:${linked.id}`).length === 2, "the lead's email and draft stay the lead's");
+      const bareRow = loadDirectory().find((p) => p.clientId === bare.id);
+      ok(!!bareRow && bareRow.lastAt === now - 2 * H, "contacts: the numberless client's last activity is its lead's chat");
 
       // ── the lead page reads through ──
       const page = owner.leadPageMessages(linked.id);
-      ok(page.filter((m) => m.channel === "whatsapp").length === 6 && page.some((m) => m.channel === "email"), "the lead page shows the client's chat once and its own email");
+      ok(page.filter((m) => m.channel === "whatsapp" && !(m.aiGenerated && !m.sentAt)).length === 8 && page.some((m) => m.channel === "email") && page.some((m) => m.content === "Draft"), "the lead page shows the client's chat once, its own email and draft");
+      ok(owner.leadPageMessages(own.id).length === 1, "a lead with its own number shows its own chat");
 
-      // ── a Messenger contact kept under the lead serves the client ──
-      const { getDmTarget } = await import("@/lib/social/dm");
-      db.insert(schema.socialContacts).values({ channel: "messenger", externalId: "psid-1", pageId: "page-1", ownerType: "lead", ownerId: linked.id, lastInboundAt: at(now) }).run();
-      ok(getDmTarget("client", client.id)?.externalId === "psid-1", "a reply to the client finds the DM contact still kept under its lead");
-      ok(getDmTarget("lead", solo.id) === null, "an unlinked lead does not borrow it");
-      db.delete(schema.socialContacts).run();
-
-      // ── writes land on the client ──
+      // ── writes land on the owner ──
       const clientCount = () => db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, client.id)).all().length;
       const leadCount = () => db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, linked.id)).all().length;
       const c0 = clientCount();
@@ -164,10 +192,9 @@ const scratch = makeScratchTenant(SLUG);
       const res = await sendWhatsApp({ subjectType: "lead", subjectId: linked.id, text: "Booked you in" });
       ok(res.storedOn.type === "client" && res.storedOn.id === client.id, "a reply from the lead page is stored on the client");
       ok(clientCount() === c0 + 1 && leadCount() === l0, "and not on the lead");
-      ok(sent[sent.length - 1].to === "087 000 0001", "sent to the number on the lead");
-      ok(lastInboundChannel("lead", linked.id) === "whatsapp", "the reply channel reads the whole conversation");
+      ok(sent.at(-1)!.to === "087 000 0001", "sent to the lead's number");
 
-      ok(recordPhoneSent([{ id: "phone-1", fromMe: true, at: now, text: "Typed on the phone", source: "mobile", toPhoneDigits: "353870000001" }]) === 1, "a phone send to the lead's number is recorded");
+      ok(recordPhoneSent([{ id: "phone-1", fromMe: true, at: now, text: "Typed on the phone", source: "mobile", toPhoneDigits: "353870000001" }]) === 1, "a phone send to the shared number is recorded");
       ok(clientCount() === c0 + 2 && leadCount() === l0, "on the client");
 
       history = [
@@ -178,17 +205,51 @@ const scratch = makeScratchTenant(SLUG);
       const filled = await syncLeadWhatsApp(linked.id, { force: true });
       ok("added" in filled && filled.added === 1, "the history fill adds only what neither record has");
       ok(clientCount() === c0 + 3 && leadCount() === l0, "on the client");
+      ok(listed.at(-1) === "353870000001", "read from the lead's own number");
 
       // A draft resolved from the client clears the lead's copy too.
       db.update(schema.leadMessages).set({ autoReplyStatus: "drafted" }).where(eq(schema.leadMessages.providerMessageId, "in-2")).run();
       clearConversationDraft("client", client.id);
       ok(db.select().from(schema.leadMessages).where(eq(schema.leadMessages.autoReplyStatus, "drafted")).all().length === 0, "drafts cleared on every record");
 
-      // ── the unlinked lead is unchanged ──
-      const soloRes = await sendWhatsApp({ subjectType: "lead", subjectId: solo.id, text: "Yes, 10 to 2" });
-      ok(soloRes.storedOn.type === "lead" && soloRes.storedOn.id === solo.id, "an unlinked lead's reply stays on the lead");
-      const soloThread = getConversationThread("lead", solo.id)!;
-      ok(soloThread.kind === "lead" && soloThread.messages.length === 2, "its thread is its own");
+      // ── Adonis's lead tools read what the lead page shows ──
+      const sales = await import("@/lib/agents/tools.sales");
+      const health = JSON.parse(sales.getLeadHealthTool({ tenantId: scratch.tid }, { leadId: own.id }).text.replace(/^[^{]*/, "").replace(/[^}]*$/, ""));
+      ok(health.lastInboundSnippet === "Is Saturday free?", "lead health of a lead with its own chat: its own message");
+      const healthLinked = JSON.parse(sales.getLeadHealthTool({ tenantId: scratch.tid }, { leadId: linked.id }).text.replace(/^[^{]*/, "").replace(/[^}]*$/, ""));
+      ok(healthLinked.lastInboundSnippet === "Running late", "lead health of a linked lead: its client's latest message");
+      const leadList = JSON.parse(sales.listLeadsTool({ tenantId: scratch.tid }, {}).text) as { leads: Array<{ leadId: number; lastTouchAt: string | null }> };
+      const touch = leadList.leads.find((l) => l.leadId === linked.id)!.lastTouchAt;
+      ok(touch != null && Date.parse(touch) >= now - 31 * 60_000, "list_leads: the last touch includes the client's chat");
+
+      // ── B: replies go to the number that wrote ──
+      ok(lastInbound("lead", own.id)?.record.type === "lead", "the lead's latest message is on the lead");
+      const ownReply = await sendReply({ subjectType: "lead", subjectId: own.id, text: "Yes, 10 to 2" });
+      ok(ownReply.channel === "whatsapp" && sent.at(-1)!.to === "087 000 0006", "a reply to the lead goes to the lead's number");
+      ok(db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, own.id)).all().length === 2, "and stays on the lead");
+      await sendWhatsApp({ subjectType: "client", subjectId: other.id, text: "Your booking is confirmed" });
+      ok(sent.at(-1)!.to === "+353870000005", "the client's page sends to the client's number");
+      history = [{ id: "own-hist", fromMe: false, at: now - H, text: "Thanks", source: "mobile" }];
+      await syncLeadWhatsApp(own.id, { force: true });
+      ok(listed.at(-1) === "353870000006", "the lead's history is read from the lead's number");
+      ok(db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, other.id)).all().length === 1, "and the lead's chat never lands on its client");
+
+      // ── C: a client with no number ──
+      const bareReply = await sendReply({ subjectType: "client", subjectId: bare.id, text: "Of course" });
+      ok(bareReply.channel === "whatsapp" && sent.at(-1)!.to === "087 000 0007", "an inbox reply to the numberless client goes to its lead's number");
+      ok(db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, bare.id)).all().length === 1, "stored on the client");
+
+      // A Messenger message from a linked lead of the numberless client.
+      const dmLead = db.insert(schema.leads).values({ source: "messenger", firstName: "Bare", clientId: bare.id, status: "contacted" }).returning().get();
+      db.insert(schema.socialContacts).values({ channel: "messenger", externalId: "psid-1", pageId: "page-1", ownerType: "lead", ownerId: dmLead.id, name: "Bare Example" }).run();
+      ok(getDmTarget("client", bare.id)?.externalId === "psid-1", "a reply to the client finds the DM contact kept under its lead");
+      const dm = await recordDmEvent(
+        { channel: "messenger", accountId: "page-1", customerId: "psid-1", isEcho: false, messageId: "mid-1", text: "Running 5 minutes late", timestamp: now, attachments: [] },
+        { pageId: "page-1", pageAccessToken: "test-token" },
+      );
+      ok(dm?.ownerType === "client" && dm.ownerId === bare.id && dm.viaLeadId === dmLead.id, "the Messenger message lands on the client, via its lead");
+      ok(db.select().from(schema.leads).where(eq(schema.leads.id, dmLead.id)).get()?.status === "replied", "and that lead reads as replied");
+      ok(db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, dmLead.id)).all().length === 0, "nothing on the lead");
     });
     console.log(`conversation owner: ${n} checks passed.`);
   } finally {
