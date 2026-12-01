@@ -1,0 +1,135 @@
+// Run: npm test -- src/lib/messaging/mergeDuplicateChats.test.ts
+//
+// scripts/merge-duplicate-chats.cjs on a scratch business (DB_PATH): a dry
+// run prints counts and writes nothing; APPLY=1 writes a backup, moves the
+// linked lead's chat messages the client lacks, deletes the ones it has
+// (by provider id, or the fallback key when there is none), keeps the lead's
+// email and drafts, and re-points DM contacts, read markers and tags. The
+// person's thread reads the same before and after. An unlinked lead is left
+// alone. A second run has nothing to do.
+import "@/lib/leadFlows/testing/stubs";
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { eq } from "drizzle-orm";
+
+import { runWithTenant } from "@/lib/db/tenant";
+import { db } from "@/lib/db";
+import * as schema from "@/lib/db/schema";
+import { makeScratchTenant } from "@/lib/leadFlows/testing/harness";
+
+const SLUG = "merge-chats-test";
+const dir = path.join(process.cwd(), "data", "tenants", SLUG);
+fs.rmSync(dir, { recursive: true, force: true });
+const scratch = makeScratchTenant(SLUG);
+
+function runScript(apply: boolean): { status: number | null; out: string } {
+  const res = spawnSync(process.execPath, [path.join(process.cwd(), "scripts", "merge-duplicate-chats.cjs"), SLUG], {
+    env: { ...process.env, DB_PATH: path.join(dir, `${SLUG}.db`), APPLY: apply ? "1" : "", NODE_OPTIONS: "" },
+    encoding: "utf8",
+  });
+  return { status: res.status, out: `${res.stdout}${res.stderr}` };
+}
+
+(async () => {
+  const { conversationMessages } = await import("./conversationOwner");
+  let n = 0;
+  const ok = (c: boolean, m: string) => {
+    assert.ok(c, m);
+    n++;
+  };
+  const H = 3_600_000;
+  const now = Date.now();
+  const at = (ms: number) => new Date(ms);
+  try {
+    const ids = await runWithTenant(scratch.tid, async () => {
+      const client = db.insert(schema.clients).values({ firstName: "Client", lastName: "Example", phone: "+353870000002" }).returning().get();
+      const linked = db.insert(schema.leads).values({ source: "ghl", firstName: "Client", phone: "087 000 0001", clientId: client.id }).returning().get();
+      const solo = db.insert(schema.leads).values({ source: "whatsapp", firstName: "Solo", phone: "087 000 0003" }).returning().get();
+      const chat = (i: number, dir: "inbound" | "outbound", id: string | null, text: string, channel: "whatsapp" | "messenger" = "whatsapp") => ({
+        direction: dir,
+        channel,
+        content: text,
+        providerMessageId: id,
+        sentAt: at(now - (10 - i) * H),
+        createdAt: at(now - (10 - i) * H),
+      });
+      const both = [chat(1, "inbound", "in-1", "Hi there"), chat(2, "outbound", "out-1", "Hello"), chat(3, "inbound", null, "Thanks")];
+      db.insert(schema.clientMessages).values(both.map((m) => ({ clientId: client.id, ...m }))).run();
+      db.insert(schema.leadMessages).values(both.map((m) => ({ leadId: linked.id, ...m }))).run();
+      db.insert(schema.leadMessages).values([
+        { leadId: linked.id, ...chat(4, "outbound", "lead-page-1", "Sent from the lead page"), aiCategory: "booking" as const },
+        { leadId: linked.id, ...chat(5, "inbound", "dm-1", "On Messenger", "messenger") },
+        { leadId: linked.id, direction: "outbound" as const, channel: "email" as const, content: "Our prices", sentAt: at(now - 2 * H), createdAt: at(now - 2 * H) },
+        { leadId: linked.id, direction: "outbound" as const, channel: "whatsapp" as const, content: "Draft", aiGenerated: true, sentAt: null, createdAt: at(now - H) },
+        { leadId: solo.id, ...chat(6, "inbound", "solo-1", "Are you open Sunday?") },
+      ]).run();
+      db.insert(schema.socialContacts).values({ channel: "messenger", externalId: "psid-1", pageId: "page-1", ownerType: "lead", ownerId: linked.id }).run();
+      db.insert(schema.conversationReads).values([
+        { ownerType: "lead", ownerId: linked.id, channel: "whatsapp", readAt: at(now) },
+        { ownerType: "client", ownerId: client.id, channel: "whatsapp", readAt: at(now - 5 * H) },
+      ]).run();
+      const t1 = db.insert(schema.tags).values({ label: "Booking", slug: "booking" }).returning().get();
+      const t2 = db.insert(schema.tags).values({ label: "Pricing", slug: "pricing" }).returning().get();
+      db.insert(schema.conversationTags).values([
+        { ownerType: "lead", ownerId: linked.id, tagId: t1.id },
+        { ownerType: "lead", ownerId: linked.id, tagId: t2.id },
+        { ownerType: "client", ownerId: client.id, tagId: t2.id },
+      ]).run();
+      return { client: client.id, linked: linked.id, solo: solo.id };
+    });
+
+    const snapshot = () =>
+      runWithTenant(scratch.tid, () => ({
+        lead: db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, ids.linked)).all(),
+        client: db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, ids.client)).all(),
+        solo: db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, ids.solo)).all(),
+        thread: conversationMessages({ type: "client", id: ids.client }).map((m) => `${m.direction}|${m.channel}|${m.content}`),
+        contacts: db.select().from(schema.socialContacts).all(),
+        reads: db.select().from(schema.conversationReads).all(),
+        tags: db.select().from(schema.conversationTags).all(),
+      }));
+    const before = snapshot();
+
+    // ── dry run ──
+    const dry = runScript(false);
+    ok(dry.status === 0, `dry run exits cleanly: ${dry.out}`);
+    ok(/chat messages to move to the client: 2/.test(dry.out), "dry run: 2 to move (the lead page send and the Messenger message)");
+    ok(/duplicate chat messages to delete from the lead: 3/.test(dry.out), "dry run: 3 duplicates (two by id, one by the fallback key)");
+    ok(/Messenger \/ Instagram contacts to re-point: 1/.test(dry.out) && /read markers to re-point: 1/.test(dry.out) && /conversation tags to re-point: 2/.test(dry.out), "dry run: contacts, reads and tags counted");
+    ok(!/Hi there|Client|087/.test(dry.out), "counts only: no names, numbers or message text");
+    ok(JSON.stringify(snapshot()) === JSON.stringify(before), "dry run writes nothing");
+    ok(!fs.existsSync(path.join(dir, "backups")), "and no backup");
+
+    // ── apply ──
+    const applied = runScript(true);
+    ok(applied.status === 0 && /applied\./.test(applied.out), `apply exits cleanly: ${applied.out}`);
+    const backups = fs.readdirSync(path.join(dir, "backups"));
+    ok(backups.length === 1 && backups[0].startsWith(`merge-duplicate-chats-${SLUG}-`), "a backup was written");
+    const backup = JSON.parse(fs.readFileSync(path.join(dir, "backups", backups[0]), "utf8"));
+    ok(backup.leads[0].movedLeadMessages.length === 2 && backup.leads[0].deletedLeadMessages.length === 3, "the backup holds every moved and deleted row");
+
+    const after = snapshot();
+    ok(after.lead.map((m) => m.content).sort().join("|") === "Draft|Our prices", "the lead keeps only its email and its unsent draft");
+    ok(after.client.length === before.client.length + 2, "the client gained the two messages it lacked");
+    const moved = after.client.find((m) => m.providerMessageId === "lead-page-1");
+    ok(!!moved && moved.aiCategory === "booking" && moved.direction === "outbound" && moved.sentAt?.getTime() === before.lead.find((m) => m.providerMessageId === "lead-page-1")!.sentAt?.getTime(), "a moved message keeps its columns");
+    ok(JSON.stringify(after.thread) === JSON.stringify(before.thread), "the person's thread reads the same");
+    ok(JSON.stringify(after.solo) === JSON.stringify(before.solo), "the unlinked lead is untouched");
+    ok(after.contacts.length === 1 && after.contacts[0].ownerType === "client" && after.contacts[0].ownerId === ids.client, "the Messenger contact is the client's");
+    ok(after.reads.length === 1 && after.reads[0].ownerType === "client" && after.reads[0].readAt.getTime() === now, "one read marker on the client, the latest");
+    ok(after.tags.length === 2 && after.tags.every((t) => t.ownerType === "client" && t.ownerId === ids.client), "tags on the client, each once");
+
+    // ── a second run ──
+    const again = runScript(false);
+    ok(/linked leads with something to move: 0/.test(again.out), "a second run has nothing to do");
+    console.log(`merge duplicate chats: ${n} checks passed.`);
+  } finally {
+    scratch.cleanup();
+  }
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

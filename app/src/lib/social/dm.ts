@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, or } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { socialContacts } from "@/lib/db/schema";
@@ -22,6 +22,7 @@ import { addClientMessage, findClientMessageByProviderId } from "@/lib/clientMes
 import { splitFullName } from "@/lib/humanName";
 import { logActivity } from "@/lib/queries";
 import { notifyInboundMessage } from "@/lib/notifications/notify";
+import { conversationOwner, conversationRecords } from "@/lib/messaging/conversationOwner";
 
 /**
  * Facebook Messenger + Instagram DMs on the lead/client conversation threads.
@@ -174,7 +175,9 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
     if (!contact) return null;
   }
 
-  let owner: Owner = { ownerType: contact.ownerType, ownerId: contact.ownerId };
+  // A lead linked to a client: the client owns the conversation (lib/messaging/conversationOwner).
+  const resolved = conversationOwner({ type: contact.ownerType, id: contact.ownerId });
+  let owner: Owner = { ownerType: resolved.type, ownerId: resolved.id };
   const sentAt = new Date(ev.timestamp);
   const stored = storeMessage(owner, {
     direction: ev.isEcho ? "outbound" : "inbound",
@@ -248,12 +251,17 @@ export interface DmTarget {
   window: ReplyWindow;
 }
 
-/** The DM conversation a reply to this lead/client would go to: the one they wrote on most recently. */
+/**
+ * The DM conversation a reply to this lead/client would go to: the one they
+ * wrote on most recently, on any record of the person's conversation (a
+ * linked lead's contact counts for its client).
+ */
 export function getDmTarget(ownerType: "lead" | "client", ownerId: number, now = Date.now()): DmTarget | null {
+  const records = conversationRecords({ type: ownerType, id: ownerId });
   const row = db
     .select()
     .from(socialContacts)
-    .where(and(eq(socialContacts.ownerType, ownerType), eq(socialContacts.ownerId, ownerId)))
+    .where(or(...records.map((r) => and(eq(socialContacts.ownerType, r.type), eq(socialContacts.ownerId, r.id)))))
     .orderBy(desc(socialContacts.lastInboundAt))
     .get();
   if (!row) return null;
@@ -392,7 +400,8 @@ export async function sendDm(input: SendDmInput): Promise<{ messageId: number; p
     }
     return json.message_id as string;
   };
-  const owner: Owner = { ownerType: input.subjectType, ownerId: input.subjectId };
+  const chatOwner = conversationOwner({ type: input.subjectType, id: input.subjectId });
+  const owner: Owner = { ownerType: chatOwner.type, ownerId: chatOwner.id };
   const store = (row: { content: string; providerMessageId: string | null; media?: MessageMedia[]; status?: "sent" | "failed"; error?: string }) =>
     storeMessage(owner, { direction: "outbound", channel: target.channel, sentAt: new Date(), aiGenerated: input.aiGenerated, ...row });
 

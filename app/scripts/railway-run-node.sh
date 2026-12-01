@@ -8,6 +8,7 @@
 #   APPLY=1 TENANT_SLUG=optimal-health PAIRS="12:34" bash scripts/railway-run-node.sh scripts/merge-duplicate-dm-leads.cjs   (writes)
 #   MOVE_ALL=1 TENANT_SLUG=optimal-health PAIRS="12:34" bash scripts/railway-run-node.sh scripts/merge-duplicate-dm-leads.cjs   (dry run, move everything; add APPLY=1 to write)
 #   SAME_PERSON=1 TENANT_SLUG=optimal-health PAIRS="12:34" bash scripts/railway-run-node.sh scripts/merge-duplicate-dm-leads.cjs   (dry run, any two leads that are the same person; add APPLY=1 to write)
+#   TENANT_SLUG=optimal-health bash scripts/railway-run-node.sh scripts/merge-duplicate-chats.cjs   (dry run; add APPLY=1 to write)
 #
 # Why this exists: `railway run` injects env vars into a LOCAL process (it
 # reads the local data/ copy, not the volume), and the deployed standalone

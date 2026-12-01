@@ -5,10 +5,12 @@ import { and, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getGmailConnection } from "@/lib/gmail";
 import { getImapConnection } from "@/lib/imapEmail";
-import { countUnreadChats } from "@/lib/inbox/conversationReads";
+import { countUnreadChats, PERSON_MESSAGES_SQL } from "@/lib/inbox/conversationReads";
 import { countUnreadEmailThreads } from "@/lib/inbox/unified";
 import { PENDING_STATUSES } from "@/lib/leadFlows/flowModel";
 import type { MsgRow } from "./communication";
+import { leadsOwnedByClients } from "@/lib/messaging/conversationOwner";
+import { MessageSet } from "@/lib/messaging/conversationOwnerModel";
 
 const d = (ms: number) => new Date(ms);
 
@@ -68,34 +70,12 @@ function toRow(source: "lead" | "client", convo: string, r: Triaged): MsgRow {
 /**
  * Every real message (lead, client and Gmail) with a time in [fromMs, toMs).
  * Notes and the manual/system channels are not conversation; Gmail rows with
- * no internalDate cannot be placed in time and are skipped.
+ * no internalDate cannot be placed in time and are skipped. A lead linked to
+ * a client is the client's conversation (lib/messaging/conversationOwner):
+ * its rows count there, and a message stored on both records counts once.
  */
 export function loadMessages(fromMs: number, toMs: number): MsgRow[] {
   const out: MsgRow[] = [];
-
-  const leadAt = sql<number>`coalesce(${schema.leadMessages.sentAt}, ${schema.leadMessages.createdAt})`;
-  const leadRows = db
-    .select({
-      leadId: schema.leadMessages.leadId,
-      direction: schema.leadMessages.direction,
-      channel: schema.leadMessages.channel,
-      at: leadAt,
-      aiCategory: schema.leadMessages.aiCategory,
-      aiPriority: schema.leadMessages.aiPriority,
-      autoReplyStatus: schema.leadMessages.autoReplyStatus,
-      triagedAt: schema.leadMessages.aiTriagedAt,
-    })
-    .from(schema.leadMessages)
-    .where(
-      and(
-        sql`${schema.leadMessages.direction} != 'note'`,
-        sql`(${schema.leadMessages.channel} is null or ${schema.leadMessages.channel} not in ('manual', 'system'))`,
-        sql`${leadAt} >= ${fromMs}`,
-        sql`${leadAt} < ${toMs}`,
-      ),
-    )
-    .all();
-  for (const r of leadRows) out.push(toRow("lead", `lead:${r.leadId}`, r));
 
   const clientAt = sql<number>`coalesce(${schema.clientMessages.sentAt}, ${schema.clientMessages.createdAt})`;
   const clientRows = db
@@ -108,6 +88,8 @@ export function loadMessages(fromMs: number, toMs: number): MsgRow[] {
       aiPriority: schema.clientMessages.aiPriority,
       autoReplyStatus: schema.clientMessages.autoReplyStatus,
       triagedAt: schema.clientMessages.aiTriagedAt,
+      providerMessageId: schema.clientMessages.providerMessageId,
+      content: schema.clientMessages.content,
     })
     .from(schema.clientMessages)
     .where(
@@ -119,7 +101,61 @@ export function loadMessages(fromMs: number, toMs: number): MsgRow[] {
       ),
     )
     .all();
-  for (const r of clientRows) out.push(toRow("client", `client:${r.clientId}`, r));
+  const seen = new Map<number, MessageSet>();
+  const seenFor = (clientId: number) => {
+    let set = seen.get(clientId);
+    if (!set) seen.set(clientId, (set = new MessageSet()));
+    return set;
+  };
+  const keyed = (r: { direction: string; channel: string | null; at: number; providerMessageId: string | null; content: string }) => ({
+    providerMessageId: r.providerMessageId,
+    channel: r.channel,
+    direction: r.direction,
+    content: r.content,
+    sentAt: Number(r.at),
+    createdAt: Number(r.at),
+  });
+  for (const r of clientRows) {
+    seenFor(r.clientId).add(keyed(r));
+    out.push(toRow("client", `client:${r.clientId}`, r));
+  }
+
+  const ownedBy = leadsOwnedByClients();
+  const leadAt = sql<number>`coalesce(${schema.leadMessages.sentAt}, ${schema.leadMessages.createdAt})`;
+  const leadRows = db
+    .select({
+      leadId: schema.leadMessages.leadId,
+      direction: schema.leadMessages.direction,
+      channel: schema.leadMessages.channel,
+      at: leadAt,
+      aiCategory: schema.leadMessages.aiCategory,
+      aiPriority: schema.leadMessages.aiPriority,
+      autoReplyStatus: schema.leadMessages.autoReplyStatus,
+      triagedAt: schema.leadMessages.aiTriagedAt,
+      providerMessageId: schema.leadMessages.providerMessageId,
+      content: schema.leadMessages.content,
+    })
+    .from(schema.leadMessages)
+    .where(
+      and(
+        sql`${schema.leadMessages.direction} != 'note'`,
+        sql`(${schema.leadMessages.channel} is null or ${schema.leadMessages.channel} not in ('manual', 'system'))`,
+        sql`${leadAt} >= ${fromMs}`,
+        sql`${leadAt} < ${toMs}`,
+      ),
+    )
+    .all();
+  for (const r of leadRows) {
+    const clientId = ownedBy.get(r.leadId);
+    if (!clientId) {
+      out.push(toRow("lead", `lead:${r.leadId}`, r));
+      continue;
+    }
+    const set = seenFor(clientId);
+    if (set.has(keyed(r))) continue;
+    set.add(keyed(r));
+    out.push(toRow("lead", `client:${clientId}`, r));
+  }
 
   const mailRows = db
     .select({
@@ -208,39 +244,28 @@ export type AwaitingReply = {
   aiSummary: string | null;
 };
 
-type LatestRow = { contactId: number; messageId: number; channel: string | null; at: number };
+type LatestRow = { kind: "lead" | "client"; contactId: number; src: "lead" | "client"; messageId: number; channel: string | null; at: number };
 
 /**
  * Conversations whose latest real message is inbound, longest-waiting first.
- * One windowed query per source picks each contact's latest non-note,
- * non-manual/system message; only the winners' names and summaries are then read.
+ * One windowed query picks each conversation's latest non-note,
+ * non-manual/system message (a lead linked to a client is the client's
+ * conversation, lib/inbox/conversationReads PERSON_MESSAGES_SQL); only the
+ * winners' names and summaries are then read.
  */
 export function awaitingReply(limit = 10): AwaitingReply[] {
-  const latestInbound = (table: "lead_messages" | "client_messages", ownerCol: "lead_id" | "client_id"): LatestRow[] =>
-    db
-      .all<{ contactId: number; messageId: number; channel: string | null; at: number }>(
-        sql.raw(`
-          SELECT contact_id AS contactId, id AS messageId, channel, at FROM (
-            SELECT ${ownerCol} AS contact_id, id, channel, direction,
-                   coalesce(sent_at, created_at) AS at,
-                   row_number() OVER (PARTITION BY ${ownerCol} ORDER BY coalesce(sent_at, created_at) DESC, id DESC) AS rn
-            FROM ${table}
-            WHERE direction != 'note' AND (channel IS NULL OR channel NOT IN ('manual', 'system'))
-          ) WHERE rn = 1 AND direction = 'inbound'
-          ORDER BY at ASC
-          LIMIT ${Math.max(1, Math.floor(limit))}
-        `),
-      )
-      .map((r) => ({ contactId: Number(r.contactId), messageId: Number(r.messageId), channel: r.channel, at: Number(r.at) }));
-
-  const leadRows = latestInbound("lead_messages", "lead_id");
-  const clientRows = latestInbound("client_messages", "client_id");
-  const top = [
-    ...leadRows.map((r) => ({ kind: "lead" as const, ...r })),
-    ...clientRows.map((r) => ({ kind: "client" as const, ...r })),
-  ]
-    .sort((a, b) => a.at - b.at)
-    .slice(0, limit);
+  const top: LatestRow[] = db
+    .all<{ kind: "lead" | "client"; contactId: number; src: "lead" | "client"; messageId: number; channel: string | null; at: number }>(sql`
+      SELECT kind, owner_id AS contactId, src, id AS messageId, channel, at FROM (
+        SELECT kind, owner_id, src, id, channel, direction, at,
+               row_number() OVER (PARTITION BY kind, owner_id ORDER BY at DESC, src = 'client' DESC, id DESC) AS rn
+        FROM (${PERSON_MESSAGES_SQL})
+        WHERE direction != 'note' AND (channel IS NULL OR channel NOT IN ('manual', 'system'))
+      ) WHERE rn = 1 AND direction = 'inbound'
+      ORDER BY at ASC
+      LIMIT ${Math.max(1, Math.floor(limit))}
+    `)
+    .map((r) => ({ kind: r.kind, contactId: Number(r.contactId), src: r.src, messageId: Number(r.messageId), channel: r.channel, at: Number(r.at) }));
 
   const ids = (kind: "lead" | "client") => top.filter((t) => t.kind === kind);
   const leadTop = ids("lead");
@@ -258,38 +283,41 @@ export function awaitingReply(limit = 10): AwaitingReply[] {
       : []
     ).map((c) => [c.id, c]),
   );
+  // The message rows the summaries come from, by table (a client's latest may sit on a linked lead).
+  const bySrc = (src: "lead" | "client") => top.filter((t) => t.src === src).map((t) => t.messageId);
   const leadSummary = new Map(
-    (leadTop.length
+    (bySrc("lead").length
       ? db
           .select({ id: schema.leadMessages.id, s: schema.leadMessages.aiSummary })
           .from(schema.leadMessages)
-          .where(inArray(schema.leadMessages.id, leadTop.map((t) => t.messageId)))
+          .where(inArray(schema.leadMessages.id, bySrc("lead")))
           .all()
       : []
     ).map((r) => [r.id, r.s]),
   );
   const clientSummary = new Map(
-    (clientTop.length
+    (bySrc("client").length
       ? db
           .select({ id: schema.clientMessages.id, s: schema.clientMessages.aiSummary })
           .from(schema.clientMessages)
-          .where(inArray(schema.clientMessages.id, clientTop.map((t) => t.messageId)))
+          .where(inArray(schema.clientMessages.id, bySrc("client")))
           .all()
       : []
     ).map((r) => [r.id, r.s]),
   );
 
+  const summaryOf = (t: LatestRow) => (t.src === "lead" ? leadSummary : clientSummary).get(t.messageId) ?? null;
   const out: AwaitingReply[] = [];
   for (const t of top) {
     if (t.kind === "lead") {
       const l = leadsById.get(t.contactId);
       if (!l) continue;
       const name = [l.firstName, l.lastName].filter(Boolean).join(" ").trim() || l.phone || l.email || "Lead";
-      out.push({ kind: "lead", contactId: t.contactId, name, href: `/leads/${t.contactId}`, channel: t.channel, atMs: t.at, aiSummary: leadSummary.get(t.messageId) ?? null });
+      out.push({ kind: "lead", contactId: t.contactId, name, href: `/leads/${t.contactId}`, channel: t.channel, atMs: t.at, aiSummary: summaryOf(t) });
     } else {
       const c = clientsById.get(t.contactId);
       if (!c) continue;
-      out.push({ kind: "client", contactId: t.contactId, name: `${c.firstName} ${c.lastName}`.trim(), href: `/clients/${t.contactId}`, channel: t.channel, atMs: t.at, aiSummary: clientSummary.get(t.messageId) ?? null });
+      out.push({ kind: "client", contactId: t.contactId, name: `${c.firstName} ${c.lastName}`.trim(), href: `/clients/${t.contactId}`, channel: t.channel, atMs: t.at, aiSummary: summaryOf(t) });
     }
   }
   return out;

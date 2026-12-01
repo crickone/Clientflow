@@ -37,7 +37,8 @@ import {
 } from "@/lib/utils";
 import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
-import { getClientMessages } from "@/lib/clientMessages";
+import { conversationMessages } from "@/lib/messaging/conversationOwner";
+import { readThroughId } from "@/lib/messaging/conversationOwnerModel";
 import { ClientConversation } from "@/components/messaging/ClientConversation";
 import {
   assignedNutrition,
@@ -145,7 +146,8 @@ export default async function ClientProfile(
     ...classesAttended.map((b) => ({ key: `c${b.id}`, date: b.date, session: null, klass: b })),
   ].sort((x, y) => y.date.localeCompare(x.date));
   const planCount = packages.length + gymPackages.length + memberships.length;
-  const messages = getClientMessages(id);
+  // The client owns the chat of every lead linked to it: their rows show here too, each message once.
+  const messages = conversationMessages({ type: "client", id }).map((m) => (m.from.type === "client" ? m : { ...m, id: readThroughId(m.id) }));
   const clientEmailHistory = listClientEmails(id);
   const emailReady = isEmailConfigured();
   const clientLogin = getClientLogin(id);

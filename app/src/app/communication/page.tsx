@@ -5,11 +5,20 @@ import { isWhatsAppConfigured } from "@/lib/whatsapp/config";
 import { getGmailConnection } from "@/lib/gmail";
 import { getImapConnection } from "@/lib/imapEmail";
 import { listInboxItems } from "@/lib/inbox/unified";
+import { conversationOwner } from "@/lib/messaging/conversationOwner";
 import { isGoogleProfileConnected, syncGoogleReviewsIfStale } from "@/lib/google/business";
 import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
 
 export const dynamic = "force-dynamic";
+
+/** "conv:lead-<id>" for a lead whose chat its client owns becomes "conv:client-<id>". */
+function ownerKey(key: string | null): string | null {
+  const m = key ? /^conv:lead-(\d+)$/.exec(key) : null;
+  if (!m) return key;
+  const owner = conversationOwner({ type: "lead", id: Number(m[1]) });
+  return `conv:${owner.type}-${owner.id}`;
+}
 
 export default async function CommunicationPage(
   props: { searchParams?: Promise<{ c?: string; open?: string; view?: string }> }
@@ -26,7 +35,8 @@ export default async function CommunicationPage(
   await syncGoogleReviewsIfStale(tenantId);
   const items = listInboxItems(emailConn ? "two-way" : "sent-log", tenantId);
   // ?c=<kind>-<id> is the older link to a conversation (a lead's "Open chat").
-  const initialOpen = searchParams?.open ?? (searchParams?.c ? `conv:${searchParams.c}` : null);
+  // A lead linked to a client opens the client's conversation (it owns the chat).
+  const initialOpen = ownerKey(searchParams?.open ?? (searchParams?.c ? `conv:${searchParams.c}` : null));
 
   return (
     <div className="app-page inbox-page">

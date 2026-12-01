@@ -9,7 +9,10 @@ import { getImportedPerson } from "@/lib/ghlImport/store";
 import { listAssignableStaff } from "@/lib/leadFlows/assignment";
 import { listLeadCalls } from "@/lib/leadFlows/calls";
 import { leadFlowStatus } from "@/lib/leadFlows/runs";
-import { getLead, getLeadMessages } from "@/lib/leads";
+import { getLead } from "@/lib/leads";
+import type { LeadMessage } from "@/lib/db/schema";
+import { leadPageMessages } from "@/lib/messaging/conversationOwner";
+import { readThroughId } from "@/lib/messaging/conversationOwnerModel";
 import { leadActivity } from "@/lib/leadActivity";
 import { listStages } from "@/lib/pipeline/stageRepo";
 import { voiceAvailability } from "@/lib/voice/dial";
@@ -25,7 +28,13 @@ export default async function LeadDetailPage(
   const id = Number(params.id);
   const lead = getLead(id);
   if (!lead) notFound();
-  const messages = getLeadMessages(id);
+  // The lead's own rows, and its client's chat when the lead is linked to one
+  // (the client owns it). Rows read through from the client get ids of their own.
+  const messages: LeadMessage[] = leadPageMessages(id).map(({ from, ...m }) => ({
+    ...m,
+    id: from.type === "lead" ? m.id : readThroughId(m.id),
+    leadId: id,
+  }));
   const stages = listStages(lead.pipelineId);
   const voice = voiceAvailability();
   const membership = getCurrentMembership();

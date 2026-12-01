@@ -15,10 +15,10 @@ import {
 import { enquiryArrived } from "@/lib/leads/intake";
 import {
   addClientMessage,
-  findClientByPhone,
   findClientMessageByProviderId,
   setClientMessageStatus,
 } from "@/lib/clientMessages";
+import { routeChatByPhone } from "@/lib/messaging/conversationOwner";
 import { logActivity } from "@/lib/queries";
 import { runTriage } from "@/lib/inbox/triagePipeline";
 import { onInboundFromClient, onInboundFromLead } from "@/lib/pipeline/stage";
@@ -120,12 +120,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, ignored: "non-json" });
     }
 
-    // Inbound message → thread it against a client (preferred), a lead, or keep
-    // it as an Inbox-only conversation (not on the board) so nothing is dropped.
+    // Inbound message → thread it against a client (preferred, and the owner
+    // of a linked lead's chat), a lead, or keep it as an Inbox-only
+    // conversation (not on the board) so nothing is dropped.
     const inbound = bridge.parseInboundWebhook(body);
     if (inbound) {
-      const client = findClientByPhone(inbound.fromPhone);
-      if (client) {
+      const route = routeChatByPhone(inbound.fromPhone);
+      if (route?.owner === "client") {
+        const { client, viaLead } = route;
         const inboundMsg = addClientMessage({
           clientId: client.id,
           direction: "inbound",
@@ -140,13 +142,18 @@ export async function POST(req: NextRequest) {
           `WhatsApp reply from ${client.firstName} ${client.lastName}`.trim(),
           { clientId: client.id },
         );
+        if (viaLead) {
+          // Matched by the linked lead's number: the lead's own record still hears about the reply.
+          setLeadStatus(viaLead.id, "replied");
+          withdrawConsentOnStopReply(viaLead.id, inbound.text);
+        }
         // STOP on its own turns off news and offers by WhatsApp, and says so.
         if (isStopReply(inbound.text) && isOptedIn(client.id)) {
           const business = getBusinessProfileForTenant(tenant.id).businessName;
           recordConsent(tenant.id, client, business, "sms", false, "unsubscribe");
           const reply = `You won't get news and offers from ${business} on WhatsApp again. Messages about your bookings still come.`;
           try {
-            const { providerMessageId } = await bridge.sendText(client.phone, reply);
+            const { providerMessageId } = await bridge.sendText(client.phone || inbound.fromPhone, reply);
             addClientMessage({ clientId: client.id, direction: "outbound", channel: "whatsapp", content: reply, providerMessageId, status: "sent", sentAt: new Date() });
           } catch (err) {
             console.error("[whatsapp] stop confirmation failed:", err);
@@ -182,7 +189,7 @@ export async function POST(req: NextRequest) {
           channel: "whatsapp",
         }).catch((err) => logTriageOutcome("client inbound", err));
       } else {
-        let lead = findLeadByPhone(inbound.fromPhone);
+        let lead = route?.owner === "lead" ? route.lead : undefined;
         if (!lead) {
           // A direct message is a conversation, not a lead: Enquiry intake keeps it in the Inbox until someone adds them.
           lead = (

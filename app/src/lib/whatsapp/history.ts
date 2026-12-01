@@ -1,14 +1,13 @@
 import "server-only";
 
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { getCurrentTenant } from "@/lib/db/tenant";
 import { getWhatsAppBridge, isWhatsAppConfigured } from "@/lib/whatsapp";
 import { normalizePhone } from "./phone";
 import { missingMessages, type ChatMessage } from "./historyModel";
-import { findClientByPhone } from "@/lib/clientMessages";
-import { findLeadByPhone } from "@/lib/leads";
+import { chatOwnerForPhone, conversationOwner, conversationRecords, storedProviderIds } from "@/lib/messaging/conversationOwner";
 
 /**
  * The whole WhatsApp conversation on a lead or a client, not only what went
@@ -16,7 +15,8 @@ import { findLeadByPhone } from "@/lib/leads";
  * earlier tool (GoHighLevel) sent from the same number, and replies that
  * arrived before the person had a record here. Read from the provider's copy
  * of the chat and stored as lead or client messages, once each (matched by
- * the provider's message id).
+ * the provider's message id). A lead linked to a client has its chat filled
+ * in on the client (lib/messaging/conversationOwner).
  *
  * Nothing here sends, alerts, scores, moves a card or wakes a flow: it only
  * fills in the record. Runs in the ambient tenant.
@@ -29,28 +29,11 @@ const HISTORY_COUNT = 200;
 const TIMEOUT_MS = 8_000;
 const lastSync = new Map<string, number>();
 
-/** Provider ids this record already has, in any form (its messages, flow sends, broadcasts). */
+/** Provider ids this conversation already has, in any form (its messages on any of the person's records, flow sends, broadcasts). */
 function knownIds(owner: HistoryOwner, ids: string[]): Set<string> {
   if (ids.length === 0) return new Set();
-  const known = new Set<string>();
+  const known = storedProviderIds(conversationRecords(owner), ids);
   const add = (rows: Array<{ id: string | null }>) => rows.forEach((r) => r.id && known.add(r.id));
-  if (owner.type === "lead") {
-    add(
-      db
-        .select({ id: schema.leadMessages.providerMessageId })
-        .from(schema.leadMessages)
-        .where(and(eq(schema.leadMessages.leadId, owner.id), inArray(schema.leadMessages.providerMessageId, ids)))
-        .all(),
-    );
-  } else {
-    add(
-      db
-        .select({ id: schema.clientMessages.providerMessageId })
-        .from(schema.clientMessages)
-        .where(and(eq(schema.clientMessages.clientId, owner.id), inArray(schema.clientMessages.providerMessageId, ids)))
-        .all(),
-    );
-  }
   add(db.select({ id: schema.automationQueue.providerMessageId }).from(schema.automationQueue).where(inArray(schema.automationQueue.providerMessageId, ids)).all());
   add(db.select({ id: schema.whatsappBroadcastSends.providerMessageId }).from(schema.whatsappBroadcastSends).where(inArray(schema.whatsappBroadcastSends.providerMessageId, ids)).all());
   return known;
@@ -90,12 +73,17 @@ function ownerPhone(owner: HistoryOwner): string | null {
 }
 
 /**
- * Bring a lead's or client's WhatsApp chat up to date from the provider. At
- * most once every five minutes per record unless forced; fails soft with a reason.
+ * Bring a lead's or client's WhatsApp chat up to date from the provider. A
+ * lead linked to a client fills in the client's chat (the client owns it).
+ * At most once every five minutes per conversation unless forced; fails soft
+ * with a reason.
  */
-export async function syncWhatsAppHistory(owner: HistoryOwner, opts: { force?: boolean } = {}): Promise<{ added: number } | { skipped: string }> {
-  const phone = ownerPhone(owner);
-  if (phone === null) return { skipped: owner.type === "lead" ? "No such lead." : "No such client." };
+export async function syncWhatsAppHistory(record: HistoryOwner, opts: { force?: boolean } = {}): Promise<{ added: number } | { skipped: string }> {
+  const owner = conversationOwner(record);
+  let phone = ownerPhone(owner);
+  if (phone === null) return { skipped: record.type === "lead" ? "No such lead." : "No such client." };
+  // The client may have no number on file while the linked lead has one.
+  if (!phone && owner.type !== record.type) phone = ownerPhone(record) ?? "";
   if (!phone) return { skipped: "No phone number." };
   if (!isWhatsAppConfigured()) return { skipped: "WhatsApp is not connected." };
   const bridge = getWhatsAppBridge();
@@ -124,15 +112,8 @@ export async function syncWhatsAppHistory(owner: HistoryOwner, opts: { force?: b
 export const syncLeadWhatsApp = (leadId: number, opts: { force?: boolean } = {}) => syncWhatsAppHistory({ type: "lead", id: leadId }, opts);
 export const syncClientWhatsApp = (clientId: number, opts: { force?: boolean } = {}) => syncWhatsAppHistory({ type: "client", id: clientId }, opts);
 
-/** Whose record a WhatsApp number's messages go on: the client, else the lead (as the webhook threads them). */
-export function historyOwnerForPhone(phone: string): HistoryOwner | null {
-  const normalized = normalizePhone(phone);
-  if (!normalized) return null;
-  const client = findClientByPhone(normalized);
-  if (client) return { type: "client", id: client.id };
-  const lead = findLeadByPhone(normalized);
-  return lead ? { type: "lead", id: lead.id } : null;
-}
+/** Whose record a WhatsApp number's messages go on, as the webhook threads them (lib/messaging/conversationOwner). */
+export const historyOwnerForPhone = chatOwnerForPhone;
 
 const backfilling = new Set<number>();
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -178,7 +159,8 @@ export async function backfillWhatsAppHistory(opts: { gapMs?: number } = {}): Pr
     for (const chat of chats) {
       const owner = historyOwnerForPhone(chat.phone);
       if (!owner) continue;
-      const last = (owner.type === "lead" ? leadLast : clientLast).get(owner.id) ?? 0;
+      // The newest WhatsApp message on any of the person's records.
+      const last = Math.max(0, ...conversationRecords(owner).map((r) => (r.type === "lead" ? leadLast : clientLast).get(r.id) ?? 0));
       if ((chat.lastChatAt ?? 0) <= last + 60_000) continue;
       checked++;
       const r = await syncWhatsAppHistory(owner, { force: true });
