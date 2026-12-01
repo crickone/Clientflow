@@ -148,6 +148,7 @@ const requireLocal = createRequire(import.meta.url);
       assert.ok(o);
       const a = o!.accounts[0];
       assert.equal(a.error, null);
+      assert.ok(meta.calls.length > 0 && meta.calls.every((c) => c.timeoutMs === 60_000), "every read has a 60 s limit");
       assert.deepEqual(a.campaigns.map((c) => c.id), ["c-lead", "c-ours", "c-paused-spent"], "running first by spend, then the rest; quiet ones left out");
       assert.equal(a.quiet, 1, "the paused campaign with no spend is counted, not listed");
       const lead = a.campaigns[0];

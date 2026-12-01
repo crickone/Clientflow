@@ -67,8 +67,14 @@ function ok(cond: boolean, name: string) {
   const form = new FormData();
   form.set("upload_phase", "transfer");
   form.set("video_file_chunk", new Blob([new Uint8Array(5)]), "x.part");
+  form.set("access_token", "from-the-form");
   const up = await graph.upload<{ host: string; phase: string; bytes: number }>("act_1/advideos", "tok-1", form, { host: "video" });
   ok(up.host === "video" && up.phase === "transfer" && up.bytes === 5, "upload: host, text fields and the file part");
+  ok(!("access_token" in meta.calls.at(-1)!.params) && meta.calls.at(-1)!.token === "tok-1", "upload: a token in the caller's form is dropped; only the token argument is sent");
+  meta.on("POST", "pg/messages", (c) => (c.json && (c.json as { ok?: boolean }).ok ? { message_id: "m1" } : { recipient_id: "r" }));
+  ok((await graph.postJson<{ message_id: string }>("pg/messages", "t", { ok: true }, { requireField: "message_id" })).message_id === "m1", "requireField: present, the answer comes back");
+  const noId = await catchErr(graph.postJson("pg/messages", "t", {}, { requireField: "message_id", fallback: (s) => `Send failed (${s}).` }));
+  ok(noId.kind === "refused" && noId.status === 200 && noId.message === "Send failed (200).", "requireField: missing on a 2xx is a refusal with the real status");
   meta.restore();
 
   // ── The one error type ──
@@ -109,8 +115,13 @@ function ok(cond: boolean, name: string) {
     if (c.params.after === "P2") return { data: [{ id: "a2" }], paging: { next: "https://elsewhere.example/act_1/ads?after=P3" } };
     return { data: [{ id: "never" }] };
   });
+  const realWarn = console.warn;
+  const warned: string[] = [];
+  console.warn = (...args: unknown[]) => void warned.push(args.map(String).join(" "));
   const all = await graph.pages<{ id: string }>("act_1/ads", "tok-p", { limit: "2" });
+  console.warn = realWarn;
   ok(all.map((a) => a.id).join(",") === "a1,a2", "pages: next links followed on the Graph host only");
+  ok(warned.length === 1 && warned[0].includes("act_1/ads") && !warned[0].includes("elsewhere") && !warned[0].includes("tok-p"), "pages: a dropped next link is warned by path only");
   ok(meta.calls[1].params.after === "P2" && meta.calls[1].token === "tok-p" && !("access_token" in meta.calls[1].params), "pages: the next link's params, with the caller's token");
   meta.on("GET", "loop", { data: [{ id: "x" }], paging: { next: `${GRAPH_BASE}/loop?after=again` } });
   ok((await graph.pages("loop", "t", {}, { maxPages: 3 })).length === 3, "pages: bounded by maxPages");
@@ -162,7 +173,11 @@ function ok(cond: boolean, name: string) {
   f.set("upload_phase", "start");
   await graph.upload("act_1/advideos", "tok-u", f, { host: "video" });
   await graph.get("oauth/access_token", null, { client_id: "app" });
-  const [g, p, j, d, u, o] = seen;
+  const mf = new FormData();
+  mf.set("recipient", '{"id":"1"}');
+  await graph.upload("pg/messages", "tok-m", mf);
+  const [g, p, j, d, u, o, m] = seen;
+  ok(m.url.searchParams.get("access_token") === "tok-m" && !(m.init.body as FormData).has("access_token") && (m.init.body as FormData).get("recipient") === '{"id":"1"}', "http upload on the Graph host: token in the query, as Messenger files always went");
   ok(g.url.href.startsWith(`${GRAPH_BASE}/me/accounts?`) && g.url.searchParams.get("access_token") === "tok-g" && g.url.searchParams.get("fields") === "id" && g.init.method === "GET", "http GET: token and params in the query");
   ok(!p.url.search && p.init.method === "POST" && new URLSearchParams(String(p.init.body)).get("access_token") === "tok-p" && new URLSearchParams(String(p.init.body)).get("status") === "PAUSED", "http POST: token and params in the form body");
   ok(j.url.searchParams.get("access_token") === "tok-j" && (j.init.headers as Record<string, string>)["Content-Type"] === "application/json" && String(j.init.body) === '{"data":[]}', "http postJson: token in the query, JSON body");
@@ -172,6 +187,21 @@ function ok(cond: boolean, name: string) {
   ok(seen.every((s) => s.init.signal instanceof AbortSignal), "http: every call has a time limit");
 
   globalThis.fetch = realFetch;
+
+  // ── The seam is closed in production ──
+  const env = process.env as Record<string, string | undefined>;
+  const prevEnv = env.NODE_ENV;
+  env.NODE_ENV = "production";
+  let refusedSwap = false;
+  try {
+    installFakeGraph();
+  } catch {
+    refusedSwap = true;
+  }
+  env.NODE_ENV = prevEnv;
+  if (prevEnv === undefined) delete env.NODE_ENV;
+  ok(refusedSwap, "the transport cannot be swapped in production");
+
   console.log(`graph client: ${passed} checks passed.`);
 })().catch((err) => {
   console.error(err);

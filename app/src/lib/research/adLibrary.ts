@@ -222,7 +222,7 @@ async function fetchAdLibraryAds(scope: { key: "search_terms" | "search_page_ids
       [scope.key]: scope.value,
       fields: AD_FIELDS,
       limit: String(RESULT_LIMIT),
-    });
+    }, { timeoutMs: 60_000 });
 
     const rawAds = Array.isArray(data.data) ? data.data : [];
     const ads: AdLite[] = [];

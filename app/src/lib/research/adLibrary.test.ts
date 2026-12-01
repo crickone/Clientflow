@@ -171,6 +171,7 @@ async function withApiKey<T>(value: string | undefined, fn: () => Promise<T>): P
         const result = await searchCompetitorAds("Some Competitor", "FR");
         check("searchCompetitorAds: empty data[] -> ok:true, ads:[]", result.ok === true && (result as { ok: true; ads: unknown[] }).ads.length === 0);
         check("searchCompetitorAds: explicit country reflected in ad_reached_countries", calls[0].params.ad_reached_countries === JSON.stringify(["FR"]));
+        check("searchCompetitorAds: a 60 s limit", calls[0].timeoutMs === 60_000);
       },
     );
   });

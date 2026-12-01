@@ -126,7 +126,7 @@ installFakeGraph((call) => {
       const after = rows().slice(1);
       ok(posted.length === 3 && !!posted[0].json && !!posted[1].form && !!posted[2].form, "text as JSON, then each file as multipart");
       ok(posted.every((p) => p.path === "page-1/messages"), "files go to the same endpoint");
-      ok(posted[0].timeoutMs === 30_000 && posted[1].timeoutMs === 60_000, "a file may take a minute, text the default limit");
+      ok(posted.every((p) => p.timeoutMs === 60_000), "text and files may each take a minute");
       ok(JSON.parse(String(posted[1].form!.message)).attachment.type === "file" && JSON.parse(String(posted[2].form!.message)).attachment.type === "image", "types follow the files");
       ok(after.length === 3 && after[0].media === null && parseMedia(after[1].media)[0]?.name === "price-list.pdf" && parseMedia(after[2].media)[0]?.file === photo.media.file, "three rows, media on the file rows");
       ok(after.every((x) => x.status === "sent" && x.channel === "messenger" && x.providerMessageId?.startsWith("mid.")), "all sent with Meta's ids");
@@ -187,6 +187,11 @@ installFakeGraph((call) => {
       const keepAlive = setInterval(() => undefined, 1000);
       const beforeStall = rows().length;
       await assert.rejects(() => sendDm({ subjectType: "lead", subjectId: lead.id, attachments: [file("image", "image/png", "slow.png")] }), /slow\.png: Messenger took more than a minute/);
+      await assert.rejects(
+        () => sendDm({ subjectType: "lead", subjectId: lead.id, text: "Still there?" }),
+        (e: Error) => e.message === "Messenger took more than a minute to take the message. Check the conversation before you send it again.",
+        "a stalled text send: the same plain reason",
+      );
       clearInterval(keepAlive);
       stall = false;
       AbortSignal.timeout = realTimeout;

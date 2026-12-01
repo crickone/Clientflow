@@ -164,9 +164,13 @@ const httpTransport: GraphTransport = async (req) => {
   let url = `${base}/${req.path}`;
   const init: RequestInit = { method: req.method, signal: req.signal };
   if (req.form) {
+    // As each upload has always sent it: on the video host the token is the
+    // first form field (Meta's resumable upload); on the Graph host (a
+    // Messenger file) it is in the query string.
     const form = new FormData();
-    if (req.token !== null) form.set("access_token", req.token);
+    if (req.host === "video" && req.token !== null) form.set("access_token", req.token);
     for (const [k, v] of req.form.entries()) form.append(k, v);
+    if (req.host !== "video") url += `?${new URLSearchParams(withToken(req.params))}`;
     init.body = form;
   } else if (req.json !== undefined) {
     url += `?${new URLSearchParams(withToken(req.params))}`;
@@ -183,8 +187,9 @@ const httpTransport: GraphTransport = async (req) => {
 
 let transport: GraphTransport = httpTransport;
 
-/** Swap the transport (the fake Meta adapter in tests). Returns a function that puts the previous one back. */
+/** Swap the transport (the fake Meta adapter in tests). Returns a function that puts the previous one back. Refused in production. */
 export function setGraphTransport(next: GraphTransport): () => void {
+  if (process.env.NODE_ENV === "production") throw new Error("The Graph transport cannot be swapped in production.");
   const prev = transport;
   transport = next;
   return () => {
@@ -203,6 +208,8 @@ export interface GraphOptions {
   connection?: { grantOf: number } | { pageId: string };
   /** The message when Meta refuses without giving a reason. Default "Meta <path> failed (<status>)." */
   fallback?: (status: number) => string;
+  /** A field the answer must carry: a 2xx without it is a refusal too (with the `fallback` message and the real status). */
+  requireField?: string;
 }
 
 function flatten(params: GraphParams | undefined): Record<string, string> {
@@ -258,7 +265,8 @@ async function call<T>(base: Omit<GraphRequest, "signal" | "timeoutMs">, opts: G
   }
   if (json === null || typeof json !== "object") json = {};
   const ok = reply.status >= 200 && reply.status < 300;
-  if (!ok || (json as { error?: unknown }).error) {
+  const missing = opts.requireField !== undefined && !(json as Record<string, unknown>)[opts.requireField];
+  if (!ok || (json as { error?: unknown }).error || missing) {
     const fallback = opts.fallback ? opts.fallback(reply.status) : `Meta ${req.path} failed (${reply.status}).`;
     const err = refusalOf(json, reply.text, reply.status, fallback);
     await noteRefusal(opts.connection, err);
@@ -302,7 +310,10 @@ export const graph = {
 
   /** POST a multipart form (a file, or a piece of a video upload). */
   upload<T = Record<string, unknown>>(path: string, token: string, form: FormData, opts: GraphOptions & { host?: "graph" | "video" } = {}): Promise<T> {
-    return call<T>({ method: "POST", host: opts.host ?? "graph", path, token, params: {}, form }, opts);
+    // The token travels only as the `token` argument, as with params.
+    const clean = new FormData();
+    for (const [k, v] of form.entries()) if (k !== "access_token") clean.append(k, v);
+    return call<T>({ method: "POST", host: opts.host ?? "graph", path, token, params: {}, form: clean }, opts);
   },
 
   /** Every page of a list edge: each page's `data`, following Meta's next links on the Graph host. */
@@ -312,7 +323,10 @@ export const graph = {
     for (let i = 0; at && i < (opts.maxPages ?? 20); i++) {
       const page: { data?: T[]; paging?: { next?: unknown } } = await call({ method: "GET", host: "graph", path: at.path, token, params: at.params }, opts);
       out.push(...(page.data ?? []));
-      at = nextPage(page.paging?.next);
+      const next = page.paging?.next;
+      at = nextPage(next);
+      // Named by path only: a next link carries the token.
+      if (!at && typeof next === "string") console.warn(`[graph] ${path}: Meta's next page is not on the Graph host; stopped paging.`);
     }
     return out;
   },

@@ -359,7 +359,7 @@ export function dmAttachmentUrlBody(input: { recipientId: string; window: ReplyW
   };
 }
 
-/** How long a file send may take before it is given up on. */
+/** How long a send (text or file) may take before it is given up on. */
 export const DM_FILE_TIMEOUT_MS = 60_000;
 
 /**
@@ -387,16 +387,17 @@ export async function sendDm(input: SendDmInput): Promise<{ messageId: number; p
   if (!token) throw new Error("The Facebook Page for this conversation is no longer connected.");
 
   const messagesPath = `${encodeURIComponent(target.pageId)}/messages`;
-  /** One message: a JSON body, or a file as multipart (which may take up to DM_FILE_TIMEOUT_MS). */
+  /** One message: a JSON body, or a file as multipart. Either may take up to DM_FILE_TIMEOUT_MS. */
   const post = async (body: { json: unknown } | { form: FormData }, isFile: boolean): Promise<string> => {
-    const opts = { ...(isFile ? { timeoutMs: DM_FILE_TIMEOUT_MS } : {}), fallback: (status: number) => `${label} send failed (${status}).` };
+    // An answer without a message id is a failed send, with Meta's real status.
+    const opts = { timeoutMs: DM_FILE_TIMEOUT_MS, requireField: "message_id", fallback: (status: number) => `${label} send failed (${status}).` };
     let json: { message_id?: string };
     try {
       json = "json" in body ? await graph.postJson(messagesPath, token, body.json, opts) : await graph.upload(messagesPath, token, body.form, opts);
     } catch (err) {
       if (!(err instanceof MetaApiError)) throw err;
-      if (err.kind === "timeout" && isFile) {
-        throw new Error(`${label} took more than a minute to take the file. Check the conversation before you send it again.`);
+      if (err.kind === "timeout") {
+        throw new Error(`${label} took more than a minute to take the ${isFile ? "file" : "message"}. Check the conversation before you send it again.`);
       }
       if (err.kind !== "refused") throw err.cause ?? err;
       if (/HUMAN_AGENT/.test(err.message)) throw new Error(lateReplyMessage(label));
@@ -408,8 +409,7 @@ export async function sendDm(input: SendDmInput): Promise<{ messageId: number; p
       }
       throw err;
     }
-    if (!json.message_id) throw new MetaApiError(`${label} send failed (200).`, null, null, 200);
-    return json.message_id;
+    return json.message_id as string;
   };
   const owner: Owner = { ownerType: input.subjectType, ownerId: input.subjectId };
   const store = (row: { content: string; providerMessageId: string | null; media?: MessageMedia[]; status?: "sent" | "failed"; error?: string }) =>

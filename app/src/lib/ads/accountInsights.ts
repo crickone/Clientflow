@@ -86,8 +86,11 @@ const TTL_MS = 10 * 60 * 1000;
 const cache = new Map<string, AdsOverview>();
 
 /** The read's options: a refused token marks the business's grant for reconnect; Meta's silence names the account as act_*. */
+/** Insights over a long range can be slow to come back. */
+const READ_TIMEOUT_MS = 60_000;
+
 function readOptions(tenantId: number, path: string): GraphOptions {
-  return { connection: { grantOf: tenantId }, fallback: (status) => `Meta ${path.replace(/^act_\d+/, "act_*")} failed (${status}).` };
+  return { timeoutMs: READ_TIMEOUT_MS, connection: { grantOf: tenantId }, fallback: (status) => `Meta ${path.replace(/^act_\d+/, "act_*")} failed (${status}).` };
 }
 
 function get<T>(tenantId: number, path: string, token: string, params: Record<string, string>): Promise<T> {
