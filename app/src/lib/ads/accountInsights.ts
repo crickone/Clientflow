@@ -1,8 +1,7 @@
 import "server-only";
 
-import { GRAPH_BASE, metaApiError } from "@/lib/facebook/graph";
+import { graph, type GraphOptions } from "@/lib/facebook/graph";
 import { getGrantToken, listAdAccounts } from "@/lib/facebook/grants";
-import { noteGrantRefusal } from "@/lib/facebook/health";
 import { listAdCampaigns } from "@/lib/ads/service";
 import { getTenantDbById } from "@/lib/db/tenant";
 import { leads, offerOrders } from "@/lib/db/schema";
@@ -86,27 +85,18 @@ export interface AdsOverview {
 const TTL_MS = 10 * 60 * 1000;
 const cache = new Map<string, AdsOverview>();
 
-async function get<T>(path: string, token: string, params: Record<string, string>): Promise<T> {
-  const res = await fetch(`${GRAPH_BASE}/${path}?` + new URLSearchParams({ ...params, access_token: token }));
-  const json = (await res.json().catch(() => ({}))) as T & { error?: unknown };
-  if (!res.ok || (json as { error?: unknown }).error) throw metaApiError(json, res.status, `Meta ${path.replace(/^act_\d+/, "act_*")} failed (${res.status}).`);
-  return json;
+/** The read's options: a refused token marks the business's grant for reconnect; Meta's silence names the account as act_*. */
+function readOptions(tenantId: number, path: string): GraphOptions {
+  return { connection: { grantOf: tenantId }, fallback: (status) => `Meta ${path.replace(/^act_\d+/, "act_*")} failed (${status}).` };
 }
 
-async function getAll<T>(path: string, token: string, params: Record<string, string>): Promise<T[]> {
-  const out: T[] = [];
-  let after: string | undefined;
-  for (let i = 0; i < 10; i++) {
-    const page = await get<{ data?: T[]; paging?: { cursors?: { after?: string }; next?: string } }>(path, token, {
-      ...params,
-      limit: "200",
-      ...(after ? { after } : {}),
-    });
-    out.push(...(page.data ?? []));
-    after = page.paging?.next ? page.paging.cursors?.after : undefined;
-    if (!after) break;
-  }
-  return out;
+function get<T>(tenantId: number, path: string, token: string, params: Record<string, string>): Promise<T> {
+  return graph.get<T>(path, token, params, readOptions(tenantId, path));
+}
+
+/** Every row of a list edge, 200 a page, at most 10 pages. */
+function getAll<T>(tenantId: number, path: string, token: string, params: Record<string, string>): Promise<T[]> {
+  return graph.pages<T>(path, token, { ...params, limit: "200" }, { ...readOptions(tenantId, path), maxPages: 10 });
 }
 
 type MetaCampaign = { id: string; name?: string; objective?: string; effective_status?: string };
@@ -141,11 +131,11 @@ async function accountPerformance(
   try {
     const act = account.adAccountId.startsWith("act_") ? account.adAccountId : `act_${account.adAccountId}`;
     const [campaigns, insights, totals, ads] = await Promise.all([
-      getAll<MetaCampaign>(`${act}/campaigns`, token, { fields: "id,name,objective,effective_status" }),
-      getAll<CampaignInsight>(`${act}/insights`, token, { level: "campaign", fields: `campaign_id,${FIELDS}`, date_preset: preset }),
-      get<{ data?: InsightRow[] }>(`${act}/insights`, token, { fields: FIELDS, date_preset: preset }),
+      getAll<MetaCampaign>(tenantId, `${act}/campaigns`, token, { fields: "id,name,objective,effective_status" }),
+      getAll<CampaignInsight>(tenantId, `${act}/insights`, token, { level: "campaign", fields: `campaign_id,${FIELDS}`, date_preset: preset }),
+      get<{ data?: InsightRow[] }>(tenantId, `${act}/insights`, token, { fields: FIELDS, date_preset: preset }),
       // Review state comes from the ads. Fail-soft: without it a campaign shows its own status.
-      getAll<MetaAd>(`${act}/ads`, token, { fields: "campaign_id,effective_status" }).catch(() => [] as MetaAd[]),
+      getAll<MetaAd>(tenantId, `${act}/ads`, token, { fields: "campaign_id,effective_status" }).catch(() => [] as MetaAd[]),
     ]);
     const adStatuses = new Map<string, string[]>();
     for (const ad of ads) {
@@ -207,7 +197,7 @@ async function accountPerformance(
       quiet,
     };
   } catch (err) {
-    await noteGrantRefusal(tenantId, err).catch(() => false);
+    // A refused token has already marked the reconnect (each read's `connection`).
     console.error(`[ads] account performance for tenant ${tenantId} failed:`, err instanceof Error ? err.message : err);
     return { ...base, error: err instanceof Error ? err.message : "Meta did not return the numbers." };
   }
