@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { leads, type Lead } from "@/lib/db/schema";
 import { boundTenantId } from "@/lib/db/tenant";
 import type { Arrival } from "@/lib/arrival";
-import { marketingCampaignForMetaCampaign } from "@/lib/ads/campaignLink";
+import { marketingCampaignForMetaCampaign } from "@/lib/ads/metaCampaignLinks";
 import { leadFormArrival } from "@/lib/ads/campaignLinkModel";
 import { queueWebsiteLead } from "@/lib/facebook/capi";
 import type { AdContext } from "@/lib/facebook/capiModel";
@@ -176,7 +176,7 @@ export async function enquiryArrived(e: Enquiry): Promise<EnquiryResult> {
   }
 
   const entry = newLeadEntry(e, lead, { created, reopened, samePerson });
-  if (entry) await logActivity("lead.new", entry.message, entry.meta);
+  if (entry) await logNewLead(entry.message, entry.meta);
 
   // Meta also sends a lead ad as a Messenger message. When that came in first
   // it is a lead of its own: it joins this one. Never costs the lead.
@@ -190,6 +190,15 @@ export async function enquiryArrived(e: Enquiry): Promise<EnquiryResult> {
 
   sendMetaLeadEvent(e, lead, { created, samePerson }, now);
   return { lead, outcome: outcomeOf(res, reopened) };
+}
+
+/** The "lead.new" activity entry. Never throws: the lead is already saved. */
+async function logNewLead(message: string, meta: object): Promise<void> {
+  try {
+    await logActivity("lead.new", message, meta);
+  } catch (err) {
+    console.error("[intake] lead.new activity entry failed:", err instanceof Error ? err.message : "error");
+  }
 }
 
 function outcomeOf(res: UpsertLeadResult, reopened: boolean): EnquiryOutcome {
@@ -336,8 +345,10 @@ async function formCopyArrived(e: Extract<Enquiry, { channel: "dm" }>, conv: { l
       console.error(`[intake] joining lead #${conv.leadId} to an earlier enquiry failed:`, err instanceof Error ? err.message : "error");
     }
     if (joined) {
-      const lead = getLead(joined.toLeadId);
-      if (lead) return { lead, outcome: "reopened" in joined && joined.reopened ? "reopened" : "same_person", joined };
+      // The conversation has moved: never fill or board the card it left.
+      const lead = getLead(joined.toLeadId) ?? getLead(conv.leadId);
+      if (!lead) throw new Error(`Lead #${joined.toLeadId} not found.`);
+      return { lead, outcome: "reopened" in joined && joined.reopened ? "reopened" : "same_person", joined };
     }
   }
   fillLeadContact(conv.leadId, form);
@@ -400,7 +411,10 @@ function newLeadEntry(e: Enquiry, lead: Lead, r: { created: boolean; reopened: b
 function sendMetaLeadEvent(e: Enquiry, lead: Lead, r: { created: boolean; samePerson: boolean }, now: number): void {
   if (e.channel !== "website_form" && e.channel !== "campaign_signup") return;
   const tenantId = boundTenantId();
-  if (tenantId == null) return;
+  if (tenantId == null) {
+    console.warn(`[capi] lead ${lead.id}: no Lead event, the enquiry was not bound to a business (runWithTenant)`);
+    return;
+  }
   if (!r.created && !r.samePerson) {
     console.log(`[capi] tenant ${tenantId} lead ${lead.id}: no Lead event, a repeat enquiry from a contact already on the board`);
     return;
@@ -431,7 +445,7 @@ export async function conversationToBoard(leadId: number, from: { channel: "inbo
       from.channel === "inbox"
         ? `Lead added from the inbox: ${name.trim() || l.phone || "a conversation"}`
         : `Lead added from Contacts: ${name || l.phone || ""}`.trim();
-    await logActivity("lead.new", message, { leadId });
+    await logNewLead(message, { leadId });
   }
   return res;
 }
