@@ -36,7 +36,10 @@ const requireLocal = createRequire(import.meta.url);
   const ID = "0014-gym-overview-reset";
   const migration = TENANT_MIGRATIONS.find((m) => m.id === ID);
   assert.ok(migration, `${ID} is in TENANT_MIGRATIONS`);
-  assert.equal(TENANT_MIGRATIONS[TENANT_MIGRATIONS.length - 1].id, ID, "it runs after every earlier tenant migration");
+  assert.ok(
+    TENANT_MIGRATIONS.findIndex((m) => m.id === ID) > TENANT_MIGRATIONS.findIndex((m) => m.id === "0013-receipts-backfill"),
+    "it runs after every earlier tenant migration",
+  );
 
   const slug = "gym-overview-reset-test";
   const dbFile = `tenants/${slug}/${slug}.db`;
