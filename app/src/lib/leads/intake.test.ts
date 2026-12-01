@@ -172,22 +172,27 @@ const YEAR = 365 * 24 * 60 * 60 * 1000;
     });
 
     // ── one way in ──
+    // The intake's steps, named anywhere (a call, an import, an alias) outside
+    // the modules that define them and the intake itself.
     const src = path.join(process.cwd(), "src");
+    const owners = new Set([path.join("lib", "leads.ts"), path.join("lib", "leads", "intake.ts"), path.join("lib", "leads", "mergeDmLead.ts"), path.join("lib", "facebook", "capi.ts"), path.join("lib", "pipeline", "stage.ts")]);
+    const steps = /\b(upsertLead|upsertImportedLead|joinRecentDmLead|joinFormCopyToEnquiry|joinFormCopyToSamePerson|queueWebsiteLead|reopenLostLead)\b/;
     const offenders: string[] = [];
     const walk = (dir: string) => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
         const p = path.join(dir, e.name);
         if (e.isDirectory()) walk(p);
-        else if (/\.tsx?$/.test(e.name) && !/\.test\.ts$/.test(e.name)) {
+        else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) {
           const rel = path.relative(src, p);
-          if (rel === path.join("lib", "leads.ts") || rel === path.join("lib", "leads", "intake.ts")) continue;
-          const text = fs.readFileSync(p, "utf8");
-          if (/\bupsertLead\(/.test(text) || /logActivity\(\s*["'`]lead\.new["'`]/.test(text)) offenders.push(rel);
+          if (owners.has(rel)) continue;
+          // Comments may name a step; code may not.
+          const code = fs.readFileSync(p, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+          if (steps.test(code) || /logActivity\(\s*["'`]lead\.new["'`]/.test(code)) offenders.push(rel);
         }
       }
     };
     walk(src);
-    ok(offenders.length === 0, `only Enquiry intake creates a lead or logs lead.new (found: ${offenders.join(", ")})`);
+    ok(offenders.length === 0, `only Enquiry intake creates or reopens a lead, joins a Messenger copy, sends the Meta Lead event or logs lead.new (found: ${offenders.join(", ")})`);
 
     console.log(`enquiry intake: ${n} checks passed.`);
   } finally {
