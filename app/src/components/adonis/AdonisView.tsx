@@ -5,6 +5,8 @@ import { Settings } from "lucide-react";
 
 import { Tooltip } from "@/components/ui/Tooltip";
 import { AdonisChat } from "./chat/AdonisChat";
+import { ToolLabelsProvider } from "./chat/ToolLabelsContext";
+import type { ToolLabels } from "./chat/toolLabels";
 import { ModelPicker } from "./ModelPicker";
 
 const SUGGESTIONS = [
@@ -29,6 +31,7 @@ export function AdonisView({
   openRouterConfigured,
   firstName,
   businessName,
+  toolLabels,
 }: {
   tenantId: number;
   isAdmin: boolean;
@@ -42,6 +45,8 @@ export function AdonisView({
   openRouterConfigured: boolean;
   firstName: string | null;
   businessName: string;
+  /** Each tool's step label, from the tool definitions (TOOL_STEP_LABELS); the client cannot load the definitions itself. */
+  toolLabels: ToolLabels;
 }) {
   return (
     // `.adonis-shell` owns the height (100dvh, less the mobile top bar; see globals.css).
@@ -49,26 +54,28 @@ export function AdonisView({
       className="adonis-shell"
       style={{ display: "flex", flexDirection: "column", padding: "12px clamp(8px, 3vw, 20px) 0", boxSizing: "border-box" }}
     >
-      <AdonisChat
-        tenantId={tenantId}
-        agentKey="orchestrator"
-        isAdmin={isAdmin}
-        firstName={firstName}
-        businessName={businessName}
-        suggestions={SUGGESTIONS}
-        voiceEnabled={voiceEnabled}
-        initialInput={initialInput}
-        modelChip={<ModelPicker agentKey="orchestrator" initialModel={model} canEdit={isAdmin} openRouterConfigured={openRouterConfigured} />}
-        headerEnd={
-          isAdmin ? (
-            <Tooltip label="Agent settings">
-              <Link href="/agents" aria-label="Agent settings" className="ax-top-btn" style={{ padding: 0, width: 36 }}>
-                <Settings size={17} strokeWidth={1.75} />
-              </Link>
-            </Tooltip>
-          ) : null
-        }
-      />
+      <ToolLabelsProvider labels={toolLabels}>
+        <AdonisChat
+          tenantId={tenantId}
+          agentKey="orchestrator"
+          isAdmin={isAdmin}
+          firstName={firstName}
+          businessName={businessName}
+          suggestions={SUGGESTIONS}
+          voiceEnabled={voiceEnabled}
+          initialInput={initialInput}
+          modelChip={<ModelPicker agentKey="orchestrator" initialModel={model} canEdit={isAdmin} openRouterConfigured={openRouterConfigured} />}
+          headerEnd={
+            isAdmin ? (
+              <Tooltip label="Agent settings">
+                <Link href="/agents" aria-label="Agent settings" className="ax-top-btn" style={{ padding: 0, width: 36 }}>
+                  <Settings size={17} strokeWidth={1.75} />
+                </Link>
+              </Tooltip>
+            ) : null
+          }
+        />
+      </ToolLabelsProvider>
     </div>
   );
 }

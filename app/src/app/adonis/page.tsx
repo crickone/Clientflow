@@ -4,6 +4,7 @@ import { getBusinessProfile } from "@/lib/businessProfile";
 import { getAgent } from "@/lib/agents/registry";
 import { MODEL_CATALOG } from "@/lib/ai/modelCatalog";
 import { AdonisView } from "@/components/adonis/AdonisView";
+import { TOOL_STEP_LABELS } from "@/lib/assistant/tools";
 import { transcribeConfigured } from "@/lib/ai/voiceTranscribe";
 import { campaignSeedStarterMessage } from "@/components/marketing/buildCampaignSeed";
 
@@ -70,6 +71,7 @@ export default async function AdonisPage(
       openRouterConfigured={openRouterConfigured}
       firstName={firstName}
       businessName={businessName}
+      toolLabels={TOOL_STEP_LABELS}
     />
   );
 }
