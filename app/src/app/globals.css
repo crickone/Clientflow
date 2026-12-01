@@ -2904,19 +2904,20 @@ a {
 .month-value { font-family: var(--font-heading), sans-serif; font-size: 26px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--text-primary); overflow-wrap: anywhere; }
 .month-fig:hover .month-label { color: var(--text-secondary); }
 
-/* Classes today: the phone parts (next class, rest of the day) stay hidden
-   unless the grid is split (DashboardGrid splitToday) and the screen is narrow. */
+/* Classes today / Appointments today (views/TodayList): the phone parts (next
+   one, rest of the day) stay hidden unless the grid is split (DashboardGrid
+   splitToday) and the screen is narrow. */
 .tc-next, .tc-rest { display: none; }
 .tc-next .bare-label, .tc-rest .bare-label { padding-bottom: 8px; border-bottom: 1px solid var(--hairline); }
 @media (max-width: 640px) {
   .month-value { font-size: 22px; }
-  .dash-grid--split > [data-widget="overview.todaysClasses"] { display: contents; }
+  .dash-grid--split > :is([data-widget="overview.todaysClasses"], [data-widget="overview.todaysSchedule"]) { display: contents; }
   .dash-grid--split .tc--split { display: contents; }
   .dash-grid--split .tc--split > .tc-full { display: none; }
   .dash-grid--split .tc--split > .tc-next,
   .dash-grid--split .tc--split > .tc-rest { display: block; }
   .dash-grid--split > .dash-tile { order: 3; }
-  .dash-grid--split > [data-widget="overview.todaysClasses"] > * { order: 1; }
+  .dash-grid--split > :is([data-widget="overview.todaysClasses"], [data-widget="overview.todaysSchedule"]) > * { order: 1; }
   .dash-grid--split .tc-next { order: 1; }
   .dash-grid--split > [data-widget="overview.attention"] { order: 2; }
   .dash-grid--split .tc-rest { order: 3; }
@@ -2931,24 +2932,6 @@ a.stat-row:hover .stat-label { color: var(--text-primary); }
 .stat-sub { font-size: 12px; color: var(--text-tertiary); }
 .stat-value { font-family: var(--font-heading), sans-serif; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary); white-space: nowrap; }
 .stat-value--zero { color: var(--text-tertiary); font-weight: 500; }
-
-.sched { display: flex; flex-direction: column; }
-.sched-row { display: flex; align-items: center; gap: 14px; padding: 11px 12px; margin: 0 -12px; border-radius: 12px; color: inherit; text-decoration: none; border-top: 1px solid var(--hairline); }
-.sched-row:first-child { border-top-color: transparent; }
-.sched-row:hover { background: var(--surface-2); }
-.sched-row--next { background: var(--surface-2); border-top-color: transparent; }
-.sched-row--next + .sched-row { border-top-color: transparent; }
-.sched-row--done { opacity: 0.55; }
-.sched-time { width: 52px; flex-shrink: 0; font-variant-numeric: tabular-nums; font-weight: 500; color: var(--text-secondary); }
-.sched-bar { width: 3px; align-self: stretch; border-radius: 2px; background: var(--hairline-strong); flex-shrink: 0; }
-.sched-row--next .sched-bar { background: var(--attn); }
-.sched-who { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.sched-name { font-size: 14.5px; font-weight: 600; color: var(--text-primary); }
-.sched-what { display: flex; gap: 6px; flex-wrap: wrap; }
-.sched-next { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--attn-soft); color: var(--attn-ink); }
-.sched-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 18px; border-radius: 12px; border: 1px dashed var(--hairline-strong); }
-.sched-empty-title { font-weight: 600; color: var(--text-primary); margin-bottom: 2px; }
-.sched-empty-sub { font-size: 13px; color: var(--text-secondary); }
 
 /* ---- Seasonal calendar (components/marketing/SeasonalCalendar) ----------- */
 .szn-rail-title { display: flex; align-items: center; gap: 8px; margin: 0; font-family: var(--font-heading), sans-serif; font-size: 16px; font-weight: 600; text-transform: none; color: var(--text-primary); }

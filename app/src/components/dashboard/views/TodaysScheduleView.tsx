@@ -1,71 +1,69 @@
-import Link from "next/link";
-import { Badge } from "@/components/ui/Badge";
-import { StatusBadge } from "@/components/ui/StatusBadge";
+import { DayRow } from "@/components/classes/DayRow";
+import { TodayList } from "@/components/dashboard/views/TodayList";
+import { appointmentRowStates, appointmentStatusWord, bookedCount } from "@/lib/appointments/appointmentRowState";
 import { formatTime } from "@/lib/utils";
 
 export interface ScheduleItem {
   id: number;
   startTime: string;
+  /** "HH:mm"; may be empty on older rows. */
+  endTime: string;
+  /** The treatments' default lengths added up, for a row with no end time. */
+  durationMinutes: number;
   status: string;
   clientName: string;
   therapies: { id: number; name: string; colourHex: string }[];
 }
 
-const FINISHED = new Set(["completed", "cancelled", "no_show"]);
-
 /**
- * Today's diary in time order. The next booking still to come is picked out,
- * finished ones fade back, and an empty day says so in one line with a way
- * to book rather than a big zero.
+ * Appointments today on the clinic Dashboard: a heading with how many are
+ * booked, then one row per appointment in time order, drawn like the gym's
+ * class rows (DayRow): time, client, treatments under the name, status on
+ * the right in plain words. The next one not yet started is marked; finished
+ * ones (status, or end time gone by) are dimmed; one under way stays plain.
+ * Each opens the appointment. No box around it.
+ *
+ * On a phone at the top of the tab the next appointment comes first, then
+ * Needs attention, then the rest still to come (TodayList); the ones already
+ * over are left out there.
  */
 export function TodaysScheduleView({
   items,
-  empty,
   nowHHMM,
-  book,
+  words,
 }: {
   items: ScheduleItem[];
-  empty: string;
-  /** Current Irish time, "HH:MM", to find the next booking. */
+  /** Current Irish time, "HH:mm". */
   nowHHMM: string;
-  book: { href: string; label: string };
+  /** From the vocabulary: "Appointments" and "Therapy" on a clinic. */
+  words: { bookings: string; service: string };
 }) {
-  if (items.length === 0) {
-    return (
-      <div className="sched-empty">
-        <div>
-          <div className="sched-empty-title">{empty}</div>
-          <div className="sched-empty-sub">Bookings you add appear here in time order.</div>
-        </div>
-        <Link href={book.href} className="btn btn--outline btn--md">
-          {book.label}
-        </Link>
-      </div>
-    );
-  }
-  const next = items.find((a) => !FINISHED.has(a.status) && a.startTime.slice(0, 5) >= nowHHMM);
+  const noService = `No ${words.service.toLowerCase()} listed`;
   return (
-    <div className="sched">
-      {items.map((a) => {
-        const cls = a.id === next?.id ? "sched-row sched-row--next" : FINISHED.has(a.status) ? "sched-row sched-row--done" : "sched-row";
+    <TodayList
+      title={`${words.bookings} today`}
+      aside={items.length > 0 ? `${bookedCount(items)} booked` : null}
+      items={items}
+      states={appointmentRowStates(items, nowHHMM)}
+      restKeepsPast={false}
+      row={(a, state, hideNextLabel) => {
+        const what = a.therapies.map((t) => t.name).join(", ") || noService;
+        const status = appointmentStatusWord(a.status);
         return (
-          <Link key={a.id} href={`/appointments/${a.id}`} className={cls}>
-            <span className="sched-time">{formatTime(a.startTime)}</span>
-            <span className="sched-bar" aria-hidden />
-            <span className="sched-who">
-              <span className="sched-name">{a.clientName}</span>
-              <span className="sched-what">
-                {a.therapies.map((t) => (
-                  <Badge key={t.id} colour={t.colourHex}>
-                    {t.name}
-                  </Badge>
-                ))}
-              </span>
-            </span>
-            {a.id === next?.id ? <span className="sched-next">Next</span> : <StatusBadge status={a.status} />}
-          </Link>
+          <DayRow
+            time={a.startTime}
+            title={a.clientName}
+            sub={what}
+            aside={status}
+            state={state}
+            href={`/appointments/${a.id}`}
+            label={`${formatTime(a.startTime)} ${a.clientName}, ${what}, ${status}`}
+            hideNextLabel={hideNextLabel}
+          />
         );
-      })}
-    </div>
+      }}
+      empty="Nothing booked today."
+      foot={{ href: "/appointments", label: `View ${words.bookings.toLowerCase()}` }}
+    />
   );
 }

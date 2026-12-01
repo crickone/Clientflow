@@ -8,13 +8,14 @@ export interface MonthFigure {
 }
 
 /**
- * This month on the gym Dashboard: the month's figures in one borderless row,
- * each a small label, the figure and a sub-line. Each figure opens its page.
+ * A row of figures on the Dashboard, under a small label: This month on a
+ * gym, Today (the money figures) on a clinic. Borderless, each a small
+ * label, the figure and a sub-line. Each figure opens its page.
  */
-export function MonthStrip({ figures }: { figures: MonthFigure[] }) {
+export function MonthStrip({ figures, label = "This month" }: { figures: MonthFigure[]; label?: string }) {
   return (
-    <section className="month" aria-label="This month">
-      <div className="bare-label">This month</div>
+    <section className="month" aria-label={label}>
+      <div className="bare-label">{label}</div>
       <div className="month-row">
         {figures.map((f) => (
           <Link key={f.label} href={f.href} className="month-fig">

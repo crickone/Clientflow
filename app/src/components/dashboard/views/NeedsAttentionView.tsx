@@ -4,7 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { DailyBrief } from "@/components/dashboard/DailyBrief";
 
 /**
- * Needs attention on the gym Dashboard: leads waiting for a reply and unread
+ * Needs attention on the gym and clinic Dashboard: leads waiting for a reply and unread
  * messages first, as counts, then the daily brief's items (up to three).
  * The brief's own leads and messages items are left out, since the counts
  * above already say it. Rows with a small dot, no boxes.

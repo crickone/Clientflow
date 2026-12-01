@@ -5,7 +5,7 @@ import { runExerciseLibraryBootstrap } from "./exerciseLibraryBootstrap";
 import { dropWorkoutExerciseIdForeignKeys } from "./dropExerciseIdFk";
 import { healReceipts } from "@/lib/receipts/backfill";
 import { CATALOG_BY_KEY, MAX_WIDGETS_PER_TAB } from "@/lib/dashboard/catalog";
-import { resetGymOverview } from "@/lib/dashboard/presets";
+import { resetClinicOverview, resetGymOverview } from "@/lib/dashboard/presets";
 import type { WidgetRef } from "@/lib/dashboard/types";
 
 /**
@@ -417,11 +417,47 @@ export const TENANT_MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    id: "0015-clinic-overview-reset",
+    description:
+      "Clinic Dashboard redesign (2026-12, owner approved a one-time reset, same rules as 0014): every saved Overview tab (dashboards rows with preset_key 'overview', each person's own and the team default) of a business whose dashboard is the clinic one (scheduling mode appointments) is rewritten to the new clinic Overview: Appointments today beside Needs attention, the Today money strip, then the other tiles in their old order. Any widget the business had added that the new layout lacks is kept, appended in its saved order. The two widgets the new layout replaces (the money tile, now the Today strip; Needs you, now Needs attention) are dropped. A staff visibility choice saved for the money tile is copied to the Today strip, so staff see money figures exactly as before. Every other tab, and every timetable-mode business, is left alone. Running it again changes nothing.",
+    up: (sqlite) => {
+      // As 0014: never stops the business's DB opening.
+      try {
+        resetClinicOverviewTabs(sqlite);
+      } catch (err) {
+        console.error("[db] 0015-clinic-overview-reset skipped:", err instanceof Error ? err.message : err);
+      }
+    },
+  },
 ];
 
-/** 0014's work: rewrite each saved Overview tab of a timetable-mode business onto the new gym layout. */
-function resetGymOverviewTabs(sqlite: BetterSqlite3): void {
-  if (resolveSchedulingModeRaw(sqlite) !== "timetable") return;
+/** 0015's work: rewrite each saved Overview tab of an appointments-mode business onto the new clinic layout. */
+function resetClinicOverviewTabs(sqlite: BetterSqlite3): void {
+  if (resolveSchedulingModeRaw(sqlite) !== "appointments") return;
+  rewriteOverviewRows(sqlite, (saved) => resetClinicOverview(saved, (k) => CATALOG_BY_KEY.has(k), MAX_WIDGETS_PER_TAB));
+  // Staff saw the money tile's figures if and only if the admin said so
+  // (settings dashboard_widget_visibility, lib/dashboard/visibilityStore).
+  // The strip carries the same figures, so it gets the same choice, unless
+  // one was already made for it.
+  const row = sqlite.prepare("SELECT value FROM settings WHERE key = 'dashboard_widget_visibility'").get() as { value: string } | undefined;
+  if (!row) return;
+  let vis: unknown;
+  try {
+    vis = JSON.parse(row.value);
+  } catch {
+    return;
+  }
+  if (!vis || typeof vis !== "object" || Array.isArray(vis)) return;
+  const map = vis as Record<string, unknown>;
+  if (typeof map["overview.money"] !== "boolean" || typeof map["overview.moneyToday"] === "boolean") return;
+  sqlite
+    .prepare("UPDATE settings SET value = ? WHERE key = 'dashboard_widget_visibility'")
+    .run(JSON.stringify({ ...map, "overview.moneyToday": map["overview.money"] }));
+}
+
+/** Rewrite every saved Overview row (own and team default) with `reset`; unreadable JSON counts as an empty tab. */
+function rewriteOverviewRows(sqlite: BetterSqlite3, reset: (saved: WidgetRef[]) => WidgetRef[]): void {
   const rows = sqlite
     .prepare("SELECT id, widgets FROM dashboards WHERE preset_key = 'overview'")
     .all() as { id: number; widgets: string }[];
@@ -434,11 +470,15 @@ function resetGymOverviewTabs(sqlite: BetterSqlite3): void {
     } catch {
       saved = [];
     }
-    const next = JSON.stringify(
-      resetGymOverview(Array.isArray(saved) ? (saved as WidgetRef[]) : [], (k) => CATALOG_BY_KEY.has(k), MAX_WIDGETS_PER_TAB),
-    );
+    const next = JSON.stringify(reset(Array.isArray(saved) ? (saved as WidgetRef[]) : []));
     if (next !== r.widgets) update.run(next, now, r.id);
   }
+}
+
+/** 0014's work: rewrite each saved Overview tab of a timetable-mode business onto the new gym layout. */
+function resetGymOverviewTabs(sqlite: BetterSqlite3): void {
+  if (resolveSchedulingModeRaw(sqlite) !== "timetable") return;
+  rewriteOverviewRows(sqlite, (saved) => resetGymOverview(saved, (k) => CATALOG_BY_KEY.has(k), MAX_WIDGETS_PER_TAB));
 }
 
 /**

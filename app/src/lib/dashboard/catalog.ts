@@ -85,8 +85,8 @@ export const CATALOG = [
   },
   {
     key: "overview.todaysSchedule",
-    title: "Today's schedule",
-    description: "Every booking on today's diary with its therapies and status.",
+    title: "Appointments today",
+    description: "Every appointment today with its treatments and status. The next one to come is marked; each opens the appointment.",
     domain: "overview",
     sizes: ["M", "L", "XL"],
     defaultSize: "L",
@@ -94,6 +94,7 @@ export const CATALOG = [
     sensitivity: "general",
     rangeMode: "pinned",
     pinnedRange: "today",
+    bare: true,
   },
   {
     key: "overview.money",
@@ -106,6 +107,19 @@ export const CATALOG = [
     sensitivity: "financial",
     rangeMode: "pinned",
     pinnedRange: "today",
+  },
+  {
+    key: "overview.moneyToday",
+    title: "Today",
+    description: "Today's earnings, cash taken and deferred revenue in one row.",
+    domain: "overview",
+    sizes: ["L", "XL"],
+    defaultSize: "XL",
+    venues: ["clinic"],
+    sensitivity: "financial",
+    rangeMode: "pinned",
+    pinnedRange: "today",
+    bare: true,
   },
   {
     key: "overview.people",
@@ -187,6 +201,7 @@ export const CATALOG = [
     pinnedRange: "today",
     bare: true,
   },
+  // Both venues: the top of the gym and the clinic Overview.
   {
     key: "overview.attention",
     title: "Needs attention",
@@ -194,7 +209,7 @@ export const CATALOG = [
     domain: "overview",
     sizes: ["M", "L", "XL"],
     defaultSize: "M",
-    venues: ["gym"],
+    venues: ["clinic", "gym"],
     sensitivity: "general",
     rangeMode: "none",
     bare: true,
