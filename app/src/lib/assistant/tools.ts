@@ -328,23 +328,17 @@ const LEGACY_WRITE_META: Record<string, WriteToolMeta> = {
   // Marketing agent (Marketing Task 1): persisting a draft is low-stakes, but
   // publishing pushes to the LIVE public site — both gated. The 3 read tools
   // (list_blog_posts, draft_blog_post, draft_carousel) are absent and run freely.
-  save_blog_post: { label: "Save blog post draft", summarize: ({ v }) => `Save blog post "${v("title") || "Untitled"}" as a draft` },
-  publish_blog_post: { label: "Publish blog post", summarize: ({ v }) => `Publish blog post ${v("title") ? `"${v("title")}"` : `#${v("postId") || "?"}`} to the live site` },
 
   // Marketing agent (Campaign Engine Slice 1): persist campaign + approve asset
   // + launch, all gated. The 2 read tools (plan_campaign, draft_campaign_asset)
   // are absent — draft_campaign_asset DOES persist a "drafted" row, but never
   // beyond that until approve_campaign_asset (see tools.campaign.ts for why
   // that's still a READ).
-  create_campaign: { label: "Create campaign", summarize: ({ v, input }) => { const assetCount = Array.isArray(input.assets) ? input.assets.length : 0; return `Create campaign "${v("name") || "Untitled"}"${assetCount ? ` and ${assetCount} asset${assetCount === 1 ? "" : "s"}` : ""}`; } },
-  approve_campaign_asset: { label: "Approve campaign asset", summarize: ({ v }) => { const assetLabel = v("assetTitle") || `asset #${v("assetId") || "?"}`; return `Approve the ${assetLabel}${v("campaignName") ? ` for "${v("campaignName")}"` : ""}`; } },
-  launch_campaign: { label: "Launch campaign", summarize: ({ v }) => `Launch ${v("campaignName") ? `"${v("campaignName")}"` : `campaign #${v("campaignId") || "?"}`}` },
 
   // Social posts from the chat (tools.posts.ts): creating a design in Content
   // Studio spends AI budget and leaves a row the operator will see, so it is
   // gated. The 2 read tools (list_social_posts, export_social_posts) are
   // absent — the export only bundles renders that already exist.
-  create_social_post: { label: "Create social post", summarize: ({ v }) => `Create the post "${v("name") || v("topic") || "Untitled"}" in Content Studio${v("slideCount") ? ` (${v("slideCount")} slides)` : ""}` },
 
   // Scheduling (tools.schedule.ts): booking a post or a send commits the
   // business to a time, and cancelling undoes a commitment, so all three are
@@ -1037,16 +1031,16 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   ...SALES_TOOLS,
 
   // ── Marketing agent (Marketing Task 1): blog + carousel drafting ────────
-  ...legacy(MARKETING_TOOLS),
+  ...MARKETING_TOOLS,
 
   // ── Marketing agent (Campaign Engine Slice 1, Task 3): the campaign-kit
   // build loop — plan, persist, draft each asset one at a time, approve,
   // launch. ──
-  ...legacy(CAMPAIGN_TOOLS),
+  ...CAMPAIGN_TOOLS,
 
   // ── Social posts from the chat: create a designed post in Content Studio,
   // list what's there, export finished ones as a download. ──
-  ...legacy(POSTS_TOOLS),
+  ...POSTS_TOOLS,
 
   // ── Scheduling: book posts and email sends for a time, see the schedule. ──
   ...legacy(SCHEDULE_TOOLS),
@@ -1177,38 +1171,8 @@ async function legacyExecute(
         return { text: await assignPackage(ctx, input) };
       case "create_form":
         return { text: createForm(ctx, input) };
-      case "list_blog_posts":
-        return listBlogPostsTool(ctx, input);
-      case "draft_blog_post":
-        return await draftBlogPostTool(ctx, input);
-      case "save_blog_post":
-        return saveBlogPostTool(ctx, input);
-      case "publish_blog_post":
-        return publishBlogPostTool(ctx, input);
-      case "draft_carousel":
-        return await draftCarouselTool(ctx, input);
-      case "plan_campaign":
-        return await planCampaignTool(ctx, input);
-      case "create_campaign":
-        return await createCampaignTool(ctx, input);
-      case "draft_campaign_asset":
-        return await draftCampaignAssetTool(ctx, input);
-      case "get_campaign":
-        return getCampaignTool(ctx, input);
-      case "get_campaign_results":
-        return await getCampaignResultsTool(ctx, input);
-      case "approve_campaign_asset":
-        return approveCampaignAssetTool(ctx, input);
       case "load_skill":
         return loadSkillTool(ctx, ctx.agentKey ?? "orchestrator", input);
-      case "launch_campaign":
-        return await launchCampaignTool(ctx, input);
-      case "create_social_post":
-        return createSocialPostTool(ctx, input);
-      case "list_social_posts":
-        return listSocialPostsTool(ctx, input);
-      case "export_social_posts":
-        return await exportSocialPostsTool(ctx, input);
       case "schedule_social_post":
         return scheduleSocialPostTool(ctx, input);
       case "publish_social_post":

@@ -1,6 +1,5 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
 
 import { sites } from "@/lib/db/schema";
 import { draftBlogPost } from "@/lib/ai/draftBlog";
@@ -14,6 +13,7 @@ import {
 } from "@/lib/cms/blog";
 import { updateBlogContent } from "@/lib/blog/posts";
 import { tdb, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
 /**
  * Marketing-agent tools (Marketing Task 1): draft/list/save/publish blog posts
@@ -102,23 +102,26 @@ export function resolveSite(ctx: ToolContext, siteId?: unknown): SiteResolution 
 
 // ─── Tool schemas (what the model sees) ──────────────────────────────────────
 
-export const MARKETING_TOOLS: Anthropic.Tool[] = [
-  {
+export const MARKETING_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "list_blog_posts",
     description:
       "List a site's blog posts (id, title, publish state, published date), most recent first. Use to see what's already drafted/published before writing something new, or to find a postId to pass to publish_blog_post.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         siteId: { type: "integer", description: "The site's id. Omit if the tenant only manages one site." },
       },
     },
-  },
-  {
+    category: "content",
+    stepLabel: "Checking the blog",
+    run: (ctx, input) => listBlogPostsTool(ctx, input),
+  }),
+  defineTool({
     name: "draft_blog_post",
     description:
       "Draft a blog post from a title and topic. Returns ONLY a markdown draft — it does NOT save or publish anything. Show the draft to the operator and get explicit approval before calling save_blog_post.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         title: { type: "string", description: "The post's title." },
@@ -128,12 +131,15 @@ export const MARKETING_TOOLS: Anthropic.Tool[] = [
       },
       required: ["title", "topic"],
     },
-  },
-  {
+    category: "content",
+    stepLabel: "Drafting the blog post",
+    run: (ctx, input) => draftBlogPostTool(ctx, input),
+  }),
+  defineTool({
     name: "save_blog_post",
     description:
       "Save a blog post as a DRAFT on a site — persisted but NOT visible to the public. Use once the operator has approved specific content (e.g. from draft_blog_post, or text they gave you directly). Does NOT publish — call publish_blog_post separately when the operator is ready to go live.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         siteId: { type: "integer", description: "The site's id. Omit if the tenant only manages one site." },
@@ -143,12 +149,15 @@ export const MARKETING_TOOLS: Anthropic.Tool[] = [
       },
       required: ["title", "content"],
     },
-  },
-  {
+    category: "content",
+    write: { label: "Save blog post draft", summarize: ({ v }) => `Save blog post "${v("title") || "Untitled"}" as a draft` },
+    run: (ctx, input) => saveBlogPostTool(ctx, input),
+  }),
+  defineTool({
     name: "publish_blog_post",
     description:
       "Publish an already-saved draft blog post to the LIVE public site — visible to every visitor immediately. ONLY call this when the operator has explicitly asked to publish/go live; confirm which post first.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         siteId: { type: "integer", description: "The site's id. Omit if the tenant only manages one site." },
@@ -156,12 +165,15 @@ export const MARKETING_TOOLS: Anthropic.Tool[] = [
       },
       required: ["postId"],
     },
-  },
-  {
+    category: "content",
+    write: { label: "Publish blog post", summarize: ({ v }) => `Publish blog post ${v("title") ? `"${v("title")}"` : `#${v("postId") || "?"}`} to the live site` },
+    run: (ctx, input) => publishBlogPostTool(ctx, input),
+  }),
+  defineTool({
     name: "draft_carousel",
     description:
       "Draft an Instagram/Facebook carousel (slide headings/bodies + a caption) on a topic, as TEXT in the chat only. It does NOT create, design, post or save anything. To actually make a post in Content Studio (designed, on-brand, downloadable) use create_social_post instead.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         topic: { type: "string", description: "What the carousel is about." },
@@ -170,7 +182,10 @@ export const MARKETING_TOOLS: Anthropic.Tool[] = [
       },
       required: ["topic"],
     },
-  },
+    category: "content",
+    stepLabel: "Drafting the carousel",
+    run: (ctx, input) => draftCarouselTool(ctx, input),
+  }),
 ];
 
 // ─── Executors ───────────────────────────────────────────────────────────────

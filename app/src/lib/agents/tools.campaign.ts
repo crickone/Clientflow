@@ -1,6 +1,5 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
 
 import { slugify } from "@/lib/cms/blog";
 import { generateAsset } from "@/lib/campaigns/generate";
@@ -35,6 +34,7 @@ import { campaignPageViews, computePanelMetrics } from "@/lib/campaigns/panelMet
 import { campaignFollowUpEmailsSent, getCampaignEmailMetrics } from "@/lib/campaigns/emailMetrics";
 import { landingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
 /**
  * Marketing-agent tools (Campaign Engine Slice 1, Tasks 3-4): the five tools
@@ -123,12 +123,12 @@ function normalizeAssetDefs(raw: unknown[]): AssetDef[] | { error: string } {
 
 // ─── Tool schemas (what the model sees) ──────────────────────────────────────
 
-export const CAMPAIGN_TOOLS: Anthropic.Tool[] = [
-  {
+export const CAMPAIGN_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "plan_campaign",
     description:
       "Plan a new seasonal campaign kit from a brief: proposes a name/season/dates and GENERATES a real, house-rule-guarded core offer, plus the standard 11-asset build plan (one offer, one landing page, one blog post, 3 social posts -- two carousels and one single image, say which in each title -- 3 emails, one ad copy, one video script). Returns ONLY a plan — it does NOT save anything. Show the plan to the operator for Approve/Go-again before calling create_campaign.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         brief: {
@@ -143,12 +143,15 @@ export const CAMPAIGN_TOOLS: Anthropic.Tool[] = [
       },
       required: ["brief"],
     },
-  },
-  {
+    category: "content",
+    stepLabel: "Planning the campaign",
+    run: (ctx, input) => planCampaignTool(ctx, input),
+  }),
+  defineTool({
     name: "create_campaign",
     description:
       "Persist a campaign and seed its asset plan. Call this ONLY after the operator has approved the plan from plan_campaign (or asked to trim it). The offer asset is saved as an immediate draft of the given offer text (ready for Approve/Go-again); every other asset starts pending, built one at a time via draft_campaign_asset.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         name: { type: "string", description: "Campaign name." },
@@ -173,12 +176,16 @@ export const CAMPAIGN_TOOLS: Anthropic.Tool[] = [
       },
       required: ["name", "offer"],
     },
-  },
-  {
+    category: "content",
+    stepLabel: "Creating the campaign",
+    write: { label: "Create campaign", summarize: ({ v, input }) => { const assetCount = Array.isArray(input.assets) ? input.assets.length : 0; return `Create campaign "${v("name") || "Untitled"}"${assetCount ? ` and ${assetCount} asset${assetCount === 1 ? "" : "s"}` : ""}`; } },
+    run: (ctx, input) => createCampaignTool(ctx, input),
+  }),
+  defineTool({
     name: "draft_campaign_asset",
     description:
       "Generate (or regenerate, with a tweak) ONE campaign asset's draft content — the next step in building a campaign kit one artifact at a time. Saves the draft to the asset, but this is NOT the operator's approval — show it in chat and only call approve_campaign_asset once they explicitly approve THAT asset.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         campaignId: { type: "integer" },
@@ -187,12 +194,15 @@ export const CAMPAIGN_TOOLS: Anthropic.Tool[] = [
       },
       required: ["campaignId", "assetId"],
     },
-  },
-  {
+    category: "content",
+    stepLabel: "Drafting the next asset",
+    run: (ctx, input) => draftCampaignAssetTool(ctx, input),
+  }),
+  defineTool({
     name: "approve_campaign_asset",
     description:
       "Approve a campaign asset's current draft. ONLY call this after the operator has explicitly approved what draft_campaign_asset showed them for THAT asset — never batch-approve, never approve without an explicit go-ahead. When every asset in the campaign is approved, the campaign becomes ready to launch.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         campaignId: { type: "integer" },
@@ -205,36 +215,46 @@ export const CAMPAIGN_TOOLS: Anthropic.Tool[] = [
       },
       required: ["campaignId", "assetId"],
     },
-  },
-  {
+    category: "content",
+    stepLabel: "Saving the asset",
+    write: { label: "Approve campaign asset", summarize: ({ v }) => { const assetLabel = v("assetTitle") || `asset #${v("assetId") || "?"}`; return `Approve the ${assetLabel}${v("campaignName") ? ` for "${v("campaignName")}"` : ""}`; } },
+    run: (ctx, input) => approveCampaignAssetTool(ctx, input),
+  }),
+  defineTool({
     name: "get_campaign",
     description:
       "Look up a campaign and every asset in it: its id, status, and what each asset says (offer text, landing page headline, email subjects, post captions), with each asset's id. Read only. Find it by id, or by name when you don't have the id (never ask the operator for an id). Use it to check drafts before proposing launch_campaign, or to pick a campaign back up.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         campaignId: { type: "integer", description: "The campaign's id, if you have it." },
         name: { type: "string", description: "Or part of the campaign's name, if you don't have the id. Leave both out to list recent campaigns with their ids." },
       },
     },
-  },
-  {
+    category: "content",
+    stepLabel: "Checking the campaign",
+    run: (ctx, input) => getCampaignTool(ctx, input),
+  }),
+  defineTool({
     name: "get_campaign_results",
     description:
       "How a campaign is doing, with the same figures its campaign page shows: page views, leads (enquiries on its board), sales, converts, cash collected, MRR (shown beside cash, never added in), ad spend (Meta, read from the ad account, plus other spend typed in by hand), CAC, ROAS (cash collected / ad spend), cost per lead, and its emails' sends, opens and clicks. Read only. Find it by id, or by name when you don't have the id.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         campaignId: { type: "integer", description: "The campaign's id, if you have it." },
         name: { type: "string", description: "Or part of the campaign's name, if you don't have the id. Leave both out to list recent campaigns with their ids." },
       },
     },
-  },
-  {
+    category: "content",
+    stepLabel: "Reading the campaign results",
+    run: (ctx, input) => getCampaignResultsTool(ctx, input),
+  }),
+  defineTool({
     name: "launch_campaign",
     description:
       "Launch a campaign once every asset is approved (status 'ready'). Only call this when the operator explicitly asks to launch/go live.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         campaignId: { type: "integer" },
@@ -242,7 +262,11 @@ export const CAMPAIGN_TOOLS: Anthropic.Tool[] = [
       },
       required: ["campaignId"],
     },
-  },
+    category: "content",
+    stepLabel: "Launching the campaign",
+    write: { label: "Launch campaign", summarize: ({ v }) => `Launch ${v("campaignName") ? `"${v("campaignName")}"` : `campaign #${v("campaignId") || "?"}`}` },
+    run: (ctx, input) => launchCampaignTool(ctx, input),
+  }),
 ];
 
 // ─── Executors ───────────────────────────────────────────────────────────────
