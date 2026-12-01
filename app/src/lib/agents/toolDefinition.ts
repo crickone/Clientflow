@@ -44,7 +44,7 @@ export type WriteStep = {
 };
 
 /** The headings the tool-access toggles on /agents/[key] group tools under, in display order. */
-export const TOOL_CATEGORIES = [
+export const TOOL_CATEGORY_HEADINGS = [
   { key: "leads", label: "Leads & follow-up" },
   { key: "booking", label: "Booking" },
   { key: "messaging", label: "Messaging" },
@@ -60,7 +60,7 @@ export const TOOL_CATEGORIES = [
   { key: "general", label: "General" },
 ] as const;
 
-export type ToolCategoryKey = (typeof TOOL_CATEGORIES)[number]["key"];
+export type ToolCategoryKey = (typeof TOOL_CATEGORY_HEADINGS)[number]["key"];
 
 export type SchedulingMode = "appointments" | "timetable";
 
@@ -120,13 +120,6 @@ export function summarizeDefinition(def: ToolDefinition, input: ToolInput): stri
   return def.write ? cardLine(def.write, input) : def.name.replace(/_/g, " ");
 }
 
-/** "some_new_tool" -> "Some new tool"; a name without "_" (an old chat's saved label) is returned unchanged. */
-export function toolNameInWords(name: string): string {
-  if (!name.includes("_")) return name;
-  const words = name.replace(/_+/g, " ").trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 export const CHAT_ONLY_MESSAGE = "Approve this from the Adonis chat. It sends the ad to Meta and can take several minutes.";
 export const FROZEN_ONLY_MESSAGE = "Approve this from the Adonis chat. The change is checked when it is suggested there.";
 
@@ -176,7 +169,7 @@ export function toolRegistry(definitions: readonly ToolDefinition[]): ToolRegist
 
   const categoryOf = (name: string) => byName.get(name)?.category;
   const groupByCategory = (toolNames: readonly string[]): ToolGroup[] => {
-    const groups = TOOL_CATEGORIES.map((c) => ({
+    const groups = TOOL_CATEGORY_HEADINGS.map((c) => ({
       key: c.key as string,
       label: c.label as string,
       tools: toolNames.filter((t) => categoryOf(t) === c.key),

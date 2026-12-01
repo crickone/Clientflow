@@ -143,3 +143,7 @@ export const outsideChatRefusal = registry.outsideChatRefusal;
 export const conciergeToolSlice = registry.slice;
 /** Step label per tool, for the chat's steps panel. */
 export const TOOL_STEP_LABELS = registry.stepLabels;
+/** Every tool grouped under its category heading, in heading order (the tool-access toggles on /agents/[key]). */
+export const TOOL_CATEGORIES = registry.categories;
+/** An agent's tool names grouped by category; a name with no definition goes last under "Other". */
+export const groupToolsByCategory = registry.groupByCategory;
