@@ -72,8 +72,9 @@ function toRow(source: "lead" | "client", convo: string, r: Triaged): MsgRow {
  * Notes and the manual/system channels are not conversation; Gmail rows with
  * no internalDate cannot be placed in time and are skipped. A lead linked to
  * a client that owns its chat is the client's conversation
- * (lib/messaging/conversationOwner): its chat rows count there, and a
- * message stored on both records counts once.
+ * (lib/messaging/conversationOwner): its chat rows count there, a message
+ * stored on both records counts once, and its emails and drafts are left
+ * out, as the inbox leaves them out.
  */
 export function loadMessages(fromMs: number, toMs: number): MsgRow[] {
   const out: MsgRow[] = [];
@@ -150,13 +151,15 @@ export function loadMessages(fromMs: number, toMs: number): MsgRow[] {
     .all();
   for (const r of leadRows) {
     const clientId = ownedBy.get(r.leadId);
-    // Only chat rows belong to the client's conversation; the lead's email stays the lead's.
-    if (!clientId || !isOwnedChatRow(r)) {
+    if (!clientId) {
       out.push(toRow("lead", `lead:${r.leadId}`, r));
       continue;
     }
+    // As the inbox: only the chat of a lead its client owns is a conversation (the client's);
+    // its emails and drafts are on the lead page, not in any inbox conversation.
+    if (!isOwnedChatRow(r)) continue;
     const set = seenFor(clientId);
-    if (set.has(keyed(r), "lead")) continue;
+    if (set.match(keyed(r), "lead")) continue;
     set.add(keyed(r), "lead");
     out.push(toRow("lead", `client:${clientId}`, r));
   }

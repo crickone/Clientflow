@@ -6,7 +6,7 @@ import { getPageForMessagingAccount } from "@/lib/facebook/pages";
 import { enqueueLead, processDueLeads } from "@/lib/facebook/leadQueue";
 import { recordDmEvent } from "@/lib/social/dm";
 import { runTriage } from "@/lib/inbox/triagePipeline";
-import { onInboundFromClient, onInboundFromLead } from "@/lib/pipeline/stage";
+import { onInboundFromLead } from "@/lib/pipeline/stage";
 import { AiCapError } from "@/lib/ai/usage";
 
 export const dynamic = "force-dynamic";
@@ -99,9 +99,10 @@ export async function POST(req: Request) {
             // Meta's copy of a lead-ad form that joined its lead is not a reply: nothing moves.
             if (!inbound.formCopy) onInboundFromLead(inbound.ownerId, { text: ev.text, messageId: inbound.messageId, channel: ev.channel });
           } else if (inbound.viaLeadId != null) {
-            // Stored on the client that owns the contact's lead's chat: that lead's card moves, never another of the client's.
+            // Stored on the client: the one lead card it is a reply on moves, never another of the client's.
             onInboundFromLead(inbound.viaLeadId, { text: ev.text, messageId: inbound.messageId, messageOwner: "client", channel: ev.channel });
-          } else onInboundFromClient(inbound.ownerId, { text: ev.text, channel: ev.channel });
+          }
+          // A client with several open leads (or none): no card moves on a guess.
         } catch (err) {
           console.error("[pipeline] DM inbound hook failed:", err);
         }

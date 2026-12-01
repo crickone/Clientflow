@@ -3716,6 +3716,14 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       sqlite.exec("ALTER TABLE client_memberships ADD COLUMN billing_count INTEGER");
     }
   }
+  // The linked lead that wrote a client-owned chat message (client_messages.via_lead_id,
+  // lib/messaging/conversationOwner), so a reply goes to that number. Additive, no backfill.
+  {
+    const cols = sqlite.prepare("PRAGMA table_info(client_messages)").all() as Array<{ name: string }>;
+    if (cols.length && !cols.some((c) => c.name === "via_lead_id")) {
+      sqlite.exec("ALTER TABLE client_messages ADD COLUMN via_lead_id INTEGER");
+    }
+  }
   // Earlier (source, source_lead_id) pairs of a lead (lib/leads upsertLead):
   // a person's second enquiry joins their card, which then carries the new
   // pair. Additive, no backfill.

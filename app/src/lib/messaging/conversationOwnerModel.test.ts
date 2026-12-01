@@ -83,7 +83,9 @@ ok(merged.media === "x" && merged.aiSensitive === false, "false is a value, not 
 
 const set = new MessageSet();
 set.add(msg({ providerMessageId: "x" }), "client");
-ok(set.has(msg({ providerMessageId: "x", content: "other words", at: 9 }), "client"), "the id alone matches");
+ok(!!set.match(msg({ providerMessageId: "x", content: "other words", at: 9 }), "client"), "the id alone matches");
+out = dedupe([msg({}), msg({ from: "lead" }), msg({ from: "lead" })]);
+ok(out.length === 2, "one client copy stands for one lead copy: two alike lead rows against one client row leave one");
 ok(fallbackKey(msg({ content: "  Hi  " })) === fallbackKey(msg({ content: "Hi" })), "surrounding spaces do not matter");
 
 ok(isChatChannel("whatsapp") && isChatChannel("messenger") && isChatChannel("instagram"), "chat channels");

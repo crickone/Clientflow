@@ -175,7 +175,7 @@ const scratch = makeScratchTenant(SLUG);
       ok(waiting.some((w) => w.kind === "lead" && w.contactId === own.id), "the lead with its own number is its own");
       const rows = q.loadMessages(now - 24 * H, now + H);
       ok(rows.filter((r) => r.convo === `client:${client.id}`).length === 8, "dashboard rows: the person's 8 WhatsApp messages once each, on the client");
-      ok(rows.filter((r) => r.convo === `lead:${linked.id}`).length === 2, "the lead's email and draft stay the lead's");
+      ok(rows.filter((r) => r.convo === `lead:${linked.id}`).length === 0, "the lead's email and draft are in no conversation, as in the inbox");
       const bareRow = loadDirectory().find((p) => p.clientId === bare.id);
       ok(!!bareRow && bareRow.lastAt === now - 2 * H, "contacts: the numberless client's last activity is its lead's chat");
 
@@ -239,6 +239,21 @@ const scratch = makeScratchTenant(SLUG);
       ok(bareReply.channel === "whatsapp" && sent.at(-1)!.to === "087 000 0007", "an inbox reply to the numberless client goes to its lead's number");
       ok(db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, bare.id)).all().length === 1, "stored on the client");
 
+      // A second lead of the numberless client, under another number, writes last: replies go to it.
+      const bareLead2 = db.insert(schema.leads).values({ source: "facebook", firstName: "Bare", phone: "087 000 0010", clientId: bare.id }).returning().get();
+      ok(owner.conversationOwner({ type: "lead", id: bareLead2.id }).id === bare.id, "the numberless client owns both leads' chats");
+      history = [{ id: "bare2-1", fromMe: false, at: now - 30 * 60_000, text: "Is 6pm free?", source: "mobile" }];
+      const bare2Fill = await syncLeadWhatsApp(bareLead2.id, { force: true });
+      ok("added" in bare2Fill && bare2Fill.added === 1 && listed.at(-1) === "353870000010", "the second lead's chat is read from its own number (not throttled by the first)");
+      const bare2Row = db.select().from(schema.clientMessages).where(eq(schema.clientMessages.providerMessageId, "bare2-1")).get();
+      ok(bare2Row?.clientId === bare.id && bare2Row.viaLeadId === bareLead2.id, "stored on the client, noting the lead whose number wrote");
+      await sendReply({ subjectType: "client", subjectId: bare.id, text: "Yes, 6pm works" });
+      ok(sent.at(-1)!.to === "087 000 0010", "an inbox reply goes to the number that wrote last");
+      await sendWhatsApp({ subjectType: "client", subjectId: bare.id, text: "See you then" });
+      ok(sent.at(-1)!.to === "087 000 0010", "and so does a send from the client page");
+      await sendWhatsApp({ subjectType: "lead", subjectId: bareLead.id, text: "Hello" });
+      ok(sent.at(-1)!.to === "087 000 0007", "a send from the first lead's page goes to that lead's number");
+
       // A Messenger message from a linked lead of the numberless client.
       const dmLead = db.insert(schema.leads).values({ source: "messenger", firstName: "Bare", clientId: bare.id, status: "contacted" }).returning().get();
       db.insert(schema.socialContacts).values({ channel: "messenger", externalId: "psid-1", pageId: "page-1", ownerType: "lead", ownerId: dmLead.id, name: "Bare Example" }).run();
@@ -250,6 +265,23 @@ const scratch = makeScratchTenant(SLUG);
       ok(dm?.ownerType === "client" && dm.ownerId === bare.id && dm.viaLeadId === dmLead.id, "the Messenger message lands on the client, via its lead");
       ok(db.select().from(schema.leads).where(eq(schema.leads.id, dmLead.id)).get()?.status === "replied", "and that lead reads as replied");
       ok(db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, dmLead.id)).all().length === 0, "nothing on the lead");
+
+      // A DM contact on a client with one open lead: that lead's card hears about it.
+      const member = db.insert(schema.clients).values({ firstName: "Member", lastName: "Example", phone: "+353870000030" }).returning().get();
+      const memberLead = db.insert(schema.leads).values({ source: "facebook", firstName: "Member", phone: "087 000 0031", clientId: member.id, status: "contacted" }).returning().get();
+      db.insert(schema.socialContacts).values({ channel: "instagram", externalId: "igsid-1", pageId: "page-1", ownerType: "client", ownerId: member.id, name: "Member Example" }).run();
+      const dm2 = await recordDmEvent(
+        { channel: "instagram", accountId: "page-1", customerId: "igsid-1", isEcho: false, messageId: "mid-2", text: "Thanks", timestamp: now, attachments: [] },
+        { pageId: "page-1", pageAccessToken: "test-token" },
+      );
+      ok(dm2?.ownerType === "client" && dm2.ownerId === member.id && dm2.viaLeadId === memberLead.id, "a DM on a client with one open lead: that lead is the card");
+      ok(db.select().from(schema.leads).where(eq(schema.leads.id, memberLead.id)).get()?.status === "replied", "and reads as replied");
+      db.insert(schema.leads).values({ source: "facebook", firstName: "Member", phone: "087 000 0032", clientId: member.id }).run();
+      const dm3 = await recordDmEvent(
+        { channel: "instagram", accountId: "page-1", customerId: "igsid-1", isEcho: false, messageId: "mid-3", text: "Hello?", timestamp: now + 1000, attachments: [] },
+        { pageId: "page-1", pageAccessToken: "test-token" },
+      );
+      ok(dm3?.ownerType === "client" && dm3.viaLeadId === null, "with two open leads, no card is picked");
     });
     console.log(`conversation owner: ${n} checks passed.`);
   } finally {

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import type { Client, ClientMessage, Lead, LeadMessage } from "@/lib/db/schema";
@@ -163,6 +163,31 @@ export function chatOwnerForPhone(phone: string): ChatOwner | null {
   return route.owner === "client" ? { type: "client", id: route.client.id } : { type: "lead", id: route.lead.id };
 }
 
+/** Roles of a lead that is finished with: won or lost. */
+const CLOSED_ROLES = ["won", "lost"];
+
+/**
+ * The lead card a client's message is a reply on when no lead of theirs has
+ * the number (or DM contact) that wrote: their one open linked lead (not won
+ * or lost, not Inbox-only). With several open leads, or none, no card is
+ * picked (null), so no lead moves on a guess.
+ */
+export function soleOpenLinkedLead(clientId: number): number | null {
+  const open = db
+    .select({ id: schema.leads.id, role: schema.pipelineStages.role })
+    .from(schema.leads)
+    .leftJoin(schema.pipelineStages, eq(schema.pipelineStages.id, schema.leads.stageId))
+    .where(and(eq(schema.leads.clientId, clientId), eq(schema.leads.inboxOnly, false)))
+    .all()
+    .filter((l) => !l.role || !CLOSED_ROLES.includes(l.role));
+  return open.length === 1 ? open[0].id : null;
+}
+
+/** How many leads are linked to a client. */
+export function linkedLeadCount(clientId: number): number {
+  return db.select({ id: schema.leads.id }).from(schema.leads).where(eq(schema.leads.clientId, clientId)).all().length;
+}
+
 /** A record's phone number as stored, or null when it has none (or is gone). */
 export function recordPhone(record: ChatOwner): string | null {
   const row =
@@ -172,7 +197,7 @@ export function recordPhone(record: ChatOwner): string | null {
   return row?.phone?.trim() ? row.phone : null;
 }
 
-/** The first phone number among the conversation's records (the owner first), for a reply when the record asked has none. */
+/** The first phone number among the conversation's records (the owner first, then its leads oldest first). */
 export function conversationPhone(record: ChatOwner): string | null {
   for (const r of [record, ...conversationRecords(record)]) {
     const p = recordPhone(r);
@@ -181,8 +206,50 @@ export function conversationPhone(record: ChatOwner): string | null {
   return null;
 }
 
-/** A message row from either table, with the record it sits on. */
-export type PersonMessage = Omit<ClientMessage, "clientId"> & { from: ChatOwner };
+/**
+ * The record whose number wrote the latest inbound WhatsApp message of the
+ * conversation: a lead row's lead, a client row's via-lead, else the client.
+ * Null when nobody has written on WhatsApp.
+ */
+export function lastWhatsAppWriter(record: ChatOwner): ChatOwner | null {
+  let latest: { at: number; writer: ChatOwner } | null = null;
+  for (const r of conversationRecords(record)) {
+    const row =
+      r.type === "lead"
+        ? db
+            .select({ at: schema.leadMessages.createdAt, via: sql<number | null>`NULL` })
+            .from(schema.leadMessages)
+            .where(and(eq(schema.leadMessages.leadId, r.id), eq(schema.leadMessages.direction, "inbound"), eq(schema.leadMessages.channel, "whatsapp")))
+            .orderBy(desc(schema.leadMessages.createdAt), desc(schema.leadMessages.id))
+            .get()
+        : db
+            .select({ at: schema.clientMessages.createdAt, via: schema.clientMessages.viaLeadId })
+            .from(schema.clientMessages)
+            .where(and(eq(schema.clientMessages.clientId, r.id), eq(schema.clientMessages.direction, "inbound"), eq(schema.clientMessages.channel, "whatsapp")))
+            .orderBy(desc(schema.clientMessages.createdAt), desc(schema.clientMessages.id))
+            .get();
+    if (!row) continue;
+    const writer: ChatOwner = row.via != null ? { type: "lead", id: Number(row.via) } : r;
+    // The owner's row comes first and wins a tie.
+    if (!latest || row.at.getTime() > latest.at) latest = { at: row.at.getTime(), writer };
+  }
+  return latest?.writer ?? null;
+}
+
+/**
+ * The number a WhatsApp to this record goes to. A lead: its own number. A
+ * client: the number that wrote the latest inbound message of its chat (a
+ * linked lead's, when that lead wrote), else the client's own, else the
+ * oldest owned lead's.
+ */
+export function replyPhoneFor(record: ChatOwner): string | null {
+  if (record.type === "lead") return recordPhone(record) ?? conversationPhone(record);
+  const writer = lastWhatsAppWriter(record);
+  return (writer ? recordPhone(writer) : null) ?? conversationPhone(record);
+}
+
+/** A message row from either table, with the record it sits on (viaLeadId: null on a lead row). */
+export type PersonMessage = Omit<ClientMessage, "clientId" | "viaLeadId"> & { from: ChatOwner; viaLeadId: number | null };
 
 function rowsOf(record: ChatOwner, opts: { ownedChatOnly?: boolean } = {}): PersonMessage[] {
   const keep = <T extends { channel: string | null; direction: string; aiGenerated: boolean; sentAt: Date | null }>(rows: T[]) =>
@@ -194,7 +261,7 @@ function rowsOf(record: ChatOwner, opts: { ownedChatOnly?: boolean } = {}): Pers
       .where(eq(schema.leadMessages.leadId, record.id))
       .orderBy(asc(schema.leadMessages.createdAt))
       .all();
-    return keep(rows).map(({ leadId: _leadId, ...m }) => ({ ...m, from: record }));
+    return keep(rows).map(({ leadId: _leadId, ...m }) => ({ ...m, viaLeadId: null, from: record }));
   }
   const rows: ClientMessage[] = db
     .select()

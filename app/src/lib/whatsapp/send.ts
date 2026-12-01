@@ -9,7 +9,7 @@ import { getWhatsAppBridge } from "@/lib/whatsapp";
 import { logActivity } from "@/lib/queries";
 import { attachmentLabel, checkOutgoingSet, type OutgoingFile } from "@/lib/attachments/outgoingModel";
 import { mediaPlaceholder, type MessageMedia } from "@/lib/inbox/mediaModel";
-import { conversationOwner, conversationPhone, type ChatOwner } from "@/lib/messaging/conversationOwner";
+import { conversationOwner, conversationPhone, replyPhoneFor, type ChatOwner } from "@/lib/messaging/conversationOwner";
 
 export interface SendWhatsAppInput {
   subjectType: "lead" | "client";
@@ -19,7 +19,7 @@ export interface SendWhatsAppInput {
   aiGenerated?: boolean;
   /** Files to send after the text, one WhatsApp message each. */
   attachments?: OutgoingFile[];
-  /** The number to send to, when the caller knows which record wrote (lib/messaging/reply). Else the subject's own number. */
+  /** The number to send to, when the caller knows it. Else a lead's own number, or for a client the number that wrote last (lib/messaging/conversationOwner replyPhoneFor). */
   phone?: string;
 }
 
@@ -73,7 +73,8 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
       .where(eq(clients.id, input.subjectId))
       .get();
     if (!client) throw new Error("Client not found.");
-    phone = client.phone;
+    // The number that wrote last (a linked lead's, for a client with no number of its own), else the client's.
+    phone = replyPhoneFor({ type: "client", id: client.id });
     name = `${client.firstName} ${client.lastName}`.trim();
   }
   const owner = conversationOwner({ type: input.subjectType, id: input.subjectId });

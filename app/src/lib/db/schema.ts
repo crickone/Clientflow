@@ -722,6 +722,10 @@ export const clientMessages = sqliteTable(
     origin: text("origin"),
     // Same as lead_messages.error.
     error: text("error"),
+    // An inbound chat message the client owns but a linked lead wrote (that
+    // lead's number or DM contact, lib/messaging/conversationOwner): a reply
+    // goes to that lead's number. Null when the client wrote, or not known.
+    viaLeadId: integer("via_lead_id"),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),

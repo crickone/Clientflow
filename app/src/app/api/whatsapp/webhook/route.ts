@@ -18,10 +18,10 @@ import {
   findClientMessageByProviderId,
   setClientMessageStatus,
 } from "@/lib/clientMessages";
-import { routeChatByPhone } from "@/lib/messaging/conversationOwner";
+import { linkedLeadCount, routeChatByPhone, soleOpenLinkedLead } from "@/lib/messaging/conversationOwner";
 import { logActivity } from "@/lib/queries";
 import { runTriage } from "@/lib/inbox/triagePipeline";
-import { onInboundFromClient, onInboundFromLead } from "@/lib/pipeline/stage";
+import { onInboundFromLead } from "@/lib/pipeline/stage";
 import { AiCapError } from "@/lib/ai/usage";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { recordConsent } from "@/lib/marketingConsent";
@@ -135,17 +135,21 @@ export async function POST(req: NextRequest) {
           content: inbound.text,
           providerMessageId: inbound.providerMessageId,
           sentAt: new Date(inbound.timestamp),
+          // Which number wrote, so a reply goes back to it.
+          viaLeadId: viaLead?.id ?? null,
         });
+        // The lead card this is a reply on: the lead with this number, else the client's one open lead.
+        const cardLeadId = viaLead?.id ?? soleOpenLinkedLead(client.id);
         ingestWhatsAppMediaLater(tenant.id, "client", inboundMsg.id, bridge, inbound);
         await logActivity(
           "whatsapp.inbound",
           `WhatsApp reply from ${client.firstName} ${client.lastName}`.trim(),
           { clientId: client.id },
         );
-        if (viaLead) {
-          // A lead of theirs with this number: its card still hears about the reply.
-          setLeadStatus(viaLead.id, "replied");
-          withdrawConsentOnStopReply(viaLead.id, inbound.text);
+        if (cardLeadId != null) {
+          // Its card still hears about the reply.
+          setLeadStatus(cardLeadId, "replied");
+          withdrawConsentOnStopReply(cardLeadId, inbound.text);
         }
         // STOP on its own turns off news and offers by WhatsApp, and says so.
         if (isStopReply(inbound.text) && isOptedIn(client.id)) {
@@ -160,15 +164,16 @@ export async function POST(req: NextRequest) {
           }
         }
         try {
-          if (viaLead) {
-            // The card of the lead that wrote, never another lead of the client. The
-            // message id is the client's row, so the reply check is keyed by its owner type.
-            onInboundFromLead(viaLead.id, { text: inbound.text, messageId: inboundMsg.id, messageOwner: "client", channel: "whatsapp" });
-          } else if (!onInboundFromClient(client.id, { text: inbound.text, channel: "whatsapp" })) {
+          if (cardLeadId != null) {
+            // That card only, never another lead of the client's. The message id is the
+            // client's row, so the reply check is keyed by its owner type.
+            onInboundFromLead(cardLeadId, { text: inbound.text, messageId: inboundMsg.id, messageOwner: "client", channel: "whatsapp" });
+          } else if (linkedLeadCount(client.id) === 0) {
             // No lead is linked to this client, but a lead may share the number.
             const sameNumber = findLeadByPhone(inbound.fromPhone);
             if (sameNumber) onInboundFromLead(sameNumber.id, { text: inbound.text, channel: "whatsapp" });
           }
+          // Several open linked leads and none with this number: no card moves on a guess.
         } catch (err) {
           console.error("[pipeline] client inbound hook failed:", err);
         }
@@ -188,7 +193,7 @@ export async function POST(req: NextRequest) {
           messageId: inboundMsg.id,
           messageText: inbound.text,
           channel: "whatsapp",
-          viaLeadId: viaLead?.id,
+          viaLeadId: cardLeadId ?? undefined,
         }).catch((err) => logTriageOutcome("client inbound", err));
       } else {
         let lead = route?.owner === "lead" ? route.lead : undefined;

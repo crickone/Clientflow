@@ -7,7 +7,7 @@ import { clientMessages, leadMessages } from "@/lib/db/schema";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
 import { sendDm } from "@/lib/social/dm";
 import type { OutgoingFile } from "@/lib/attachments/outgoingModel";
-import { conversationRecords, recordPhone, type ChatOwner } from "./conversationOwner";
+import { conversationRecords, type ChatOwner } from "./conversationOwner";
 
 /**
  * Reply to a lead or client on the channel they last wrote on: Messenger or
@@ -22,7 +22,7 @@ const REPLYABLE = ["whatsapp", "messenger", "instagram"] as const;
 /**
  * The person's latest inbound chat message, across every record of their
  * conversation (lib/messaging/conversationOwner): its channel, and the record
- * it sits on (whose number a WhatsApp reply goes to).
+ * it sits on.
  */
 export function lastInbound(subjectType: "lead" | "client", subjectId: number): { channel: ReplyChannel; record: ChatOwner } | null {
   let latest: { channel: string | null; at: number; record: ChatOwner } | null = null;
@@ -66,8 +66,7 @@ export async function sendReply(input: {
     const sent = await sendDm(input);
     return { messageId: sent.messageId, channel: sent.channel, failed: sent.failed, failedFiles: sent.failedFiles };
   }
-  // To the number of the record that wrote last (a lead's own number when its chat is still its own row).
-  const phone = last ? recordPhone(last.record) : null;
-  const sent = await sendWhatsApp({ ...input, ...(phone ? { phone } : {}) });
+  // sendWhatsApp picks the number that wrote last (lib/messaging/conversationOwner replyPhoneFor).
+  const sent = await sendWhatsApp(input);
   return { messageId: sent.messageId, channel: "whatsapp", failed: sent.failed, failedFiles: sent.failedFiles };
 }

@@ -62,31 +62,33 @@ export function fallbackKey(m: KeyedMessage): string {
  * id, they are the same when their fallback keys match AND they come from
  * different tables (a lead row against a client row): two id-less rows of
  * one record are two messages, however alike. Two different provider ids are
- * never the same message.
+ * never the same message. A copy matched once is taken: one client copy
+ * stands for one lead copy, so two alike lead rows against one client row
+ * leave one of them (scripts/merge-duplicate-chats.cjs does the same).
  */
 export class MessageSet<T extends KeyedMessage = KeyedMessage> {
   private ids = new Map<string, T>();
-  private keysWithoutId: Record<RowTable, Map<string, T>> = { lead: new Map(), client: new Map() };
-  private allKeys: Record<RowTable, Map<string, T>> = { lead: new Map(), client: new Map() };
+  private keysWithoutId: Record<RowTable, Map<string, T[]>> = { lead: new Map(), client: new Map() };
+  private allKeys: Record<RowTable, Map<string, T[]>> = { lead: new Map(), client: new Map() };
+  private taken = new Set<T>();
 
-  /** The copy already seen that this message duplicates, or undefined. */
-  find(m: KeyedMessage, table: RowTable): T | undefined {
+  /** The copy already seen that this message duplicates (taking it), or undefined. */
+  match(m: KeyedMessage, table: RowTable): T | undefined {
     const other: RowTable = table === "lead" ? "client" : "lead";
     const key = fallbackKey(m);
-    if (m.providerMessageId) return this.ids.get(m.providerMessageId) ?? this.keysWithoutId[other].get(key);
-    return this.allKeys[other].get(key);
-  }
-
-  has(m: KeyedMessage, table: RowTable): boolean {
-    return this.find(m, table) !== undefined;
+    const free = (list: T[] | undefined) => list?.find((e) => !this.taken.has(e));
+    const hit = m.providerMessageId ? (this.ids.get(m.providerMessageId) ?? free(this.keysWithoutId[other].get(key))) : free(this.allKeys[other].get(key));
+    if (hit) this.taken.add(hit);
+    return hit;
   }
 
   add(m: T, table: RowTable): void {
     const key = fallbackKey(m);
+    const push = (map: Map<string, T[]>) => map.set(key, [...(map.get(key) ?? []), m]);
     if (m.providerMessageId) {
       if (!this.ids.has(m.providerMessageId)) this.ids.set(m.providerMessageId, m);
-    } else if (!this.keysWithoutId[table].has(key)) this.keysWithoutId[table].set(key, m);
-    if (!this.allKeys[table].has(key)) this.allKeys[table].set(key, m);
+    } else push(this.keysWithoutId[table]);
+    push(this.allKeys[table]);
   }
 }
 
@@ -119,7 +121,7 @@ export function dedupeMessages<T extends KeyedMessage>(rows: T[], tableOf: (m: T
   const out: T[] = [];
   for (const r of rows) {
     const table = tableOf(r);
-    const hit = seen.find(r, table);
+    const hit = seen.match(r, table);
     if (hit) {
       out[hit.index] = mergeCopies(out[hit.index], r);
       continue;

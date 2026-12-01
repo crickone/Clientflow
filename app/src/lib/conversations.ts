@@ -166,8 +166,9 @@ export function listConversations(): ConversationSummary[] {
     const aiDraftWaiting =
       last.direction === "inbound" &&
       !!inbound &&
-      // The same row (ids alone repeat across the lead and client tables).
-      (last as unknown) === (inbound as unknown) &&
+      // The same message: the latest is inbound, so the latest inbound is it (or its
+      // other copy, at the same moment, when that copy carries the AI read).
+      last.createdAt.getTime() === inbound.createdAt.getTime() &&
       (inbound.autoReplyStatus === "drafted" ||
         inbound.autoReplyStatus === "held");
     out.push({

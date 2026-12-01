@@ -22,7 +22,7 @@ import { addClientMessage, findClientMessageByProviderId } from "@/lib/clientMes
 import { splitFullName } from "@/lib/humanName";
 import { logActivity } from "@/lib/queries";
 import { notifyInboundMessage } from "@/lib/notifications/notify";
-import { conversationOwner, conversationRecords } from "@/lib/messaging/conversationOwner";
+import { conversationOwner, conversationRecords, soleOpenLinkedLead } from "@/lib/messaging/conversationOwner";
 
 /**
  * Facebook Messenger + Instagram DMs on the lead/client conversation threads.
@@ -118,11 +118,13 @@ function storeMessage(
     /** Defaults to "sent" on an outbound row. */
     status?: "sent" | "failed";
     error?: string;
+    /** On a client row: the linked lead whose DM contact wrote it. */
+    viaLeadId?: number | null;
   },
 ) {
-  const { status, ...rest } = input;
+  const { status, viaLeadId, ...rest } = input;
   const row = { ...rest, status: status ?? (input.direction === "outbound" ? ("sent" as const) : undefined) };
-  return owner.ownerType === "lead" ? addMessage({ leadId: owner.ownerId, ...row }) : addClientMessage({ clientId: owner.ownerId, ...row });
+  return owner.ownerType === "lead" ? addMessage({ leadId: owner.ownerId, ...row }) : addClientMessage({ clientId: owner.ownerId, ...row, viaLeadId: viaLeadId ?? null });
 }
 
 export interface RecordedInbound extends Owner {
@@ -135,8 +137,9 @@ export interface RecordedInbound extends Owner {
    */
   formCopy: boolean;
   /**
-   * Stored on a client that owns the chat of the contact's lead: that lead,
-   * whose card hears about the reply. Null otherwise.
+   * Stored on a client: the lead card that hears about the reply (the
+   * contact's lead when the client owns its chat, else the client's one open
+   * linked lead). Null otherwise, or when no single lead fits.
    */
   viaLeadId: number | null;
 }
@@ -186,7 +189,8 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
   // (lib/messaging/conversationOwner); the contact's lead still hears about it (viaLeadId).
   const resolved = conversationOwner({ type: contact.ownerType, id: contact.ownerId });
   let owner: Owner = { ownerType: resolved.type, ownerId: resolved.id };
-  const viaLeadId = contact.ownerType === "lead" && resolved.type === "client" ? contact.ownerId : null;
+  // The lead whose contact wrote, when its client owns the chat.
+  const writerLeadId = contact.ownerType === "lead" && resolved.type === "client" ? contact.ownerId : null;
   const sentAt = new Date(ev.timestamp);
   const stored = storeMessage(owner, {
     direction: ev.isEcho ? "outbound" : "inbound",
@@ -194,6 +198,7 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
     content: ev.text,
     providerMessageId: ev.messageId,
     sentAt,
+    viaLeadId: writerLeadId,
   });
   // Photos and files (theirs or the business's own echo): fetched after the row exists, never awaited.
   ingestMessageMediaLater({
@@ -203,6 +208,9 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
     attachments: ev.attachments.map((a) => ({ kind: a.type, sources: [{ url: a.url }], name: a.type === "file" ? nameFromUrl(a.url) : undefined })),
   });
   if (ev.isEcho) return null;
+  // The lead card this is a reply on: the lead whose contact wrote, else (a contact on
+  // the client itself) the client's one open lead; none with several (lib/messaging/conversationOwner).
+  const viaLeadId = writerLeadId ?? (owner.ownerType === "client" ? soleOpenLinkedLead(owner.ownerId) : null);
 
   db.update(socialContacts).set({ lastInboundAt: sentAt }).where(eq(socialContacts.id, contact.id)).run();
   let senderName = contact.name ?? contact.username ?? null;

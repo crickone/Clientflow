@@ -1,6 +1,6 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
-import { conversationMessages, conversationRecords } from "@/lib/messaging/conversationOwner";
+import { conversationMessages, conversationRecords, soleOpenLinkedLead } from "@/lib/messaging/conversationOwner";
 
 import { db } from "@/lib/db";
 import { getCurrentTenant, runWithTenant } from "@/lib/db/tenant";
@@ -327,5 +327,7 @@ export async function retriageConversation(
     messageText: msg.content,
     channel: msg.channel ?? "whatsapp",
     draftOnly: opts.draftOnly,
+    // A client row: the lead card it is a reply on, as the webhook picked it.
+    ...(msg.from.type === "client" ? { viaLeadId: msg.viaLeadId ?? soleOpenLinkedLead(msg.from.id) ?? undefined } : {}),
   });
 }

@@ -27,6 +27,8 @@ export function addClientMessage(input: {
   media?: MessageMedia[] | null;
   /** Why it did not go, on a failed outbound row. */
   error?: string | null;
+  /** The linked lead that wrote it (its number or DM contact), when the client owns that lead's chat. */
+  viaLeadId?: number | null;
 }): ClientMessage {
   return db
     .insert(clientMessages)
@@ -41,6 +43,7 @@ export function addClientMessage(input: {
       sentAt: input.sentAt ?? null,
       media: input.media?.length ? JSON.stringify(input.media) : null,
       error: input.error ?? null,
+      viaLeadId: input.viaLeadId ?? null,
     })
     .returning()
     .all()[0];
