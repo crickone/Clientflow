@@ -12,6 +12,8 @@ const mod = Module as unknown as { _load: Loader };
 const realLoad = mod._load;
 mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
   if (request === "react") return { cache: (fn: unknown) => fn };
+  // dm.ts reaches Enquiry intake, whose campaign link loads lib/auth (next/navigation).
+  if (request === "next/navigation") return { redirect: () => { throw new Error("redirect stub"); } };
   return realLoad.call(this, request, ...rest);
 };
 const requireLocal = createRequire(import.meta.url);

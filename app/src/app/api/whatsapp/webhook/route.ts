@@ -10,9 +10,9 @@ import {
   findLeadMessageByProviderId,
   setLeadMessageStatus,
   setLeadStatus,
-  upsertLead,
   fillLeadContact,
 } from "@/lib/leads";
+import { enquiryArrived } from "@/lib/leads/intake";
 import {
   addClientMessage,
   findClientByPhone,
@@ -184,15 +184,16 @@ export async function POST(req: NextRequest) {
       } else {
         let lead = findLeadByPhone(inbound.fromPhone);
         if (!lead) {
-          lead = upsertLead({
-            source: "whatsapp",
-            phone: inbound.fromPhone,
-            // The name saved for them on the business's phone, else the one on their own profile.
-            fullName: whatsappNameFor(inbound.fromPhone) ?? inbound.fromName ?? null,
-            notes: "Inbound WhatsApp from an unknown number.",
-            // A direct message is a conversation, not a lead: it stays in the Inbox until someone adds them.
-            inboxOnly: true,
-          }).lead;
+          // A direct message is a conversation, not a lead: Enquiry intake keeps it in the Inbox until someone adds them.
+          lead = (
+            await enquiryArrived({
+              channel: "dm",
+              platform: "whatsapp",
+              // The name saved for them on the business's phone, else the one on their own profile.
+              person: { phone: inbound.fromPhone, fullName: whatsappNameFor(inbound.fromPhone) ?? inbound.fromName ?? null },
+              notes: "Inbound WhatsApp from an unknown number.",
+            })
+          ).lead;
         } else if (!lead.firstName?.trim() && !lead.lastName?.trim()) {
           // Known only by number so far: take the name from WhatsApp (only fills a blank name).
           const name = whatsappNameFor(inbound.fromPhone) ?? inbound.fromName ?? null;

@@ -14,8 +14,8 @@ import { graph, MetaApiError } from "@/lib/facebook/graph";
 import { notePageRefusal } from "@/lib/facebook/health";
 import { getPageTokenForTenant } from "@/lib/facebook/pages";
 import type { MessagingEvent } from "@/lib/facebook/webhook";
-import { addMessage, addToPipeline, fillLeadContact, findLeadMessageByProviderId, isInboxOnly, setLeadStatus, upsertLead } from "@/lib/leads";
-import { joinFormCopyToEnquiry, joinFormCopyToSamePerson } from "@/lib/leads/mergeDmLead";
+import { addMessage, fillLeadContact, findLeadMessageByProviderId, setLeadStatus } from "@/lib/leads";
+import { enquiryArrived } from "@/lib/leads/intake";
 import { hasFormDetails, parseFormDetails } from "./formDetails";
 import { participantName } from "./participant";
 import { addClientMessage, findClientMessageByProviderId } from "@/lib/clientMessages";
@@ -149,17 +149,15 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
     if (ev.isEcho) return null; // the business wrote first to someone we have never seen: nothing to thread under
     const profile = await fetchProfile(ev.channel, ev.customerId, page);
     const display = profile.name || [profile.firstName, profile.lastName].filter(Boolean).join(" ") || profile.username || null;
-    const { lead, created: isNew } = upsertLead({
-      source: ev.channel,
-      sourceLeadId: `${page.pageId}:${ev.customerId}`,
-      firstName: profile.firstName,
-      lastName: profile.lastName,
-      fullName: profile.firstName ? undefined : profile.name,
+    // A direct message is a conversation, not a lead: Enquiry intake keeps it in the Inbox until someone adds them.
+    const { lead, outcome } = await enquiryArrived({
+      channel: "dm",
+      platform: ev.channel,
+      providerRef: `${page.pageId}:${ev.customerId}`,
+      person: { firstName: profile.firstName, lastName: profile.lastName, fullName: profile.firstName ? undefined : profile.name },
       notes: `Started a conversation on ${CHANNEL_LABEL[ev.channel]}${profile.username ? ` (@${profile.username})` : ""}.`,
-      // A direct message is a conversation, not a lead: it stays in the Inbox until someone adds them.
-      inboxOnly: true,
     });
-    created = isNew;
+    created = outcome === "inbox_only";
     db.insert(socialContacts)
       .values({
         channel: ev.channel,
@@ -201,36 +199,19 @@ export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; 
   if (owner.ownerType === "lead") {
     // A click-to-Messenger ad form arrives as "Full name: ... / Email: ... / Phone number: ..." in the message itself.
     const form = parseFormDetails(ev.text);
-    if (hasFormDetails(form) && isInboxOnly(owner.ownerId)) {
-      // A lead ad sends the same form as a lead too: when that lead (or another
-      // from the last 24 hours with this email or phone) is on the board, the
-      // conversation joins it instead of becoming a second card. Otherwise,
-      // when any lead is the same person (an older enquiry, a GoHighLevel
-      // import), the conversation joins that lead and it counts as an
-      // enquiry again (lib/leads reenquireLead).
-      let joined: ReturnType<typeof joinFormCopyToEnquiry> = null;
-      try {
-        joined =
-          joinFormCopyToEnquiry(owner.ownerId, form, { createdNow: created }) ??
-          joinFormCopyToSamePerson(owner.ownerId, form, { createdNow: created, channel: ev.channel });
-      } catch (err) {
-        // A failed join must never cost the enquiry: fall through to the old path (on the board, notifications fire).
-        console.error(`[dm] joining lead #${owner.ownerId} to an earlier enquiry failed:`, err instanceof Error ? err.message : "error");
-      }
+    if (hasFormDetails(form)) {
+      // An enquiry inside the conversation (Enquiry intake): a lead ad's copy
+      // joins the lead it is the same enquiry or person as (a lead ad's form
+      // that came first, an older enquiry, a GoHighLevel import); else this
+      // conversation goes on the board as a lead.
+      const { joined } = await enquiryArrived({ channel: "dm", platform: ev.channel, person: form, conversation: { leadId: owner.ownerId, createdNow: created } });
       if (joined) {
         owner = { ownerType: "lead", ownerId: joined.toLeadId };
         formCopy = true;
         leadRemoved = joined.dropped;
       }
     }
-    if (!formCopy) {
-      setLeadStatus(owner.ownerId, "replied");
-      if (hasFormDetails(form)) {
-        fillLeadContact(owner.ownerId, form);
-        // An ad's Messenger form is an enquiry: it goes on the board as a lead.
-        addToPipeline(owner.ownerId, "system");
-      }
-    }
+    if (!formCopy) setLeadStatus(owner.ownerId, "replied");
     // The first profile lookup can fail (Meta's name access, a slow API): try again while we still have no name.
     if (!contact.name && !created) {
       const profile = await fetchProfile(ev.channel, ev.customerId, page);
