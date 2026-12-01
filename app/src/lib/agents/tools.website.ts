@@ -1,6 +1,5 @@
 import "server-only";
 
-
 import { db, schema } from "@/lib/db";
 import { listPages, getPageByPath, setPageStatus } from "@/lib/cms/pages";
 import { getBlock } from "@/lib/cms/blocks";
@@ -382,6 +381,9 @@ export const WEBSITE_TOOLS: ToolDefinition[] = [
     write: { label: "Replace website image", summarize: ({ v }) => `Replace an image on ${v("path") || "a page"} with ${v("source") === "content-studio" ? "Content Studio" : "website"} image #${v("imageId") || "?"}` },
     run: (ctx, input) => replaceWebsiteImageTool(ctx, input),
   }),
+  // A new page is a copy of an existing one with text/image swaps (never
+  // model-authored markup) and is created unpublished; publishing it is the
+  // separate, also-gated step that puts it in front of the public.
   defineTool({
     name: "create_website_page",
     description:

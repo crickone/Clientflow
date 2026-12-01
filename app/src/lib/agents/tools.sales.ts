@@ -166,6 +166,9 @@ export const SALES_TOOLS: ToolDefinition[] = [
     write: { label: "Log lead touch", summarize: ({ v, who }) => `Log a touch for ${who || `lead #${v("leadId") || "?"}`}` },
     run: (ctx, input) => logLeadTouchTool(ctx, input),
   }),
+  // A read: the agent must be free to check the diary without an approval
+  // round-trip, or it cannot hold a conversation. Its partner book_consultation
+  // writes the appointment and converts the lead, so it is gated.
   defineTool({
     name: "offer_slots",
     description:

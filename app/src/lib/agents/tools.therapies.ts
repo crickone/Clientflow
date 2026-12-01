@@ -1,6 +1,5 @@
 import "server-only";
 
-
 import { boundTenantId, resolveCurrentTenant } from "@/lib/db/tenant";
 import { scheduleRedraft } from "@/lib/inbox/redraft";
 import {

@@ -1,7 +1,6 @@
 // app/src/lib/adonisMap/tools.ts
 import "server-only";
 
-
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
 import { mapEnabled } from "./access";
 import { mapCount, mapFind, mapFollow, mapGet } from "./query";

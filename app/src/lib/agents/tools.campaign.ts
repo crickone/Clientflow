@@ -1,6 +1,5 @@
 import "server-only";
 
-
 import { slugify } from "@/lib/cms/blog";
 import { generateAsset } from "@/lib/campaigns/generate";
 import { materialiseAsset } from "@/lib/campaigns/materialise";
@@ -181,6 +180,8 @@ export const CAMPAIGN_TOOLS: ToolDefinition[] = [
     write: { label: "Create campaign", summarize: ({ v, input }) => { const assetCount = Array.isArray(input.assets) ? input.assets.length : 0; return `Create campaign "${v("name") || "Untitled"}"${assetCount ? ` and ${assetCount} asset${assetCount === 1 ? "" : "s"}` : ""}`; } },
     run: (ctx, input) => createCampaignTool(ctx, input),
   }),
+  // A read: it persists a "drafted" row, but never beyond that until
+  // approve_campaign_asset.
   defineTool({
     name: "draft_campaign_asset",
     description:

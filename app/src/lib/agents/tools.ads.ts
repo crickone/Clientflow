@@ -1,6 +1,5 @@
 import "server-only";
 
-
 import {
   addAdsToCampaign,
   addLibraryVideoAdToAdSet,
@@ -306,6 +305,8 @@ export const ADS_TOOLS: ToolDefinition[] = [
     write: { label: "Add an ad to a campaign", summarize: ({ v, input }) => { const ad = (input.ad ?? {}) as { name?: string }; return `Add the ad ${ad.name ? `"${ad.name}"` : "(unnamed)"} to ad set ${Number(v("adSetIndex") || 0) + 1} of ad campaign #${v("campaignId") || "?"} (on a live campaign it runs once Meta approves it)`; }, chatOnly: true },
     run: (ctx, input) => addAdToCampaignTool(ctx, input),
   }),
+  // A library video into any ad set by Meta id (Ads Manager campaigns too):
+  // live at once, spends once Meta approves it.
   defineTool({
     name: "add_video_ad_to_ad_set",
     description:

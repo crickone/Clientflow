@@ -67,6 +67,8 @@ const MAX_EXPORT = 20;
 // ─── Tool schemas (what the model sees) ──────────────────────────────────────
 
 export const POSTS_TOOLS: ToolDefinition[] = [
+  // Gated: designing a post in Content Studio spends AI budget and leaves a
+  // row the operator will see.
   defineTool({
     name: "create_social_post",
     description:
@@ -113,6 +115,7 @@ export const POSTS_TOOLS: ToolDefinition[] = [
     stepLabel: "Checking the social posts",
     run: (ctx, input) => listSocialPostsTool(ctx, input),
   }),
+  // A read: the export only bundles renders that already exist.
   defineTool({
     name: "export_social_posts",
     description:

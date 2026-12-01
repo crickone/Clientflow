@@ -81,7 +81,15 @@ export type ToolDefinition = {
   /** What the chat's steps panel says while it runs. Without one the name is shown in words. */
   stepLabel?: string;
   modes?: ToolModes;
-  /** Present on a write tool: it never runs in the chat loop, it waits for the operator's Approve. */
+  /**
+   * Present on a tool that changes data or has an effect outside the app. Its
+   * presence is what makes it a write: it never runs in the chat loop, it waits
+   * for the operator's Approve click. This is the code-level barrier against
+   * prompt injection: even if untrusted email content convinces the model to
+   * call send_client_email or cancel_booking, nothing happens until the
+   * operator approves it. A read tool (one that only reads the tenant's own
+   * data) has no `write` and runs freely.
+   */
   write?: WriteStep;
   /** A plain string result is the tool's text. */
   run: (ctx: ToolContext, input: ToolInput) => ToolRun;
@@ -105,6 +113,11 @@ export function cardLine(write: WriteStep, input: ToolInput): string {
   };
   const who = v("clientName") || v("name");
   return write.summarize({ v, who, input });
+}
+
+/** A tool's Approve card line: its write's card, or for a tool that is not a write its name with spaces. */
+export function summarizeDefinition(def: ToolDefinition, input: ToolInput): string {
+  return def.write ? cardLine(def.write, input) : def.name.replace(/_/g, " ");
 }
 
 /** "some_new_tool" -> "Some new tool"; a name without "_" (an old chat's saved label) is returned unchanged. */
