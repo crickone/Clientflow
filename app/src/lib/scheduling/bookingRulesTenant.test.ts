@@ -26,7 +26,6 @@ import { db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
 import { makeScratchTenant } from "@/lib/leadFlows/testing/harness";
 import { setKey } from "@/lib/settings";
-import { checkBookingSlot } from "@/lib/schedule";
 import { bookAppointment } from "@/lib/appointments/book";
 import { reopenCheck } from "@/lib/appointments/reopen";
 
@@ -108,7 +107,6 @@ const INFRARED_GRID = { intervalMinutes: 20, offsetMinutes: 10 };
             if (t.free) {
               free++;
               assert.deepEqual(verdict, { ok: true }, `${plan.date} ${t.time} offered free, refused by check`);
-              assert.deepEqual(checkBookingSlot(plan.date, t.time, duration, ids), { ok: true }, "the call-through agrees");
             } else {
               refused++;
               assert.ok(t.reason && t.code, `${plan.date} ${t.time} refused without a reason`);
@@ -134,17 +132,17 @@ const INFRARED_GRID = { intervalMinutes: 20, offsetMinutes: 10 };
       // A massage keeps the business 15 minutes. Staff typing 12:00 for a 60-minute
       // massage on Monday: the session ends at 13:00, its turnaround runs into lunch.
       const soft = { ok: false, reason: "Too close to Lunch: it needs 15 minutes' turnaround before 13:00.", code: "turnaround_into_blockout", canOverride: true };
-      assert.deepEqual(checkBookingSlot(MON, "12:00", 60, [massage.id]), soft);
-      assert.deepEqual(checkBookingSlot(MON, "12:00", 60, [massage.id], undefined, { override: true }), { ok: true }, "Book anyway");
-      assert.deepEqual(checkBookingSlot(MON, "12:30", 60, [massage.id], undefined, { override: true }), { ok: false, reason: "Blocked: Lunch" }, "the session in lunch: never");
+      assert.deepEqual(check(dayPlan(MON), { start: "12:00", durationMinutes: 60, therapyIds: [massage.id] }), soft);
+      assert.deepEqual(check(dayPlan(MON), { start: "12:00", durationMinutes: 60, therapyIds: [massage.id], override: true }), { ok: true }, "Book anyway");
+      assert.deepEqual(check(dayPlan(MON), { start: "12:30", durationMinutes: 60, therapyIds: [massage.id], override: true }), { ok: false, code: "blocked", reason: "Blocked: Lunch" }, "the session in lunch: never");
       const firstTry = await bookAppointment({ clientId: client.id, date: MON, startTime: "12:00", durationMinutes: 60, therapyIds: [massage.id], totalPriceEur: 80, paymentMethod: "cash" });
       assert.ok(!firstTry.ok && firstTry.canOverride === true && firstTry.status === 409, JSON.stringify(firstTry));
       // Adonis never overrides.
       const adonisSoft = await tool("create_appointment", { clientName: "Test Client", treatments: ["Deep tissue massage"], usePackage: false, date: MON, startTime: "12:00" });
       assert.equal(adonisSoft.error, `Cannot book ${MON} at 12:00: Too close to Lunch: it needs 15 minutes' turnaround before 13:00.`);
-      assert.equal(checkBookingSlot(MON, "11:45", 60, [massage.id]).ok, true, "turnaround done by 13:00");
-      assert.equal(checkBookingSlot(MON, "12:00", 60, [hbot.id]).ok, true, "HBOT keeps no gap: it runs right up to lunch");
-      assert.equal(checkBookingSlot(MON, "14:00", 45, [sports.id]).ok, true, "the minute lunch ends");
+      assert.equal(check(dayPlan(MON), { start: "11:45", durationMinutes: 60, therapyIds: [massage.id] }).ok, true, "turnaround done by 13:00");
+      assert.equal(check(dayPlan(MON), { start: "12:00", durationMinutes: 60, therapyIds: [hbot.id] }).ok, true, "HBOT keeps no gap: it runs right up to lunch");
+      assert.equal(check(dayPlan(MON), { start: "14:00", durationMinutes: 45, therapyIds: [sports.id] }).ok, true, "the minute lunch ends");
       const monMassage = (await route(MON, 60, [massage.id])).slots;
       assert.deepEqual(
         monMassage.find((s) => s.time === "12:00"),

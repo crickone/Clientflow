@@ -1,7 +1,7 @@
 // Run: npm test -- src/lib/scheduling/staffRule.test.ts
 //
-// The staff rule through both seams on a scratch tenant: the booking check
-// (checkBookingSlot), the booking screen's free times (GET
+// The staff rule on a scratch tenant: the booking check (the Booking rules'
+// check on the day plan), the booking screen's free times (GET
 // /api/appointments/free-slots) and the lead engine's search (findFreeSlots)
 // agree on the same diary, and with the rota off
 // every answer is exactly what it was before any rota data existed.
@@ -26,10 +26,11 @@ import { db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
 import { makeScratchTenant } from "@/lib/leadFlows/testing/harness";
 import { setKey } from "@/lib/settings";
-import { checkBookingSlot } from "@/lib/schedule";
 import { eq } from "drizzle-orm";
 
 import { findFreeSlots } from "./availability";
+import { check } from "./bookingRules";
+import { dayPlan } from "./bookingRulesRepo";
 import * as repo from "./rotaRepo";
 
 interface Slot { time: string; free: boolean; reason?: string }
@@ -76,7 +77,7 @@ const scratch = makeScratchTenant("staff-rule-test");
       const baselineSearch = search("2030-01-07");
       assert.equal(baseline.rota.unfilled, false);
       assert.equal(baseline.rota.week, "2030-01-07");
-      assert.equal(checkBookingSlot("2030-01-07", "10:00", 60, [hbot.id]).ok, true, "rota off: HBOT beside a massage is allowed, as today");
+      assert.equal(check(dayPlan("2030-01-07"), { start: "10:00", durationMinutes: 60, therapyIds: [hbot.id] }).ok, true, "rota off: HBOT beside a massage is allowed, as today");
       assert.deepEqual(freeTimes(baseline), baselineSearch, "rota off: route and search agree");
 
       // ── Rota on with one person Monday 09:00-17:00.
@@ -86,17 +87,17 @@ const scratch = makeScratchTenant("staff-rule-test");
       assert.ok(repo.addShift({ staffId: aId, date: "2030-01-07", start: "09:00", end: "17:00" }).ok);
       assert.equal(repo.rotaOn(), true);
 
-      assert.deepEqual(checkBookingSlot("2030-01-07", "10:00", 60, [hbot.id]), { ok: false, reason: "Only one therapist on at 10:00 and Deep tissue massage is booked then." });
-      assert.deepEqual(checkBookingSlot("2030-01-07", "09:30", 60, [hbot.id]), { ok: false, reason: "Only one therapist on at 10:00 and Deep tissue massage is booked then." });
-      assert.equal(checkBookingSlot("2030-01-07", "11:00", 60, [hbot.id]).ok, true);
-      assert.deepEqual(checkBookingSlot("2030-01-07", "16:30", 60, [hbot.id]), { ok: false, reason: "Nobody is on the rota then." });
-      assert.deepEqual(checkBookingSlot("2030-01-08", "10:00", 60, [hbot.id]), { ok: false, reason: "Nobody is on the rota then." }, "a day with no shifts in a week with some");
-      assert.equal(checkBookingSlot("2030-01-07", "10:00", 60, [hbot.id], undefined).ok, false);
+      assert.deepEqual(check(dayPlan("2030-01-07"), { start: "10:00", durationMinutes: 60, therapyIds: [hbot.id] }), { ok: false, code: "staff", reason: "Only one therapist on at 10:00 and Deep tissue massage is booked then." });
+      assert.deepEqual(check(dayPlan("2030-01-07"), { start: "09:30", durationMinutes: 60, therapyIds: [hbot.id] }), { ok: false, code: "staff", reason: "Only one therapist on at 10:00 and Deep tissue massage is booked then." });
+      assert.equal(check(dayPlan("2030-01-07"), { start: "11:00", durationMinutes: 60, therapyIds: [hbot.id] }).ok, true);
+      assert.deepEqual(check(dayPlan("2030-01-07"), { start: "16:30", durationMinutes: 60, therapyIds: [hbot.id] }), { ok: false, code: "staff", reason: "Nobody is on the rota then." });
+      assert.deepEqual(check(dayPlan("2030-01-08"), { start: "10:00", durationMinutes: 60, therapyIds: [hbot.id] }), { ok: false, code: "staff", reason: "Nobody is on the rota then." }, "a day with no shifts in a week with some");
+      assert.equal(check(dayPlan("2030-01-07"), { start: "10:00", durationMinutes: 60, therapyIds: [hbot.id] }).ok, false);
 
       const on = await route("2030-01-07", 60, [hbot.id]);
       assert.equal(on.rota.unfilled, false);
       for (const s of on.slots) {
-        assert.equal(s.free, checkBookingSlot("2030-01-07", s.time, 60, [hbot.id]).ok, `route agrees with the booking check at ${s.time}`);
+        assert.equal(s.free, check(dayPlan("2030-01-07"), { start: s.time, durationMinutes: 60, therapyIds: [hbot.id] }).ok, `route agrees with the booking check at ${s.time}`);
       }
       assert.deepEqual(freeTimes(on), search("2030-01-07"), "rota on: route and search agree");
       assert.equal(freeTimes(on)[0], "09:00");
@@ -110,15 +111,15 @@ const scratch = makeScratchTenant("staff-rule-test");
       const b = repo.addPerson("Second Therapist");
       assert.ok(b.ok);
       assert.ok(repo.addShift({ staffId: (b as { id: number }).id, date: "2030-01-07", start: "09:00", end: "17:00" }).ok);
-      assert.equal(checkBookingSlot("2030-01-07", "10:00", 60, [hbot.id]).ok, true);
+      assert.equal(check(dayPlan("2030-01-07"), { start: "10:00", durationMinutes: 60, therapyIds: [hbot.id] }).ok, true);
       assert.deepEqual(freeTimes(await route("2030-01-07", 60, [hbot.id])), search("2030-01-07"));
 
       // ── Unfilled week (no shifts week of 14th): one person in opening hours.
       const unfilled = await route("2030-01-14", 60, [hbot.id]);
       assert.equal(unfilled.rota.unfilled, true);
       assert.equal(unfilled.rota.week, "2030-01-14");
-      assert.equal(checkBookingSlot("2030-01-14", "10:00", 60, [hbot.id]).ok, false, "one assumed person is busy with the massage");
-      assert.equal(checkBookingSlot("2030-01-14", "11:00", 60, [hbot.id]).ok, true);
+      assert.equal(check(dayPlan("2030-01-14"), { start: "10:00", durationMinutes: 60, therapyIds: [hbot.id] }).ok, false, "one assumed person is busy with the massage");
+      assert.equal(check(dayPlan("2030-01-14"), { start: "11:00", durationMinutes: 60, therapyIds: [hbot.id] }).ok, true);
       assert.deepEqual(freeTimes(unfilled), search("2030-01-14"));
 
       // ── Adonis's booking tools go through the same check.
@@ -142,7 +143,7 @@ const scratch = makeScratchTenant("staff-rule-test");
       assert.deepEqual(off.slots, baseline.slots, "rota off: identical to before any rota data");
       assert.deepEqual(search("2030-01-07"), baselineSearch);
       assert.equal(off.rota.unfilled, false);
-      assert.equal(checkBookingSlot("2030-01-08", "10:00", 60, [hbot.id]).ok, true);
+      assert.equal(check(dayPlan("2030-01-08"), { start: "10:00", durationMinutes: 60, therapyIds: [hbot.id] }).ok, true);
     });
     console.log("staffRule: all checks passed.");
   } finally {
