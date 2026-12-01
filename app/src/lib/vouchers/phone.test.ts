@@ -211,12 +211,15 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
       .values({ clientId: mary.id, date: "2026-12-01", startTime: "10:00", endTime: "11:00", totalPriceEur: 50 })
       .returning()
       .all();
+    const { recordMoney } = requireLocal("../money/record") as typeof import("../money/record");
     const paid = runWithTenant(tid, () =>
-      redeem.redeemAtBooking({ code: off.voucher.code, clientId: mary.id, appointmentId: appt!.id, priceEur: 50, therapyIds: [], secondaryMethod: null, userId: null, now }),
+      redeem.voucherUseAtBooking({ code: off.voucher.code, clientId: mary.id, priceEur: 50, therapyIds: [], secondaryMethod: null, userId: null, now }),
     );
     assert.ok(paid.ok && paid.voucherEur === 50, "the voucher found by phone pays for her booking");
+    const taken = await runWithTenant(tid, () => recordMoney({ kind: "booking", clientId: mary.id, appointmentId: appt!.id, voucher: paid.ok ? paid.use : null }));
+    assert.ok(taken.ok && getVoucher(off.voucher.id).balanceEur === 0, "and is taken");
     const refused = runWithTenant(tid, () =>
-      redeem.redeemAtBooking({ code: forJohn.voucher.code, clientId: mary.id, appointmentId: appt!.id, priceEur: 50, therapyIds: [], secondaryMethod: null, userId: null, now }),
+      redeem.voucherUseAtBooking({ code: forJohn.voucher.code, clientId: mary.id, priceEur: 50, therapyIds: [], secondaryMethod: null, userId: null, now }),
     );
     assert.deepEqual(refused, { ok: false, error: "Voucher belongs to a different client." }, "John's voucher can't pay for Mary's booking");
     assert.equal(getVoucher(forJohn.voucher.id).balanceEur, 40, "nothing was taken off it");

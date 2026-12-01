@@ -3,19 +3,19 @@ import "server-only";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { appointments, clients, packages, packageTemplates, payments } from "@/lib/db/schema";
+import { appointments, clients, packages, packageTemplates } from "@/lib/db/schema";
 import { packageRefusal, perSessionValue } from "@/lib/packageBalanceModel";
 import { bookedByPackage } from "@/lib/packageBalance";
-import { redeemAtBooking } from "@/lib/vouchers/redeem";
+import { voucherUseAtBooking } from "@/lib/vouchers/redeem";
+import { recordMoney, type VoucherUse } from "@/lib/money/record";
 import { logActivity } from "@/lib/queries";
 import { appointmentStatusDates } from "@/lib/statusDates";
 import { checkBookingSlot } from "@/lib/schedule";
-import { onAppointmentBooked, onPaymentRecorded } from "@/lib/pipeline/stage";
+import { onAppointmentBooked } from "@/lib/pipeline/stage";
 import { fireTrigger } from "@/lib/automations";
 import { createPackage, expiryFromMonths } from "@/lib/packages";
 import { formatDate } from "@/lib/utils";
 import { findOrCreateClient } from "@/lib/people/clients";
-import { currentTenantIdOrNull, receiptsForRecordedMoney } from "@/lib/receipts/email";
 
 /**
  * Booking a 1:1 appointment: the one function the booking screen
@@ -27,8 +27,10 @@ import { currentTenantIdOrNull, receiptsForRecordedMoney } from "@/lib/receipts/
  * the rota) with the real treatments; a prepaid package (the client's, active,
  * usable on the date, a session left once booked sessions are held, valued at
  * what it cost per session); the walk-in client; the appointment; a new
- * package sold at booking; the voucher or the payment row; the activity log;
- * the pipeline hooks. A failure after the first write removes what it wrote.
+ * package sold at booking; the voucher check; then the booking's money through
+ * Money recording (lib/money/record.ts), with the activity log and the
+ * booking's lead move run between its rows and its own follow-ons. A failure
+ * after the first write removes what it wrote.
  * Runs on the ambient tenant db (inside a request, or runWithTenant).
  */
 
@@ -154,10 +156,7 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
 
   // Tear down everything written so far and return the error.
   const rollback = (apptId: number | null, error: string): BookAppointmentResult => {
-    if (apptId != null) {
-      db.delete(payments).where(eq(payments.appointmentId, apptId)).run();
-      db.delete(appointments).where(eq(appointments.id, apptId)).run();
-    }
+    if (apptId != null) db.delete(appointments).where(eq(appointments.id, apptId)).run();
     if (createdPackageId != null) db.delete(packages).where(eq(packages.id, createdPackageId)).run();
     if (createdWalkInId != null) db.delete(clients).where(eq(clients.id, createdWalkInId)).run();
     return { ok: false, error, status: 400 };
@@ -184,6 +183,7 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
   // Sign up for a NEW package as part of this booking: create the package +
   // record the sale, then attach it to this appointment so the session books
   // at €0 and the credit decrements on completion (like redeeming one).
+  let packageSale: { packageId: number; name: string; amountEur: number; method: "cash" | "card" | "bank_transfer" } | null = null;
   if (input.paymentMethod === "package" && packageMode === "new") {
     const np = input.newPackage;
     let pkgName: string;
@@ -215,79 +215,67 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
       expiryDate: pkgExpiry,
     });
     packageId = createdPackageId; // this session attaches to the new package
-    // Record the package sale (the revenue). Trips the `sale` pipeline stage.
-    db.insert(payments)
-      .values({
-        clientId: resolvedClientId,
-        appointmentId: apptId,
-        packageId: createdPackageId,
-        voucherId: null,
-        amountEur: pkgPrice,
-        paymentMethod: np?.paymentMethod ?? "card",
-        notes: `Package signup at booking: ${pkgName}`,
-      })
-      .run();
+    // The package sale (the revenue) is recorded with the booking's money below.
+    packageSale = { packageId: createdPackageId, name: pkgName, amountEur: pkgPrice, method: np?.paymentMethod ?? "card" };
   }
 
+  // The voucher pays what it can and any rest is a second payment, with one
+  // voucher_redemptions row and the new balance (lib/vouchers/redeem plans it).
+  // An expired voucher is still taken: staff saw the warning on the form.
+  let voucher: VoucherUse | null = null;
   if (input.paymentMethod === "voucher" && voucherCode.trim()) {
-    // The voucher pays what it can and any rest is a second payment, with
-    // one voucher_redemptions row and the new balance (lib/vouchers/redeem).
-    // An expired voucher is still taken: staff saw the warning on the form.
-    const used = redeemAtBooking({
+    const plan = voucherUseAtBooking({
       code: voucherCode,
       clientId: resolvedClientId,
-      appointmentId: apptId,
       priceEur: input.totalPriceEur,
       therapyIds,
       secondaryMethod: input.secondaryPaymentMethod || null,
       userId: input.userId ?? null,
     });
-    if (!used.ok) return rollback(apptId, used.error);
-  } else {
-    // No voucher, or a paper voucher with no code (the old desk path): a
-    // single payment row for the full session.
-    db.insert(payments)
-      .values({
-        clientId: resolvedClientId,
-        appointmentId: apptId,
-        packageId,
-        voucherId: null,
-        amountEur: input.paymentMethod === "package" ? 0 : input.totalPriceEur,
-        paymentMethod: input.paymentMethod,
-        notes: null,
-      })
-      .run();
+    if (!plan.ok) return rollback(apptId, plan.error);
+    voucher = plan.use;
   }
 
-  if (createdWalkInId != null) {
-    await logActivity(
-      "client.new",
-      `Walk-in added during booking: ${walkInFirstName} ${input.walkIn?.lastName ?? ""}`.trim(),
-      { clientId: createdWalkInId, walkIn: true },
-    );
-    void fireTrigger("new_client_created", createdWalkInId);
-  }
-  await logActivity("appointment.new", `Appointment booked for ${input.date} ${input.startTime}`, {
-    appointmentId: apptId,
-    clientId: resolvedClientId,
-  });
-
-  // Pipeline: advance the originating lead (no-op for walk-ins / non-lead clients).
-  try {
-    onAppointmentBooked(resolvedClientId, status);
-    onPaymentRecorded(resolvedClientId);
-  } catch (err) {
-    console.error("[pipeline] booking hook failed:", err);
-  }
-
-  // Receipts for cash, card or bank transfer taken with this booking (lib/receipts):
-  // issued now; emailed when the appointment is marked completed, never at booking.
-  try {
-    const paid = db.select({ id: payments.id }).from(payments).where(eq(payments.appointmentId, apptId)).all();
-    receiptsForRecordedMoney(currentTenantIdOrNull(), paid.map((p) => ({ kind: "payment" as const, id: p.id })));
-  } catch (err) {
-    console.error("[receipts] booking receipts failed:", err);
-  }
+  // The booking's money (lib/money/record.ts): the package sold with it, then
+  // the voucher use, or (no voucher, or a paper voucher with no code, the old
+  // desk path) a single payment row for the full session. Its receipts are
+  // issued now and emailed when the appointment is marked completed, never at
+  // booking. The booking's own entries and lead move come first.
+  const recorded = await recordMoney(
+    {
+      kind: "booking",
+      clientId: resolvedClientId,
+      appointmentId: apptId,
+      packageSale,
+      voucher,
+      payment: voucher
+        ? null
+        : { amountEur: input.paymentMethod === "package" ? 0 : input.totalPriceEur, method: input.paymentMethod, packageId },
+    },
+    {
+      afterWrite: async () => {
+        if (createdWalkInId != null) {
+          await logActivity(
+            "client.new",
+            `Walk-in added during booking: ${walkInFirstName} ${input.walkIn?.lastName ?? ""}`.trim(),
+            { clientId: createdWalkInId, walkIn: true },
+          );
+          void fireTrigger("new_client_created", createdWalkInId);
+        }
+        await logActivity("appointment.new", `Appointment booked for ${input.date} ${input.startTime}`, {
+          appointmentId: apptId,
+          clientId: resolvedClientId,
+        });
+        // Pipeline: advance the originating lead (no-op for walk-ins / non-lead clients).
+        try {
+          onAppointmentBooked(resolvedClientId, status);
+        } catch (err) {
+          console.error("[pipeline] booking hook failed:", err);
+        }
+      },
+    },
+  );
+  if (!recorded.ok) return rollback(apptId, recorded.error);
 
   return {
     ok: true,
