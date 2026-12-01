@@ -2,9 +2,7 @@
 import assert from "node:assert/strict";
 
 import {
-  BOOKING_STEP_MINUTES,
   addDaysIso,
-  blocksCoverDay,
   dayStrip,
   freeTimesNote,
   groupByPeriod,
@@ -13,30 +11,6 @@ import {
   periodOf,
   stripStart,
 } from "./slotModel";
-
-assert.equal(BOOKING_STEP_MINUTES, 15);
-
-// ------------------------------------------------------------ block-outs
-assert.equal(blocksCoverDay("09:00", "17:00", []), false);
-assert.equal(blocksCoverDay("09:00", "17:00", [{ startTime: "00:00", endTime: "23:59" }]), true, "an all-day block closes the day");
-assert.equal(blocksCoverDay("09:00", "17:00", [{ startTime: "09:00", endTime: "13:00" }]), false, "a morning block leaves the afternoon");
-assert.equal(
-  blocksCoverDay("09:00", "17:00", [
-    { startTime: "12:00", endTime: "17:30" },
-    { startTime: "08:00", endTime: "12:00" },
-  ]),
-  true,
-  "two blocks meeting end to end cover the day, in any order",
-);
-assert.equal(
-  blocksCoverDay("09:00", "17:00", [
-    { startTime: "09:00", endTime: "12:00" },
-    { startTime: "12:15", endTime: "17:00" },
-  ]),
-  false,
-  "a 15-minute gap keeps the day open",
-);
-assert.equal(blocksCoverDay("09:00", "09:00", []), true, "an empty window is closed");
 
 // ------------------------------------------------------------ days
 assert.equal(addDaysIso("2026-11-25", 1), "2026-11-26");

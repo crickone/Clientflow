@@ -20,6 +20,10 @@ import { staffCoverResolver } from "./rotaRepo";
  * every treatment with its start pattern, gap, staffing and resources, the
  * active resources, the rota and the daily limits.
  *
+ * Every plan comes back frozen (deeply: its objects and arrays, and the
+ * treatments and resources in its two shared maps). The rules cache what
+ * they work out per plan, so a plan never changes once built.
+ *
  * Runs on the ambient tenant db (inside a request, or runWithTenant).
  */
 
@@ -43,6 +47,7 @@ export function dayPlans(dates: string[]): DayPlan[] {
   const allBlocks = db.select().from(blockOuts).all();
   const allLimits = listDayLimits();
   const treatments = loadTreatments();
+  for (const t of treatments.values()) deepFreeze(t);
   const limits = new Map(
     db
       .select({ id: resources.id, name: resources.name, concurrency: resources.concurrency })
@@ -51,13 +56,14 @@ export function dayPlans(dates: string[]): DayPlan[] {
       .all()
       .map((r) => [r.id, r]),
   );
+  for (const r of limits.values()) deepFreeze(r);
   const coverOf = staffCoverResolver();
 
   return dates.map((date): DayPlan => {
     const dow = dayOfWeek(date);
     const oh = openingHours.find((o) => o.dow === dow);
     const open = oh && !oh.closed;
-    return {
+    return deepFreeze({
       date,
       hours: open ? { open: oh.open, close: oh.close, openMin: hmToMin(oh.open ?? "00:00"), closeMin: hmToMin(oh.close ?? "23:59") } : null,
       blockOuts: allBlocks.filter((b) => blockOutOn(b, date, dow)).map((b) => ({ startTime: b.startTime, endTime: b.endTime, reason: b.reason })),
@@ -69,8 +75,19 @@ export function dayPlans(dates: string[]): DayPlan[] {
       resources: limits,
       cover: open ? coverOf(date) : { mode: "off" },
       dayLimits: limitsForDay(allLimits, date, dow),
-    };
+    });
   });
+}
+
+/**
+ * Freeze an object and everything it holds. A Map's entries cannot be frozen
+ * in place, so a Map is left as it is (the plan types it ReadonlyMap) and its
+ * values are frozen separately above.
+ */
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== "object" || value instanceof Map || Object.isFrozen(value)) return value;
+  for (const v of Object.values(value)) deepFreeze(v);
+  return Object.freeze(value);
 }
 
 /** The plan for one day. */

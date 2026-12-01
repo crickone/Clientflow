@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 
-import { check, offer, type DayPlan, type OfferRequest, type PlanTreatment } from "./bookingRules";
+import { BOOKING_STEP_MINUTES, blocksCoverDay, check, offer, type DayPlan, type OfferRequest, type PlanTreatment } from "./bookingRules";
 import { hmToMin, minToHm } from "./clock";
 import { onSlotGrid } from "./slotPattern";
 
@@ -65,6 +65,30 @@ const all = (p: DayPlan, req: OfferRequest) => offer(p, req).times.map((t) => t.
 const free = (p: DayPlan, req: OfferRequest) => offer(p, req).times.filter((t) => t.free).map((t) => t.time);
 const ok = (p: DayPlan, start: string, durationMinutes: number, therapyIds: number[], more: object = {}) =>
   check(p, { start, durationMinutes, therapyIds, ...more }).ok;
+
+// ─── The default grid, and block-outs closing a whole day ───────────────────
+assert.equal(BOOKING_STEP_MINUTES, 15);
+assert.equal(blocksCoverDay("09:00", "17:00", []), false);
+assert.equal(blocksCoverDay("09:00", "17:00", [{ startTime: "00:00", endTime: "23:59" }]), true, "an all-day block closes the day");
+assert.equal(blocksCoverDay("09:00", "17:00", [{ startTime: "09:00", endTime: "13:00" }]), false, "a morning block leaves the afternoon");
+assert.equal(
+  blocksCoverDay("09:00", "17:00", [
+    { startTime: "12:00", endTime: "17:30" },
+    { startTime: "08:00", endTime: "12:00" },
+  ]),
+  true,
+  "two blocks meeting end to end cover the day, in any order",
+);
+assert.equal(
+  blocksCoverDay("09:00", "17:00", [
+    { startTime: "09:00", endTime: "12:00" },
+    { startTime: "12:15", endTime: "17:00" },
+  ]),
+  false,
+  "a 15-minute gap keeps the day open",
+);
+assert.equal(blocksCoverDay("09:00", "09:00", []), true, "an empty window is closed");
+
 
 // ─── The start times offered ────────────────────────────────────────────────
 {
@@ -305,6 +329,7 @@ const ok = (p: DayPlan, start: string, durationMinutes: number, therapyIds: numb
 
   let freeSeen = 0;
   let refusedSeen = 0;
+  const codesSeen = new Set<string>();
   for (let n = 0; n < 60; n++) {
     const open = int(7, 10) * 60 + pick([0, 15, 30]);
     const close = int(16, 21) * 60 + pick([0, 30]);
@@ -344,6 +369,7 @@ const ok = (p: DayPlan, start: string, durationMinutes: number, therapyIds: numb
         } else {
           refusedSeen++;
           assert.ok(t.code && t.reason, `refused ${t.time} carries a code and a reason`);
+          codesSeen.add(t.code);
           assert.ok(!verdict.ok && verdict.code === t.code && verdict.reason === t.reason && verdict.canOverride === t.canOverride);
           // "Book anyway" books exactly the times marked so; never a hard refusal.
           const anyway = check(p, { start: t.time, durationMinutes, therapyIds, excludeAppointmentId, override: true });
@@ -360,6 +386,9 @@ const ok = (p: DayPlan, start: string, durationMinutes: number, therapyIds: numb
     }
   }
   assert.ok(freeSeen > 500 && refusedSeen > 500, `the seeded days exercise both sides (${freeSeen} free, ${refusedSeen} refused)`);
+  for (const code of ["turnaround_into_blockout", "staff", "day_limit", "near_closing", "resource", "blocked"]) {
+    assert.ok(codesSeen.has(code), `the seeded days exercise "${code}" (saw ${[...codesSeen].join(", ")})`);
+  }
 }
 
 console.log("bookingRules: all checks passed.");

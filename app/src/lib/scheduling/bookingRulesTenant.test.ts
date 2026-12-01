@@ -98,6 +98,11 @@ const INFRARED_GRID = { intervalMinutes: 20, offsetMinutes: 10 };
       const plans = dayPlans(WEEK);
       assert.deepEqual(plans.map((p) => p.date), WEEK);
       assert.equal(plans[6].hours, null, "Sunday is closed");
+      // Plans are frozen: the rules cache per plan, so nothing may change one.
+      const monPlan = plans[0];
+      assert.ok(Object.isFrozen(monPlan) && Object.isFrozen(monPlan.bookings) && Object.isFrozen(monPlan.bookings[0]) && Object.isFrozen(monPlan.blockOuts));
+      assert.ok(Object.isFrozen(monPlan.hours) && Object.isFrozen(monPlan.treatments.get(hbot.id)) && Object.isFrozen(monPlan.treatments.get(hbot.id)!.uses));
+      assert.throws(() => (monPlan.bookings as unknown as unknown[]).push({}), TypeError);
       let free = 0;
       let refused = 0;
       for (const plan of plans) {

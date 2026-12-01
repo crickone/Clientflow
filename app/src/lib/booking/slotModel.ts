@@ -6,37 +6,13 @@
  * POST checks. See app/api/appointments/free-slots/route.ts.
  */
 
-import { hmToMin, minToHm } from "@/lib/scheduling/clock";
+import { BOOKING_STEP_MINUTES } from "@/lib/scheduling/bookingRules";
+import { hmToMin } from "@/lib/scheduling/clock";
 
 import { weekdayShort } from "./format";
 
-/**
- * Start times land on this grid (:00 :15 :30 :45). The old per-tenant
- * slot_length_minutes setting was removed on 2026-09-09 as dead (nothing read
- * it), so the grid is fixed here rather than resurrecting a hidden knob.
- */
-export const BOOKING_STEP_MINUTES = 15;
-
 /** How many days the strip shows. */
 export const STRIP_DAYS = 14;
-
-/** True when block-outs together cover the whole opening window, so the day is effectively closed. */
-export function blocksCoverDay(open: string, close: string, blocks: { startTime: string; endTime: string }[]): boolean {
-  const openMin = hmToMin(open);
-  const closeMin = hmToMin(close);
-  if (closeMin <= openMin) return true;
-  const spans = blocks
-    .map((b) => [Math.max(openMin, hmToMin(b.startTime)), Math.min(closeMin, hmToMin(b.endTime))] as const)
-    .filter(([s, e]) => e > s)
-    .sort((a, b) => a[0] - b[0]);
-  let reach = openMin;
-  for (const [s, e] of spans) {
-    if (s > reach) return false;
-    reach = Math.max(reach, e);
-    if (reach >= closeMin) return true;
-  }
-  return reach >= closeMin;
-}
 
 /** ISO date plus `n` days, in UTC so no local clock is involved. */
 export function addDaysIso(dateIso: string, n: number): string {

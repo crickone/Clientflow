@@ -73,7 +73,7 @@ export interface ConflictInput {
    */
   bufferMinutes: number;
   /** Concurrency per resource. A resource absent from here is treated as concurrency 1. */
-  limits: Map<number, ResourceLimit>;
+  limits: ReadonlyMap<number, ResourceLimit>;
 }
 
 export interface Conflict {

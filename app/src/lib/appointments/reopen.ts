@@ -8,7 +8,8 @@ import { dayPlan } from "@/lib/scheduling/bookingRulesRepo";
  * it in the diary again, so it must still fit: the same check as a new
  * booking, the booking itself left out of the count.
  *
- * A full daily limit or the closing rule refuses with `canOverride`, as on
+ * A soft refusal (a turnaround into a block-out or past closing, or a full
+ * daily limit) comes with `canOverride`, as on
  * the booking screen; the appointment page then asks "Book anyway?" and
  * calls again with `override`. A clash is never overridden.
  */

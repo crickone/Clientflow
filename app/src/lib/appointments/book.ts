@@ -68,8 +68,9 @@ export interface BookAppointmentInput {
   /** Who redeems a voucher (the staff member, or null). */
   userId?: number | null;
   /**
-   * Staff pressed "Book anyway" past a full daily limit or the closing rule
-   * (the Booking rules' `canOverride`). Only the booking screen sets it;
+   * Staff pressed "Book anyway" past a soft refusal (the Booking rules'
+   * `canOverride`: a turnaround into a block-out or past closing, or a full
+   * daily limit). Only the booking screen sets it;
    * Adonis never does.
    */
   override?: boolean;

@@ -11,7 +11,8 @@ import { getVocab } from "@/lib/vocabulary";
 import { dublinDay } from "@/lib/cashModel";
 import { dayWindow } from "@/lib/schedule";
 import { blockOutsForDate } from "@/lib/scheduling/bookingRulesRepo";
-import { STRIP_DAYS, blocksCoverDay, dayStrip, stripStart } from "@/lib/booking/slotModel";
+import { STRIP_DAYS, dayStrip, stripStart } from "@/lib/booking/slotModel";
+import { blocksCoverDay } from "@/lib/scheduling/bookingRules";
 
 export const dynamic = "force-dynamic";
 

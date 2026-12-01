@@ -39,8 +39,6 @@
  * never overrides.
  */
 
-import { blocksCoverDay, BOOKING_STEP_MINUTES } from "@/lib/booking/slotModel";
-
 import { hmToMin, minToHm } from "./clock";
 import { dayLimitReason, firstFullLimit, type DayLimit } from "./dayLimits";
 import { conflictReason, firstConflict, type BookedSpan, type Demand, type ResourceLimit } from "./resourceDemand";
@@ -56,6 +54,33 @@ import {
 } from "./slotPattern";
 import { firstStaffShortfall, staffingOf, staffShortfallReason, type DayCover, type Staffing, type StaffedSpan } from "./staffDemand";
 
+/**
+ * Start times of a treatment with no pattern of its own land on this grid
+ * (:00 :15 :30 :45). The old per-tenant slot_length_minutes setting was
+ * removed on 2026-09-09 as dead (nothing read it), so the grid is fixed here
+ * rather than resurrecting a hidden knob. The booking screen and the
+ * treatment form read it too.
+ */
+export const BOOKING_STEP_MINUTES = 15;
+
+/** True when block-outs together cover the whole opening window, so the day is effectively closed. */
+export function blocksCoverDay(open: string, close: string, blocks: readonly { startTime: string; endTime: string }[]): boolean {
+  const openMin = hmToMin(open);
+  const closeMin = hmToMin(close);
+  if (closeMin <= openMin) return true;
+  const spans = blocks
+    .map((b) => [Math.max(openMin, hmToMin(b.startTime)), Math.min(closeMin, hmToMin(b.endTime))] as const)
+    .filter(([s, e]) => e > s)
+    .sort((a, b) => a[0] - b[0]);
+  let reach = openMin;
+  for (const [s, e] of spans) {
+    if (s > reach) return false;
+    reach = Math.max(reach, e);
+    if (reach >= closeMin) return true;
+  }
+  return reach >= closeMin;
+}
+
 // ─── The day plan ────────────────────────────────────────────────────────────
 
 /** One treatment, as much of it as the rules need. */
@@ -64,15 +89,15 @@ export interface PlanTreatment extends TherapyPattern {
   name: string;
   staffing: Staffing;
   /** The resources one booking of it consumes. Empty = none mapped (see `demandOf`). */
-  uses: { resourceId: number; units: number }[];
+  readonly uses: readonly { readonly resourceId: number; readonly units: number }[];
 }
 
 /** One booking already in the diary that day. Cancelled bookings are never in the plan. */
 export interface PlanBooking {
-  id: number;
-  startMin: number;
-  endMin: number;
-  therapyIds: number[];
+  readonly id: number;
+  readonly startMin: number;
+  readonly endMin: number;
+  readonly therapyIds: readonly number[];
 }
 
 export interface PlanBlockOut {
@@ -81,27 +106,33 @@ export interface PlanBlockOut {
   reason: string;
 }
 
-/** Everything the rules read for one day. Built by ./bookingRulesRepo; plain data. */
+/**
+ * Everything the rules read for one day. Built by ./bookingRulesRepo; plain
+ * data, and IMMUTABLE: the repo freezes every plan (its objects and arrays),
+ * and the two maps are shared by every plan from one load. The rules cache
+ * what they work out per plan, so a plan must never change after it is built;
+ * a test that wants a different day builds a new plan.
+ */
 export interface DayPlan {
   /** ISO date, YYYY-MM-DD. */
-  date: string;
+  readonly date: string;
   /**
    * That day's opening hours, null when closed. `open`/`close` are the stored
    * strings, kept for the refusal text; the minutes fall back to 00:00/23:59.
    */
-  hours: { open?: string; close?: string; openMin: number; closeMin: number } | null;
-  blockOuts: PlanBlockOut[];
-  bookings: PlanBooking[];
+  readonly hours: { readonly open?: string; readonly close?: string; readonly openMin: number; readonly closeMin: number } | null;
+  readonly blockOuts: readonly PlanBlockOut[];
+  readonly bookings: readonly PlanBooking[];
   /** The business buffer (settings.buffer_minutes): the gap of a treatment with none of its own. */
-  businessGapMinutes: number;
+  readonly businessGapMinutes: number;
   /** Every treatment, by id. */
-  treatments: Map<number, PlanTreatment>;
+  readonly treatments: ReadonlyMap<number, PlanTreatment>;
   /** Active resources and their concurrency. A resource not here counts as concurrency 1. */
-  resources: Map<number, ResourceLimit>;
+  readonly resources: ReadonlyMap<number, ResourceLimit>;
   /** Who is on (./staffDemand). Mode "off" when the business does not use the rota. */
-  cover: DayCover;
+  readonly cover: DayCover;
   /** The daily limits in force that day (./dayLimits `limitsForDay`). */
-  dayLimits: DayLimit[];
+  readonly dayLimits: readonly DayLimit[];
 }
 
 // ─── Requests and answers ────────────────────────────────────────────────────
@@ -330,7 +361,7 @@ function offGrid(plan: DayPlan, req: BookingRequest, grid: SlotGrid, startMin: n
 }
 
 /** The treatments' rows in the booking's own order; an id with no treatment (deleted) is left out. */
-function rowsOf(plan: DayPlan, ids: number[]): PlanTreatment[] {
+function rowsOf(plan: DayPlan, ids: readonly number[]): PlanTreatment[] {
   return ids.map((id) => plan.treatments.get(id)).filter((t): t is PlanTreatment => t != null);
 }
 
@@ -345,7 +376,7 @@ function rowsOf(plan: DayPlan, ids: number[]): PlanTreatment[] {
  * treatment at a time" rule, so an unconfigured business books as before.
  * No treatments at all consumes nothing.
  */
-function demandOf(plan: DayPlan, ids: number[]): Demand {
+function demandOf(plan: DayPlan, ids: readonly number[]): Demand {
   const demand: Demand = new Map();
   const counted = new Set<number>();
   for (const id of ids) {
@@ -362,7 +393,7 @@ function demandOf(plan: DayPlan, ids: number[]): Demand {
 }
 
 /** A booking's treatment ids as the daily limits count them: whole, positive, once each. */
-function limitIds(ids: number[]): number[] {
+function limitIds(ids: readonly number[]): number[] {
   return [...new Set(ids.filter((n) => Number.isInteger(n) && n > 0))];
 }
 

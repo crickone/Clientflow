@@ -10,7 +10,7 @@ export interface FreeSlotsDay {
   open: string;
   close: string;
   stepMinutes: number;
-  /** `canOverride`: refused by a daily limit or the closing rule; staff can still book it. */
+  /** `canOverride`: refused by a soft rule (turnaround into a block-out or past closing, or a daily limit); staff can still book it. */
   slots: { time: string; free: boolean; reason?: string; canOverride?: boolean; code?: string }[];
   rota?: { unfilled: boolean; week: string };
 }
