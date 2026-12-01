@@ -857,7 +857,7 @@ export type LeadWithSla = Lead & {
  * All leads for the pipeline board, each with `firstOutboundAt` computed in a
  * single grouped left-join (no N+1). `firstOutboundAt` = MIN(sent_at) over that
  * lead's SENT outbound messages (drafts have null sent_at and are excluded),
- * its linked client's sent messages and its follow-up flow's sent messages.
+ * its linked client's messages sent since the lead came in, and its follow-up flow's sent messages.
  * A second left-join resolves each lead's `stage` (pipeline_stages row) —
  * null when a lead has no stage_id. Ordered newest-first; the board buckets
  * by stage client-side.
@@ -872,16 +872,20 @@ export function listLeadsForBoard(pipelineId?: number): LeadWithSla[] {
     .where(and(eq(leadMessages.direction, "outbound"), isNotNull(leadMessages.sentAt)))
     .groupBy(leadMessages.leadId)
     .as("first_outbound");
-  // A sent message to the linked client is contact too (the client may own the lead's chat, lib/messaging/conversationOwner).
-  const clientFirst = new Map(
-    db
-      .select({ clientId: clientMessages.clientId, at: sql<number>`min(${clientMessages.sentAt})` })
-      .from(clientMessages)
-      .where(and(eq(clientMessages.direction, "outbound"), isNotNull(clientMessages.sentAt)))
-      .groupBy(clientMessages.clientId)
-      .all()
-      .map((r) => [r.clientId, Number(r.at)]),
-  );
+  // A message sent to the linked client since the lead came in is contact too (the client may own
+  // the lead's chat, lib/messaging/conversationOwner). Older ones were for something else.
+  const clientSends = new Map<number, number[]>();
+  for (const r of db
+    .select({ clientId: clientMessages.clientId, at: clientMessages.sentAt })
+    .from(clientMessages)
+    .where(and(eq(clientMessages.direction, "outbound"), isNotNull(clientMessages.sentAt), inArray(clientMessages.clientId, db.select({ id: leads.clientId }).from(leads).where(isNotNull(leads.clientId)))))
+    .orderBy(clientMessages.sentAt)
+    .all()) {
+    const list = clientSends.get(r.clientId) ?? [];
+    list.push(r.at!.getTime());
+    clientSends.set(r.clientId, list);
+  }
+  const firstClientSendSince = (clientId: number, since: number) => clientSends.get(clientId)?.find((t) => t >= since) ?? null;
   // A follow-up flow's message is contact too (they are not lead messages).
   const flowFirst = new Map(
     db
@@ -908,7 +912,7 @@ export function listLeadsForBoard(pipelineId?: number): LeadWithSla[] {
 
   return rows.map((r) => {
     const own = r.firstOutboundAt ?? null;
-    const toClient = r.lead.clientId != null ? (clientFirst.get(r.lead.clientId) ?? null) : null;
+    const toClient = r.lead.clientId != null ? firstClientSendSince(r.lead.clientId, r.lead.createdAt.getTime()) : null;
     const mine = own == null ? toClient : toClient == null ? own : Math.min(own, toClient);
     const flow = flowFirst.get(r.lead.id) ?? null;
     return {

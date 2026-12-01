@@ -109,6 +109,11 @@ const requireLocal = createRequire(import.meta.url);
       const linkedUnsent = mk("Linked unsent");
       db.update(schema.leads).set({ clientId: member2.id }).where(eq(schema.leads.id, linkedUnsent.id)).run();
       db.insert(schema.clientMessages).values({ clientId: member2.id, direction: "outbound", channel: "whatsapp", content: "draft" }).run();
+      // An existing member who sends a new enquiry: messages sent to them before it came in are not contact.
+      const regular = db.insert(schema.clients).values({ firstName: "Member", lastName: "Three", phone: "+353870000043" }).returning().get();
+      const enquiry = mk("Member enquiry");
+      db.update(schema.leads).set({ clientId: regular.id }).where(eq(schema.leads.id, enquiry.id)).run();
+      db.insert(schema.clientMessages).values({ clientId: regular.id, direction: "outbound", channel: "email", content: "Your booking", sentAt: new Date(nowMs - 10 * DAY) }).run();
 
       db.insert(schema.leadMessages).values([
         { leadId: messaged.id, direction: "outbound", channel: "sms", content: "hi", sentAt: new Date(nowMs - DAY / 2) },
@@ -129,14 +134,23 @@ const requireLocal = createRequire(import.meta.url);
       };
 
       // No lead_figures_since: the old lead still waits.
-      assert.equal(countLeadsInEntryStage(), 4, "waiting, draft only, old and linked to an unmessaged client; not messaged, flow-messaged, linked to a messaged client, imported, a quiet list import, other column or a DM");
-      assert.equal(modelCount(), 4, "the model marks the same four cards waiting");
-      assert.equal(uncontactedEntryLeadCount(), 4, "the SLA count applies the same exclusions");
+      assert.equal(countLeadsInEntryStage(), 5, "waiting, draft only, old, linked to an unmessaged client and a member's new enquiry; not messaged, flow-messaged, linked to a client messaged since, imported, a quiet list import, other column or a DM");
+      assert.equal(modelCount(), 5, "the model marks the same five cards waiting");
+      assert.equal(uncontactedEntryLeadCount(), 5, "the SLA count applies the same exclusions");
 
       setKey("lead_figures_since", new Date(nowMs - 30 * DAY).toISOString().slice(0, 10));
-      assert.equal(countLeadsInEntryStage(), 3, "a lead from before lead_figures_since is not waiting");
-      assert.equal(modelCount(), 3, "the model agrees once lead_figures_since is set");
-      assert.equal(uncontactedEntryLeadCount(), 3, "the SLA count agrees too");
+      assert.equal(countLeadsInEntryStage(), 4, "a lead from before lead_figures_since is not waiting");
+      assert.equal(modelCount(), 4, "the model agrees once lead_figures_since is set");
+      assert.equal(uncontactedEntryLeadCount(), 4, "the SLA count agrees too");
+
+      // Answered an hour after it came in: no longer waiting, and its first reply is a speed-to-lead sample.
+      db.insert(schema.clientMessages).values({ clientId: regular.id, direction: "outbound", channel: "whatsapp", content: "Thanks, booked", sentAt: new Date(enquiry.createdAt.getTime() + 3_600_000) }).run();
+      assert.equal(countLeadsInEntryStage(), 3, "the member's enquiry, answered, is not waiting");
+      assert.equal(modelCount(), 3, "the model agrees");
+      const card = listLeadsForBoard().find((l) => l.id === enquiry.id)!;
+      assert.equal(card.firstOutboundAt, enquiry.createdAt.getTime() + 3_600_000, "first contact is the reply after the enquiry, not the older booking email");
+      const { boardMetricsFromLeads } = requireLocal("./metrics") as typeof import("./metrics");
+      assert.equal(boardMetricsFromLeads([card]).avgSpeedToLeadMs, 3_600_000, "and it counts in the speed-to-lead average");
     });
     console.log("waitingModel.test.ts: ok");
   } finally {

@@ -1,7 +1,7 @@
 /**
  * The "waiting" rule: a lead is waiting for its first message when nobody
- * has messaged them yet (a sent lead message, a sent message to the client
- * the lead is linked to, or a sent follow-up flow message), unless they were imported with nobody to chase here (see
+ * has messaged them yet (a sent lead message, a message sent to the client
+ * the lead is linked to since the lead came in, or a sent follow-up flow message), unless they were imported with nobody to chase here (see
  * importedNotChased) or came in before the business started running its
  * leads here (setting lead_figures_since). The board's speed-to-lead timer
  * (components/pipeline/LeadCard.tsx) and the sidebar's Leads badge
