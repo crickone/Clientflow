@@ -97,6 +97,17 @@ const requireLocal = createRequire(import.meta.url);
         ["overview.todaysClasses", "overview.attention", "overview.thisMonth"],
         "an untouched 2026-10 gym Overview is upgraded",
       );
+      // The clinic Overview of 2026-10 to 2026-12, never changed, moves onto the current clinic preset.
+      const clinicLegacy = [
+        "overview.todaysSchedule", "overview.money", "overview.needsYou", "overview.people",
+        "overview.revenueTrend", "overview.pipelineSnapshot", "overview.upcomingPosts",
+      ].map((key) => ({ key, size: "S" }));
+      insertTab(904, clinicLegacy);
+      assert.deepEqual(
+        tabs.resolveTabs(904, "clinic").tabs[0].widgets.slice(0, 3).map((w) => w.key),
+        ["overview.todaysSchedule", "overview.attention", "overview.moneyToday"],
+        "an untouched 2026-10 clinic Overview is upgraded",
+      );
       getTenantDbById(tid).delete(schema.dashboards).run();
 
       // 3: first edit materialises the user's own rows.

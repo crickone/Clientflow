@@ -36,8 +36,8 @@ let uidSeq = 0;
 const nextUid = () => `w${++uidSeq}`;
 
 /**
- * `splitToday`: the tab opens with Classes today then Needs attention. On a
- * phone (globals.css, `.dash-grid--split`) the next class then goes first,
+ * `splitToday`: the tab opens with Classes today (or Appointments today) then
+ * Needs attention. On a phone (globals.css, `.dash-grid--split`) the next one then goes first,
  * Needs attention second and the rest of the day after it. Off while editing,
  * since dragging needs every tile to be a real box.
  */

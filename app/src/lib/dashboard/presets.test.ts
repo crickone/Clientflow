@@ -4,14 +4,17 @@
 // sizes, and no widget that does not apply to that venue. Pure.
 import assert from "node:assert/strict";
 import { CATALOG_BY_KEY, validateLayout } from "./catalog";
+import { SIZE_SPAN } from "./types";
 import {
   ALL_VENUES,
+  CLINIC_OVERVIEW_REPLACED,
   GYM_OVERVIEW_REPLACED,
   LEGACY_OVERVIEW_KEYS,
   OVERVIEW_PRESET_KEY,
   PRESETS,
   presetAppliesTo,
   presetWidgets,
+  resetClinicOverview,
   resetGymOverview,
 } from "./presets";
 
@@ -75,19 +78,47 @@ for (const venue of ["clinic", "gym"] as const) {
 }
 for (const p of PRESETS) assert.ok(ALL_VENUES.some((v) => presetAppliesTo(p, v)), `${p.key} applies somewhere`);
 
+// Clinic Overview (2026-12): appointments and needs attention side by side,
+// the Today money strip, then the other tiles in their earlier order.
 const clinic = presetWidgets("overview", "clinic")!;
 assert.deepEqual(
-  clinic.map((r) => r.key),
+  clinic.map((r) => `${r.key}:${r.size}`),
   [
-    "overview.todaysSchedule",
-    "overview.money",
-    "overview.needsYou",
-    "overview.people",
-    "overview.revenueTrend",
-    "overview.pipelineSnapshot",
-    "overview.upcomingPosts",
+    "overview.todaysSchedule:M",
+    "overview.attention:M",
+    "overview.moneyToday:XL",
+    "overview.people:S",
+    "overview.revenueTrend:L",
+    "overview.pipelineSnapshot:M",
+    "overview.upcomingPosts:M",
   ],
 );
+for (const k of CLINIC_OVERVIEW_REPLACED) assert.ok(!clinic.some((r) => r.key === k), `${k} is replaced on the clinic Overview`);
+for (const k of ["overview.todaysSchedule", "overview.attention", "overview.moneyToday"]) {
+  assert.equal(CATALOG_BY_KEY.get(k)!.bare, true, `${k} is drawn without a card`);
+}
+// The strip holds the money tile's figures, so it is as hidden from staff as that tile.
+assert.equal(CATALOG_BY_KEY.get("overview.moneyToday")!.sensitivity, CATALOG_BY_KEY.get("overview.money")!.sensitivity);
+assert.ok(CATALOG_BY_KEY.get("overview.attention")!.venues.includes("clinic"), "Needs attention applies to clinics");
+// Every tile of the previous clinic Overview is still there, or replaced.
+for (const k of LEGACY_OVERVIEW_KEYS.clinic[LEGACY_OVERVIEW_KEYS.clinic.length - 1]) {
+  assert.ok(clinic.some((r) => r.key === k) || CLINIC_OVERVIEW_REPLACED.includes(k), `${k} kept or replaced`);
+}
+// The preset fills whole rows on the four-track grid, so no gaps.
+assert.equal(clinic.reduce((n, r) => n + SIZE_SPAN[r.size], 0) % 4, 0, "clinic rows are full");
+const clinicReset = resetClinicOverview(
+  [
+    { key: "overview.money", size: "S" },
+    { key: "frontdesk.noShowRate", size: "S" },
+    { key: "gone.widget", size: "S" },
+    { key: "overview.needsYou", size: "L" },
+    { key: "overview.people", size: "M" },
+  ],
+  (k) => CATALOG_BY_KEY.has(k),
+  40,
+);
+assert.deepEqual(clinicReset, [...clinic, { key: "frontdesk.noShowRate", size: "S" }], "clinic reset: preset, then the extras");
+assert.deepEqual(resetClinicOverview(clinicReset, (k) => CATALOG_BY_KEY.has(k), 40), clinicReset, "clinic reset is idempotent");
 // Gym Overview (2026-12): classes and needs attention side by side, the month
 // strip, then the other tiles in their earlier relative order. The strip
 // stands in for the three figure tiles, so they are not shown twice.
@@ -136,7 +167,7 @@ reset[0].size = "XL";
 assert.equal(presetWidgets("overview", "gym")![0].size, "M", "the reset returns copies");
 
 // presetWidgets returns a copy: mutating it must not change the preset.
-clinic[0].size = "M";
-assert.equal(presetWidgets("overview", "clinic")![0].size, "L");
+clinic[0].size = "XL";
+assert.equal(presetWidgets("overview", "clinic")![0].size, "M");
 
 console.log("presets.test.ts: ok");

@@ -29,9 +29,10 @@ import { getSetupSummary, isSetupDismissed, setSetupDismissed } from "@/lib/setu
 import { getVocab } from "@/lib/vocabulary";
 
 const NEEDS_YOU_KEY = "overview.needsYou";
-/** Gym Overview: carries the daily brief's items, so the page-wide Needs you card stays off that tab. */
+/** Gym and clinic Overview: carries the daily brief's items, so the page-wide Needs you card stays off that tab. */
 const ATTENTION_KEY = "overview.attention";
-const CLASSES_TODAY_KEY = "overview.todaysClasses";
+/** The day's list at the top of the Overview: Classes today (gym), Appointments today (clinic). */
+const TODAY_LIST_KEYS = new Set(["overview.todaysClasses", "overview.todaysSchedule"]);
 
 /** Remember the tab on a breakdown link so its back link returns to it. */
 function withTab(href: string, tab: number): string {
@@ -153,45 +154,34 @@ export default async function DashboardPage(
   const dateLine = now.toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Dublin" });
   // A tab with its own Needs attention block gets no page-wide brief above it.
   const showBrief = !refs.some((r) => r.key === ATTENTION_KEY);
-  // Classes today then Needs attention at the very top: on a phone the next
-  // class goes first, then Needs attention, then the rest of the day.
-  const splitToday = items[0]?.ref.key === CLASSES_TODAY_KEY && items[1]?.ref.key === ATTENTION_KEY;
+  // The day's list then Needs attention at the very top: on a phone the next
+  // class or appointment goes first, then Needs attention, then the rest of the day.
+  const splitToday = TODAY_LIST_KEYS.has(items[0]?.ref.key ?? "") && items[1]?.ref.key === ATTENTION_KEY;
 
   return (
     <div className="app-page">
-      {venue === "gym" ? (
-        // Gyms: "Dashboard", the date under it, one button.
-        <header className="dash-head">
-          <div style={{ minWidth: 0 }}>
-            <h1 className="dash-title">Dashboard</h1>
-            <div className="dash-date dash-date--under">{dateLine}</div>
-          </div>
-          <div className="dash-head-actions">
+      {/* "Dashboard", the date under it, one button: Add member on a gym, the booking action on a clinic. */}
+      <header className="dash-head">
+        <div style={{ minWidth: 0 }}>
+          <h1 className="dash-title">Dashboard</h1>
+          <div className="dash-date dash-date--under">{dateLine}</div>
+        </div>
+        <div className="dash-head-actions">
+          {venue === "gym" ? (
             <Link href="/clients/new">
               <Button>
                 <Plus size={15} /> Add {vocab.member.toLowerCase()}
               </Button>
             </Link>
-          </div>
-        </header>
-      ) : (
-        <header className="dash-head">
-          <div style={{ minWidth: 0 }}>
-            <div className="dash-date">{dateLine}</div>
-            <h1 className="dash-greeting">{greeting(now, membership.user.name)}</h1>
-          </div>
-          <div className="dash-head-actions">
-            <Link href="/adonis">
-              <Button variant="outline">Ask Adonis</Button>
-            </Link>
+          ) : (
             <Link href="/appointments/new">
               <Button>
                 <CalendarPlus size={15} /> {vocab.bookCta}
               </Button>
             </Link>
-          </div>
-        </header>
-      )}
+          )}
+        </div>
+      </header>
 
       {((setup && !setup.allResolved) || (isAdmin && !briefComplete)) && (
         <SetupProgressCard
@@ -225,10 +215,3 @@ export default async function DashboardPage(
   );
 }
 
-/** "Good afternoon, Christopher" in Irish time; the first name only, or none. */
-function greeting(now: Date, name: string | null | undefined): string {
-  const hour = Number(new Intl.DateTimeFormat("en-IE", { hour: "numeric", hourCycle: "h23", timeZone: "Europe/Dublin" }).format(now));
-  const part = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-  const first = (name ?? "").trim().split(/\s+/)[0];
-  return first ? `${part}, ${first}` : part;
-}

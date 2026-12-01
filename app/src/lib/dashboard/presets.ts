@@ -63,6 +63,11 @@ export const LEGACY_OVERVIEW_KEYS: Record<Venue, readonly (readonly string[])[]>
       "overview.todaysSchedule", "overview.recentActivity", "overview.revenueTrend", "overview.pipelineSnapshot",
       "overview.upcomingPosts",
     ],
+    // The clinic Overview from the 2026-10 redesign until 2026-12.
+    [
+      "overview.todaysSchedule", "overview.money", "overview.needsYou", "overview.people",
+      "overview.revenueTrend", "overview.pipelineSnapshot", "overview.upcomingPosts",
+    ],
   ],
   gym: [
     [
@@ -86,14 +91,18 @@ export const PRESETS: Preset[] = [
     description: "Today at a glance: bookings, leads, messages, revenue.",
     icon: "LayoutDashboard",
     widgets: {
-      // Two columns on a wide screen: the day and what needs doing on the
-      // left (L = 3 of 4 tracks), the figures grouped on the right (S).
+      // Clinics (2026-12), the same shape as the gym: Appointments today
+      // beside Needs attention, today's money in one strip under them, then
+      // the rest in their old order (People beside Revenue trend so the row
+      // is full). The strip replaces the money tile; Needs attention replaces
+      // needsYou. Saved clinic Overview tabs were moved onto this once
+      // (migration 0015, resetClinicOverview below).
       clinic: [
-        { key: "overview.todaysSchedule", size: "L" },
-        { key: "overview.money", size: "S" },
-        { key: "overview.needsYou", size: "L" },
+        { key: "overview.todaysSchedule", size: "M" },
+        { key: "overview.attention", size: "M" },
+        { key: "overview.moneyToday", size: "XL" },
         { key: "overview.people", size: "S" },
-        { key: "overview.revenueTrend", size: "XL" },
+        { key: "overview.revenueTrend", size: "L" },
         { key: "overview.pipelineSnapshot", size: "M" },
         { key: "overview.upcomingPosts", size: "M" },
       ],
@@ -574,10 +583,31 @@ export const GYM_OVERVIEW_REPLACED: readonly string[] = [
  * nothing. Pure.
  */
 export function resetGymOverview(saved: readonly WidgetRef[], known: (key: string) => boolean, max: number): WidgetRef[] {
-  const preset = presetWidgets(OVERVIEW_PRESET_KEY, "gym")!;
+  return resetOverview("gym", GYM_OVERVIEW_REPLACED, saved, known, max);
+}
+
+/**
+ * Widgets the 2026-12 clinic Overview replaced: the Today strip shows the
+ * money tile's figures, Needs attention the daily brief.
+ */
+export const CLINIC_OVERVIEW_REPLACED: readonly string[] = ["overview.money", "overview.needsYou"];
+
+/** resetGymOverview for a clinic: the clinic preset first, CLINIC_OVERVIEW_REPLACED dropped. Pure. */
+export function resetClinicOverview(saved: readonly WidgetRef[], known: (key: string) => boolean, max: number): WidgetRef[] {
+  return resetOverview("clinic", CLINIC_OVERVIEW_REPLACED, saved, known, max);
+}
+
+function resetOverview(
+  venue: Venue,
+  replaced: readonly string[],
+  saved: readonly WidgetRef[],
+  known: (key: string) => boolean,
+  max: number,
+): WidgetRef[] {
+  const preset = presetWidgets(OVERVIEW_PRESET_KEY, venue)!;
   const inPreset = new Set(preset.map((r) => r.key));
   const extras = saved
-    .filter((r) => !!r && typeof r.key === "string" && !inPreset.has(r.key) && !GYM_OVERVIEW_REPLACED.includes(r.key) && known(r.key))
+    .filter((r) => !!r && typeof r.key === "string" && !inPreset.has(r.key) && !replaced.includes(r.key) && known(r.key))
     .map((r) => ({ ...r }));
   return [...preset, ...extras].slice(0, Math.max(max, preset.length));
 }
