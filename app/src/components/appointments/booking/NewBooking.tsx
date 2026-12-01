@@ -261,7 +261,7 @@ export function NewBooking({
       const data = (await res.json().catch(() => ({ ok: false }))) as { ok: boolean; id?: number; error?: string; canOverride?: boolean };
       if (!data.ok) {
         setSubmitting(false);
-        // A full daily limit or the closing rule: staff may book anyway.
+        // A soft refusal (turnaround into a block-out or past closing, or a full daily limit): staff may book anyway.
         if (data.canOverride && !override) {
           const anyway = await confirm({ title: "Book anyway?", body: data.error, confirmLabel: "Book anyway", cancelLabel: "Go back" });
           if (anyway) await submit(true);

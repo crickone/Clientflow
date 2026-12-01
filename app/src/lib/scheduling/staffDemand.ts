@@ -10,9 +10,8 @@
  * of its therapies is "whole". Needed may not exceed the people on shift at
  * any moment of the proposed booking.
  *
- * Called from the same two seams as ./resourceDemand: `checkBookingSlot`
- * (@/lib/schedule) and `computeFreeSlots` (./freeSlots), so a time offered is
- * a time the booking path accepts.
+ * Applied by the Booking rules (./bookingRules `check`, which `offer` runs
+ * for every time it lists), so a time offered is a time a booking accepts.
  *
  * No buffer applies here: the buffer is dead time for a room or machine, and
  * a therapist can finish one client at 10:00 and start the next at 10:00.

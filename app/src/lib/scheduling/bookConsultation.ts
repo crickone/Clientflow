@@ -5,12 +5,13 @@ import { db } from "@/lib/db";
 import { appointments, leads } from "@/lib/db/schema";
 import { clientName, findOrCreateClient, findSameClient } from "@/lib/people/clients";
 import { firstNameKey } from "@/lib/people/samePersonModel";
-import { checkBookingSlot } from "@/lib/schedule";
 import { appointmentStatusDates } from "@/lib/statusDates";
 import { onAppointmentBooked } from "@/lib/pipeline/stage";
 import { fireTrigger } from "@/lib/automations";
 import { consultationConfig } from "./availability";
-import { hmToMin, minToHm } from "./freeSlots";
+import { check } from "./bookingRules";
+import { dayPlan } from "./bookingRulesRepo";
+import { hmToMin, minToHm } from "./clock";
 
 /**
  * Put a lead in the diary.
@@ -28,11 +29,19 @@ import { hmToMin, minToHm } from "./freeSlots";
  * deliberately no soft-hold on an offered slot: holding a slot for a lead who
  * may never reply costs the business a real booking, and the apology is rarer
  * than the empty diary would be.
+ *
+ * The time keeps to the consultation treatment's start pattern, as the times
+ * `offer_slots` offers do: a start off it is refused as `off_pattern` with the
+ * nearest free starts (the Booking rules, ./bookingRules).
  */
 
 export type BookResult =
   | { ok: true; appointmentId: number; clientId: number; date: string; startTime: string; endTime: string }
-  | { ok: false; error: "lead_not_found" | "already_client" | "no_contact" | "slot_taken" | "opted_out" | "needs_name"; reason: string };
+  | {
+      ok: false;
+      error: "lead_not_found" | "already_client" | "no_contact" | "slot_taken" | "off_pattern" | "opted_out" | "needs_name";
+      reason: string;
+    };
 
 export interface BookInput {
   leadId: number;
@@ -66,10 +75,15 @@ export function bookConsultation(input: BookInput): BookResult {
   try {
     result = db.transaction((tx) => {
       // Re-validate against the live diary, inside the transaction.
-      const check = checkBookingSlot(input.date, input.startTime, durationMinutes, config.therapyIds);
-      if (!check.ok) {
+      const slot = check(dayPlan(input.date), {
+        start: input.startTime,
+        durationMinutes,
+        therapyIds: config.therapyIds,
+        enforceGrid: true,
+      });
+      if (!slot.ok) {
         // Roll back rather than leave a half-converted lead behind.
-        throw new SlotTaken(check.reason ?? "That time is no longer free.");
+        throw slot.code === "off_grid" ? new OffPattern(slot.reason) : new SlotTaken(slot.reason);
       }
 
       // Convert, or reuse the client this lead already became, or the client
@@ -128,6 +142,7 @@ export function bookConsultation(input: BookInput): BookResult {
     });
   } catch (err) {
     if (err instanceof SlotTaken) return { ok: false, error: "slot_taken", reason: err.message };
+    if (err instanceof OffPattern) return { ok: false, error: "off_pattern", reason: err.message };
     if (err instanceof NeedsName) {
       return {
         ok: false,
@@ -159,5 +174,7 @@ export function bookConsultation(input: BookInput): BookResult {
 
 /** Internal signal, so the transaction rolls back without inventing an error shape. */
 class SlotTaken extends Error {}
+/** The start is off the treatment's start pattern; the message names the nearest free starts. */
+class OffPattern extends Error {}
 /** A nameless lead whose contact details are a named client's; the message is that client's name. */
 class NeedsName extends Error {}

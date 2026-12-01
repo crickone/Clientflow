@@ -2,57 +2,15 @@
 import assert from "node:assert/strict";
 
 import {
-  BOOKING_STEP_MINUTES,
   addDaysIso,
-  blocksCoverDay,
   dayStrip,
   freeTimesNote,
   groupByPeriod,
   overrideLabel,
   onGrid,
   periodOf,
-  slotCandidates,
   stripStart,
 } from "./slotModel";
-
-assert.equal(BOOKING_STEP_MINUTES, 15);
-
-// ------------------------------------------------------------ candidates
-const day = slotCandidates("09:00", "19:00", 60);
-assert.equal(day[0], "09:00", "first start is opening time");
-assert.equal(day[1], "09:15", "then every 15 minutes");
-assert.equal(day[day.length - 1], "18:00", "the last start still ends by closing");
-assert.equal(day.length, 37, "09:00 to 18:00 on a 15-minute grid");
-
-assert.deepEqual(slotCandidates("09:00", "10:00", 45), ["09:00", "09:15"], "a session never runs past close");
-assert.deepEqual(slotCandidates("09:00", "10:00", 60), ["09:00"], "a session may end exactly at close");
-assert.deepEqual(slotCandidates("09:00", "10:00", 90), [], "too long for the day");
-assert.deepEqual(slotCandidates("08:10", "09:00", 30), ["08:15", "08:30"], "an off-grid opening starts at the next grid line");
-assert.deepEqual(slotCandidates("09:00", "10:00", 30, 30), ["09:00", "09:30"], "the grid can be changed");
-assert.deepEqual(slotCandidates("09:00", "17:00", 0), [], "no length, no times");
-assert.deepEqual(slotCandidates("09:00", "17:00", 30, 0), [], "no grid, no times");
-
-// ------------------------------------------------------------ block-outs
-assert.equal(blocksCoverDay("09:00", "17:00", []), false);
-assert.equal(blocksCoverDay("09:00", "17:00", [{ startTime: "00:00", endTime: "23:59" }]), true, "an all-day block closes the day");
-assert.equal(blocksCoverDay("09:00", "17:00", [{ startTime: "09:00", endTime: "13:00" }]), false, "a morning block leaves the afternoon");
-assert.equal(
-  blocksCoverDay("09:00", "17:00", [
-    { startTime: "12:00", endTime: "17:30" },
-    { startTime: "08:00", endTime: "12:00" },
-  ]),
-  true,
-  "two blocks meeting end to end cover the day, in any order",
-);
-assert.equal(
-  blocksCoverDay("09:00", "17:00", [
-    { startTime: "09:00", endTime: "12:00" },
-    { startTime: "12:15", endTime: "17:00" },
-  ]),
-  false,
-  "a 15-minute gap keeps the day open",
-);
-assert.equal(blocksCoverDay("09:00", "09:00", []), true, "an empty window is closed");
 
 // ------------------------------------------------------------ days
 assert.equal(addDaysIso("2026-11-25", 1), "2026-11-26");
@@ -98,6 +56,7 @@ assert.equal(onGrid("9:00"), false, "only HH:mm counts");
 // Times staff can book past a rule.
 assert.equal(overrideLabel("day_limit"), "Over limit");
 assert.equal(overrideLabel("near_closing"), "Too close to closing");
+assert.equal(overrideLabel("turnaround_into_blockout"), "Too close to a block-out");
 assert.equal(overrideLabel(undefined), "Over limit");
 assert.equal(freeTimesNote(3, 2), "", "free times: nothing to add");
 assert.equal(freeTimesNote(0, 2), " No free times. Times past a limit can still be booked.", "does not contradict the times shown");

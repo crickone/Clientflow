@@ -11,8 +11,7 @@ import { sendWhatsApp } from "@/lib/whatsapp/send";
 import { sendDm } from "@/lib/social/dm";
 import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
 import { draftFollowup } from "@/lib/ai/draftFollowup";
-import { consultationConfig, offerableSlots } from "@/lib/scheduling/availability";
-import { offPatternRefusal } from "@/lib/scheduling/onPattern";
+import { offerableSlots } from "@/lib/scheduling/availability";
 import { bookConsultation } from "@/lib/scheduling/bookConsultation";
 import { fenceUntrusted, tdb, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
@@ -471,10 +470,8 @@ export function bookConsultationTool(_ctx: ToolContext, input: Record<string, un
     return { text: JSON.stringify({ error: "leadId, date (YYYY-MM-DD) and startTime (HH:mm) are required." }) };
   }
   const notes = typeof input.notes === "string" ? input.notes : undefined;
-  // Keep to the times offer_slots offers (the consultation treatment's start pattern).
-  const config = consultationConfig();
-  const offPattern = offPatternRefusal(date, startTime, config.durationMinutes, config.therapyIds);
-  if (offPattern) return { text: JSON.stringify({ error: "off_pattern", reason: offPattern }) };
+  // bookConsultation keeps to the times offer_slots offers (the consultation
+  // treatment's start pattern): off it, the error is "off_pattern".
   const result = bookConsultation({ leadId, date, startTime, notes });
   if (!result.ok) {
     return { text: JSON.stringify({ error: result.error, reason: result.reason }) };

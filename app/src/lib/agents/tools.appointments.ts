@@ -1,8 +1,8 @@
 import "server-only";
 
 import { voidBookingPayments } from "@/lib/bookingPayments";
-import { checkBookingSlot } from "@/lib/schedule";
-import { offPatternRefusal } from "@/lib/scheduling/onPattern";
+import { check } from "@/lib/scheduling/bookingRules";
+import { dayPlan } from "@/lib/scheduling/bookingRulesRepo";
 import { bookAppointment } from "@/lib/appointments/book";
 import { usablePackages } from "@/lib/packageBalance";
 import { perSessionValue } from "@/lib/packageBalanceModel";
@@ -231,10 +231,6 @@ async function createAppointment(ctx: ToolContext, input: Record<string, unknown
   const usePackage = input.usePackage !== false;
 
   return runWithTenant(ctx.tenantId, async () => {
-    // Adonis keeps to the treatment's start times (lib/scheduling/slotPattern);
-    // staff can still book an exception by hand on the booking screen.
-    const offPattern = offPatternRefusal(date, start, durationMinutes, treatments.map((t) => t.id));
-    if (offPattern) return JSON.stringify({ error: `Cannot book ${date} at ${start}: ${offPattern}` });
     // Bookings default to a prepaid session: the newest usable package for the treatment, as the screen picks.
     let pkg: ReturnType<typeof usablePackages>[number] | null = null;
     if (usePackage) {
@@ -265,6 +261,9 @@ async function createAppointment(ctx: ToolContext, input: Record<string, unknown
       notes: input.notes ? String(input.notes) : null,
       status: "scheduled",
       userId: ctx.userId ?? null,
+      // Adonis keeps to the treatment's start times; staff can still book an
+      // exception by hand on the booking screen.
+      enforceGrid: true,
     });
     if (!res.ok) return JSON.stringify({ error: `Cannot book ${date} at ${start}: ${res.error}` });
     const paidWith = pkg
@@ -332,9 +331,15 @@ function rescheduleAppointment(ctx: ToolContext, input: Record<string, unknown>)
     // An unreadable list checks as no treatments.
   }
   // Only a new start time is held to the treatment's start times; moving the day keeps the booked time.
-  const offPattern = newStart === appt.startTime ? null : runWithTenant(ctx.tenantId, () => offPatternRefusal(newDate, newStart, dur, therapyIds, appt.id));
-  if (offPattern) return JSON.stringify({ error: `Cannot move it to ${newDate} at ${newStart}: ${offPattern}` });
-  const slot = runWithTenant(ctx.tenantId, () => checkBookingSlot(newDate, newStart, dur, therapyIds, appt.id));
+  const slot = runWithTenant(ctx.tenantId, () =>
+    check(dayPlan(newDate), {
+      start: newStart,
+      durationMinutes: dur,
+      therapyIds,
+      excludeAppointmentId: appt.id,
+      enforceGrid: newStart !== appt.startTime,
+    }),
+  );
   if (!slot.ok) return JSON.stringify({ error: `Cannot move it to ${newDate} at ${newStart}: ${slot.reason}` });
   db.update(appointments).set({ date: newDate, startTime: newStart, endTime: addMinutes(newStart, dur) }).where(eq(appointments.id, appt.id)).run();
   return JSON.stringify({ result: `Moved ${c.name}'s appointment to ${newDate} at ${newStart}.` });

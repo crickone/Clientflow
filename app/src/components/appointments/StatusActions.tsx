@@ -42,7 +42,7 @@ export function StatusActions({
   function update(next: "scheduled" | "confirmed" | "cancelled" | "no_show") {
     start(async () => {
       let res = await updateStatusAction(appointmentId, next);
-      // A full daily limit or the closing rule: staff may put it back anyway.
+      // A soft refusal (turnaround into a block-out or past closing, or a full daily limit): staff may put it back anyway.
       if (!res.ok && "canOverride" in res && res.canOverride) {
         const anyway = await confirm({ title: "Book anyway?", body: res.error, confirmLabel: "Book anyway", cancelLabel: "Go back" });
         if (!anyway) return;

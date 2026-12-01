@@ -39,7 +39,7 @@ export interface BookedSpan {
   /**
    * Minutes this booking keeps its resources after it ends (its treatment's
    * gap, else the business buffer; ./slotPattern). Absent = the gap of the
-   * booking being placed, which is how a block-out behaves.
+   * booking being placed.
    */
   gapAfterMinutes?: number;
 }
@@ -73,7 +73,7 @@ export interface ConflictInput {
    */
   bufferMinutes: number;
   /** Concurrency per resource. A resource absent from here is treated as concurrency 1. */
-  limits: Map<number, ResourceLimit>;
+  limits: ReadonlyMap<number, ResourceLimit>;
 }
 
 export interface Conflict {
@@ -87,7 +87,7 @@ export interface Conflict {
 /**
  * The first resource this booking would over-subscribe, or null if it fits.
  *
- * THE GAP RULE (one rule, both seams). Each booking holds its resources from
+ * THE GAP RULE. Each booking holds its resources from
  * its start until its end plus its own gap. Two bookings clash when those held
  * spans overlap: the proposed one holds [start, end + bufferMinutes), a booked
  * one holds [start, end + (gapAfterMinutes ?? bufferMinutes)). When every gap
