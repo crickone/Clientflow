@@ -34,7 +34,7 @@ import { readTokenPayload, signTokenPayload } from "@/lib/signedToken";
  *    session or a one-time action.
  *  - NOT single-use: verifying never consumes it, so a double submit
  *    (double-click, retry after a flaky network) is harmless — the route's
- *    own `upsertLead` dedupe (source + sourceLeadId) is what makes a
+ *    own Enquiry intake dedupe (source + sourceLeadId) is what makes a
  *    resubmission idempotent, the same division of labour unsubscribeToken.ts
  *    has with its route.
  *  - Reuses the SAME secret var, `EMAIL_TOKEN_SECRET`, rather than minting a

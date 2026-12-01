@@ -5,10 +5,9 @@ import { getCampaign } from "@/lib/campaigns/store";
 import { isHoneypotTripped, validateSignup } from "@/lib/campaigns/signup";
 import { verifyCampaignSignupToken } from "@/lib/campaigns/signupToken";
 import { runWithTenant } from "@/lib/db/tenant";
-import { upsertLead } from "@/lib/leads";
-import { pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
+import { enquiryArrived } from "@/lib/leads/intake";
 import { clientIp, rateLimit } from "@/lib/rateLimit";
-import { adContextFromRequest, queueWebsiteLead } from "@/lib/facebook/capi";
+import { adContextFromRequest } from "@/lib/facebook/capi";
 import { clearKnownVisitorCookie, isSecureRequest, knownVisitorCookie } from "@/lib/facebook/knownVisitor";
 
 export const dynamic = "force-dynamic";
@@ -126,38 +125,20 @@ export async function POST(req: NextRequest) {
       return { notLive: true } as const;
     }
 
-    // Stable dedupe key so a double-submit (double-click, retry after a
-    // flaky network) doesn't create two leads — upsertLead is idempotent on
-    // (source, sourceLeadId). validateSignup already guarantees email||phone
-    // is non-empty, so this key is always meaningful (never "landing:<id>:").
-    const sourceLeadId = `landing:${claim.campaignId}:${(email || phone || "").toLowerCase()}`;
-
-    const { lead, created, samePerson } = upsertLead({
-      source: "landing",
-      sourceLeadId,
+    // Enquiry intake (lib/leads/intake.ts): the campaign's own board (the
+    // default board when it has none), a double-submit on one card (the key
+    // is the campaign and the contact; validateSignup guarantees email||phone
+    // is non-empty), and the Meta Lead event for a visitor who accepted
+    // advertising cookies.
+    const { lead } = await enquiryArrived({
+      channel: "campaign_signup",
+      campaignId: campaign.id,
       campaign: campaign.name,
-      // The campaign's own board (created with the campaign). Null when it
-      // has none, which upsertLead reads as "the default board".
-      pipelineId: pipelineForCampaign(campaign.id)?.id ?? null,
-      fullName: name,
-      email: email || null,
-      phone: phone || null,
+      adContext: adContextFromRequest(req),
+      person: { fullName: name, email: email || null, phone: phone || null },
       notes: message || null,
       arrival: parseArrival(bodyObj.arrival),
     });
-    // Meta Conversions API: a new sign-up, or the same person already a lead
-    // signing up, from a visitor who accepted advertising cookies, is queued
-    // as a Lead event (lib/facebook/capi.ts), a re-enquiry under its own id.
-    if (created || samePerson) {
-      queueWebsiteLead({
-        tenantId: claim.tenantId,
-        leadId: lead.id,
-        person: { email: lead.email, phone: lead.phone, firstName: lead.firstName, lastName: lead.lastName },
-        ctx: adContextFromRequest(req),
-        contentName: campaign.name,
-        reenquiryAt: created ? null : Date.now(),
-      });
-    }
 
     return { ok: true, leadId: lead.id } as const;
   });

@@ -163,7 +163,7 @@ interface Resolved {
  * ambient-tenant branding readers getBrandFontIds/getBusinessProfile/
  * resolveLogoPath) resolve the RIGHT tenant even though a public visitor
  * carries no session cookie at all — the exact same binding
- * /api/campaigns/signup uses around its own upsertLead call.
+ * /api/campaigns/signup uses around its own enquiryArrived call.
  *
  * Returns null for every "don't render" case — unmapped host, unknown
  * campaign slug, a still-`ready` (approved-but-unlaunched) campaign reached

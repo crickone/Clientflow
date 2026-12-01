@@ -11,9 +11,9 @@ import { requireAdmin, requireUser } from "@/lib/auth";
 import {
   addMessage,
   setLeadStatus,
-  upsertLead,
   addToPipeline,
 } from "@/lib/leads";
+import { enquiryArrived } from "@/lib/leads/intake";
 import { logActivity } from "@/lib/queries";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
 import { readThroughId } from "@/lib/messaging/conversationOwnerModel";
@@ -101,27 +101,15 @@ export async function createManualLeadAction(
   }
   const v = parsed.data;
 
-  // The same person already a lead (lib/people) opens their card: upsertLead
-  // filled its empty fields and logged the enquiry, nothing is doubled.
-  const { lead, created } = upsertLead({
-    source: "manual",
-    actor: "user",
-    firstName: v.firstName,
-    lastName: v.lastName ?? null,
-    email: v.email || null,
-    phone: v.phone ?? null,
+  // The same person already a lead (lib/people) opens their card: Enquiry
+  // intake filled its empty fields and logged the enquiry, nothing is doubled.
+  const { lead } = await enquiryArrived({
+    channel: "manual",
+    person: { firstName: v.firstName, lastName: v.lastName ?? null, email: v.email || null, phone: v.phone ?? null },
     therapyInterest: v.therapyInterest ?? null,
     campaign: v.campaign ?? null,
     notes: v.notes ?? null,
   });
-
-  if (created) {
-    await logActivity(
-      "lead.new",
-      `Lead added manually: ${v.firstName} ${v.lastName ?? ""}`.trim(),
-      { leadId: lead.id },
-    );
-  }
 
   await rescore(lead.id);
   revalidatePath("/leads");

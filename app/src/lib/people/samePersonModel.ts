@@ -15,12 +15,17 @@
  *     shorter one has at least 3 letters (an initial "J" is not "John").
  * Different first names are different people, even with the same email or phone.
  *
- * Pure: no DB, so it runs under the plain test runner. The email and phone
- * keys are the ones the lead-ad/Messenger 24 hour merge uses (sameEnquiryModel).
+ * Pure: no DB, so it runs under the plain test runner. emailKey and
+ * personPhoneKey are the one email and phone normaliser for people: the
+ * lead-ad/Messenger 24 hour merge (lib/leads/sameEnquiryModel.ts) uses them too.
  */
-import { emailKey, phoneKey } from "@/lib/leads/sameEnquiryModel";
+import { normalizePhone } from "@/lib/whatsapp/phone";
 
-export { emailKey };
+/** An email to compare: trimmed, lower case, "" when it is not an address. */
+export function emailKey(raw: string | null | undefined): string {
+  const s = (raw ?? "").trim().toLowerCase();
+  return s.includes("@") ? s : "";
+}
 
 /**
  * First names the app writes when it has none (offers/fulfil.ts "Online",
@@ -59,12 +64,14 @@ export function isBlankValue(v: string | null | undefined): boolean {
 }
 
 /**
- * A phone to compare, "" when it cannot tell people apart: too short, or a
- * filler number made of one repeated digit ("000 000 0000").
+ * A phone to compare: E.164 digits (normalised as inbound WhatsApp is
+ * matched, Irish default, so local and international forms match). "" when it
+ * cannot tell people apart: too short to be a number, or a filler number made
+ * of one repeated digit ("000 000 0000").
  */
 export function personPhoneKey(raw: string | null | undefined): string {
-  const key = phoneKey(raw);
-  if (!key) return "";
+  const key = normalizePhone(raw);
+  if (key.length < 7) return "";
   const national = (raw ?? "").replace(/\D/g, "").replace(/^0+/, "");
   if (national.length === 0 || /^(\d)\1*$/.test(national)) return "";
   return key;

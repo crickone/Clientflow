@@ -2,10 +2,7 @@ import "server-only";
 
 import { controlSqlite } from "@/lib/db/control";
 import { runWithTenant } from "@/lib/db/tenant";
-import { upsertLead } from "@/lib/leads";
-import { joinRecentDmLead } from "@/lib/leads/mergeDmLead";
-import { withMarketingCampaign } from "@/lib/ads/campaignLink";
-import { logActivity } from "@/lib/queries";
+import { enquiryArrived } from "@/lib/leads/intake";
 import { alertTenantAdmins } from "@/lib/alerts/tenantAlerts";
 import { fetchLeadAsInput, getFacebookPageByPageId } from "./pages";
 import { notePageRefusal } from "./health";
@@ -21,8 +18,8 @@ import { ALERT_AFTER_ATTEMPTS, isExpired, retryDelayMs } from "./leadQueueModel"
  * saved first (ids only, never the person's details), then fetched; a failure
  * is retried from the minute ticker (leadQueueModel.ts has the timing), the
  * business is told if it stays stuck, and after 7 days it is marked failed
- * rather than silently dropped. Fetching again is safe: upsertLead dedups on
- * source + leadgen id.
+ * rather than silently dropped. Fetching again is safe: Enquiry intake treats
+ * a repeat delivery of a leadgen id as a no-op.
  */
 
 interface QueueRow {
@@ -88,34 +85,10 @@ async function processOne(row: QueueRow, now: number): Promise<boolean> {
   try {
     if (!page) throw new Error("The Page is not connected to any business on AdonisAgent.");
     if (!page.pageAccessToken) throw new Error("The Page needs reconnecting.");
-    const input = await fetchLeadAsInput(row.leadgen_id, page.pageAccessToken);
-    await runWithTenant(page.tenantId, async () => {
-      // A lead ad of an ad campaign that is part of a marketing campaign goes
-      // on that campaign's board, under its name. Never costs the lead.
-      let linked = input;
-      try {
-        linked = withMarketingCampaign(input);
-      } catch (err) {
-        console.error(`[meta leads] lead ${row.leadgen_id}: reading its marketing campaign failed:`, err);
-      }
-      const { lead, created, reopened } = upsertLead(linked);
-      // A person already on file who enquired again is reopened, not doubled
-      // (upsertLead logged it and told the team): the Messenger join below
-      // applies to them as to a new lead.
-      if (created || reopened) {
-        if (created) {
-          const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || lead.email || lead.phone || "anonymous";
-          await logActivity("lead.new", `New lead via facebook: ${name}`, { leadId: lead.id });
-        }
-        // Meta also sends the form as a Messenger message. When that came in
-        // first it is a lead of its own: it joins this one. Never costs the lead.
-        try {
-          joinRecentDmLead(lead);
-        } catch (err) {
-          console.error(`[meta leads] lead #${lead.id}: joining its Messenger lead failed:`, err);
-        }
-      }
-    });
+    const enquiry = await fetchLeadAsInput(row.leadgen_id, page.pageAccessToken);
+    // Enquiry intake: its marketing campaign's board, one card per person,
+    // the Messenger copy joined, the team told (lib/leads/intake.ts).
+    await runWithTenant(page.tenantId, () => enquiryArrived(enquiry));
     controlSqlite
       .prepare("UPDATE meta_lead_queue SET status = 'done', done_at = ?, tenant_id = ?, attempts = attempts + 1, last_error = NULL WHERE id = ?")
       .run(Date.now(), page.tenantId, row.id);

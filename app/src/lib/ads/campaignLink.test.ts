@@ -2,16 +2,16 @@
 //
 // An ad campaign linked to a marketing campaign (ad_campaigns.campaign_id,
 // D7), against a scratch tenant:
-//   - a lead-form lead from the linked Meta campaign lands on the campaign's
-//     board, in its entry column, under its name, with the Meta campaign id
-//     as its arrival campaign;
+//   - a lead-form lead (through Enquiry intake, lib/leads/intake.ts) from the
+//     linked Meta campaign lands on the campaign's board, in its entry column,
+//     under its name, with the Meta campaign id as its arrival campaign;
 //   - a lead from a Meta campaign that is not linked is left as it came;
 //   - metaCampaignSlugs maps the Meta campaign id to the campaign's slug, and
 //     skips an ad campaign not yet on Meta and a link to a deleted campaign;
 //   - campaignIdForSpec finds the campaign every ad links to;
 //   - a Messenger copy of the form that came in first still joins the lead;
 //   - a Facebook lead ad posted to /api/leads/inbound (Make/Zapier) takes the
-//     link too (inboundWithMarketingCampaign); another source does not.
+//     link too; another source does not.
 import "../leadFlows/testing/stubs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -23,14 +23,12 @@ const requireLocal = createRequire(import.meta.url);
   const { runWithTenant, getTenantDbById } = requireLocal("../db/tenant") as typeof import("../db/tenant");
   const schema = requireLocal("../db/schema") as typeof import("../db/schema");
   const { eq } = requireLocal("drizzle-orm") as typeof import("drizzle-orm");
-  const leads = requireLocal("../leads") as typeof import("../leads");
+  const intake = requireLocal("../leads/intake") as typeof import("../leads/intake");
   const { createCampaign } = requireLocal("../campaigns/store") as typeof import("../campaigns/store");
-  const { pipelineForCampaign } = requireLocal("../pipeline/pipelineRepo") as typeof import("../pipeline/pipelineRepo");
+  const { defaultPipelineId, pipelineForCampaign } = requireLocal("../pipeline/pipelineRepo") as typeof import("../pipeline/pipelineRepo");
   const { resolveEntryStageId } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
   const { recordDmEvent } = requireLocal("../social/dm") as typeof import("../social/dm");
-  const { joinRecentDmLead } = requireLocal("../leads/mergeDmLead") as typeof import("../leads/mergeDmLead");
   const link = requireLocal("./campaignLink") as typeof import("./campaignLink");
-  const { inboundWithMarketingCampaign } = requireLocal("../leads/inboundCampaign") as typeof import("../leads/inboundCampaign");
   const { deleteCampaign } = requireLocal("../campaigns/deleteCampaign") as typeof import("../campaigns/deleteCampaign");
 
   const s = h.makeScratchTenant("ad-campaign-link-test");
@@ -71,31 +69,34 @@ const requireLocal = createRequire(import.meta.url);
       ok(slugs.get("120200000000001") === "spring-offer" && slugs.size === 1, "the linked Meta campaign maps to the campaign slug, nothing else does");
 
       // ── a lead from the linked Meta campaign ──
-      const leadInput = (id: string, metaCampaignId: string, email: string) => ({
-        source: "facebook",
-        sourceLeadId: id,
+      const leadAd = (id: string, metaCampaignId: string | null, email: string, person: { fullName?: string; phone?: string } = {}) => ({
+        channel: "lead_ad" as const,
+        metaLeadId: id,
         campaign: "Meta campaign name",
-        fullName: "Form Person",
-        email,
-        rawPayload: { campaign_id: metaCampaignId, campaign_name: "Meta campaign name", ad_id: "120200000000099" },
+        person: { fullName: "Form Person", email, ...person },
+        raw: metaCampaignId ? { campaign_id: metaCampaignId, campaign_name: "Meta campaign name", ad_id: "120200000000099" } : null,
       });
-      const { lead } = leads.upsertLead(link.withMarketingCampaign(leadInput("fb-1", "120200000000001", "one@example.test"), 1000));
+      const { lead } = await intake.enquiryArrived(leadAd("fb-1", "120200000000001", "one@example.test"));
       ok(lead.campaign === "Spring offer", "it takes the marketing campaign's name");
       ok(lead.pipelineId === board && lead.stageId === resolveEntryStageId(board), "it is on the campaign's board, in the entry column");
       const arrival = JSON.parse(lead.arrival ?? "null") as { campaign?: string; source?: string; content?: string } | null;
       ok(arrival?.campaign === "120200000000001" && arrival.source === "facebook" && arrival.content === "120200000000099", "its arrival names the Meta campaign id");
 
       // ── not linked ──
-      const plainIn = leadInput("fb-2", "120200000000002", "two@example.test");
-      ok(link.withMarketingCampaign(plainIn) === plainIn, "a lead from a Meta campaign that is not linked is left as it came");
-      ok(link.withMarketingCampaign({ source: "facebook", rawPayload: null }).campaign === undefined, "a lead with no Meta ids is left as it came");
-      ok(link.withMarketingCampaign(leadInput("fb-3", "120200000000003", "three@example.test")).pipelineId === undefined, "a link to a deleted campaign is ignored");
+      const asItCame = (l: { campaign: string | null; pipelineId: number; arrival: string | null }) =>
+        l.campaign === "Meta campaign name" && l.pipelineId === defaultPipelineId() && l.arrival == null;
+      ok(asItCame((await intake.enquiryArrived(leadAd("fb-2", "120200000000002", "two@example.test"))).lead), "a lead from a Meta campaign that is not linked is left as it came");
+      ok(asItCame((await intake.enquiryArrived(leadAd("fb-2b", null, "two.b@example.test"))).lead), "a lead with no Meta ids is left as it came");
+      ok(asItCame((await intake.enquiryArrived(leadAd("fb-3", "120200000000003", "three@example.test"))).lead), "a link to a deleted campaign is ignored");
 
       // ── the inbound API (Make/Zapier) ──
-      const viaMake = leads.upsertLead(inboundWithMarketingCampaign(leadInput("make-1", "120200000000001", "make@example.test"))).lead;
+      const inbound = (source: string, id: string, email: string) => {
+        const { metaLeadId, campaign, person, raw } = leadAd(id, "120200000000001", email);
+        return intake.enquiryArrived({ channel: "inbound_integration", source, providerRef: metaLeadId, campaign, person, raw });
+      };
+      const viaMake = (await inbound("facebook", "make-1", "make@example.test")).lead;
       ok(viaMake.campaign === "Spring offer" && viaMake.pipelineId === board, "a Facebook lead ad from Make lands on the linked campaign's board");
-      const zap = { ...leadInput("zap-1", "120200000000001", "zap@example.test"), source: "zapier" };
-      ok(inboundWithMarketingCampaign(zap) === zap, "another source is left as it came");
+      ok(asItCame((await inbound("zapier", "zap-1", "zap@example.test")).lead), "another source is left as it came");
 
       // ── campaignIdForSpec ──
       const ad = (linkUrl: string) => ({ name: "Ad", creative: { designId: 1, format: "single", primaryText: "", headline: "", cta: "LEARN_MORE", linkUrl } });
@@ -110,9 +111,8 @@ const requireLocal = createRequire(import.meta.url);
         { pageId: "page-1", pageAccessToken: "not-a-token" },
       );
       ok(Boolean(r), "the Messenger copy is recorded");
-      const { lead: form } = leads.upsertLead(link.withMarketingCampaign({ ...leadInput("fb-4", "120200000000001", "dm.person@example.test"), fullName: "Dm Person", phone: "+353870000031" }));
-      const joined = joinRecentDmLead(form);
-      ok(joined != null, "the Messenger lead joins the form lead");
+      const { lead: form } = await intake.enquiryArrived(leadAd("fb-4", "120200000000001", "dm.person@example.test", { fullName: "Dm Person", phone: "+353870000031" }));
+      ok(tdb.select().from(schema.socialContacts).where(eq(schema.socialContacts.externalId, "psid-1")).get()?.ownerId === form.id, "the Messenger lead joins the form lead");
       ok(tdb.select().from(schema.leads).where(eq(schema.leads.source, "messenger")).all().length === 0, "the Messenger lead is gone");
       const kept = tdb.select().from(schema.leads).where(eq(schema.leads.id, form.id)).get()!;
       ok(kept.pipelineId === board && kept.campaign === "Spring offer", "the form lead keeps the campaign's board and name");

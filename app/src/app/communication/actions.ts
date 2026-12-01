@@ -32,7 +32,7 @@ import { getTheme } from "@/lib/settings";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { emailMessages } from "@/lib/db/schema";
-import { addToPipeline, upsertLead } from "@/lib/leads";
+import { conversationToBoard, enquiryArrived } from "@/lib/leads/intake";
 import { draftEmailReply } from "@/lib/ai/draftEmailReply";
 import { AiCapError } from "@/lib/ai/usage";
 import { draftReviewReply } from "@/lib/ai/draftReviewReply";
@@ -45,7 +45,6 @@ import {
 } from "@/lib/google/business";
 import { googleReviews } from "@/lib/db/schema";
 import { displaySender, htmlToText } from "@/lib/inbox/emailDisplay";
-import { logActivity } from "@/lib/queries";
 
 type Kind = "lead" | "client";
 
@@ -392,16 +391,7 @@ export async function addSenderAsLeadAction(input: {
   const parsed = z.object({ name: z.string().trim().max(200), email: z.string().trim().email() }).safeParse(input);
   if (!parsed.success) return { ok: false, error: "This sender has no valid email address." };
   const email = parsed.data.email.toLowerCase();
-  const { lead, created } = upsertLead({
-    source: "email",
-    sourceLeadId: `email:${email}`,
-    actor: "user",
-    fullName: parsed.data.name || null,
-    email,
-  });
-  if (created) {
-    await logActivity("lead.new", `Lead added from the inbox: ${parsed.data.name || email}`, { leadId: lead.id });
-  }
+  const { lead } = await enquiryArrived({ channel: "inbox", person: { fullName: parsed.data.name || null, email } });
   revalidatePath("/leads");
   return { ok: true, leadId: lead.id };
 }
@@ -410,12 +400,8 @@ export async function addSenderAsLeadAction(input: {
 export async function addConversationAsLeadAction(leadId: number): Promise<{ ok: true; leadId: number } | { ok: false; error: string }> {
   await requireUser();
   if (!Number.isInteger(leadId) || leadId <= 0) return { ok: false, error: "This conversation was not found." };
-  const res = addToPipeline(leadId, "user");
+  const res = await conversationToBoard(leadId, { channel: "inbox" });
   if (!res) return { ok: false, error: "This conversation was not found." };
-  if (res.added) {
-    const name = [res.lead.firstName, res.lead.lastName].filter(Boolean).join(" ").trim() || res.lead.phone || "a conversation";
-    await logActivity("lead.new", `Lead added from the inbox: ${name}`, { leadId });
-  }
   revalidatePath("/leads");
   revalidatePath(`/leads/${leadId}`);
   return { ok: true, leadId };

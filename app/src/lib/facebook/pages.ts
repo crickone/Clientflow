@@ -6,7 +6,7 @@ import { openStored, SEALED_PREFIX } from "./pageTokenAtRest";
 import { splitFullName } from "@/lib/humanName";
 import { graph, MetaApiError } from "./graph";
 import type { GraphPage } from "./grants";
-import type { NormalizedLeadInput } from "@/lib/leads";
+import type { Enquiry } from "@/lib/leads/intake";
 
 /**
  * Facebook Page connections (control-plane) + the Graph API calls the native
@@ -348,12 +348,13 @@ export async function disconnectFacebookPage(tenantId: number, pageId: string): 
 
 /**
  * Fetch a full lead from the Graph API (by leadgen id + Page token) and map it
- * to our normalized lead shape — including the ad/campaign context, so a native
- * lead carries the same attribution the Make setup captured. `sourceLeadId` is
- * the leadgen id (dedup with `source:"facebook"`); `fullName` is passed through
- * for upsertLead to split. Throws on a Graph failure (the webhook catches).
+ * to a lead-ad enquiry (lib/leads/intake.ts) — including the ad/campaign
+ * context, so a native lead carries the same attribution the Make setup
+ * captured. `metaLeadId` is the leadgen id (a repeat delivery is a no-op);
+ * `fullName` is passed through for the intake to split. Throws on a Graph
+ * failure (the webhook catches).
  */
-export async function fetchLeadAsInput(leadgenId: string, pageAccessToken: string): Promise<NormalizedLeadInput> {
+export async function fetchLeadAsInput(leadgenId: string, pageAccessToken: string): Promise<Extract<Enquiry, { channel: "lead_ad" }>> {
   const fields =
     "id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform";
   // A refusal is thrown as is: the lead queue marks the Page when it is one.
@@ -385,7 +386,7 @@ export async function fetchLeadAsInput(leadgenId: string, pageAccessToken: strin
     }
   }
   // If FB only gave a full_name and we have no first name yet, let the shared
-  // splitter handle it (upsertLead does this too, but being explicit is clearer).
+  // splitter handle it (the intake does this too, but being explicit is clearer).
   if (!firstName && fullName) {
     const s = splitFullName(fullName);
     firstName = s.firstName;
@@ -393,15 +394,11 @@ export async function fetchLeadAsInput(leadgenId: string, pageAccessToken: strin
   }
 
   return {
-    source: "facebook",
-    sourceLeadId: lead.id ?? leadgenId,
+    channel: "lead_ad",
+    metaLeadId: lead.id ?? leadgenId,
     campaign: lead.campaign_name ?? null,
-    firstName,
-    lastName,
-    fullName,
-    email,
-    phone,
-    rawPayload: {
+    person: { firstName, lastName, fullName, email, phone },
+    raw: {
       campaign_id: lead.campaign_id,
       campaign_name: lead.campaign_name,
       adset_id: lead.adset_id,

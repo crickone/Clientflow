@@ -3,10 +3,8 @@ import { eq } from "drizzle-orm";
 import { clientIp, rateLimit } from "@/lib/rateLimit";
 import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
 import { sites } from "@/lib/db/schema";
-import { appendLeadNotes, upsertLead } from "@/lib/leads";
+import { enquiryArrived } from "@/lib/leads/intake";
 import { parseArrival } from "@/lib/arrival";
-import { logActivity } from "@/lib/queries";
-import { reopenLostLead } from "@/lib/pipeline/stage";
 import { verifySiteEnquiryToken, type SiteEnquiryClaim } from "@/lib/cms/enquiryToken";
 import {
   enquiryNotes,
@@ -17,7 +15,7 @@ import {
   validateEnquiry,
 } from "@/lib/cms/enquiry";
 import { parsePublicFormFields, respondPublicForm } from "@/lib/publicFormExchange";
-import { adContextFromRequest, queueWebsiteLead } from "@/lib/facebook/capi";
+import { adContextFromRequest } from "@/lib/facebook/capi";
 import { clearKnownVisitorCookie, isSecureRequest, knownVisitorCookie } from "@/lib/facebook/knownVisitor";
 
 export const dynamic = "force-dynamic";
@@ -122,67 +120,21 @@ export async function POST(req: Request) {
   if (!validated.ok) return respondPublicForm(req, returnTo, false, { status: 400, error: validated.error });
   const data = validated.data;
 
-  // Stable dedupe key so a double-click or a second enquiry from the same
-  // person lands on one card rather than a twin (upsertLead is idempotent on
-  // source + sourceLeadId). A repeat's programme/about is not discarded: it
-  // is appended to the existing lead's notes below, so nothing the visitor
-  // typed the second time round is lost. validateEnquiry guarantees one of
+  // Enquiry intake (lib/leads/intake.ts): one card per contact key and per
+  // person, a repeat's message appended to the card and a lost card put back
+  // on the board, the activity entry, and the Meta Lead event for a visitor
+  // who accepted advertising cookies. validateEnquiry guarantees one of
   // email/phone is present.
-  const contactKey = (data.email || data.phone || "").toLowerCase().replace(/\s+/g, "");
   const result = await runWithTenant(claim.tenantId, async () => {
-    const { lead, created, reopened: reusedReopened, samePerson } = upsertLead({
-      source: "website",
-      sourceLeadId: `website:${contactKey}`,
-      campaign: "Website enquiry",
-      fullName: data.name,
-      email: data.email,
-      phone: data.phone,
+    const { lead, outcome } = await enquiryArrived({
+      channel: "website_form",
+      site: { id: claim.siteId, programme: data.programme, about: data.about },
+      adContext: adContextFromRequest(req),
+      person: { fullName: data.name, email: data.email, phone: data.phone },
       notes: enquiryNotes(data, siteSlug),
       arrival: parseArrival(fields.arrival),
     });
-    // A lead the business had written off is put back on the board when the
-    // person enquires again: they are asking to be contacted, so the card has
-    // to be somewhere the operator will see it. Only a `lost` lead reopens —
-    // lib/pipeline/stage.ts carries which roles qualify and why.
-    // The same person already on file under another key (an older lead, a
-    // GoHighLevel import) was reused by upsertLead, which has added this
-    // enquiry to its notes and moved it back to the entry column when it was
-    // not being worked.
-    let reopened = reusedReopened;
-    if (!created && !samePerson) {
-      appendLeadNotes(
-        lead.id,
-        `Repeat enquiry ${new Date().toISOString().slice(0, 10)}: ${enquiryNotes(data, siteSlug).replace(/\n/g, " · ")}`,
-      );
-      reopened = reopenLostLead(lead.id, `Reopened by a repeat website enquiry from ${data.name}`);
-    }
-    await logActivity(
-      "lead.new",
-      created
-        ? `Website enquiry: ${data.name}`
-        : reopened
-          ? `Repeat website enquiry reopened ${samePerson ? "the lead" : "a lost lead"}: ${data.name}`
-          : `Repeat website enquiry: ${data.name}`,
-      { leadId: lead.id, programme: data.programme, siteId: claim.siteId, created, reopened, about: data.about },
-    );
-    // Meta Conversions API: a new lead, or the same person on file enquiring
-    // again (an older lead, a GoHighLevel import), from a visitor who accepted
-    // advertising cookies, is queued as a Lead event (lib/facebook/capi.ts),
-    // a re-enquiry under its own event id.
-    if (created || samePerson) {
-      queueWebsiteLead({
-        tenantId: claim.tenantId,
-        siteId: claim.siteId,
-        leadId: lead.id,
-        person: { email: lead.email, phone: lead.phone, firstName: lead.firstName, lastName: lead.lastName },
-        ctx: adContextFromRequest(req),
-        contentName: "Website enquiry",
-        reenquiryAt: created ? null : Date.now(),
-      });
-    } else {
-      console.log(`[capi] tenant ${claim.tenantId} lead ${lead.id}: no Lead event, a repeat enquiry from a contact already on the board`);
-    }
-    return { leadId: lead.id, created, reopened };
+    return { leadId: lead.id, created: outcome === "created", reopened: outcome === "reopened" };
   });
 
   // A consented visitor is known on this site from now on: a later checkout

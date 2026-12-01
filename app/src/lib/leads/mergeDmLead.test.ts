@@ -1,7 +1,9 @@
 // Run: npm test -- src/lib/leads/mergeDmLead.test.ts
 //
 // A Meta lead ad arrives twice: as a lead (leadgen) and as a Messenger
-// message with the same answers. Against a scratch tenant:
+// message with the same answers. Both halves arrive through Enquiry intake
+// (lib/leads/intake.ts: the lead ad directly, the Messenger copy through
+// recordDmEvent). Against a scratch tenant:
 //   - form first, then the Messenger copy: one lead on the board (the form
 //     lead, with its campaign), carrying the conversation; the DM lead is gone
 //     and later messages thread on the form lead;
@@ -35,6 +37,7 @@ const DAY = 24 * 60 * 60 * 1000;
   const { listStages, resolveEntryStageId } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
   const { recordDmEvent } = requireLocal("../social/dm") as typeof import("../social/dm");
   const { joinRecentDmLead } = requireLocal("./mergeDmLead") as typeof import("./mergeDmLead");
+  const intake = requireLocal("./intake") as typeof import("./intake");
 
   const s = h.makeScratchTenant("merge-dm-leads-test");
   const fake = h.installFakeTransport();
@@ -65,14 +68,9 @@ const DAY = 24 * 60 * 60 * 1000;
       const formText = (name: string, email: string, phone: string) => `Full name: ${name}\nEmail: ${email}\nPhone number: ${phone}`;
 
       // ── form first, then the Messenger copy ──
-      const { lead: form1 } = leads.upsertLead({
-        source: "facebook",
-        sourceLeadId: "fb-lead-1",
-        campaign: "Spring offer",
-        fullName: "Form Person",
-        email: "form.person@example.test",
-        phone: "+353870000021",
-      });
+      const leadAd = (metaLeadId: string, person: { fullName?: string; email?: string; phone?: string }, campaign?: string) =>
+        intake.enquiryArrived({ channel: "lead_ad", metaLeadId, campaign, person });
+      const { lead: form1 } = await leadAd("fb-lead-1", { fullName: "Form Person", email: "form.person@example.test", phone: "+353870000021" }, "Spring offer");
       const r1 = await dm("psid-1", formText("Form Person", "Form.Person@example.test", "087 000 0021"));
       ok(r1.ownerType === "lead" && r1.ownerId === form1.id && r1.formCopy === true && r1.created === false, "the Messenger copy joins the form lead");
       ok(tdb.select().from(schema.leads).where(eq(schema.leads.source, "messenger")).all().length === 0, "the DM lead it made is removed");
@@ -94,16 +92,9 @@ const DAY = 24 * 60 * 60 * 1000;
       ok(dm2.source === "messenger" && dm2.inboxOnly === false && r2.formCopy === false, "with no form lead yet the DM lead goes on the board");
       stage.onInboundFromLead(dm2.id, { text: "form", channel: "messenger" });
       ok(eventsOf(dm2.id).length >= 1, "it has its automatic stage history");
-      const { lead: form2 } = leads.upsertLead({
-        source: "facebook",
-        sourceLeadId: "fb-lead-2",
-        campaign: "Spring offer",
-        fullName: "Second Person",
-        email: "second@example.test",
-        phone: "+353870000022",
-      });
-      const j2 = joinRecentDmLead(form2);
-      ok(j2?.dropped === true && j2.fromLeadId === dm2.id && j2.toLeadId === form2.id, "the form lead takes the DM lead's place");
+      // Enquiry intake joins the Messenger lead onto the new form lead (it is not reused as the same person).
+      const { lead: form2, outcome: out2 } = await leadAd("fb-lead-2", { fullName: "Second Person", email: "second@example.test", phone: "+353870000022" }, "Spring offer");
+      ok(out2 === "created" && form2.id !== dm2.id && form2.source === "facebook", "the form lead takes the DM lead's place");
       ok(row(dm2.id) === undefined && eventsOf(dm2.id).length === 0, "the DM lead and its automatic history are gone");
       ok(contactOwner("psid-2") === form2.id && messagesOf(form2.id).length === 1, "the conversation is on the form lead");
       ok(board().includes(form2.id) && !board().includes(dm2.id), "one lead on the board for them");
@@ -144,22 +135,22 @@ const DAY = 24 * 60 * 60 * 1000;
       // ── a different person ──
       const r4 = await dm("psid-4", formText("Other Person", "other@example.test", "087 000 0024"));
       ok(![form1.id, form2.id, ghl.id].includes(r4.ownerId) && r4.formCopy === false && board().includes(r4.ownerId), "someone else is their own lead");
-      const { lead: form4 } = leads.upsertLead({ source: "facebook", sourceLeadId: "fb-lead-4", email: "someone.else@example.test", phone: "+353870000099" });
-      ok(joinRecentDmLead(form4) === null && row(r4.ownerId) !== undefined, "a form lead for another person joins nothing");
+      const { lead: form4 } = await leadAd("fb-lead-4", { email: "someone.else@example.test", phone: "+353870000099" });
+      ok(form4.id !== r4.ownerId && row(r4.ownerId) !== undefined && contactOwner("psid-4") === r4.ownerId, "a form lead for another person joins nothing");
 
       // ── a DM lead a person has already worked ──
       const r5 = await dm("psid-5", formText("Worked Person", "worked@example.test", "087 000 0025"));
       const other = listStages().find((c) => c.id !== row(r5.ownerId)!.stageId)!;
       stage.setStageToId(r5.ownerId, other.id, "user");
-      const { lead: form5 } = leads.upsertLead({ source: "facebook", sourceLeadId: "fb-lead-5", email: "worked@example.test" });
-      ok(joinRecentDmLead(form5) === null, "not merged once a person has moved it");
+      const { lead: form5 } = await leadAd("fb-lead-5", { email: "worked@example.test" });
+      ok(form5.id !== r5.ownerId && joinRecentDmLead(form5) === null, "not merged once a person has moved it");
       ok(row(r5.ownerId) !== undefined && contactOwner("psid-5") === r5.ownerId, "the worked lead keeps its conversation");
 
       // ── a conversation that started before the form copy ──
       const r6a = await dm("psid-6", "Hi there");
       ok(row(r6a.ownerId)!.inboxOnly === true, "a plain message stays in the Inbox");
-      const { lead: form6 } = leads.upsertLead({ source: "facebook", sourceLeadId: "fb-lead-6", fullName: "Sixth Person", email: "sixth@example.test" });
-      ok(joinRecentDmLead(form6) === null, "nothing to match on yet");
+      const { lead: form6 } = await leadAd("fb-lead-6", { fullName: "Sixth Person", email: "sixth@example.test" });
+      ok(row(r6a.ownerId) !== undefined && contactOwner("psid-6") === r6a.ownerId, "nothing to match on yet");
       const r6b = await dm("psid-6", "Full name: Sixth Person\nEmail: sixth@example.test");
       ok(r6b.ownerId === form6.id && r6b.formCopy === true, "the form copy joins the form lead");
       ok(contactOwner("psid-6") === form6.id && messagesOf(form6.id).length === 2, "both messages moved with the contact");

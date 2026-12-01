@@ -4,8 +4,7 @@ import { z } from "zod";
 import { rateLimit, clientIp } from "@/lib/rateLimit";
 import { getTenantBySlug } from "@/lib/tenants";
 import { runWithTenant } from "@/lib/db/tenant";
-import { upsertLead } from "@/lib/leads";
-import { logActivity } from "@/lib/queries";
+import { enquiryArrived } from "@/lib/leads/intake";
 
 export const dynamic = "force-dynamic";
 
@@ -77,23 +76,15 @@ export async function POST(req: NextRequest) {
     .filter(Boolean)
     .join("\n");
 
-  await runWithTenant(tenant.id, async () => {
-    const { lead, created } = upsertLead({
-      source: "website-demo",
-      campaign: "adonisagent.ie",
-      firstName,
-      lastName,
-      email: d.email,
-      phone: d.phone || undefined,
+  await runWithTenant(tenant.id, () =>
+    enquiryArrived({
+      channel: "demo_request",
+      business: d.business,
+      person: { firstName, lastName, fullName: d.name, email: d.email, phone: d.phone || undefined },
       notes: notes || undefined,
-      rawPayload: body,
-    });
-    if (created) {
-      await logActivity("lead.new", `Demo request via adonisagent.ie: ${d.name}${d.business ? ` (${d.business})` : ""}`, {
-        leadId: lead.id,
-      });
-    }
-  });
+      raw: body,
+    }),
+  );
 
   return NextResponse.json({ ok: true });
 }
