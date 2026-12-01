@@ -31,7 +31,7 @@ const OPTIMAL_HEALTH: Record<string, MessageInput[]> = {
     m(
       "whatsapp",
       null,
-      "Hi [FIRST_NAME], thanks for getting in touch with Optimal Health. Would you like to book in for a treatment? Reply with the treatment and a day that suits, and we'll book you in. Or call us on [BUSINESS_PHONE].",
+      "Hi [FIRST_NAME], it's Optimal Health here. Thanks for getting in touch! Are you looking to book in for a session? Let me know which treatment you're interested in and what day suits, and I'll get you booked in. Or give us a ring on [BUSINESS_PHONE] if that's easier.",
     ),
     m(
       "email",
