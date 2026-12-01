@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { MouseEvent } from "react";
 
 import type { ClassRowState } from "@/lib/classes/classRowState";
 import { formatTime } from "@/lib/utils";
@@ -21,6 +22,8 @@ export interface DayRowProps {
   label: string;
   /** Leave out the inline "Up next" label when a heading above already says it. */
   hideNextLabel?: boolean;
+  /** Runs on click before the link is followed; call preventDefault() to stay put. */
+  onClick?: (e: MouseEvent<HTMLAnchorElement>) => void;
 }
 
 /**
@@ -29,9 +32,9 @@ export interface DayRowProps {
  * Styles: `.class-row` in globals.css. ClassRow (a class) and the Dashboard's
  * Appointments today (an appointment) both draw this, so they look the same.
  */
-export function DayRow({ time, title, sub, aside, asideStrong = false, state, href, label, hideNextLabel = false }: DayRowProps) {
+export function DayRow({ time, title, sub, aside, asideStrong = false, state, href, label, hideNextLabel = false, onClick }: DayRowProps) {
   return (
-    <Link href={href} className={`class-row class-row--${state}`} aria-label={label}>
+    <Link href={href} className={`class-row class-row--${state}`} aria-label={label} onClick={onClick}>
       <span className="class-row__time">{formatTime(time)}</span>
       <span className="class-row__main">
         <span className="class-row__name">
