@@ -1,22 +1,19 @@
 import "server-only";
 
-import { GRAPH_BASE } from "@/lib/facebook/graph";
+import { graph, MetaApiError } from "@/lib/facebook/graph";
 
 /**
  * Meta Ad Library (`ads_archive`) client — Task 1 of Market Research P2
  * (competitor ads). This is the FOUNDATION file every later P2 task builds
- * on, same role places.ts played for P1. Mirrors places.ts's house style
- * exactly: raw `fetch`, no SDK, one small self-contained file — its own
- * `errorMessage`/`prop` copies rather than importing places.ts's (neither
- * is exported there anyway), same reasoning as mailgun.ts and falClient.ts
- * each keeping their own: a future provider swap or API-version bump never
- * has to fight a shared abstraction.
+ * on, same role places.ts played for P1. It reaches Meta through the Graph
+ * client (lib/facebook/graph.ts: transport, time limit, error type) and keeps
+ * its own `errorMessage`/`prop` copies rather than importing places.ts's.
  *
  * Fail-soft by design: `adLibraryConfigured()` gates on META_AD_LIBRARY_TOKEN
- * alone, and `searchCompetitorAds` checks it FIRST — before any `fetch` — so
- * an unconfigured deployment returns `{ok:false,error:"not_configured"}`
+ * alone, and `searchCompetitorAds` checks it FIRST — before any Graph call —
+ * so an unconfigured deployment returns `{ok:false,error:"not_configured"}`
  * synchronously-fast and never touches the network (see the "missing token"
- * tests in adLibrary.test.ts, which assert zero fetch calls). Everything
+ * tests in adLibrary.test.ts, which assert zero Graph calls). Everything
  * past that gate is wrapped in try/catch, so a network error, a non-2xx
  * response, or a malformed body all become a typed `{ok:false,error}` too —
  * this module NEVER throws. No retries here, deliberately (per the brief) —
@@ -30,16 +27,16 @@ import { GRAPH_BASE } from "@/lib/facebook/graph";
  * the hardcoded default (not a global, country-less search). Per Meta's own
  * convention for array-shaped query params on this endpoint,
  * `ad_reached_countries` is a JSON array string (e.g. `["IE"]`), so it's
- * `JSON.stringify`'d then percent-encoded, not sent as a comma list.
+ * `JSON.stringify`'d (the client form-encodes it), not sent as a comma list.
  *
  * Error-shape handling deliberately reads DIFFERENTLY than places.ts's
  * res.ok-first checks: Meta can return `{error:{message,...}}` on a 200
  * OR a non-2xx (Google's Geocoding API, by contrast, only ever signals
- * failure via its top-level `status` field on a 200). Response bodies can
- * only be read once, so `readBody` reads the raw text a single time and
- * best-effort JSON.parses it; the caller then checks for a Meta `error`
- * object FIRST (regardless of status), falling back to a plain non-2xx
- * check — exactly the precedence the brief specifies.
+ * failure via its top-level `status` field on a 200). The Graph client
+ * treats both as a refusal and keeps the raw body when there was no Graph
+ * error; `failureText` gives Meta's message FIRST (regardless of status),
+ * falling back to the status and body — exactly the precedence the brief
+ * specifies.
  *
  * `imageUrl` is part of the AdLite contract (later tasks depend on it
  * verbatim) but is never populated by this task: the `fields` mask below
@@ -63,7 +60,7 @@ import { GRAPH_BASE } from "@/lib/facebook/graph";
  * unchanged by this refactor.
  */
 
-const AD_LIBRARY_ENDPOINT = `${GRAPH_BASE}/ads_archive`;
+const AD_LIBRARY_PATH = "ads_archive";
 
 const NOT_CONFIGURED_ERROR = "not_configured";
 
@@ -103,26 +100,18 @@ function prop(obj: unknown, key: string): unknown {
 }
 
 /**
- * Reads a Response body exactly ONCE as text (a body can only be consumed
- * once — calling `.json()` then `.text()` on the same Response throws), then
- * best-effort JSON.parses it. Never throws: a non-JSON body (e.g. an
- * upstream gateway's HTML error page) just leaves `data` as `{}`, and the
- * raw `text` is still available for the non-2xx fallback error message.
+ * The Graph client's failure as this module's `{ok:false}` error string:
+ * Meta's `error.message` when it sent a Graph error (on a 200 or not), else
+ * the status and the raw body (e.g. an upstream gateway's HTML page), else
+ * the reason the call never got an answer.
  */
-async function readBody(res: Response): Promise<{ text: string; data: Record<string, unknown> }> {
-  let text = "";
-  try {
-    text = await res.text();
-  } catch {
-    // leave text as "" — still never throws
+function failureText(err: unknown, callerName: string): string {
+  if (err instanceof MetaApiError && err.kind === "refused") {
+    if (err.body === null) return err.metaMessage || `HTTP ${err.status}`;
+    const detail = (err.body.trim() || `HTTP ${err.status}`).slice(0, 500);
+    return `${callerName} failed (${err.status}): ${detail}`;
   }
-  let data: Record<string, unknown> = {};
-  try {
-    if (text) data = JSON.parse(text) as Record<string, unknown>;
-  } catch {
-    // non-JSON body -- data stays {}
-  }
-  return { text, data };
+  return `${callerName} failed: ${errorMessage(err)}`;
 }
 
 export type AdLite = {
@@ -214,44 +203,26 @@ type AdSearchResult = { ok: true; ads: AdLite[] } | { ok: false; error: string }
  * otherwise identical: same `ad_type`/`fields`/`limit`, same Meta
  * error-shape-first handling (see the module doc's "Error-shape handling"
  * note), same tolerant `mapAdLite` parsing, same fail-soft/never-throw
- * contract. `scopeParam` is the caller's ALREADY-encoded
- * `search_terms=...`/`search_page_ids=...` pair, so this helper stays
- * agnostic to which one it is. `callerName` only labels the error string's
- * prefix (kept distinct per caller for a legible log/error) — it never
- * changes control flow, so `searchCompetitorAds`'s own error text is
- * byte-identical to before this helper existed.
+ * contract. `scope` is the one param that differs
+ * (`search_terms` or `search_page_ids`), so this helper stays agnostic to
+ * which one it is. `callerName` only labels the error string's prefix (kept
+ * distinct per caller for a legible log/error) — it never changes control
+ * flow.
  */
-async function fetchAdLibraryAds(scopeParam: string, country: string | undefined, callerName: string): Promise<AdSearchResult> {
+async function fetchAdLibraryAds(scope: { key: "search_terms" | "search_page_ids"; value: string }, country: string | undefined, callerName: string): Promise<AdSearchResult> {
   const token = apiToken();
   if (!token) return { ok: false, error: NOT_CONFIGURED_ERROR };
   try {
-    const reachedCountries = JSON.stringify([country || DEFAULT_COUNTRY]);
-    const url =
-      `${AD_LIBRARY_ENDPOINT}?` +
-      [
-        `ad_type=ALL`,
-        `ad_reached_countries=${encodeURIComponent(reachedCountries)}`,
-        scopeParam,
-        `fields=${encodeURIComponent(AD_FIELDS)}`,
-        `limit=${RESULT_LIMIT}`,
-        `access_token=${encodeURIComponent(token)}`,
-      ].join("&");
-
-    const res = await fetch(url);
-    const { text, data } = await readBody(res);
-
-    // Meta signals failure via an `error` object that can ride on a 200 OR a
-    // non-2xx — check its presence FIRST, regardless of status (see the
-    // module doc's "Error-shape handling" note).
-    const errorObj = prop(data, "error");
-    if (errorObj) {
-      const message = prop(errorObj, "message");
-      return { ok: false, error: typeof message === "string" && message ? message : `HTTP ${res.status}` };
-    }
-    if (!res.ok) {
-      const detail = (text.trim() || res.statusText || `HTTP ${res.status}`).slice(0, 500);
-      return { ok: false, error: `${callerName} failed (${res.status}): ${detail}` };
-    }
+    // The Graph client throws on Meta's `error` object whether it rides on a
+    // 200 or a non-2xx (see the module doc's "Error-shape handling" note);
+    // failureText turns that into this module's error string.
+    const data = await graph.get<Record<string, unknown>>(AD_LIBRARY_PATH, token, {
+      ad_type: "ALL",
+      ad_reached_countries: JSON.stringify([country || DEFAULT_COUNTRY]),
+      [scope.key]: scope.value,
+      fields: AD_FIELDS,
+      limit: String(RESULT_LIMIT),
+    });
 
     const rawAds = Array.isArray(data.data) ? data.data : [];
     const ads: AdLite[] = [];
@@ -261,12 +232,12 @@ async function fetchAdLibraryAds(scopeParam: string, country: string | undefined
     }
     return { ok: true, ads };
   } catch (err) {
-    return { ok: false, error: `${callerName} failed: ${errorMessage(err)}` };
+    return { ok: false, error: failureText(err, callerName) };
   }
 }
 
 export async function searchCompetitorAds(name: string, country?: string): Promise<AdSearchResult> {
-  return fetchAdLibraryAds(`search_terms=${encodeURIComponent(name)}`, country, "searchCompetitorAds");
+  return fetchAdLibraryAds({ key: "search_terms", value: name }, country, "searchCompetitorAds");
 }
 
 /**
@@ -286,10 +257,5 @@ export async function searchCompetitorAds(name: string, country?: string): Promi
  * `searchCompetitorAds`.
  */
 export async function searchCompetitorAdsByPageId(pageId: string, reachedCountries: string): Promise<AdSearchResult> {
-  const searchPageIds = JSON.stringify([pageId]);
-  return fetchAdLibraryAds(
-    `search_page_ids=${encodeURIComponent(searchPageIds)}`,
-    reachedCountries,
-    "searchCompetitorAdsByPageId",
-  );
+  return fetchAdLibraryAds({ key: "search_page_ids", value: JSON.stringify([pageId]) }, reachedCountries, "searchCompetitorAdsByPageId");
 }
