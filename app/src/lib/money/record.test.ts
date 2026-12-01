@@ -6,16 +6,20 @@
 // activity entry.
 //   - payment: one row, a receipt emailed at once, the lead to won then repeat;
 //   - package sale: a voucher part (its redemption and new balance) and the
-//     rest, a receipt for the rest only, "Package sold", the lead to won; a
+//     rest, a receipt for the rest only, "Package sold", the lead to won (one
+//     event is one purchase), a later purchase to repeat; a
 //     voucher that no longer covers its use is refused with nothing written;
 //   - booking: the package sold with it and the session's row, receipts not
 //     emailed at booking, the caller's step run before the lead moves;
 //   - online order: one card row, ONE receipt (the order's, never its payment
-//     row's), "bought ... online", the lead card the caller names;
+//     row's), "bought ... online", the lead card the caller names, and the
+//     Purchase event naming it (the client when lead cards are left alone);
+//     a caller's step that throws does not stop what follows;
 //   - desk and online voucher sales: no row, a receipt each, their entries;
 //   - a cancelled booking: its payment removed, the voucher paid back, its
 //     receipt void, online payments kept.
-// And the structural check: no file outside this module writes a payment row.
+// And the structural check: no file outside this module writes, lowers or
+// deletes a payment row.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import Module from "node:module";
@@ -25,8 +29,16 @@ import path from "node:path";
 type Loader = (request: string, ...rest: unknown[]) => unknown;
 const mod = Module as unknown as { _load: Loader };
 const realLoad = mod._load;
+const purchases: Array<{ orderId: number; externalId: string | null | undefined }> = [];
 mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
   if (request === "react") return { cache: (fn: unknown) => fn };
+  if (request === "@/lib/facebook/capi") {
+    const real = realLoad.call(this, request, ...rest) as Record<string, unknown>;
+    return {
+      ...real,
+      queuePurchase: (o: { orderId: number; person: { externalId?: string | null } }) => void purchases.push({ orderId: o.orderId, externalId: o.person.externalId }),
+    };
+  }
   if (request === "next/navigation") return { redirect: () => { throw new Error("redirect() stub called in a test"); } };
   return realLoad.call(this, request, ...rest);
 };
@@ -35,20 +47,51 @@ const requireLocal = createRequire(import.meta.url);
 /** Every non-test source file under `dir`. */
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
+  if (!fs.existsSync(dir)) return out;
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) out.push(...sourceFiles(p));
-    else if (/\.(ts|tsx)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) out.push(p);
+    if (e.isDirectory()) {
+      if (e.name !== "node_modules") out.push(...sourceFiles(p));
+    } else if (/\.(ts|tsx|js|mjs|cjs)$/.test(e.name) && !/\.test\.(ts|tsx|js|mjs|cjs)$/.test(e.name)) out.push(p);
   }
   return out;
 }
 
+/** Why a file writes payment rows outside Money recording, or null. */
+function paymentWrite(text: string): string | null {
+  if (/insert\s*\(\s*(?:\w+\.)?payments\s*\)|insert\s+(?:or\s+\w+\s+)?into\s+["'`]?payments\b/i.test(text)) return "inserts a payment";
+  if (/\.delete\s*\(\s*(?:\w+\.)?payments\s*\)|delete\s+from\s+["'`]?payments\b/i.test(text)) return "deletes a payment";
+  // An update that changes an amount (detaching a payment from a deleted booking is allowed).
+  for (const m of text.matchAll(/\.update\s*\(\s*(?:\w+\.)?payments\s*\)([\s\S]{0,300})/g)) {
+    if (/amount/i.test(m[1]!.split(".where")[0]!)) return "changes a payment amount";
+  }
+  if (/update\s+["'`]?payments["'`]?\s+set\s+[^;]*amount/i.test(text)) return "changes a payment amount";
+  // An alias would hide the table from the checks above.
+  if (/\bpayments\s+as\s+\w+/.test(text)) return "imports payments under another name";
+  return null;
+}
+
 (async () => {
-  // ── Structural: only Money recording writes a payment row ────────────────
-  const src = path.join(process.cwd(), "src");
-  const self = path.join(src, "lib", "money", "record.ts");
-  const writers = sourceFiles(src).filter((f) => f !== self && /insert\(\s*(schema\.|s\.)?payments\s*\)|insert\s+into\s+payments/i.test(fs.readFileSync(f, "utf8")));
-  assert.deepEqual(writers.map((f) => path.relative(src, f)), [], "no file outside lib/money/record.ts writes a payment row");
+  // ── Structural: only Money recording writes, lowers or deletes a payment row ──
+  const root = process.cwd();
+  const self = path.join(root, "src", "lib", "money", "record.ts");
+  const writers = [...sourceFiles(path.join(root, "src")), ...sourceFiles(path.join(root, "scripts"))]
+    .filter((f) => f !== self)
+    .map((f) => [path.relative(root, f), paymentWrite(fs.readFileSync(f, "utf8"))] as const)
+    .filter(([, why]) => why != null);
+  assert.deepEqual(writers, [], "no file outside lib/money/record.ts writes, lowers or deletes a payment row");
+  // The check itself catches each form.
+  for (const text of [
+    "db.insert(payments).values({})",
+    "tx .insert( schema.payments )",
+    "INSERT OR IGNORE INTO \"payments\" (id) VALUES (1)",
+    "tx.delete(payments).where(x)",
+    "DELETE FROM payments WHERE id = 1",
+    "tx.update(payments).set({ amountEur: 1 }).where(x)",
+    "UPDATE payments SET amount_eur = 1",
+    "import { payments as p } from \"@/lib/db/schema\"",
+  ]) assert.ok(paymentWrite(text), `the structural check catches: ${text}`);
+  assert.equal(paymentWrite("db.update(payments).set({ appointmentId: null }).where(eq(payments.appointmentId, 1))"), null, "detaching a payment is allowed");
 
   const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
   const { getTenantDbById, runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
@@ -58,6 +101,7 @@ function sourceFiles(dir: string): string[] {
   const { resolveEntryStageId } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
   const { currentStageRecord } = requireLocal("../pipeline/stage") as typeof import("../pipeline/stage");
   const store = requireLocal("../receipts/store") as typeof import("../receipts/store");
+  const { externalIdFor } = requireLocal("../facebook/capiModel") as typeof import("../facebook/capiModel");
 
   const slug = "money-record-test";
   const dir = path.join(process.cwd(), "data", "tenants", slug);
@@ -147,8 +191,7 @@ function sourceFiles(dir: string): string[] {
       const act = lastActivity("package.sold")!;
       assert.equal(act.message, "Package sold: Five pack (€30 voucher)");
       assert.deepEqual(JSON.parse(act.meta!), { packageId: pkg!.id, clientId: client.id, voucherId: v!.id });
-      // The lead counts payment rows over 0: the voucher part and the rest are two (as before this module).
-      assert.equal(stage(lead!.id), "repeat");
+      assert.equal(stage(lead!.id), "won", "one sale part-paid by voucher is one purchase: won, not repeat");
 
       // The voucher no longer covers it (another use got there first): refused, nothing written.
       const count = rows(client.id).length;
@@ -160,6 +203,10 @@ function sourceFiles(dir: string): string[] {
       const free = ok(await record({ kind: "package_sale", clientId: client.id, packageId: pkg!.id, packageName: "Taster", priceEur: 0, method: "cash" }));
       assert.equal(free.paymentIds.length, 0);
       assert.equal(lastActivity("package.sold")!.message, "Package sold: Taster");
+      assert.equal(stage(lead!.id), "won", "a free package is no purchase");
+      // A later, separate purchase: repeat customer.
+      ok(await record({ kind: "payment", clientId: client.id, amountEur: 25, method: "card" }));
+      assert.equal(stage(lead!.id), "repeat", "a later separate purchase: repeat");
     }
 
     // ── A booking: a package sold with it, the session paid from it ─────────
@@ -167,6 +214,8 @@ function sourceFiles(dir: string): string[] {
       const { client, lead } = person();
       const [appt] = h.insert(schema.appointments).values({ clientId: client.id, date: "2026-12-02", startTime: "10:00", endTime: "11:00", status: "scheduled", therapyIds: JSON.stringify([therapy!.id]), totalPriceEur: 0 }).returning().all();
       const [pkg] = h.insert(schema.packages).values({ clientId: client.id, therapyId: therapy!.id, packageName: "Three pack", totalSessions: 3, pricePaidEur: 150, purchaseDate: "2026-12-02", expiryDate: "2027-06-02" }).returning().all();
+      const stageBefore = stage(lead!.id);
+      assert.ok(stageBefore && stageBefore !== "won");
       let stageWhenCalled: string | null = "not called";
       const r = ok(
         await record(
@@ -182,7 +231,7 @@ function sourceFiles(dir: string): string[] {
       const sentBefore = sent.length;
       assert.equal(await r.emailing, 0, "a booking's receipt is not emailed at booking");
       assert.equal(sent.length, sentBefore);
-      assert.notEqual(stageWhenCalled, "won", "the caller's step runs before the lead moves");
+      assert.equal(stageWhenCalled, stageBefore, "the caller's step runs before the lead moves");
       assert.equal(stage(lead!.id), "won", "then the lead moves");
     }
 
@@ -221,6 +270,7 @@ function sourceFiles(dir: string): string[] {
       assert.equal(await r.emailing, 0, "its PDF rides on the confirmation instead");
       assert.equal(lastActivity("offer_sale")!.message, "Online Buyer bought Spring pack online (€64)");
       assert.equal(stage(other.lead!.id), "won", "the card the caller named moves");
+      assert.deepEqual(purchases.at(-1), { orderId: order!.id, externalId: externalIdFor(tid, "lead", other.lead!.id) }, "the Purchase event names that lead");
 
       // The caller's lead step failed: lead cards are left alone.
       const third = person();
@@ -232,6 +282,19 @@ function sourceFiles(dir: string): string[] {
         ),
       );
       assert.notEqual(stage(third.lead!.id), "won", "no move when the caller says so");
+      assert.deepEqual(purchases.at(-1), { orderId: order2!.id, externalId: externalIdFor(tid, "client", third.client.id) }, "the Purchase event then names the client");
+
+      // The caller's step throws: logged, and what follows the money still runs.
+      const fourth = person();
+      const [order3] = h.insert(schema.offerOrders).values({ offerId: offer!.id, stripeAccountId: "acct_test", amountCents: 6400, currency: "eur", status: "paid", clientId: fourth.client.id, createdAt: now, paidAt: now }).returning().all();
+      const thrown = ok(
+        await record(
+          { kind: "online_order", clientId: fourth.client.id, orderId: order3!.id, offerTitle: null, packageId: null, amountCents: 6400, currency: "eur", stripeRef: "pi_test3", buyer: { label: "Someone", email: null, phone: null, firstName: null, lastName: null } },
+          { afterWrite: () => { throw new Error("a test failure in the caller's step"); } },
+        ),
+      );
+      assert.equal(thrown.receipts.length, 1, "the receipt is still issued");
+      assert.equal(stage(fourth.lead!.id), "won", "and the client's own lead still moves");
       assert.equal(lastActivity("offer_sale")!.message, "Someone bought an offer online (€64)");
     }
 

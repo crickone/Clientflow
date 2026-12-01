@@ -144,6 +144,8 @@ function pdfText(bytes: Uint8Array): string {
     ok(r1again && r1again.id === r1!.id && r1again.number === "R-000001", "the same payment gives the same receipt");
     const r2 = store.ensureReceipt(h, { kind: "payment", id: p2.id });
     ok(r2 && r2.number === "R-000002", "the next one is R-000002");
+    ok(store.ensureReceipt(h, { kind: "payment", id: p3.id }) === null, "a voucher redemption gets no receipt");
+    ok(store.ensureReceipt(h, { kind: "payment", id: p4.id }) === null, "a package redemption gets no receipt");
     ok(h.select().from(schema.receipts).all().length === 2, "nothing else was issued");
 
     // ── History is read only: it lists, it never issues ─────────────────────
@@ -193,6 +195,7 @@ function pdfText(bytes: Uint8Array): string {
       .values({ offerId: offer!.id, stripeAccountId: "acct_test", amountCents: 20000, currency: "eur", status: "paid", clientId: client!.id, createdAt: now, paidAt: now, paymentId: orderPay.id })
       .returning()
       .all();
+    ok(store.ensureReceipt(h, { kind: "payment", id: orderPay.id }) === null, "an order's own payment row gets no second receipt");
     const rOrder = store.ensureReceipt(h, { kind: "offer_order", id: order!.id })!;
     ok(rOrder.number === "R-000005", "the order's receipt");
     const hist2 = store.clientPaymentHistory(h, client!.id);

@@ -76,9 +76,9 @@ function issueFacts(h: TenantDb, source: ReceiptSource): { clientId: number | nu
   switch (source.kind) {
     case "payment": {
       const p = h.select().from(payments).where(eq(payments.id, source.id)).get();
-      // An online order's own payment row is never asked for: Money recording
-      // (lib/money/record.ts) issues the order's receipt, and the history lists the order.
       if (!p || !isRevenueMethod(p.paymentMethod) || p.amountEur <= 0) return null;
+      // An online order is one receipt, the order's (Money recording issues it): never a second for its payment row.
+      if (isOrderPayment(p, orderPaymentIds(h, p.clientId))) return null;
       return { clientId: p.clientId, totalCents: Math.round(p.amountEur * 100), paidAt: p.createdAt.getTime() };
     }
     case "offer_order": {
