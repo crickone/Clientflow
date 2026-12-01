@@ -1,14 +1,18 @@
 import "server-only";
 
-import { and, eq, inArray, isNull, notLike, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notLike, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { getTenantDbById } from "@/lib/db/tenant";
-import { giftVouchers, payments, voucherRedemptions, type Receipt } from "@/lib/db/schema";
+import { giftVouchers, leads, offerOrders, payments, voucherRedemptions, type Receipt } from "@/lib/db/schema";
+import { isRevenueMethod } from "@/lib/dashboard/metrics/finance";
 import { queuePurchase } from "@/lib/facebook/capi";
 import { externalIdFor } from "@/lib/facebook/capiModel";
 import { formatEur } from "@/lib/offers/model";
-import { onPaymentRecorded } from "@/lib/pipeline/stage";
+import type { RefundPlan } from "@/lib/offers/refundModel";
+import { currentStageRecord, onPaymentRecorded, writeStageId } from "@/lib/pipeline/stage";
+import { WON_ROLES } from "@/lib/pipeline/roles";
+import { resolveStageIdByRole } from "@/lib/pipeline/stageRepo";
 import { logActivity } from "@/lib/queries";
 import { currentTenantIdOrNull, emailReceiptsAutomatically, type ReceiptSender } from "@/lib/receipts/email";
 import type { ReceiptSource } from "@/lib/receipts/model";
@@ -18,17 +22,20 @@ import { toCents } from "@/lib/vouchers/model";
 /**
  * Money recording: the one module every money event goes through (CONTEXT.md).
  *
- * Its interface is two functions:
+ * Its interface is three functions:
  *  - recordMoney(event): money came in. It writes the record (payment rows,
  *    a voucher's redemption and new balance, all in one transaction), then
  *    runs everything that follows, in this order: the receipt is issued, the
- *    activity entry, the lead's move (won, then repeat customer) with its
- *    Meta conversion-lead stage, the Meta Purchase event for an online order,
- *    and the receipt email.
+ *    activity entry, the lead's move (won, then repeat customer: one event is
+ *    one purchase, lib/money/purchases.ts) with its Meta conversion-lead
+ *    stage, the Meta Purchase event for an online order, and the receipt email.
+ *  - recordRefund(event, { inTransaction }): money went back (an online order
+ *    refunded in Stripe). The caller's own writes join its transaction; the
+ *    follow-ons run after commit.
  *  - recordBookingCancelled(appointmentId): a booking's payment is taken back.
  *
- * Callers never write a payment row or call those follow-ons themselves
- * (money/record.test.ts holds the structural check).
+ * Callers never write, lower or delete a payment row or call those follow-ons
+ * themselves (money/record.test.ts holds the structural check).
  *
  * The receipt and email rules, per event:
  *  - a payment or package sale at the desk or by Adonis: its cash, card or
@@ -120,7 +127,8 @@ export type MoneyEvent =
  * What the caller does once the money is written and before what follows it:
  * a booking's own activity and lead move; finding an online buyer's lead card.
  * Return `leadId` for the card the money moves (else the client's own lead),
- * or `moveLead: false` to leave lead cards alone.
+ * or `moveLead: false` to leave lead cards alone. If it throws, the error is
+ * logged and what follows the money still runs.
  */
 export type AfterWrite = (written: { paymentIds: number[] }) => void | AfterWriteResult | Promise<void | AfterWriteResult>;
 export type AfterWriteResult = { leadId?: number; moveLead?: boolean };
@@ -346,8 +354,16 @@ export async function recordMoney(event: MoneyEvent, opts: { afterWrite?: AfterW
     throw err;
   }
 
+  // The money is written: a caller's step that throws is logged, and what
+  // follows the money still runs (the client's own lead card is moved).
   let after: AfterWriteResult = {};
-  if (opts.afterWrite) after = (await opts.afterWrite({ paymentIds })) ?? {};
+  if (opts.afterWrite) {
+    try {
+      after = (await opts.afterWrite({ paymentIds })) ?? {};
+    } catch (err) {
+      console.error("[money] the caller's step after writing failed:", err);
+    }
+  }
 
   const tenantId = currentTenantIdOrNull();
   let receipts: Receipt[] = [];
@@ -437,4 +453,130 @@ export function recordBookingCancelled(appointmentId: number): number {
     voidReceiptsForPayments(tx, ids);
     return ids.length;
   });
+}
+
+/** Money that went back. */
+export interface RefundEvent {
+  /** An online offer order refunded in Stripe, fully or in part (lib/offers/fulfil.ts refundOrder). */
+  kind: "online_order_refund";
+  order: { id: number; clientId: number | null; paymentId: number | null; amountCents: number; refundedCents: number; paidAt: number | null };
+  /** lib/offers/refundModel: "full" deletes the order's payment, "partial" lowers it to what was kept. */
+  plan: RefundPlan;
+  /** The board the buyer's card is on, read only after a full refund. */
+  board: () => number;
+}
+
+/**
+ * Money went back. In ONE transaction: the caller's own writes first
+ * (`inTransaction`, e.g. claiming the order; return false to stop with nothing
+ * written), then the payment: a full refund deletes the order's payment row,
+ * a partial one lowers it to what was kept (and keeps the order linked to it).
+ * After commit: the activity entry and, after a full refund, a buyer left with
+ * no money received moves from Won to Lost. The order's receipt needs no
+ * write: it reads the order's refund state (credit line or Refunded).
+ * Returns whether anything changed. Synchronous; ambient tenant db.
+ */
+export function recordRefund(event: RefundEvent, opts: { inTransaction: (tx: Conn) => boolean }): boolean {
+  const { order, plan } = event;
+  if (plan.kind === "none") return false;
+  const outcome = db.transaction((tx) => {
+    if (!opts.inTransaction(tx)) return null;
+    const payment = orderPayment(tx, order);
+    if (payment) {
+      if (plan.kind === "full") tx.delete(payments).where(eq(payments.id, payment.id)).run();
+      else tx.update(payments).set({ amountEur: plan.paymentAmountCents / 100 }).where(eq(payments.id, payment.id)).run();
+      if (order.paymentId !== payment.id && plan.kind === "partial") {
+        tx.update(offerOrders).set({ paymentId: payment.id }).where(eq(offerOrders.id, order.id)).run();
+      }
+    }
+    return { payment };
+  });
+  if (!outcome) return false;
+  const { payment } = outcome;
+  const off = formatEur(plan.refundedCents - order.refundedCents);
+  const meta = { orderId: order.id, paymentId: payment?.id ?? null, refundedCents: plan.refundedCents };
+  if (plan.kind === "full") {
+    void logActivity(
+      "offer_refund",
+      payment
+        ? `Online order #${order.id} was refunded in Stripe; its payment #${payment.id} (${formatEur(Math.round(payment.amountEur * 100))}) was removed and its session bundles were switched off.`
+        : `Online order #${order.id} was refunded in Stripe; its session bundles were switched off. No payment row was found for it.`,
+      meta,
+    );
+    if (order.clientId) {
+      try {
+        moveLostBuyerOutOfWon(order.clientId, event.board);
+      } catch (err) {
+        console.error("[money] lead move after refund failed", err);
+      }
+    }
+  } else {
+    void logActivity(
+      "offer_refund_partial",
+      payment
+        ? `${off} of online order #${order.id} was refunded in Stripe; its payment #${payment.id} is now ${formatEur(plan.paymentAmountCents)}.`
+        : `${off} of online order #${order.id} was refunded in Stripe. No payment row was found for it.`,
+      meta,
+    );
+  }
+  return true;
+}
+
+/**
+ * After a full refund: a buyer left with no money received (cash, card or bank
+ * transfer) leaves Won for Lost on the board. Only a card sitting in a won
+ * role moves; a client who still has another payment stays where they are. A
+ * board with no Lost column is left alone.
+ */
+function moveLostBuyerOutOfWon(clientId: number, board: () => number): void {
+  const left = db
+    .select({ method: payments.paymentMethod })
+    .from(payments)
+    .where(and(eq(payments.clientId, clientId), sql`${payments.amountEur} > 0`))
+    .all();
+  if (left.some((p) => isRevenueMethod(p.method))) return;
+  const pipelineId = board();
+  const lead = db
+    .select({ id: leads.id })
+    .from(leads)
+    .where(and(eq(leads.pipelineId, pipelineId), eq(leads.clientId, clientId)))
+    .orderBy(desc(leads.id))
+    .get();
+  if (!lead) return;
+  const cur = currentStageRecord(lead.id);
+  if (!cur?.role || !WON_ROLES.has(cur.role)) return;
+  const lostId = resolveStageIdByRole("lost", pipelineId);
+  if (lostId == null) return;
+  writeStageId(lead.id, lostId, "Lead moved to Lost: the online order was refunded", "system");
+}
+
+/**
+ * The payments row an order wrote: by its kept id, else (orders paid before
+ * the id was kept) the buyer's "Online:" payment for the order amount, the
+ * one nearest the time the order was paid.
+ */
+function orderPayment(conn: Pick<typeof db, "select">, order: RefundEvent["order"]) {
+  if (order.paymentId) {
+    const byId = conn.select().from(payments).where(eq(payments.id, order.paymentId)).get();
+    if (byId) return byId;
+  }
+  if (!order.clientId) return null;
+  // An older order has never had a refund recorded against it, so its payment is still the full amount.
+  const amountCents = order.amountCents - order.refundedCents;
+  const candidates = conn
+    .select()
+    .from(payments)
+    .where(
+      and(
+        eq(payments.clientId, order.clientId),
+        sql`${payments.notes} like 'Online:%'`,
+        sql`round(${payments.amountEur} * 100) = ${amountCents}`,
+        // Never another order's own payment.
+        sql`not exists (select 1 from offer_orders o where o.payment_id = ${payments.id} and o.id <> ${order.id})`,
+      ),
+    )
+    .all();
+  if (candidates.length === 0) return null;
+  const at = order.paidAt ?? 0;
+  return candidates.reduce((best, p) => (Math.abs(p.createdAt.getTime() - at) < Math.abs(best.createdAt.getTime() - at) ? p : best));
 }
