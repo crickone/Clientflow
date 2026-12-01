@@ -25,16 +25,17 @@
  *      lead engine's consultations and the booking screen's list keep to the
  *      treatment's start pattern; staff typing a time by hand do not
  *   2. opening hours
- *   3. block-outs: a block-out is busy time, and the treatment's turnaround
- *      must end by the time a block-out starts, the same as before an existing
- *      booking. Nothing is cleaned up after a block-out, so a booking may start
- *      the minute it ends.
+ *   3. block-outs: the session may not overlap one. Nothing is cleaned up
+ *      after a block-out, so a booking may start the minute it ends.
  *   4. rooms and machines (./resourceDemand)
  *   5. staff on the rota, when the business uses it (./staffDemand)
- *   6. the closing rule (the turnaround ends by closing)       canOverride
- *   7. the daily treatment limits                              canOverride
- * Staff may book past 6 and 7 ("Book anyway", `override`). Everything before
- * them is checked first, so "Book anyway" never books over a clash. Adonis
+ *   6. the turnaround ends by the next block-out              canOverride
+ *   7. the closing rule (the turnaround ends by closing)       canOverride
+ *   8. the daily treatment limits                              canOverride
+ * Staff may book past 6, 7 and 8 ("Book anyway", `override`). Everything
+ * before them is checked first, so "Book anyway" never books over a clash.
+ * Rules 6 and 7 are the same rule: the turnaround after a session is soft
+ * against a block-out as it is against closing time. Adonis
  * never overrides.
  */
 
@@ -125,6 +126,7 @@ export type RefusalCode =
   | "blocked"
   | "resource"
   | "staff"
+  | "turnaround_into_blockout"
   | "near_closing"
   | "day_limit";
 
@@ -133,7 +135,7 @@ export interface Refusal {
   code: RefusalCode;
   /** Plain words for staff, the booking screen or Adonis to relay. */
   reason: string;
-  /** Staff may book past it (the closing rule and the daily limits only). */
+  /** Staff may book past it (a turnaround into a block-out or past closing, and the daily limits only). */
   canOverride?: true;
   /** For "off_grid": up to two free starts on the pattern nearest the one asked for, earliest first. */
   nearest?: string[];
@@ -193,9 +195,9 @@ export function check(plan: DayPlan, req: BookingRequest): Verdict {
   // The booking's own turnaround: its treatments' largest gap, else the business buffer.
   const gap = gapForTreatments(rowsOf(plan, ids), plan.businessGapMinutes);
 
-  // 3. Block-outs: busy time, with this booking's turnaround before them.
+  // 3. Block-outs: the session itself may not overlap one.
   for (const b of plan.blockOuts) {
-    if (startMin < hmToMin(b.endTime) && hmToMin(b.startTime) < endMin + gap) return refuse("blocked", `Blocked: ${b.reason}`);
+    if (startMin < hmToMin(b.endTime) && hmToMin(b.startTime) < endMin) return refuse("blocked", `Blocked: ${b.reason}`);
   }
 
   // 4. Rooms and machines. One HBOT chamber takes one booking, three treatment
@@ -228,7 +230,21 @@ export function check(plan: DayPlan, req: BookingRequest): Verdict {
 
   if (req.override) return { ok: true };
 
-  // 6. The closing rule: the turnaround after the session ends by closing too.
+  // 6. The turnaround after the session ends by the next block-out (the
+  //    session itself clearing it is rule 3).
+  for (const b of plan.blockOuts) {
+    const blockStart = hmToMin(b.startTime);
+    if (startMin < hmToMin(b.endTime) && blockStart < endMin + gap) {
+      return {
+        ok: false,
+        code: "turnaround_into_blockout",
+        reason: `Too close to ${b.reason}: it needs ${gap} minutes' turnaround before ${b.startTime}.`,
+        canOverride: true,
+      };
+    }
+  }
+
+  // 7. The closing rule: the turnaround after the session ends by closing too.
   if (endsTooCloseToClosing(startMin, req.durationMinutes, gap, hours.closeMin)) {
     return {
       ok: false,
@@ -238,7 +254,7 @@ export function check(plan: DayPlan, req: BookingRequest): Verdict {
     };
   }
 
-  // 7. Daily treatment limits. The booking being moved does not count against itself.
+  // 8. Daily treatment limits. The booking being moved does not count against itself.
   if (plan.dayLimits.length > 0) {
     const full = firstFullLimit({
       limits: plan.dayLimits,

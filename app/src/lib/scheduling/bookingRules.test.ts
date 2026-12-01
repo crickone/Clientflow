@@ -170,22 +170,38 @@ const ok = (p: DayPlan, start: string, durationMinutes: number, therapyIds: numb
   assert.equal(ok(hbotFirst, "11:00", 60, [HBOT]), true);
 }
 
-// ─── Block-outs: busy time, with the turnaround before them ─────────────────
+// ─── Block-outs: the session is hard, the turnaround before one is soft ─────
 {
   // A massage (business gap 15) before a 13:00 lunch block.
   const lunch = plan({ businessGapMinutes: 15, blockOuts: [{ startTime: "13:00", endTime: "14:00", reason: "Lunch" }] });
-  assert.deepEqual(check(lunch, { start: "12:00", durationMinutes: 60, therapyIds: [MACHINE] }), { ok: false, code: "blocked", reason: "Blocked: Lunch" }, "its 15-minute turnaround runs into lunch");
+  const soft = {
+    ok: false,
+    code: "turnaround_into_blockout",
+    reason: "Too close to Lunch: it needs 15 minutes' turnaround before 13:00.",
+    canOverride: true,
+  };
+  assert.deepEqual(check(lunch, { start: "12:00", durationMinutes: 60, therapyIds: [MACHINE] }), soft, "its 15-minute turnaround runs into lunch");
+  assert.deepEqual(check(lunch, { start: "12:00", durationMinutes: 60, therapyIds: [MACHINE], override: true }), { ok: true }, "staff may book anyway, as before closing");
   assert.equal(ok(lunch, "11:45", 60, [MACHINE]), true, "turnaround done by 13:00");
   assert.equal(ok(lunch, "12:00", 60, [HBOT]), true, "HBOT keeps no gap: it can run right up to lunch");
-  assert.equal(ok(lunch, "13:30", 30, [MACHINE]), false, "during lunch");
+  // The session itself overlapping a block-out: hard, never overridden.
+  const hard = { ok: false, code: "blocked", reason: "Blocked: Lunch" };
+  assert.deepEqual(check(lunch, { start: "12:30", durationMinutes: 60, therapyIds: [MACHINE] }), hard);
+  assert.deepEqual(check(lunch, { start: "12:30", durationMinutes: 60, therapyIds: [MACHINE], override: true }), hard);
+  assert.deepEqual(check(lunch, { start: "13:30", durationMinutes: 30, therapyIds: [MACHINE], override: true }), hard, "during lunch");
   assert.equal(ok(lunch, "14:00", 60, [MACHINE]), true, "the minute lunch ends: nothing to clean up after a block-out");
-  // Staff cannot book past it: it is not one of the two rules "Book anyway" skips.
-  assert.equal(check(lunch, { start: "12:00", durationMinutes: 60, therapyIds: [MACHINE], override: true }).ok, false);
   // A block-out applies whatever the booking consumes, even nothing.
-  assert.equal(ok(lunch, "12:30", 20, []), false);
-  // The offered times agree.
-  const times = free(lunch, { therapyIds: [MACHINE], durationMinutes: 60 });
-  assert.ok(times.includes("11:45") && !times.includes("12:00") && times.includes("14:00"));
+  assert.equal(check(lunch, { start: "12:30", durationMinutes: 40, therapyIds: [] }).ok, false);
+  assert.equal(check(lunch, { start: "12:30", durationMinutes: 20, therapyIds: [] }).ok, false, "its business-gap turnaround too");
+  // A clash wins over the soft rule: "Book anyway" never books over it.
+  const clashing = { ...lunch, bookings: [booking(1, "11:00", "12:30", [MACHINE])] };
+  assert.equal(check(clashing, { start: "12:00", durationMinutes: 60, therapyIds: [MACHINE], override: true }).ok, false);
+  // The offered times mark it the way they mark the closing zone: taken, but can be booked anyway.
+  const times = offer(lunch, { therapyIds: [MACHINE], durationMinutes: 60 }).times;
+  assert.deepEqual(times.find((t) => t.time === "12:00"), { time: "12:00", free: false, code: soft.code, reason: soft.reason, canOverride: true });
+  assert.deepEqual(times.find((t) => t.time === "12:30"), { time: "12:30", free: false, code: "blocked", reason: "Blocked: Lunch" });
+  const freeTimes = times.filter((t) => t.free).map((t) => t.time);
+  assert.ok(freeTimes.includes("11:45") && !freeTimes.includes("12:00") && freeTimes.includes("14:00"));
 }
 
 // ─── Staff on the rota ──────────────────────────────────────────────────────
@@ -329,6 +345,9 @@ const ok = (p: DayPlan, start: string, durationMinutes: number, therapyIds: numb
           refusedSeen++;
           assert.ok(t.code && t.reason, `refused ${t.time} carries a code and a reason`);
           assert.ok(!verdict.ok && verdict.code === t.code && verdict.reason === t.reason && verdict.canOverride === t.canOverride);
+          // "Book anyway" books exactly the times marked so; never a hard refusal.
+          const anyway = check(p, { start: t.time, durationMinutes, therapyIds, excludeAppointmentId, override: true });
+          assert.equal(anyway.ok, t.canOverride === true, `${t.time} ${t.code}: override ${anyway.ok ? "books" : "refuses"}`);
         }
       }
       // Off the grid, enforced: the nearest times named are free and on the grid.

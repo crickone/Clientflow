@@ -113,6 +113,8 @@ const INFRARED_GRID = { intervalMinutes: 20, offsetMinutes: 10 };
               refused++;
               assert.ok(t.reason && t.code, `${plan.date} ${t.time} refused without a reason`);
               assert.ok(!verdict.ok && verdict.reason === t.reason);
+              const anyway = check(plan, { start: t.time, durationMinutes: duration, therapyIds: ids, override: true });
+              assert.equal(anyway.ok, t.canOverride === true, `${plan.date} ${t.time}: Book anyway only past a soft rule`);
             }
           }
         }
@@ -128,16 +130,28 @@ const INFRARED_GRID = { intervalMinutes: 20, offsetMinutes: 10 };
       assert.equal((await route(THU, 60, [massage.id])).closed, true, "a block-out over the whole day closes it");
       assert.deepEqual((await route(THU, 60, [massage.id])).slots, []);
 
-      // ── The block-out rule: busy time, with the turnaround before it.
+      // ── The block-out rule: the session is hard, the turnaround before it is soft.
       // A massage keeps the business 15 minutes. Staff typing 12:00 for a 60-minute
       // massage on Monday: the session ends at 13:00, its turnaround runs into lunch.
-      assert.deepEqual(checkBookingSlot(MON, "12:00", 60, [massage.id]), { ok: false, reason: "Blocked: Lunch" });
-      assert.deepEqual(checkBookingSlot(MON, "12:00", 60, [massage.id], undefined, { override: true }), { ok: false, reason: "Blocked: Lunch" }, "not a rule Book anyway skips");
+      const soft = { ok: false, reason: "Too close to Lunch: it needs 15 minutes' turnaround before 13:00.", code: "turnaround_into_blockout", canOverride: true };
+      assert.deepEqual(checkBookingSlot(MON, "12:00", 60, [massage.id]), soft);
+      assert.deepEqual(checkBookingSlot(MON, "12:00", 60, [massage.id], undefined, { override: true }), { ok: true }, "Book anyway");
+      assert.deepEqual(checkBookingSlot(MON, "12:30", 60, [massage.id], undefined, { override: true }), { ok: false, reason: "Blocked: Lunch" }, "the session in lunch: never");
+      const firstTry = await bookAppointment({ clientId: client.id, date: MON, startTime: "12:00", durationMinutes: 60, therapyIds: [massage.id], totalPriceEur: 80, paymentMethod: "cash" });
+      assert.ok(!firstTry.ok && firstTry.canOverride === true && firstTry.status === 409, JSON.stringify(firstTry));
+      // Adonis never overrides.
+      const adonisSoft = await tool("create_appointment", { clientName: "Test Client", treatments: ["Deep tissue massage"], usePackage: false, date: MON, startTime: "12:00" });
+      assert.equal(adonisSoft.error, `Cannot book ${MON} at 12:00: Too close to Lunch: it needs 15 minutes' turnaround before 13:00.`);
       assert.equal(checkBookingSlot(MON, "11:45", 60, [massage.id]).ok, true, "turnaround done by 13:00");
       assert.equal(checkBookingSlot(MON, "12:00", 60, [hbot.id]).ok, true, "HBOT keeps no gap: it runs right up to lunch");
       assert.equal(checkBookingSlot(MON, "14:00", 45, [sports.id]).ok, true, "the minute lunch ends");
       const monMassage = (await route(MON, 60, [massage.id])).slots;
-      assert.equal(monMassage.find((s) => s.time === "12:00")?.reason, "Blocked: Lunch", "the booking screen shows the same reason");
+      assert.deepEqual(
+        monMassage.find((s) => s.time === "12:00"),
+        { time: "12:00", free: false, reason: soft.reason, canOverride: true, code: "turnaround_into_blockout" },
+        "the booking screen marks it as it marks the closing zone",
+      );
+      assert.deepEqual(monMassage.find((s) => s.time === "12:30"), { time: "12:30", free: false, reason: "Blocked: Lunch" });
       // The lead engine: a 45-minute sports-massage consultation is offered at 14:00, the minute lunch ends.
       setKey("consultation_minutes", 45);
       setKey("consultation_granularity_minutes", 15);

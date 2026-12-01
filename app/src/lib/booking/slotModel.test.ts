@@ -82,6 +82,7 @@ assert.equal(onGrid("9:00"), false, "only HH:mm counts");
 // Times staff can book past a rule.
 assert.equal(overrideLabel("day_limit"), "Over limit");
 assert.equal(overrideLabel("near_closing"), "Too close to closing");
+assert.equal(overrideLabel("turnaround_into_blockout"), "Too close to a block-out");
 assert.equal(overrideLabel(undefined), "Over limit");
 assert.equal(freeTimesNote(3, 2), "", "free times: nothing to add");
 assert.equal(freeTimesNote(0, 2), " No free times. Times past a limit can still be booked.", "does not contradict the times shown");

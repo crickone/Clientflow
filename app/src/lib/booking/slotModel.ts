@@ -99,10 +99,13 @@ export function onGrid(hm: string, stepMinutes = BOOKING_STEP_MINUTES): boolean 
 
 /**
  * The short label on a time staff can still book past a rule
- * (the Booking rules' `canOverride`): a full daily limit or the closing rule.
+ * (the Booking rules' `canOverride`): a full daily limit, the closing rule, or a
+ * turnaround that runs into a block-out.
  */
 export function overrideLabel(code: string | undefined): string {
-  return code === "near_closing" ? "Too close to closing" : "Over limit";
+  if (code === "near_closing") return "Too close to closing";
+  if (code === "turnaround_into_blockout") return "Too close to a block-out";
+  return "Over limit";
 }
 
 /** What the hint under the times adds about free times, given how many are free and how many can be booked anyway. */

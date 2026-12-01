@@ -15,10 +15,11 @@ export interface OverlapCheckResult {
   reason?: string;
   /**
    * Set on a refusal staff may override ("Book anyway"): a full daily limit
-   * ("day_limit") or a turnaround that runs past closing ("near_closing").
-   * Absent on every other refusal. Adonis never overrides.
+   * ("day_limit"), a turnaround that runs past closing ("near_closing") or
+   * into a block-out ("turnaround_into_blockout"). Absent on every other
+   * refusal. Adonis never overrides.
    */
-  code?: "day_limit" | "near_closing";
+  code?: "day_limit" | "near_closing" | "turnaround_into_blockout";
   canOverride?: true;
 }
 
@@ -41,7 +42,7 @@ export function checkBookingSlot(
 ): OverlapCheckResult {
   const verdict = check(dayPlan(dateIso), { start: startTime, durationMinutes, therapyIds, excludeAppointmentId, override: opts.override });
   if (verdict.ok) return { ok: true };
-  if (verdict.canOverride && (verdict.code === "day_limit" || verdict.code === "near_closing")) {
+  if (verdict.canOverride && (verdict.code === "day_limit" || verdict.code === "near_closing" || verdict.code === "turnaround_into_blockout")) {
     return { ok: false, reason: verdict.reason, code: verdict.code, canOverride: true };
   }
   return { ok: false, reason: verdict.reason };
