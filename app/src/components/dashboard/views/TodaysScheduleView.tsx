@@ -6,6 +6,10 @@ import { formatTime } from "@/lib/utils";
 export interface ScheduleItem {
   id: number;
   startTime: string;
+  /** "HH:mm"; may be empty on older rows. */
+  endTime: string;
+  /** The treatments' default lengths added up, for a row with no end time. */
+  durationMinutes: number;
   status: string;
   clientName: string;
   therapies: { id: number; name: string; colourHex: string }[];
@@ -15,8 +19,9 @@ export interface ScheduleItem {
  * Appointments today on the clinic Dashboard: a heading with how many are
  * booked, then one row per appointment in time order, drawn like the gym's
  * class rows (DayRow): time, client, treatments under the name, status on
- * the right in plain words. The next one still to come is marked; finished
- * ones are dimmed. Each opens the appointment. No box around it.
+ * the right in plain words. The next one not yet started is marked; finished
+ * ones (status, or end time gone by) are dimmed; one under way stays plain.
+ * Each opens the appointment. No box around it.
  *
  * On a phone at the top of the tab the next appointment comes first, then
  * Needs attention, then the rest still to come (TodayList); the ones already

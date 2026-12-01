@@ -145,15 +145,16 @@ export const OVERVIEW_WIDGETS = {
       );
       return todays.map((a) => {
         const therapyIds: number[] = JSON.parse(a.therapyIds || "[]");
+        const therapies = therapyIds.map((id) => therapyMap.get(id)).filter((t) => !!t);
         return {
           id: a.id,
           startTime: a.startTime,
+          endTime: a.endTime ?? "",
+          // Only used when the row has no end time: the treatments' lengths added up.
+          durationMinutes: therapies.reduce((n, t) => n + (t.defaultDurationMinutes ?? 0), 0),
           status: a.status,
           clientName: clients.get(a.clientId) ?? "Unknown client",
-          therapies: therapyIds
-            .map((id) => therapyMap.get(id))
-            .filter(Boolean)
-            .map((t) => ({ id: t!.id, name: t!.name, colourHex: t!.colourHex })),
+          therapies: therapies.map((t) => ({ id: t.id, name: t.name, colourHex: t.colourHex })),
         };
       });
     },
