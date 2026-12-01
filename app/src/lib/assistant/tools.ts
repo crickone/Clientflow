@@ -343,17 +343,9 @@ const LEGACY_WRITE_META: Record<string, WriteToolMeta> = {
   // Scheduling (tools.schedule.ts): booking a post or a send commits the
   // business to a time, and cancelling undoes a commitment, so all three are
   // gated. list_schedule is a read.
-  schedule_social_post: { label: "Schedule social post", summarize: ({ v }) => { const when = parseWhen(v("when")); return `Schedule ${v("name") ? `"${v("name")}"` : `post #${v("postId") || "?"}`} to go out${when ? ` on ${formatDublin(when.getTime())}` : " on social"}`; } },
-  publish_social_post: { label: "Publish social post now", summarize: ({ v }) => `Post ${v("name") ? `"${v("name")}"` : `design #${v("postId") || "?"}`} to social now` },
-  schedule_email_campaign: { label: "Schedule email send", summarize: ({ v }) => { const when = parseWhen(v("when")); return `Send ${v("name") ? `"${v("name")}"` : `email campaign #${v("emailCampaignId") || "?"}`}${when ? ` on ${formatDublin(when.getTime())}` : " at the scheduled time"}`; } },
-  edit_website_text: { label: "Edit website text", summarize: ({ v }) => `Change wording on ${v("path") || "a page"}: "${(v("find") || "").slice(0, 40)}" -> "${(v("replace") || "").slice(0, 40)}"` },
-  replace_website_image: { label: "Replace website image", summarize: ({ v }) => `Replace an image on ${v("path") || "a page"} with ${v("source") === "content-studio" ? "Content Studio" : "website"} image #${v("imageId") || "?"}` },
   // A new page is a copy of an existing one with text/image swaps (never
   // model-authored markup) and is created unpublished; publishing it is the
   // separate, also-gated step that puts it in front of the public.
-  create_website_page: { label: "Create website page", summarize: ({ v, input }) => { const n = Array.isArray(input.textChanges) ? input.textChanges.length : 0; const m = Array.isArray(input.imageChanges) ? input.imageChanges.length : 0; return `Create the page ${v("path") || "(new page)"}${v("title") ? ` "${v("title")}"` : ""} as an unpublished copy of ${v("copyFrom") || "an existing page"}${n ? `, ${n} wording change${n === 1 ? "" : "s"}` : ""}${m ? `, ${m} new image${m === 1 ? "" : "s"}` : ""}`; } },
-  publish_website_page: { label: "Publish website page", summarize: ({ v }) => `Put ${v("path") || "a page"} live on the website` },
-  schedule_blog_post: { label: "Schedule blog post", summarize: ({ v }) => { const when = parseWhen(v("when")); return `Put blog post #${v("postId") || "?"} live${when ? ` on ${formatDublin(when.getTime())}` : " at the scheduled time"}`; } },
   // Ads manager (tools.ads.ts): saving a draft leaves a row; launching,
   // resuming and budget changes spend the business's own ad money. The 3
   // reads (list_ad_campaigns, search_ad_audience, get_ad_results) are absent.
@@ -372,7 +364,6 @@ const LEGACY_WRITE_META: Record<string, WriteToolMeta> = {
   link_ad_campaign: { label: "Link Meta campaign to a campaign", summarize: ({ v, input }) => { const meta = v("metaCampaignName") ? `"${v("metaCampaignName")}"` : `#${v("metaCampaignId") || "?"}`; const camp = v("campaignName") ? `"${v("campaignName")}"` : `campaign #${v("campaignId") || "?"}`; return input.unlink === true || input.campaignId === null ? `Unlink Meta campaign ${meta} from its campaign` : `Link Meta campaign ${meta} to ${camp} so its leads and spend show there`; } },
   set_offer_sale_dates: { label: "Change sale dates", summarize: ({ v }) => { const parts: string[] = []; const end = parseWhen(v("saleEndsAt")); const start = parseWhen(v("saleStartsAt")); if (start) parts.push(`starts ${formatDublin(start.getTime())}`); if (end) parts.push(`ends ${formatDublin(end.getTime())}`); if (v("useByDate")) parts.push(`use by ${v("useByDate")}`); return `Change the sale on campaign #${v("campaignId") || "?"}: ${parts.join(", ") || "?"}`; } },
   set_offers_on_sale: { label: "Offers on or off sale", summarize: ({ v, input }) => `${input.onSale === true ? "Put" : "Take"} every offer on campaign #${v("campaignId") || "?"} ${input.onSale === true ? "on sale" : "off sale"}` },
-  cancel_scheduled_item: { label: "Cancel scheduled item", summarize: ({ v }) => `Cancel the scheduled ${v("kind") || "item"}${v("name") ? ` "${v("name")}"` : ""}` },
 
   // Operations agent (Operations Task 1): WhatsApp send to a CLIENT (distinct
   // from the sales agent's lead-scoped send_whatsapp above) — gated. The 2 read
@@ -1043,8 +1034,8 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   ...POSTS_TOOLS,
 
   // ── Scheduling: book posts and email sends for a time, see the schedule. ──
-  ...legacy(SCHEDULE_TOOLS),
-  ...legacy(WEBSITE_TOOLS),
+  ...SCHEDULE_TOOLS,
+  ...WEBSITE_TOOLS,
 
   // ── Files the operator attached in the chat: read a spreadsheet or text file,
   //    or copy a program spreadsheet into a create_workout_program card. ──
@@ -1173,18 +1164,6 @@ async function legacyExecute(
         return { text: createForm(ctx, input) };
       case "load_skill":
         return loadSkillTool(ctx, ctx.agentKey ?? "orchestrator", input);
-      case "schedule_social_post":
-        return scheduleSocialPostTool(ctx, input);
-      case "publish_social_post":
-        return await publishSocialPostTool(ctx, input);
-      case "schedule_email_campaign":
-        return scheduleEmailCampaignTool(ctx, input);
-      case "schedule_blog_post":
-        return scheduleBlogPostTool(ctx, input);
-      case "cancel_scheduled_item":
-        return cancelScheduledItemTool(ctx, input);
-      case "list_schedule":
-        return listScheduleTool(ctx, input);
       case "get_social_metrics":
         return await getSocialMetricsTool(ctx, input);
       case "get_google_metrics":
@@ -1239,20 +1218,6 @@ async function legacyExecute(
         return await readAttachedFileTool(ctx, input);
       case "draft_program_from_file":
         return await draftProgramFromFileTool(ctx, input, { summarize: (n, i) => summarizeToolAction(n, i) });
-      case "list_website_pages":
-        return listWebsitePagesTool(ctx, input);
-      case "read_website_page":
-        return readWebsitePageTool(ctx, input);
-      case "list_website_images":
-        return listWebsiteImagesTool(ctx);
-      case "edit_website_text":
-        return editWebsiteTextTool(ctx, input);
-      case "replace_website_image":
-        return await replaceWebsiteImageTool(ctx, input);
-      case "create_website_page":
-        return await createWebsitePageTool(ctx, input);
-      case "publish_website_page":
-        return publishWebsitePageTool(ctx, input);
       case "list_no_shows":
         return listNoShowsTool(ctx, input);
       case "list_lapsed_members":
