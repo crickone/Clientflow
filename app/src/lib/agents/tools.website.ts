@@ -1,7 +1,5 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
-
 import { db, schema } from "@/lib/db";
 import { listPages, getPageByPath, setPageStatus } from "@/lib/cms/pages";
 import { getBlock } from "@/lib/cms/blocks";
@@ -25,6 +23,7 @@ import {
 import { resolveSite } from "@/lib/agents/tools.marketing";
 import { getAppBaseUrl } from "@/lib/appUrl";
 import type { ToolContext, ToolResult } from "@/lib/agents/toolKit";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
 /**
  * Editing a client's own website from the chat.
@@ -300,23 +299,26 @@ const previewUrlFor = (siteSlug: string, path: string) => `${getAppBaseUrl()}/si
 
 // ─── Tool schemas ────────────────────────────────────────────────────────────
 
-export const WEBSITE_TOOLS: Anthropic.Tool[] = [
-  {
+export const WEBSITE_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "list_website_pages",
     description:
       "List the pages of the business's website, with their paths and whether each one can be edited from here. Use before any website edit so you name a page that exists.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         siteId: { type: "integer", description: "Optional: which website, when the business has more than one." },
       },
     },
-  },
-  {
+    category: "content",
+    stepLabel: "Checking the website",
+    run: (ctx, input) => listWebsitePagesTool(ctx, input),
+  }),
+  defineTool({
     name: "read_website_page",
     description:
       "Read one page of the website: its wording with the markup stripped out, and every image on it with its current source and alt text. Use this to find the exact phrase or image the operator means before calling an edit tool.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", description: "The page's path, e.g. / or /about (from list_website_pages)." },
@@ -324,18 +326,24 @@ export const WEBSITE_TOOLS: Anthropic.Tool[] = [
       },
       required: ["path"],
     },
-  },
-  {
+    category: "content",
+    stepLabel: "Reading the page",
+    run: (ctx, input) => readWebsitePageTool(ctx, input),
+  }),
+  defineTool({
     name: "list_website_images",
     description:
       "List every image the business can put on its website: the ones already used on the site, and its whole Content Studio photo library. Each has an id — pass it as imageId to replace_website_image. Use this to offer the operator real choices rather than guessing what photographs exist.",
-    input_schema: { type: "object", properties: {} },
-  },
-  {
+    inputSchema: { type: "object", properties: {} },
+    category: "content",
+    stepLabel: "Checking the images",
+    run: (ctx) => listWebsiteImagesTool(ctx),
+  }),
+  defineTool({
     name: "edit_website_text",
     description:
       "Change wording on a website page by replacing an exact piece of text with new text. `find` must appear EXACTLY ONCE on the page and must be copied verbatim from read_website_page — if it appears twice or not at all the edit is refused, so quote enough surrounding words to be unique. This cannot add or change any markup: it swaps text for text. Show the operator the before and after and only call this once they approve it.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", description: "The page's path, e.g. / or /about." },
@@ -345,12 +353,15 @@ export const WEBSITE_TOOLS: Anthropic.Tool[] = [
       },
       required: ["path", "find", "replace"],
     },
-  },
-  {
+    category: "content",
+    write: { label: "Edit website text", summarize: ({ v }) => `Change wording on ${v("path") || "a page"}: "${(v("find") || "").slice(0, 40)}" -> "${(v("replace") || "").slice(0, 40)}"` },
+    run: (ctx, input) => editWebsiteTextTool(ctx, input),
+  }),
+  defineTool({
     name: "replace_website_image",
     description:
       "Swap one image on a website page for a different image from the media library. Identify the image by its current src (from read_website_page) and give the library image's id (from list_website_images). The new image keeps the old one's position, size and styling — only the picture changes.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", description: "The page's path, e.g. / or /about." },
@@ -366,12 +377,18 @@ export const WEBSITE_TOOLS: Anthropic.Tool[] = [
       },
       required: ["path", "currentSrc", "imageId", "source"],
     },
-  },
-  {
+    category: "content",
+    write: { label: "Replace website image", summarize: ({ v }) => `Replace an image on ${v("path") || "a page"} with ${v("source") === "content-studio" ? "Content Studio" : "website"} image #${v("imageId") || "?"}` },
+    run: (ctx, input) => replaceWebsiteImageTool(ctx, input),
+  }),
+  // A new page is a copy of an existing one with text/image swaps (never
+  // model-authored markup) and is created unpublished; publishing it is the
+  // separate, also-gated step that puts it in front of the public.
+  defineTool({
     name: "create_website_page",
     description:
       "Add a NEW page to the website by copying an existing page's design and changing its words and pictures. The new page keeps the copied page's layout, styling, navbar, footer and animations exactly; only the text and images you list change. It is created UNPUBLISHED — the public cannot see it until publish_website_page — and the result includes a preview link for the operator. Workflow: list_website_pages, pick the page whose layout best fits, read_website_page on it, then plan EVERY wording change (headings, paragraphs, button labels, the page's own title text) so nothing about the old topic is left behind, and choose images with list_website_images. Show the operator the plan (new address, title, what each section will say) and only call this once they approve. Each `find` must appear exactly once in the copied page, copied verbatim from read_website_page; changes apply in order, so a later find is matched against the text after earlier changes. This cannot add or remove sections or change the layout. It also does not add the page to the site's menu.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         copyFrom: { type: "string", description: "Path of the existing page whose design to copy, e.g. /massage (from list_website_pages)." },
@@ -408,12 +425,15 @@ export const WEBSITE_TOOLS: Anthropic.Tool[] = [
       },
       required: ["copyFrom", "path", "title", "textChanges"],
     },
-  },
-  {
+    category: "content",
+    write: { label: "Create website page", summarize: ({ v, input }) => { const n = Array.isArray(input.textChanges) ? input.textChanges.length : 0; const m = Array.isArray(input.imageChanges) ? input.imageChanges.length : 0; return `Create the page ${v("path") || "(new page)"}${v("title") ? ` "${v("title")}"` : ""} as an unpublished copy of ${v("copyFrom") || "an existing page"}${n ? `, ${n} wording change${n === 1 ? "" : "s"}` : ""}${m ? `, ${m} new image${m === 1 ? "" : "s"}` : ""}`; } },
+    run: (ctx, input) => createWebsitePageTool(ctx, input),
+  }),
+  defineTool({
     name: "publish_website_page",
     description:
       "Put an unpublished page live on the website, so the public can visit it. Use after create_website_page once the operator has looked at the preview and said it is ready. Only call this with the operator's go-ahead.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", description: "The page's path, e.g. /gift-vouchers." },
@@ -421,7 +441,10 @@ export const WEBSITE_TOOLS: Anthropic.Tool[] = [
       },
       required: ["path"],
     },
-  },
+    category: "content",
+    write: { label: "Publish website page", summarize: ({ v }) => `Put ${v("path") || "a page"} live on the website` },
+    run: (ctx, input) => publishWebsitePageTool(ctx, input),
+  }),
 ];
 
 // ─── Executors ───────────────────────────────────────────────────────────────

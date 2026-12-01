@@ -31,7 +31,7 @@ const OPTIMAL_HEALTH: Record<string, MessageInput[]> = {
     m(
       "whatsapp",
       null,
-      "Hi [FIRST_NAME], thanks for getting in touch with Optimal Health. We offer hyperbaric oxygen (HBOT), infrared, PEMF and massage at Ard Gaoithe Business Park, Clonmel, with free parking. What would you like help with? Reply with a good time and we'll ring you, or call us on [BUSINESS_PHONE].",
+      "Hi [FIRST_NAME], it's Sandra from Optimal Health. Thanks for getting in touch! Are you looking to book in for a session? Let me know which treatment you're interested in and what day suits, and I'll get you booked in. Or give us a ring on [BUSINESS_PHONE] if that's easier.",
     ),
     m(
       "email",

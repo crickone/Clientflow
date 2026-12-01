@@ -1,7 +1,5 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
-
 import { boundTenantId, resolveCurrentTenant } from "@/lib/db/tenant";
 import { scheduleRedraft } from "@/lib/inbox/redraft";
 import {
@@ -16,6 +14,7 @@ import {
 } from "@/lib/therapies/bulk";
 import { applyBulkTherapyUpdate, loadTherapyRows, previewBulkUpdate, therapyNoun } from "@/lib/therapies/bulkApply";
 import type { ToolContext, ToolResult } from "@/lib/agents/toolKit";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
 /**
  * Adonis changes several treatments at once (Settings > treatments, Edit
@@ -25,7 +24,7 @@ import type { ToolContext, ToolResult } from "@/lib/agents/toolKit";
  * the approval gate, and the card lists the treatments and each change.
  *
  * What the operator approves is frozen. When the call is proposed, the gate
- * runs freezeUpdateTherapies (WRITE_TOOL_META.freeze in assistant/tools),
+ * runs freezeUpdateTherapies (the definition's write.freeze below),
  * which adds `expected` to the pending input: the matched treatments' ids,
  * names and the values the change touches. The card is built from that
  * input, and on approval the tool refuses unless the selector still matches
@@ -35,12 +34,12 @@ import type { ToolContext, ToolResult } from "@/lib/agents/toolKit";
  * a custom start pattern is startEvery + startingAt, the standard gap is
  * gapStandard, and each price change has its own field.
  */
-export const THERAPY_TOOLS: Anthropic.Tool[] = [
-  {
+export const THERAPY_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "update_therapies",
     description:
       "Change several treatments at once: start times, gap after each session, who it needs, price, session length, active. Pick them with nameContains (e.g. \"massage\" for every massage) and/or therapyIds. Only the fields in `set` change; everything else stays as it is. Refuses when nothing matches, and on approval when the treatments changed since it was suggested.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         therapyIds: { type: "array", items: { type: "integer" }, description: "Treatment ids. With nameContains, only treatments matching both." },
@@ -65,7 +64,10 @@ export const THERAPY_TOOLS: Anthropic.Tool[] = [
       },
       required: ["set"],
     },
-  },
+    category: "appointments",
+    write: { label: "Change treatments", summarize: ({ input }) => summarizeUpdateTherapies(input), freeze: freezeUpdateTherapies },
+    run: (ctx, input) => updateTherapiesTool(ctx, input),
+  }),
 ];
 
 const fail = (error: string, extra?: object): ToolResult => ({ text: JSON.stringify({ error, ...extra }) });
@@ -95,7 +97,7 @@ function tenantInScope(): boolean {
 }
 
 /**
- * The approval gate's freeze step (WRITE_TOOL_META.freeze): the pending
+ * The approval gate's freeze step (write.freeze): the pending
  * input plus `expected`, a snapshot of the treatments the selector matches
  * now. Any `expected` the model sent is dropped. With no tenant, or a
  * selector that does not resolve, the input goes back without `expected`,

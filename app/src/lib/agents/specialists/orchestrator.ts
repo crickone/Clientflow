@@ -1,5 +1,4 @@
-import { conciergeToolSlice } from "@/lib/assistant/tools";
-import { MAP_TOOL_NAMES } from "@/lib/adonisMap/names";
+import { TOOL_DEFINITIONS } from "@/lib/assistant/tools";
 import { CUSTOMER_MESSAGE_RULES } from "@/lib/ai/messageStyle";
 
 /**
@@ -8,121 +7,23 @@ import { CUSTOMER_MESSAGE_RULES } from "@/lib/ai/messageStyle";
  * historical/routing reasons, but there is no routing anymore: Adonis does
  * every job directly with its own tools, in one `runAgentTurn`.
  *
- * ── HISTORY (why this file looks the way it does) ──────────────────────────
- * Adonis used to be a PURE ROUTER whose only tools were four `delegate_to_*`
- * tools; every request cost 2-3 sequential model turns (route -> a Sales/
- * Marketing/Operations/Concierge specialist works -> orchestrator summarises).
- * The Adonis-merge task collapsed that into one working agent, and the
- * follow-up single-agent cleanup then RETIRED the specialist agents entirely:
- * their `AGENT_CATALOG` cards, their `specialists/{sales,marketing,operations}.ts`
- * spec files, the whole `delegate_to_*` / `delegateTo` delegation subsystem
- * (`tools.orchestrator.ts`), and the Concierge delegate are all gone. What
- * those specialists actually contributed — their TOOL LISTS — now lives here,
- * inline, as the three domain groups below. Adonis's tool set is the
- * deduplicated union of the general assistant's own toolkit
- * (`conciergeToolSlice`, @/lib/assistant/tools) and those three groups.
+ * Adonis has every tool definition (TOOL_DEFINITIONS, @/lib/assistant/tools),
+ * in list order. Per-account scoping happens elsewhere: the chat route drops
+ * the business map tools while the adonis_map flag is off and the tools the
+ * operator switched off (lib/agents/chatAgent.ts).
  *
- * ── THE THREE DOMAIN TOOL GROUPS ───────────────────────────────────────────
- * Kept as named, commented groups (rather than one flat list) purely for
- * readability — 30-odd tools are easier to reason about grouped by what they
- * do. They are NOT separate agents; they are just how Adonis's domain tools
- * are organised. Overlap between groups (e.g. `get_client`, `business_overview`,
- * `send_client_email` appear in more than one) is fine — the union dedups.
- */
-const LEAD_TOOLS = [
-  "list_leads", "get_lead_health", "get_client",
-  "draft_lead_reply", "send_client_email", "send_whatsapp", "send_dm_reply",
-  "set_lead_stage", "log_lead_touch", "create_calendar_event",
-] as const;
-
-const MARKETING_TOOLS = [
-  "list_blog_posts", "draft_blog_post", "save_blog_post",
-  "publish_blog_post", "draft_carousel", "business_overview",
-  // Campaign Engine Slice 1: the campaign-kit build loop.
-  "plan_campaign", "create_campaign", "draft_campaign_asset",
-  "approve_campaign_asset", "launch_campaign", "get_campaign",
-  // How a campaign is doing: the figures its campaign page shows.
-  "get_campaign_results",
-  // Social posts from the chat: designed in Content Studio, exported as a zip.
-  "create_social_post", "list_social_posts", "export_social_posts",
-  // Scheduling: posts, email sends and blog posts booked for a time; the
-  // schedule itself.
-  "schedule_social_post", "publish_social_post", "schedule_email_campaign", "schedule_blog_post",
-  "cancel_scheduled_item", "list_schedule",
-  // The client's own website: read a page, change wording, swap a picture,
-  // add a page as a copy of an existing one, put a page live.
-  "list_website_pages", "read_website_page", "list_website_images",
-  "edit_website_text", "replace_website_image",
-  "create_website_page", "publish_website_page",
-  // Ads manager: Facebook/Instagram ads on the business's own ad account.
-  "list_ad_campaigns", "search_ad_audience", "get_ad_results", "get_ad_account_performance",
-  // Facebook Page + Instagram numbers (read-only).
-  "get_social_metrics",
-  // Google: Business Profile + Search Console + Analytics numbers, reviews,
-  // and a public review reply (approve-gated).
-  "get_google_metrics", "list_google_reviews", "reply_to_google_review",
-  "draft_ad_campaign", "launch_ad_campaign", "set_ad_campaign_status", "set_ad_budget",
-  "add_ad_to_campaign", "add_video_ad_to_ad_set", "set_ad_placements", "create_ad",
-  "list_campaign_ads", "set_ads_status", "set_ad_end_date", "set_ad_set_conversion_event",
-  "link_ad_campaign",
-  // Offers sold on a campaign page (Sell online).
-  "list_campaign_offers", "set_offer_sale_dates", "set_offers_on_sale",
-] as const;
-
-const OPS_TOOLS = [
-  "list_no_shows", "list_lapsed_members",
-  "list_classes", "list_appointments", "get_client", "business_overview",
-  "send_client_email", "send_client_whatsapp",
-  "reschedule_appointment", "book_client_into_class",
-  // Treatments: change several at once (Settings > treatments, Edit selected).
-  "update_therapies",
-] as const;
-
-/**
- * IMPORTANT: WHY `toolNames` IS A LAZY, MEMOIZED GETTER — not a plain array computed at
- * this file's top level.
+ * HISTORY: Adonis used to be a router over Sales/Marketing/Operations/Concierge
+ * specialists reached through `delegate_to_*` tools. The specialists and the
+ * whole delegation subsystem were retired; their tools and playbooks live on
+ * here and in the tool definitions. Adonis must never regain a `delegate_to_*`
+ * tool (specialistToolSlice.test.ts pins that).
  *
- * `buildOrchestratorToolNames` calls `conciergeToolSlice`, imported from
- * @/lib/assistant/tools (tools.ts). Deferring that call into the getter body
- * (run LATER, on the first real request/test that reads `.toolNames`) keeps
- * this file completely insensitive to module-load order: by the time the
- * getter runs, the whole module graph has finished loading and every export is
- * populated. (Historically this deferral was load-BEARING: tools.ts and the
- * now-deleted tools.orchestrator.ts formed a genuine require cycle, and an
- * eager top-level call to `conciergeToolSlice` could hit a not-yet-populated
- * binding and throw "conciergeToolSlice is not a function" at boot. Removing
- * `tools.orchestrator.ts` broke that cycle — tools.ts no longer imports
- * anything that leads back here — so the eager form would likely work now too.
- * The lazy+memoized getter is kept regardless: it's correct either way, costs
- * nothing after the first call, and removes any need to reason about load order
- * again if the import graph changes.)
+ * `toolNames` is a lazy getter so this file never reads the registry while the
+ * module graph is still loading.
  */
 let cachedToolNames: string[] | undefined;
 function buildOrchestratorToolNames(): string[] {
-  if (cachedToolNames) return cachedToolNames;
-  // conciergeToolSlice's two runtime gates — scheduling mode (1:1
-  // Appointments vs group-class Timetable) and Google Drive connection —
-  // are per-TENANT concerns; this registry entry is static (computed once,
-  // shared by every tenant), so it takes the union across BOTH scheduling
-  // modes with drive connected: "list every tool that could apply, let the
-  // model + business context sort out which one fits this account".
-  const concierge = new Set<string>();
-  for (const mode of ["appointments", "timetable"] as const) {
-    for (const t of conciergeToolSlice(mode, true)) concierge.add(t.name);
-  }
-  cachedToolNames = [
-    ...new Set<string>([
-      ...concierge,
-      ...LEAD_TOOLS,
-      ...MARKETING_TOOLS,
-      ...OPS_TOOLS,
-      ...MAP_TOOL_NAMES,
-    ]),
-  ].filter((n) => !n.startsWith("delegate_to_"));
-  // ^ The delegate_to_* filter is belt-and-suspenders only now: the whole
-  // delegation subsystem is gone, so no source above can contribute one. It
-  // stays as a permanent guard — Adonis must NEVER regain a delegate_to_*
-  // tool, which would reintroduce the routing hop this design removed.
+  cachedToolNames ??= TOOL_DEFINITIONS.map((d) => d.name);
   return cachedToolNames;
 }
 

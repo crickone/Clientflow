@@ -9,6 +9,9 @@ import type { ConvMessage } from "@/lib/agents/conversationModel";
 import { firstSentence, formatDuration, groupExchanges, showFollowUps, stepRows, stepsSummary } from "./exchanges";
 import { toolLabel } from "./toolLabels";
 
+// The labels come from the tool definitions (TOOL_STEP_LABELS); a sample here.
+const LABELS = { list_leads: "Checking the pipeline" };
+
 const msgs: ConvMessage[] = [
   { role: "user", content: "Which offer is selling better?", tools: [], artifacts: [] },
   {
@@ -71,14 +74,14 @@ assert.equal(longOne.length, 140);
 assert.ok(longOne.endsWith("…"));
 assert.equal(firstSentence(""), "");
 
-assert.deepEqual(stepRows(["get_ad_results", "list_leads"], false, null).map((r) => r.state), ["done", "done"]);
-assert.deepEqual(stepRows(["list_leads"], true, "tool").map((r) => r.state), ["running"]);
-assert.deepEqual(stepRows(["list_leads"], true, null).map((r) => r.state), ["running"], "a tool with no word after it is still running");
+assert.deepEqual(stepRows(["get_ad_results", "list_leads"], false, null, LABELS).map((r) => r.state), ["done", "done"]);
+assert.deepEqual(stepRows(["list_leads"], true, "tool", LABELS).map((r) => r.state), ["running"]);
+assert.deepEqual(stepRows(["list_leads"], true, null, LABELS).map((r) => r.state), ["running"], "a tool with no word after it is still running");
 assert.deepEqual(
-  stepRows(["list_leads"], true, "writing").map((r) => [r.label, r.state]),
+  stepRows(["list_leads"], true, "writing", LABELS).map((r) => [r.label, r.state]),
   [["Checking the pipeline", "done"], ["Writing the answer", "running"]],
 );
-assert.deepEqual(stepRows([], true, "writing"), [], "no steps for an answer that used no tools");
+assert.deepEqual(stepRows([], true, "writing", LABELS), [], "no steps for an answer that used no tools");
 
 assert.equal(formatDuration(6200), "6.2s");
 assert.equal(formatDuration(0), "0.0s");
@@ -89,12 +92,12 @@ assert.equal(stepsSummary(null, 2), "Done, 2 steps");
 assert.equal(stepsSummary(1000, 0), "Done in 1.0s");
 assert.equal(stepsSummary(null, 0), "Done");
 
-assert.equal(toolLabel("list_leads"), "Checking the pipeline");
-assert.equal(toolLabel("some_new_tool"), "Some new tool", "unknown tools are shown in words");
-assert.equal(toolLabel("Reading business overview"), "Reading business overview", "old chats saved the label itself");
-assert.equal(toolLabel("constructor"), "constructor", "a name that is also an Object.prototype key comes back as a string");
-assert.equal(toolLabel("__proto__"), "Proto", "and so does __proto__");
-assert.equal(typeof toolLabel("toString"), "string");
+assert.equal(toolLabel("list_leads", LABELS), "Checking the pipeline");
+assert.equal(toolLabel("some_new_tool", LABELS), "Some new tool", "unknown tools are shown in words");
+assert.equal(toolLabel("Reading business overview", LABELS), "Reading business overview", "old chats saved the label itself");
+assert.equal(toolLabel("constructor", LABELS), "constructor", "a name that is also an Object.prototype key comes back as a string");
+assert.equal(toolLabel("__proto__", LABELS), "Proto", "and so does __proto__");
+assert.equal(typeof toolLabel("toString", LABELS), "string");
 
 assert.equal(showFollowUps({ isLast: true, live: false, openCards: 0 }), true, "follow-ups show under the latest finished answer");
 assert.equal(showFollowUps({ isLast: true, live: false, openCards: 1 }), false, "not while an Approve card is open in it");

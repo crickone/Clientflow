@@ -1,9 +1,9 @@
 // Run: npm test -- src/lib/agents/tools.concierge.test.ts
 //
 // Verifies `conciergeToolSlice(schedulingMode, driveConnected)` (@/lib/assistant/
-// tools) — the general assistant's tool slice, which is also half of Adonis's
-// own toolNames union (specialists/orchestrator.ts takes this slice across both
-// scheduling modes). WITHOUT any live Anthropic call, it pins that the slice:
+// tools) — the tool slice for an account's scheduling mode and Drive
+// connection, derived from each tool definition's `modes`. WITHOUT any live
+// Anthropic call, it pins that the slice:
 //   - includes general tools unconditionally (list_invoices, financial_summary,
 //     business_overview, get_client);
 //   - scopes create_appointment/cancel_appointment/reschedule_appointment to
