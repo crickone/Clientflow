@@ -8,8 +8,7 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { adCampaigns, clients } from "@/lib/db/schema";
 import { getCurrentTenant } from "@/lib/db/tenant";
-import { GRAPH_BASE, isConnectionRefused, metaApiError } from "@/lib/facebook/graph";
-import { noteGrantRefusal } from "@/lib/facebook/health";
+import { graph as metaGraph, MetaApiError, type GraphOptions } from "@/lib/facebook/graph";
 import { metaUncountedEvents, pixelFor } from "@/lib/facebook/capi";
 import { normEmail, normPhone, sha256 } from "@/lib/facebook/capiModel";
 import { controlSqlite } from "@/lib/db/control";
@@ -183,81 +182,79 @@ function requireAdAccount(adAccountId: string): AdAccountRow {
   return acct;
 }
 
-async function graph<T = Record<string, unknown>>(method: "GET" | "POST" | "DELETE", path: string, token: string, params: Record<string, unknown> = {}): Promise<T> {
-  const flat: Record<string, string> = { access_token: token };
-  for (const [k, v] of Object.entries(params)) {
-    if (v === undefined) continue;
-    flat[k] = typeof v === "string" ? v : JSON.stringify(v);
-  }
-  const qs = new URLSearchParams(flat);
-  const res =
-    method === "GET"
-      ? await metaFetch(path, `${GRAPH_BASE}/${path}?${qs}`, {})
-      : await metaFetch(path, `${GRAPH_BASE}/${path}`, { method, body: qs });
-  return readGraph<T>(res, method, path, params);
-}
+type GraphMethod = "GET" | "POST" | "DELETE";
 
 /** How long one Meta request may take before it is given up. Tests shorten it. */
 export const META_TIMEOUT = { ms: 120_000 };
 
-/** fetch with a time limit; a network failure or timeout becomes a plain AdsError. */
-async function metaFetch(path: string, url: string, init: RequestInit): Promise<Response> {
+/** The ads calls' options: this module's time limit, and a refused token marks the business's grant for reconnect. */
+function adsGraphOptions(): GraphOptions {
+  let tenantId: number | null = null;
   try {
-    return await fetch(url, { ...init, signal: AbortSignal.timeout(META_TIMEOUT.ms) });
-  } catch (e) {
-    const where = path.replace(/^act_\d+\//, "act_*/");
-    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-    console.error(`[ads] Meta request ${where} failed: ${e instanceof Error ? `${e.name} ${e.message}` : String(e)}`);
-    throw new AdsError(timedOut ? "Meta did not answer in time. Try again in a few minutes." : "Could not reach Meta. Check the connection and try again.");
+    tenantId = getCurrentTenant().id;
+  } catch {
+    // no business bound: nothing to mark
   }
+  return { timeoutMs: META_TIMEOUT.ms, ...(tenantId !== null ? { connection: { grantOf: tenantId } } : {}) };
+}
+
+async function graph<T = Record<string, unknown>>(method: GraphMethod, path: string, token: string, params: Record<string, unknown> = {}): Promise<T> {
+  const opts = adsGraphOptions();
+  return asAdsError(method, path, params, () =>
+    method === "GET" ? metaGraph.get<T>(path, token, params, opts) : method === "POST" ? metaGraph.post<T>(path, token, params, opts) : metaGraph.del<T>(path, token, params, opts),
+  );
 }
 
 /**
  * POST to Meta as multipart form data (a piece of a video upload), with the
- * same time limit and error handling as graph(). `host` is the Graph base to
- * use (video uploads go to graph-video.facebook.com).
+ * same time limit and error handling as graph(). `host` "video" is
+ * graph-video.facebook.com, where video uploads go.
  */
-async function graphMultipart<T = Record<string, unknown>>(base: string, path: string, token: string, fields: Record<string, string>, file?: { field: string; name: string; bytes: Uint8Array }): Promise<T> {
+async function graphMultipart<T = Record<string, unknown>>(host: "graph" | "video", path: string, token: string, fields: Record<string, string>, file?: { field: string; name: string; bytes: Uint8Array }): Promise<T> {
   const form = new FormData();
-  form.set("access_token", token);
   for (const [k, v] of Object.entries(fields)) form.set(k, v);
   if (file) form.set(file.field, new Blob([file.bytes as BlobPart]), file.name);
-  const res = await metaFetch(path, `${base}/${path}`, { method: "POST", body: form });
-  return readGraph<T>(res, "POST", path, fields);
+  return asAdsError("POST", path, fields, () => metaGraph.upload<T>(path, token, form, { ...adsGraphOptions(), host }));
 }
 
-/** Meta's answer, or its refusal as an AdsError (logged with the codes, never the token). */
-async function readGraph<T>(res: Response, method: "GET" | "POST" | "DELETE", path: string, params: Record<string, unknown>): Promise<T> {
-  const json = (await res.json().catch(() => ({}))) as T & {
-    error?: { message?: string; error_user_msg?: string; error_user_title?: string; code?: number; error_subcode?: number; fbtrace_id?: string; error_data?: unknown };
-  };
-  if (!res.ok || json.error) {
-    const e = json.error;
+/**
+ * A Graph call's failure as an AdsError: a timeout or network failure in
+ * plain words, a refusal with Meta's reason (logged with the codes, never
+ * the token).
+ */
+async function asAdsError<T>(method: GraphMethod, path: string, params: Record<string, unknown>, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (!(e instanceof MetaApiError)) throw e;
+    const where = path.replace(/^act_\d+\//, "act_*/");
+    if (e.kind !== "refused") {
+      const cause = e.cause instanceof Error ? e.cause : e;
+      console.error(`[ads] Meta request ${where} failed: ${cause.name} ${cause.message}`);
+      throw new AdsError(e.kind === "timeout" ? "Meta did not answer in time. Try again in a few minutes." : "Could not reach Meta. Check the connection and try again.");
+    }
     // Meta's user message often hides the reason ("There's an issue publishing
     // this ad set"); the codes say which rule or restriction it was. Logged
     // with the endpoint (never the token) so a refusal can be diagnosed.
-    const where = path.replace(/^act_\d+\//, "act_*/");
-    console.error(`[ads] Meta refused ${method} ${where}: code ${e?.code ?? "?"}/${e?.error_subcode ?? "?"} "${e?.error_user_title ?? ""}" ${e?.message ?? ""} (trace ${e?.fbtrace_id ?? "?"})`);
+    console.error(`[ads] Meta refused ${method} ${where}: code ${e.code ?? "?"}/${e.subcode ?? "?"} "${e.userTitle ?? ""}" ${e.metaMessage ?? ""} (trace ${e.fbtraceId ?? "?"})`);
     // error_data names the offending field (blame_field_specs); the request's
     // own parameter NAMES and the targeting (no token, no ids beyond Meta's)
     // show what was sent.
-    if (e?.error_data) console.error(`[ads]   error_data: ${JSON.stringify(e.error_data).slice(0, 800)}`);
+    if (e.errorData) console.error(`[ads]   error_data: ${JSON.stringify(e.errorData).slice(0, 800)}`);
     if (method !== "GET" && path.endsWith("/adsets")) {
       const sent = { ...params } as Record<string, unknown>;
       console.error(`[ads]   sent: ${JSON.stringify({ keys: Object.keys(sent), targeting: sent.targeting, optimization_goal: sent.optimization_goal, billing_event: sent.billing_event, destination_type: sent.destination_type, promoted_object: sent.promoted_object }).slice(0, 1500)}`);
     }
-    if (/dsa_(beneficiary|payor)/.test(JSON.stringify(e?.error_data ?? ""))) {
+    if (/dsa_(beneficiary|payor)/.test(JSON.stringify(e.errorData ?? ""))) {
       throw new AdsError(
         "Meta did not accept the advertiser name shown in the EU (who the ad is for and who paid). In Meta Ads Manager open the ad account's settings, set its beneficiary and payer, then launch again, or type that exact name in the Advertiser field on the Campaign step.",
       );
     }
-    // A refused token (removed app, lost access, withdrawn permission) marks
-    // the ads connection for reconnect and tells the admins.
-    const refusal = metaApiError(json, res.status, `Meta ${path} failed (${res.status}).`);
-    if (isConnectionRefused(refusal)) await noteGrantRefusal(getCurrentTenant().id, refusal).catch(() => false);
-    throw new AdsError(e?.error_user_msg || e?.message || `Meta ${path} failed (${res.status}).`);
+    // A refused token (removed app, lost access, withdrawn permission) has
+    // already marked the ads connection for reconnect (the Graph client's
+    // `connection` option) and told the admins.
+    throw new AdsError(e.message);
   }
-  return json;
 }
 
 /** The Page (and its Instagram account) ads run from: the business's posting Page. */
@@ -460,9 +457,6 @@ function libraryVideoFile(assetId: number): { name: string; file: string; filena
   return { name: asset.label || asset.originalName || `Video ${assetId}`, file, filename: asset.filename, webm };
 }
 
-/** Meta's host for video uploads in pieces. */
-const VIDEO_GRAPH_BASE = GRAPH_BASE.replace("://graph.facebook.com", "://graph-video.facebook.com");
-
 /**
  * Meta's resumable upload: start with the file size, send each piece Meta asks
  * for (read from disk one window at a time, never the whole file), then
@@ -471,7 +465,7 @@ const VIDEO_GRAPH_BASE = GRAPH_BASE.replace("://graph.facebook.com", "://graph-v
 async function uploadResumable(adAccountId: string, token: string, file: string, name: string): Promise<string> {
   const size = fs.statSync(file).size;
   const path_ = `${adAccountId}/advideos`;
-  const start = await graphMultipart<{ upload_session_id?: string; video_id?: string; start_offset?: string; end_offset?: string }>(VIDEO_GRAPH_BASE, path_, token, { upload_phase: "start", file_size: String(size) });
+  const start = await graphMultipart<{ upload_session_id?: string; video_id?: string; start_offset?: string; end_offset?: string }>("video", path_, token, { upload_phase: "start", file_size: String(size) });
   if (!start.upload_session_id || !start.video_id) throw new AdsError("Meta did not start the video upload.");
   const session = start.upload_session_id;
   let win = transferWindow(start, size);
@@ -487,17 +481,17 @@ async function uploadResumable(adAccountId: string, token: string, file: string,
       const piece = { field: "video_file_chunk", name: `${name}.part`, bytes };
       let r: { start_offset?: string; end_offset?: string };
       try {
-        r = await graphMultipart(VIDEO_GRAPH_BASE, path_, token, fields, piece);
+        r = await graphMultipart("video", path_, token, fields, piece);
       } catch (e) {
         if (!(e instanceof AdsError)) throw e;
-        r = await graphMultipart(VIDEO_GRAPH_BASE, path_, token, fields, piece);
+        r = await graphMultipart("video", path_, token, fields, piece);
       }
       win = transferWindow(r, size);
     }
   } finally {
     await fd.close();
   }
-  await graphMultipart(VIDEO_GRAPH_BASE, path_, token, { upload_phase: "finish", upload_session_id: session, title: name });
+  await graphMultipart("video", path_, token, { upload_phase: "finish", upload_session_id: session, title: name });
   return start.video_id;
 }
 

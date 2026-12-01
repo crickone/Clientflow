@@ -91,7 +91,7 @@ export interface FullLimit {
  * or null when it fits. `limits` are the ones in force that day (limitsForDay).
  */
 export function firstFullLimit(input: {
-  limits: DayLimit[];
+  limits: readonly DayLimit[];
   bookings: DayBooking[];
   therapyIds: number[];
   excludeId?: number;

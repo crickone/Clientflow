@@ -31,6 +31,7 @@ import { runWithTenant } from "@/lib/db/tenant";
 import { db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
 import { makeScratchTenant } from "@/lib/leadFlows/testing/harness";
+import { installFakeGraph, metaError } from "@/lib/facebook/fakeGraph";
 import { parseMedia, type MessageMedia } from "@/lib/inbox/mediaModel";
 import type { OutgoingFile } from "@/lib/attachments/outgoingModel";
 
@@ -47,28 +48,19 @@ function file(kind: MessageMedia["kind"], mime: string, name?: string): Outgoing
   return { media: { kind, file: `${hex}.bin`, mime, ...(name ? { name } : {}), size: bytes.length }, bytes };
 }
 
-type Posted = { json?: Record<string, unknown>; form?: FormData; url: string };
+/** What reached the fake Meta: a JSON body, or a multipart form's text fields (its file part beside them). */
+type Posted = { json?: Record<string, unknown>; form?: Record<string, string>; path: string; token: string | null; timeoutMs: number };
 let posted: Posted[] = [];
 let refuseMime = "";
 let stall = false;
 let seq = 0;
-globalThis.fetch = (async (url: string, init: RequestInit) => {
-  const p: Posted = { url: String(url) };
-  if (stall) {
-    // Never answers; only the caller's timeout signal ends it.
-    return new Promise<Response>((_resolve, reject) => {
-      init.signal?.addEventListener("abort", () => reject(init.signal!.reason));
-    });
-  }
-  if (init.body instanceof FormData) p.form = init.body;
-  else p.json = JSON.parse(String(init.body));
-  const mime = p.form ? (p.form.get("filedata") as File).type : "";
-  if (refuseMime && mime === refuseMime) {
-    return new Response(JSON.stringify({ error: { message: "(#100) Upload attachment failure." } }), { status: 400 });
-  }
-  posted.push(p);
-  return new Response(JSON.stringify({ recipient_id: "psid-1", message_id: `mid.${++seq}` }), { status: 200 });
-}) as typeof fetch;
+installFakeGraph((call) => {
+  // Never answers; only the client's time limit ends it.
+  if (stall) return new Promise(() => undefined);
+  if (refuseMime && call.file?.field === "filedata" && call.file.type === refuseMime) return metaError(null, "(#100) Upload attachment failure.");
+  posted.push({ path: call.path, token: call.token, timeoutMs: call.timeoutMs, json: call.json as Record<string, unknown> | undefined, form: call.file ? call.params : undefined });
+  return { recipient_id: "psid-1", message_id: `mid.${++seq}` };
+});
 
 (async () => {
   const { dmAttachmentForm, dmAttachmentUrlBody, dmSendRefusal, sendDm } = await import("./dm");
@@ -123,7 +115,7 @@ globalThis.fetch = (async (url: string, init: RequestInit) => {
       // Text only: JSON as before.
       const t = await sendDm({ subjectType: "lead", subjectId: lead.id, text: "Hello" });
       ok(posted.length === 1 && !!posted[0].json && (posted[0].json.message as { text: string }).text === "Hello" && posted[0].json.messaging_type === "RESPONSE", "text: JSON body, RESPONSE");
-      ok(posted[0].url.includes("/page-1/messages?") && posted[0].url.includes("access_token=page-token-test"), "text: the page's messages endpoint with its token");
+      ok(posted[0].path === "page-1/messages" && posted[0].token === "page-token-test", "text: the page's messages endpoint with its token");
       ok(t.channel === "messenger" && t.failed.length === 0 && rows().length === 1 && rows()[0].media === null && rows()[0].status === "sent", "text: one row, as before");
 
       // Text and two files.
@@ -133,8 +125,9 @@ globalThis.fetch = (async (url: string, init: RequestInit) => {
       const r = await sendDm({ subjectType: "lead", subjectId: lead.id, text: "Here you go", attachments: [pdf, photo] });
       const after = rows().slice(1);
       ok(posted.length === 3 && !!posted[0].json && !!posted[1].form && !!posted[2].form, "text as JSON, then each file as multipart");
-      ok(posted.every((p) => p.url.includes("/page-1/messages?")), "files go to the same endpoint");
-      ok(JSON.parse(String(posted[1].form!.get("message"))).attachment.type === "file" && JSON.parse(String(posted[2].form!.get("message"))).attachment.type === "image", "types follow the files");
+      ok(posted.every((p) => p.path === "page-1/messages"), "files go to the same endpoint");
+      ok(posted.every((p) => p.timeoutMs === 60_000), "text and files may each take a minute");
+      ok(JSON.parse(String(posted[1].form!.message)).attachment.type === "file" && JSON.parse(String(posted[2].form!.message)).attachment.type === "image", "types follow the files");
       ok(after.length === 3 && after[0].media === null && parseMedia(after[1].media)[0]?.name === "price-list.pdf" && parseMedia(after[2].media)[0]?.file === photo.media.file, "three rows, media on the file rows");
       ok(after.every((x) => x.status === "sent" && x.channel === "messenger" && x.providerMessageId?.startsWith("mid.")), "all sent with Meta's ids");
       ok(r.messageId === after[0].id && r.failed.length === 0, "returns the text's row");
@@ -168,7 +161,7 @@ globalThis.fetch = (async (url: string, init: RequestInit) => {
       await assert.rejects(() => sendDm({ subjectType: "lead", subjectId: lead.id, aiGenerated: true, attachments: [file("image", "image/png", "a.png")] }), /written by a person/);
       ok(posted.length === 0, "past 24h, AI: no file sent");
       await sendDm({ subjectType: "lead", subjectId: lead.id, attachments: [file("image", "image/png", "a.png")] });
-      ok(posted.length === 1 && posted[0].form!.get("messaging_type") === "MESSAGE_TAG" && posted[0].form!.get("tag") === "HUMAN_AGENT", "past 24h, approved person: the file goes with the HUMAN_AGENT tag");
+      ok(posted.length === 1 && posted[0].form!.messaging_type === "MESSAGE_TAG" && posted[0].form!.tag === "HUMAN_AGENT", "past 24h, approved person: the file goes with the HUMAN_AGENT tag");
 
       db.update(schema.socialContacts).set({ lastInboundAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) }).run();
       posted = [];
@@ -190,8 +183,16 @@ globalThis.fetch = (async (url: string, init: RequestInit) => {
       const realTimeout = AbortSignal.timeout;
       AbortSignal.timeout = () => realTimeout.call(AbortSignal, 20);
       stall = true;
+      // AbortSignal.timeout's timer does not hold the process open; the server's does not need it to.
+      const keepAlive = setInterval(() => undefined, 1000);
       const beforeStall = rows().length;
       await assert.rejects(() => sendDm({ subjectType: "lead", subjectId: lead.id, attachments: [file("image", "image/png", "slow.png")] }), /slow\.png: Messenger took more than a minute/);
+      await assert.rejects(
+        () => sendDm({ subjectType: "lead", subjectId: lead.id, text: "Still there?" }),
+        (e: Error) => e.message === "Messenger took more than a minute to take the message. Check the conversation before you send it again.",
+        "a stalled text send: the same plain reason",
+      );
+      clearInterval(keepAlive);
       stall = false;
       AbortSignal.timeout = realTimeout;
       ok(rows().length === beforeStall, "timed out: nothing stored");

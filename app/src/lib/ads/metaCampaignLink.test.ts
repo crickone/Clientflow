@@ -41,6 +41,7 @@ function ok(name: string, cond: boolean) {
   const { metaSpendForTenant } = requireLocal("../campaigns/metaSpend") as typeof import("../campaigns/metaSpend");
   const link = requireLocal("./campaignLink") as typeof import("./campaignLink");
   const { getAdCampaign, setAdCampaignMarketingCampaign } = requireLocal("./service") as typeof import("./service");
+  const { installFakeGraph, metaError } = requireLocal("../facebook/fakeGraph") as typeof import("../facebook/fakeGraph");
 
   const slug = "meta-campaign-link-test";
   const PAGE = "mcl-page";
@@ -69,35 +70,28 @@ function ok(name: string, cond: boolean) {
     "700": { id: "700", name: "Lead form from Ads Manager", account_id: "77", objective: "OUTCOME_LEADS" },
     "900": { id: "900", name: "Not ours", account_id: "99", objective: "OUTCOME_LEADS" },
   };
-  const posts: string[] = [];
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input));
-    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-    if (init?.method === "POST") {
-      posts.push(url.pathname);
-      return json({ success: true });
-    }
-    const parts = url.pathname.split("/").filter(Boolean);
-    const id = parts[1];
-    const edge = parts[2];
-    if (id === "act_77" && edge === "ads") return json({ data: [{ id: "7001", campaign_id: "700", creative: { object_story_spec: { link_data: { message: "x" } } } }] });
-    if (id === "act_77" && edge === "insights") return json({ data: [{ ad_id: "7001", spend: "12.50" }] });
+  const meta = installFakeGraph((call) => {
+    const [id, edge] = call.path.split("/");
+    if (call.path === "act_77/ads") return { data: [{ id: "7001", campaign_id: "700", creative: { object_story_spec: { link_data: { message: "x" } } } }] };
+    if (call.path === "act_77/insights") return { data: [{ ad_id: "7001", spend: "12.50" }] };
     if (id.startsWith("lf-")) {
-      return json({
+      return {
         id,
         created_time: "2026-11-30T10:00:00+0000",
         campaign_id: "700",
         campaign_name: "Lead form from Ads Manager",
         ad_id: "7001",
         field_data: [{ name: "full_name", values: ["Form Person"] }, { name: "email", values: [`${id}@example.test`] }],
-      });
+      };
     }
     const o = objects[id];
-    if (!o || edge) return json({ error: { message: "Unsupported get request", code: 100 } }, 400);
-    const wanted = (url.searchParams.get("fields") ?? "").split(",");
-    if (wanted.some((f) => f && !(f in o))) return json({ error: { message: "nonexisting field", code: 100 } }, 400);
-    return json(Object.fromEntries(Object.entries(o).filter(([k]) => wanted.includes(k))));
-  }) as typeof fetch;
+    if (!o || edge) return metaError(100, "Unsupported get request");
+    const wanted = (call.params.fields ?? "").split(",");
+    if (wanted.some((f) => f && !(f in o))) return metaError(100, "nonexisting field");
+    return Object.fromEntries(Object.entries(o).filter(([k]) => wanted.includes(k)));
+  });
+  meta.on("POST", /.*/, { success: true });
+  const posted = () => meta.calls.filter((c) => c.method !== "GET").length;
 
   const ctx = { tenantId: tid, userId: 7 };
   try {
@@ -137,14 +131,14 @@ function ok(name: string, cond: boolean) {
       ok("a Meta id that is not a number is refused", typeof badId.error === "string");
     });
     ok("refusals save nothing", tdb.select().from(schema.metaCampaignLinks).all().length === 0);
-    ok("nothing is sent to Meta", posts.length === 0);
+    ok("nothing is sent to Meta", posted() === 0);
 
     // ── link the Ads Manager campaign ──
     const linked = await runWithTenant(tid, async () => JSON.parse((await tools.executeTool("link_ad_campaign", { metaCampaignId: "700", campaignId: spring.id }, ctx)).text) as { result?: string; error?: string; campaign?: { id: number } });
     ok("link: reported with the Meta name", /Lead form from Ads Manager/.test(linked.result ?? "") && linked.campaign?.id === spring.id);
     const rows = tdb.select().from(schema.metaCampaignLinks).all();
     ok("link: one row by Meta campaign id", rows.length === 1 && rows[0].metaCampaignId === "700" && rows[0].campaignId === spring.id);
-    ok("link: nothing sent to Meta", posts.length === 0);
+    ok("link: nothing sent to Meta", posted() === 0);
 
     // a new lead-form lead from it, through the real intake
     ok("intake: the lead is saved", (await intake("lf-1")) === 1);
@@ -230,6 +224,7 @@ function ok(name: string, cond: boolean) {
     ok("card: unlink (unlink true)", tools.summarizeToolAction("link_ad_campaign", { metaCampaignId: "700", metaCampaignName: "Lead form", unlink: true }) === 'Unlink Meta campaign "Lead form" from its campaign');
     ok("card: unlink (campaignId null)", tools.summarizeToolAction("link_ad_campaign", { metaCampaignId: "700", metaCampaignName: "Lead form", campaignId: null }) === 'Unlink Meta campaign "Lead form" from its campaign');
   } finally {
+    meta.restore();
     cleanup();
   }
   console.log(`metaCampaignLink.test.ts: all ${passed} assertions passed`);

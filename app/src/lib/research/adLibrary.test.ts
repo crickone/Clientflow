@@ -1,15 +1,14 @@
 // Run: npm test -- src/lib/research/adLibrary.test.ts
 //
 // Task 1 (Market Research P2) unit tests for the Meta Ad Library (`ads_archive`)
-// client. Zero live network calls: every scenario temporarily replaces
-// `globalThis.fetch` (save the original, restore in `finally`) — the exact
-// `withMockFetch`/`withApiKey` helpers from places.test.ts, replicated here
-// for META_AD_LIBRARY_TOKEN (same reasoning as adLibrary.ts keeping its own
-// prop()/errorMessage() rather than importing places.ts's: one small
-// self-contained file per client).
+// client. Zero live network calls: every scenario answers from the fake Meta
+// adapter (lib/facebook/fakeGraph.ts, restored in `finally`), with the
+// `withApiKey` helper from places.test.ts replicated here for
+// META_AD_LIBRARY_TOKEN.
 import assert from "node:assert/strict";
 
 import { adLibraryConfigured, searchCompetitorAds, searchCompetitorAdsByPageId } from "./adLibrary";
+import { fakeReply, installFakeGraph, type FakeGraphCall } from "@/lib/facebook/fakeGraph";
 
 let passed = 0;
 function check(name: string, cond: boolean) {
@@ -18,26 +17,17 @@ function check(name: string, cond: boolean) {
   console.log("  ✓", name);
 }
 
-type FetchCall = { url: string; init?: RequestInit };
-
 /**
- * Installs a mock `fetch` for the duration of `fn`, recording every call
- * (url + init), then restores the original fetch even if `fn` throws.
+ * Installs the fake Meta adapter for the duration of `fn`, answering every
+ * Graph call with `impl` and recording it, then puts the real transport back
+ * even if `fn` throws.
  */
-async function withMockFetch<T>(
-  impl: (url: string, init?: RequestInit) => Response | Promise<Response>,
-  fn: (calls: FetchCall[]) => Promise<T>,
-): Promise<T> {
-  const original = globalThis.fetch;
-  const calls: FetchCall[] = [];
-  globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
-    calls.push({ url: String(url), init });
-    return impl(String(url), init);
-  }) as typeof fetch;
+async function withFakeMeta<T>(impl: (call: FakeGraphCall) => unknown, fn: (calls: FakeGraphCall[]) => Promise<T>): Promise<T> {
+  const meta = installFakeGraph(impl);
   try {
-    return await fn(calls);
+    return await fn(meta.calls);
   } finally {
-    globalThis.fetch = original;
+    meta.restore();
   }
 }
 
@@ -70,9 +60,9 @@ async function withApiKey<T>(value: string | undefined, fn: () => Promise<T>): P
   // fetch at all (fail-soft gate happens before any network).
   // ════════════════════════════════════════════════════════════════════
   await withApiKey(undefined, async () => {
-    await withMockFetch(
+    await withFakeMeta(
       () => {
-        throw new Error("fetch must not be called when unconfigured");
+        throw new Error("Meta must not be called when unconfigured");
       },
       async (calls) => {
         const result = await searchCompetitorAds("Iron Gym Clonmel");
@@ -80,7 +70,7 @@ async function withApiKey<T>(value: string | undefined, fn: () => Promise<T>): P
           "searchCompetitorAds: not_configured",
           result.ok === false && result.error === "not_configured",
         );
-        check("missing token: zero fetch calls made", calls.length === 0);
+        check("missing token: zero Graph calls made", calls.length === 0);
       },
     );
   });
@@ -90,10 +80,8 @@ async function withApiKey<T>(value: string | undefined, fn: () => Promise<T>): P
   // second ad missing bodies/platforms/stop-time, drops a malformed entry.
   // ════════════════════════════════════════════════════════════════════
   await withApiKey("test-token", async () => {
-    await withMockFetch(
-      () =>
-        new Response(
-          JSON.stringify({
+    await withFakeMeta(
+      () => ({
             data: [
               {
                 id: "ad-1",
@@ -118,8 +106,6 @@ async function withApiKey<T>(value: string | undefined, fn: () => Promise<T>): P
               },
             ],
           }),
-          { status: 200 },
-        ),
       async (calls) => {
         const result = await searchCompetitorAds("Iron Gym Clonmel");
         check("searchCompetitorAds: ok:true", result.ok === true);
@@ -160,44 +146,32 @@ async function withApiKey<T>(value: string | undefined, fn: () => Promise<T>): P
 
         // ── request shape ──
         const call = calls[0];
-        const [base, query] = call.url.split("?");
-        check("searchCompetitorAds: hits the ads_archive endpoint", base === "https://graph.facebook.com/v26.0/ads_archive");
-        check("searchCompetitorAds: GET (no method override)", call.init?.method === undefined);
-        check("searchCompetitorAds: ad_type=ALL", query.includes("ad_type=ALL"));
-        check(
-          "searchCompetitorAds: ad_reached_countries defaults to IE (JSON array, encoded)",
-          query.includes(`ad_reached_countries=${encodeURIComponent(JSON.stringify(["IE"]))}`),
-        );
-        check(
-          "searchCompetitorAds: search_terms is url-encoded",
-          query.includes(`search_terms=${encodeURIComponent("Iron Gym Clonmel")}`),
-        );
+        const q = call.params;
+        check("searchCompetitorAds: hits the ads_archive endpoint", call.host === "graph" && call.path === "ads_archive");
+        check("searchCompetitorAds: GET", call.method === "GET");
+        check("searchCompetitorAds: ad_type=ALL", q.ad_type === "ALL");
+        check("searchCompetitorAds: ad_reached_countries defaults to IE (JSON array)", q.ad_reached_countries === JSON.stringify(["IE"]));
+        check("searchCompetitorAds: search_terms is the name", q.search_terms === "Iron Gym Clonmel");
         check(
           "searchCompetitorAds: fields mask (incl. page_name/page_id for the advertiser-page-match filter)",
-          query.includes(
-            `fields=${encodeURIComponent(
-              "id,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_captions,ad_delivery_start_time,ad_delivery_stop_time,publisher_platforms,ad_snapshot_url,page_name,page_id",
-            )}`,
-          ),
+          q.fields ===
+            "id,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_captions,ad_delivery_start_time,ad_delivery_stop_time,publisher_platforms,ad_snapshot_url,page_name,page_id",
         );
-        check("searchCompetitorAds: limit=25", query.includes("limit=25"));
-        check("searchCompetitorAds: access_token", query.includes("access_token=test-token"));
+        check("searchCompetitorAds: limit=25", q.limit === "25");
+        check("searchCompetitorAds: access_token", call.token === "test-token");
       },
     );
   });
 
   // Explicit country overrides the "IE" default.
   await withApiKey("test-token", async () => {
-    await withMockFetch(
-      () => new Response(JSON.stringify({ data: [] }), { status: 200 }),
+    await withFakeMeta(
+      () => ({ data: [] }),
       async (calls) => {
         const result = await searchCompetitorAds("Some Competitor", "FR");
         check("searchCompetitorAds: empty data[] -> ok:true, ads:[]", result.ok === true && (result as { ok: true; ads: unknown[] }).ads.length === 0);
-        const query = calls[0].url.split("?")[1];
-        check(
-          "searchCompetitorAds: explicit country reflected in ad_reached_countries",
-          query.includes(`ad_reached_countries=${encodeURIComponent(JSON.stringify(["FR"]))}`),
-        );
+        check("searchCompetitorAds: explicit country reflected in ad_reached_countries", calls[0].params.ad_reached_countries === JSON.stringify(["FR"]));
+        check("searchCompetitorAds: a 60 s limit", calls[0].timeoutMs === 60_000);
       },
     );
   });
@@ -207,12 +181,9 @@ async function withApiKey<T>(value: string | undefined, fn: () => Promise<T>): P
   // and a throwing fetch all resolve to {ok:false,...} — NEVER throw.
   // ════════════════════════════════════════════════════════════════════
   await withApiKey("test-token", async () => {
-    await withMockFetch(
-      () =>
-        new Response(
-          JSON.stringify({ error: { message: "Invalid OAuth access token.", code: 190 } }),
-          { status: 200 }, // Meta can ride an `error` object on a 200 -- checked BEFORE res.ok
-        ),
+    await withFakeMeta(
+      // Meta can ride an `error` object on a 200 -- checked BEFORE the status
+      () => fakeReply(200, { error: { message: "Invalid OAuth access token.", code: 190 } }),
       async () => {
         const result = await searchCompetitorAds("Iron Gym Clonmel");
         check("searchCompetitorAds: Meta {error:{message}} body -> ok:false", result.ok === false);
@@ -225,24 +196,28 @@ async function withApiKey<T>(value: string | undefined, fn: () => Promise<T>): P
   });
 
   await withApiKey("test-token", async () => {
-    await withMockFetch(
-      () => new Response("Please reduce the amount of calls.", { status: 429, statusText: "Too Many Requests" }),
+    await withFakeMeta(
+      () => fakeReply(429, "Please reduce the amount of calls."),
       async () => {
         const result = await searchCompetitorAds("Iron Gym Clonmel");
         check("searchCompetitorAds: HTTP 429 -> ok:false", result.ok === false);
+        check(
+          "searchCompetitorAds: no Graph error -> the status and raw body",
+          !result.ok && result.error === "searchCompetitorAds failed (429): Please reduce the amount of calls.",
+        );
       },
     );
   });
 
   await withApiKey("test-token", async () => {
-    await withMockFetch(
+    await withFakeMeta(
       () => {
         throw new TypeError("network down");
       },
       async () => {
         await assert.doesNotReject(async () => {
           const result = await searchCompetitorAds("Iron Gym Clonmel");
-          check("searchCompetitorAds: fetch throws -> ok:false (never throws)", result.ok === false);
+          check("searchCompetitorAds: network failure -> ok:false (never throws)", result.ok === false && result.error === "searchCompetitorAds failed: network down");
         });
       },
     );
@@ -255,9 +230,9 @@ async function withApiKey<T>(value: string | undefined, fn: () => Promise<T>): P
   // encoded exactly like ad_reached_countries) instead of `search_terms`.
   // ════════════════════════════════════════════════════════════════════
   await withApiKey(undefined, async () => {
-    await withMockFetch(
+    await withFakeMeta(
       () => {
-        throw new Error("fetch must not be called when unconfigured");
+        throw new Error("Meta must not be called when unconfigured");
       },
       async (calls) => {
         const result = await searchCompetitorAdsByPageId("1234567890", "IE");
@@ -265,16 +240,14 @@ async function withApiKey<T>(value: string | undefined, fn: () => Promise<T>): P
           "searchCompetitorAdsByPageId: not_configured",
           result.ok === false && result.error === "not_configured",
         );
-        check("searchCompetitorAdsByPageId: missing token -> zero fetch calls made", calls.length === 0);
+        check("searchCompetitorAdsByPageId: missing token -> zero Graph calls made", calls.length === 0);
       },
     );
   });
 
   await withApiKey("test-token", async () => {
-    await withMockFetch(
-      () =>
-        new Response(
-          JSON.stringify({
+    await withFakeMeta(
+      () => ({
             data: [
               {
                 id: "ad-9",
@@ -287,8 +260,6 @@ async function withApiKey<T>(value: string | undefined, fn: () => Promise<T>): P
               },
             ],
           }),
-          { status: 200 },
-        ),
       async (calls) => {
         const result = await searchCompetitorAdsByPageId("1234567890", "IE");
         check("searchCompetitorAdsByPageId: ok:true", result.ok === true);
@@ -306,38 +277,29 @@ async function withApiKey<T>(value: string | undefined, fn: () => Promise<T>): P
 
         // ── request shape ──
         const call = calls[0];
-        const [base, query] = call.url.split("?");
+        const q = call.params;
+        check("searchCompetitorAdsByPageId: hits the ads_archive endpoint", call.method === "GET" && call.path === "ads_archive");
+        check("searchCompetitorAdsByPageId: ad_type=ALL", q.ad_type === "ALL");
+        check("searchCompetitorAdsByPageId: ad_reached_countries reflects the given country (JSON array)", q.ad_reached_countries === JSON.stringify(["IE"]));
         check(
-          "searchCompetitorAdsByPageId: hits the ads_archive endpoint",
-          base === "https://graph.facebook.com/v26.0/ads_archive",
+          "searchCompetitorAdsByPageId: search_page_ids is a JSON-array string containing the one page id, like ad_reached_countries",
+          q.search_page_ids === JSON.stringify(["1234567890"]),
         );
-        check("searchCompetitorAdsByPageId: ad_type=ALL", query.includes("ad_type=ALL"));
-        check(
-          "searchCompetitorAdsByPageId: ad_reached_countries reflects the given country (JSON array, encoded)",
-          query.includes(`ad_reached_countries=${encodeURIComponent(JSON.stringify(["IE"]))}`),
-        );
-        check(
-          "searchCompetitorAdsByPageId: search_page_ids is a JSON-array string containing the one page id, encoded like ad_reached_countries",
-          query.includes(`search_page_ids=${encodeURIComponent(JSON.stringify(["1234567890"]))}`),
-        );
-        check("searchCompetitorAdsByPageId: does NOT send search_terms", !query.includes("search_terms="));
+        check("searchCompetitorAdsByPageId: does NOT send search_terms", !("search_terms" in q));
         check(
           "searchCompetitorAdsByPageId: same fields mask as searchCompetitorAds",
-          query.includes(
-            `fields=${encodeURIComponent(
-              "id,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_captions,ad_delivery_start_time,ad_delivery_stop_time,publisher_platforms,ad_snapshot_url,page_name,page_id",
-            )}`,
-          ),
+          q.fields ===
+            "id,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_captions,ad_delivery_start_time,ad_delivery_stop_time,publisher_platforms,ad_snapshot_url,page_name,page_id",
         );
-        check("searchCompetitorAdsByPageId: limit=25", query.includes("limit=25"));
-        check("searchCompetitorAdsByPageId: access_token", query.includes("access_token=test-token"));
+        check("searchCompetitorAdsByPageId: limit=25", q.limit === "25");
+        check("searchCompetitorAdsByPageId: access_token", call.token === "test-token");
       },
     );
   });
 
   await withApiKey("test-token", async () => {
-    await withMockFetch(
-      () => new Response("Please reduce the amount of calls.", { status: 429, statusText: "Too Many Requests" }),
+    await withFakeMeta(
+      () => fakeReply(429, "Please reduce the amount of calls."),
       async () => {
         const result = await searchCompetitorAdsByPageId("1234567890", "IE");
         check("searchCompetitorAdsByPageId: non-ok Meta response -> ok:false", result.ok === false);

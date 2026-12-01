@@ -8,8 +8,8 @@
  * form shows under the fields. The rules live in ./slotPattern.
  */
 
-import { BOOKING_STEP_MINUTES } from "@/lib/booking/slotModel";
-import { hmToMin } from "./freeSlots";
+import { BOOKING_STEP_MINUTES } from "./bookingRules";
+import { hmToMin } from "./clock";
 import { firstGridStart, gridOf, lastStartBeforeClosing, parseSlotPattern, type SlotGrid } from "./slotPattern";
 
 export type StartPreset = "any" | "hour" | "every30" | "every20" | "custom";

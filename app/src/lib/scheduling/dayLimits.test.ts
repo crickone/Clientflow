@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 
-import { computeFreeSlots, hmToMin, minToHm, type DayAvailability } from "./freeSlots";
+import { hmToMin, minToHm } from "./clock";
 import {
   countTowards,
   dayLimitReason,
@@ -155,23 +155,6 @@ const b = (id: number, therapyIds: number[], status = "scheduled"): DayBooking =
   assert.equal(endsTooCloseToClosing(hmToMin("17:00"), 60, 15, close), true, "ends at 18:00, turnaround runs past");
   assert.equal(endsTooCloseToClosing(hmToMin("17:00"), 60, 0, close), false);
   assert.equal(endsTooCloseToClosing(hmToMin("17:30"), 60, 15, close), false, "runs past closing itself: the opening-hours refusal, not this one");
-
-  // The search keeps to it.
-  const day: DayAvailability = { date: THU, closed: false, openMin: hmToMin("16:00"), closeMin: close, busy: [] };
-  const search = (bufferMinutes: number, over: Partial<DayAvailability> = {}) =>
-    computeFreeSlots({
-      days: [{ ...day, ...over }],
-      durationMinutes: 60,
-      bufferMinutes,
-      granularityMinutes: 15,
-      demand: new Map([[1, 1]]),
-      limits: new Map(),
-      earliest: { date: THU, min: 0 },
-      limit: 100,
-    }).map((s) => s.startTime);
-  assert.deepEqual(search(15), ["16:00", "16:15", "16:30", "16:45"]);
-  assert.deepEqual(search(0), ["16:00", "16:15", "16:30", "16:45", "17:00"]);
-  assert.deepEqual(search(0, { limitReached: true }), [], "a full day offers nothing");
 }
 
 console.log("dayLimits: all checks passed.");

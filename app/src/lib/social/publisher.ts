@@ -2,8 +2,7 @@ import "server-only";
 
 import { readKeyForTenant, setKey } from "@/lib/settings";
 import { getPostingPage } from "@/lib/facebook/pages";
-import { GRAPH_BASE, metaApiError } from "@/lib/facebook/graph";
-import { notePageRefusal } from "@/lib/facebook/health";
+import { graph as metaGraph } from "@/lib/facebook/graph";
 import { isGoogleProfileConnected, postToGoogle } from "@/lib/google/business";
 
 /**
@@ -138,18 +137,16 @@ class GoogleBusinessPublisher implements SocialPublisher {
 
 // ─── Meta Graph API ──────────────────────────────────────────────────────────
 
-const GRAPH = GRAPH_BASE;
+/**
+ * How long one post call may take. A post is a write Meta finishes only after
+ * downloading the image, and giving up early on one that went through invites
+ * a second post, so it waits as long as the ads writes do.
+ */
+const POST_TIMEOUT_MS = 120_000;
 
-async function graph<T = Record<string, unknown>>(
-  path: string,
-  token: string,
-  params: Record<string, string>,
-): Promise<T> {
-  const body = new URLSearchParams({ ...params, access_token: token });
-  const res = await fetch(`${GRAPH}/${path}`, { method: "POST", body });
-  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!res.ok) throw metaApiError(json, res.status, `Graph API ${path} failed (${res.status}).`);
-  return json as T;
+/** POST to the Page's Graph edge. A refused token marks the Page for reconnect and tells the admins. */
+function graph<T = Record<string, unknown>>(pageId: string, path: string, token: string, params: Record<string, string>): Promise<T> {
+  return metaGraph.post<T>(path, token, params, { timeoutMs: POST_TIMEOUT_MS, connection: { pageId }, fallback: (status) => `Graph API ${path} failed (${status}).` });
 }
 
 /**
@@ -169,8 +166,7 @@ export class MetaGraphPublisher implements SocialPublisher {
       try {
         refs.facebook = await this.publishFacebook(input);
       } catch (err) {
-        // A refused token marks the Page for reconnect and tells the admins.
-        await notePageRefusal(this.connection.pageId, err).catch(() => false);
+        // A refused token has already marked the Page for reconnect (graph()).
         errors.push(`Facebook: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
@@ -181,7 +177,6 @@ export class MetaGraphPublisher implements SocialPublisher {
         try {
           refs.instagram = await this.publishInstagram(input, this.connection.igUserId);
         } catch (err) {
-          await notePageRefusal(this.connection.pageId, err).catch(() => false);
           errors.push(`Instagram: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
@@ -196,7 +191,7 @@ export class MetaGraphPublisher implements SocialPublisher {
   private async publishFacebook(input: PublishInput): Promise<string> {
     const { pageId, pageAccessToken: token } = this.connection;
     if (input.imageUrls.length === 1) {
-      const r = await graph<{ post_id?: string; id: string }>(`${pageId}/photos`, token, {
+      const r = await graph<{ post_id?: string; id: string }>(pageId, `${pageId}/photos`, token, {
         url: input.imageUrls[0],
         message: input.caption,
       });
@@ -204,10 +199,10 @@ export class MetaGraphPublisher implements SocialPublisher {
     }
     const mediaIds: string[] = [];
     for (const url of input.imageUrls) {
-      const r = await graph<{ id: string }>(`${pageId}/photos`, token, { url, published: "false" });
+      const r = await graph<{ id: string }>(pageId, `${pageId}/photos`, token, { url, published: "false" });
       mediaIds.push(r.id);
     }
-    const post = await graph<{ id: string }>(`${pageId}/feed`, token, {
+    const post = await graph<{ id: string }>(pageId, `${pageId}/feed`, token, {
       message: input.caption,
       attached_media: JSON.stringify(mediaIds.map((id) => ({ media_fbid: id }))),
     });
@@ -218,7 +213,7 @@ export class MetaGraphPublisher implements SocialPublisher {
     const token = this.connection.pageAccessToken;
     let creationId: string;
     if (input.imageUrls.length === 1) {
-      const r = await graph<{ id: string }>(`${igUserId}/media`, token, {
+      const r = await graph<{ id: string }>(this.connection.pageId, `${igUserId}/media`, token, {
         image_url: input.imageUrls[0],
         caption: input.caption,
       });
@@ -226,17 +221,17 @@ export class MetaGraphPublisher implements SocialPublisher {
     } else {
       const children: string[] = [];
       for (const url of input.imageUrls.slice(0, 10)) {
-        const r = await graph<{ id: string }>(`${igUserId}/media`, token, { image_url: url, is_carousel_item: "true" });
+        const r = await graph<{ id: string }>(this.connection.pageId, `${igUserId}/media`, token, { image_url: url, is_carousel_item: "true" });
         children.push(r.id);
       }
-      const r = await graph<{ id: string }>(`${igUserId}/media`, token, {
+      const r = await graph<{ id: string }>(this.connection.pageId, `${igUserId}/media`, token, {
         media_type: "CAROUSEL",
         children: children.join(","),
         caption: input.caption,
       });
       creationId = r.id;
     }
-    const published = await graph<{ id: string }>(`${igUserId}/media_publish`, token, { creation_id: creationId });
+    const published = await graph<{ id: string }>(this.connection.pageId, `${igUserId}/media_publish`, token, { creation_id: creationId });
     return published.id;
   }
 }

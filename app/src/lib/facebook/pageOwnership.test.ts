@@ -34,7 +34,7 @@ const requireLocal = createRequire(import.meta.url);
   const grants = requireLocal("./grants") as typeof import("./grants");
 
   // Subscribe + unsubscribe calls: never reach the network.
-  globalThis.fetch = (async () => new Response('{"success":true}', { status: 200 })) as typeof fetch;
+  const meta = (requireLocal("./fakeGraph") as typeof import("./fakeGraph")).installFakeGraph(() => ({ success: true }));
 
   const mk = (slug: string) =>
     (controlSqlite
@@ -120,6 +120,7 @@ const requireLocal = createRequire(import.meta.url);
 
     console.log("pageOwnership: offers not connections, atomic claims, sticky disconnects, ad accounts; 22 checks passed.");
   } finally {
+    meta.restore();
     cleanup();
   }
 })().catch((err) => {

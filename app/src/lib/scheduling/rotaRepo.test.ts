@@ -108,14 +108,14 @@ const scratch = makeScratchTenant("rota-repo-test");
         .returning()
         .all();
       assert.equal(massage.staffing, "whole", "column default");
-      assert.equal(repo.staffingForTherapies([hbot.id, infrared.id]), "setup");
-      assert.equal(repo.staffingForTherapies([hbot.id, massage.id]), "whole");
-      assert.equal(repo.staffingForTherapies([]), "whole");
       const of = repo.staffingResolver();
+      assert.equal(of(JSON.stringify([hbot.id, infrared.id])).staffing, "setup");
+      assert.equal(of(JSON.stringify([hbot.id, massage.id])).staffing, "whole");
+      assert.equal(of("[]").staffing, "whole");
       assert.deepEqual(of(JSON.stringify([massage.id, infrared.id])), { staffing: "whole", label: "Deep tissue massage and Infrared" });
       assert.deepEqual(of("not json"), { staffing: "whole", label: "" });
       repo.setTherapyStaffing(massage.id, "setup");
-      assert.equal(repo.staffingForTherapies([massage.id]), "setup");
+      assert.equal(repo.staffingResolver()(JSON.stringify([massage.id])).staffing, "setup");
       repo.setTherapyStaffing(massage.id, "whole");
       assert.deepEqual(repo.listTreatmentStaffing().map((t) => [t.name, t.staffing]), [
         ["Deep tissue massage", "whole"],

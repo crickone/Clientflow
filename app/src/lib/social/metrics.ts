@@ -4,7 +4,7 @@ import { gte } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { socialFollowersDaily } from "@/lib/db/schema";
-import { GRAPH_BASE } from "@/lib/facebook/graph";
+import { graph } from "@/lib/facebook/graph";
 import { getPostingPage } from "@/lib/facebook/pages";
 import { getPreferredPostingPageId } from "./publisher";
 
@@ -50,9 +50,7 @@ async function memo<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 async function get<T>(path: string, token: string, params: Record<string, string> = {}): Promise<T | null> {
   try {
-    const res = await fetch(`${GRAPH_BASE}/${path}?` + new URLSearchParams({ ...params, access_token: token }));
-    if (!res.ok) return null;
-    return (await res.json()) as T;
+    return await graph.get<T>(path, token, params);
   } catch {
     return null;
   }

@@ -38,6 +38,7 @@ const requireLocal = createRequire(import.meta.url);
   const health = requireLocal("./health") as typeof import("./health");
   const model = requireLocal("./leadQueueModel") as typeof import("./leadQueueModel");
   const graph = requireLocal("./graph") as typeof import("./graph");
+  const { installFakeGraph, metaError } = requireLocal("./fakeGraph") as typeof import("./fakeGraph");
 
   // ── 5. pure rules first ──
   const MIN = 60_000;
@@ -73,18 +74,12 @@ const requireLocal = createRequire(import.meta.url);
 
   // Facebook, faked: refuses the token until `refusing` is turned off.
   let refusing = true;
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.includes("/subscribed_apps")) return new Response('{"success":true}', { status: 200 });
-    if (refusing) {
-      return new Response(JSON.stringify({ error: { message: "Error validating access token: the user has not authorized application.", code: 190, error_subcode: 458 } }), { status: 400 });
-    }
-    const id = url.match(/v\d+\.\d+\/([^?]+)/)?.[1] ?? "x";
-    return new Response(
-      JSON.stringify({ id, created_time: "2026-11-11T10:00:00+0000", field_data: [{ name: "full_name", values: ["Jo Test"] }, { name: "email", values: [`${id}@example.com`] }] }),
-      { status: 200 },
-    );
-  }) as typeof fetch;
+  const meta = installFakeGraph((call) => {
+    if (refusing) return metaError(190, "Error validating access token: the user has not authorized application.", { subcode: 458 });
+    const id = call.path;
+    return { id, created_time: "2026-11-11T10:00:00+0000", field_data: [{ name: "full_name", values: ["Jo Test"] }, { name: "email", values: [`${id}@example.com`] }] };
+  });
+  meta.on("*", /\/subscribed_apps$/, { success: true });
 
   const row = (leadgenId: string) =>
     controlSqlite.prepare("SELECT status, attempts, next_attempt_at, tenant_id FROM meta_lead_queue WHERE leadgen_id = ?").get(leadgenId) as
@@ -140,6 +135,7 @@ const requireLocal = createRequire(import.meta.url);
 
     console.log("leadQueue: leads survive a refused token, reconnect brings them in, 7-day give-up; 27 checks passed.");
   } finally {
+    meta.restore();
     cleanup();
   }
 })().catch((err) => {

@@ -10,7 +10,8 @@ import { voucherUseAtBooking } from "@/lib/vouchers/redeem";
 import { recordMoney, type VoucherUse } from "@/lib/money/record";
 import { logActivity } from "@/lib/queries";
 import { appointmentStatusDates } from "@/lib/statusDates";
-import { checkBookingSlot } from "@/lib/schedule";
+import { check } from "@/lib/scheduling/bookingRules";
+import { dayPlan } from "@/lib/scheduling/bookingRulesRepo";
 import { onAppointmentBooked } from "@/lib/pipeline/stage";
 import { fireTrigger } from "@/lib/automations";
 import { createPackage, expiryFromMonths } from "@/lib/packages";
@@ -23,8 +24,9 @@ import { findOrCreateClient } from "@/lib/people/clients";
  * booking made either way checks the same slot rules, pays the same way and
  * moves the same lead card.
  *
- * In order: the slot check (opening hours, block-outs, rooms and machines,
- * the rota) with the real treatments; a prepaid package (the client's, active,
+ * In order: the slot check (the Booking rules, @/lib/scheduling/bookingRules:
+ * opening hours, block-outs, rooms and machines, the rota, the closing rule,
+ * the daily limits, and the start grid for Adonis) with the real treatments; a prepaid package (the client's, active,
  * usable on the date, a session left once booked sessions are held, valued at
  * what it cost per session); the walk-in client; the appointment; a new
  * package sold at booking; the voucher check; then the booking's money through
@@ -68,11 +70,17 @@ export interface BookAppointmentInput {
   /** Who redeems a voucher (the staff member, or null). */
   userId?: number | null;
   /**
-   * Staff pressed "Book anyway" past a full daily limit or the closing rule
-   * (checkBookingSlot `canOverride`). Only the booking screen sets it;
+   * Staff pressed "Book anyway" past a soft refusal (the Booking rules'
+   * `canOverride`: a turnaround into a block-out or past closing, or a full
+   * daily limit). Only the booking screen sets it;
    * Adonis never does.
    */
   override?: boolean;
+  /**
+   * Keep to the treatment's start pattern: a start off it is refused with the
+   * nearest free starts. Adonis sets it; staff typing a time by hand do not.
+   */
+  enforceGrid?: boolean;
 }
 
 export type BookAppointmentResult =
@@ -115,9 +123,15 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
 
   // Slot check before any DB writes — saves us from rolling back a fresh
   // walk-in client if the time happens to be invalid.
-  const check = checkBookingSlot(input.date, input.startTime, input.durationMinutes, therapyIds, undefined, { override: input.override === true });
-  if (!check.ok) {
-    return { ok: false, error: check.reason ?? "That time is not free.", status: 409, ...(check.canOverride ? { canOverride: true as const } : {}) };
+  const slot = check(dayPlan(input.date), {
+    start: input.startTime,
+    durationMinutes: input.durationMinutes,
+    therapyIds,
+    override: input.override === true,
+    enforceGrid: input.enforceGrid === true,
+  });
+  if (!slot.ok) {
+    return { ok: false, error: slot.reason, status: 409, ...(slot.canOverride ? { canOverride: true as const } : {}) };
   }
 
   // Paying with an existing prepaid package (e.g. a Black Friday bundle):

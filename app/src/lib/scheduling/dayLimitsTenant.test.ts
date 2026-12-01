@@ -3,7 +3,7 @@
 // Daily treatment limits and the closing rule on a scratch tenant, through
 // every place that offers or checks a time: the booking screen's free times
 // (GET /api/appointments/free-slots), the hand-typed booking check
-// (checkBookingSlot) with and without the staff override, the booking
+// (check on the day plan) with and without the staff override, the booking
 // function behind POST /api/appointments, the lead engine search behind
 // offer_slots (findFreeSlots), and Adonis's create_appointment,
 // reschedule_appointment and book_consultation, which never override.
@@ -57,7 +57,8 @@ const NOW = new Date("2030-01-09T12:00:00Z");
 
 (async () => {
   // Loaded here, after the load counter above is in place.
-  const { checkBookingSlot } = await import("@/lib/schedule");
+  const { check } = await import("./bookingRules");
+  const { dayPlan } = await import("./bookingRulesRepo");
   const { findFreeSlots } = await import("./availability");
   const { saveDayLimit, saveDayLimitFromForm } = await import("./dayLimitRepo");
   const { reopenCheck } = await import("@/lib/appointments/reopen");
@@ -105,13 +106,13 @@ const NOW = new Date("2030-01-09T12:00:00Z");
       assert.ok(freeTimes(await route(THU, 60, [hbot.id])).includes("15:00"), "HBOT is not limited");
       assert.ok(freeTimes(await route(FRI, 60, [deep.id])).includes("15:00"), "Friday has no limit");
 
-      // checkBookingSlot: distinct refusal, accepted with the override.
-      const refused = checkBookingSlot(THU, "15:00", 60, [sports.id]);
+      // The booking check: distinct refusal, accepted with the override.
+      const refused = check(dayPlan(THU), { start: "15:00", durationMinutes: 60, therapyIds: [sports.id] });
       assert.equal(refused.ok, false);
       assert.equal(refused.code, "day_limit");
       assert.equal(refused.canOverride, true);
-      assert.equal(checkBookingSlot(THU, "15:00", 60, [sports.id], undefined, { override: true }).ok, true, "staff override");
-      const clash = checkBookingSlot(THU, "09:00", 60, [deep.id], undefined, { override: true });
+      assert.equal(check(dayPlan(THU), { start: "15:00", durationMinutes: 60, therapyIds: [sports.id], override: true }).ok, true, "staff override");
+      const clash = check(dayPlan(THU), { start: "09:00", durationMinutes: 60, therapyIds: [deep.id], override: true });
       assert.equal(clash.ok, false, "the override never books over a clash");
       assert.equal(clash.canOverride, undefined);
 
@@ -141,11 +142,9 @@ const NOW = new Date("2030-01-09T12:00:00Z");
       setKey("consultation_lead_minutes", 0);
       setKey("consultation_horizon_days", 3);
       setKey("consultation_therapy_ids", [deep.id]);
-      const searchAlone = findFreeSlots({ limit: 1000, now: NOW, recheck: false }).slots;
-      assert.ok(!searchAlone.some((s) => s.date === THU), "the search alone skips the full day");
-      assert.ok(searchAlone.some((s) => s.date === FRI), "Friday is offered");
-      const rechecked = findFreeSlots({ limit: 1000, now: NOW }).slots;
-      assert.ok(!rechecked.some((s) => s.date === THU) && rechecked.some((s) => s.date === FRI), "and after the booking re-check");
+      const search = findFreeSlots({ limit: 1000, now: NOW }).slots;
+      assert.ok(!search.some((s) => s.date === THU), "the search skips the full day");
+      assert.ok(search.some((s) => s.date === FRI), "Friday is offered");
 
       const [lead] = db.insert(schema.leads).values({ firstName: "Lead", lastName: "Example", phone: "0800 000 001" }).returning().all();
       const consult = await tool("book_consultation", { leadId: lead.id, date: THU, startTime: "15:00" });
@@ -167,15 +166,15 @@ const NOW = new Date("2030-01-09T12:00:00Z");
 
       // ── The limits are read once per search, not once per candidate time.
       limitLoads = 0;
-      checkBookingSlot(THU, "15:00", 60, [sports.id]);
-      assert.equal(limitLoads, 1, "the counter sees checkBookingSlot's own load");
+      check(dayPlan(THU), { start: "15:00", durationMinutes: 60, therapyIds: [sports.id] });
+      assert.equal(limitLoads, 1, "the counter sees one day plan's load");
       limitLoads = 0;
       const screen = await route(THU, 60, [deep.id]);
       assert.ok(screen.slots.length > 20);
       assert.equal(limitLoads, 1, "the booking screen's free times");
       limitLoads = 0;
       findFreeSlots({ limit: 1000, now: NOW });
-      assert.equal(limitLoads, 1, "the lead engine search and its re-check");
+      assert.equal(limitLoads, 1, "the lead engine search over the whole window");
 
       // ── The settings save checks the treatments are real and never throws.
       assert.deepEqual(saveDayLimitFromForm({ id: null, weekday: 2, date: null, therapyIds: [deep.id, 99999], maxBookings: 2 }), { ok: false, error: "Pick treatments from the list." });
@@ -187,23 +186,23 @@ const NOW = new Date("2030-01-09T12:00:00Z");
 
       // ── A limit on that date replaces the weekly one: 5 massages on this Thursday.
       saveDayLimit(null, { weekday: null, date: THU, therapyIds: [deep.id, sports.id], maxBookings: 5 });
-      assert.equal(checkBookingSlot(THU, "15:00", 60, [sports.id]).ok, true, "the date limit lifts the weekly cap");
+      assert.equal(check(dayPlan(THU), { start: "15:00", durationMinutes: 60, therapyIds: [sports.id] }).ok, true, "the date limit lifts the weekly cap");
       assert.ok(freeTimes(await route(THU, 60, [deep.id])).includes("15:00"));
-      assert.ok(findFreeSlots({ limit: 1000, now: NOW, recheck: false }).slots.some((s) => s.date === THU), "and the lead engine offers it again");
+      assert.ok(findFreeSlots({ limit: 1000, now: NOW }).slots.some((s) => s.date === THU), "and the lead engine offers it again");
 
       // ── Closing at 20:00: a massage (business 15 minutes) starts by 18:45; HBOT (its own 0) by 19:00.
-      const near = checkBookingSlot(FRI, "19:00", 60, [deep.id]);
+      const near = check(dayPlan(FRI), { start: "19:00", durationMinutes: 60, therapyIds: [deep.id] });
       assert.equal(near.ok, false);
       assert.equal(near.code, "near_closing");
       assert.equal(near.reason, "Finishes too close to closing: it needs 15 minutes' turnaround before 20:00.");
-      assert.equal(checkBookingSlot(FRI, "18:45", 60, [deep.id]).ok, true);
-      assert.equal(checkBookingSlot(FRI, "19:00", 60, [hbot.id]).ok, true, "HBOT turnaround 0");
-      assert.equal(checkBookingSlot(FRI, "19:00", 60, [deep.id], undefined, { override: true }).ok, true, "staff override");
+      assert.equal(check(dayPlan(FRI), { start: "18:45", durationMinutes: 60, therapyIds: [deep.id] }).ok, true);
+      assert.equal(check(dayPlan(FRI), { start: "19:00", durationMinutes: 60, therapyIds: [hbot.id] }).ok, true, "HBOT turnaround 0");
+      assert.equal(check(dayPlan(FRI), { start: "19:00", durationMinutes: 60, therapyIds: [deep.id], override: true }).ok, true, "staff override");
       const friMassage = await route(FRI, 60, [deep.id]);
       assert.equal(freeTimes(friMassage).at(-1), "18:45", "the screen's last free massage start");
       assert.equal(friMassage.slots.find((s) => s.time === "19:00")?.canOverride, true);
       assert.equal(freeTimes(await route(FRI, 60, [hbot.id])).at(-1), "19:00");
-      const friSearch = findFreeSlots({ limit: 1000, now: NOW, recheck: false }).slots.filter((s) => s.date === FRI).map((s) => s.startTime);
+      const friSearch = findFreeSlots({ limit: 1000, now: NOW }).slots.filter((s) => s.date === FRI).map((s) => s.startTime);
       assert.equal(friSearch.at(-1), "18:45", "the lead engine's last start");
       const lateAdonis = await tool("create_appointment", { clientName: "Test Client", treatments: ["Deep tissue massage"], usePackage: false, date: FRI, startTime: "19:00" });
       assert.match(lateAdonis.error ?? "", /too close to closing/, JSON.stringify(lateAdonis));

@@ -68,6 +68,8 @@ function ok(name: string, cond: boolean) {
   const { splitAttachments } = requireLocal("../../components/messaging/chatText") as typeof import("../../components/messaging/chatText");
   const { SPECIALISTS } = requireLocal("../agents/specialists") as typeof import("../agents/specialists");
   const copy = requireLocal("./copyCreative") as typeof import("./copyCreative");
+  const { installFakeGraph, metaError } = requireLocal("../facebook/fakeGraph") as typeof import("../facebook/fakeGraph");
+  type FakeGraphCall = import("../facebook/fakeGraph").FakeGraphCall;
 
   service.VIDEO_PROCESSING.intervalMs = 1;
 
@@ -170,67 +172,55 @@ function ok(name: string, cond: boolean) {
   const statusReads: Record<string, number> = {};
   let videos = 0;
   let n = 0;
-  /** Per-case behaviour: answer a request before the default fake does (return undefined to pass). */
-  const hooks: { before?: (url: URL, init: RequestInit | undefined, form: Record<string, string> | null, chunk: number | null) => Promise<Response | undefined> | Response | undefined } = {};
+  /** Per-case behaviour: answer a call before the default fake does (return undefined to pass). */
+  const hooks: { before?: (call: FakeGraphCall) => unknown } = {};
   /** Resumable uploads seen: host, phases and piece sizes. */
   const resumable: Array<{ host: string; phase: string; fields: Record<string, string>; chunkBytes: number | null }> = [];
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input));
-    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-    const parts = url.pathname.split("/").filter(Boolean).slice(1);
-    const [id, edge] = parts;
-    let form: Record<string, string> | null = null;
-    let chunk: number | null = null;
-    if (init?.body instanceof FormData) {
-      form = {};
-      for (const [k, v] of init.body.entries()) {
-        if (typeof v === "string") form[k] = v;
-        else chunk = (v as Blob).size;
-      }
-      delete form.access_token;
-    }
-    const hooked = await hooks.before?.(url, init, form, chunk);
-    if (hooked) return hooked;
-    if (form && edge === "advideos") {
-      resumable.push({ host: url.host, phase: form.upload_phase, fields: form, chunkBytes: chunk });
+  const meta = installFakeGraph(async (call) => {
+    const [id, edge] = call.path.split("/");
+    const hooked = await hooks.before?.(call);
+    if (hooked !== undefined) return hooked;
+    if (call.body === "multipart" && edge === "advideos") {
+      const form = call.params;
+      const chunk = call.file?.size ?? null;
+      resumable.push({ host: call.host, phase: form.upload_phase, fields: form, chunkBytes: chunk });
       const size = Number(resumable.filter((r) => r.phase === "start").at(-1)?.fields.file_size ?? 0);
       const WIN = 20 * 1024 * 1024;
-      if (form.upload_phase === "start") return json({ upload_session_id: `S${videos + 1}`, video_id: `V${++videos}`, start_offset: "0", end_offset: String(Math.min(size, WIN)) });
+      if (form.upload_phase === "start") return { upload_session_id: `S${videos + 1}`, video_id: `V${++videos}`, start_offset: "0", end_offset: String(Math.min(size, WIN)) };
       if (form.upload_phase === "transfer") {
         const next = Number(form.start_offset) + (chunk ?? 0);
-        return json({ start_offset: String(next), end_offset: String(Math.min(size, next + WIN)) });
+        return { start_offset: String(next), end_offset: String(Math.min(size, next + WIN)) };
       }
-      return json({ success: true });
+      return { success: true };
     }
-    if (init?.method === "POST") {
-      const body = Object.fromEntries(new URLSearchParams(String(init.body)));
-      delete body.access_token;
-      posts.push({ path: parts.join("/"), body });
-      if (edge === "advideos") return json({ id: `V${++videos}` });
-      if (edge === "adimages") return json({ images: { still: { hash: `H${++n}` } } });
-      if (edge === "adcreatives") return json({ id: `CR${++n}` });
+    if (call.method === "POST") {
+      const body = call.params;
+      posts.push({ path: call.path, body });
+      if (edge === "advideos") return { id: `V${++videos}` };
+      if (edge === "adimages") return { images: { still: { hash: `H${++n}` } } };
+      if (edge === "adcreatives") return { id: `CR${++n}` };
       if (edge === "ads") {
         const ad = { id: `AD${++n}`, name: body.name, adset_id: body.adset_id };
         madeAds.push(ad);
-        return json({ id: ad.id });
+        return { id: ad.id };
       }
-      return json({ success: true });
+      return { success: true };
     }
     if (edge === "ads" && objects[id]?.optimization_goal) {
       const seeded = Object.values(objects).filter((o) => o.adset_id === id).map((o) => ({ id: o.id, name: o.name, effective_status: "ACTIVE" }));
-      return json({ data: [...seeded, ...madeAds.filter((a) => a.adset_id === id).map((a) => ({ id: a.id, name: a.name, effective_status: "PENDING_REVIEW" }))] });
+      return { data: [...seeded, ...madeAds.filter((a) => a.adset_id === id).map((a) => ({ id: a.id, name: a.name, effective_status: "PENDING_REVIEW" }))] };
     }
     if (/^V\d+$/.test(id)) {
-      if (edge === "thumbnails") return json({ data: [{ uri: "https://meta.example/t-other.jpg", is_preferred: false }, { uri: "https://meta.example/t-pref.jpg", is_preferred: true }] });
+      if (edge === "thumbnails") return { data: [{ uri: "https://meta.example/t-other.jpg", is_preferred: false }, { uri: "https://meta.example/t-pref.jpg", is_preferred: true }] };
       statusReads[id] = (statusReads[id] ?? 0) + 1;
-      return json({ id, status: { video_status: statusReads[id] < 2 ? "processing" : "ready" } });
+      return { id, status: { video_status: statusReads[id] < 2 ? "processing" : "ready" } };
     }
     const o = objects[id];
-    if (!o) return json({ error: { message: "Unsupported get request", code: 100 } }, 400);
-    const wanted = (url.searchParams.get("fields") ?? "").split(",").filter(Boolean);
-    if (wanted.some((f) => !(f in o) && !OPTIONAL.has(f))) return json({ error: { message: "nonexisting field", code: 100 } }, 400);
-    return json(Object.fromEntries(Object.entries(o).filter(([k]) => k === "id" || wanted.includes(k))));
-  }) as typeof fetch;
+    if (!o) return metaError(100, "Unsupported get request");
+    const wanted = (call.params.fields ?? "").split(",").filter(Boolean);
+    if (wanted.some((f) => !(f in o) && !OPTIONAL.has(f))) return metaError(100, "nonexisting field");
+    return Object.fromEntries(Object.entries(o).filter(([k]) => k === "id" || wanted.includes(k)));
+  });
 
   const ctx = { tenantId: tid, userId: 7 };
   const unfence = (t: string) => t.slice(t.indexOf("\n") + 1, t.indexOf("\n</untrusted_external_content>"));
@@ -406,7 +396,7 @@ function ok(name: string, cond: boolean) {
       const bigAd = await addVideo({ adSetId: "610", videoAssetId: bigId, name: "Big video", copyFromAdId: "1101" });
       const phases = resumable.map((r) => r.phase);
       ok("resumable: added", /added to "HBOT - everyone"/.test(bigAd.result ?? ""));
-      ok("resumable: on the video host", resumable.every((r) => r.host === "graph-video.facebook.com"));
+      ok("resumable: on the video host", resumable.every((r) => r.host === "video"));
       ok("resumable: start, three pieces, finish", phases.join(",") === "start,transfer,transfer,transfer,finish" && resumable[0].fields.file_size === String(big));
       const MB20 = 20 * 1024 * 1024;
       ok("resumable: Meta's windows followed", resumable.filter((r) => r.phase === "transfer").map((r) => `${r.fields.start_offset}:${r.chunkBytes}`).join(",") === `0:${MB20},${MB20}:${MB20},${2 * MB20}:${big - 2 * MB20}`);
@@ -433,10 +423,10 @@ function ok(name: string, cond: boolean) {
       // Meta's processing refusal names its reason; a retry uploads afresh.
       const codecId = newVideo("codec.mp4", clip);
       let failStatus = true;
-      hooks.before = (url) => {
-        if (failStatus && url.searchParams.get("fields") === "status") {
+      hooks.before = (call) => {
+        if (failStatus && call.params.fields === "status") {
           failStatus = false;
-          return new Response(JSON.stringify({ status: { video_status: "processing", uploading_phase: { status: "complete" }, processing_phase: { status: "error", errors: [{ code: 1363008, message: "Unsupported codec." }] } } }));
+          return { status: { video_status: "processing", uploading_phase: { status: "complete" }, processing_phase: { status: "error", errors: [{ code: 1363008, message: "Unsupported codec." }] } } };
         }
         return undefined;
       };
@@ -449,20 +439,17 @@ function ok(name: string, cond: boolean) {
 
       // A Meta call that hangs is given up; a network failure is plain.
       service.META_TIMEOUT.ms = 50;
-      hooks.before = (url, init) => {
-        if (url.pathname.endsWith("/610") && url.searchParams.get("fields") === "is_dynamic_creative,optimization_goal") {
-          return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)));
-        }
-        return undefined;
-      };
+      const isAdSetRead = (call: FakeGraphCall) => call.path === "610" && call.params.fields === "is_dynamic_creative,optimization_goal";
+      // Never answers; only the client's time limit ends it.
+      hooks.before = (call) => (isAdSetRead(call) ? new Promise(() => undefined) : undefined);
       // AbortSignal.timeout's timer does not hold the process open; the server's does not need it to.
       const keepAlive = setInterval(() => undefined, 1000);
       const hung = await addVideo({ adSetId: "610", videoAssetId: videoId, name: "Hung", copyFromAdId: "1101" });
       clearInterval(keepAlive);
       ok("timeout: plain message", /did not answer in time/.test(hung.error ?? ""));
       service.META_TIMEOUT.ms = 120_000;
-      hooks.before = (url) => {
-        if (url.pathname.endsWith("/610") && url.searchParams.get("fields") === "is_dynamic_creative,optimization_goal") throw new TypeError("fetch failed");
+      hooks.before = (call) => {
+        if (isAdSetRead(call)) throw new TypeError("fetch failed");
         return undefined;
       };
       const offline = await addVideo({ adSetId: "610", videoAssetId: videoId, name: "Offline", copyFromAdId: "1101" });
@@ -554,6 +541,7 @@ function ok(name: string, cond: boolean) {
         'Add video ad "BF video" to ad set "Massage - women" (copies link, button and text from "BF square"); it runs once Meta approves it and spends from that ad set\'s budget',
     );
   } finally {
+    meta.restore();
     cleanup();
   }
   console.log(`libraryVideoAds.test.ts: all ${passed} assertions passed`);

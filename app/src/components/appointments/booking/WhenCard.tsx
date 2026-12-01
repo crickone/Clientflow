@@ -83,7 +83,7 @@ export function WhenCard({ strip, date, onDate, startTime, onStartTime, duration
               <div className={s.period}>{run.period}</div>
               <div className={s.slots}>
                 {run.slots.map((slot) => {
-                  // Past a daily limit or too close to closing: staff can still book it.
+                  // A soft refusal (too close to a block-out or closing, or past a daily limit): staff can still book it.
                   const soft = !slot.free && slot.canOverride === true;
                   return (
                     <button

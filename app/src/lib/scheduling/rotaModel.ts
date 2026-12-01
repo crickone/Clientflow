@@ -6,7 +6,7 @@
 import { addDaysIso } from "@/lib/booking/slotModel";
 import { shortDate, weekdayIndex, weekdayShort } from "@/lib/booking/format";
 
-import { hmToMin } from "./freeSlots";
+import { hmToMin } from "./clock";
 import {
   firstStaffShortfall,
   staffShortfallReason,

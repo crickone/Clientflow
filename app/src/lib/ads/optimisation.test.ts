@@ -65,6 +65,7 @@ function ok(name: string, cond: boolean) {
   const grants = requireLocal("../facebook/grants") as typeof import("../facebook/grants");
   const tools = requireLocal("../assistant/tools") as typeof import("../assistant/tools");
   const { getAdCampaign } = requireLocal("./service") as typeof import("./service");
+  const { installFakeGraph, metaError } = requireLocal("../facebook/fakeGraph") as typeof import("../facebook/fakeGraph");
   const { SPECIALISTS } = requireLocal("../agents/specialists") as typeof import("../agents/specialists");
 
   const slug = "ads-optimisation-test";
@@ -101,31 +102,27 @@ function ok(name: string, cond: boolean) {
   const insightsAsked: string[] = [];
   const posts: Array<{ id: string; body: Record<string, string> }> = [];
   let refuseNextPost: string | null = null;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input));
-    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-    const id = url.pathname.split("/").filter(Boolean)[1];
-    if (init?.method === "POST") {
+  const meta = installFakeGraph((call) => {
+    const [id, edge] = call.path.split("/");
+    if (call.method === "POST") {
       if (refuseNextPost) {
         const msg = refuseNextPost;
         refuseNextPost = null;
-        return json({ error: { message: "Invalid parameter", error_user_msg: msg, code: 100 } }, 400);
+        return metaError(100, "Invalid parameter", { userMessage: msg });
       }
-      const body = Object.fromEntries(new URLSearchParams(String(init.body)));
-      delete body.access_token;
-      posts.push({ id, body });
-      return json({ success: true });
+      posts.push({ id, body: call.params });
+      return { success: true };
     }
-    if (url.pathname.split("/").filter(Boolean)[2] === "insights") {
+    if (edge === "insights") {
       insightsAsked.push(id);
-      return json({ data: [{ impressions: String(impressions[id] ?? 0) }] });
+      return { data: [{ impressions: String(impressions[id] ?? 0) }] };
     }
     const o = objects[id];
-    if (!o) return json({ error: { message: "Unsupported get request", code: 100 } }, 400);
-    const wanted = (url.searchParams.get("fields") ?? "").split(",");
-    if (wanted.some((f) => f && !(f in o))) return json({ error: { message: "nonexisting field", code: 100 } }, 400);
-    return json(Object.fromEntries(Object.entries(o).filter(([k]) => wanted.includes(k))));
-  }) as typeof fetch;
+    if (!o) return metaError(100, "Unsupported get request");
+    const wanted = (call.params.fields ?? "").split(",");
+    if (wanted.some((f) => f && !(f in o))) return metaError(100, "nonexisting field");
+    return Object.fromEntries(Object.entries(o).filter(([k]) => wanted.includes(k)));
+  });
 
   const ad = (name: string) => ({ name, creative: { format: "single", primaryText: "t", headline: "h", cta: "GET_OFFER" } });
   const spec = {
@@ -211,6 +208,7 @@ function ok(name: string, cond: boolean) {
       tools.summarizeToolAction("set_ad_set_conversion_event", { adSetIds: ["1"], event: "lead" }) === "Change what 1 ad set optimises for to Lead (Meta re-learns; budgets and ads unchanged)",
     );
   } finally {
+    meta.restore();
     cleanup();
   }
   console.log(`optimisation.test.ts: all ${passed} assertions passed`);
