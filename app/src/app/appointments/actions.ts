@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { voidBookingPayments } from "@/lib/bookingPayments";
+import { recordBookingCancelled } from "@/lib/money/record";
 import { requireUser } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { eq, sql } from "drizzle-orm";
@@ -41,7 +41,7 @@ export async function updateStatusAction(
     .run();
   // A cancelled booking no longer owes or used anything: drop the payment it
   // recorded when it was made (gift voucher balance given back).
-  if (status === "cancelled" && prev?.status !== "cancelled") voidBookingPayments(id);
+  if (status === "cancelled" && prev?.status !== "cancelled") recordBookingCancelled(id);
   // Completed: the booking's receipts go out now (lib/receipts), when the business has that on.
   if (status === "completed" && prev?.status !== "completed") void receiptsForCompletedAppointment(currentTenantIdOrNull(), id);
   await logActivity(
@@ -208,7 +208,7 @@ export async function deleteAppointmentAction(id: number) {
   // The payment a desk booking recorded goes with it (it was written when the
   // booking was made, not when money was taken); online payments are kept,
   // detached. Sessions cascade via FK.
-  voidBookingPayments(id);
+  recordBookingCancelled(id);
   db.update(payments)
     .set({ appointmentId: null })
     .where(eq(payments.appointmentId, id))

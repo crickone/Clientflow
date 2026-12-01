@@ -7,12 +7,9 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { giftVouchers, packages, payments } from "@/lib/db/schema";
-import { logActivity } from "@/lib/queries";
-import { onPaymentRecorded } from "@/lib/pipeline/stage";
+import { giftVouchers, packages } from "@/lib/db/schema";
 import { createPackage } from "@/lib/packages";
-import { currentTenantIdOrNull, receiptsForRecordedMoney } from "@/lib/receipts/email";
-import { recordVoucherUse, VoucherBalanceError } from "@/lib/vouchers/redeem";
+import { recordMoney } from "@/lib/money/record";
 
 const sellSchema = z.object({
   clientId: z.coerce.number().int().positive(),
@@ -146,8 +143,6 @@ export async function sellPackageAction(formData: FormData): Promise<{ ok: false
     voucherRow = { id: v.id, code: v.code, balanceEur: v.balanceEur };
   }
 
-  const remainder = Math.max(0, parsed.pricePaidEur - voucherApplied);
-
   const packageId = createPackage({
     clientId: parsed.clientId,
     therapyId: parsed.therapyId,
@@ -158,64 +153,24 @@ export async function sellPackageAction(formData: FormData): Promise<{ ok: false
     notes: parsed.notes ?? null,
   });
 
-  // Voucher payment row (if any), its redemption and the new balance, together
-  // (lib/vouchers/redeem), so the voucher's history shows this use too.
-  if (voucherRow && voucherApplied > 0) {
-    try {
-      recordVoucherUse({
-        voucherId: voucherRow.id,
-        redemptionEur: voucherApplied,
-        paymentEur: voucherApplied,
-        clientId: parsed.clientId,
-        appointmentId: null,
-        packageId,
-        userId: staff.id,
-        note: `Voucher ${voucherRow.code} applied to package: ${parsed.packageName}`,
-        remainder: null,
-      });
-    } catch (err) {
-      // Another use took the balance since it was read. The voucher use rolled
-      // back with nothing written, so remove the package created just above:
-      // no half-recorded sale. (The payment row needs the package id, so the
-      // package has to exist first.)
-      if (err instanceof VoucherBalanceError) {
-        db.delete(packages).where(eq(packages.id, packageId)).run();
-        return { ok: false, error: "This voucher does not have enough balance left." };
-      }
-      throw err;
-    }
-  }
-
-  // Remaining payment via chosen method (only if there's a balance to collect)
-  if (remainder > 0) {
-    const [paid] = db.insert(payments)
-      .values({
-        clientId: parsed.clientId,
-        packageId,
-        amountEur: remainder,
-        paymentMethod: parsed.paymentMethod,
-        notes: `Package: ${parsed.packageName}${
-          voucherApplied > 0 ? ` (after €${voucherApplied} voucher)` : ""
-        }`,
-      })
-      .returning({ id: payments.id })
-      .all();
-    // Its receipt, emailed when the business has automatic receipts on.
-    if (paid) receiptsForRecordedMoney(currentTenantIdOrNull(), [{ kind: "payment", id: paid.id }]);
-  }
-
-  await logActivity(
-    "package.sold",
-    `Package sold: ${parsed.packageName}${
-      voucherApplied > 0 ? ` (€${voucherApplied} voucher)` : ""
-    }`,
-    { packageId, clientId: parsed.clientId, voucherId: voucherRow?.id ?? null },
-  );
-
-  try {
-    onPaymentRecorded(parsed.clientId);
-  } catch (err) {
-    console.error("[pipeline] package payment hook failed:", err);
+  // The sale through Money recording (lib/money/record.ts): the voucher's
+  // payment row, its redemption and new balance, and the rest by the chosen
+  // method, together; then its receipt, the activity entry and the lead's move.
+  const recorded = await recordMoney({
+    kind: "package_sale",
+    clientId: parsed.clientId,
+    packageId,
+    packageName: parsed.packageName,
+    priceEur: parsed.pricePaidEur,
+    method: parsed.paymentMethod,
+    voucher: voucherRow ? { id: voucherRow.id, code: voucherRow.code, appliedEur: voucherApplied, userId: staff.id } : null,
+  });
+  if (!recorded.ok) {
+    // Another use took the balance since it was read. Nothing was written, so
+    // remove the package created just above: no half-recorded sale. (The
+    // payment row needs the package id, so the package has to exist first.)
+    db.delete(packages).where(eq(packages.id, packageId)).run();
+    return { ok: false, error: recorded.error };
   }
 
   revalidatePath("/packages");

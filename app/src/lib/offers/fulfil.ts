@@ -1,30 +1,24 @@
 import "server-only";
-import { queuePurchase } from "@/lib/facebook/capi";
-import { externalIdFor } from "@/lib/facebook/capiModel";
 import { arrivalToInherit, INHERIT_WINDOW_MS, parseArrival } from "@/lib/arrival";
 import { and, desc, eq, gte, isNotNull, ne, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { runWithTenant } from "@/lib/db/tenant";
-import { activityLog, leads, offerOrders, packages, payments } from "@/lib/db/schema";
+import { activityLog, leads, offerOrders, packages } from "@/lib/db/schema";
 import { getCampaign, getCampaignLandingUrl } from "@/lib/campaigns/store";
 import { ACCESS_PARAM, getOfferAccessKey } from "./access";
 import { cancelSequences, enrolLeadInSequence } from "@/lib/automations/nurture";
 import { addToPipeline, upsertLead } from "@/lib/leads";
 import { defaultPipelineId, pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
-import { currentStageRecord, onPaymentRecorded, writeStageId } from "@/lib/pipeline/stage";
-import { resolveStageIdByRole } from "@/lib/pipeline/stageRepo";
-import { WON_ROLES } from "@/lib/pipeline/roles";
-import { isRevenueMethod } from "@/lib/dashboard/metrics/finance";
 import { splitFullName } from "@/lib/humanName";
 import { findOrCreateClient } from "@/lib/people/clients";
 import { firstNamesCompatible } from "@/lib/people/samePersonModel";
 import { logActivity } from "@/lib/queries";
+import { recordMoney, recordRefund } from "@/lib/money/record";
 import { fireTrigger } from "@/lib/automations";
 import { notifyOfferSale } from "@/lib/notifications/notify";
 import { renderEmailShell, sendEmailForTenant, textToParagraphs, type EmailAttachment } from "@/lib/email";
 import { receiptAttachment } from "@/lib/receipts/email";
-import { ensureReceipt } from "@/lib/receipts/store";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { getThemeForTenant } from "@/lib/settings";
 import type { CheckoutSession } from "@/lib/stripe/api";
@@ -37,7 +31,8 @@ import { getOffer, getOrder, orderForPaymentIntent, orderForSession, setOrderSta
  *  - the client (the same person found by email or phone, else created),
  *  - one session bundle (packages row) per service in the offer, used by the
  *    offer's use-by date, with what was paid split across them,
- *  - one card payment for the order (so revenue reports and the pipeline see it),
+ *  - one card payment for the order (so revenue reports and the pipeline see
+ *    it), with its receipt, through Money recording (lib/money/record.ts),
  *  - a lead on the campaign's board, linked to the client and moved to won,
  *  - a confirmation email to the buyer.
  *
@@ -106,119 +101,109 @@ export async function fulfilCheckout(
         packageIds.push(pkg.id);
       });
     }
-    // One payment for the order: the pipeline counts payments (one = won,
-    // two = repeat customer), and one purchase is one payment. The per-bundle
-    // split lives on each bundle's price_paid_eur.
-    const [payment] = db
-      .insert(payments)
-      .values({
-        clientId: client.id,
-        packageId: packageIds[0] ?? null,
-        amountEur: order.amountCents / 100,
-        paymentMethod: "card",
-        notes: `Online: ${offer?.title ?? "offer"} (Stripe ${session.payment_intent ?? session.id})`,
-      })
-      .returning({ id: payments.id })
-      .all();
-
-    // A buyer back on a later visit (the "Checkout not finished" email, a saved
-    // link) pays with no record of the ad: the order keeps the earlier visit's.
-    const inherited = email ? arrivalToInherit(parseArrival(order.arrival), earlierArrivals(email, order.id, paidAtMs), paidAtMs) : null;
-    const arrival = inherited ?? parseArrival(order.arrival);
-
-    db.update(offerOrders)
-      .set({
-        clientId: client.id,
-        email,
-        name: fullName || null,
-        phone: phone || null,
-        packageIdsJson: JSON.stringify(packageIds),
-        paymentId: payment.id,
-        ...(inherited ? { arrival: JSON.stringify(inherited) } : {}),
-      })
-      .where(eq(offerOrders.id, order.id))
-      .run();
-
-    // The campaign's board: a lead for the buyer, linked to the client, so
-    // the payment just recorded moves it to won.
+    // The order's money through Money recording (lib/money/record.ts): one
+    // card payment for the order (the pipeline counts payments, one = won,
+    // two = repeat customer, and one purchase is one payment; the per-bundle
+    // split lives on each bundle's price_paid_eur), then the buyer's lead card
+    // below, then the order's one receipt (never a second one for its payment
+    // row), the activity entry, the lead's move to won and the Meta Purchase
+    // event (our lead id as external_id, as on their Lead event).
     const campaign = offer?.campaignId ? getCampaign(offer.campaignId) : null;
-    // The buyer's card, for the Purchase event's external_id (our lead id, as on their Lead event).
-    let buyerLeadId: number | null = null;
-    try {
-      const pipelineId = campaign ? pipelineForCampaign(campaign.id)?.id ?? null : null;
-      const boughtNote = `Bought ${offer?.title ?? "an offer"} online for ${formatEur(order.amountCents)}.`;
-      // One card per person: a buyer already on this board (an earlier
-      // purchase, or a lead with the same email) gets their card updated, not
-      // a second card that never moves (two orders made two cards before).
-      const sameBoard = pipelineId ?? defaultPipelineId();
-      // A lead with the buyer's email counts only when it is the same person
-      // (a compatible first name, lib/people): a partner's card is not theirs.
-      const already = db
-        .select({ id: leads.id, notes: leads.notes, inboxOnly: leads.inboxOnly, clientId: leads.clientId, firstName: leads.firstName })
-        .from(leads)
-        .where(
-          and(
-            eq(leads.pipelineId, sameBoard),
-            email ? or(eq(leads.clientId, client.id), sql`lower(${leads.email}) = ${email}`) : eq(leads.clientId, client.id),
-          ),
-        )
-        .orderBy(sql`${leads.clientId} = ${client.id} desc`, desc(leads.id))
-        .all()
-        .find((l) => l.clientId === client.id || (l.clientId == null && firstNamesCompatible(l.firstName, client.firstName)));
-      let leadId: number;
-      if (already) {
-        leadId = already.id;
-        db.update(leads)
-          .set({ clientId: client.id, notes: already.notes ? `${already.notes}\n${boughtNote}` : boughtNote, updatedAt: new Date() })
-          .where(eq(leads.id, leadId))
-          .run();
-        // A buyer who had only written to the Inbox is a customer now: on the board.
-        if (already.inboxOnly) addToPipeline(leadId, "system");
-      } else {
-        const { lead } = upsertLead({
-          source: "offer",
-          sourceLeadId: `offer:${order.id}`,
-          campaign: campaign?.name ?? offer?.title ?? "Online offer",
-          pipelineId,
-          fullName: fullName || null,
-          email,
-          phone: phone || null,
-          notes: boughtNote,
-          arrival,
-        });
-        leadId = lead.id;
-        db.update(leads).set({ clientId: client.id }).where(eq(leads.id, leadId)).run();
-      }
-      // They bought: an earlier unfinished checkout of theirs stops chasing them.
-      if (email) {
-        for (const a of db.select({ id: leads.id }).from(leads).where(sql`${leads.source} = 'checkout' and lower(${leads.email}) = ${email}`).all()) {
-          cancelSequences(a.id, ["checkout_abandoned"]);
-        }
-      }
-      buyerLeadId = leadId;
-      onPaymentRecorded(client.id, leadId);
-    } catch (err) {
-      console.error("[offers] lead update failed", err);
-    }
-    // Meta Conversions API Purchase (only if the buyer accepted advertising
-    // cookies when they started checkout; same event id as the browser's).
-    queuePurchase({
-      tenantId,
-      orderId: order.id,
-      valueCents: order.amountCents,
-      currency: order.currency,
-      person: {
-        email,
-        phone: phone || null,
-        firstName: firstName || null,
-        lastName: lastName || null,
-        externalId: buyerLeadId != null ? externalIdFor(tenantId, "lead", buyerLeadId) : externalIdFor(tenantId, "client", client.id),
+    await recordMoney(
+      {
+        kind: "online_order",
+        clientId: client.id,
+        orderId: order.id,
+        offerTitle: offer?.title ?? null,
+        packageId: packageIds[0] ?? null,
+        amountCents: order.amountCents,
+        currency: order.currency,
+        stripeRef: session.payment_intent ?? session.id,
+        buyer: { label: fullName || email || "Someone", email, phone: phone || null, firstName: firstName || null, lastName: lastName || null },
       },
-      contentName: offer?.title ?? "Offer",
-    });
+      {
+        afterWrite: ({ paymentIds }) => {
+          // A buyer back on a later visit (the "Checkout not finished" email, a saved
+          // link) pays with no record of the ad: the order keeps the earlier visit's.
+          const inherited = email ? arrivalToInherit(parseArrival(order.arrival), earlierArrivals(email, order.id, paidAtMs), paidAtMs) : null;
+          const arrival = inherited ?? parseArrival(order.arrival);
+
+          db.update(offerOrders)
+            .set({
+              clientId: client.id,
+              email,
+              name: fullName || null,
+              phone: phone || null,
+              packageIdsJson: JSON.stringify(packageIds),
+              paymentId: paymentIds[0],
+              ...(inherited ? { arrival: JSON.stringify(inherited) } : {}),
+            })
+            .where(eq(offerOrders.id, order.id))
+            .run();
+
+          // The campaign's board: a lead for the buyer, linked to the client, so
+          // the payment just recorded moves it to won.
+          try {
+            const pipelineId = campaign ? pipelineForCampaign(campaign.id)?.id ?? null : null;
+            const boughtNote = `Bought ${offer?.title ?? "an offer"} online for ${formatEur(order.amountCents)}.`;
+            // One card per person: a buyer already on this board (an earlier
+            // purchase, or a lead with the same email) gets their card updated, not
+            // a second card that never moves (two orders made two cards before).
+            const sameBoard = pipelineId ?? defaultPipelineId();
+            // A lead with the buyer's email counts only when it is the same person
+            // (a compatible first name, lib/people): a partner's card is not theirs.
+            const already = db
+              .select({ id: leads.id, notes: leads.notes, inboxOnly: leads.inboxOnly, clientId: leads.clientId, firstName: leads.firstName })
+              .from(leads)
+              .where(
+                and(
+                  eq(leads.pipelineId, sameBoard),
+                  email ? or(eq(leads.clientId, client.id), sql`lower(${leads.email}) = ${email}`) : eq(leads.clientId, client.id),
+                ),
+              )
+              .orderBy(sql`${leads.clientId} = ${client.id} desc`, desc(leads.id))
+              .all()
+              .find((l) => l.clientId === client.id || (l.clientId == null && firstNamesCompatible(l.firstName, client.firstName)));
+            let leadId: number;
+            if (already) {
+              leadId = already.id;
+              db.update(leads)
+                .set({ clientId: client.id, notes: already.notes ? `${already.notes}\n${boughtNote}` : boughtNote, updatedAt: new Date() })
+                .where(eq(leads.id, leadId))
+                .run();
+              // A buyer who had only written to the Inbox is a customer now: on the board.
+              if (already.inboxOnly) addToPipeline(leadId, "system");
+            } else {
+              const { lead } = upsertLead({
+                source: "offer",
+                sourceLeadId: `offer:${order.id}`,
+                campaign: campaign?.name ?? offer?.title ?? "Online offer",
+                pipelineId,
+                fullName: fullName || null,
+                email,
+                phone: phone || null,
+                notes: boughtNote,
+                arrival,
+              });
+              leadId = lead.id;
+              db.update(leads).set({ clientId: client.id }).where(eq(leads.id, leadId)).run();
+            }
+            // They bought: an earlier unfinished checkout of theirs stops chasing them.
+            if (email) {
+              for (const a of db.select({ id: leads.id }).from(leads).where(sql`${leads.source} = 'checkout' and lower(${leads.email}) = ${email}`).all()) {
+                cancelSequences(a.id, ["checkout_abandoned"]);
+              }
+            }
+            return { leadId };
+          } catch (err) {
+            console.error("[offers] lead update failed", err);
+            return { moveLead: false };
+          }
+        },
+      },
+    );
     // A buyer who was not a client yet gets the "New client" automation, as a client added on the screen does.
     if (newClient) await fireTrigger("new_client_created", client.id);
-    await logActivity("offer_sale", `${fullName || email || "Someone"} bought ${offer?.title ?? "an offer"} online (${formatEur(order.amountCents)})`, { orderId: order.id, clientId: client.id });
     // Only this caller won the claim above, so the admins hear about it once.
     notifyOfferSale({
       orderId: order.id,
@@ -228,12 +213,6 @@ export async function fulfilCheckout(
       clientId: client.id,
     });
 
-    // The receipt is issued now; with automatic receipts on, its PDF rides on the confirmation.
-    try {
-      ensureReceipt(db, { kind: "offer_order", id: order.id });
-    } catch (err) {
-      console.error("[offers] receipt failed", err);
-    }
     // The PDF is only made when there is a confirmation email to attach it to.
     if (email && offer) {
       void receiptAttachment(tenantId, { kind: "offer_order", id: order.id })
@@ -281,120 +260,36 @@ export function refundOrder(tenantId: number, paymentIntentId: string, amountRef
     if (!order || order.status !== "paid") return false;
     const plan = refundPlan(order.amountCents, order.refundedCents, amountRefundedCents);
     if (plan.kind === "none") return false;
-    const outcome = db.transaction((tx) => {
-      // Claim this step: only one caller moves refunded_cents on from what it read.
-      const claimed = tx
-        .update(offerOrders)
-        .set(plan.kind === "full" ? { status: "refunded", refundedAt: Date.now(), refundedCents: plan.refundedCents } : { refundedCents: plan.refundedCents })
-        .where(and(eq(offerOrders.id, order.id), eq(offerOrders.status, "paid"), eq(offerOrders.refundedCents, order.refundedCents)))
-        .run().changes;
-      if (claimed !== 1) return null;
-      const payment = orderPayment(tx, order);
-      if (payment) {
-        if (plan.kind === "full") tx.delete(payments).where(eq(payments.id, payment.id)).run();
-        else tx.update(payments).set({ amountEur: plan.paymentAmountCents / 100 }).where(eq(payments.id, payment.id)).run();
-        if (order.paymentId !== payment.id && plan.kind === "partial") {
-          tx.update(offerOrders).set({ paymentId: payment.id }).where(eq(offerOrders.id, order.id)).run();
-        }
-      }
-      if (plan.kind === "full") {
-        const ids: number[] = JSON.parse(order.packageIdsJson ?? "[]");
-        for (const id of ids) tx.update(packages).set({ isActive: false }).where(eq(packages.id, id)).run();
-      }
-      return { payment };
-    });
-    if (!outcome) return false;
-    const { payment } = outcome;
-    const off = formatEur(plan.refundedCents - order.refundedCents);
-    const meta = { orderId: order.id, paymentId: payment?.id ?? null, refundedCents: plan.refundedCents };
-    if (plan.kind === "full") {
-      void logActivity(
-        "offer_refund",
-        payment
-          ? `Online order #${order.id} was refunded in Stripe; its payment #${payment.id} (${formatEur(Math.round(payment.amountEur * 100))}) was removed and its session bundles were switched off.`
-          : `Online order #${order.id} was refunded in Stripe; its session bundles were switched off. No payment row was found for it.`,
-        meta,
-      );
-      if (order.clientId) {
-        try {
-          moveLostBuyerOutOfWon(order);
-        } catch (err) {
-          console.error("[offers] lead move after refund failed", err);
-        }
-      }
-    } else {
-      void logActivity(
-        "offer_refund_partial",
-        payment
-          ? `${off} of online order #${order.id} was refunded in Stripe; its payment #${payment.id} is now ${formatEur(plan.paymentAmountCents)}.`
-          : `${off} of online order #${order.id} was refunded in Stripe. No payment row was found for it.`,
-        meta,
-      );
-    }
-    return true;
+    // The payment, the activity entry and the lead's move out of won: Money
+    // recording (lib/money/record.ts). The order's own state moves in the same
+    // transaction as its payment.
+    return recordRefund(
+      { kind: "online_order_refund", order, plan, board: () => buyerBoard(order.offerId) },
+      {
+        inTransaction: (tx) => {
+          // Claim this step: only one caller moves refunded_cents on from what it read.
+          const claimed = tx
+            .update(offerOrders)
+            .set(plan.kind === "full" ? { status: "refunded", refundedAt: Date.now(), refundedCents: plan.refundedCents } : { refundedCents: plan.refundedCents })
+            .where(and(eq(offerOrders.id, order.id), eq(offerOrders.status, "paid"), eq(offerOrders.refundedCents, order.refundedCents)))
+            .run().changes;
+          if (claimed !== 1) return false;
+          if (plan.kind === "full") {
+            const ids: number[] = JSON.parse(order.packageIdsJson ?? "[]");
+            for (const id of ids) tx.update(packages).set({ isActive: false }).where(eq(packages.id, id)).run();
+          }
+          return true;
+        },
+      },
+    );
   });
 }
 
-/**
- * After a full refund: a buyer left with no money received (cash, card or bank
- * transfer) leaves Won for Lost on the campaign's board. Only a card sitting in
- * a won role moves; a client who still has another payment stays where they
- * are. A board with no Lost column is left alone.
- */
-function moveLostBuyerOutOfWon(order: { offerId: number; clientId: number | null }): void {
-  if (!order.clientId) return;
-  const left = db
-    .select({ method: payments.paymentMethod })
-    .from(payments)
-    .where(and(eq(payments.clientId, order.clientId), sql`${payments.amountEur} > 0`))
-    .all();
-  if (left.some((p) => isRevenueMethod(p.method))) return;
-  const offer = getOffer(order.offerId);
+/** The board an offer's buyers are on: its campaign's, else the default. */
+function buyerBoard(offerId: number): number {
+  const offer = getOffer(offerId);
   const campaign = offer?.campaignId ? getCampaign(offer.campaignId) : null;
-  const pipelineId = (campaign ? pipelineForCampaign(campaign.id)?.id ?? null : null) ?? defaultPipelineId();
-  const lead = db
-    .select({ id: leads.id })
-    .from(leads)
-    .where(and(eq(leads.pipelineId, pipelineId), eq(leads.clientId, order.clientId)))
-    .orderBy(desc(leads.id))
-    .get();
-  if (!lead) return;
-  const cur = currentStageRecord(lead.id);
-  if (!cur?.role || !WON_ROLES.has(cur.role)) return;
-  const lostId = resolveStageIdByRole("lost", pipelineId);
-  if (lostId == null) return;
-  writeStageId(lead.id, lostId, "Lead moved to Lost: the online order was refunded", "system");
-}
-
-/**
- * The payments row an order wrote: by its kept id, else (orders paid before
- * the id was kept) the buyer's "Online:" payment for the order amount, the
- * one nearest the time the order was paid.
- */
-function orderPayment(conn: Pick<typeof db, "select">, order: { id: number; paymentId: number | null; clientId: number | null; amountCents: number; refundedCents: number; paidAt: number | null }) {
-  if (order.paymentId) {
-    const byId = conn.select().from(payments).where(eq(payments.id, order.paymentId)).get();
-    if (byId) return byId;
-  }
-  if (!order.clientId) return null;
-  // An older order has never had a refund recorded against it, so its payment is still the full amount.
-  const amountCents = order.amountCents - order.refundedCents;
-  const candidates = conn
-    .select()
-    .from(payments)
-    .where(
-      and(
-        eq(payments.clientId, order.clientId),
-        sql`${payments.notes} like 'Online:%'`,
-        sql`round(${payments.amountEur} * 100) = ${amountCents}`,
-        // Never another order's own payment.
-        sql`not exists (select 1 from offer_orders o where o.payment_id = ${payments.id} and o.id <> ${order.id})`,
-      ),
-    )
-    .all();
-  if (candidates.length === 0) return null;
-  const at = order.paidAt ?? 0;
-  return candidates.reduce((best, p) => (Math.abs(p.createdAt.getTime() - at) < Math.abs(best.createdAt.getTime() - at) ? p : best));
+  return (campaign ? pipelineForCampaign(campaign.id)?.id ?? null : null) ?? defaultPipelineId();
 }
 
 export function expireOrder(tenantId: number, sessionId: string): void {

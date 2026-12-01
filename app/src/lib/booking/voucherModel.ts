@@ -1,6 +1,6 @@
 /**
  * Pure: what a gift voucher typed at the desk pays towards this booking.
- * The same sum the server does in lib/vouchers/redeem (redeemAtBooking):
+ * The same sum the server does in lib/vouchers/redeem (voucherUseAtBooking):
  * a money voucher up to its balance; a treatment voucher the session price up
  * to the treatment's listed price, and only for that treatment.
  */
