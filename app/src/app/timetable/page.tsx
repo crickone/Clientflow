@@ -1,5 +1,6 @@
 import { requireUser } from "@/lib/auth";
-import { getWeekSessions, listBookableClients, todayIso } from "@/lib/timetable";
+import { getWeekSessions, listBookableClients } from "@/lib/timetable";
+import { dublinToday } from "@/lib/billing/dates";
 import { resolveTimetableUrl } from "@/lib/classes/timetableUrl";
 import { TimetableView } from "@/components/timetable/TimetableView";
 
@@ -13,7 +14,8 @@ export default async function TimetablePage(props: Props) {
   const searchParams = await props.searchParams;
   await requireUser();
 
-  const today = todayIso();
+  // Irish date, so the phone list and its Europe/Dublin clock agree after midnight in summer.
+  const today = dublinToday();
   // ?view=week|day keeps that view; no view is "auto" (week on wide screens,
   // one day's class rows on phones). ?session=<id> opens that class's booking
   // list (Dashboard class rows link here).
