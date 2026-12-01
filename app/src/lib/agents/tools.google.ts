@@ -19,7 +19,7 @@ import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 /**
  * Adonis's Google tools. Reads run freely: the Business Profile numbers,
  * Search Console and Analytics for a period, and the reviews. Replying to a
- * review is PUBLIC and goes through the approval gate (WRITE_TOOL_META).
+ * review is PUBLIC and goes through the approval gate (its definition's `write`).
  * Posting to Google is not here: it is a channel on schedule_social_post /
  * publish_social_post.
  */

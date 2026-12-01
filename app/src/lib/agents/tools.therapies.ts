@@ -24,7 +24,7 @@ import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
  * the approval gate, and the card lists the treatments and each change.
  *
  * What the operator approves is frozen. When the call is proposed, the gate
- * runs freezeUpdateTherapies (WRITE_TOOL_META.freeze in assistant/tools),
+ * runs freezeUpdateTherapies (the definition's write.freeze below),
  * which adds `expected` to the pending input: the matched treatments' ids,
  * names and the values the change touches. The card is built from that
  * input, and on approval the tool refuses unless the selector still matches
@@ -97,7 +97,7 @@ function tenantInScope(): boolean {
 }
 
 /**
- * The approval gate's freeze step (WRITE_TOOL_META.freeze): the pending
+ * The approval gate's freeze step (write.freeze): the pending
  * input plus `expected`, a snapshot of the treatments the selector matches
  * now. Any `expected` the model sent is dropped. With no tenant, or a
  * selector that does not resolve, the input goes back without `expected`,

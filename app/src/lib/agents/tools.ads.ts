@@ -43,7 +43,7 @@ import { formatDublin, parseWhen } from "@/lib/agents/tools.schedule";
 /**
  * Adonis's ads tools (the ads manager, lib/ads). Reads run freely: listing
  * campaigns, searching audiences, pulling results. Every write goes through
- * the approval gate (WRITE_TOOL_META): saving a draft, launching, pausing /
+ * the approval gate (each has a `write`): saving a draft, launching, pausing /
  * resuming / archiving, changing a budget, adding an ad to a campaign
  * (live ones included), adding a library video ad to any ad set by its Meta
  * id (add_video_ad_to_ad_set, Ads Manager campaigns too), changing where a campaign shows and linking a Meta
