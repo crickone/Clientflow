@@ -14,8 +14,8 @@
 // Adonis ("orchestrator"). The Sales/Marketing/Operations specialist entries +
 // spec files, and the whole delegate_to_* delegation subsystem, were retired
 // once Adonis absorbed their tools + playbooks and started doing the work
-// directly. Their TOOL LISTS live on inline in specialists/orchestrator.ts as
-// Adonis's three domain groups; the pins below re-assert (from independent,
+// directly. Adonis now has every tool definition (TOOL_DEFINITIONS); the pins
+// below re-assert (from independent,
 // hardcoded expected lists — the same lists the retired spec files held) that
 // Adonis's toolNames union is a SUPERSET of each domain group, so "Adonis can
 // still do everything the specialists could" holds by name, not by faith. Also
