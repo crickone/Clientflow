@@ -37,7 +37,7 @@
 export const GRAPH_VERSION = "v26.0";
 export const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
 /** Meta's host for video uploads in pieces. */
-export const GRAPH_VIDEO_BASE = `https://graph-video.facebook.com/${GRAPH_VERSION}`;
+const GRAPH_VIDEO_BASE = `https://graph-video.facebook.com/${GRAPH_VERSION}`;
 
 /** How long one Graph call may take unless the caller says otherwise. */
 export const DEFAULT_GRAPH_TIMEOUT_MS = 30_000;
@@ -158,7 +158,7 @@ export interface GraphReply {
 export type GraphTransport = (req: GraphRequest) => Promise<GraphReply>;
 
 /** The production adapter: one fetch per request. */
-export const httpTransport: GraphTransport = async (req) => {
+const httpTransport: GraphTransport = async (req) => {
   const base = req.host === "video" ? GRAPH_VIDEO_BASE : GRAPH_BASE;
   const withToken = (p: Record<string, string>) => (req.token === null ? p : { ...p, access_token: req.token });
   let url = `${base}/${req.path}`;
