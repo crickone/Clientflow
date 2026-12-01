@@ -1583,28 +1583,56 @@ a {
   }
 }
 
-/* Timetable "next class" pulse — ring colour comes from --tt-pulse on the element */
-@keyframes ttNextPulse {
-  0% {
-    box-shadow: 0 0 0 0 var(--tt-pulse, rgba(255,122,26,0.9)), 0 0 12px 2px var(--tt-pulse, rgba(255,122,26,0.9));
-  }
-  70% {
-    box-shadow: 0 0 0 16px var(--tt-pulse-0, rgba(255,122,26,0)), 0 0 12px 2px var(--tt-pulse-0, rgba(255,122,26,0));
-  }
-  100% {
-    box-shadow: 0 0 0 0 var(--tt-pulse-0, rgba(255,122,26,0)), 0 0 0 0 var(--tt-pulse-0, rgba(255,122,26,0));
-  }
-}
-.tt-next-pulse {
-  animation: ttNextPulse 1.5s ease-out infinite;
-  position: relative;
-  z-index: 3;
-}
-@media (prefers-reduced-motion: reduce) {
-  .tt-next-pulse {
-    animation: none;
-    box-shadow: 0 0 0 3px var(--tt-pulse, rgba(255,122,26,0.9));
-  }
+/* Timetable (components/timetable/TimetableView.tsx): one toolbar row, then
+   the grid in its own sideways scroller. Every class block reads the same way:
+   name, booked/capacity top right, instructor under it. On phones the day view
+   (and the page with no view in its link) is the Dashboard's class rows. */
+.tt-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+.tt-bar .tt-title { margin-right: 10px; }
+.tt-nav { display: inline-flex; align-items: center; gap: 4px; }
+.tt-nav .btn { height: 36px; }
+.tt-range { font-size: 13.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tt-spacer { flex: 1; }
+.tt-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-2); }
+.tt-seg button { padding: 6px 14px; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
+.tt-seg button:hover { color: var(--text-primary); }
+.tt-seg button[aria-pressed="true"] { background: var(--bg); color: var(--text-primary); box-shadow: 0 0 0 1px var(--hairline); cursor: default; }
+.tt-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tt-scroll { overflow-x: auto; border: 1px solid var(--hairline); border-radius: var(--radius-lg); }
+.tt-grid { display: grid; }
+.tt-corner, .tt-hour { position: sticky; left: 0; z-index: 3; background: var(--bg); }
+.tt-corner { border-bottom: 1px solid var(--hairline); }
+.tt-dayhead { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--hairline); border-left: 1px solid var(--grid); background: transparent; color: var(--text-tertiary); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; transition: background-color 0.15s var(--ease); }
+.tt-dayhead:hover { background: var(--surface-1); }
+.tt-dayhead:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tt-dayhead__num { font-family: var(--font-heading), sans-serif; font-size: 17px; font-weight: 600; line-height: 1.2; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.tt-dayhead__tag { margin-left: 8px; font-family: var(--font-body), sans-serif; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); vertical-align: 2px; }
+.tt-hour { padding: 5px 8px 0 0; text-align: right; font-size: 11px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; border-top: 1px solid var(--grid); }
+.tt-slot { padding: 0; border: 0; border-top: 1px solid var(--grid); border-left: 1px solid var(--grid); background: transparent; cursor: pointer; transition: background-color 0.15s var(--ease); }
+.tt-slot:hover { background: var(--surface-1); }
+.tt-slot:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tt-hour.is-first, .tt-slot.is-first { border-top: 0; }
+.tt-sess { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto 1fr; column-gap: 8px; align-content: start; width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid var(--hairline); border-left: 3px solid var(--tt-class, var(--hairline-strong)); border-radius: 8px; background: var(--surface-2); color: var(--text-primary); font: inherit; line-height: 1.35; text-align: left; cursor: pointer; transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease); }
+.tt-sess:hover { background: var(--surface-3); }
+.tt-sess:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tt-sess__name { grid-column: 1; grid-row: 1; min-width: 0; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-sess__count { grid-column: 2; grid-row: 1; font-size: 11.5px; line-height: 1.5; color: var(--text-secondary); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.tt-sess.is-full .tt-sess__count { font-weight: 600; color: var(--text-primary); }
+.tt-sess__who { grid-column: 1 / -1; grid-row: 2; min-width: 0; font-size: 11.5px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-sess__tag { grid-column: 1 / -1; grid-row: 3; align-self: end; margin-top: 4px; font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-primary); }
+.tt-sess.is-next { border-top-color: var(--accent); border-right-color: var(--accent); border-bottom-color: var(--accent); }
+.tt-sess.is-cancelled { opacity: 0.55; }
+.tt-sess.is-cancelled .tt-sess__name { text-decoration: line-through; }
+.tt-narrow { display: none; }
+@media (max-width: 640px) {
+  .tt-wide { display: none; }
+  .tt-narrow { display: block; }
+  .tt-bar .tt-title { flex: 1 1 auto; margin-right: 0; }
+  .tt-add { order: 1; }
+  .tt-nav { order: 2; }
+  .tt-range { order: 3; }
+  .tt-spacer { order: 4; }
+  .tt-seg { order: 5; }
 }
 
 /* Radix tab active state */

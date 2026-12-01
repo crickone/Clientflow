@@ -1,3 +1,5 @@
+import type { MouseEvent } from "react";
+
 import { DayRow } from "@/components/classes/DayRow";
 import type { ClassRowState } from "@/lib/classes/classRowState";
 import { formatTime } from "@/lib/utils";
@@ -16,6 +18,8 @@ export interface ClassRowProps {
   href: string;
   /** Leave out the inline "Up next" label when a heading above already says it. */
   hideNextLabel?: boolean;
+  /** Runs on click before the link is followed (the Timetable opens the class in place). */
+  onClick?: (e: MouseEvent<HTMLAnchorElement>) => void;
 }
 
 /**
@@ -25,7 +29,7 @@ export interface ClassRowProps {
  * (styles: `.class-row` in globals.css). Used by the Dashboard's Classes
  * today and the Timetable's phone day list.
  */
-export function ClassRow({ time, name, instructor, booked, capacity, state, href, hideNextLabel = false }: ClassRowProps) {
+export function ClassRow({ time, name, instructor, booked, capacity, state, href, hideNextLabel = false, onClick }: ClassRowProps) {
   const full = capacity > 0 && booked >= capacity;
   const who = instructor?.trim() || "No instructor";
   return (
@@ -39,6 +43,7 @@ export function ClassRow({ time, name, instructor, booked, capacity, state, href
       href={href}
       label={`${formatTime(time)} ${name}, ${who}, ${booked} of ${capacity} booked${full ? ", full" : ""}`}
       hideNextLabel={hideNextLabel}
+      onClick={onClick}
     />
   );
 }

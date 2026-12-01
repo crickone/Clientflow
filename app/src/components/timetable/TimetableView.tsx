@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, useTransition, type CSSProperties, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
-  CalendarPlus,
   Check,
   ChevronLeft,
   ChevronRight,
   MapPin,
   Pencil,
+  Plus,
   Repeat,
   Trash2,
   User,
@@ -24,6 +24,9 @@ import { Sheet, SheetContent } from "@/components/ui/Sheet";
 import { Avatar } from "@/components/ui/Avatar";
 import { Input, Label, Textarea } from "@/components/ui/Input";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { ClassRow } from "@/components/classes/ClassRow";
+import { classSessionHref, dayClassRowStates, dublinHHMM } from "@/lib/classes/classRowState";
+import type { TimetableMode } from "@/lib/classes/timetableUrl";
 import { initialsOf } from "@/lib/utils";
 import {
   bookAction,
@@ -90,10 +93,9 @@ function hm2min(hm: string) {
   const [h, m] = hm.split(":").map(Number);
   return h * 60 + m;
 }
-function fmtHour(h: number) {
-  if (h === 0 || h === 24) return "12am";
-  if (h === 12) return "12pm";
-  return h < 12 ? `${h}am` : `${h - 12}pm`;
+/** "07:00": the 24-hour clock the class rows use. */
+function hourLabel(h: number) {
+  return `${pad2(h)}:00`;
 }
 // Assign overlapping sessions in a day to side-by-side lanes.
 function packLanes(list: ClientSession[]) {
@@ -114,45 +116,48 @@ function packLanes(list: ClientSession[]) {
   }
   return { packed, lanes: Math.max(1, laneEnds.length) };
 }
-function weekLabel(weekStart: string) {
+/** "30 Nov – 6 Dec"; the year only when it is not this year. */
+function weekLabel(weekStart: string, today: string) {
   const a = parseIso(weekStart);
   const b = parseIso(addDaysIso(weekStart, 6));
   const mo = (d: Date) => d.toLocaleDateString("en-IE", { month: "short" });
-  const sameMonth = a.getMonth() === b.getMonth();
-  const yr = b.getFullYear();
-  return sameMonth
-    ? `${a.getDate()} – ${b.getDate()} ${mo(b)} ${yr}`
-    : `${a.getDate()} ${mo(a)} – ${b.getDate()} ${mo(b)} ${yr}`;
+  const yr = b.getFullYear() !== parseIso(today).getFullYear() ? ` ${b.getFullYear()}` : "";
+  return a.getMonth() === b.getMonth()
+    ? `${a.getDate()} – ${b.getDate()} ${mo(b)}${yr}`
+    : `${a.getDate()} ${mo(a)} – ${b.getDate()} ${mo(b)}${yr}`;
+}
+/** "Tue 1 Dec"; the year only when it is not this year. */
+function dayLabel(dayIso: string, today: string) {
+  const d = parseIso(dayIso);
+  const yr = d.getFullYear() !== parseIso(today).getFullYear() ? ` ${d.getFullYear()}` : "";
+  return `${DOW[d.getDay()]} ${d.getDate()} ${d.toLocaleDateString("en-IE", { month: "short" })}${yr}`;
 }
 function initials(name: string) {
   const [a, b = ""] = name.trim().split(/\s+/);
   return initialsOf(a ?? "", b) || "?";
-}
-function hexToRgba(hex: string, a: number) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return hex;
-  const n = parseInt(m[1], 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
 // ── main view ─────────────────────────────────────────────────────────────────
 
 export function TimetableView({
   weekStart,
-  prevWeek,
-  nextWeek,
   today,
-  view,
+  mode,
   dayIso,
   sessions,
   clients,
   initialSessionId = null,
 }: {
+  /** Monday of the loaded week. */
   weekStart: string;
-  prevWeek: string;
-  nextWeek: string;
   today: string;
-  view: "week" | "day";
+  /**
+   * "week" / "day" when the URL names a view (kept on every screen); "auto"
+   * shows the week on wide screens and dayIso's class rows on phones. The
+   * switch is CSS (.tt-wide / .tt-narrow), so a phone never flashes the week.
+   */
+  mode: TimetableMode;
+  /** The day the day view (and the phone list) shows; inside the loaded week. */
   dayIso: string;
   sessions: ClientSession[];
   clients: ClientLite[];
@@ -180,12 +185,9 @@ export function TimetableView({
     ? sessions.find((s) => s.id === selectedId) ?? null
     : null;
 
-  const days = useMemo(
-    () =>
-      view === "day"
-        ? [dayIso]
-        : Array.from({ length: 7 }, (_, i) => addDaysIso(weekStart, i)),
-    [weekStart, view, dayIso],
+  const weekDays = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => addDaysIso(weekStart, i)),
+    [weekStart],
   );
   const byDate = useMemo(() => {
     const m = new Map<string, ClientSession[]>();
@@ -205,7 +207,7 @@ export function TimetableView({
     return () => clearInterval(id);
   }, []);
 
-  // The next upcoming (not-cancelled) session in the loaded set → gets a pulse.
+  // The next upcoming (not-cancelled) session in the loaded set: marked "Up next".
   const nextId = useMemo(() => {
     if (nowMs == null) return null;
     let best: number | null = null;
@@ -235,6 +237,8 @@ export function TimetableView({
     };
   }, [sessions]);
 
+  // Every link names its view, so a phone that steps through weeks stays on
+  // the week (no view would put it back on the day list).
   const go = (params: Record<string, string>) => {
     router.push(`/timetable?${new URLSearchParams(params).toString()}`);
   };
@@ -243,122 +247,88 @@ export function TimetableView({
     setCreateTime(time);
     setCreateOpen(true);
   };
+  // A phone class row opens the class here (the sheet over the list); a
+  // modified click (new tab, new window) still follows the row's link.
+  const openFromRow = (id: number) => (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    setSelectedId(id);
+  };
+
+  const weekBar = (
+    <Toolbar
+      view="week"
+      range={weekLabel(weekStart, today)}
+      onPrev={() => go({ view: "week", week: addDaysIso(weekStart, -7) })}
+      onCurrent={() => go({ view: "week" })}
+      onNext={() => go({ view: "week", week: addDaysIso(weekStart, 7) })}
+      onDay={() => go({ view: "day", day: dayIso })}
+      onWeek={() => go({ view: "week", week: weekStart })}
+      onAdd={() => openCreate(dayIso)}
+    />
+  );
+  const dayBar = (
+    <Toolbar
+      view="day"
+      range={dayLabel(dayIso, today)}
+      onPrev={() => go({ view: "day", day: addDaysIso(dayIso, -1) })}
+      onCurrent={() => go({ view: "day" })}
+      onNext={() => go({ view: "day", day: addDaysIso(dayIso, 1) })}
+      onDay={() => go({ view: "day", day: dayIso })}
+      onWeek={() => go({ view: "week", week: weekStart })}
+      onAdd={() => openCreate(dayIso)}
+    />
+  );
+  const grid = (days: string[]) => (
+    <TimeGrid
+      days={days}
+      byDate={byDate}
+      startHour={startHour}
+      endHour={endHour}
+      today={today}
+      nextId={nextId}
+      onSlot={(date, time) => openCreate(date, time)}
+      onSession={(id) => setSelectedId(id)}
+      onDayHeader={(d) => go({ view: "day", day: d })}
+    />
+  );
+  const dayList = (
+    <DayClassList
+      dayIso={dayIso}
+      list={byDate.get(dayIso) ?? []}
+      today={today}
+      nowMs={nowMs}
+      onOpen={openFromRow}
+    />
+  );
 
   return (
     <>
-      {/* toolbar */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          marginBottom: 18,
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Previous"
-            onClick={() =>
-              go(view === "day"
-                ? { view: "day", day: addDaysIso(dayIso, -1), week: weekStart }
-                : { week: prevWeek })
-            }
-          >
-            <ChevronLeft size={16} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Next"
-            onClick={() =>
-              go(view === "day"
-                ? { view: "day", day: addDaysIso(dayIso, 1), week: weekStart }
-                : { week: nextWeek })
-            }
-          >
-            <ChevronRight size={16} />
-          </Button>
-          <div
-            style={{
-              fontFamily: "var(--font-heading), sans-serif",
-              fontSize: 17,
-              textTransform: "uppercase",
-              letterSpacing: "0.02em",
-              marginLeft: 6,
-              minWidth: 210,
-            }}
-          >
-            {view === "day"
-              ? parseIso(dayIso).toLocaleDateString("en-IE", {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "long",
-                })
-              : weekLabel(weekStart)}
+      {mode === "week" && (
+        <>
+          {weekBar}
+          {grid(weekDays)}
+        </>
+      )}
+      {mode === "day" && (
+        <>
+          {dayBar}
+          <div className="tt-wide">{grid([dayIso])}</div>
+          <div className="tt-narrow">{dayList}</div>
+        </>
+      )}
+      {mode === "auto" && (
+        <>
+          <div className="tt-wide">
+            {weekBar}
+            {grid(weekDays)}
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              go(view === "day" ? { view: "day", day: today } : { week: today })
-            }
-          >
-            Today
-          </Button>
-        </div>
-
-        <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
-          <div
-            style={{
-              display: "inline-flex",
-              border: "1px solid var(--hairline)",
-              borderRadius: "var(--radius)",
-              overflow: "hidden",
-            }}
-          >
-            {(["week", "day"] as const).map((v) => (
-              <button
-                key={v}
-                onClick={() =>
-                  go(v === "day" ? { view: "day", day: dayIso, week: weekStart } : { week: weekStart })
-                }
-                style={{
-                  padding: "7px 16px",
-                  fontSize: 11,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.05em",
-                  fontFamily: "var(--font-mono), monospace",
-                  background: view === v ? "var(--surface-2)" : "transparent",
-                  color: view === v ? "var(--text-primary)" : "var(--text-tertiary)",
-                  border: "none",
-                  cursor: "pointer",
-                }}
-              >
-                {v}
-              </button>
-            ))}
+          <div className="tt-narrow">
+            {dayBar}
+            {dayList}
           </div>
-          <Button onClick={() => openCreate(view === "day" ? dayIso : today)}>
-            <CalendarPlus size={15} />
-            New session
-          </Button>
-        </div>
-      </div>
-
-      <TimeGrid
-        days={days}
-        byDate={byDate}
-        startHour={startHour}
-        endHour={endHour}
-        today={today}
-        nextId={nextId}
-        onSlot={(date, time) => openCreate(date, time)}
-        onSession={(id) => setSelectedId(id)}
-        onDayHeader={(d) => go({ view: "day", day: d, week: weekStart })}
-      />
+        </>
+      )}
 
       <CreateDialog
         open={createOpen}
@@ -392,6 +362,102 @@ export function TimetableView({
   );
 }
 
+// ── toolbar: one row (title, previous / current / next, range, Day/Week, Add class) ──
+
+function Toolbar({
+  view,
+  range,
+  onPrev,
+  onCurrent,
+  onNext,
+  onDay,
+  onWeek,
+  onAdd,
+}: {
+  view: "week" | "day";
+  range: string;
+  onPrev: () => void;
+  onCurrent: () => void;
+  onNext: () => void;
+  onDay: () => void;
+  onWeek: () => void;
+  onAdd: () => void;
+}) {
+  const unit = view === "day" ? "day" : "week";
+  return (
+    <div className="tt-bar">
+      <h1 className="dash-title tt-title">Timetable</h1>
+      <div className="tt-nav">
+        <Button variant="outline" size="icon" aria-label={`Previous ${unit}`} onClick={onPrev}>
+          <ChevronLeft size={16} />
+        </Button>
+        <Button variant="outline" onClick={onCurrent}>
+          {view === "day" ? "Today" : "This week"}
+        </Button>
+        <Button variant="outline" size="icon" aria-label={`Next ${unit}`} onClick={onNext}>
+          <ChevronRight size={16} />
+        </Button>
+      </div>
+      <span className="tt-range">{range}</span>
+      <span className="tt-spacer" aria-hidden />
+      <div className="tt-seg" role="group" aria-label="View">
+        <button type="button" aria-pressed={view === "day"} onClick={view === "day" ? undefined : onDay}>
+          Day
+        </button>
+        <button type="button" aria-pressed={view === "week"} onClick={view === "week" ? undefined : onWeek}>
+          Week
+        </button>
+      </div>
+      <Button className="tt-add" onClick={onAdd}>
+        <Plus size={15} />
+        Add class
+      </Button>
+    </div>
+  );
+}
+
+// ── phone day list: the Dashboard's class rows ──────────────────────────────────
+
+function DayClassList({
+  dayIso,
+  list,
+  today,
+  nowMs,
+  onOpen,
+}: {
+  dayIso: string;
+  list: ClientSession[];
+  today: string;
+  nowMs: number | null;
+  onOpen: (id: number) => (e: MouseEvent<HTMLAnchorElement>) => void;
+}) {
+  if (list.length === 0) return <p className="bare-quiet">No classes on this day.</p>;
+  const sorted = list.slice().sort((a, b) => hm2min(a.startTime) - hm2min(b.startTime));
+  const states = dayClassRowStates(
+    sorted.map((s) => ({ id: s.id, time: s.startTime, endTime: s.endTime, cancelled: s.status === "cancelled" })),
+    dayIso,
+    today,
+    nowMs == null ? null : dublinHHMM(new Date(nowMs)),
+  );
+  return (
+    <div className="tt-daylist">
+      {sorted.map((s) => (
+        <ClassRow
+          key={s.id}
+          time={s.startTime}
+          name={s.status === "cancelled" ? `${s.name} (cancelled)` : s.name}
+          instructor={s.instructor}
+          booked={s.filled}
+          capacity={s.capacity}
+          state={states.get(s.id) ?? "upcoming"}
+          href={classSessionHref(dayIso, s.id)}
+          onClick={onOpen(s.id)}
+        />
+      ))}
+    </div>
+  );
+}
+
 // ── time-axis grid (elastic rows: a taller card grows its slot everywhere) ────
 
 const SLOT_MIN = 15; // minutes per grid row
@@ -422,7 +488,6 @@ function TimeGrid({
   const n = days.length;
   const dayStart = startHour * 60;
   const totalSlots = ((endHour - startHour) * 60) / SLOT_MIN;
-  const line = "1px solid rgba(255,255,255,0.06)";
   const hours = useMemo(() => {
     const arr: number[] = [];
     for (let h = startHour; h < endHour; h++) arr.push(h);
@@ -432,63 +497,35 @@ function TimeGrid({
   // body slot i (0-based) sits on grid-row line (i + 2); row 1 is the header.
   const slotOf = (min: number) => Math.round((min - dayStart) / SLOT_MIN);
 
+  // The grid scrolls sideways inside its own box (.tt-scroll); the hour
+  // column stays in view while it does.
   return (
-    <div style={{ overflowX: "auto", paddingBottom: 8 }}>
+    <div className="tt-scroll">
       <div
+        className="tt-grid"
         style={{
-          display: "grid",
           gridTemplateColumns: `56px repeat(${n}, minmax(var(--day-col-min), 1fr))`,
           gridTemplateRows: `auto repeat(${totalSlots}, minmax(${SLOT_PX}px, auto))`,
           minWidth: n > 1 ? `calc(56px + ${n} * var(--day-col-min))` : 360,
-          border: "1px solid var(--hairline)",
-          borderRadius: "var(--radius)",
-          // clip, not hidden: hidden would make the grid its own scroller and
-          // stop the time gutter sticking while the week scrolls sideways.
-          overflow: "clip",
         }}
       >
         {/* header row */}
-        <div style={{ ...gutterSticky, gridColumn: 1, gridRow: 1, borderBottom: "1px solid var(--hairline)" }} />
+        <div className="tt-corner" style={{ gridColumn: 1, gridRow: 1 }} />
         {days.map((d, i) => {
           const isToday = d === today;
           return (
             <button
               key={`h-${d}`}
+              type="button"
+              className="tt-dayhead"
               onClick={() => onDayHeader(d)}
-              style={{
-                gridColumn: i + 2,
-                gridRow: 1,
-                display: "flex",
-                alignItems: "baseline",
-                gap: 8,
-                textAlign: "left",
-                padding: "10px 14px",
-                borderBottom: "1px solid var(--hairline)",
-                borderLeft: line,
-                background: isToday ? "var(--accent-soft)" : "transparent",
-                cursor: "pointer",
-              }}
+              aria-label={`Open ${parseIso(d).toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long" })}`}
+              style={{ gridColumn: i + 2, gridRow: 1 }}
             >
-              <span
-                style={{
-                  fontSize: 22,
-                  lineHeight: 1,
-                  fontFamily: "var(--font-heading), sans-serif",
-                  color: isToday ? "var(--accent-ink)" : "var(--text-primary)",
-                }}
-              >
+              <span>{DOW[dowOf(d)]}</span>
+              <span className="tt-dayhead__num">
                 {dayNum(d)}
-              </span>
-              <span
-                style={{
-                  fontSize: 11,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.08em",
-                  fontFamily: "var(--font-mono), monospace",
-                  color: isToday ? "var(--accent-ink)" : "var(--text-tertiary)",
-                }}
-              >
-                {DOW[dowOf(d)]}
+                {isToday && <span className="tt-dayhead__tag">Today</span>}
               </span>
             </button>
           );
@@ -498,42 +535,29 @@ function TimeGrid({
         {hours.map((h) => (
           <div
             key={`g-${h}`}
-            style={{
-              ...gutterSticky,
-              gridColumn: 1,
-              gridRow: `${slotOf(h * 60) + 2} / span ${SLOTS_PER_HOUR}`,
-              padding: "5px 8px 0 0",
-              textAlign: "right",
-              fontSize: 10.5,
-              fontFamily: "var(--font-mono), monospace",
-              color: "var(--text-tertiary)",
-              borderTop: h === startHour ? "none" : line,
-            }}
+            className={`tt-hour${h === startHour ? " is-first" : ""}`}
+            style={{ gridColumn: 1, gridRow: `${slotOf(h * 60) + 2} / span ${SLOTS_PER_HOUR}` }}
           >
-            {fmtHour(h)}
+            {hourLabel(h)}
           </div>
         ))}
 
-        {/* empty hour cells — grid lines + click-to-add */}
+        {/* empty hour cells: grid lines + click-to-add */}
         {days.map((d, di) =>
           hours.map((h) => (
             <button
               key={`bg-${d}-${h}`}
+              type="button"
+              className={`tt-slot${h === startHour ? " is-first" : ""}`}
               onClick={() => onSlot(d, `${pad2(h)}:00`)}
-              title={`Add a session at ${fmtHour(h)}`}
-              style={{
-                gridColumn: di + 2,
-                gridRow: `${slotOf(h * 60) + 2} / span ${SLOTS_PER_HOUR}`,
-                borderTop: h === startHour ? "none" : line,
-                borderLeft: line,
-                background: d === today ? "rgba(255,255,255,0.015)" : "transparent",
-                cursor: "pointer",
-              }}
+              title={`Add a class at ${hourLabel(h)}`}
+              aria-label={`Add a class on ${d} at ${hourLabel(h)}`}
+              style={{ gridColumn: di + 2, gridRow: `${slotOf(h * 60) + 2} / span ${SLOTS_PER_HOUR}` }}
             />
           )),
         )}
 
-        {/* session cards — placed by time span; content grows the row */}
+        {/* session cards: placed by time span; content grows the row */}
         {days.map((d, di) => {
           const { packed, lanes } = packLanes(byDate.get(d) ?? []);
           return packed.map(({ s, lane }) => {
@@ -567,14 +591,12 @@ function TimeGrid({
   );
 }
 
-// The hour column stays in view while the week scrolls sideways.
-const gutterSticky: CSSProperties = {
-  position: "sticky",
-  left: 0,
-  zIndex: 3,
-  background: "var(--bg)",
-};
-
+/**
+ * One class in the grid, laid out the same way every time: name (bold,
+ * ellipsis) with booked/capacity in the top-right corner, the instructor
+ * underneath. A full class's count is bold. The class colour is the thin
+ * left edge only. Styles: `.tt-sess` in globals.css.
+ */
 function SessionCard({
   s,
   isNext = false,
@@ -584,132 +606,30 @@ function SessionCard({
   isNext?: boolean;
   onClick: () => void;
 }) {
-  const full = s.filled >= s.capacity;
+  const full = s.capacity > 0 && s.filled >= s.capacity;
   const cancelled = s.status === "cancelled";
-  const pct = s.capacity > 0 ? Math.min(1, s.filled / s.capacity) : 0;
-  const barColor = full ? "var(--accent)" : s.color;
+  const who = s.instructor?.trim() || "No instructor";
+  const cls = ["tt-sess", full && "is-full", cancelled && "is-cancelled", isNext && "is-next"].filter(Boolean).join(" ");
+  const label = `${s.startTime} to ${s.endTime} ${s.name}, ${who}, ${s.filled} of ${s.capacity} booked${full ? ", full" : ""}${cancelled ? ", cancelled" : ""}`;
 
   return (
     <button
+      type="button"
       onClick={onClick}
-      className={isNext ? "tt-next-pulse" : undefined}
-      style={{
-        textAlign: "left",
-        width: "100%",
-        borderRadius: 10,
-        border: isNext ? `1px solid ${s.color}` : `1px solid ${hexToRgba(s.color, 0.5)}`,
-        borderLeft: `4px solid ${s.color}`,
-        background: hexToRgba(s.color, cancelled ? 0.06 : isNext ? 0.28 : 0.18),
-        padding: "10px 11px",
-        cursor: "pointer",
-        opacity: cancelled ? 0.62 : 1,
-        display: "flex",
-        flexDirection: "column",
-        gap: 6,
-        lineHeight: 1.3,
-        // pulse ring colour follows the class colour
-        ...(isNext
-          ? ({
-              ["--tt-pulse" as string]: hexToRgba(s.color, 0.9),
-              ["--tt-pulse-0" as string]: hexToRgba(s.color, 0),
-            } as React.CSSProperties)
-          : {}),
-      }}
+      className={cls}
+      aria-label={label}
+      title={`${s.startTime}–${s.endTime}${s.location ? ` · ${s.location}` : ""}`}
+      style={{ ["--tt-class" as string]: s.color } as CSSProperties}
     >
-      {isNext && (
-        <span
-          style={{
-            alignSelf: "flex-start",
-            fontSize: 9.5,
-            fontFamily: "var(--font-mono), monospace",
-            textTransform: "uppercase",
-            letterSpacing: "0.08em",
-            color: "var(--accent-ink, #fff)",
-            background: hexToRgba(s.color, 0.9),
-            borderRadius: 4,
-            padding: "1px 6px",
-          }}
-        >
-          Next up
-        </span>
-      )}
-      {/* title */}
-      <div
-        style={{
-          fontSize: 14,
-          fontWeight: 600,
-          color: "var(--text-primary)",
-          textDecoration: cancelled ? "line-through" : "none",
-        }}
-      >
-        {s.name}
-        {cancelled && (
-          <span style={{ ...blockMeta, display: "inline", marginLeft: 6, color: "var(--accent-ink)" }}>
-            (cancelled)
-          </span>
-        )}
-      </div>
-
-      {/* time */}
-      <div
-        style={{
-          fontSize: 12,
-          fontFamily: "var(--font-mono), monospace",
-          color: "var(--text-secondary)",
-        }}
-      >
-        {s.startTime}–{s.endTime}
-      </div>
-
-      {/* meta */}
-      {(s.instructor || s.location) && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          {s.instructor && (
-            <div style={blockMeta}>
-              <User size={12} style={{ flexShrink: 0 }} />
-              <span style={blockMetaText}>{s.instructor}</span>
-            </div>
-          )}
-          {s.location && (
-            <div style={blockMeta}>
-              <MapPin size={12} style={{ flexShrink: 0 }} />
-              <span style={blockMetaText}>{s.location}</span>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* capacity */}
-      <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
-        <div style={{ height: 5, borderRadius: 999, background: "rgba(255,255,255,0.12)", overflow: "hidden" }}>
-          <div style={{ width: `${pct * 100}%`, height: "100%", background: barColor }} />
-        </div>
-        <div
-          style={{
-            fontSize: 11,
-            fontFamily: "var(--font-mono), monospace",
-            color: full ? "var(--accent-ink)" : "var(--text-tertiary)",
-          }}
-        >
-          {s.filled}/{s.capacity} booked{full ? " · Full" : ""}
-        </div>
-      </div>
+      <span className="tt-sess__name">{s.name}</span>
+      <span className="tt-sess__count">
+        {s.filled}/{s.capacity}
+      </span>
+      <span className="tt-sess__who">{cancelled ? "Cancelled" : who}</span>
+      {isNext && !cancelled && <span className="tt-sess__tag">Up next</span>}
     </button>
   );
 }
-
-const blockMeta: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 5,
-  fontSize: 11.5,
-  color: "var(--text-secondary)",
-};
-const blockMetaText: React.CSSProperties = {
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-};
 
 // ── create dialog ─────────────────────────────────────────────────────────────
 
@@ -795,7 +715,7 @@ function CreateDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title="New session" width={620}>
+      <DialogContent title="Add class" width={620}>
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div>
             <Label htmlFor="ts-name" srOnly>Session name</Label>
