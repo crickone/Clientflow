@@ -39,7 +39,7 @@ assert.deepEqual(nl.map((m) => [m.channel, delayToMs(m.delayValue, m.delayUnit) 
   ["whatsapp", 7],
 ]);
 n++;
-ok(nl[0].template.startsWith("Hi [FIRST_NAME], thanks for getting in touch with Optimal Health."), "the first WhatsApp as agreed");
+ok(nl[0].template.startsWith("Hi [FIRST_NAME], it's Sandra from Optimal Health. Thanks for getting in touch!"), "the first WhatsApp as agreed");
 
 // Call booked: at booking, then 1 hour (before the call).
 assert.deepEqual(oh.lead_call_booked.map((m) => delayToMs(m.delayValue, m.delayUnit)), [0, 3_600_000]);
