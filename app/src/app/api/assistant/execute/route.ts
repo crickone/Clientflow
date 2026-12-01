@@ -2,8 +2,7 @@ import { type NextRequest } from "next/server";
 
 import { requireUser, getCurrentMembership } from "@/lib/auth";
 import { rateLimit } from "@/lib/rateLimit";
-import { executeTool, isWriteTool, type ToolArtifact } from "@/lib/assistant/tools";
-import { CHAT_ONLY_MESSAGE, CHAT_ONLY_WRITE_TOOLS } from "@/lib/assistant/chatOnlyTools";
+import { executeTool, isWriteTool, outsideChatRefusal, type ToolArtifact } from "@/lib/assistant/tools";
 import { runWithTenant } from "@/lib/db/tenant";
 
 export const dynamic = "force-dynamic";
@@ -56,9 +55,13 @@ export async function POST(req: NextRequest) {
     if (!a || typeof a.name !== "string" || !isWriteTool(a.name)) {
       return Response.json({ ok: false, error: "Unsupported action." }, { status: 400 });
     }
-    // Long Meta uploads run detached from the chat only (lib/assistant/chatOnlyTools.ts).
-    if (CHAT_ONLY_WRITE_TOOLS.has(a.name)) {
-      return Response.json({ ok: false, error: CHAT_ONLY_MESSAGE }, { status: 409 });
+    // Approved from the Adonis chat only: the long Meta uploads (write.chatOnly),
+    // which the chat runs detached from the request, and writes with a freeze
+    // step (write.freeze), whose card was pinned when the chat proposed them.
+    // Running one here would skip that pin, so it is refused.
+    const refusal = outsideChatRefusal(a.name);
+    if (refusal) {
+      return Response.json({ ok: false, error: refusal }, { status: 409 });
     }
   }
 
