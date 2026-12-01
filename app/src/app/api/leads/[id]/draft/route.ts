@@ -1,7 +1,8 @@
 import { guard } from "@/lib/api/guard";
 import { NextResponse } from "next/server";
 import { getCurrentMembership } from "@/lib/auth";
-import { addMessage, getLead, getLeadMessages } from "@/lib/leads";
+import { addMessage, getLead } from "@/lib/leads";
+import { leadPageMessages } from "@/lib/messaging/conversationOwner";
 import { draftFollowup } from "@/lib/ai/draftFollowup";
 import { AiCapError } from "@/lib/ai/usage";
 import { logActivity } from "@/lib/queries";
@@ -24,7 +25,8 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
       { status: 404 },
     );
   }
-  const history = getLeadMessages(id);
+  // What the lead page shows: its client's chat too when the client owns it.
+  const history = leadPageMessages(id).map(({ from: _from, ...m }) => ({ ...m, leadId: id }));
 
   let draft;
   try {

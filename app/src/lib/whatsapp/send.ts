@@ -9,6 +9,7 @@ import { getWhatsAppBridge } from "@/lib/whatsapp";
 import { logActivity } from "@/lib/queries";
 import { attachmentLabel, checkOutgoingSet, type OutgoingFile } from "@/lib/attachments/outgoingModel";
 import { mediaPlaceholder, type MessageMedia } from "@/lib/inbox/mediaModel";
+import { conversationOwner, type ChatOwner } from "@/lib/messaging/conversationOwner";
 
 export interface SendWhatsAppInput {
   subjectType: "lead" | "client";
@@ -28,11 +29,14 @@ export interface SendWhatsAppResult {
   failed: string[];
   /** The stored file name (MessageMedia.file) of each file that did not go, in the same order as `failed`. */
   failedFiles: string[];
+  /** The record the rows were stored on: the subject, or the client that owns a linked lead's chat. */
+  storedOn: ChatOwner;
 }
 
 /**
  * Send a WhatsApp text (and any attached files) to a lead or client via the
- * bridge, then record each message on the subject's conversation thread.
+ * bridge, then record each message on the subject's conversation thread: the
+ * client's when the lead is linked to one (lib/messaging/conversationOwner).
  *
  * Text goes first, then each file as its own message with its own row
  * (`media` set, content the "[Photo]"-style placeholder the thread hides).
@@ -70,15 +74,19 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
     phone = client.phone;
     name = `${client.firstName} ${client.lastName}`.trim();
   }
+  const owner = conversationOwner({ type: input.subjectType, id: input.subjectId });
+  if (!phone && owner.type !== input.subjectType) {
+    phone = db.select({ phone: clients.phone }).from(clients).where(eq(clients.id, owner.id)).get()?.phone ?? null;
+  }
   if (!phone) throw new Error("No phone number on file for this contact.");
 
   const bridge = getWhatsAppBridge();
   if (files.length && !bridge.sendMedia) throw new Error("This WhatsApp connection can't send files.");
 
   const store = (row: { content: string; providerMessageId: string | null; status: "sent" | "failed"; media?: MessageMedia[]; error?: string }) =>
-    input.subjectType === "lead"
+    owner.type === "lead"
       ? addMessage({
-          leadId: input.subjectId,
+          leadId: owner.id,
           direction: "outbound",
           channel: "whatsapp",
           content: row.content,
@@ -90,7 +98,7 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
           error: row.error,
         })
       : addClientMessage({
-          clientId: input.subjectId,
+          clientId: owner.id,
           direction: "outbound",
           channel: "whatsapp",
           content: row.content,
@@ -142,5 +150,5 @@ export async function sendWhatsApp(input: SendWhatsAppInput): Promise<SendWhatsA
     providerMessageId: first.providerMessageId,
   });
 
-  return { ...first, failed, failedFiles };
+  return { ...first, failed, failedFiles, storedOn: owner };
 }

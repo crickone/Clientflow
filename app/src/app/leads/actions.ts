@@ -16,6 +16,7 @@ import {
 } from "@/lib/leads";
 import { logActivity } from "@/lib/queries";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
+import { readThroughId } from "@/lib/messaging/conversationOwnerModel";
 import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
 import { isEmailConfigured, renderEmailShell, sendEmail, textToParagraphs } from "@/lib/email";
 import { loadAttachments } from "@/lib/attachments/load";
@@ -237,12 +238,15 @@ export async function sendLeadWhatsAppAction(
   await requireUser();
   try {
     const attachments = loadAttachments(attachmentTokens);
-    const { messageId, failed, failedFiles } = await sendWhatsApp({
+    const sent = await sendWhatsApp({
       subjectType: "lead",
       subjectId: leadId,
       text,
       ...(attachments.length ? { attachments } : {}),
     });
+    const { failed, failedFiles } = sent;
+    // Stored on the client when it owns the lead's chat: the lead page shows that row under its read-through id.
+    const messageId = sent.storedOn.type === "lead" ? sent.messageId : readThroughId(sent.messageId);
     if (replaceMessageId) {
       db.delete(leadMessages)
         .where(eq(leadMessages.id, replaceMessageId))

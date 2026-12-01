@@ -15,6 +15,8 @@ import { lastInboundChannel, type ReplyChannel } from "@/lib/messaging/reply";
 import { getDmTarget, humanAgentApproved, lateReplyMessage, META_INBOX_URL } from "@/lib/social/dm";
 import { chatFlags } from "@/lib/inbox/chatFlags";
 import { readMarkers, readTrackingStartedAt } from "@/lib/inbox/conversationReads";
+import { conversationMessages, conversationOwner, leadsOwnedByClients } from "@/lib/messaging/conversationOwner";
+import { readThroughId } from "@/lib/messaging/conversationOwnerModel";
 
 export interface ConvTag {
   label: string;
@@ -63,35 +65,38 @@ type Triageish = {
 };
 
 export function listConversations(): ConversationSummary[] {
-  // Latest message + latest inbound message per lead.
-  const lm = db
-    .select()
-    .from(leadMessages)
-    .orderBy(desc(leadMessages.createdAt))
-    .all();
-  const leadLast = new Map<number, (typeof lm)[number]>();
-  const leadLastInbound = new Map<number, (typeof lm)[number]>();
-  for (const m of lm) {
-    if (!leadLast.has(m.leadId)) leadLast.set(m.leadId, m);
-    if (m.direction === "inbound" && !leadLastInbound.has(m.leadId)) {
-      leadLastInbound.set(m.leadId, m);
-    }
-  }
+  // A lead linked to a client is the client's conversation (one row per
+  // person, lib/messaging/conversationOwner): its rows count for the client.
+  const ownedBy = leadsOwnedByClients();
+  const leadsOf = new Map<number, number[]>();
+  for (const [leadId, clientId] of ownedBy) leadsOf.set(clientId, [...(leadsOf.get(clientId) ?? []), leadId]);
 
-  // Latest message + latest inbound message per client.
-  const cm = db
-    .select()
-    .from(clientMessages)
-    .orderBy(desc(clientMessages.createdAt))
-    .all();
-  const clientLast = new Map<number, (typeof cm)[number]>();
-  const clientLastInbound = new Map<number, (typeof cm)[number]>();
-  for (const m of cm) {
-    if (!clientLast.has(m.clientId)) clientLast.set(m.clientId, m);
-    if (m.direction === "inbound" && !clientLastInbound.has(m.clientId)) {
-      clientLastInbound.set(m.clientId, m);
+  type Row = (typeof leadMessages.$inferSelect) | (typeof clientMessages.$inferSelect);
+  // Latest message + latest inbound message per conversation. Client rows are
+  // read first, so on the same moment the client's copy of a doubled message wins.
+  const last = new Map<string, Row>();
+  const lastInbound = new Map<string, Row>();
+  const take = (key: string, m: Row) => {
+    const cur = last.get(key);
+    if (!cur || m.createdAt.getTime() > cur.createdAt.getTime()) last.set(key, m);
+    if (m.direction === "inbound") {
+      const curIn = lastInbound.get(key);
+      if (!curIn || m.createdAt.getTime() > curIn.createdAt.getTime()) lastInbound.set(key, m);
     }
+  };
+  for (const m of db.select().from(clientMessages).orderBy(desc(clientMessages.createdAt)).all()) take(`client:${m.clientId}`, m);
+  for (const m of db.select().from(leadMessages).orderBy(desc(leadMessages.createdAt)).all()) {
+    const clientId = ownedBy.get(m.leadId);
+    take(clientId ? `client:${clientId}` : `lead:${m.leadId}`, m);
   }
+  const leadLast = new Map<number, Row>();
+  const clientLast = new Map<number, Row>();
+  for (const [key, m] of last) {
+    const [kind, id] = key.split(":");
+    (kind === "lead" ? leadLast : clientLast).set(Number(id), m);
+  }
+  /** The keys a conversation's reads and tags may sit under: its own, and its linked leads'. */
+  const keysOf = (kind: "lead" | "client", id: number) => [`${kind}:${id}`, ...(kind === "client" ? (leadsOf.get(id) ?? []).map((l) => `lead:${l}`) : [])];
 
   // Tags grouped by conversation owner.
   const tagRows = db
@@ -115,6 +120,23 @@ export function listConversations(): ConversationSummary[] {
 
   const reads = readMarkers();
   const trackingSince = readTrackingStartedAt();
+  /** The latest read across the conversation's records: a read under either owner counts. */
+  const readOf = (kind: "lead" | "client", id: number): number | null => {
+    const times = keysOf(kind, id).map((k) => reads.get(k)).filter((t): t is number => t != null);
+    return times.length ? Math.max(...times) : null;
+  };
+  const tagsOf = (kind: "lead" | "client", id: number): ConvTag[] => {
+    const seen = new Set<string>();
+    const out: ConvTag[] = [];
+    for (const k of keysOf(kind, id)) {
+      for (const t of tagsByOwner.get(k) ?? []) {
+        if (seen.has(t.label)) continue;
+        seen.add(t.label);
+        out.push(t);
+      }
+    }
+    return out;
+  };
   const out: ConversationSummary[] = [];
 
   const push = (
@@ -134,13 +156,14 @@ export function listConversations(): ConversationSummary[] {
   ) => {
     const flags = chatFlags(
       { lastDirection: last.direction, lastInboundAt: inbound?.createdAt ?? null },
-      reads.get(`${kind}:${id}`) ?? null,
+      readOf(kind, id),
       trackingSince,
     );
     const aiDraftWaiting =
       last.direction === "inbound" &&
       !!inbound &&
-      last.id === inbound.id &&
+      // The same row (ids alone repeat across the lead and client tables).
+      (last as unknown) === (inbound as unknown) &&
       (inbound.autoReplyStatus === "drafted" ||
         inbound.autoReplyStatus === "held");
     out.push({
@@ -157,7 +180,7 @@ export function listConversations(): ConversationSummary[] {
         (inbound?.aiPriority as ConversationSummary["aiPriority"]) ?? null,
       aiSummary: inbound?.aiSummary ?? null,
       autoReplyStatus: inbound?.autoReplyStatus ?? null,
-      tags: tagsByOwner.get(`${kind}:${id}`) ?? [],
+      tags: tagsOf(kind, id),
       ...flags,
       aiDraftWaiting,
       inboxOnly,
@@ -176,7 +199,7 @@ export function listConversations(): ConversationSummary[] {
         l.phone ||
         l.email ||
         "Lead";
-      push("lead", leadId, name, `/leads/${leadId}`, msg, leadLastInbound.get(leadId), l.inboxOnly);
+      push("lead", leadId, name, `/leads/${leadId}`, msg, lastInbound.get(`lead:${leadId}`), l.inboxOnly);
     }
   }
 
@@ -193,7 +216,7 @@ export function listConversations(): ConversationSummary[] {
         `${c.firstName} ${c.lastName}`.trim(),
         `/clients/${clientId}`,
         msg,
-        clientLastInbound.get(clientId),
+        lastInbound.get(`client:${clientId}`),
       );
     }
   }
@@ -330,19 +353,22 @@ function toThread(rows: Array<{
 
 /**
  * Full thread + contact details for one conversation, oldest-first. Powers the
- * right pane of the Communication inbox. Returns null if the contact is gone.
+ * right pane of the Communication inbox. A lead linked to a client opens the
+ * client's conversation (lib/messaging/conversationOwner), which holds both
+ * records' messages, each once. Returns null if the contact is gone.
  */
 export function getConversationThread(
   kind: "lead" | "client",
   contactId: number,
 ): ConversationDetail | null {
-  if (kind === "lead") {
-    const lead = db.select().from(leads).where(eq(leads.id, contactId)).get();
+  const owner = conversationOwner({ type: kind, id: contactId });
+  if (owner.type === "lead") {
+    const lead = db.select().from(leads).where(eq(leads.id, owner.id)).get();
     if (!lead) return null;
     const rows = db
       .select()
       .from(leadMessages)
-      .where(eq(leadMessages.leadId, contactId))
+      .where(eq(leadMessages.leadId, owner.id))
       .orderBy(leadMessages.createdAt)
       .all();
     const name =
@@ -351,34 +377,30 @@ export function getConversationThread(
       lead.email ||
       "Lead";
     return {
-      kind,
-      contactId,
+      kind: "lead",
+      contactId: owner.id,
       name,
-      href: `/leads/${contactId}`,
+      href: `/leads/${owner.id}`,
       phone: lead.phone,
       hasPhone: !!lead.phone,
-      ...replyState(kind, contactId, !!lead.phone),
+      ...replyState("lead", owner.id, !!lead.phone),
       messages: toThread(rows),
       ...triageOf(rows),
     };
   }
 
-  const client = db.select().from(clients).where(eq(clients.id, contactId)).get();
+  const client = db.select().from(clients).where(eq(clients.id, owner.id)).get();
   if (!client) return null;
-  const rows = db
-    .select()
-    .from(clientMessages)
-    .where(eq(clientMessages.clientId, contactId))
-    .orderBy(clientMessages.createdAt)
-    .all();
+  // Rows read through from a linked lead get ids that never meet the client's own.
+  const rows = conversationMessages(owner).map((m) => (m.from.type === "client" ? m : { ...m, id: readThroughId(m.id) }));
   return {
-    kind,
-    contactId,
+    kind: "client",
+    contactId: owner.id,
     name: `${client.firstName} ${client.lastName}`.trim(),
-    href: `/clients/${contactId}`,
+    href: `/clients/${owner.id}`,
     phone: client.phone,
     hasPhone: !!client.phone,
-    ...replyState(kind, contactId, !!client.phone),
+    ...replyState("client", owner.id, !!client.phone),
     messages: toThread(rows),
     ...triageOf(rows),
   };

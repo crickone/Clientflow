@@ -69,37 +69,62 @@ export function readMarkers(): Map<string, number> {
 }
 
 /**
+ * SQL for every lead / client message row with the conversation it belongs
+ * to: a lead linked to a client counts as the client's conversation
+ * (lib/messaging/conversationOwner), so one person is one conversation.
+ * Columns: kind ('lead' | 'client'), owner_id, src ('lead' | 'client'), id,
+ * direction, channel, created_at, at (sent_at, else created_at), ai_category.
+ */
+export const PERSON_MESSAGES_SQL = sql.raw(`
+  SELECT 'client' AS kind, m.client_id AS owner_id, 'client' AS src, m.id, m.direction, m.channel,
+         m.created_at, coalesce(m.sent_at, m.created_at) AS at, m.ai_category
+  FROM client_messages m
+  UNION ALL
+  SELECT CASE WHEN c.id IS NULL THEN 'lead' ELSE 'client' END, coalesce(c.id, m.lead_id), 'lead', m.id, m.direction, m.channel,
+         m.created_at, coalesce(m.sent_at, m.created_at), m.ai_category
+  FROM lead_messages m
+  LEFT JOIN leads l ON l.id = m.lead_id
+  LEFT JOIN clients c ON c.id = l.client_id
+`);
+
+/** Read markers keyed the same way: a read under a linked lead counts for its client. */
+const PERSON_READS_SQL = sql.raw(`
+  SELECT CASE WHEN r.owner_type = 'lead' AND c.id IS NOT NULL THEN 'client' ELSE r.owner_type END AS kind,
+         CASE WHEN r.owner_type = 'lead' AND c.id IS NOT NULL THEN c.id ELSE r.owner_id END AS owner_id,
+         r.read_at
+  FROM conversation_reads r
+  LEFT JOIN leads l ON r.owner_type = 'lead' AND l.id = r.owner_id
+  LEFT JOIN clients c ON c.id = l.client_id
+`);
+
+/**
  * Chats the inbox's Unread view lists: the latest inbound message is newer
  * than the read marker (the same rule as chatFlags().unread), and the chat is
  * in the people pile (chatBucket, from the latest inbound message's AI
- * category, so spam is left out). The unread test runs in SQL, so only unread
- * chats leave the database and the nav badge never loads the message list.
+ * category, so spam is left out). One person is one chat (a linked lead's
+ * messages and reads count for its client). The unread test runs in SQL, so
+ * only unread chats leave the database and the nav badge never loads the
+ * message list.
  */
 export function countUnreadChats(): number {
   const since = readTrackingStartedAt();
-  const count = (table: "lead_messages" | "client_messages", ownerCol: "lead_id" | "client_id", owners: "leads" | "clients", kind: Kind) => {
-    const t = sql.raw(table);
-    const col = sql.raw(ownerCol);
-    const rows = db.all<{ cat: string | null }>(sql`
-      SELECT (
-        SELECT l.ai_category FROM ${t} l
-        WHERE l.${col} = i.owner_id AND l.direction = 'inbound'
-        ORDER BY l.created_at DESC LIMIT 1
-      ) AS cat
-      FROM (
-        SELECT m.${col} AS owner_id, max(m.created_at) AS last_in
-        FROM ${t} m
-        WHERE m.direction = 'inbound'
-        GROUP BY m.${col}
-      ) i
-      JOIN ${sql.raw(owners)} o ON o.id = i.owner_id
-      LEFT JOIN (
-        SELECT owner_id, max(read_at) AS read_at FROM conversation_reads
-        WHERE owner_type = ${kind} GROUP BY owner_id
-      ) r ON r.owner_id = i.owner_id
-      WHERE i.last_in > max(coalesce(r.read_at, 0), ${since})
-    `);
-    return rows.filter((r) => inUnreadView({ unread: true, bucket: chatBucket(r.cat) })).length;
-  };
-  return count("lead_messages", "lead_id", "leads", "lead") + count("client_messages", "client_id", "clients", "client");
+  const rows = db.all<{ cat: string | null }>(sql`
+    WITH pm AS (${PERSON_MESSAGES_SQL}),
+    inbound AS (
+      SELECT kind, owner_id, ai_category, created_at, src,
+             row_number() OVER (PARTITION BY kind, owner_id ORDER BY created_at DESC, src = 'client' DESC, id DESC) AS rn
+      FROM pm WHERE direction = 'inbound'
+    ),
+    reads AS (
+      SELECT kind, owner_id, max(read_at) AS read_at FROM (${PERSON_READS_SQL}) GROUP BY kind, owner_id
+    )
+    SELECT i.ai_category AS cat
+    FROM inbound i
+    LEFT JOIN reads r ON r.kind = i.kind AND r.owner_id = i.owner_id
+    WHERE i.rn = 1
+      AND ((i.kind = 'lead' AND EXISTS (SELECT 1 FROM leads o WHERE o.id = i.owner_id))
+        OR (i.kind = 'client' AND EXISTS (SELECT 1 FROM clients o WHERE o.id = i.owner_id)))
+      AND i.created_at > max(coalesce(r.read_at, 0), ${since})
+  `);
+  return rows.filter((r) => inUnreadView({ unread: true, bucket: chatBucket(r.cat) })).length;
 }

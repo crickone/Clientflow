@@ -1,5 +1,6 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
+import { conversationRecords } from "@/lib/messaging/conversationOwner";
 
 import { db } from "@/lib/db";
 import { getCurrentTenant, runWithTenant } from "@/lib/db/tenant";
@@ -156,6 +157,11 @@ export function clearConversationDraft(
   ownerType: OwnerType,
   ownerId: number,
 ): void {
+  // Every record of the person's conversation (a linked lead's rows count for its client).
+  for (const r of conversationRecords({ type: ownerType, id: ownerId })) clearDraftOn(r.type, r.id);
+}
+
+function clearDraftOn(ownerType: OwnerType, ownerId: number): void {
   if (ownerType === "lead") {
     db.update(leadMessages)
       .set({ autoReplyStatus: "approved" })
