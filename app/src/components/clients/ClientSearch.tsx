@@ -22,7 +22,7 @@ export function ClientSearch() {
   }, [q]);
 
   return (
-    <div style={{ position: "relative", flex: 1, maxWidth: 420 }}>
+    <div className="mdir-search" style={{ position: "relative" }}>
       <Search
         size={15}
         style={{
@@ -34,7 +34,8 @@ export function ClientSearch() {
         }}
       />
       <Input
-        placeholder="Search by name, email, or phone…"
+        placeholder="Search name, phone or email"
+        aria-label="Search"
         value={q}
         onChange={(e) => setQ(e.target.value)}
         style={{ paddingLeft: 38, borderRadius: "var(--radius)" }}
