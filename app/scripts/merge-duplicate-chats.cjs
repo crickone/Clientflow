@@ -214,6 +214,10 @@ function plan() {
 }
 
 const hasViaColumn = clientCols.has("via_lead_id");
+if (!hasViaColumn) {
+  console.error("client_messages.via_lead_id is missing: start the new build once so the boot migration adds it, then run this again.");
+  process.exit(1);
+}
 const planned = plan();
 const total = (k) => planned.leads.reduce((n, p) => n + p[k].length, 0);
 const counts = {

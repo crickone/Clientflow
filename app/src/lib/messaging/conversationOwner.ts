@@ -163,13 +163,17 @@ export function chatOwnerForPhone(phone: string): ChatOwner | null {
   return route.owner === "client" ? { type: "client", id: route.client.id } : { type: "lead", id: route.lead.id };
 }
 
-/** Roles of a lead that is finished with: won or lost. */
-const CLOSED_ROLES = ["won", "lost"];
+/**
+ * Roles of a lead that is past the enquiry: it came in, was won or lost, or
+ * is a member's earlier card (repeat, lapsed). Only a card still before the
+ * visit (new, engaged, booked, no-show) is open for a reply to move.
+ */
+const CLOSED_ROLES = ["attended", "won", "repeat", "lapsed", "lost"];
 
 /**
  * The lead card a client's message is a reply on when no lead of theirs has
- * the number (or DM contact) that wrote: their one open linked lead (not won
- * or lost, not Inbox-only). With several open leads, or none, no card is
+ * the number (or DM contact) that wrote: their one open linked lead (still
+ * before the visit, not Inbox-only). With several open leads, or none, no card is
  * picked (null), so no lead moves on a guess.
  */
 export function soleOpenLinkedLead(clientId: number): number | null {

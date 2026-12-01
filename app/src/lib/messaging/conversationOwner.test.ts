@@ -282,6 +282,20 @@ const scratch = makeScratchTenant(SLUG);
         { pageId: "page-1", pageAccessToken: "test-token" },
       );
       ok(dm3?.ownerType === "client" && dm3.viaLeadId === null, "with two open leads, no card is picked");
+
+      // A member's earlier card that came in (attended) is not open: the new enquiry is the card.
+      const attended =
+        db.select().from(schema.pipelineStages).where(eq(schema.pipelineStages.role, "attended")).get() ??
+        db.insert(schema.pipelineStages).values({ name: "Attended", colour: "#888888", position: 50, role: "attended" }).returning().get();
+      const regular = db.insert(schema.clients).values({ firstName: "Regular", lastName: "Example", phone: "+353870000040" }).returning().get();
+      db.insert(schema.leads).values({ source: "facebook", firstName: "Regular", phone: "087 000 0041", clientId: regular.id, stageId: attended.id }).run();
+      const freshLead = db.insert(schema.leads).values({ source: "facebook", firstName: "Regular", phone: "087 000 0042", clientId: regular.id, status: "contacted" }).returning().get();
+      db.insert(schema.socialContacts).values({ channel: "instagram", externalId: "igsid-2", pageId: "page-1", ownerType: "client", ownerId: regular.id, name: "Regular Example" }).run();
+      const dm4 = await recordDmEvent(
+        { channel: "instagram", accountId: "page-1", customerId: "igsid-2", isEcho: false, messageId: "mid-4", text: "Is Friday free?", timestamp: now + 2000, attachments: [] },
+        { pageId: "page-1", pageAccessToken: "test-token" },
+      );
+      ok(dm4?.ownerType === "client" && dm4.viaLeadId === freshLead.id, "an attended earlier card is not open: the new enquiry is the card");
     });
     console.log(`conversation owner: ${n} checks passed.`);
   } finally {
