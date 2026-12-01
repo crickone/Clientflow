@@ -157,7 +157,7 @@ export async function runAgentTurn(
         if (isWriteTool(call.name)) {
           // NEVER execute a write in the loop. Collect it and hand it back
           // to the caller for an explicit Approve click. The stored input is
-          // the frozen one (a tool's WRITE_TOOL_META.freeze), so the card and
+          // the frozen one (the tool definition's write.freeze), so the card and
           // the approval see the same thing.
           const input = freezeToolInput(call.name, call.input);
           pendingWrites.push({ name: call.name, input, summary: summarizeToolAction(call.name, input) });

@@ -1,6 +1,5 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
 import { and, desc, eq, gte, like, lt, or, sql } from "drizzle-orm";
 
 import { appointments, clients } from "@/lib/db/schema";
@@ -11,6 +10,7 @@ import { listClients } from "@/lib/queries";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
 import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
 import { tdb, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
 /**
  * Operations-agent tools (Operations Task 1): no-show recovery, lapsed-member
@@ -85,29 +85,35 @@ function findOneClient(db: ReturnType<typeof tdb>, name: string): ClientMatch {
 
 // ─── Tool schemas (what the model sees) ──────────────────────────────────────
 
-export const OPERATIONS_TOOLS: Anthropic.Tool[] = [
-  {
+export const OPERATIONS_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "list_no_shows",
     description:
       "List clients/members whose appointment or class booking was already marked as a no-show by staff, in the last N days. This does NOT mark attendance itself — it only surfaces existing no-shows so you can propose a recovery nudge. Use for 'who no-showed recently'.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         days: { type: "integer", description: "How many days back to look (default 30)." },
       },
     },
-  },
-  {
+    category: "classes",
+    stepLabel: "Finding no-shows",
+    run: (ctx, input) => listNoShowsTool(ctx, input),
+  }),
+  defineTool({
     name: "list_lapsed_members",
     description:
       "List clients/members who have gone quiet: a class or visit before, and not active in the last 90 days (no booking, payment, attended class or active membership; the same rule as the clients list). Returns contact details (phone is always on file; email may be missing) so you can propose a win-back message. Use for 'who's lapsed / gone quiet'.",
-    input_schema: { type: "object", properties: {} },
-  },
-  {
+    inputSchema: { type: "object", properties: {} },
+    category: "classes",
+    stepLabel: "Finding members gone quiet",
+    run: (ctx, input) => listLapsedMembersTool(ctx, input),
+  }),
+  defineTool({
     name: "send_client_whatsapp",
     description:
       "Send a WhatsApp text message to a client. ONLY call this when the user has explicitly asked to SEND (not just draft) — show them the exact text first and get a clear go-ahead.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         clientName: { type: "string", description: "The client's name — used to look them up if clientId isn't already known." },
@@ -116,7 +122,10 @@ export const OPERATIONS_TOOLS: Anthropic.Tool[] = [
       },
       required: ["text"],
     },
-  },
+    category: "messaging",
+    write: { label: "Send WhatsApp", summarize: ({ v, who }) => `Send a WhatsApp to ${who || `client #${v("clientId") || "?"}`}${v("text") ? ` — “${v("text")}”` : ""}` },
+    run: (ctx, input) => sendClientWhatsappTool(ctx, input),
+  }),
 ];
 
 // ─── Executors ───────────────────────────────────────────────────────────────

@@ -1,11 +1,11 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
-
 import { getCampaign } from "@/lib/campaigns/store";
 import { listOffersForCampaign, setCampaignOffersActive, setCampaignOffersSchedule } from "@/lib/offers/store";
 import { getStripeConnection } from "@/lib/stripe/connection";
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
+import { formatDublin, parseWhen } from "@/lib/agents/tools.schedule";
 
 /**
  * Adonis and the offers sold on a campaign page (Sell online): read them,
@@ -15,18 +15,20 @@ import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/
  * go through the approval gate.
  */
 
-export const OFFERS_TOOLS: Anthropic.Tool[] = [
-  {
+export const OFFERS_TOOLS: ToolDefinition[] = [
+  defineTool({
     name: "list_campaign_offers",
     description:
       "The offers sold on a campaign page (Sell online): each offer's title, price, on sale or not, state (on sale, scheduled, ended, sold out), sale start and end, use-by date, and how many sold.",
-    input_schema: { type: "object", properties: { campaignId: { type: "integer", description: "The campaign (get_campaign / campaigns list), not an ad campaign." } }, required: ["campaignId"] },
-  },
-  {
+    inputSchema: { type: "object", properties: { campaignId: { type: "integer", description: "The campaign (get_campaign / campaigns list), not an ad campaign." } }, required: ["campaignId"] },
+    category: "ads",
+    run: (ctx, input) => listCampaignOffersTool(ctx, input),
+  }),
+  defineTool({
     name: "set_offer_sale_dates",
     description:
       "Change when the offers on a campaign page are on sale, for every offer on that campaign at once (the page's Change for all). Pass saleEndsAt to run a sale longer or end it sooner. Anything left out keeps its current value. The ads have their own end dates: move those with set_ad_end_date.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         campaignId: { type: "integer" },
@@ -36,16 +38,22 @@ export const OFFERS_TOOLS: Anthropic.Tool[] = [
       },
       required: ["campaignId"],
     },
-  },
-  {
+    category: "ads",
+    write: { label: "Change sale dates", summarize: ({ v }) => { const parts: string[] = []; const end = parseWhen(v("saleEndsAt")); const start = parseWhen(v("saleStartsAt")); if (start) parts.push(`starts ${formatDublin(start.getTime())}`); if (end) parts.push(`ends ${formatDublin(end.getTime())}`); if (v("useByDate")) parts.push(`use by ${v("useByDate")}`); return `Change the sale on campaign #${v("campaignId") || "?"}: ${parts.join(", ") || "?"}`; } },
+    run: (ctx, input) => setOfferSaleDatesTool(ctx, input),
+  }),
+  defineTool({
     name: "set_offers_on_sale",
     description: "Put every offer on a campaign page on sale (buyers can pay) or take them all off sale. Going on sale needs Stripe connected.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: { campaignId: { type: "integer" }, onSale: { type: "boolean" } },
       required: ["campaignId", "onSale"],
     },
-  },
+    category: "ads",
+    write: { label: "Offers on or off sale", summarize: ({ v, input }) => `${input.onSale === true ? "Put" : "Take"} every offer on campaign #${v("campaignId") || "?"} ${input.onSale === true ? "on sale" : "off sale"}` },
+    run: (ctx, input) => setOffersOnSaleTool(ctx, input),
+  }),
 ];
 
 const fail = (error: string): ToolResult => ({ text: JSON.stringify({ error }) });

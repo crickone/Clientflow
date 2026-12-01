@@ -52,7 +52,7 @@ function unfence(text: string) {
   const { campaignAdSpend } = requireLocal("../campaigns/metaSpend") as typeof import("../campaigns/metaSpend");
   const { getCampaignEmailMetrics, campaignFollowUpEmailsSent } = requireLocal("../campaigns/emailMetrics") as typeof import("../campaigns/emailMetrics");
   const { TOOLS, WRITE_TOOLS, executeTool } = requireLocal("../assistant/tools") as typeof import("../assistant/tools");
-  const { TOOL_CATEGORIES } = requireLocal("./toolCategories") as typeof import("./toolCategories");
+  const { TOOL_CATEGORIES } = requireLocal("../assistant/tools") as typeof import("../assistant/tools");
   const { ORCHESTRATOR_SPECIALIST } = requireLocal("./specialists/orchestrator") as typeof import("./specialists/orchestrator");
 
   // 1. Registration.

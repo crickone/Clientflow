@@ -1,7 +1,6 @@
 import "server-only";
 
 import fs from "node:fs";
-import type Anthropic from "@anthropic-ai/sdk";
 import JSZip from "jszip";
 
 import { AiCapError, assertAiAllowed } from "@/lib/ai/usage";
@@ -12,6 +11,7 @@ import { renderFilePath } from "@/lib/image/renderStore";
 import { DEFAULT_CAROUSEL_SLOT, DEFAULT_SLOT, isCarouselSlot } from "@/lib/image/slots";
 import { getDesignSystem } from "@/lib/design/system";
 import type { ToolContext, ToolResult } from "@/lib/agents/toolKit";
+import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
 /**
  * Social posts from the chat: the three tools that let Adonis make a week of
@@ -66,12 +66,14 @@ const MAX_EXPORT = 20;
 
 // ─── Tool schemas (what the model sees) ──────────────────────────────────────
 
-export const POSTS_TOOLS: Anthropic.Tool[] = [
-  {
+export const POSTS_TOOLS: ToolDefinition[] = [
+  // Gated: designing a post in Content Studio spends AI budget and leaves a
+  // row the operator will see.
+  defineTool({
     name: "create_social_post",
     description:
       "Create ONE social post in Content Studio and start designing it: either a single-image post (format \"single\", one statement, offer or quote) or a carousel (format \"carousel\", 2-10 slides that teach something). The copy is written and the post designed on-brand in the background, exactly as the studio's own Generate button does. Returns the new post's id and editor link. A design takes 1-4 minutes and posts queue one after another, so call this once per post (a week of posts = several calls, each approved separately), then use list_social_posts to see when they're ready and export_social_posts to hand them over as a download. Never say a post is designed until list_social_posts shows it rendered.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         format: {
@@ -95,23 +97,30 @@ export const POSTS_TOOLS: Anthropic.Tool[] = [
       },
       required: ["name", "topic"],
     },
-  },
-  {
+    category: "content",
+    write: { label: "Create social post", summarize: ({ v }) => `Create the post "${v("name") || v("topic") || "Untitled"}" in Content Studio${v("slideCount") ? ` (${v("slideCount")} slides)` : ""}` },
+    run: (ctx, input) => createSocialPostTool(ctx, input),
+  }),
+  defineTool({
     name: "list_social_posts",
     description:
       "List the social posts (designs) in Content Studio, newest first: id, name, how many slides, and whether each is still writing, failed, or rendered and ready to export. Use it to check on posts created with create_social_post before exporting them.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         limit: { type: "integer", description: "How many to list (default 20, max 50)." },
       },
     },
-  },
-  {
+    category: "content",
+    stepLabel: "Checking the social posts",
+    run: (ctx, input) => listSocialPostsTool(ctx, input),
+  }),
+  // A read: the export only bundles renders that already exist.
+  defineTool({
     name: "export_social_posts",
     description:
       "Bundle the finished slides of the given posts into ONE zip (a folder per post with numbered PNGs and its caption) and attach it to the chat as a download. Posts still writing, failed, or without server-side renders are left out and named in the result so you can tell the operator. Use list_social_posts first to get ids and check readiness.",
-    input_schema: {
+    inputSchema: {
       type: "object",
       properties: {
         postIds: {
@@ -122,7 +131,9 @@ export const POSTS_TOOLS: Anthropic.Tool[] = [
       },
       required: ["postIds"],
     },
-  },
+    category: "content",
+    run: (ctx, input) => exportSocialPostsTool(ctx, input),
+  }),
 ];
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useMemo, useState, useTransition } from "react";
+import { type ReactNode, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ChevronDown, CircleCheck, Cpu, Gauge, Lock, Pencil, Plus } from "lucide-react";
 
@@ -12,7 +12,7 @@ import { formatEur } from "@/lib/utils";
 import type { Agent } from "@/lib/db/schema";
 import type { SkillToggle } from "@/lib/agents/skills.parse";
 import { MODEL_CATALOG, isCatalogModel, type ModelChoice } from "@/lib/ai/modelCatalog";
-import { groupToolsByCategory } from "@/lib/agents/toolCategories";
+import type { ToolGroup } from "@/lib/agents/toolDefinition";
 import { saveModel, saveDisabledTools, saveAgentSkills } from "@/app/agents/actions";
 import { AgentContextEditor } from "./AgentContextEditor";
 import { SkillForm, type SkillRow } from "./SkillForm";
@@ -34,6 +34,8 @@ interface Props {
   roles?: string[];
   layers: Layers;
   toolNames: readonly string[];
+  /** toolNames grouped by category, computed server-side from the tool definitions (page.tsx). */
+  toolGroups: ToolGroup[];
   /** The agent's OFF list (tool names it may not use) — parsed from agents.disabled_tools in page.tsx via parseDisabledTools. Seeds the tool-access toggles; empty = every tool on. */
   disabledTools: string[];
   skills: SkillToggle[];
@@ -51,7 +53,7 @@ interface Props {
  * `composeAgentSystem` — @/lib/agents/context — actually concatenates them
  * for a live run), and the agent's working chat (or a dormant placeholder).
  */
-export function AgentDetail({ agent, mandate, roles, layers, toolNames, disabledTools, skills, skillBodies, usageCents, capCents, openRouterConfigured }: Props) {
+export function AgentDetail({ agent, mandate, roles, layers, toolNames, toolGroups, disabledTools, skills, skillBodies, usageCents, capCents, openRouterConfigured }: Props) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 36 }}>
       <RevealGroup style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16 }}>
@@ -65,7 +67,7 @@ export function AgentDetail({ agent, mandate, roles, layers, toolNames, disabled
 
       <Reveal>
         <SkillsSection agentKey={agent.key} skills={skills} bodies={skillBodies} />
-        <ToolAccessSection agentKey={agent.key} toolNames={toolNames} disabledTools={disabledTools} />
+        <ToolAccessSection agentKey={agent.key} toolNames={toolNames} groups={toolGroups} disabledTools={disabledTools} />
       </Reveal>
 
       <RolesSection mandate={mandate} roles={roles} dormant={agent.status === "dormant"} />
@@ -384,7 +386,7 @@ function Toggle({ on, onToggle, pending, label }: { on: boolean; onToggle: () =>
 /**
  * Tool access — a full-width section (not a 1/3 control-row card: 50-odd tools
  * in 10 categories need the room) letting an admin switch each of the agent's
- * tools on or off, grouped by category (@/lib/agents/toolCategories). A tool
+ * tools on or off, grouped by category (each tool definition's category). A tool
  * switched OFF is dropped from the agent's toolkit in the chat route
  * (@/api/agents/[key]/chat) — it can't call it and never sees it. Optimistic,
  * mirroring ModelCard: local state updates immediately, the whole disabled set
@@ -536,10 +538,9 @@ function SkillsSection({
   );
 }
 
-function ToolAccessSection({ agentKey, toolNames, disabledTools }: { agentKey: string; toolNames: readonly string[]; disabledTools: string[] }) {
+function ToolAccessSection({ agentKey, toolNames, groups, disabledTools }: { agentKey: string; toolNames: readonly string[]; groups: ToolGroup[]; disabledTools: string[] }) {
   const [disabled, setDisabled] = useState<Set<string>>(() => new Set(disabledTools));
   const [pending, startTransition] = useTransition();
-  const groups = useMemo(() => groupToolsByCategory(toolNames), [toolNames]);
   const enabledCount = toolNames.filter((t) => !disabled.has(t)).length;
 
   function persist(next: Set<string>) {

@@ -8,6 +8,7 @@ import { Check } from "lucide-react";
 import { EASE } from "@/lib/motion";
 import type { LivePhase } from "@/lib/agents/liveEvents";
 import { formatDuration, stepRows, stepsSummary, type StepRow } from "./exchanges";
+import { useToolLabels } from "./ToolLabelsContext";
 
 /** How long the finished steps stay up before folding to one line, so the last tick is seen. */
 const FOLD_AFTER_MS = 900;
@@ -55,7 +56,7 @@ export type StepsPanelProps = {
  */
 export function StepsPanel({ tools, live, phase, startedAt, durationMs, variant }: StepsPanelProps) {
   const reduced = useReducedMotion() ?? false;
-  const rows = stepRows(tools, live, phase);
+  const rows = stepRows(tools, live, phase, useToolLabels());
   const elapsed = useElapsed(startedAt, live);
   const summary = stepsSummary(durationMs, tools.length);
   const thinking = live && tools.length === 0 && phase !== "writing";

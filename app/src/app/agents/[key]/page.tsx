@@ -11,7 +11,7 @@ import { SAFETY_RAILS } from "@/lib/agents/context";
 import { SPECIALISTS } from "@/lib/agents/specialists";
 import { getBusinessContext } from "@/lib/ai/businessContext";
 import { getMonthlyUsageByAgent, getTenantCapCents } from "@/lib/ai/usage";
-import { conciergeToolSlice } from "@/lib/assistant/tools";
+import { conciergeToolSlice, groupToolsByCategory } from "@/lib/assistant/tools";
 import { getSchedulingMode } from "@/lib/settings";
 import { isDriveConnected } from "@/lib/gmail";
 import { AgentDetail } from "@/components/agents/AgentDetail";
@@ -98,6 +98,8 @@ export default async function AgentDetailPage(
     rails: SAFETY_RAILS,
   };
 
+  const toolNames = isConcierge ? conciergeToolNames : spec?.toolNames ?? [];
+
   const usageCents = getMonthlyUsageByAgent(tenantId)[key] ?? 0;
   const capCents = getTenantCapCents(tenantId);
 
@@ -157,7 +159,8 @@ export default async function AgentDetailPage(
         mandate={catalogEntry?.mandate}
         roles={catalogEntry?.roles ?? []}
         layers={layers}
-        toolNames={isConcierge ? conciergeToolNames : spec?.toolNames ?? []}
+        toolNames={toolNames}
+        toolGroups={groupToolsByCategory(toolNames)}
         disabledTools={parseDisabledTools(agent.disabledTools)}
         skills={skillTogglesFor(tenantId, agent.key)}
         skillBodies={Object.fromEntries(listSkills(tenantId).map((s) => [s.id, s.body]))}
