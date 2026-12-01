@@ -319,20 +319,11 @@ const LEGACY_WRITE_META: Record<string, WriteToolMeta> = {
   // Sales agent (Task 7): WhatsApp send + lead-mutating tools — never
   // auto-execute; deferred to the Approve card like every other write above.
   // The 3 read tools (list_leads, get_lead_health, draft_lead_reply) are absent.
-  send_whatsapp: { label: "Send WhatsApp", summarize: ({ v, who }) => `Send a WhatsApp to ${who || `lead #${v("leadId") || "?"}`}${v("text") ? ` — “${v("text")}”` : ""}` },
   reply_to_google_review: { label: "Reply to Google review", summarize: ({ v }) => `Post a public reply on Google${v("reviewer") ? ` to ${v("reviewer")}'s review` : ` to review #${v("reviewId") || "?"}`}${v("text") ? ` — “${v("text").slice(0, 120)}”` : ""}` },
-  send_dm_reply: { label: "Send DM reply", summarize: ({ v }) => `Reply on Messenger/Instagram to ${v("contactType") || "contact"} #${v("contactId") || "?"}${v("text") ? ` — “${v("text")}”` : ""}` },
-  set_lead_stage: { label: "Change lead stage", summarize: ({ v, who }) => `Move ${who || `lead #${v("leadId") || "?"}`} to "${v("stage") || "a new stage"}"` },
-  log_lead_touch: { label: "Log lead touch", summarize: ({ v, who }) => `Log a touch for ${who || `lead #${v("leadId") || "?"}`}` },
   // Booking writes an appointment and converts the lead to a client, so it is
   // gated like any other write. Its partner `offer_slots` is READ-ONLY and is
   // deliberately absent from this map — the agent must be free to check the
   // diary without an approval round-trip, or it cannot hold a conversation.
-  book_consultation: {
-    label: "Book consultation",
-    summarize: ({ v, who }) =>
-      `Book ${who || `lead #${v("leadId") || "?"}`} in for ${v("date") || "a date"} at ${v("startTime") || "a time"}`,
-  },
 
   // Marketing agent (Marketing Task 1): persisting a draft is low-stakes, but
   // publishing pushes to the LIVE public site — both gated. The 3 read tools
@@ -417,7 +408,7 @@ function clientName(row: { firstName: string; lastName: string }) {
 
 // ─── Tool schemas (what the model sees) ──────────────────────────────────────
 
-const LEGACY_TOOLS: Anthropic.Tool[] = [
+const INLINE_TOOLS: Anthropic.Tool[] = [
   {
     name: "business_overview",
     description:
@@ -1000,48 +991,6 @@ const LEGACY_TOOLS: Anthropic.Tool[] = [
       required: ["type", "title"],
     },
   },
-
-  // ── Sales agent (Task 7): leads pipeline ────────────────────────────────
-  ...SALES_TOOLS,
-
-  // ── Marketing agent (Marketing Task 1): blog + carousel drafting ────────
-  ...MARKETING_TOOLS,
-
-  // ── Marketing agent (Campaign Engine Slice 1, Task 3): the campaign-kit
-  // build loop — plan, persist, draft each asset one at a time, approve,
-  // launch. ──
-  ...CAMPAIGN_TOOLS,
-
-  // ── Social posts from the chat: create a designed post in Content Studio,
-  // list what's there, export finished ones as a download. ──
-  ...POSTS_TOOLS,
-
-  // ── Scheduling: book posts and email sends for a time, see the schedule. ──
-  ...SCHEDULE_TOOLS,
-  ...WEBSITE_TOOLS,
-
-  // ── Files the operator attached in the chat: read a spreadsheet or text file,
-  //    or copy a program spreadsheet into a create_workout_program card. ──
-  ...FILES_TOOLS,
-
-  // ── Ads manager: Facebook/Instagram ads on the business's own ad account. ──
-  ...ADS_TOOLS,
-  ...OFFERS_TOOLS,
-  ...THERAPY_TOOLS,
-  ...GOOGLE_TOOLS,
-  ...SOCIAL_METRICS_TOOLS,
-
-  // ── Operations agent (Operations Task 1): no-show + lapsed-member tools ──
-  ...OPERATIONS_TOOLS,
-
-  // ── Skills: read one the operator switched on for this agent. Read-only,
-  // so no approval gate; see lib/agents/tools.skills.ts. ──
-  ...SKILL_TOOLS,
-
-  // ── Business map: four read tools over people, bookings, classes, memberships,
-  // packages, orders and messages. Offered only where adonis_map is on
-  // (lib/agents/chatAgent.ts); read-only, so never in WRITE_TOOLS. ──
-  ...MAP_TOOLS,
 ];
 
 
@@ -1078,7 +1027,54 @@ function legacyDefinition(t: Anthropic.Tool): ToolDefinition {
 // ─── The registry ────────────────────────────────────────────────────────────
 
 /** Every Adonis tool, in the order the model is offered them. */
-export const TOOL_DEFINITIONS: readonly ToolDefinition[] = LEGACY_TOOLS.map(legacyDefinition);
+const legacy = (tools: Anthropic.Tool[]) => tools.map(legacyDefinition);
+
+/** Every Adonis tool, in the order the model is offered them. */
+export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
+  ...legacy(INLINE_TOOLS),
+
+  // ── Sales agent (Task 7): leads pipeline ────────────────────────────────
+  ...SALES_TOOLS,
+
+  // ── Marketing agent (Marketing Task 1): blog + carousel drafting ────────
+  ...legacy(MARKETING_TOOLS),
+
+  // ── Marketing agent (Campaign Engine Slice 1, Task 3): the campaign-kit
+  // build loop — plan, persist, draft each asset one at a time, approve,
+  // launch. ──
+  ...legacy(CAMPAIGN_TOOLS),
+
+  // ── Social posts from the chat: create a designed post in Content Studio,
+  // list what's there, export finished ones as a download. ──
+  ...legacy(POSTS_TOOLS),
+
+  // ── Scheduling: book posts and email sends for a time, see the schedule. ──
+  ...legacy(SCHEDULE_TOOLS),
+  ...legacy(WEBSITE_TOOLS),
+
+  // ── Files the operator attached in the chat: read a spreadsheet or text file,
+  //    or copy a program spreadsheet into a create_workout_program card. ──
+  ...legacy(FILES_TOOLS),
+
+  // ── Ads manager: Facebook/Instagram ads on the business's own ad account. ──
+  ...legacy(ADS_TOOLS),
+  ...legacy(OFFERS_TOOLS),
+  ...legacy(THERAPY_TOOLS),
+  ...legacy(GOOGLE_TOOLS),
+  ...legacy(SOCIAL_METRICS_TOOLS),
+
+  // ── Operations agent (Operations Task 1): no-show + lapsed-member tools ──
+  ...legacy(OPERATIONS_TOOLS),
+
+  // ── Skills: read one the operator switched on for this agent. Read-only,
+  // so no approval gate; see lib/agents/tools.skills.ts. ──
+  ...legacy(SKILL_TOOLS),
+
+  // ── Business map: four read tools over people, bookings, classes, memberships,
+  // packages, orders and messages. Offered only where adonis_map is on
+  // (lib/agents/chatAgent.ts); read-only, so never in WRITE_TOOLS. ──
+  ...legacy(MAP_TOOLS),
+];
 
 const registry = toolRegistry(TOOL_DEFINITIONS);
 
@@ -1181,24 +1177,6 @@ async function legacyExecute(
         return { text: await assignPackage(ctx, input) };
       case "create_form":
         return { text: createForm(ctx, input) };
-      case "list_leads":
-        return listLeadsTool(ctx, input);
-      case "get_lead_health":
-        return getLeadHealthTool(ctx, input);
-      case "draft_lead_reply":
-        return await draftLeadReplyTool(ctx, input);
-      case "send_whatsapp":
-        return await sendWhatsappTool(ctx, input);
-      case "send_dm_reply":
-        return await sendDmReplyTool(ctx, input);
-      case "set_lead_stage":
-        return setLeadStageTool(ctx, input);
-      case "log_lead_touch":
-        return logLeadTouchTool(ctx, input);
-      case "offer_slots":
-        return offerSlotsTool(ctx, input);
-      case "book_consultation":
-        return bookConsultationTool(ctx, input);
       case "list_blog_posts":
         return listBlogPostsTool(ctx, input);
       case "draft_blog_post":
