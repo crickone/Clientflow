@@ -1,6 +1,4 @@
 import "server-only";
-import { queuePurchase } from "@/lib/facebook/capi";
-import { externalIdFor } from "@/lib/facebook/capiModel";
 import { arrivalToInherit, INHERIT_WINDOW_MS, parseArrival } from "@/lib/arrival";
 import { and, desc, eq, gte, isNotNull, ne, or, sql } from "drizzle-orm";
 
@@ -12,7 +10,7 @@ import { ACCESS_PARAM, getOfferAccessKey } from "./access";
 import { cancelSequences, enrolLeadInSequence } from "@/lib/automations/nurture";
 import { addToPipeline, upsertLead } from "@/lib/leads";
 import { defaultPipelineId, pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
-import { currentStageRecord, onPaymentRecorded, writeStageId } from "@/lib/pipeline/stage";
+import { currentStageRecord, writeStageId } from "@/lib/pipeline/stage";
 import { resolveStageIdByRole } from "@/lib/pipeline/stageRepo";
 import { WON_ROLES } from "@/lib/pipeline/roles";
 import { isRevenueMethod } from "@/lib/dashboard/metrics/finance";
@@ -20,11 +18,11 @@ import { splitFullName } from "@/lib/humanName";
 import { findOrCreateClient } from "@/lib/people/clients";
 import { firstNamesCompatible } from "@/lib/people/samePersonModel";
 import { logActivity } from "@/lib/queries";
+import { recordMoney } from "@/lib/money/record";
 import { fireTrigger } from "@/lib/automations";
 import { notifyOfferSale } from "@/lib/notifications/notify";
 import { renderEmailShell, sendEmailForTenant, textToParagraphs, type EmailAttachment } from "@/lib/email";
 import { receiptAttachment } from "@/lib/receipts/email";
-import { ensureReceipt } from "@/lib/receipts/store";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { getThemeForTenant } from "@/lib/settings";
 import type { CheckoutSession } from "@/lib/stripe/api";
@@ -37,7 +35,8 @@ import { getOffer, getOrder, orderForPaymentIntent, orderForSession, setOrderSta
  *  - the client (the same person found by email or phone, else created),
  *  - one session bundle (packages row) per service in the offer, used by the
  *    offer's use-by date, with what was paid split across them,
- *  - one card payment for the order (so revenue reports and the pipeline see it),
+ *  - one card payment for the order (so revenue reports and the pipeline see
+ *    it), with its receipt, through Money recording (lib/money/record.ts),
  *  - a lead on the campaign's board, linked to the client and moved to won,
  *  - a confirmation email to the buyer.
  *
@@ -106,119 +105,109 @@ export async function fulfilCheckout(
         packageIds.push(pkg.id);
       });
     }
-    // One payment for the order: the pipeline counts payments (one = won,
-    // two = repeat customer), and one purchase is one payment. The per-bundle
-    // split lives on each bundle's price_paid_eur.
-    const [payment] = db
-      .insert(payments)
-      .values({
-        clientId: client.id,
-        packageId: packageIds[0] ?? null,
-        amountEur: order.amountCents / 100,
-        paymentMethod: "card",
-        notes: `Online: ${offer?.title ?? "offer"} (Stripe ${session.payment_intent ?? session.id})`,
-      })
-      .returning({ id: payments.id })
-      .all();
-
-    // A buyer back on a later visit (the "Checkout not finished" email, a saved
-    // link) pays with no record of the ad: the order keeps the earlier visit's.
-    const inherited = email ? arrivalToInherit(parseArrival(order.arrival), earlierArrivals(email, order.id, paidAtMs), paidAtMs) : null;
-    const arrival = inherited ?? parseArrival(order.arrival);
-
-    db.update(offerOrders)
-      .set({
-        clientId: client.id,
-        email,
-        name: fullName || null,
-        phone: phone || null,
-        packageIdsJson: JSON.stringify(packageIds),
-        paymentId: payment.id,
-        ...(inherited ? { arrival: JSON.stringify(inherited) } : {}),
-      })
-      .where(eq(offerOrders.id, order.id))
-      .run();
-
-    // The campaign's board: a lead for the buyer, linked to the client, so
-    // the payment just recorded moves it to won.
+    // The order's money through Money recording (lib/money/record.ts): one
+    // card payment for the order (the pipeline counts payments, one = won,
+    // two = repeat customer, and one purchase is one payment; the per-bundle
+    // split lives on each bundle's price_paid_eur), then the buyer's lead card
+    // below, then the order's one receipt (never a second one for its payment
+    // row), the activity entry, the lead's move to won and the Meta Purchase
+    // event (our lead id as external_id, as on their Lead event).
     const campaign = offer?.campaignId ? getCampaign(offer.campaignId) : null;
-    // The buyer's card, for the Purchase event's external_id (our lead id, as on their Lead event).
-    let buyerLeadId: number | null = null;
-    try {
-      const pipelineId = campaign ? pipelineForCampaign(campaign.id)?.id ?? null : null;
-      const boughtNote = `Bought ${offer?.title ?? "an offer"} online for ${formatEur(order.amountCents)}.`;
-      // One card per person: a buyer already on this board (an earlier
-      // purchase, or a lead with the same email) gets their card updated, not
-      // a second card that never moves (two orders made two cards before).
-      const sameBoard = pipelineId ?? defaultPipelineId();
-      // A lead with the buyer's email counts only when it is the same person
-      // (a compatible first name, lib/people): a partner's card is not theirs.
-      const already = db
-        .select({ id: leads.id, notes: leads.notes, inboxOnly: leads.inboxOnly, clientId: leads.clientId, firstName: leads.firstName })
-        .from(leads)
-        .where(
-          and(
-            eq(leads.pipelineId, sameBoard),
-            email ? or(eq(leads.clientId, client.id), sql`lower(${leads.email}) = ${email}`) : eq(leads.clientId, client.id),
-          ),
-        )
-        .orderBy(sql`${leads.clientId} = ${client.id} desc`, desc(leads.id))
-        .all()
-        .find((l) => l.clientId === client.id || (l.clientId == null && firstNamesCompatible(l.firstName, client.firstName)));
-      let leadId: number;
-      if (already) {
-        leadId = already.id;
-        db.update(leads)
-          .set({ clientId: client.id, notes: already.notes ? `${already.notes}\n${boughtNote}` : boughtNote, updatedAt: new Date() })
-          .where(eq(leads.id, leadId))
-          .run();
-        // A buyer who had only written to the Inbox is a customer now: on the board.
-        if (already.inboxOnly) addToPipeline(leadId, "system");
-      } else {
-        const { lead } = upsertLead({
-          source: "offer",
-          sourceLeadId: `offer:${order.id}`,
-          campaign: campaign?.name ?? offer?.title ?? "Online offer",
-          pipelineId,
-          fullName: fullName || null,
-          email,
-          phone: phone || null,
-          notes: boughtNote,
-          arrival,
-        });
-        leadId = lead.id;
-        db.update(leads).set({ clientId: client.id }).where(eq(leads.id, leadId)).run();
-      }
-      // They bought: an earlier unfinished checkout of theirs stops chasing them.
-      if (email) {
-        for (const a of db.select({ id: leads.id }).from(leads).where(sql`${leads.source} = 'checkout' and lower(${leads.email}) = ${email}`).all()) {
-          cancelSequences(a.id, ["checkout_abandoned"]);
-        }
-      }
-      buyerLeadId = leadId;
-      onPaymentRecorded(client.id, leadId);
-    } catch (err) {
-      console.error("[offers] lead update failed", err);
-    }
-    // Meta Conversions API Purchase (only if the buyer accepted advertising
-    // cookies when they started checkout; same event id as the browser's).
-    queuePurchase({
-      tenantId,
-      orderId: order.id,
-      valueCents: order.amountCents,
-      currency: order.currency,
-      person: {
-        email,
-        phone: phone || null,
-        firstName: firstName || null,
-        lastName: lastName || null,
-        externalId: buyerLeadId != null ? externalIdFor(tenantId, "lead", buyerLeadId) : externalIdFor(tenantId, "client", client.id),
+    await recordMoney(
+      {
+        kind: "online_order",
+        clientId: client.id,
+        orderId: order.id,
+        offerTitle: offer?.title ?? null,
+        packageId: packageIds[0] ?? null,
+        amountCents: order.amountCents,
+        currency: order.currency,
+        stripeRef: session.payment_intent ?? session.id,
+        buyer: { label: fullName || email || "Someone", email, phone: phone || null, firstName: firstName || null, lastName: lastName || null },
       },
-      contentName: offer?.title ?? "Offer",
-    });
+      {
+        afterWrite: ({ paymentIds }) => {
+          // A buyer back on a later visit (the "Checkout not finished" email, a saved
+          // link) pays with no record of the ad: the order keeps the earlier visit's.
+          const inherited = email ? arrivalToInherit(parseArrival(order.arrival), earlierArrivals(email, order.id, paidAtMs), paidAtMs) : null;
+          const arrival = inherited ?? parseArrival(order.arrival);
+
+          db.update(offerOrders)
+            .set({
+              clientId: client.id,
+              email,
+              name: fullName || null,
+              phone: phone || null,
+              packageIdsJson: JSON.stringify(packageIds),
+              paymentId: paymentIds[0],
+              ...(inherited ? { arrival: JSON.stringify(inherited) } : {}),
+            })
+            .where(eq(offerOrders.id, order.id))
+            .run();
+
+          // The campaign's board: a lead for the buyer, linked to the client, so
+          // the payment just recorded moves it to won.
+          try {
+            const pipelineId = campaign ? pipelineForCampaign(campaign.id)?.id ?? null : null;
+            const boughtNote = `Bought ${offer?.title ?? "an offer"} online for ${formatEur(order.amountCents)}.`;
+            // One card per person: a buyer already on this board (an earlier
+            // purchase, or a lead with the same email) gets their card updated, not
+            // a second card that never moves (two orders made two cards before).
+            const sameBoard = pipelineId ?? defaultPipelineId();
+            // A lead with the buyer's email counts only when it is the same person
+            // (a compatible first name, lib/people): a partner's card is not theirs.
+            const already = db
+              .select({ id: leads.id, notes: leads.notes, inboxOnly: leads.inboxOnly, clientId: leads.clientId, firstName: leads.firstName })
+              .from(leads)
+              .where(
+                and(
+                  eq(leads.pipelineId, sameBoard),
+                  email ? or(eq(leads.clientId, client.id), sql`lower(${leads.email}) = ${email}`) : eq(leads.clientId, client.id),
+                ),
+              )
+              .orderBy(sql`${leads.clientId} = ${client.id} desc`, desc(leads.id))
+              .all()
+              .find((l) => l.clientId === client.id || (l.clientId == null && firstNamesCompatible(l.firstName, client.firstName)));
+            let leadId: number;
+            if (already) {
+              leadId = already.id;
+              db.update(leads)
+                .set({ clientId: client.id, notes: already.notes ? `${already.notes}\n${boughtNote}` : boughtNote, updatedAt: new Date() })
+                .where(eq(leads.id, leadId))
+                .run();
+              // A buyer who had only written to the Inbox is a customer now: on the board.
+              if (already.inboxOnly) addToPipeline(leadId, "system");
+            } else {
+              const { lead } = upsertLead({
+                source: "offer",
+                sourceLeadId: `offer:${order.id}`,
+                campaign: campaign?.name ?? offer?.title ?? "Online offer",
+                pipelineId,
+                fullName: fullName || null,
+                email,
+                phone: phone || null,
+                notes: boughtNote,
+                arrival,
+              });
+              leadId = lead.id;
+              db.update(leads).set({ clientId: client.id }).where(eq(leads.id, leadId)).run();
+            }
+            // They bought: an earlier unfinished checkout of theirs stops chasing them.
+            if (email) {
+              for (const a of db.select({ id: leads.id }).from(leads).where(sql`${leads.source} = 'checkout' and lower(${leads.email}) = ${email}`).all()) {
+                cancelSequences(a.id, ["checkout_abandoned"]);
+              }
+            }
+            return { leadId };
+          } catch (err) {
+            console.error("[offers] lead update failed", err);
+            return { moveLead: false };
+          }
+        },
+      },
+    );
     // A buyer who was not a client yet gets the "New client" automation, as a client added on the screen does.
     if (newClient) await fireTrigger("new_client_created", client.id);
-    await logActivity("offer_sale", `${fullName || email || "Someone"} bought ${offer?.title ?? "an offer"} online (${formatEur(order.amountCents)})`, { orderId: order.id, clientId: client.id });
     // Only this caller won the claim above, so the admins hear about it once.
     notifyOfferSale({
       orderId: order.id,
@@ -228,12 +217,6 @@ export async function fulfilCheckout(
       clientId: client.id,
     });
 
-    // The receipt is issued now; with automatic receipts on, its PDF rides on the confirmation.
-    try {
-      ensureReceipt(db, { kind: "offer_order", id: order.id });
-    } catch (err) {
-      console.error("[offers] receipt failed", err);
-    }
     // The PDF is only made when there is a confirmation email to attach it to.
     if (email && offer) {
       void receiptAttachment(tenantId, { kind: "offer_order", id: order.id })
