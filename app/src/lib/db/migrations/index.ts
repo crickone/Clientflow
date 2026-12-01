@@ -4,6 +4,9 @@ import { isFollowUpKey, planFollowUpColumns, type ColumnSlot } from "@/lib/pipel
 import { runExerciseLibraryBootstrap } from "./exerciseLibraryBootstrap";
 import { dropWorkoutExerciseIdForeignKeys } from "./dropExerciseIdFk";
 import { healReceipts } from "@/lib/receipts/backfill";
+import { CATALOG_BY_KEY, MAX_WIDGETS_PER_TAB } from "@/lib/dashboard/catalog";
+import { resetGymOverview } from "@/lib/dashboard/presets";
+import type { WidgetRef } from "@/lib/dashboard/types";
 
 /**
  * Versioned, transactional migration runner (Batch 6b —
@@ -399,7 +402,52 @@ export const TENANT_MIGRATIONS: Migration[] = [
       healReceipts(sqlite);
     },
   },
+  {
+    id: "0014-gym-overview-reset",
+    description:
+      "Gym Dashboard redesign (2026-12, owner approved a one-time reset): every saved Overview tab (dashboards rows with preset_key 'overview', each person's own and the team default) of a business whose dashboard is the gym one is rewritten to the new gym Overview: Classes today beside Needs attention, the This month strip, then the other tiles in their old order. Any widget the business had added that the new layout lacks is kept, appended in its saved order. The four widgets the new layout replaces (active members, recurring revenue and attendance tiles, now the strip; Needs you, now Needs attention) are dropped. Every other tab, and every clinic business, is left alone. 'Gym' is the dashboard's own test (app/dashboard/page.tsx): the scheduling mode is timetable, set explicitly or defaulted from venue type gym. Running it again changes nothing.",
+    up: (sqlite) => {
+      if (resolveSchedulingModeRaw(sqlite) !== "timetable") return;
+      const rows = sqlite
+        .prepare("SELECT id, widgets FROM dashboards WHERE preset_key = 'overview'")
+        .all() as { id: number; widgets: string }[];
+      const update = sqlite.prepare("UPDATE dashboards SET widgets = ?, updated_at = ? WHERE id = ?");
+      const now = Date.now();
+      for (const r of rows) {
+        let saved: unknown;
+        try {
+          saved = JSON.parse(r.widgets);
+        } catch {
+          saved = [];
+        }
+        const next = JSON.stringify(
+          resetGymOverview(Array.isArray(saved) ? (saved as WidgetRef[]) : [], (k) => CATALOG_BY_KEY.has(k), MAX_WIDGETS_PER_TAB),
+        );
+        if (next !== r.widgets) update.run(next, now, r.id);
+      }
+    },
+  },
 ];
+
+/**
+ * The scheduling mode straight from a tenant DB's settings rows, with the
+ * same fallback as lib/settings getSchedulingMode: an explicit
+ * scheduling_mode wins, else venue_type gym means timetable. Values are JSON.
+ */
+export function resolveSchedulingModeRaw(sqlite: BetterSqlite3): "timetable" | "appointments" {
+  const read = (key: string): unknown => {
+    const row = sqlite.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
+    if (!row) return undefined;
+    try {
+      return JSON.parse(row.value);
+    } catch {
+      return undefined;
+    }
+  };
+  const mode = read("scheduling_mode");
+  if (mode === "timetable" || mode === "appointments") return mode;
+  return read("venue_type") === "gym" ? "timetable" : "appointments";
+}
 
 /**
  * Control-plane migrations, applied by rawControl() (../control.ts) right
