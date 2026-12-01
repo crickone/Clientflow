@@ -43,8 +43,8 @@ import {
  * routes pass the request's tenant DB, the member app the member's own.
  *
  * A receipt is issued (gets its number) on the write paths only: when the
- * money is recorded (email.ts receiptsForRecordedMoney, the online fulfil
- * paths), when staff press Issue receipt, and once at boot for older rows
+ * money is recorded (lib/money/record.ts, which decides which sources get
+ * one), when staff press Issue receipt, and once at boot for older rows
  * (backfill.ts). Listing and reading never write. One receipt per source
  * row, however often it is asked for.
  */
@@ -76,8 +76,9 @@ function issueFacts(h: TenantDb, source: ReceiptSource): { clientId: number | nu
   switch (source.kind) {
     case "payment": {
       const p = h.select().from(payments).where(eq(payments.id, source.id)).get();
+      // An online order's own payment row is never asked for: Money recording
+      // (lib/money/record.ts) issues the order's receipt, and the history lists the order.
       if (!p || !isRevenueMethod(p.paymentMethod) || p.amountEur <= 0) return null;
-      if (isOrderPayment(p, orderPaymentIds(h, p.clientId))) return null;
       return { clientId: p.clientId, totalCents: Math.round(p.amountEur * 100), paidAt: p.createdAt.getTime() };
     }
     case "offer_order": {
