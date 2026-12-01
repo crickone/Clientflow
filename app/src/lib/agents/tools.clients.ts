@@ -13,7 +13,7 @@ import { vouchersForClient } from "@/lib/vouchers/redeem";
 import { listVoucherRows } from "@/lib/vouchers/store";
 import { fireTrigger } from "@/lib/automations";
 import { logActivity } from "@/lib/queries";
-import { upsertLead } from "@/lib/leads";
+import { enquiryArrived } from "@/lib/leads/intake";
 import { clientName as personClientName, findOrCreateClient, findSameClient } from "@/lib/people/clients";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import { iso, eur, clientName, findOneClient, str } from "@/lib/agents/toolLookups";
@@ -236,25 +236,23 @@ async function createLead(ctx: ToolContext, input: Record<string, unknown>): Pro
   const first = str(input.firstName);
   const last = str(input.lastName);
   if (!first && !last) return JSON.stringify({ error: "A lead name is required." });
-  // The same intake every lead goes through: board, entry stage and its
-  // history, assignee, call flow, follow-ups and the new-lead alert.
-  const { lead, created, reopened } = runWithTenant(ctx.tenantId, () =>
-    upsertLead({
-      firstName: first,
-      lastName: last,
-      email: str(input.email),
-      phone: str(input.phone),
-      source: str(input.source) ?? "manual",
+  // The same intake every lead goes through (lib/leads/intake.ts): board,
+  // entry stage and its history, assignee, call flow, follow-ups and the
+  // new-lead alert.
+  const { lead, outcome } = await runWithTenant(ctx.tenantId, () =>
+    enquiryArrived({
+      channel: "adonis",
+      source: str(input.source),
+      person: { firstName: first, lastName: last, email: str(input.email), phone: str(input.phone) },
       notes: str(input.notes),
-      actor: "agent",
     }),
   );
   const name = [first, last].filter(Boolean).join(" ") || "(unnamed)";
   // The same person already a lead (lib/people): their card was reused, not doubled.
-  if (!created) {
+  if (outcome !== "created") {
     const existingName = [lead.firstName, lead.lastName].filter(Boolean).join(" ") || name;
     return JSON.stringify({
-      result: `${existingName} is already a lead. No new lead was made; empty details were filled in${reopened ? " and the lead was moved back to the first column" : ""}.`,
+      result: `${existingName} is already a lead. No new lead was made; empty details were filled in${outcome === "reopened" ? " and the lead was moved back to the first column" : ""}.`,
       leadId: lead.id,
     });
   }
