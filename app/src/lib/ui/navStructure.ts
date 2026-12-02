@@ -26,6 +26,7 @@ export type NavIconKey =
   | "forms"
   | "attendance"
   | "commerce"
+  | "receipts"
   | "memberships"
   | "packagePlans"
   | "bundles"
@@ -114,6 +115,7 @@ export const NAV_GROUP_DEFS: NavGroupDef[] = [
     label: "Commerce",
     iconKey: "commerce",
     children: [
+      { href: "/payments", label: "Payments & receipts", iconKey: "receipts" },
       { href: "/memberships", label: "Memberships", iconKey: "memberships" },
       { href: "/session-packages", label: "Package plans", iconKey: "packagePlans" },
       { href: "/packages", label: "Client bundles", iconKey: "bundles" },

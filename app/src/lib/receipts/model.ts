@@ -172,3 +172,113 @@ export function voucherEnding(code: string): string {
 export function sourceKey(s: ReceiptSource): string {
   return `${s.kind}:${s.id}`;
 }
+
+export interface LedgerSummaryInput {
+  amountCents: number;
+  refundedCents: number;
+  state: ReceiptState;
+  isRevenue: boolean;
+  receipt: { id: number; number: string } | null;
+  emailedAt: number | null;
+  issuable: boolean;
+}
+
+export interface LedgerSummary {
+  grossCents: number;
+  refundedCents: number;
+  netCents: number;
+  totalCount: number;
+  issuedCount: number;
+  emailedCount: number;
+  unissuedCount: number;
+}
+
+/** Summarise a slice of ledger rows without double-counting voucher/package redemptions. */
+export function ledgerSummary(rows: readonly LedgerSummaryInput[]): LedgerSummary {
+  let grossCents = 0;
+  let refundedCents = 0;
+  let net = 0;
+  let issuedCount = 0;
+  let emailedCount = 0;
+  let unissuedCount = 0;
+  for (const r of rows) {
+    if (r.isRevenue && r.state !== "void" && r.state !== "cancelled") {
+      grossCents += r.amountCents;
+      const kept = netCents(r.amountCents, r.refundedCents, r.state);
+      net += kept;
+      refundedCents += Math.max(0, r.amountCents - kept);
+    }
+    if (r.receipt) {
+      issuedCount += 1;
+      if (r.emailedAt != null) emailedCount += 1;
+    } else if (r.issuable) {
+      unissuedCount += 1;
+    }
+  }
+  return {
+    grossCents,
+    refundedCents,
+    netCents: net,
+    totalCount: rows.length,
+    issuedCount,
+    emailedCount,
+    unissuedCount,
+  };
+}
+
+function csvCell(value: string): string {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+export interface LedgerCsvRow {
+  date: string;
+  receiptNumber: string;
+  clientName: string;
+  clientEmail: string;
+  what: string;
+  method: string;
+  amountCents: number;
+  refundedCents: number;
+  state: ReceiptState;
+  stateLabel: string;
+  emailedDate: string | null;
+}
+
+/** Serialize ledger rows into a spreadsheet-safe CSV for bookkeepers. */
+export function ledgerCsv(rows: readonly LedgerCsvRow[]): string {
+  const header = [
+    "Date",
+    "Receipt",
+    "Client",
+    "Email",
+    "Description",
+    "Method",
+    "Amount (EUR)",
+    "Refunded (EUR)",
+    "Net (EUR)",
+    "Status",
+    "Receipt emailed",
+  ];
+  const lines = [header.join(",")];
+  for (const r of rows) {
+    const kept = netCents(r.amountCents, r.refundedCents, r.state);
+    const eur = (c: number) => (c / 100).toFixed(2);
+    lines.push(
+      [
+        csvCell(r.date),
+        csvCell(r.receiptNumber),
+        csvCell(r.clientName),
+        csvCell(r.clientEmail),
+        csvCell(r.what),
+        csvCell(r.method),
+        eur(r.amountCents),
+        eur(Math.max(0, r.amountCents - kept)),
+        eur(kept),
+        csvCell(r.stateLabel),
+        csvCell(r.emailedDate ?? "No"),
+      ].join(","),
+    );
+  }
+  return lines.join("\r\n");
+}

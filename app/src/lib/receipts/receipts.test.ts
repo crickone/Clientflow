@@ -401,6 +401,46 @@ function pdfText(bytes: Uint8Array): string {
       ok(healReceipts(raw) === 1 && numberOf({ kind: "payment", id: missed.id }) === "R-000007", "the check on open heals a payment left without a receipt");
       ok(store.receiptForSource(hc, { kind: "payment", id: missed.id })?.paidAt === at("2024-06-01").getTime(), "backfilled receipts keep the payment date");
       ok(store.receiptView(hc, third, store.receiptForSource(hc, { kind: "offer_order", id: refundedOrder!.id })!.id)!.state === "refunded", "the refunded order's receipt says Refunded");
+
+      // ── Business-wide ledger, summary, CSV export & issueBusinessReceipt ──
+      const unissuedDesk = cPay(45, "card", "2024-07-01", "Extra session");
+      const ledgerBefore = store.businessPaymentHistory(hc);
+      ok(ledgerBefore.length === 9, `business ledger lists all 9 non-order-shadow rows (got ${ledgerBefore.length})`);
+      ok(ledgerBefore[0]!.key === `payment:${unissuedDesk.id}`, "newest row first");
+      ok(ledgerBefore[0]!.clientName === "Backfill Client" && ledgerBefore[0]!.clientId === cc!.id, "includes client identity");
+      ok(ledgerBefore[0]!.issuable === true && ledgerBefore[0]!.receipt === null, "read-only ledger does not auto-issue");
+      const voucherRedemption = ledgerBefore.find((r) => !r.isRevenue);
+      ok(voucherRedemption != null && voucherRedemption.issuable === false, "voucher redemption flagged non-revenue");
+
+      const sumBefore = model.ledgerSummary(ledgerBefore);
+      // Revenue kept: card2023 (60) + paidOrder (90) + vOrder (40) + cash2024 (30) + missed (25) + unissuedDesk (45) = 290 EUR (29000 cents).
+      // Refunded: refundedOrder (9000). Cancelled desk gv (5000) and voucher redemption (2000) excluded from gross/net.
+      ok(sumBefore.netCents === 29000, `net collected excludes voucher redemptions, cancelled and refunded (got ${sumBefore.netCents})`);
+      ok(sumBefore.refundedCents === 9000, `refunded cents tracked (got ${sumBefore.refundedCents})`);
+      ok(sumBefore.issuedCount === 7 && sumBefore.unissuedCount === 1, `7 issued, 1 unissued (got ${sumBefore.issuedCount}/${sumBefore.unissuedCount})`);
+
+      const issued = store.issueBusinessReceipt(hc, `payment:${unissuedDesk.id}`);
+      ok(issued.ok && issued.number === "R-000008", "issueBusinessReceipt numbers eligible ledger row");
+      const ledgerAfter = store.businessPaymentHistory(hc);
+      ok(model.ledgerSummary(ledgerAfter).issuedCount === 8 && model.ledgerSummary(ledgerAfter).unissuedCount === 0, "summary reflects issued receipt");
+
+      const csv = model.ledgerCsv([
+        {
+          date: "2 Dec 2026",
+          receiptNumber: "R-000008",
+          clientName: "=SUM(A1:A2)",
+          clientEmail: "backfill@example.com",
+          what: 'Package: "Winter, Reset"',
+          method: "Card",
+          amountCents: 4500,
+          refundedCents: 0,
+          state: "paid",
+          stateLabel: "Paid",
+          emailedDate: null,
+        },
+      ]);
+      ok(csv.includes("'=SUM(A1:A2)"), "CSV neutralizes spreadsheet formula injection");
+      ok(csv.includes('"Package: ""Winter, Reset"""'), "CSV escapes commas and quotes properly");
     } finally {
       raw.close();
     }

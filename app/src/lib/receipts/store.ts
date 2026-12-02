@@ -396,6 +396,228 @@ export function issueClientReceipt(h: TenantDb, clientId: number, key: string): 
   return r ? { ok: true, id: r.id, number: r.number } : { ok: false, error: "This payment does not get a receipt." };
 }
 
+export interface BusinessPaymentRow extends HistoryRow {
+  clientId: number | null;
+  clientName: string;
+  clientEmail: string | null;
+  /** True for cash/card/transfer/online/voucher sales; false for voucher/package redemptions. */
+  isRevenue: boolean;
+  emailedAt: number | null;
+}
+
+/**
+ * Every payment, online order, gift voucher sale and voided receipt across the
+ * entire business, newest first. Read-only: never issues receipts on read.
+ */
+export function businessPaymentHistory(h: TenantDb): BusinessPaymentRow[] {
+  const names = therapyNames(h);
+  const allClients = h
+    .select({ id: clients.id, firstName: clients.firstName, lastName: clients.lastName, email: clients.email })
+    .from(clients)
+    .all();
+  const clientById = new Map(allClients.map((c) => [c.id, c]));
+  const clientByEmail = new Map<string, { id: number; firstName: string; lastName: string; email: string | null } | "ambiguous">();
+  for (const c of allClients) {
+    const e = (c.email ?? "").trim().toLowerCase();
+    if (!e) continue;
+    clientByEmail.set(e, clientByEmail.has(e) ? "ambiguous" : c);
+  }
+  const pkgNameById = new Map(h.select({ id: packages.id, name: packages.packageName }).from(packages).all().map((p) => [p.id, p.name]));
+  const apptById = new Map(
+    h
+      .select({ id: appointments.id, status: appointments.status, therapyIds: appointments.therapyIds })
+      .from(appointments)
+      .all()
+      .map((a) => [a.id, a]),
+  );
+
+  const receiptByKey = new Map<string, Receipt>();
+  const allReceipts = h.select().from(receipts).all();
+  for (const r of allReceipts) {
+    receiptByKey.set(sourceKey(sourceOf(r)), r);
+  }
+
+  type Item = Omit<BusinessPaymentRow, "receipt" | "issuable" | "bookingPending" | "emailedAt"> & {
+    eligible: boolean;
+    bookingPending?: boolean;
+  };
+  const items: Item[] = [];
+
+  const linked = orderPaymentIds(h);
+  const allPayments = h.select().from(payments).all();
+  const livePaymentIds = new Set(allPayments.map((p) => p.id));
+
+  for (const p of allPayments) {
+    if (isOrderPayment(p, linked)) continue;
+    const revenue = isRevenueMethod(p.paymentMethod);
+    const cents = Math.round(p.amountEur * 100);
+    if (!revenue && cents <= 0) continue;
+    const redemption = revenue ? null : describeRedemption(h, p);
+    const c = clientById.get(p.clientId);
+    const appt = p.appointmentId != null ? apptById.get(p.appointmentId) : undefined;
+    let what: string;
+    if (redemption?.detail) {
+      what = redemption.detail;
+    } else if (p.packageId != null && pkgNameById.has(p.packageId)) {
+      what = `Package: ${pkgNameById.get(p.packageId)!}`;
+    } else if (appt) {
+      const list = parseIds(appt.therapyIds).map((id) => names.get(id)).filter(Boolean);
+      what = list.length ? list.join(", ") : p.notes?.trim() || "Payment";
+    } else {
+      what = p.notes?.trim() || "Payment";
+    }
+    items.push({
+      key: `payment:${p.id}`,
+      atMs: p.createdAt.getTime(),
+      clientId: c ? c.id : p.clientId,
+      clientName: fullName(c) || "Client",
+      clientEmail: c?.email?.trim() || null,
+      what,
+      method: redemption ? redemption.method : methodLabel(p.paymentMethod),
+      amountCents: cents,
+      refundedCents: 0,
+      state: "paid",
+      isRevenue: revenue,
+      bookingPending: p.appointmentId != null && appt?.status !== "completed",
+      source: { kind: "payment", id: p.id },
+      eligible: revenue && cents > 0,
+      noReceipt: revenue
+        ? cents > 0
+          ? null
+          : "Nothing paid"
+        : p.paymentMethod === "voucher"
+          ? "Paid with a gift voucher. The receipt is the voucher sale."
+          : "Paid from a prepaid package. The receipt is the package sale.",
+    });
+  }
+
+  const orders = h
+    .select({ o: offerOrders, title: offers.title })
+    .from(offerOrders)
+    .leftJoin(offers, eq(offers.id, offerOrders.offerId))
+    .where(inArray(offerOrders.status, ["paid", "refunded"]))
+    .all();
+  for (const { o, title } of orders) {
+    const c = o.clientId != null ? clientById.get(o.clientId) : undefined;
+    const state = refundState(o.amountCents, o.refundedCents, o.status === "refunded");
+    items.push({
+      key: `offer_order:${o.id}`,
+      atMs: o.paidAt ?? o.createdAt,
+      clientId: c?.id ?? null,
+      clientName: fullName(c) || o.name?.trim() || o.email?.trim() || "Online buyer",
+      clientEmail: c?.email?.trim() || o.email?.trim() || null,
+      what: `Online: ${title ?? "offer"}`,
+      method: methodLabel("online_card"),
+      amountCents: o.amountCents,
+      refundedCents: o.status === "refunded" ? o.refundedCents || o.amountCents : o.refundedCents,
+      state,
+      isRevenue: true,
+      source: { kind: "offer_order", id: o.id },
+      eligible: o.status === "paid",
+      noReceipt: o.status === "refunded" ? "Refunded before a receipt was issued" : null,
+    });
+  }
+
+  for (const v of h.select().from(giftVouchers).where(eq(giftVouchers.source, "staff")).all()) {
+    const c = v.purchaserClientId != null ? clientById.get(v.purchaserClientId) : undefined;
+    items.push({
+      key: `gift_voucher:${v.id}`,
+      atMs: v.createdAt.getTime(),
+      clientId: c?.id ?? null,
+      clientName: fullName(c) || v.purchaserName?.trim() || "Desk buyer",
+      clientEmail: c?.email?.trim() || v.purchaserEmail?.trim() || null,
+      what: `Gift voucher ${voucherTitle({ kind: v.kind, valueEur: v.valueEur, therapyName: names.get(v.therapyId ?? -1) ?? null })}${v.recipientName ? ` for ${v.recipientName}` : ""}`,
+      method: methodLabel(v.paymentMethod || "desk"),
+      amountCents: Math.round(v.valueEur * 100),
+      refundedCents: 0,
+      state: v.cancelledAt != null ? "cancelled" : "paid",
+      isRevenue: true,
+      source: { kind: "gift_voucher", id: v.id },
+      eligible: v.cancelledAt == null && v.valueEur > 0,
+      noReceipt: v.cancelledAt != null ? "Cancelled before a receipt was issued" : null,
+    });
+  }
+
+  for (const { o, cancelledAt } of h
+    .select({ o: voucherOrders, cancelledAt: giftVouchers.cancelledAt })
+    .from(voucherOrders)
+    .leftJoin(giftVouchers, eq(giftVouchers.id, voucherOrders.giftVoucherId))
+    .where(inArray(voucherOrders.status, ["paid", "refunded"]))
+    .all()) {
+    const emailKey = (o.buyerEmail ?? "").trim().toLowerCase();
+    const matched = emailKey ? clientByEmail.get(emailKey) : undefined;
+    const c = matched && matched !== "ambiguous" ? matched : undefined;
+    const refunded = o.status === "refunded";
+    items.push({
+      key: `voucher_order:${o.id}`,
+      atMs: o.paidAt ?? o.createdAt,
+      clientId: c?.id ?? null,
+      clientName: fullName(c) || o.buyerName?.trim() || o.buyerEmail?.trim() || "Online buyer",
+      clientEmail: c?.email?.trim() || o.buyerEmail?.trim() || null,
+      what: `Gift voucher ${voucherTitle({ kind: o.kind, valueEur: o.valueCents / 100, therapyName: names.get(o.therapyId ?? -1) ?? null })} for ${o.recipientName} (online)`,
+      method: methodLabel("online_card"),
+      amountCents: o.valueCents,
+      refundedCents: refunded ? o.valueCents : 0,
+      state: refunded ? "refunded" : cancelledAt != null ? "cancelled" : "paid",
+      isRevenue: true,
+      source: { kind: "voucher_order", id: o.id },
+      eligible: !refunded,
+      noReceipt: refunded ? "Refunded before a receipt was issued" : null,
+    });
+  }
+
+  // Receipts whose payment row was deleted (cancelled booking or deleted client): keep visible as void.
+  const liveKeys = new Set(items.map((i) => i.key));
+  for (const r of allReceipts) {
+    if (r.paymentId == null) continue;
+    const k = `payment:${r.paymentId}`;
+    if (liveKeys.has(k) || livePaymentIds.has(r.paymentId)) continue;
+    const c = r.clientId != null ? clientById.get(r.clientId) : undefined;
+    items.push({
+      key: k,
+      atMs: r.paidAt ?? r.issuedAt,
+      clientId: c?.id ?? null,
+      clientName: fullName(c) || "Removed client",
+      clientEmail: c?.email?.trim() || null,
+      what: "Payment removed",
+      method: "",
+      amountCents: r.totalCents,
+      refundedCents: 0,
+      state: "void",
+      isRevenue: true,
+      source: { kind: "payment", id: r.paymentId },
+      eligible: false,
+      noReceipt: null,
+    });
+  }
+
+  const out: BusinessPaymentRow[] = [];
+  for (const item of [...items].sort((a, b) => a.atMs - b.atMs || a.key.localeCompare(b.key))) {
+    const r = receiptByKey.get(item.key) ?? null;
+    const { eligible, ...row } = item;
+    out.push({
+      ...row,
+      state: r?.voidedAt != null ? "void" : row.state,
+      receipt: r ? { id: r.id, number: r.number } : null,
+      emailedAt: r?.emailedAt ?? null,
+      noReceipt: r ? null : row.noReceipt ?? (eligible ? "No receipt issued" : null),
+      issuable: !r && eligible,
+      bookingPending: row.bookingPending ?? false,
+    });
+  }
+  return out.reverse();
+}
+
+/** Staff "Issue receipt" from the business-wide ledger for any eligible row. */
+export function issueBusinessReceipt(h: TenantDb, key: string): { ok: true; id: number; number: string } | { ok: false; error: string } {
+  const row = businessPaymentHistory(h).find((r) => r.key === key);
+  if (!row || !row.source) return { ok: false, error: "That payment was not found." };
+  if (row.receipt) return { ok: true, id: row.receipt.id, number: row.receipt.number };
+  if (!row.issuable) return { ok: false, error: row.noReceipt ?? "This payment does not get a receipt." };
+  const r = ensureReceipt(h, row.source, { clientId: row.clientId });
+  return r ? { ok: true, id: r.id, number: r.number } : { ok: false, error: "This payment does not get a receipt." };
+}
+
 /** True when the member app may show this receipt to this member (clientReceipts with `member`). */
 export function memberMaySee(h: TenantDb, clientId: number, receiptId: number): boolean {
   return clientReceipts(h, clientId, null, { member: true }).some((r) => r.receipt.id === receiptId);
