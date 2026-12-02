@@ -22,3 +22,12 @@ One Adonis tool, defined in one module: its schema, what it does, and for a writ
 
 ## Meta Graph client
 The one module that talks to Meta's Graph API: transport, timeouts, error mapping, paging and noting a revoked grant. An HTTP adapter in production and a fake Meta adapter in tests sit at its seam.
+
+## Conversation
+One person's chat with the business, across WhatsApp, Messenger, Instagram and email, whichever of their records (a lead, a client, or a lead linked to a client on the same number) holds each message. Each message appears once. Its state: the last real message (not a staff note, a system row or an unsent AI draft), whether a reply is owed (the last real message is theirs), whether it is unread, its current priority (only while a reply is owed), the waiting suggested reply (only while a reply is owed) and where a reply goes. One module answers all of it (`lib/conversation/`).
+
+## Chat messages
+The one write path for a Conversation: "a message arrived from this channel identity" (who owns it, store it once, which lead card it moves, STOP consent, notify, triage) and "staff or Adonis replied to this person" (which number or DM, send, store, mark read, clear the suggestion, lead status, rescore). WhatsApp (Whapi) and Meta (Messenger, Instagram) are two transport adapters behind it.
+
+## First contact
+When a lead was first contacted: a message sent to the lead, a message sent to its linked client in the same Conversation since the lead came in, or a sent lead-flow message. A lead is waiting until first contact. One rule for the board, the tiles, the dashboard and Adonis.
