@@ -10,8 +10,11 @@ import { getEmailBalanceCents, isMarketingSuspended } from "@/lib/email/credits"
 import { getSentThisMonth, getTenantIncludedSends } from "@/lib/email/included";
 import { formatEur } from "@/lib/utils";
 import { EMPTY_SEND_STATS, addSendStats, type SendStats } from "@/lib/marketing/sendStatsModel";
-import { campaignRates, linkLabel, netDeltaPct } from "../metrics/email";
+import { automatedEmailSub, campaignRates, linkLabel, netDeltaPct } from "../metrics/email";
 import {
+  automatedEmailCounts,
+  automatedEmailSeries,
+  automatedEmailsByFlow,
   campaignsSentIn,
   contactSourceCounts,
   engagementSeries,
@@ -33,6 +36,8 @@ import type { EmailKey } from "./keys";
 
 const sentIn = (ctx: WidgetCtx) => cached(ctx, "email.sentCampaigns", () => campaignsSentIn(ctx.range.fromMs, ctx.range.toMs));
 const sentPrev = (ctx: WidgetCtx) => cached(ctx, "email.sentCampaignsPrev", () => campaignsSentIn(ctx.previous.fromMs, ctx.previous.toMs));
+const autoCur = (ctx: WidgetCtx) => cached(ctx, "email.autoCounts", () => automatedEmailCounts(ctx.range.fromMs, ctx.range.toMs));
+const autoPrev = (ctx: WidgetCtx) => cached(ctx, "email.autoCountsPrev", () => automatedEmailCounts(ctx.previous.fromMs, ctx.previous.toMs));
 
 const events = (ctx: WidgetCtx, event: "opened" | "clicked") =>
   cached(ctx, `email.events:${event}:${ctx.range.fromMs}:${ctx.range.toMs}`, () => eventsIn(event, ctx.range.fromMs, ctx.range.toMs));
@@ -44,7 +49,7 @@ const num = (n: number) => n.toLocaleString("en-IE");
 const dubDate = (ms: number) =>
   new Date(ms).toLocaleDateString("en-IE", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Dublin" });
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const EMPTY_PERIOD = "No campaigns sent in this period.";
+const EMPTY_PERIOD = "No bulk campaigns sent in this period.";
 
 const rateTile = (pick: (r: ReturnType<typeof campaignRates>) => number | null, label: string) => ({
   href: "/campaigns",
@@ -75,8 +80,8 @@ export const EMAIL_WIDGETS = {
     },
     render: kpi,
   },
-  "email.openRate": rateTile((r) => r.openRate, "Opens of delivered email"),
-  "email.clickRate": rateTile((r) => r.clickRate, "Clicks of delivered email"),
+  "email.openRate": rateTile((r) => r.openRate, "Opens of delivered campaign email"),
+  "email.clickRate": rateTile((r) => r.clickRate, "Clicks of delivered campaign email"),
   "email.credits": {
     href: "/campaigns",
     async load(ctx) {
@@ -148,7 +153,7 @@ export const EMAIL_WIDGETS = {
           { key: "Unsubscribe", label: "Unsubscribe %", align: "right" },
         ]}
         rows={rows}
-        empty="No campaigns sent in this period."
+        empty={EMPTY_PERIOD}
       />
     ),
   },
@@ -244,7 +249,11 @@ export const EMAIL_WIDGETS = {
     async load(ctx) {
       const sent = getSentThisMonth(ctx.tenantId);
       const allowance = getTenantIncludedSends(ctx.tenantId);
-      return { value: `${num(sent)} of ${num(allowance)}`, sub: sent > allowance ? "Over the included allowance" : "Included sends used", accent: sent > allowance };
+      return {
+        value: `${num(sent)} of ${num(allowance)}`,
+        sub: sent > allowance ? "Over bulk send allowance" : "Bulk campaign sends used",
+        accent: sent > allowance,
+      };
     },
     render: kpi,
   },
@@ -254,6 +263,100 @@ export const EMAIL_WIDGETS = {
       return topNWithOther(contactSourceCounts(), 8);
     },
     render: (rows: { label: string; value: number }[]) => <BarListView rows={rows} empty="No contacts yet." />,
+  },
+  "email.automatedSent": {
+    href: "/automations",
+    async load(ctx) {
+      const [cur, prev] = await Promise.all([autoCur(ctx), autoPrev(ctx)]);
+      return {
+        value: num(cur.sent),
+        sub: automatedEmailSub(cur.queued, cur.failed, cur.held),
+        delta: deltaPct(cur.sent, prev.sent),
+        accent: cur.sent === 0 && cur.failed > 0,
+      };
+    },
+    render: kpi,
+  },
+  "email.automatedActivity": {
+    href: "/automations",
+    async load(ctx) {
+      const counts = await autoCur(ctx);
+      const series = automatedEmailSeries(ctx.range.fromMs, ctx.range.toMs);
+      return { ...counts, series };
+    },
+    render: (d: {
+      sent: number;
+      failed: number;
+      queued: number;
+      held: number;
+      series: { label: string; Sent: number; Failed: number }[];
+    }) => {
+      const metrics: { label: string; value: number; tone?: string }[] = [
+        { label: "Sent in period", value: d.sent, tone: "var(--text-primary)" },
+        { label: "Queued ahead", value: d.queued, tone: "var(--text-primary)" },
+      ];
+      if (d.held > 0) metrics.push({ label: "Held", value: d.held, tone: "var(--text-secondary)" });
+      if (d.failed > 0) metrics.push({ label: "Failed in period", value: d.failed, tone: "var(--danger, #e5484d)" });
+
+      return (
+        <div style={{ display: "grid", gap: 14 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "10px 24px" }}>
+            {metrics.map((m) => (
+              <div key={m.label} style={{ display: "flex", alignItems: "baseline", gap: 7 }}>
+                <span
+                  style={{
+                    fontSize: 19,
+                    fontWeight: 600,
+                    letterSpacing: "-0.02em",
+                    fontVariantNumeric: "tabular-nums",
+                    color: m.tone,
+                  }}
+                >
+                  {num(m.value)}
+                </span>
+                <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{m.label}</span>
+              </div>
+            ))}
+          </div>
+          {d.sent === 0 && d.failed === 0 ? (
+            <div style={{ padding: "12px 0", color: "var(--text-tertiary)", fontSize: 14 }}>
+              {d.queued > 0
+                ? `No automated emails sent in this period — ${num(d.queued)} queued to send.`
+                : "No automated or follow-up emails sent in this period."}
+            </div>
+          ) : (
+            <SeriesChart
+              data={d.series}
+              xKey="label"
+              kind="bar"
+              series={
+                d.failed > 0
+                  ? [
+                      { key: "Sent", label: "Sent" },
+                      { key: "Failed", label: "Failed", color: "var(--danger, #e5484d)" },
+                    ]
+                  : [{ key: "Sent", label: "Sent" }]
+              }
+            />
+          )}
+        </div>
+      );
+    },
+  },
+  "email.automatedByFlow": {
+    href: "/automations",
+    async load(ctx) {
+      return automatedEmailsByFlow(ctx.range.fromMs, ctx.range.toMs)
+        .slice(0, 8)
+        .map((f) => ({
+          label: f.label,
+          value: f.sent,
+          sub: f.failed > 0 ? `${num(f.failed)} failed` : undefined,
+        }));
+    },
+    render: (rows: { label: string; value: number; sub?: string }[]) => (
+      <BarListView rows={rows} empty="No automated emails sent in this period." />
+    ),
   },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 } satisfies Record<EmailKey, WidgetImpl<any>>;

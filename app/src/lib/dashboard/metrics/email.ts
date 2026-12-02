@@ -2,6 +2,7 @@
  * Email preset pure helpers (no DB, no server imports; tested in
  * email.test.ts). The loaders live in emailQueries.ts.
  */
+import { TRIGGER_LABELS } from "@/lib/automationModel";
 import type { SendStats } from "@/lib/marketing/sendStatsModel";
 import { pct } from "./stats";
 
@@ -50,4 +51,23 @@ export function linkLabel(url: string): string {
 export function netDeltaPct(cur: number, prev: number): number | null {
   if (prev === 0) return null;
   return Math.round(((cur - prev) / Math.abs(prev)) * 100);
+}
+
+/** Human-readable name for an automation trigger key, falling back to title-cased words. */
+export function automatedTriggerLabel(triggerKey: string): string {
+  const known = TRIGGER_LABELS[triggerKey];
+  if (known) return known;
+  const cleaned = triggerKey.trim().replace(/[_-]+/g, " ");
+  if (!cleaned) return "Other";
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+/** Concise KPI subtitle summarising queued and failed automated emails. */
+export function automatedEmailSub(queued: number, failed: number, held = 0): string {
+  const fmt = (n: number) => n.toLocaleString("en-IE");
+  const parts: string[] = [];
+  if (queued > 0) parts.push(`${fmt(queued)} queued ahead`);
+  if (held > 0) parts.push(`${fmt(held)} held`);
+  if (failed > 0) parts.push(`${fmt(failed)} failed`);
+  return parts.length > 0 ? parts.join(", ") : "Follow-up and nurture flows";
 }

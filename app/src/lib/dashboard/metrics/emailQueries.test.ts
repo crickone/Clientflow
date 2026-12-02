@@ -120,6 +120,34 @@ const requireLocal = createRequire(import.meta.url);
       assert.deepEqual(q.contactSourceCounts().sort((a, b) => a.label.localeCompare(b.label)), [
         { label: "form", value: 1 }, { label: "import", value: 2 }, { label: "Unknown", value: 2 },
       ]);
+
+      // Automated & follow-up emails in automation_queue:
+      // - 2 sent in range (lead_nurture + new_lead), 1 old sent outside range
+      // - 1 failed in range (campaign_signup)
+      // - 1 queued in the future (beyond `to`, still counted in live queued snapshot)
+      // - 1 held imported run
+      // - 1 WhatsApp sent (excluded: wrong channel) and 1 staff_alert email (excluded: wrong kind)
+      db.insert(schema.automationQueue).values([
+        { triggerKey: "lead_nurture", channel: "email", kind: "message", body: "hi", sendTo: "a@example.com", status: "sent", dueAt: new Date(now - 2 * DAY), sentAt: new Date(now - 2 * DAY) },
+        { triggerKey: "lead_nurture", channel: "email", kind: "message", body: "hi2", sendTo: "b@example.com", status: "sent", dueAt: new Date(now - DAY), sentAt: new Date(now - DAY) },
+        { triggerKey: "new_lead", channel: "email", kind: "message", body: "welcome", sendTo: "c@example.com", status: "sent", dueAt: new Date(now - DAY), sentAt: new Date(now - DAY) },
+        { triggerKey: "lead_nurture", channel: "email", kind: "message", body: "old", sendTo: "a@example.com", status: "sent", dueAt: new Date(now - 40 * DAY), sentAt: new Date(now - 40 * DAY) },
+        { triggerKey: "campaign_signup", channel: "email", kind: "message", body: "boom", sendTo: "d@example.com", status: "failed", dueAt: new Date(now - DAY), error: "no sender" },
+        { triggerKey: "lead_nurture", channel: "email", kind: "message", body: "future", sendTo: "e@example.com", status: "queued", dueAt: new Date(now + 14 * DAY) },
+        { triggerKey: "lead_nurture", channel: "email", kind: "message", body: "paused", sendTo: "f@example.com", status: "held", dueAt: new Date(now + 2 * DAY) },
+        { triggerKey: "lead_nurture", channel: "whatsapp", kind: "message", body: "wa", sendTo: "+353851234567", status: "sent", dueAt: new Date(now - DAY), sentAt: new Date(now - DAY) },
+        { triggerKey: "call_alert", channel: "email", kind: "staff_alert", body: "alert", sendTo: "staff@example.com", status: "sent", dueAt: new Date(now - DAY), sentAt: new Date(now - DAY) },
+      ]).run();
+
+      assert.deepEqual(q.automatedEmailCounts(from, to), { sent: 3, failed: 1, queued: 1, held: 1 });
+      const autoSeries = q.automatedEmailSeries(from, to);
+      assert.equal(autoSeries.reduce((s, r) => s + r.Sent, 0), 3);
+      assert.equal(autoSeries.reduce((s, r) => s + r.Failed, 0), 1);
+      assert.deepEqual(q.automatedEmailsByFlow(from, to), [
+        { triggerKey: "lead_nurture", label: "Long-term nurture", sent: 2, failed: 0 },
+        { triggerKey: "new_lead", label: "New lead (website or Facebook)", sent: 1, failed: 0 },
+        { triggerKey: "campaign_signup", label: "Campaign sign-up", sent: 0, failed: 1 },
+      ]);
     });
 
     // Control-plane readers used by the credits and sends widgets.

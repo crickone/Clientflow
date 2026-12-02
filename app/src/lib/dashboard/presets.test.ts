@@ -49,7 +49,9 @@ for (const venue of ["clinic", "gym"] as const) {
 }
 assert.ok(keys.has("email"), "email preset exists");
 for (const venue of ["clinic", "gym"] as const) {
-  assert.equal(presetWidgets("email", venue)!.length, 14, `email/${venue} has 14 widgets`);
+  const emailWidgets = presetWidgets("email", venue)!;
+  assert.equal(emailWidgets.length, 17, `email/${venue} has 17 widgets`);
+  assert.equal(emailWidgets.reduce((n, r) => n + SIZE_SPAN[r.size], 0) % 4, 0, `email/${venue} rows are full`);
 }
 assert.ok(keys.has("communication"), "communication preset exists");
 for (const venue of ["clinic", "gym"] as const) {

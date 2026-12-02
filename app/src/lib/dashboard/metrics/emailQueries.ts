@@ -5,7 +5,7 @@ import { and, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSendStats } from "@/lib/marketing/sendStats";
 import type { SendStats } from "@/lib/marketing/sendStatsModel";
-import { linkGroup } from "./email";
+import { automatedTriggerLabel, linkGroup } from "./email";
 import { bucketIndex, seriesBuckets } from "./stats";
 
 const d = (ms: number) => new Date(ms);
@@ -180,4 +180,115 @@ export function contactSourceCounts(): { label: string; value: number }[] {
     merged.set(k, (merged.get(k) ?? 0) + Number(r.n));
   }
   return [...merged].map(([label, value]) => ({ label, value }));
+}
+
+export type AutomatedEmailCounts = { sent: number; failed: number; queued: number; held: number };
+
+/**
+ * Automated and follow-up emails from automation_queue (channel = 'email', kind = 'message'):
+ * sent (sentAt in range), failed (dueAt in range), and live pending counts (queued and held).
+ */
+export function automatedEmailCounts(fromMs: number, toMs: number): AutomatedEmailCounts {
+  const q = schema.automationQueue;
+  const emailMsg = and(eq(q.channel, "email"), eq(q.kind, "message"));
+  const sent = Number(
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(q)
+      .where(and(emailMsg, eq(q.status, "sent"), isNotNull(q.sentAt), gte(q.sentAt, d(fromMs)), lt(q.sentAt, d(toMs))))
+      .get()?.n ?? 0,
+  );
+  const failed = Number(
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(q)
+      .where(and(emailMsg, eq(q.status, "failed"), gte(q.dueAt, d(fromMs)), lt(q.dueAt, d(toMs))))
+      .get()?.n ?? 0,
+  );
+  const pendingRows = db
+    .select({ status: q.status, n: sql<number>`count(*)` })
+    .from(q)
+    .where(and(emailMsg, inArray(q.status, ["queued", "held"])))
+    .groupBy(q.status)
+    .all();
+  let queued = 0;
+  let held = 0;
+  for (const r of pendingRows) {
+    if (r.status === "queued") queued = Number(r.n);
+    else if (r.status === "held") held = Number(r.n);
+  }
+  return { sent, failed, queued, held };
+}
+
+/** Daily (or bucketed) automated email sends and failures over the selected period. */
+export function automatedEmailSeries(fromMs: number, toMs: number): { label: string; Sent: number; Failed: number }[] {
+  const q = schema.automationQueue;
+  const emailMsg = and(eq(q.channel, "email"), eq(q.kind, "message"));
+  const buckets = seriesBuckets(fromMs, toMs);
+  const rows = buckets.map((b) => ({ label: b.label, Sent: 0, Failed: 0 }));
+
+  const sentRows = db
+    .select({ at: q.sentAt })
+    .from(q)
+    .where(and(emailMsg, eq(q.status, "sent"), isNotNull(q.sentAt), gte(q.sentAt, d(fromMs)), lt(q.sentAt, d(toMs))))
+    .all();
+  for (const r of sentRows) {
+    if (!r.at) continue;
+    const i = bucketIndex(buckets, r.at.getTime());
+    if (i >= 0) rows[i].Sent += 1;
+  }
+
+  const failedRows = db
+    .select({ at: q.dueAt })
+    .from(q)
+    .where(and(emailMsg, eq(q.status, "failed"), gte(q.dueAt, d(fromMs)), lt(q.dueAt, d(toMs))))
+    .all();
+  for (const r of failedRows) {
+    const i = bucketIndex(buckets, r.at.getTime());
+    if (i >= 0) rows[i].Failed += 1;
+  }
+
+  return rows;
+}
+
+export type AutomatedFlowCount = { triggerKey: string; label: string; sent: number; failed: number };
+
+/** Automated emails sent and failed in range, grouped by flow trigger. */
+export function automatedEmailsByFlow(fromMs: number, toMs: number): AutomatedFlowCount[] {
+  const q = schema.automationQueue;
+  const emailMsg = and(eq(q.channel, "email"), eq(q.kind, "message"));
+  const map = new Map<string, { sent: number; failed: number }>();
+
+  const sentRows = db
+    .select({ triggerKey: q.triggerKey, n: sql<number>`count(*)` })
+    .from(q)
+    .where(and(emailMsg, eq(q.status, "sent"), isNotNull(q.sentAt), gte(q.sentAt, d(fromMs)), lt(q.sentAt, d(toMs))))
+    .groupBy(q.triggerKey)
+    .all();
+  for (const r of sentRows) {
+    const cur = map.get(r.triggerKey) ?? { sent: 0, failed: 0 };
+    cur.sent += Number(r.n);
+    map.set(r.triggerKey, cur);
+  }
+
+  const failedRows = db
+    .select({ triggerKey: q.triggerKey, n: sql<number>`count(*)` })
+    .from(q)
+    .where(and(emailMsg, eq(q.status, "failed"), gte(q.dueAt, d(fromMs)), lt(q.dueAt, d(toMs))))
+    .groupBy(q.triggerKey)
+    .all();
+  for (const r of failedRows) {
+    const cur = map.get(r.triggerKey) ?? { sent: 0, failed: 0 };
+    cur.failed += Number(r.n);
+    map.set(r.triggerKey, cur);
+  }
+
+  return [...map.entries()]
+    .map(([triggerKey, counts]) => ({
+      triggerKey,
+      label: automatedTriggerLabel(triggerKey),
+      sent: counts.sent,
+      failed: counts.failed,
+    }))
+    .sort((a, b) => b.sent - a.sent || b.failed - a.failed || a.label.localeCompare(b.label));
 }

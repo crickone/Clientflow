@@ -108,6 +108,27 @@ const requireLocal = createRequire(import.meta.url);
         ["overview.todaysSchedule", "overview.attention", "overview.moneyToday"],
         "an untouched 2026-10 clinic Overview is upgraded",
       );
+      // An untouched Email tab from before automated email widgets were added moves onto the current Email preset;
+      // a customised Email tab is left alone.
+      const emailLegacy = [
+        "email.subscribers", "email.openRate", "email.clickRate", "email.credits",
+        "email.listGrowth", "email.sendsThisMonth", "email.campaignTable", "email.engagementTrend",
+        "email.topLinks", "email.sendTimeHeatmap", "email.deliverability", "email.statusMix",
+        "email.suppressions", "email.contactSources",
+      ].map((key) => ({ key, size: "S" }));
+      getTenantDbById(tid)
+        .insert(schema.dashboards)
+        .values({ userId: 905, name: "Email", presetKey: "email", position: 0, range: "30d", widgets: JSON.stringify(emailLegacy) })
+        .run();
+      const upgradedEmail = tabs.resolveTabs(905, "clinic").tabs[0].widgets.map((w) => w.key);
+      assert.ok(upgradedEmail.includes("email.automatedSent"), "untouched Email tab receives email.automatedSent");
+      assert.ok(upgradedEmail.includes("email.automatedActivity"), "untouched Email tab receives email.automatedActivity");
+      assert.ok(upgradedEmail.includes("email.automatedByFlow"), "untouched Email tab receives email.automatedByFlow");
+      getTenantDbById(tid)
+        .insert(schema.dashboards)
+        .values({ userId: 906, name: "Email", presetKey: "email", position: 0, range: "30d", widgets: JSON.stringify(emailLegacy.slice(0, 4)) })
+        .run();
+      assert.equal(tabs.resolveTabs(906, "clinic").tabs[0].widgets.length, 4, "customised Email tab is left untouched");
       getTenantDbById(tid).delete(schema.dashboards).run();
 
       // 3: first edit materialises the user's own rows.

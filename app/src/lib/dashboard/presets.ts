@@ -55,6 +55,20 @@ export const LEGACY_SOCIAL_KEYS: readonly (readonly string[])[] = [
   ["social.fbFollowers", "social.igFollowers", "social.igReach", "social.engagement", "social.followerTrend", "social.topPosts", "social.fbViews", "social.byChannel"],
 ];
 
+/**
+ * The Email preset's widgets before automated & follow-up email widgets were
+ * added (2026-12-02). An untouched Email tab holding this exact set moves onto
+ * the current preset automatically; customised tabs are left alone.
+ */
+export const LEGACY_EMAIL_KEYS: readonly (readonly string[])[] = [
+  [
+    "email.subscribers", "email.openRate", "email.clickRate", "email.credits",
+    "email.listGrowth", "email.sendsThisMonth", "email.campaignTable", "email.engagementTrend",
+    "email.topLinks", "email.sendTimeHeatmap", "email.deliverability", "email.statusMix",
+    "email.suppressions", "email.contactSources",
+  ],
+];
+
 export const LEGACY_OVERVIEW_KEYS: Record<Venue, readonly (readonly string[])[]> = {
   clinic: [
     [
@@ -206,16 +220,19 @@ export const PRESETS: Preset[] = [
   {
     key: "email",
     name: "Email",
-    description: "List health, campaign results and deliverability.",
+    description: "Automated follow-ups, list health, campaign results and deliverability.",
     icon: "Mail",
     widgets: {
       clinic: [
         { key: "email.subscribers", size: "S" },
+        { key: "email.automatedSent", size: "S" },
         { key: "email.openRate", size: "S" },
         { key: "email.clickRate", size: "S" },
-        { key: "email.credits", size: "S" },
-        { key: "email.listGrowth", size: "L" },
+        { key: "email.automatedActivity", size: "XL" },
+        { key: "email.automatedByFlow", size: "M" },
         { key: "email.sendsThisMonth", size: "S" },
+        { key: "email.credits", size: "S" },
+        { key: "email.listGrowth", size: "XL" },
         { key: "email.campaignTable", size: "XL" },
         { key: "email.engagementTrend", size: "XL" },
         { key: "email.topLinks", size: "M" },
@@ -227,11 +244,14 @@ export const PRESETS: Preset[] = [
       ],
       gym: [
         { key: "email.subscribers", size: "S" },
+        { key: "email.automatedSent", size: "S" },
         { key: "email.openRate", size: "S" },
         { key: "email.clickRate", size: "S" },
-        { key: "email.credits", size: "S" },
-        { key: "email.listGrowth", size: "L" },
+        { key: "email.automatedActivity", size: "XL" },
+        { key: "email.automatedByFlow", size: "M" },
         { key: "email.sendsThisMonth", size: "S" },
+        { key: "email.credits", size: "S" },
+        { key: "email.listGrowth", size: "XL" },
         { key: "email.campaignTable", size: "XL" },
         { key: "email.engagementTrend", size: "XL" },
         { key: "email.topLinks", size: "M" },

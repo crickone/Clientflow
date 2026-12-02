@@ -4,7 +4,7 @@ import { asc, eq, isNull } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { MAX_TABS_PER_USER, validateLayout } from "./catalog";
-import { LEGACY_OVERVIEW_KEYS, LEGACY_SOCIAL_KEYS, OVERVIEW_PRESET_KEY, PRESET_BY_KEY, presetAppliesTo, presetWidgets } from "./presets";
+import { LEGACY_EMAIL_KEYS, LEGACY_OVERVIEW_KEYS, LEGACY_SOCIAL_KEYS, OVERVIEW_PRESET_KEY, PRESET_BY_KEY, presetAppliesTo, presetWidgets } from "./presets";
 import { STORED_RANGE_KEYS, type StoredRangeKey } from "./range";
 import type { Venue, WidgetRef } from "./types";
 
@@ -74,7 +74,14 @@ const RETIRED_KEYS = new Set(["overview.needsAttention"]);
  */
 function upgradeLegacyOverview(rows: schema.DashboardRow[], venue: Venue): schema.DashboardRow[] {
   return rows.map((r) => {
-    const sets = r.presetKey === OVERVIEW_PRESET_KEY ? LEGACY_OVERVIEW_KEYS[venue] : r.presetKey === "social" ? LEGACY_SOCIAL_KEYS : null;
+    const sets =
+      r.presetKey === OVERVIEW_PRESET_KEY
+        ? LEGACY_OVERVIEW_KEYS[venue]
+        : r.presetKey === "social"
+          ? LEGACY_SOCIAL_KEYS
+          : r.presetKey === "email"
+            ? LEGACY_EMAIL_KEYS
+            : null;
     if (!sets || !r.presetKey) return r;
     const keys = [...new Set(parseWidgets(r.widgets).map((w) => w.key).filter((k) => !RETIRED_KEYS.has(k)))].sort();
     const legacy = sets.some((set) => {

@@ -1,6 +1,6 @@
 // Run: npm test -- src/lib/dashboard/metrics/email.test.ts
 import assert from "node:assert/strict";
-import { campaignRates, linkGroup, linkLabel, netDeltaPct } from "./email";
+import { automatedEmailSub, automatedTriggerLabel, campaignRates, linkGroup, linkLabel, netDeltaPct } from "./email";
 import { EMPTY_SEND_STATS, addSendStats, type SendStats } from "../../marketing/sendStatsModel";
 
 // Cumulative stats (lib/marketing/sendStats): each send counts in every stage
@@ -33,5 +33,16 @@ assert.ok(linkLabel("https://example.com/" + "a".repeat(80)).endsWith("..."));
 assert.equal(netDeltaPct(10, 5), 100);
 assert.equal(netDeltaPct(-2, -4), 50, "improvement on a negative base is positive");
 assert.equal(netDeltaPct(3, 0), null);
+
+assert.equal(automatedTriggerLabel("lead_nurture"), "Long-term nurture");
+assert.equal(automatedTriggerLabel("campaign_signup"), "Campaign sign-up");
+assert.equal(automatedTriggerLabel("custom_follow_up"), "Custom follow up");
+assert.equal(automatedTriggerLabel("   "), "Other");
+
+assert.equal(automatedEmailSub(3936, 0), "3,936 queued ahead");
+assert.equal(automatedEmailSub(12, 3), "12 queued ahead, 3 failed");
+assert.equal(automatedEmailSub(0, 4), "4 failed");
+assert.equal(automatedEmailSub(10, 0, 5), "10 queued ahead, 5 held");
+assert.equal(automatedEmailSub(0, 0), "Follow-up and nurture flows");
 
 console.log("email.test.ts: ok");
