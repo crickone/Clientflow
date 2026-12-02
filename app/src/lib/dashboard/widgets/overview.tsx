@@ -317,16 +317,43 @@ export const OVERVIEW_WIDGETS = {
       // Money received (lib/money/received), as the finance widgets count it.
       const cur = receivedByDay(ctx.range.fromIso, ctx.range.toIso);
       const prev = receivedByDay(ctx.previous.fromIso, ctx.previous.toIso);
-      return { series: cur.series, total: cur.total, delta: deltaPct(cur.total, prev.total) };
+      // For a single-day window ("Today"), fetch the trailing 7-day trend so the
+      // chart shows a real week of context with the selected day highlighted.
+      let chartSeries = cur.series;
+      let highlightDay: string | undefined;
+      if (cur.series.length === 1) {
+        const endMs = Date.parse(`${ctx.range.toIso}T12:00:00Z`);
+        if (Number.isFinite(endMs)) {
+          const startIso = new Date(endMs - 6 * 86_400_000).toISOString().slice(0, 10);
+          chartSeries = receivedByDay(startIso, ctx.range.toIso).series;
+          highlightDay = ctx.range.toIso;
+        }
+      }
+      return { series: chartSeries, highlightDay, total: cur.total, delta: deltaPct(cur.total, prev.total) };
     },
     render: (d, ctx) =>
-      d.total === 0 ? (
+      d.total === 0 && !d.series.some((p: { total: number }) => p.total > 0) ? (
         <WidgetEmpty text="No money received in this period." icon={Euro} />
       ) : (
         <>
-          <KpiTile value={formatEur(d.total)} sub={ctx.range.label} delta={d.delta} />
+          <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <KpiTile value={formatEur(d.total)} sub={ctx.range.label} delta={d.delta} />
+            {d.highlightDay && (
+              <span
+                style={{
+                  fontFamily: "var(--font-mono), monospace",
+                  fontSize: 10.5,
+                  letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                  color: "var(--text-tertiary)",
+                }}
+              >
+                7-day context
+              </span>
+            )}
+          </div>
           <div style={{ marginTop: 12 }}>
-            <RevenueBars data={d.series} />
+            <RevenueBars data={d.series} highlightDay={d.highlightDay} />
           </div>
         </>
       ),

@@ -1,5 +1,8 @@
 "use client";
 
+import { useId } from "react";
+
+import { smoothSvgPath } from "@/lib/charts/chartModel";
 import type { Metric } from "@/lib/research/store";
 
 /**
@@ -42,6 +45,7 @@ export function Sparkline({
   responsive = false,
   className,
 }: SparklineProps) {
+  const gradId = `rspk-${useId().replace(/:/g, "")}`;
   // Chronological (oldest -> newest) for plotting; ratingMilli is genuinely
   // optional (Google omits it for an unrated place — see places.ts), so an
   // unrated capture is dropped rather than fabricated as 0.
@@ -69,7 +73,7 @@ export function Sparkline({
       const y = range === 0 ? PAD + innerH / 2 : PAD + innerH - ((v - min) / range) * innerH;
       return [x, y];
     });
-    linePath = points.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+    linePath = smoothSvgPath(points.map(([x, y]) => ({ x, y })));
     if (showArea) {
       const baseline = height - PAD;
       const [firstX] = points[0];
@@ -110,7 +114,15 @@ export function Sparkline({
         />
       ) : (
         <>
-          {showArea && areaPath && <path d={areaPath} fill={color} opacity={0.1} stroke="none" />}
+          {showArea && (
+            <defs>
+              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={color} stopOpacity={0.24} />
+                <stop offset="100%" stopColor={color} stopOpacity={0} />
+              </linearGradient>
+            </defs>
+          )}
+          {showArea && areaPath && <path d={areaPath} fill={`url(#${gradId})`} stroke="none" />}
           <path
             d={linePath}
             fill="none"
@@ -120,7 +132,10 @@ export function Sparkline({
             strokeLinecap="round"
           />
           {showEndDot && endPoint && (
-            <circle cx={endPoint[0]} cy={endPoint[1]} r={4} fill={color} stroke="var(--surface-1)" strokeWidth={2} />
+            <g>
+              <circle cx={endPoint[0]} cy={endPoint[1]} r={7} fill={color} fillOpacity={0.2} />
+              <circle cx={endPoint[0]} cy={endPoint[1]} r={3.8} fill={color} stroke="var(--surface-1)" strokeWidth={1.8} />
+            </g>
           )}
         </>
       )}
