@@ -126,9 +126,9 @@ check("/workout/library is programs", moduleForPath("/workout/library")?.key ===
 check("/workout/library/smolov-base is programs", moduleForPath("/workout/library/smolov-base")?.key === "programs");
 check("/workout/exercises is still workout", moduleForPath("/workout/exercises")?.key === "workout");
 check("Programs starts with nobody", MODULE_CATALOG.find((m) => m.key === "programs")?.defaultRollout === "none");
-check("Adonis map has no pages and starts with nobody", (() => {
+check("Adonis map has no pages and is graduated to default-on", (() => {
   const m = MODULE_CATALOG.find((x) => x.key === "adonis_map");
-  return m !== undefined && m.paths.length === 0 && m.defaultRollout === "none";
+  return m !== undefined && m.paths.length === 0 && m.defaultRollout === undefined;
 })());
 check("a rollout of nobody switches Programs off", applyRollout({}, [{ key: "programs", mode: "none", percent: 0, allow: [] }], 5).programs === false);
 

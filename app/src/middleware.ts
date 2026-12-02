@@ -32,6 +32,7 @@ const PUBLIC_API_PREFIXES = [
   "/api/wearables/garmin/", // Garmin Health API push: path-secret-verified inside the route handler
   "/api/inbody/webhook/", // InBody (LookinBody Web) new-scan notification -- server-to-server, path-secret-verified inside the route handler
   "/api/voice/webhook", // ElevenLabs post-call webhook — server-to-server, HMAC-verified inside the route handler
+  "/api/voice/tools", // ElevenLabs live call booking tools — constant-time secret + conversation_id verified inside the route handler
   "/api/cron/", // self-authorizes via CRON_SECRET or an admin session
   "/api/platform/", // self-authorizes: service key + platform-admin session
   "/api/site-events", // public first-party page-view beacon (cookieless, rate-limited, host-verified, always 204)

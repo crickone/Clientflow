@@ -23,6 +23,7 @@ import { processDueLeads } from "@/lib/facebook/leadQueue";
 import { checkMetaCountsIfDue, processDueCapiEvents } from "@/lib/facebook/capi";
 import { resealAllSecrets } from "@/lib/security/resealSecrets";
 import { dispatchDueVoucherGifts } from "@/lib/vouchers/deliver";
+import { dispatchMorningBriefIfDue } from "@/lib/adonis/morningBriefDelivery";
 
 /**
  * The dispatch ticker: everything that was booked for a time, sent when that
@@ -157,6 +158,13 @@ async function runTenant(tenantId: number, baseUrl: string, summary: DispatchSum
       await scoreLeadsIfDue(tenantId);
     } catch (err) {
       console.error(`[dispatch] tenant ${tenantId} lead scores failed:`, err);
+    }
+    // Scheduled Morning Operations Brief to the owner's WhatsApp (a no-op unless
+    // enabled in Autonomy Policy with morningBriefPhone configured).
+    try {
+      await dispatchMorningBriefIfDue(tenantId, baseUrl);
+    } catch (err) {
+      console.error(`[dispatch] tenant ${tenantId} morning brief failed:`, err);
     }
   });
 }
