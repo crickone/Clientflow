@@ -3,7 +3,7 @@
 // Files on Messenger / Instagram replies. The multipart builder maps each kind
 // to Meta's attachment type and carries the window's messaging type (the
 // HUMAN_AGENT tag past 24 hours); the reply-window rules refuse a send with
-// files exactly as they refuse text; and sendDm, on a scratch business with a
+// files exactly as they refuse text; and a DM reply (lib/chat sendReply, the Meta adapter), on a scratch business with a
 // stand-in Graph API, posts the text as JSON then each file as multipart,
 // one row each, a refused file stored failed with its reason. Instagram takes
 // files only by URL: each goes as JSON with a signed 15-minute public link
@@ -63,7 +63,8 @@ installFakeGraph((call) => {
 });
 
 (async () => {
-  const { dmAttachmentForm, dmAttachmentUrlBody, dmSendRefusal, sendDm } = await import("./dm");
+  const { dmAttachmentForm, dmAttachmentUrlBody, dmSendRefusal } = await import("./dm");
+  const { sendReply } = await import("@/lib/chat");
   const { verifyPublicFile } = await import("@/lib/attachments/publicLink");
   let n = 0;
   const ok = (c: boolean, m: string) => {
@@ -113,7 +114,7 @@ installFakeGraph((call) => {
       const rows = () => db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, lead.id)).orderBy(asc(schema.leadMessages.id)).all();
 
       // Text only: JSON as before.
-      const t = await sendDm({ subjectType: "lead", subjectId: lead.id, text: "Hello" });
+      const t = await sendReply({ to: { type: "lead", id: lead.id }, on: "dm", text: "Hello" });
       ok(posted.length === 1 && !!posted[0].json && (posted[0].json.message as { text: string }).text === "Hello" && posted[0].json.messaging_type === "RESPONSE", "text: JSON body, RESPONSE");
       ok(posted[0].path === "page-1/messages" && posted[0].token === "page-token-test", "text: the page's messages endpoint with its token");
       ok(t.channel === "messenger" && t.failed.length === 0 && rows().length === 1 && rows()[0].media === null && rows()[0].status === "sent", "text: one row, as before");
@@ -122,7 +123,7 @@ installFakeGraph((call) => {
       posted = [];
       const pdf = file("file", "application/pdf", "price-list.pdf");
       const photo = file("image", "image/jpeg", "room.jpg");
-      const r = await sendDm({ subjectType: "lead", subjectId: lead.id, text: "Here you go", attachments: [pdf, photo] });
+      const r = await sendReply({ to: { type: "lead", id: lead.id }, on: "dm", text: "Here you go", attachments: [pdf, photo] });
       const after = rows().slice(1);
       ok(posted.length === 3 && !!posted[0].json && !!posted[1].form && !!posted[2].form, "text as JSON, then each file as multipart");
       ok(posted.every((p) => p.path === "page-1/messages"), "files go to the same endpoint");
@@ -136,7 +137,7 @@ installFakeGraph((call) => {
       posted = [];
       refuseMime = "video/mp4";
       const before = rows().length;
-      const p = await sendDm({ subjectType: "lead", subjectId: lead.id, attachments: [file("video", "video/mp4", "clip.mp4"), file("audio", "audio/mpeg", "note.mp3")] });
+      const p = await sendReply({ to: { type: "lead", id: lead.id }, on: "dm", attachments: [file("video", "video/mp4", "clip.mp4"), file("audio", "audio/mpeg", "note.mp3")] });
       const part = rows().slice(before);
       ok(part.length === 2 && part[0].status === "failed" && /Upload attachment failure/.test(part[0].error ?? "") && part[0].providerMessageId === null, "the refused file: failed with Meta's reason");
       ok(part[1].status === "sent" && p.messageId === part[1].id && p.failed.length === 1 && p.failed[0].startsWith("clip.mp4: "), "the other file went, failed names the refused one");
@@ -144,39 +145,38 @@ installFakeGraph((call) => {
 
       // Nothing goes: throws, nothing stored.
       const beforeNone = rows().length;
-      await assert.rejects(() => sendDm({ subjectType: "lead", subjectId: lead.id, attachments: [file("video", "video/mp4", "only.mp4")] }), /only\.mp4: .*Upload attachment failure/);
+      await assert.rejects(() => sendReply({ to: { type: "lead", id: lead.id }, on: "dm", attachments: [file("video", "video/mp4", "only.mp4")] }), /only\.mp4: .*Upload attachment failure/);
       ok(rows().length === beforeNone, "nothing sent: nothing stored");
       refuseMime = "";
 
-      await assert.rejects(() => sendDm({ subjectType: "lead", subjectId: lead.id, text: " " }), /Message is empty\./);
+      await assert.rejects(() => sendReply({ to: { type: "lead", id: lead.id }, on: "dm", text: " " }), /Message is empty\./);
       n++;
 
       // Past 24 hours: files are held to the same rules as text.
       db.update(schema.socialContacts).set({ lastInboundAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000) }).run();
       delete process.env.META_HUMAN_AGENT_APPROVED;
       posted = [];
-      await assert.rejects(() => sendDm({ subjectType: "lead", subjectId: lead.id, attachments: [file("image", "image/png", "a.png")] }), /Meta Business Suite/);
+      await assert.rejects(() => sendReply({ to: { type: "lead", id: lead.id }, on: "dm", attachments: [file("image", "image/png", "a.png")] }), /Meta Business Suite/);
       ok(posted.length === 0, "past 24h without approval: no file sent");
       process.env.META_HUMAN_AGENT_APPROVED = "1";
-      await assert.rejects(() => sendDm({ subjectType: "lead", subjectId: lead.id, aiGenerated: true, attachments: [file("image", "image/png", "a.png")] }), /written by a person/);
+      await assert.rejects(() => sendReply({ to: { type: "lead", id: lead.id }, on: "dm", aiGenerated: true, attachments: [file("image", "image/png", "a.png")] }), /written by a person/);
       ok(posted.length === 0, "past 24h, AI: no file sent");
-      await sendDm({ subjectType: "lead", subjectId: lead.id, attachments: [file("image", "image/png", "a.png")] });
+      await sendReply({ to: { type: "lead", id: lead.id }, on: "dm", attachments: [file("image", "image/png", "a.png")] });
       ok(posted.length === 1 && posted[0].form!.messaging_type === "MESSAGE_TAG" && posted[0].form!.tag === "HUMAN_AGENT", "past 24h, approved person: the file goes with the HUMAN_AGENT tag");
 
       db.update(schema.socialContacts).set({ lastInboundAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) }).run();
       posted = [];
-      await assert.rejects(() => sendDm({ subjectType: "lead", subjectId: lead.id, text: "Hi", attachments: [file("image", "image/png", "b.png")] }), /within 7 days/);
+      await assert.rejects(() => sendReply({ to: { type: "lead", id: lead.id }, on: "dm", text: "Hi", attachments: [file("image", "image/png", "b.png")] }), /within 7 days/);
       ok(posted.length === 0, "past 7 days: nothing sent");
 
       // Six files refused before anything goes.
       db.update(schema.socialContacts).set({ lastInboundAt: new Date() }).run();
-      await assert.rejects(() => sendDm({ subjectType: "lead", subjectId: lead.id, attachments: Array.from({ length: 6 }, (_, i) => file("image", "image/png", `p${i}.png`)) }), /up to 5 files/);
+      await assert.rejects(() => sendReply({ to: { type: "lead", id: lead.id }, on: "dm", attachments: Array.from({ length: 6 }, (_, i) => file("image", "image/png", `p${i}.png`)) }), /up to 5 files/);
       ok(posted.length === 0, "six files: nothing sent");
 
       // sendReply hands the files to the channel they last wrote on.
-      const { sendReply } = await import("@/lib/messaging/reply");
       db.insert(schema.leadMessages).values({ leadId: lead.id, direction: "inbound", channel: "messenger", content: "Hi", providerMessageId: "mid.in-1" }).run();
-      const reply = await sendReply({ subjectType: "lead", subjectId: lead.id, text: "", attachments: [file("file", "application/pdf", "menu.pdf")] });
+      const reply = await sendReply({ to: { type: "lead", id: lead.id }, text: "", attachments: [file("file", "application/pdf", "menu.pdf")] });
       ok(reply.channel === "messenger" && posted.length === 1 && !!posted[0].form && reply.failed.length === 0, "sendReply: the file goes on Messenger");
 
       // A file send that never answers gives up with a plain reason (shortened timeout).
@@ -186,9 +186,9 @@ installFakeGraph((call) => {
       // AbortSignal.timeout's timer does not hold the process open; the server's does not need it to.
       const keepAlive = setInterval(() => undefined, 1000);
       const beforeStall = rows().length;
-      await assert.rejects(() => sendDm({ subjectType: "lead", subjectId: lead.id, attachments: [file("image", "image/png", "slow.png")] }), /slow\.png: Messenger took more than a minute/);
+      await assert.rejects(() => sendReply({ to: { type: "lead", id: lead.id }, on: "dm", attachments: [file("image", "image/png", "slow.png")] }), /slow\.png: Messenger took more than a minute/);
       await assert.rejects(
-        () => sendDm({ subjectType: "lead", subjectId: lead.id, text: "Still there?" }),
+        () => sendReply({ to: { type: "lead", id: lead.id }, on: "dm", text: "Still there?" }),
         (e: Error) => e.message === "Messenger took more than a minute to take the message. Check the conversation before you send it again.",
         "a stalled text send: the same plain reason",
       );
@@ -203,7 +203,7 @@ installFakeGraph((call) => {
       posted = [];
       const igPhoto = file("image", "image/jpeg", "room.jpg");
       const igPdf = file("file", "application/pdf", "menu.pdf");
-      const ig = await sendDm({ subjectType: "lead", subjectId: igLead.id, text: "Here", attachments: [igPhoto, igPdf] });
+      const ig = await sendReply({ to: { type: "lead", id: igLead.id }, on: "dm", text: "Here", attachments: [igPhoto, igPdf] });
       ok(ig.channel === "instagram" && ig.failed.length === 0 && posted.length === 3, "instagram: text and two files sent");
       ok(posted.every((p) => !!p.json && !p.form), "instagram: every post is JSON, no multipart");
       const att = (i: number) => (posted[i].json!.message as { attachment: { type: string; payload: { url: string } } }).attachment;

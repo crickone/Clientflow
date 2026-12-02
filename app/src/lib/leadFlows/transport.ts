@@ -22,9 +22,9 @@ export interface FlowTransport {
 const real: FlowTransport = {
   whatsAppConnected: () => isWhatsAppConfigured(),
   async sendWhatsAppToLead(leadId, text) {
-    // Loaded here: whatsapp/send imports leads, which imports the flows.
-    const { sendWhatsApp } = await import("@/lib/whatsapp/send");
-    const r = await sendWhatsApp({ subjectType: "lead", subjectId: leadId, text });
+    // Loaded here: lib/chat imports leads, which imports the flows.
+    const { sendReply } = await import("@/lib/chat");
+    const r = await sendReply({ to: { type: "lead", id: leadId }, on: "whatsapp", text });
     return { providerMessageId: r.providerMessageId };
   },
   async sendWhatsAppToNumber(phone, text) {

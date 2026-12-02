@@ -15,7 +15,7 @@ import {
 } from "@/lib/leads";
 import { enquiryArrived } from "@/lib/leads/intake";
 import { logActivity } from "@/lib/queries";
-import { sendWhatsApp } from "@/lib/whatsapp/send";
+import { sendReply } from "@/lib/chat";
 import { readThroughId } from "@/lib/messaging/conversationOwnerModel";
 import { tryMarkConversationRead } from "@/lib/conversation";
 import { isEmailConfigured, renderEmailShell, sendEmail, textToParagraphs } from "@/lib/email";
@@ -226,9 +226,9 @@ export async function sendLeadWhatsAppAction(
   await requireUser();
   try {
     const attachments = loadAttachments(attachmentTokens);
-    const sent = await sendWhatsApp({
-      subjectType: "lead",
-      subjectId: leadId,
+    const sent = await sendReply({
+      to: { type: "lead", id: leadId },
+      on: "whatsapp",
       text,
       ...(attachments.length ? { attachments } : {}),
     });

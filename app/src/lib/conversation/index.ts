@@ -8,7 +8,7 @@ import "server-only";
  *   One person
  *     conversationThread(person, { view })  the thread, each message once, media and AI read merged
  *     conversationState(person)             last real message, reply owed, unread, current priority, waiting suggestion
- *     replyTarget(person)                   where a reply goes: channel, record, WhatsApp number
+ *     replyTarget(person)                   where a reply goes: channel, record, WhatsApp number (and whose), DM conversation
  *     conversationDetail(person)            the inbox's reading pane (thread + state + contact + reply note)
  *   Every Conversation
  *     listConversations()                   the inbox list, each row with its state
@@ -33,7 +33,7 @@ import "server-only";
 export { conversationThread, messagesInRange, lastMessageTimes } from "./rows";
 export type { ConversationMessage, PersonMessage, RangeMessage, MessageTimes } from "./rows";
 export { conversationState, conversationDetail, replyTarget } from "./person";
-export type { ConversationState, ConversationDetail, ReplyTarget } from "./person";
+export type { ConversationState, ConversationDetail, ReplyTarget, DmTarget } from "./person";
 export { listConversations } from "./list";
 export type { ConversationSummary, ConvTag } from "./list";
 export { countUnreadChats, awaitingReply } from "./sql";

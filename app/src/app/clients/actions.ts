@@ -14,7 +14,7 @@ import { clientName, findOrCreateClient, findSameClient, insertClient } from "@/
 import { sharedContact } from "@/lib/people/samePersonModel";
 import { logActivity } from "@/lib/queries";
 import { fireTrigger } from "@/lib/automations";
-import { sendWhatsApp } from "@/lib/whatsapp/send";
+import { sendReply } from "@/lib/chat";
 import { tryMarkConversationRead } from "@/lib/conversation";
 import { loadAttachments } from "@/lib/attachments/load";
 import { forgetImportedPerson } from "@/lib/ghlImport/store";
@@ -29,9 +29,9 @@ export async function sendClientWhatsAppAction(
   await requireUser();
   try {
     const attachments = loadAttachments(attachmentTokens);
-    const { messageId, failed, failedFiles } = await sendWhatsApp({
-      subjectType: "client",
-      subjectId: clientId,
+    const { messageId, failed, failedFiles } = await sendReply({
+      to: { type: "client", id: clientId },
+      on: "whatsapp",
       text,
       ...(attachments.length ? { attachments } : {}),
     });

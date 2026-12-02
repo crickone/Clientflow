@@ -32,7 +32,7 @@
 // Module._load shim pattern from context.test.ts, needed because
 // @/lib/assistant/tools -> @/lib/db/tenant (React's server-only `cache`) and,
 // separately, -> @/lib/agents/tools.sales -> @/lib/leads / @/lib/pipeline/stage
-// / @/lib/whatsapp/send / @/lib/ai/draftFollowup -> @/lib/db (the ambient `db`
+// / @/lib/chat / @/lib/ai/draftFollowup -> @/lib/db (the ambient `db`
 // proxy) -> @/lib/tenants -> @/lib/auth -> `next/navigation` — both at module
 // scope. Under the runner's `--conditions=react-server`, npm's react
 // "react-server" entry point throws on load, so `cache` needs stubbing;

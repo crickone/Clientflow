@@ -12,7 +12,7 @@ import {
   type ReplyChannel,
 } from "@/lib/conversation";
 import { setLeadStatus } from "@/lib/leads";
-import { sendReply } from "@/lib/messaging/reply";
+import { sendReply } from "@/lib/chat";
 import {
   clearConversationDraft,
   retriageConversation,
@@ -203,8 +203,7 @@ export async function sendInboxMessageAction(
     await requireUser();
     const attachments = loadAttachments(attachmentTokens);
     const { messageId, channel, failed, failedFiles } = await sendReply({
-      subjectType: kind,
-      subjectId: contactId,
+      to: { type: kind, id: contactId },
       text,
       ...(attachments.length ? { attachments } : {}),
     });

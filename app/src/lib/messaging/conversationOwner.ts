@@ -168,13 +168,21 @@ export function recordPhone(record: ChatOwner): string | null {
   return row?.phone?.trim() ? row.phone : null;
 }
 
-/** The first phone number among the conversation's records (the owner first, then its leads oldest first). */
-export function conversationPhone(record: ChatOwner): string | null {
+/** A phone number and the record it is on. */
+export type ChatNumber = { phone: string; of: ChatOwner };
+
+/** The first phone number among the record and the conversation's records (the owner first, then its leads oldest first), and whose it is. */
+function conversationNumber(record: ChatOwner): ChatNumber | null {
   for (const r of [record, ...conversationRecords(record)]) {
     const p = recordPhone(r);
-    if (p) return p;
+    if (p) return { phone: p, of: r };
   }
   return null;
+}
+
+/** The first phone number among the conversation's records (the owner first, then its leads oldest first). */
+export function conversationPhone(record: ChatOwner): string | null {
+  return conversationNumber(record)?.phone ?? null;
 }
 
 /**
@@ -208,15 +216,19 @@ export function lastWhatsAppWriter(record: ChatOwner): ChatOwner | null {
 }
 
 /**
- * The number a WhatsApp to this record goes to. A lead: its own number. A
- * client: the number that wrote the latest inbound message of its chat (a
- * linked lead's, when that lead wrote), else the client's own, else the
- * oldest owned lead's.
+ * The number a WhatsApp to this record goes to, and whose number it is. A
+ * lead: its own number. A client: the number that wrote the latest inbound
+ * message of its chat (a linked lead's, when that lead wrote), else the
+ * client's own, else the oldest owned lead's. Null when no record has one.
  */
-export function replyPhoneFor(record: ChatOwner): string | null {
-  if (record.type === "lead") return recordPhone(record) ?? conversationPhone(record);
+export function replyNumber(record: ChatOwner): ChatNumber | null {
+  if (record.type === "lead") {
+    const own = recordPhone(record);
+    return own ? { phone: own, of: record } : conversationNumber(record);
+  }
   const writer = lastWhatsAppWriter(record);
-  return (writer ? recordPhone(writer) : null) ?? conversationPhone(record);
+  const writerPhone = writer ? recordPhone(writer) : null;
+  return writer && writerPhone ? { phone: writerPhone, of: writer } : conversationNumber(record);
 }
 
 /** Provider ids among these records' rows that are one of `ids`, for "already stored" checks. */

@@ -36,8 +36,7 @@ function runScript(apply: boolean): { status: number | null; out: string } {
 }
 
 (async () => {
-  const { conversationThread } = await import("@/lib/conversation");
-  const { getDmTarget } = await import("@/lib/social/dm");
+  const { conversationThread, replyTarget } = await import("@/lib/conversation");
   let n = 0;
   const ok = (c: boolean, m: string) => {
     assert.ok(c, m);
@@ -149,7 +148,7 @@ function runScript(apply: boolean): { status: number | null; out: string } {
     ok(JSON.stringify(after.thread) === JSON.stringify(before.thread), "the person's thread reads the same");
     ok(JSON.stringify(after.solo) === JSON.stringify(before.solo), "the unlinked lead is untouched");
     ok(after.contacts.length === 1 && after.contacts[0].ownerType === "lead" && after.contacts[0].ownerId === ids.linked, "the Messenger contact stays on the lead");
-    ok(runWithTenant(scratch.tid, () => getDmTarget("client", ids.client))?.externalId === "psid-1", "a reply to the client still finds it");
+    ok(runWithTenant(scratch.tid, () => replyTarget({ type: "client", id: ids.client }).dm)?.externalId === "psid-1", "a reply to the client still finds it");
     const check = runWithTenant(scratch.tid, () => db.select().from(schema.automationQueue).where(eq(schema.automationQueue.kind, "reply_check")).get())!;
     const movedDm = after.client.find((m) => m.providerMessageId === "dm-1")!;
     ok(JSON.parse(check.payload!).messageId === movedDm.id && JSON.parse(check.payload!).messageOwner === "client", "the reply check follows its message to the client");

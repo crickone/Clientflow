@@ -28,7 +28,7 @@ import path from "node:path";
 
 // tools.operations.ts -> @/lib/db/tenant (react `cache`, next/headers) and,
 // separately, -> @/lib/settings / @/lib/attendance / @/lib/queries /
-// @/lib/whatsapp/send -> @/lib/db (the ambient `db` proxy) -> @/lib/tenants
+// @/lib/chat -> @/lib/db (the ambient `db` proxy) -> @/lib/tenants
 // -> @/lib/auth -> `next/navigation` — both at module scope. Same two-part
 // shim as tools.sales.test.ts / tools.marketing.test.ts, for the same
 // reason: under the runner's `--conditions=react-server`, npm's react

@@ -4,7 +4,7 @@
 // with a stand-in WhatsApp bridge and stand-in tickets:
 // - addLeadNoteAction keeps the files on the note row and sends nothing;
 // - sendLeadWhatsAppAction and sendClientWhatsAppAction hand the files to
-//   sendWhatsApp and return the refused ones in `failed`;
+//   lib/chat sendReply and return the refused ones in `failed`;
 // - a bad ticket refuses the whole send before anything goes;
 // - every action without tickets behaves as before.
 import Module from "node:module";

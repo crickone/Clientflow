@@ -159,8 +159,8 @@ const scratch = makeScratchTenant(SLUG);
       const row = db.select().from(schema.clientMessages).where(eq(schema.clientMessages.providerMessageId, "wamid-4")).get();
       ok(row?.clientId === bare && row.viaLeadId === bareLead2, "on the client, noting the lead whose number wrote");
       await settle(() => db.select().from(schema.clientMessages).where(eq(schema.clientMessages.providerMessageId, "wamid-4")).get()?.aiTriagedAt != null);
-      const { sendReply } = await import("@/lib/messaging/reply");
-      await sendReply({ subjectType: "client", subjectId: bare, text: "Yes, 6pm works" });
+      const { sendReply } = await import("@/lib/chat");
+      await sendReply({ to: { type: "client", id: bare }, text: "Yes, 6pm works" });
       ok(sentTo.at(-1) === "353870000010", "an inbox reply goes to the number that wrote, not the first lead's");
     });
 

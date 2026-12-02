@@ -7,7 +7,7 @@ import { getSchedulingMode } from "@/lib/settings";
 import { clientActivity, listBookings } from "@/lib/attendance";
 import { activityCutoff } from "@/lib/clientVisits";
 import { listClients } from "@/lib/queries";
-import { sendWhatsApp } from "@/lib/whatsapp/send";
+import { sendReply } from "@/lib/chat";
 import { tryMarkConversationRead } from "@/lib/conversation";
 import { tdb, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
@@ -20,7 +20,7 @@ import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
  * either venue rather than assuming one. `send_client_whatsapp` is the one
  * NEW write primitive this task adds — it's the sales agent's `send_whatsapp`
  * equivalent but resolves a CLIENT instead of a lead, reusing
- * `@/lib/whatsapp/send`'s existing `subjectType: "client"` support. No new
+ * `@/lib/chat` sendReply to a client. No new
  * infrastructure: everything else this agent needs (list_classes,
  * list_appointments, get_client, business_overview, send_client_email,
  * reschedule_appointment, book_client_into_class) already exists in
@@ -289,7 +289,7 @@ export async function sendClientWhatsappTool(ctx: ToolContext, input: Record<str
   }
 
   try {
-    await sendWhatsApp({ subjectType: "client", subjectId: clientId, text, aiGenerated: true });
+    await sendReply({ to: { type: "client", id: clientId }, on: "whatsapp", text, aiGenerated: true });
     tryMarkConversationRead("client", clientId, "whatsapp");
     return { text: JSON.stringify({ result: `WhatsApp message sent to ${name}.` }) };
   } catch (e) {

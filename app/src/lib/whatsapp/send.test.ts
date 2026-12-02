@@ -1,6 +1,6 @@
 // Run: npm test -- src/lib/whatsapp/send.test.ts
 //
-// sendWhatsApp with files, on a scratch business with a stand-in bridge: the
+// A WhatsApp reply (lib/chat sendReply, the WhatsApp adapter) with files, on a scratch business with a stand-in bridge: the
 // text goes first, then one message and one row per file (media on the row);
 // a file the provider refuses is stored failed with its reason and the rest
 // still go; nothing stored and an error thrown when nothing went; a text-only
@@ -64,7 +64,7 @@ function file(kind: MessageMedia["kind"], mime: string, name?: string): Outgoing
 }
 
 (async () => {
-  const { sendWhatsApp } = await import("./send");
+  const { sendReply } = await import("@/lib/chat");
   let n = 0;
   const ok = (c: boolean, m: string) => {
     assert.ok(c, m);
@@ -77,7 +77,7 @@ function file(kind: MessageMedia["kind"], mime: string, name?: string): Outgoing
       const leadRows = () => db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, lead.id)).orderBy(asc(schema.leadMessages.id)).all();
 
       // Text only: as before.
-      const t = await sendWhatsApp({ subjectType: "lead", subjectId: lead.id, text: "  Hello there  " });
+      const t = await sendReply({ to: { type: "lead", id: lead.id }, on: "whatsapp", text: "  Hello there  " });
       let rows = leadRows();
       ok(rows.length === 1 && rows[0].content === "Hello there" && rows[0].status === "sent" && rows[0].media === null && rows[0].error === null, "text only: one row, no media, no error");
       ok(t.messageId === rows[0].id && t.providerMessageId === rows[0].providerMessageId && t.failed.length === 0, "text only: the same return fields, nothing failed");
@@ -87,7 +87,7 @@ function file(kind: MessageMedia["kind"], mime: string, name?: string): Outgoing
       calls = [];
       const pdf = file("file", "application/pdf", "price-list.pdf");
       const photo = file("image", "image/jpeg", "room.jpg");
-      const r = await sendWhatsApp({ subjectType: "lead", subjectId: lead.id, text: "Here you go", attachments: [pdf, photo] });
+      const r = await sendReply({ to: { type: "lead", id: lead.id }, on: "whatsapp", text: "Here you go", attachments: [pdf, photo] });
       rows = leadRows().slice(1);
       ok(calls.map((c) => c.kind).join() === "text,media,media", "text first, then each file");
       ok(rows.length === 3, "three rows");
@@ -105,7 +105,7 @@ function file(kind: MessageMedia["kind"], mime: string, name?: string): Outgoing
       const big = file("video", "video/mp4", "big.mp4");
       const audio = file("audio", "audio/mpeg", "note.mp3");
       const before = leadRows().length;
-      const p = await sendWhatsApp({ subjectType: "lead", subjectId: lead.id, text: "", attachments: [big, audio] });
+      const p = await sendReply({ to: { type: "lead", id: lead.id }, on: "whatsapp", text: "", attachments: [big, audio] });
       rows = leadRows().slice(before);
       ok(rows.length === 2, "both files have a row");
       ok(rows[0].status === "failed" && rows[0].providerMessageId === null && /413/.test(rows[0].error ?? "") && parseMedia(rows[0].media)[0]?.file === big.media.file, "the refused file: failed, reason kept, media kept");
@@ -118,38 +118,38 @@ function file(kind: MessageMedia["kind"], mime: string, name?: string): Outgoing
       // Nothing goes: throws, stores nothing.
       failNames = new Set(["a.pdf", "b.pdf"]);
       const beforeNone = leadRows().length;
-      await assert.rejects(() => sendWhatsApp({ subjectType: "lead", subjectId: lead.id, attachments: [file("file", "application/pdf", "a.pdf"), file("file", "application/pdf", "b.pdf")] }), /Nothing was sent/);
+      await assert.rejects(() => sendReply({ to: { type: "lead", id: lead.id }, on: "whatsapp", attachments: [file("file", "application/pdf", "a.pdf"), file("file", "application/pdf", "b.pdf")] }), /Nothing was sent/);
       ok(leadRows().length === beforeNone, "nothing sent: nothing stored");
       failNames = new Set();
 
       // Empty message.
-      await assert.rejects(() => sendWhatsApp({ subjectType: "lead", subjectId: lead.id, text: "   " }), /Message is empty\./);
-      await assert.rejects(() => sendWhatsApp({ subjectType: "lead", subjectId: lead.id, text: "", attachments: [] }), /Message is empty\./);
+      await assert.rejects(() => sendReply({ to: { type: "lead", id: lead.id }, on: "whatsapp", text: "   " }), /Message is empty\./);
+      await assert.rejects(() => sendReply({ to: { type: "lead", id: lead.id }, on: "whatsapp", text: "", attachments: [] }), /Message is empty\./);
       n += 2;
 
       // Text refused: throws before any file goes.
       calls = [];
       failText = true;
-      await assert.rejects(() => sendWhatsApp({ subjectType: "lead", subjectId: lead.id, text: "Hi", attachments: [file("image", "image/png", "x.png")] }), /down/);
+      await assert.rejects(() => sendReply({ to: { type: "lead", id: lead.id }, on: "whatsapp", text: "Hi", attachments: [file("image", "image/png", "x.png")] }), /down/);
       ok(calls.length === 0, "a refused text stops the files");
       failText = false;
 
       // Six files: refused before sending.
       calls = [];
       const six = Array.from({ length: 6 }, (_, i) => file("image", "image/png", `p${i}.png`));
-      await assert.rejects(() => sendWhatsApp({ subjectType: "lead", subjectId: lead.id, attachments: six }), /up to 5 files/);
+      await assert.rejects(() => sendReply({ to: { type: "lead", id: lead.id }, on: "whatsapp", attachments: six }), /up to 5 files/);
       ok(calls.length === 0, "six files: nothing sent");
 
       // A bridge that can't send files.
       withMedia = false;
-      await assert.rejects(() => sendWhatsApp({ subjectType: "lead", subjectId: lead.id, text: "Hi", attachments: [file("image", "image/png", "y.png")] }), /can't send files/);
+      await assert.rejects(() => sendReply({ to: { type: "lead", id: lead.id }, on: "whatsapp", text: "Hi", attachments: [file("image", "image/png", "y.png")] }), /can't send files/);
       n++;
-      const txt = await sendWhatsApp({ subjectType: "lead", subjectId: lead.id, text: "Still fine" });
+      const txt = await sendReply({ to: { type: "lead", id: lead.id }, on: "whatsapp", text: "Still fine" });
       ok(txt.failed.length === 0, "text still sends on a bridge without files");
       withMedia = true;
 
       // Clients get the same.
-      const c = await sendWhatsApp({ subjectType: "client", subjectId: client.id, text: "For you", attachments: [file("file", "application/pdf", "plan.pdf")] });
+      const c = await sendReply({ to: { type: "client", id: client.id }, on: "whatsapp", text: "For you", attachments: [file("file", "application/pdf", "plan.pdf")] });
       const crow = db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, client.id)).orderBy(asc(schema.clientMessages.id)).all();
       ok(crow.length === 2 && crow[0].content === "For you" && parseMedia(crow[1].media)[0]?.name === "plan.pdf" && c.messageId === crow[0].id, "client: text row then file row");
     });
