@@ -28,6 +28,18 @@ import { WON_ROLES, type StageRecord } from "@/lib/pipeline/roles";
 import type { PipelineRecord } from "@/lib/pipeline/pipelineRepo";
 import { computeBoardMetrics, type LeadMetricInput } from "@/lib/pipeline/boardMetrics";
 import { importedNotChased } from "@/lib/pipeline/waitingModel";
+import {
+  ALL_TIME,
+  LEAD_RANGE_LABELS,
+  LEAD_RANGE_PRESETS,
+  inLeadRange,
+  leadRangeBounds,
+  leadRangeLabel,
+  parseLeadRange,
+  serializeLeadRange,
+  type LeadRange,
+} from "@/lib/pipeline/leadDateRange";
+import { DateRangePicker } from "@/components/ui/DateRangePicker";
 import { Input } from "@/components/ui/Input";
 import { CallDialog } from "@/components/leads/CallDialog";
 import { LeadList } from "@/components/leads/LeadList";
@@ -102,6 +114,7 @@ export function PipelineBoard({
   const [therapyFilter, setTherapyFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
   const [sort, setSort] = useState<"newest" | "hottest">("newest");
+  const [range, setRange] = useState<LeadRange>(ALL_TIME);
   const [now, setNow] = useState(() => Date.now());
   const [railOpen, setRailOpen] = useState<Record<string, boolean>>({});
   const [activeId, setActiveId] = useState<number | null>(null);
@@ -156,6 +169,23 @@ export function PipelineBoard({
     localStorage.setItem("leads.filter.source", sourceFilter);
   }, [campaignFilter, therapyFilter, sourceFilter]);
 
+  // The date range is remembered like the filters above; All time until someone picks one.
+  useEffect(() => {
+    try {
+      setRange(parseLeadRange(localStorage.getItem("leads.filter.range")));
+    } catch {
+      /* storage blocked: start from All time */
+    }
+  }, []);
+  function pickRange(next: LeadRange) {
+    setRange(next);
+    try {
+      localStorage.setItem("leads.filter.range", serializeLeadRange(next));
+    } catch {
+      /* private mode: the choice just isn't remembered */
+    }
+  }
+
   // Live-ish clock + auto-move visibility: re-tick `now` and pull fresh server
   // data every 30s and whenever the tab regains focus.
   useEffect(() => {
@@ -185,12 +215,17 @@ export function PipelineBoard({
 
   const anyScored = useMemo(() => leads.some((l) => l.leadScore !== null), [leads]);
 
+  // The Dublin days the picked range covers (null for All time); follows `now` so "Today" rolls over.
+  const rangeBounds = useMemo(() => leadRangeBounds(range, now), [range, now]);
+  const rangeLabel = leadRangeLabel(range, now);
+
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const out = leads.filter((l) => {
       if (campaignFilter && l.campaign !== campaignFilter) return false;
       if (therapyFilter && l.therapyInterest !== therapyFilter) return false;
       if (sourceFilter && l.source !== sourceFilter) return false;
+      if (!inLeadRange(l.createdAt.getTime(), rangeBounds)) return false;
       if (!needle) return true;
       return [l.firstName, l.lastName, l.email, l.phone, l.therapyInterest, l.campaign, l.notes, l.source]
         .filter(Boolean)
@@ -200,7 +235,7 @@ export function PipelineBoard({
     });
     // Hottest first: highest score first, unscored at the bottom, newest breaking ties.
     return sort === "hottest" ? [...out].sort((a, b) => (b.leadScore ?? -1) - (a.leadScore ?? -1) || b.createdAt.getTime() - a.createdAt.getTime()) : out;
-  }, [leads, q, campaignFilter, therapyFilter, sourceFilter, sort]);
+  }, [leads, q, campaignFilter, therapyFilter, sourceFilter, rangeBounds, sort]);
 
   // Segment-scoped metrics: recomputes from `filtered`, so the 4 tiles above
   // the board always describe the currently-visible segment (search + filters).
@@ -212,8 +247,8 @@ export function PipelineBoard({
       firstOutboundAt: l.firstOutboundAt,
       imported: importedNotChased(l),
     }));
-    return computeBoardMetrics(input, now, figuresSince);
-  }, [filtered, now, figuresSince]);
+    return computeBoardMetrics(input, now, figuresSince, { inRange: rangeBounds != null });
+  }, [filtered, now, figuresSince, rangeBounds]);
 
   // Funnel = ordinary stages (position order, as returned by listStages()); rails = lapsed/lost.
   const funnelStages = useMemo(
@@ -338,7 +373,12 @@ export function PipelineBoard({
         </nav>
       )}
 
-      <PipelineMetrics metrics={metrics} since={figuresSince} now={now} />
+      <PipelineMetrics
+        metrics={metrics}
+        since={figuresSince}
+        now={now}
+        range={rangeBounds ? { label: range.key === "custom" ? rangeLabel : rangeLabel.toLowerCase(), from: rangeBounds.from } : null}
+      />
 
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
         <div style={{ position: "relative", flex: 1, maxWidth: 360 }}>
@@ -399,6 +439,16 @@ export function PipelineBoard({
               <option value="hottest">Hottest first</option>
             </select>
           )}
+          <DateRangePicker
+            // Remount on a new range so the calendar opens on the saved custom days.
+            key={serializeLeadRange(range)}
+            presets={LEAD_RANGE_PRESETS.map((k) => ({ key: k, label: LEAD_RANGE_LABELS[k] }))}
+            activeKey={range.key}
+            label={rangeLabel}
+            custom={range.key === "custom" ? { from: range.from, to: range.to } : undefined}
+            onPreset={(k) => pickRange(parseLeadRange(k))}
+            onCustom={(from, to) => pickRange({ key: "custom", from, to })}
+          />
         </div>
 
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>

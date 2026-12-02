@@ -103,4 +103,11 @@ check("...but it was contacted", computeBoardMetrics([historyFirst], NOW).uncont
 const imported: LeadMetricInput = { createdAt: NOW - DAY, updatedAt: NOW - DAY, role: "nurture" as LeadMetricInput["role"], firstOutboundAt: null, imported: true };
 check("imported → not uncontacted", computeBoardMetrics([imported], NOW).uncontactedNow, 0);
 
+// A picked date range: the set is already cut to it, so no rolling windows.
+const inRange = computeBoardMetrics([beforeCutoff30, beforeCutoff90Won], NOW, null, { inRange: true });
+check("range: new counts every lead in the set", inRange.newThisWeek, 2);
+check("range: no week-on-week delta", inRange.newThisWeekDelta, 0);
+check("range: speed covers the whole set", inRange.avgSpeedToLeadMs, HOUR);
+check("range: conversion covers the whole set", inRange.conversionPct, 50);
+
 console.log(`\n${passed} passed`);
