@@ -2,14 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft,
-  ChevronDown,
-  Clapperboard,
   ExternalLink,
-  FileText,
-  Gift,
-  Globe,
-  Image as ImageIcon,
-  Mail,
   Megaphone,
   MessageSquarePlus,
 } from "lucide-react";
@@ -24,17 +17,26 @@ import { campaignPageViews } from "@/lib/campaigns/panelMetrics";
 import { landingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
 import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { getBlogPost } from "@/lib/blog/posts";
-import { getSiteById } from "@/lib/cms/sites";
+import { getSiteById, listSites } from "@/lib/cms/sites";
+import { renderMarkdown } from "@/lib/cms/markdown";
 import { parseEmailBody, parseLandingBody, parseSocialBody } from "@/lib/campaigns/assetBody";
+import { displayHost, parseAdCopy, parseVideoScript } from "@/lib/campaigns/assetPreviewModel";
+import { getCarousel } from "@/lib/image/carousels";
+import { renderFileUrl } from "@/lib/image/renderStore";
+import { getCampaign as getEmailCampaign } from "@/lib/marketing/campaigns";
+import { getBusinessProfile } from "@/lib/businessProfile";
+import { getChromeLogoSrc } from "@/lib/branding";
+import { getThemeForTenant } from "@/lib/settings";
+import { escapeHtml, renderEmailShell, textToParagraphs } from "@/lib/email";
 import { pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
 import { formatDate } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Card, CardLabel, CardValue } from "@/components/ui/Card";
-import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { CopyAssetButton } from "@/components/campaigns/CopyAssetButton";
 import { LaunchCampaignButton } from "@/components/campaigns/LaunchCampaignButton";
+import { CampaignAssetList, type CampaignAssetPreviewItem, type SocialSlidePreview } from "@/components/campaigns/CampaignAssetList";
 import { setCampaignAdSpendAction } from "../actions";
 import { OfferPanel } from "@/components/campaigns/OfferPanel";
 import { PriceVisibility } from "@/components/campaigns/PriceVisibility";
@@ -48,66 +50,12 @@ import { eq } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
-const CAMPAIGN_STATUS_TONE: Record<string, "neutral" | "amber" | "green" | "red"> = {
-  building: "neutral",
-  ready: "amber",
-  active: "green",
-  complete: "green",
-  archived: "neutral",
-};
-
-const ASSET_STATUS_TONE: Record<CampaignAsset["status"], "neutral" | "amber" | "green" | "red"> = {
-  pending: "neutral",
-  drafted: "amber",
-  approved: "green",
-};
-
-const KIND_ICON: Record<CampaignAsset["kind"], typeof Gift> = {
-  offer: Gift,
-  landing_page: Globe,
-  blog: FileText,
-  social: ImageIcon,
-  email: Mail,
-  ad_copy: Megaphone,
-  video_script: Clapperboard,
-};
-
 const EXTERNAL_HOME_LABEL: Record<NonNullable<CampaignAsset["externalKind"]>, string> = {
-  blog_post: "View blog post",
-  carousel_set: "View in Content Studio",
-  email_campaign: "View email campaign",
+  blog_post: "Edit blog post",
+  carousel_set: "Open in Content Studio",
+  email_campaign: "Edit & send email",
 };
 
-// The 3 plain-text kinds materialiseAsset (@/lib/campaigns/materialise)
-// never gives an external home to — they render fully inline instead, with a
-// copy affordance (per the Task 7 brief). landing_page (Slice 2) also has no
-// external home, but stores structured JSON rather than reader-facing plain
-// text, so it's deliberately left out of this set — it gets its OWN "view
-// live" affordance instead (Slice 2 Task 4's landing-URL block, rendered
-// separately below, right under the Offer) once the public landing route
-// exists AND the campaign is live (ready/active) — see
-// findApprovedLandingAsset.
-const KIND_NAME: Record<CampaignAsset["kind"], string> = {
-  offer: "Offer",
-  landing_page: "Landing page",
-  blog: "Blog post",
-  social: "Social post",
-  email: "Email",
-  ad_copy: "Ad copy",
-  video_script: "Video script",
-};
-
-const COPYABLE_KINDS = new Set<CampaignAsset["kind"]>(["offer", "ad_copy", "video_script"]);
-
-/**
- * Where an approved asset's materialised record actually lives. A
- * campaign_assets row carries no siteId of its own (campaigns are
- * tenant-wide, not per-site — see schema.ts), so a blog link needs one extra
- * hop: read the linked blog_posts row for its siteId, then the site's slug,
- * to build the real /cms/<siteSlug>/blog/<postId> editor URL. Returns null
- * (never throws) whenever the asset isn't materialised yet, or its linked
- * record has since vanished — the caller just omits the link in that case.
- */
 async function externalHref(asset: CampaignAsset): Promise<string | null> {
   if (asset.externalId == null || asset.externalKind == null) return null;
   switch (asset.externalKind) {
@@ -125,43 +73,6 @@ async function externalHref(asset: CampaignAsset): Promise<string | null> {
     default:
       return null;
   }
-}
-
-/**
- * A readable preview of an asset's stored body. offer/ad_copy/video_script/
- * blog store plain text or markdown directly; social/email/landing_page
- * store a JSON envelope (see ./assetBody's header comment) that gets parsed
- * into something readable rather than shown as raw JSON. Never throws — an
- * unparseable social/email/landing_page body (shouldn't happen; setAssetDraft
- * always writes what generateAsset returned) just degrades to an empty
- * preview.
- *
- * landing_page carried fix (Task 4): this used to have no branch for it at
- * all, so it fell through to the final `return asset.body` below and
- * rendered the asset's raw `{headline, subhead, bullets, ctaLabel}` JSON
- * verbatim in the card. Never shows raw JSON now — just the headline (plus
- * subhead, if the model wrote one), same "readable, not raw" bar social/email
- * already meet.
- */
-function previewText(asset: CampaignAsset): string {
-  if (!asset.body) return "";
-  if (asset.kind === "social") {
-    const parsed = parseSocialBody(asset.body);
-    if (!parsed) return "";
-    const headings = parsed.slides.map((s) => s.heading).filter(Boolean).join(" · ");
-    return [parsed.caption, headings].filter(Boolean).join("\n\n");
-  }
-  if (asset.kind === "email") {
-    const parsed = parseEmailBody(asset.body);
-    if (!parsed) return "";
-    return `Subject: ${parsed.subject}\n\n${parsed.content}`;
-  }
-  if (asset.kind === "landing_page") {
-    const parsed = parseLandingBody(asset.body);
-    if (!parsed || !parsed.headline) return "";
-    return [`Landing page — ${parsed.headline}`, parsed.subhead].filter(Boolean).join("\n\n");
-  }
-  return asset.body;
 }
 
 export default async function CampaignDetailPage(props: { params: Promise<{ id: string }> }) {
@@ -223,6 +134,164 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
   // only ever displayed alongside the gated block below.
   const landingAsset = findApprovedLandingAsset(campaign.status, assets);
   const landingUrl = landingAsset ? await getCampaignLandingUrl(campaign.slug) : null;
+  const tenantId = getCurrentMembership()!.tenant.id;
+  const sites = await listSites();
+  const repSite = sites.find((s) => s.status === "live") ?? sites[0] ?? null;
+  const hasAnyLandingBody = assets.some((a) => a.kind === "landing_page" && a.body.trim().length > 0);
+  const landingPreviewUrl = repSite && hasAnyLandingBody ? `/site/${repSite.slug}/c/${campaign.slug}?preview=1` : null;
+
+  const profile = getBusinessProfile();
+  const theme = getThemeForTenant(tenantId);
+  const logoUrl = getChromeLogoSrc();
+  const brandContext = {
+    businessName: profile.businessName || "Your Business",
+    instagramHandle: null as string | null,
+    logoUrl,
+  };
+
+  // Collect rendered PNGs from this campaign's social posts so the Meta Ad preview
+  // shows actual campaign artwork instead of an empty placeholder.
+  const campaignCreativeImages: string[] = [];
+  const socialDataByAssetId = new Map<number, { caption: string; slides: SocialSlidePreview[] }>();
+  for (const asset of assets) {
+    if (asset.kind !== "social" || asset.status === "pending") continue;
+    const parsed = parseSocialBody(asset.body);
+    const carousel = asset.externalKind === "carousel_set" && asset.externalId != null ? getCarousel(asset.externalId) : null;
+    const slides: SocialSlidePreview[] = [];
+    if (carousel && carousel.slides.length > 0) {
+      const firstSlot = carousel.slides[0]!.slotKey;
+      const slotSlides = carousel.slides.filter((s) => s.slotKey === firstSlot);
+      slotSlides.forEach((s, idx) => {
+        const file = s.renderFilename || s.snapshotFilename;
+        const imageUrl = file ? renderFileUrl(file) : null;
+        if (imageUrl && campaignCreativeImages.length < 5) campaignCreativeImages.push(imageUrl);
+        const fallbackSlide = parsed?.slides[idx];
+        slides.push({
+          index: idx,
+          imageUrl,
+          heading: s.headingText?.trim() || fallbackSlide?.heading || "",
+          body: s.bodyText?.trim() || fallbackSlide?.body || "",
+        });
+      });
+      const caption = slotSlides[0]?.caption?.trim() || parsed?.caption || "";
+      socialDataByAssetId.set(asset.id, { caption, slides });
+    } else if (parsed) {
+      parsed.slides.forEach((s, idx) => {
+        slides.push({ index: idx, imageUrl: null, heading: s.heading, body: s.body });
+      });
+      socialDataByAssetId.set(asset.id, { caption: parsed.caption, slides });
+    }
+  }
+
+  const assetItems: CampaignAssetPreviewItem[] = await Promise.all(
+    assets.map(async (asset, i): Promise<CampaignAssetPreviewItem> => {
+      const editHref = hrefs[i];
+      const editLabel = asset.externalKind ? EXTERNAL_HOME_LABEL[asset.externalKind] : null;
+      const base: CampaignAssetPreviewItem = {
+        id: asset.id,
+        kind: asset.kind,
+        title: asset.title,
+        status: asset.status,
+        rawBody: asset.body,
+        editHref,
+        editLabel,
+      };
+      if (asset.status === "pending" || !asset.body.trim()) return base;
+
+      if (asset.kind === "landing_page") {
+        return {
+          ...base,
+          landing: {
+            sitePreviewUrl: landingPreviewUrl,
+            publicUrl: landingUrl,
+            parsed: parseLandingBody(asset.body),
+          },
+        };
+      }
+
+      if (asset.kind === "blog") {
+        const post = asset.externalKind === "blog_post" && asset.externalId != null ? getBlogPost(asset.externalId) : null;
+        const postSite = post?.siteId != null ? await getSiteById(post.siteId) : repSite;
+        const sitePreviewUrl = post && postSite && post.slug ? `/site/${postSite.slug}/blog/${post.slug}?preview=1` : null;
+        const publicUrl =
+          post && postSite && post.slug
+            ? postSite.primaryHost
+              ? `https://${postSite.primaryHost}/blog/${post.slug}`
+              : `/site/${postSite.slug}/blog/${post.slug}`
+            : null;
+        const markdown = post?.content?.trim() || asset.body;
+        return {
+          ...base,
+          blog: {
+            sitePreviewUrl,
+            publicUrl,
+            publishState: post?.publishState ?? null,
+            articleHtml: renderMarkdown(markdown),
+            postTitle: post?.title || asset.title,
+          },
+        };
+      }
+
+      if (asset.kind === "social") {
+        return {
+          ...base,
+          social: socialDataByAssetId.get(asset.id) ?? { caption: "", slides: [] },
+        };
+      }
+
+      if (asset.kind === "email") {
+        const linkedEmail = asset.externalKind === "email_campaign" && asset.externalId != null ? getEmailCampaign(asset.externalId) : null;
+        const parsed = parseEmailBody(asset.body);
+        const subject = linkedEmail?.subject?.trim() || parsed?.subject || asset.title;
+        const plainText = linkedEmail?.bodyHtml?.trim() || parsed?.content || asset.body;
+        const fromName = linkedEmail?.fromName?.trim() || brandContext.businessName;
+        const fromEmail = linkedEmail?.fromEmail?.trim() || profile.email || "";
+        const bodyHtml =
+          textToParagraphs(plainText) +
+          `<p style="margin:20px 0 0;font-size:12px;color:#9ca3af;">Don&apos;t want to receive these emails? <a href="#" style="color:#9ca3af;">Unsubscribe</a>.</p>`;
+        const footer = `${escapeHtml(brandContext.businessName)}${profile.location ? ` &mdash; ${escapeHtml(profile.location)}` : ""}<br/><a href="#" style="color:#9ca3af;">Unsubscribe from these emails</a>`;
+        const renderedHtml = renderEmailShell({
+          businessName: brandContext.businessName,
+          accent: theme.accent,
+          bodyHtml,
+          footer,
+        });
+        return {
+          ...base,
+          email: {
+            fromName,
+            fromEmail,
+            subject,
+            plainText,
+            renderedHtml,
+            emailStatus: linkedEmail?.status ?? null,
+          },
+        };
+      }
+
+      if (asset.kind === "ad_copy") {
+        return {
+          ...base,
+          ad: {
+            parsed: parseAdCopy(asset.body, campaign.name),
+            creativeImages: campaignCreativeImages,
+            linkHost: displayHost(landingUrl || (repSite?.primaryHost ? `https://${repSite.primaryHost}` : null)),
+          },
+        };
+      }
+
+      if (asset.kind === "video_script") {
+        return {
+          ...base,
+          script: {
+            scenes: parseVideoScript(asset.body),
+          },
+        };
+      }
+
+      return base;
+    }),
+  );
   // Same figure as the scoreboard's Leads (its own board, D4).
   const signupCount = scoreboard.leads;
   // The campaign's own board (one per campaign, created with it).
@@ -258,10 +327,10 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
         subtitle={niceRange(campaign.startsOn, campaign.endsOn) ?? undefined}
         actions={
           <>
-            {landingUrl && (
-              <a href={landingUrl} target="_blank" rel="noreferrer">
+            {(landingPreviewUrl || landingUrl) && (
+              <a href={landingPreviewUrl || landingUrl!} target="_blank" rel="noreferrer">
                 <Button variant="secondary">
-                  <ExternalLink size={15} /> View page
+                  <ExternalLink size={15} /> {campaign.status === "active" ? "View live page" : "Preview page"}
                 </Button>
               </a>
             )}
@@ -356,46 +425,7 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
                 }
               />
             ) : (
-              <div className="ch-assets">
-                {assets.map((asset, i) => {
-                  const Icon = KIND_ICON[asset.kind];
-                  const href = hrefs[i];
-                  const preview = asset.status === "pending" ? "" : previewText(asset);
-                  return (
-                    <details key={asset.id} className="ch-asset" data-empty={!preview}>
-                      <summary>
-                        <span className="ch-asset-icon" aria-hidden>
-                          <Icon size={15} strokeWidth={1.75} />
-                        </span>
-                        <span className="ch-asset-main">
-                          <span className="ch-asset-title">{asset.title}</span>
-                          <span className="ch-asset-kind">{KIND_NAME[asset.kind]}</span>
-                        </span>
-                        <Badge tone={ASSET_STATUS_TONE[asset.status]}>{asset.status === "pending" ? "Not drafted" : asset.status === "drafted" ? "Draft" : "Approved"}</Badge>
-                        {preview && <ChevronDown size={15} className="ch-asset-chev" aria-hidden />}
-                      </summary>
-                      {preview && (
-                        <div className="ch-asset-body">
-                          <div className="ch-asset-text">{preview}</div>
-                          {(href || COPYABLE_KINDS.has(asset.kind)) && (
-                            <div className="ch-asset-actions">
-                              {href && (
-                                <Link href={href}>
-                                  <Button variant="ghost" size="sm">
-                                    <ExternalLink size={13} />
-                                    {asset.externalKind ? EXTERNAL_HOME_LABEL[asset.externalKind] : "View"}
-                                  </Button>
-                                </Link>
-                              )}
-                              {COPYABLE_KINDS.has(asset.kind) && <CopyAssetButton text={asset.body} />}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </details>
-                  );
-                })}
-              </div>
+              <CampaignAssetList items={assetItems} brand={brandContext} />
             )}
           </section>
         </div>
@@ -410,6 +440,11 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
                     {landingUrl.replace(/^https?:\/\//, "")}
                   </a>
                   <div className="ch-row">
+                    {landingPreviewUrl && (
+                      <a href={landingPreviewUrl} target="_blank" rel="noreferrer" className="ch-link">
+                        Open preview
+                      </a>
+                    )}
                     <CopyAssetButton text={landingUrl} />
                     {pipeline && (
                       <Link href={`/leads?pipeline=${pipeline.id}`} className="ch-link">

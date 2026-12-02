@@ -22,6 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { notFound } from "next/navigation";
 
+import { getCurrentMembership } from "@/lib/auth";
 import { resolvePublicSite, siteUrl, type PublicSite } from "@/lib/cms/resolveHost";
 import { siteVerificationMeta } from "@/lib/cms/render";
 import { runWithTenant, getCurrentTenant } from "@/lib/db/tenant";
@@ -64,7 +65,7 @@ export const dynamic = "force-dynamic";
 
 type Props = {
   params: Promise<{ siteSlug: string; campaignSlug: string }>;
-  searchParams: Promise<{ site?: string; paid?: string; session_id?: string; k?: string }>;
+  searchParams: Promise<{ site?: string; paid?: string; session_id?: string; k?: string; preview?: string }>;
 };
 
 const LOGO_MIME_BY_EXT: Record<string, string> = {
@@ -153,6 +154,16 @@ interface Resolved {
   /** Request host, for siteUrl()'s dev (?site=) fallback branch — mirrors
    *  PageContext.host in lib/cms/render.ts. */
   host: string | null;
+  /** True when rendered for a signed-in staff preview (`?preview=1`). */
+  isStaffPreview: boolean;
+}
+
+function isStaffOfTenant(tenantId: number): boolean {
+  try {
+    return getCurrentMembership()?.tenant.id === tenantId;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -217,32 +228,30 @@ function resolveCampaignLanding(
   });
   if (!resolved) return null;
 
+  const isStaffPreview = searchParams.preview === "1" && isStaffOfTenant(resolved.tenantId);
+
   return runWithTenant(resolved.tenantId, (): Resolved | null => {
     const campaign = getCampaignBySlug(params.campaignSlug);
     if (!campaign) return null;
 
     // Unmapped-host fallback (resolvedVia "fallback" — resolveHost.ts's dev
     // preview path, which trusts the URL's siteSlug with no proof of
-    // hostname ownership) must not leak a `ready` campaign's landing copy:
-    // that status means approved-but-NOT-launched, so reaching it this way
-    // is indistinguishable from someone guessing campaign slugs on the raw
-    // Railway host. Once `active` (launched) the page is public anyway, so
-    // only the pre-launch preview is withheld here. An operator can still
-    // preview a `ready` campaign — just via the site's own mapped host
-    // (resolvedVia "host"), same as any other CMS preview-before-DNS case.
-    if (resolved.resolvedVia === "fallback" && campaign.status !== "active") {
+    // hostname ownership) must not leak a `ready` campaign's landing copy to
+    // the public. Signed-in staff of this exact tenant (`?preview=1`) may
+    // preview pre-launch pages safely without counting views or firing pixels.
+    if (!isStaffPreview && resolved.resolvedVia === "fallback" && campaign.status !== "active") {
       return null;
     }
 
     const assets = listAssets(campaign.id);
-    const landingAsset = findApprovedLandingAsset(campaign.status, assets);
+    const landingAsset =
+      findApprovedLandingAsset(campaign.status, assets) ??
+      (isStaffPreview ? assets.find((a) => a.kind === "landing_page" && a.body.trim().length > 0) ?? null : null);
     if (!landingAsset) return null;
 
     // Landing-page view counter (this task) — best-effort only: a missed
-    // increment must never take down the page. See opts.countView's doc
-    // above for why this has to live right here (inside runWithTenant, after
-    // both render gates above have already passed).
-    if (opts?.countView) {
+    // increment must never take down the page. Never count staff previews.
+    if (opts?.countView && !isStaffPreview) {
       try {
         incrementCampaignViews(campaign.id);
       } catch (err) {
@@ -333,6 +342,7 @@ function resolveCampaignLanding(
       signupToken,
       publicSite: resolved,
       host,
+      isStaffPreview,
     };
   });
 }
@@ -466,7 +476,7 @@ export default async function CampaignLandingPage(props: Props) {
   // is sent from here; one who accepts on this page view is sent when they
   // click Accept (PixelEvent posts the signed token to /api/site/view-content).
   let viewEvent: { eventId: string; params: Record<string, unknown>; serverToken: string | null } | null = null;
-  if (data.offers.length > 0 && !purchase) {
+  if (!data.isStaffPreview && data.offers.length > 0 && !purchase) {
     const cheapest = Math.min(...data.offers.map((o) => o.priceCents));
     const evParams = { content_name: data.campaign.name, content_ids: data.offers.map((o) => String(o.id)), content_type: "product", value: cheapest / 100, currency: "EUR" };
     const eventId = `vc-${randomUUID()}`;
@@ -504,10 +514,12 @@ export default async function CampaignLandingPage(props: Props) {
 
   return (
     <>
-      {data.campaign.status === "active" && <SiteBeacon />}
-      {data.rememberKey && <RememberOfferAccess name={`oak_${data.campaign.id}`} value={data.rememberKey} />}
-      <SiteTracking siteSlug={data.publicSite.site.slug} pixelId={data.publicSite.site.metaPixelId} googleTagId={data.publicSite.site.googleTagId} />
-      {viewEvent && <PixelEvent name="ViewContent" eventId={viewEvent.eventId} params={viewEvent.params} serverToken={viewEvent.serverToken} />}
+      {!data.isStaffPreview && data.campaign.status === "active" && <SiteBeacon />}
+      {!data.isStaffPreview && data.rememberKey && <RememberOfferAccess name={`oak_${data.campaign.id}`} value={data.rememberKey} />}
+      {!data.isStaffPreview && (
+        <SiteTracking siteSlug={data.publicSite.site.slug} pixelId={data.publicSite.site.metaPixelId} googleTagId={data.publicSite.site.googleTagId} />
+      )}
+      {!data.isStaffPreview && viewEvent && <PixelEvent name="ViewContent" eventId={viewEvent.eventId} params={viewEvent.params} serverToken={viewEvent.serverToken} />}
       <CampaignLanding
         offers={data.offers}
         purchase={purchase}

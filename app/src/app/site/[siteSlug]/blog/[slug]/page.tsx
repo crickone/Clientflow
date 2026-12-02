@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { getCurrentMembership } from "@/lib/auth";
 import { resolvePublicSite, siteUrl } from "@/lib/cms/resolveHost";
-import { getPublishedPostBySlug } from "@/lib/cms/blog";
+import { getPostBySlugForPreview, getPublishedPostBySlug } from "@/lib/cms/blog";
 import { renderMarkdown, excerptFromMarkdown } from "@/lib/cms/markdown";
 import { getSiteChrome, CHROME_CONTENT_CSS } from "@/lib/cms/siteChrome";
 import { siteVerificationMeta } from "@/lib/cms/render";
@@ -13,7 +14,15 @@ import { siteRequestHost } from "@/lib/cms/requestHost";
 export const dynamic = "force-dynamic";
 
 type Params = { siteSlug: string; slug: string };
-type Search = { site?: string };
+type Search = { site?: string; preview?: string };
+
+function isStaffOfTenant(tenantId: number): boolean {
+  try {
+    return getCurrentMembership()?.tenant.id === tenantId;
+  } catch {
+    return false;
+  }
+}
 
 function resolve(params: Params, searchParams: Search) {
   const host = siteRequestHost();
@@ -22,9 +31,12 @@ function resolve(params: Params, searchParams: Search) {
     siteParam: searchParams.site ?? params.siteSlug,
   });
   if (!resolved) return null;
-  const post = getPublishedPostBySlug(resolved.db, resolved.site.id, params.slug);
+  const isStaffPreview = searchParams.preview === "1" && isStaffOfTenant(resolved.tenantId);
+  const post =
+    getPublishedPostBySlug(resolved.db, resolved.site.id, params.slug) ??
+    (isStaffPreview ? getPostBySlugForPreview(resolved.db, resolved.site.id, params.slug) : null);
   if (!post) return null;
-  return { resolved, post, host };
+  return { resolved, post, host, isStaffPreview };
 }
 
 export async function generateMetadata(
@@ -37,7 +49,7 @@ export async function generateMetadata(
   const params = await props.params;
   const r = resolve(params, searchParams);
   if (!r) return { title: "Not found" };
-  const { resolved, post, host } = r;
+  const { resolved, post, host, isStaffPreview } = r;
   const title = post.seoTitle || post.title;
   const description =
     post.seoDescription || post.excerpt || excerptFromMarkdown(post.content);
@@ -70,7 +82,7 @@ export default async function PublicBlogPost(
   const params = await props.params;
   const r = resolve(params, searchParams);
   if (!r) notFound();
-  const { resolved, post, host } = r;
+  const { resolved, post, host, isStaffPreview } = r;
   const html = renderMarkdown(post.content);
   const url = siteUrl(resolved, `/blog/${post.slug}`, host);
 
@@ -94,12 +106,16 @@ export default async function PublicBlogPost(
 
   return (
     <>
-      <SiteTracking
-        siteSlug={resolved.site.slug}
-        pixelId={resolved.site.metaPixelId}
-        googleTagId={resolved.site.googleTagId}
-      />
-      <SiteBeacon />
+      {!isStaffPreview && (
+        <>
+          <SiteTracking
+            siteSlug={resolved.site.slug}
+            pixelId={resolved.site.metaPixelId}
+            googleTagId={resolved.site.googleTagId}
+          />
+          <SiteBeacon />
+        </>
+      )}
       <div dangerouslySetInnerHTML={{ __html: chrome.head }} />
       <style dangerouslySetInnerHTML={{ __html: CHROME_CONTENT_CSS }} />
       {chrome.header && <div dangerouslySetInnerHTML={{ __html: chrome.header }} />}

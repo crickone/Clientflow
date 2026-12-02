@@ -195,6 +195,21 @@ export function getPublishedPostBySlug(
   );
 }
 
+/** Staff-only preview lookup: returns a site post regardless of publish state. */
+export function getPostBySlugForPreview(
+  publicDb: TenantDb,
+  siteId: number,
+  slug: string,
+): BlogPost | null {
+  return (
+    publicDb
+      .select()
+      .from(blogPosts)
+      .where(and(eq(blogPosts.siteId, siteId), eq(blogPosts.slug, slug)))
+      .get() ?? null
+  );
+}
+
 // ---- WORKER: tenant-explicit writes (background jobs, no request/cookie context) ----
 
 /**

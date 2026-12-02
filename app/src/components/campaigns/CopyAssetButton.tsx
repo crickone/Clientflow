@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/Button";
  * own tiny client component here since the detail page itself is a server
  * component and navigator.clipboard needs a client boundary.
  */
-export function CopyAssetButton({ text }: { text: string }) {
+export function CopyAssetButton({ text, label = "Copy" }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
 
   async function copy() {
@@ -33,7 +33,7 @@ export function CopyAssetButton({ text }: { text: string }) {
   return (
     <Button type="button" variant="ghost" size="sm" onClick={copy}>
       {copied ? <Check size={13} /> : <Copy size={13} />}
-      {copied ? "Copied" : "Copy"}
+      {copied ? "Copied" : label}
     </Button>
   );
 }
