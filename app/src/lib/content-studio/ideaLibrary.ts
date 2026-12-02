@@ -104,13 +104,113 @@ export function deleteIdea(id: number, tdb?: TenantDb): void {
   conn(tdb).prepare("DELETE FROM post_ideas WHERE id = ?").run(id);
 }
 
-/** Mark an idea as turned into a post. Kept in the library, not removed — see the file header. */
-export function markIdeaUsed(hook: string, tdb?: TenantDb): void {
-  conn(tdb)
+const bootedHistory = new WeakSet<import("better-sqlite3").Database>();
+
+function ensureIdeaHistoryTables(c: import("better-sqlite3").Database): void {
+  if (bootedHistory.has(c)) return;
+  c.exec(`
+    CREATE TABLE IF NOT EXISTS post_idea_batches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ideas_json TEXT NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
+    CREATE TABLE IF NOT EXISTS post_idea_used (
+      hook TEXT PRIMARY KEY,
+      used_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
+  `);
+  bootedHistory.add(c);
+}
+
+export interface IdeaBatch {
+  id: number;
+  ideas: PostIdea[];
+  createdAt: number;
+}
+
+const BATCH_HISTORY_LIMIT = 25;
+
+/**
+ * Persist a generated batch of post ideas so they never vanish when leaving
+ * the page, and accumulate into a browsable history (newest 25 batches).
+ */
+export function recordIdeaBatch(ideas: PostIdea[], tdb?: TenantDb): IdeaBatch | null {
+  const clean = ideas.filter((i) => i && typeof i.hook === "string" && i.hook.trim().length > 0);
+  if (clean.length === 0) return null;
+  const c = conn(tdb);
+  ensureIdeaHistoryTables(c);
+  const now = Date.now();
+  let insertedId = 0;
+  c.transaction(() => {
+    const info = c
+      .prepare("INSERT INTO post_idea_batches (ideas_json, created_at) VALUES (?, ?)")
+      .run(JSON.stringify(clean), now);
+    insertedId = Number(info.lastInsertRowid);
+    c.prepare(
+      `DELETE FROM post_idea_batches WHERE id NOT IN (
+         SELECT id FROM post_idea_batches ORDER BY id DESC LIMIT ?
+       )`,
+    ).run(BATCH_HISTORY_LIMIT);
+  })();
+  recordSuggested(clean.map((i) => i.hook), tdb);
+  return { id: insertedId, ideas: clean, createdAt: now };
+}
+
+/** Return recent generated batches, newest first. */
+export function listIdeaBatches(tdb?: TenantDb, limit = BATCH_HISTORY_LIMIT): IdeaBatch[] {
+  const c = conn(tdb);
+  ensureIdeaHistoryTables(c);
+  const rows = c
+    .prepare("SELECT id, ideas_json, created_at FROM post_idea_batches ORDER BY id DESC LIMIT ?")
+    .all(limit) as Array<{ id: number; ideas_json: string; created_at: number }>;
+
+  const out: IdeaBatch[] = [];
+  for (const r of rows) {
+    try {
+      const parsed = JSON.parse(r.ideas_json);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        out.push({ id: r.id, ideas: parsed as PostIdea[], createdAt: r.created_at });
+      }
+    } catch {
+      // Ignore malformed legacy row
+    }
+  }
+  return out;
+}
+
+export function deleteIdeaBatch(id: number, tdb?: TenantDb): void {
+  const c = conn(tdb);
+  ensureIdeaHistoryTables(c);
+  c.prepare("DELETE FROM post_idea_batches WHERE id = ?").run(id);
+}
+
+/** All hooks the operator has already picked (across both history and saved library). */
+export function listUsedHooks(tdb?: TenantDb): string[] {
+  const c = conn(tdb);
+  ensureIdeaHistoryTables(c);
+  const rows = c
     .prepare(
-      "UPDATE post_ideas SET status = 'used', used_at = unixepoch() * 1000 WHERE hook = ? AND status != 'used'",
+      `SELECT hook FROM post_idea_used
+       UNION
+       SELECT hook FROM post_ideas WHERE status = 'used'`,
     )
-    .run(hook);
+    .all() as Array<{ hook: string }>;
+  return rows.map((r) => r.hook);
+}
+
+/** Mark an idea as turned into a post. Kept in the library AND recorded for history batches. */
+export function markIdeaUsed(hook: string, tdb?: TenantDb): void {
+  const clean = hook.trim();
+  if (!clean) return;
+  const c = conn(tdb);
+  ensureIdeaHistoryTables(c);
+  const now = Date.now();
+  c.prepare(
+    "UPDATE post_ideas SET status = 'used', used_at = ? WHERE hook = ? AND status != 'used'",
+  ).run(now, clean);
+  c.prepare(
+    "INSERT INTO post_idea_used (hook, used_at) VALUES (?, ?) ON CONFLICT(hook) DO NOTHING",
+  ).run(clean, now);
 }
 
 // ── What the generator has already proposed ────────────────────────────────

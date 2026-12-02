@@ -7,6 +7,7 @@ import {
   Bookmark,
   BookmarkCheck,
   ChevronDown,
+  Clock,
   Lightbulb,
   Loader2,
   Shuffle,
@@ -30,42 +31,45 @@ interface SavedIdea extends PostIdea {
   status: "saved" | "used";
 }
 
+interface IdeaBatch {
+  id: number;
+  ideas: PostIdea[];
+  createdAt: number;
+}
+
+type ViewTab = "latest" | "history" | "saved";
+
+function formatBatchStamp(ms: number): string {
+  const dt = new Date(ms);
+  const now = new Date();
+  const sameDay =
+    dt.getFullYear() === now.getFullYear() &&
+    dt.getMonth() === now.getMonth() &&
+    dt.getDate() === now.getDate();
+  const time = dt.toLocaleTimeString("en-IE", { hour: "2-digit", minute: "2-digit" });
+  if (sameDay) return `Today, ${time}`;
+  const day = dt.toLocaleDateString("en-IE", { day: "numeric", month: "short" });
+  return `${day}, ${time}`;
+}
+
 /**
- * "Suggest ideas" under the topic box: in-depth post ideas across the account's
- * content pillars, each showing what it teaches and the established principle
- * it rests on — so the operator can judge an idea before committing to it.
+ * Persistent "Suggest ideas" surface under the topic box.
  *
- * `needsSource` is shown deliberately: the generator is forbidden from
- * inventing citations or statistics, so where a hard number would strengthen
- * the post it says what to look up instead. That turns a fabrication risk into
- * a visible task.
- *
- * TWO behaviours worth knowing about:
- *
- * 1. PICKING FOLDS THE LIST. Choosing an idea collapses the others away and
- *    leaves the chosen one as a single summary bar. The list is a decision
- *    surface, and once the decision is made it is noise sitting between the
- *    operator and the topic box they're about to write in. The bar stays
- *    clickable, so changing your mind costs one click — it's a fold, not a
- *    commitment.
- *
- * 2. IDEAS CAN BE KEPT. A generation is ephemeral: pressing "New ideas"
- *    replaces it, and the good idea you didn't want today is gone. The
- *    bookmark saves a snapshot to the library (../../lib/content-studio/
- *    ideaLibrary), which is browsable from the same control — so ideas
- *    accumulate instead of evaporating.
- *
- * Both animations respect prefers-reduced-motion: with it on, the fold is
- * instant rather than absent, because the LAYOUT change is the information —
- * only the movement is decoration.
+ * Every generated batch is saved per tenant on the server so ideas stay right
+ * where you left them when you navigate away or finish creating a post — and
+ * earlier batches accumulate in History so you can come back and pick another.
  */
 export function PostIdeas({ onPick }: { onPick: (topic: string) => void }) {
-  const [ideas, setIdeas] = useState<PostIdea[] | null>(null);
+  const [batches, setBatches] = useState<IdeaBatch[]>([]);
+  const [activeBatchId, setActiveBatchId] = useState<number | null>(null);
+  const [usedHooks, setUsedHooks] = useState<Set<string>>(() => new Set());
+  const [loadedHistory, setLoadedHistory] = useState(false);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<PostIdea | null>(null);
   const [saved, setSaved] = useState<SavedIdea[]>([]);
-  const [showLibrary, setShowLibrary] = useState(false);
+  const [tab, setTab] = useState<ViewTab>("latest");
   const [why, setWhy] = useState<string | null>(null);
   const reduce = useReducedMotion();
 
@@ -77,16 +81,36 @@ export function PostIdeas({ onPick }: { onPick: (topic: string) => void }) {
       const d = await fetch("/api/content-studio/ideas").then((r) => r.json());
       if (d.ok && Array.isArray(d.ideas)) setSaved(d.ideas as SavedIdea[]);
     } catch {
-      // The library is an enhancement, not the feature — a failure here must
-      // never stop someone generating or picking an idea.
+      // Best-effort enhancement
+    }
+  }, []);
+
+  const loadBatches = useCallback(async () => {
+    try {
+      const d = await fetch("/api/content-studio/post-ideas").then((r) => r.json());
+      if (d.ok && Array.isArray(d.batches)) {
+        const list = d.batches as IdeaBatch[];
+        setBatches(list);
+        if (list.length > 0) {
+          setActiveBatchId((prev) => (prev && list.some((b) => b.id === prev) ? prev : list[0]!.id));
+        }
+      }
+      if (d.ok && Array.isArray(d.usedHooks)) {
+        setUsedHooks(new Set(d.usedHooks as string[]));
+      }
+    } catch {
+      // Best-effort restore
+    } finally {
+      setLoadedHistory(true);
     }
   }, []);
 
   useEffect(() => {
     void loadLibrary();
-  }, [loadLibrary]);
+    void loadBatches();
+  }, [loadLibrary, loadBatches]);
 
-  async function load() {
+  async function generateFresh() {
     setBusy(true);
     setError(null);
     setPicked(null);
@@ -97,11 +121,6 @@ export function PostIdeas({ onPick }: { onPick: (topic: string) => void }) {
         body: JSON.stringify({ count: 6 }),
       });
 
-      // Separate a TRANSPORT failure from an API one. A deploy swapping the
-      // container returns a 502 HTML page, and parsing that as JSON throws —
-      // which the old catch-all reported as "Couldn't get ideas", sending
-      // everyone to look at the generator when the app had simply restarted.
-      // Naming what actually happened is not the same as guessing a cause.
       if (!res.ok) {
         setError(
           res.status >= 502 && res.status <= 504
@@ -111,7 +130,7 @@ export function PostIdeas({ onPick }: { onPick: (topic: string) => void }) {
         return;
       }
 
-      let d: { ok?: boolean; error?: string; ideas?: unknown };
+      let d: { ok?: boolean; error?: string; ideas?: unknown; batch?: IdeaBatch | null };
       try {
         d = await res.json();
       } catch {
@@ -124,16 +143,19 @@ export function PostIdeas({ onPick }: { onPick: (topic: string) => void }) {
         return;
       }
       if (!Array.isArray(d.ideas) || d.ideas.length === 0) {
-        // Deliberately does NOT guess at a cause. The first version blamed the
-        // AI cap and the real reason was a truncated reply, which sent me
-        // looking in the wrong place — the server log carries the actual error.
         setError("No ideas came back. Try again, or write your own topic.");
         return;
       }
-      setIdeas(d.ideas as PostIdea[]);
-      setShowLibrary(false);
+
+      const freshBatch: IdeaBatch =
+        d.batch && typeof d.batch.id === "number"
+          ? d.batch
+          : { id: Date.now(), ideas: d.ideas as PostIdea[], createdAt: Date.now() };
+
+      setBatches((prev) => [freshBatch, ...prev.filter((b) => b.id !== freshBatch.id)].slice(0, 25));
+      setActiveBatchId(freshBatch.id);
+      setTab("latest");
     } catch {
-      // Genuinely no reply: offline, or the request was cut off.
       setError("Couldn't reach Adonis. Check your connection and try again.");
     } finally {
       setBusy(false);
@@ -142,12 +164,12 @@ export function PostIdeas({ onPick }: { onPick: (topic: string) => void }) {
 
   function pick(idea: PostIdea) {
     setPicked(idea);
-    // The whole idea, not just its headline — see ideaToTopic for why handing
-    // the generator the hook alone threw away the substance that made the idea
-    // worth picking.
     onPick(ideaToTopic(idea));
-    // Bookkeeping only — the operator doesn't wait on it, and a failure here
-    // must not interrupt the pick.
+    setUsedHooks((prev) => {
+      const next = new Set(prev);
+      next.add(idea.hook);
+      return next;
+    });
     void fetch("/api/content-studio/ideas", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -158,7 +180,7 @@ export function PostIdeas({ onPick }: { onPick: (topic: string) => void }) {
   async function toggleSave(idea: PostIdea) {
     const already = saved.find((s) => s.hook === idea.hook);
     if (already) {
-      setSaved((s) => s.filter((x) => x.hook !== idea.hook)); // optimistic
+      setSaved((s) => s.filter((x) => x.hook !== idea.hook));
       await fetch(`/api/content-studio/ideas?id=${already.id}`, { method: "DELETE" }).catch(() => {});
       void loadLibrary();
       return;
@@ -173,19 +195,84 @@ export function PostIdeas({ onPick }: { onPick: (topic: string) => void }) {
     if (d?.ok && d.idea) setSaved((s) => [d.idea as SavedIdea, ...s]);
   }
 
-  const list = showLibrary ? saved : (ideas ?? []);
+  async function removeBatch(batchId: number) {
+    setBatches((prev) => {
+      const remaining = prev.filter((b) => b.id !== batchId);
+      if (activeBatchId === batchId) {
+        setActiveBatchId(remaining[0]?.id ?? null);
+      }
+      if (remaining.length <= 1 && tab === "history") {
+        setTab("latest");
+      }
+      return remaining;
+    });
+    await fetch(`/api/content-studio/post-ideas?id=${batchId}`, { method: "DELETE" }).catch(() => {});
+  }
+
+  const latestBatch = batches[0] ?? null;
+  const selectedBatch =
+    tab === "history"
+      ? batches.find((b) => b.id === activeBatchId) ?? latestBatch
+      : latestBatch;
+
+  const list: PostIdea[] =
+    tab === "saved" ? saved : selectedBatch ? selectedBatch.ideas : [];
+
+  const heading =
+    tab === "saved"
+      ? "Ideas you kept"
+      : tab === "history"
+        ? "Idea history"
+        : "Ideas";
+
+  const showEmptyPrompt = loadedHistory && batches.length === 0 && tab !== "saved";
 
   return (
     <section className="nc-section" aria-label="Post ideas">
       <div className="nc-section-head">
-        <h2 className="nc-h2">{showLibrary ? "Ideas you kept" : "Ideas"}</h2>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+          <h2 className="nc-h2">{heading}</h2>
+          {tab === "latest" && latestBatch && (
+            <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+              {formatBatchStamp(latestBatch.createdAt)}
+            </span>
+          )}
+        </div>
+
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {saved.length > 0 && (
+          {batches.length > 0 && (tab !== "latest" || batches.length > 1 || saved.length > 0) && (
             <Button
-              variant={showLibrary ? "secondary" : "ghost"}
+              variant={tab === "latest" ? "secondary" : "ghost"}
               size="sm"
               onClick={() => {
-                setShowLibrary((v) => !v);
+                setTab("latest");
+                if (latestBatch) setActiveBatchId(latestBatch.id);
+                setPicked(null);
+              }}
+            >
+              <Lightbulb size={14} />
+              Latest
+            </Button>
+          )}
+          {batches.length > 1 && (
+            <Button
+              variant={tab === "history" ? "secondary" : "ghost"}
+              size="sm"
+              onClick={() => {
+                setTab("history");
+                setPicked(null);
+              }}
+            >
+              <Clock size={14} />
+              History ({batches.length})
+            </Button>
+          )}
+          {saved.length > 0 && (
+            <Button
+              variant={tab === "saved" ? "secondary" : "ghost"}
+              size="sm"
+              onClick={() => {
+                setTab(tab === "saved" ? "latest" : "saved");
                 setPicked(null);
               }}
             >
@@ -193,10 +280,10 @@ export function PostIdeas({ onPick }: { onPick: (topic: string) => void }) {
               Saved ({saved.length})
             </Button>
           )}
-          {(ideas || showLibrary) && (
-            <Button variant="outline" size="sm" onClick={load} disabled={busy}>
+          {(batches.length > 0 || tab === "saved") && (
+            <Button variant="outline" size="sm" onClick={generateFresh} disabled={busy}>
               {busy ? <Loader2 size={14} className="spin" /> : <Shuffle size={14} />}
-              {busy ? "Thinking" : ideas ? "Shuffle" : "Suggest ideas"}
+              {busy ? "Thinking" : "New ideas"}
             </Button>
           )}
         </div>
@@ -204,16 +291,101 @@ export function PostIdeas({ onPick }: { onPick: (topic: string) => void }) {
 
       {error && <div style={{ fontSize: 12.5, color: "var(--danger)" }}>{error}</div>}
 
-      {!ideas && !showLibrary ? (
+      {/* History batch selector strip */}
+      {tab === "history" && batches.length > 0 && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            flexWrap: "wrap",
+            marginBottom: 12,
+          }}
+        >
+          {batches.map((b, idx) => {
+            const active = b.id === (selectedBatch?.id ?? null);
+            const usedCount = b.ideas.filter((i) => usedHooks.has(i.hook)).length;
+            return (
+              <div
+                key={b.id}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  borderRadius: 999,
+                  border: active ? "1px solid var(--accent)" : "1px solid var(--hairline-strong)",
+                  background: active ? "var(--accent-soft)" : "var(--surface-1)",
+                  overflow: "hidden",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveBatchId(b.id);
+                    setPicked(null);
+                  }}
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    padding: "6px 11px",
+                    fontSize: 12,
+                    fontWeight: active ? 600 : 500,
+                    color: active ? "var(--accent-ink)" : "var(--text-secondary)",
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                  }}
+                >
+                  <span>{idx === 0 ? `Latest · ${formatBatchStamp(b.createdAt)}` : formatBatchStamp(b.createdAt)}</span>
+                  {usedCount > 0 && (
+                    <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                      ({usedCount}/{b.ideas.length} used)
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete batch from ${formatBatchStamp(b.createdAt)}`}
+                  title="Remove this batch from history"
+                  onClick={() => void removeBatch(b.id)}
+                  style={{
+                    border: "none",
+                    borderLeft: "1px solid var(--hairline)",
+                    background: "transparent",
+                    padding: "6px 8px",
+                    color: "var(--text-tertiary)",
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                  }}
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {showEmptyPrompt ? (
         <div className="nc-ideas-empty">
           <div>
             <div className="nc-ideas-empty-title">Stuck for a topic?</div>
-            <div className="nc-ideas-empty-sub">Adonis suggests six post ideas from your content pillars, each with what it teaches.</div>
+            <div className="nc-ideas-empty-sub">
+              Adonis suggests six post ideas from your content pillars, each with what it teaches. Ideas stay saved here when you leave.
+            </div>
           </div>
-          <Button variant="outline" onClick={load} disabled={busy}>
+          <Button variant="outline" onClick={generateFresh} disabled={busy}>
             {busy ? <Loader2 size={15} className="spin" /> : <Lightbulb size={15} />}
             {busy ? "Thinking" : "Suggest ideas"}
           </Button>
+        </div>
+      ) : !loadedHistory && batches.length === 0 ? (
+        <div className="nc-ideas-empty">
+          <div>
+            <div className="nc-ideas-empty-title">Loading your ideas...</div>
+            <div className="nc-ideas-empty-sub">Restoring your most recent generated post ideas.</div>
+          </div>
         </div>
       ) : list.length === 0 ? (
         <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: 0 }}>
@@ -222,7 +394,7 @@ export function PostIdeas({ onPick }: { onPick: (topic: string) => void }) {
       ) : (
         <AnimatePresence initial={false} mode="wait">
           <motion.div
-            key={showLibrary ? "library" : "generated"}
+            key={`${tab}-${selectedBatch?.id ?? "none"}`}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -231,12 +403,13 @@ export function PostIdeas({ onPick }: { onPick: (topic: string) => void }) {
           >
             {list.map((idea, i) => {
               const isSaved = savedHooks.has(idea.hook);
-              const used = (idea as SavedIdea).status === "used";
+              const used = (idea as SavedIdea).status === "used" || usedHooks.has(idea.hook);
               const open = why === idea.hook;
               const chosen = picked?.hook === idea.hook;
+              const showLibrary = tab === "saved";
               return (
                 <motion.article
-                  key={idea.hook || i}
+                  key={`${idea.hook || i}-${i}`}
                   initial={reduce ? false : { opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: dur, ease: EASE, delay: reduce ? 0 : Math.min(i, 6) * 0.03 }}

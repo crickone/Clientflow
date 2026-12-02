@@ -29,8 +29,17 @@ const requireLocal = createRequire(import.meta.url);
 (async () => {
   const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
   const { getTenantDbById } = requireLocal("../db/tenant") as typeof import("../db/tenant");
-  const { deleteIdea, listIdeas, markIdeaUsed, saveIdea, savedHooks } =
-    requireLocal("./ideaLibrary") as typeof import("./ideaLibrary");
+  const {
+    deleteIdea,
+    deleteIdeaBatch,
+    listIdeaBatches,
+    listIdeas,
+    listUsedHooks,
+    markIdeaUsed,
+    recordIdeaBatch,
+    saveIdea,
+    savedHooks,
+  } = requireLocal("./ideaLibrary") as typeof import("./ideaLibrary");
 
   const slug = "idea-library-test";
   const dbFile = `tenants/${slug}/${slug}.db`;
@@ -106,6 +115,36 @@ const requireLocal = createRequire(import.meta.url);
     deleteIdea(one.id, tdb);
     assert.equal(listIdeas(tdb).length, 1);
     assert.equal(listIdeas(tdb)[0].hook, "Protein timing is mostly noise");
+
+    // ── 5. persisted idea batches & cross-history used tracking ──
+    assert.deepEqual(listIdeaBatches(tdb), [], "fresh batch history is empty");
+    const b1 = recordIdeaBatch(
+      [
+        { pillar: "Recovery", hook: "Batch 1 idea A", teaches: "Sleep drives repair.", basis: "Sleep science" },
+        { pillar: "Strength", hook: "Batch 1 idea B", teaches: "Lift heavy twice a week.", basis: "Hypertrophy" },
+      ],
+      tdb,
+    )!;
+    const b2 = recordIdeaBatch(
+      [
+        { pillar: "Nutrition", hook: "Batch 2 idea A", teaches: "Hit 30g protein at breakfast.", basis: "MPS threshold" },
+      ],
+      tdb,
+    )!;
+    const batches = listIdeaBatches(tdb);
+    assert.equal(batches.length, 2, "both generated batches persist");
+    assert.equal(batches[0]!.id, b2.id, "newest batch appears first");
+    assert.equal(batches[1]!.id, b1.id);
+    assert.equal(batches[1]!.ideas.length, 2);
+
+    // Marking an unsaved history idea as used persists in listUsedHooks
+    markIdeaUsed("Batch 1 idea A", tdb);
+    const used = new Set(listUsedHooks(tdb));
+    assert.equal(used.has("Batch 1 idea A"), true);
+    assert.equal(used.has("Batch 1 idea B"), false);
+
+    deleteIdeaBatch(b1.id, tdb);
+    assert.equal(listIdeaBatches(tdb).length, 1);
 
     console.log("content-studio/ideaLibrary.test.ts: all assertions passed");
   } finally {
