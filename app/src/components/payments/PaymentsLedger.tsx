@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Download, FileSpreadsheet, FileText, Mail, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -124,73 +124,63 @@ export function PaymentsLedger({
     toast.success(`Exported ${filtered.length} ${filtered.length === 1 ? "row" : "rows"} to CSV.`);
   }
 
+  const selectStyle: CSSProperties = {
+    height: 38,
+    padding: "0 34px 0 12px",
+    borderRadius: 10,
+    background: "var(--surface-1)",
+    border: "1px solid var(--hairline)",
+    color: "var(--text-primary)",
+    fontSize: 13.5,
+    fontFamily: "inherit",
+    cursor: "pointer",
+  };
+
   return (
     <div style={{ display: "grid", gap: 18 }}>
-      {/* KPI summary strip */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-          gap: 12,
-        }}
-      >
-        <KpiCard
-          label="Net collected"
-          value={formatCents(summary.netCents)}
-          sub={
-            summary.refundedCents > 0
+      {/* Standard KPI figure strip (matches /vouchers and commerce pages) */}
+      <div className="vh-figures" style={{ marginBottom: 0 }}>
+        <div className="vh-fig">
+          <span className="vh-fig-label">Net collected</span>
+          <span className="vh-fig-value">{formatCents(summary.netCents)}</span>
+          <span className="vh-fig-note">
+            {summary.refundedCents > 0
               ? `${formatCents(summary.refundedCents)} refunded in selection`
-              : "Excludes voucher and package redemptions"
-          }
-        />
-        <KpiCard
-          label="Transactions"
-          value={summary.totalCount.toLocaleString("en-IE")}
-          sub={hasFilters ? "Matching current filters" : "All recorded payments and sales"}
-        />
-        <KpiCard
-          label="Receipts issued"
-          value={summary.issuedCount.toLocaleString("en-IE")}
-          sub={
-            summary.unissuedCount > 0
+              : "Excludes voucher and package redemptions"}
+          </span>
+        </div>
+        <div className="vh-fig">
+          <span className="vh-fig-label">Transactions</span>
+          <span className="vh-fig-value">{summary.totalCount.toLocaleString("en-IE")}</span>
+          <span className="vh-fig-note">{hasFilters ? "Matching current filters" : "All recorded payments and sales"}</span>
+        </div>
+        <div className="vh-fig">
+          <span className="vh-fig-label">Receipts issued</span>
+          <span className="vh-fig-value">{summary.issuedCount.toLocaleString("en-IE")}</span>
+          <span className="vh-fig-note">
+            {summary.unissuedCount > 0
               ? `${summary.unissuedCount.toLocaleString("en-IE")} eligible without receipt`
-              : "Every eligible payment numbered"
-          }
-        />
-        <KpiCard
-          label="Receipts emailed"
-          value={`${summary.emailedCount.toLocaleString("en-IE")} / ${summary.issuedCount.toLocaleString("en-IE")}`}
-          sub={
-            summary.issuedCount > summary.emailedCount
+              : "Every eligible payment numbered"}
+          </span>
+        </div>
+        <div className="vh-fig">
+          <span className="vh-fig-label">Receipts emailed</span>
+          <span className="vh-fig-value">
+            {summary.emailedCount.toLocaleString("en-IE")} / {summary.issuedCount.toLocaleString("en-IE")}
+          </span>
+          <span className="vh-fig-note">
+            {summary.issuedCount > summary.emailedCount
               ? `${(summary.issuedCount - summary.emailedCount).toLocaleString("en-IE")} not emailed yet`
-              : "All issued receipts delivered"
-          }
-        />
+              : "All issued receipts delivered"}
+          </span>
+        </div>
       </div>
 
-      {/* Filter & search bar */}
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: 10,
-          justifyContent: "space-between",
-        }}
-      >
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, flex: "1 1 420px" }}>
-          <div style={{ position: "relative", flex: "1 1 240px", maxWidth: 340 }}>
-            <Search
-              size={14}
-              style={{
-                position: "absolute",
-                left: 11,
-                top: "50%",
-                transform: "translateY(-50%)",
-                color: "var(--text-tertiary)",
-                pointerEvents: "none",
-              }}
-            />
+      {/* Filter & search toolbar (matches .vh-tools / .vh-search) */}
+      <div className="vh-tools" style={{ marginBottom: 0, justifyContent: "space-between" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, flex: "1 1 460px" }}>
+          <label className="vh-search">
+            <Search size={15} aria-hidden />
             <input
               type="search"
               value={query}
@@ -198,11 +188,10 @@ export function PaymentsLedger({
                 setQuery(e.target.value);
                 setLimit(PAGE_STEP);
               }}
-              placeholder={`Search ${memberLabel.toLowerCase()}, receipt #, or item...`}
+              placeholder={`Search ${memberLabel.toLowerCase()}, receipt #, or item`}
               aria-label="Search payments and receipts"
-              style={{ width: "100%", paddingLeft: 32 }}
             />
-          </div>
+          </label>
 
           <select
             value={year}
@@ -211,6 +200,7 @@ export function PaymentsLedger({
               setLimit(PAGE_STEP);
             }}
             aria-label="Filter by year"
+            style={selectStyle}
           >
             <option value="all">All years</option>
             {years.map((y) => (
@@ -227,6 +217,7 @@ export function PaymentsLedger({
               setLimit(PAGE_STEP);
             }}
             aria-label="Filter by payment method"
+            style={selectStyle}
           >
             <option value="all">All methods</option>
             {methods.map((m) => (
@@ -243,6 +234,7 @@ export function PaymentsLedger({
               setLimit(PAGE_STEP);
             }}
             aria-label="Filter by receipt status"
+            style={selectStyle}
           >
             <option value="all">All statuses</option>
             <option value="with_receipt">Has receipt</option>
@@ -331,7 +323,9 @@ export function PaymentsLedger({
                     {r.receipt ? (
                       <div className="dt-cell">
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <span className="dt-mono">{r.receipt.number}</span>
+                          <span className="dt-mono" style={{ fontFamily: "var(--font-mono), ui-monospace, monospace" }}>
+                            {r.receipt.number}
+                          </span>
                           {r.emailedDate ? (
                             <span
                               style={{
@@ -350,7 +344,11 @@ export function PaymentsLedger({
                           ) : null}
                         </div>
                         <span className="dt-meta">
-                          <a href={`/api/receipts/${r.receipt.id}/pdf`} download>
+                          <a
+                            href={`/api/receipts/${r.receipt.id}/pdf`}
+                            download
+                            style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--text-secondary)" }}
+                          >
                             <Download size={13} /> PDF
                           </a>
                           {emailReady && r.clientEmail && r.state !== "void" && (
@@ -386,37 +384,6 @@ export function PaymentsLedger({
           </Button>
         </div>
       )}
-    </div>
-  );
-}
-
-function KpiCard({ label, value, sub }: { label: string; value: string; sub: string }) {
-  return (
-    <div
-      style={{
-        background: "var(--surface-1)",
-        border: "1px solid var(--hairline)",
-        borderRadius: "var(--radius-lg)",
-        padding: "16px 18px",
-        display: "grid",
-        gap: 4,
-      }}
-    >
-      <div style={{ fontSize: 12.5, color: "var(--text-secondary)", fontWeight: 500 }}>{label}</div>
-      <div
-        className="tabular"
-        style={{
-          fontFamily: "var(--font-heading), sans-serif",
-          fontSize: 24,
-          fontWeight: 600,
-          letterSpacing: "-0.02em",
-          color: "var(--text-primary)",
-          lineHeight: 1.2,
-        }}
-      >
-        {value}
-      </div>
-      <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{sub}</div>
     </div>
   );
 }

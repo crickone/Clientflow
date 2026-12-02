@@ -58,24 +58,29 @@ export default function PaymentsPage() {
   }));
 
   return (
-    <div style={{ display: "grid", gap: 20 }}>
+    <div className="app-page">
       <PageHeader
+        eyebrow="Commerce"
         title="Payments & receipts"
         subtitle={`Full payment history, sequential receipts and delivery status across all ${vocab.members.toLowerCase()}.`}
         actions={
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span
               style={{
-                fontSize: 12.5,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                height: 36,
+                fontSize: 13,
                 color: "var(--text-secondary)",
-                padding: "6px 11px",
+                padding: "0 12px",
                 borderRadius: "var(--radius)",
                 background: "var(--surface-1)",
                 border: "1px solid var(--hairline)",
               }}
             >
               Auto-email receipts:{" "}
-              <strong style={{ color: autoEmailOn ? "var(--success)" : "var(--text-tertiary)" }}>
+              <strong style={{ color: autoEmailOn ? "var(--success)" : "var(--text-tertiary)", fontWeight: 600 }}>
                 {autoEmailOn ? "On" : "Off"}
               </strong>
             </span>
