@@ -27,7 +27,7 @@ const requireLocal = createRequire(import.meta.url);
   const { createCampaign } = requireLocal("../campaigns/store") as typeof import("../campaigns/store");
   const { defaultPipelineId, pipelineForCampaign } = requireLocal("../pipeline/pipelineRepo") as typeof import("../pipeline/pipelineRepo");
   const { resolveEntryStageId } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
-  const { recordDmEvent } = requireLocal("../social/dm") as typeof import("../social/dm");
+  const { messageArrived } = requireLocal("../chat") as typeof import("../chat");
   const link = requireLocal("./campaignLink") as typeof import("./campaignLink");
   const { deleteCampaign } = requireLocal("../campaigns/deleteCampaign") as typeof import("../campaigns/deleteCampaign");
 
@@ -106,10 +106,7 @@ const requireLocal = createRequire(import.meta.url);
       ok(link.campaignIdForSpec(spec(["https://a.example/c/no-such-campaign"])) === undefined, "a page of no campaign: none");
 
       // ── the Messenger copy came first: it still joins the linked lead ──
-      const r = await recordDmEvent(
-        { channel: "messenger", accountId: "page-1", customerId: "psid-1", isEcho: false, messageId: "mid-1", text: "Full name: Dm Person\nEmail: dm.person@example.test\nPhone number: 087 000 0031", timestamp: Date.now(), attachments: [] },
-        { pageId: "page-1", pageAccessToken: "not-a-token" },
-      );
+      const r = await messageArrived({ channel: "messenger", page: { pageId: "page-1", pageAccessToken: "not-a-token" }, customerId: "psid-1", echo: false, providerMessageId: "mid-1", text: "Full name: Dm Person\nEmail: dm.person@example.test\nPhone number: 087 000 0031", at: Date.now(), attachments: [] });
       ok(Boolean(r), "the Messenger copy is recorded");
       const { lead: form } = await intake.enquiryArrived(leadAd("fb-4", "120200000000001", "dm.person@example.test", { fullName: "Dm Person", phone: "+353870000031" }));
       ok(tdb.select().from(schema.socialContacts).where(eq(schema.socialContacts.externalId, "psid-1")).get()?.ownerId === form.id, "the Messenger lead joins the form lead");

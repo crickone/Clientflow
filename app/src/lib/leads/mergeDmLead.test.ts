@@ -3,7 +3,7 @@
 // A Meta lead ad arrives twice: as a lead (leadgen) and as a Messenger
 // message with the same answers. Both halves arrive through Enquiry intake
 // (lib/leads/intake.ts: the lead ad directly, the Messenger copy through
-// recordDmEvent). Against a scratch tenant:
+// lib/chat messageArrived). Against a scratch tenant:
 //   - form first, then the Messenger copy: one lead on the board (the form
 //     lead, with its campaign), carrying the conversation; the DM lead is gone
 //     and later messages thread on the form lead;
@@ -35,7 +35,7 @@ const DAY = 24 * 60 * 60 * 1000;
   const leads = requireLocal("../leads") as typeof import("../leads");
   const stage = requireLocal("../pipeline/stage") as typeof import("../pipeline/stage");
   const { listStages, resolveEntryStageId } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
-  const { recordDmEvent } = requireLocal("../social/dm") as typeof import("../social/dm");
+  const { messageArrived } = requireLocal("../chat") as typeof import("../chat");
   const { joinRecentDmLead } = requireLocal("./mergeDmLead") as typeof import("./mergeDmLead");
   const intake = requireLocal("./intake") as typeof import("./intake");
 
@@ -53,10 +53,7 @@ const DAY = 24 * 60 * 60 * 1000;
       const page = { pageId: "page-1", pageAccessToken: "not-a-token" };
       let seq = 0;
       const dm = async (psid: string, text: string) => {
-        const r = await recordDmEvent(
-          { channel: "messenger", accountId: "page-1", customerId: psid, isEcho: false, messageId: `mid-${++seq}`, text, timestamp: Date.now(), attachments: [] },
-          page,
-        );
+        const r = await messageArrived({ channel: "messenger", page, customerId: psid, echo: false, providerMessageId: `mid-${++seq}`, text, at: Date.now(), attachments: [] });
         assert.ok(r, "an inbound message is recorded");
         return r;
       };

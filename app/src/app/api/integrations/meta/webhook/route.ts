@@ -4,10 +4,7 @@ import { runWithTenant } from "@/lib/db/tenant";
 import { verifyFacebookSignature, parseLeadgenEvents, parseMessagingEvents } from "@/lib/facebook/webhook";
 import { getPageForMessagingAccount } from "@/lib/facebook/pages";
 import { enqueueLead, processDueLeads } from "@/lib/facebook/leadQueue";
-import { recordDmEvent } from "@/lib/social/dm";
-import { runTriage } from "@/lib/inbox/triagePipeline";
-import { onInboundFromLead } from "@/lib/pipeline/stage";
-import { AiCapError } from "@/lib/ai/usage";
+import { messageArrived } from "@/lib/chat";
 
 export const dynamic = "force-dynamic";
 
@@ -37,11 +34,6 @@ export async function GET(req: Request) {
     return new Response(challenge, { status: 200, headers: { "Content-Type": "text/plain" } });
   }
   return new Response("Forbidden", { status: 403 });
-}
-
-function logTriageOutcome(context: string, err: unknown): void {
-  if (err instanceof AiCapError) console.error(`[triage] ${context} skipped — tenant is over its monthly AI cap`);
-  else console.error(`[triage] ${context} failed:`, err);
 }
 
 export async function POST(req: Request) {
@@ -91,30 +83,19 @@ export async function POST(req: Request) {
         console.log(`[meta webhook] ${ev.channel} message for account ${ev.accountId}: no connected Page matches, ignored`);
         continue;
       }
-      await runWithTenant(page.tenantId, async () => {
-        const inbound = await recordDmEvent(ev, page);
-        if (!inbound) return;
-        try {
-          if (inbound.ownerType === "lead") {
-            // Meta's copy of a lead-ad form that joined its lead is not a reply: nothing moves.
-            if (!inbound.formCopy) onInboundFromLead(inbound.ownerId, { text: ev.text, messageId: inbound.messageId, channel: ev.channel });
-          } else if (inbound.viaLeadId != null) {
-            // Stored on the client: the one lead card it is a reply on moves, never another of the client's.
-            onInboundFromLead(inbound.viaLeadId, { text: ev.text, messageId: inbound.messageId, messageOwner: "client", channel: ev.channel });
-          }
-          // A client with several open leads (or none): no card moves on a guess.
-        } catch (err) {
-          console.error("[pipeline] DM inbound hook failed:", err);
-        }
-        void runTriage({
-          ownerType: inbound.ownerType,
-          ownerId: inbound.ownerId,
-          messageId: inbound.messageId,
-          messageText: ev.text,
+      // Threaded, its card moved, notified and triaged by Chat messages (lib/chat).
+      await runWithTenant(page.tenantId, () =>
+        messageArrived({
           channel: ev.channel,
-          viaLeadId: inbound.viaLeadId ?? undefined,
-        }).catch((err) => logTriageOutcome(`${ev.channel} inbound`, err));
-      });
+          page: { pageId: page.pageId, pageAccessToken: page.pageAccessToken },
+          customerId: ev.customerId,
+          echo: ev.isEcho,
+          text: ev.text,
+          providerMessageId: ev.messageId,
+          at: ev.timestamp,
+          attachments: ev.attachments,
+        }),
+      );
     } catch (err) {
       console.error(`[meta webhook] ${ev.channel} message ${ev.messageId} failed:`, err);
     }

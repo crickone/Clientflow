@@ -70,7 +70,7 @@ const scratch = makeScratchTenant(SLUG);
   const { sendReply } = await import("@/lib/chat");
   const { syncLeadWhatsApp, recordPhoneSent } = await import("@/lib/whatsapp/history");
   const { clearConversationDraft } = await import("@/lib/inbox/triagePipeline");
-  const { recordDmEvent } = await import("@/lib/social/dm");
+  const { messageArrived } = await import("@/lib/chat");
   const { loadDirectory } = await import("@/lib/contacts/directory");
 
   let n = 0;
@@ -257,11 +257,8 @@ const scratch = makeScratchTenant(SLUG);
       const dmLead = db.insert(schema.leads).values({ source: "messenger", firstName: "Bare", clientId: bare.id, status: "contacted" }).returning().get();
       db.insert(schema.socialContacts).values({ channel: "messenger", externalId: "psid-1", pageId: "page-1", ownerType: "lead", ownerId: dmLead.id, name: "Bare Example" }).run();
       ok(conv.replyTarget({ type: "client", id: bare.id }).dm?.externalId === "psid-1", "a reply to the client finds the DM contact kept under its lead");
-      const dm = await recordDmEvent(
-        { channel: "messenger", accountId: "page-1", customerId: "psid-1", isEcho: false, messageId: "mid-1", text: "Running 5 minutes late", timestamp: now, attachments: [] },
-        { pageId: "page-1", pageAccessToken: "test-token" },
-      );
-      ok(dm?.ownerType === "client" && dm.ownerId === bare.id && dm.viaLeadId === dmLead.id, "the Messenger message lands on the client, via its lead");
+      const dm = await messageArrived({ channel: "messenger", page: { pageId: "page-1", pageAccessToken: "test-token" }, customerId: "psid-1", echo: false, text: "Running 5 minutes late", providerMessageId: "mid-1", at: now, attachments: [] });
+      ok(dm?.ownerType === "client" && dm.ownerId === bare.id && dm.cardLeadId === dmLead.id, "the Messenger message lands on the client, via its lead");
       ok(db.select().from(schema.leads).where(eq(schema.leads.id, dmLead.id)).get()?.status === "replied", "and that lead reads as replied");
       ok(db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, dmLead.id)).all().length === 0, "nothing on the lead");
 
@@ -269,18 +266,12 @@ const scratch = makeScratchTenant(SLUG);
       const member = db.insert(schema.clients).values({ firstName: "Member", lastName: "Example", phone: "+353870000030" }).returning().get();
       const memberLead = db.insert(schema.leads).values({ source: "facebook", firstName: "Member", phone: "087 000 0031", clientId: member.id, status: "contacted" }).returning().get();
       db.insert(schema.socialContacts).values({ channel: "instagram", externalId: "igsid-1", pageId: "page-1", ownerType: "client", ownerId: member.id, name: "Member Example" }).run();
-      const dm2 = await recordDmEvent(
-        { channel: "instagram", accountId: "page-1", customerId: "igsid-1", isEcho: false, messageId: "mid-2", text: "Thanks", timestamp: now, attachments: [] },
-        { pageId: "page-1", pageAccessToken: "test-token" },
-      );
-      ok(dm2?.ownerType === "client" && dm2.ownerId === member.id && dm2.viaLeadId === memberLead.id, "a DM on a client with one open lead: that lead is the card");
+      const dm2 = await messageArrived({ channel: "instagram", page: { pageId: "page-1", pageAccessToken: "test-token" }, customerId: "igsid-1", echo: false, text: "Thanks", providerMessageId: "mid-2", at: now, attachments: [] });
+      ok(dm2?.ownerType === "client" && dm2.ownerId === member.id && dm2.cardLeadId === memberLead.id, "a DM on a client with one open lead: that lead is the card");
       ok(db.select().from(schema.leads).where(eq(schema.leads.id, memberLead.id)).get()?.status === "replied", "and reads as replied");
       db.insert(schema.leads).values({ source: "facebook", firstName: "Member", phone: "087 000 0032", clientId: member.id }).run();
-      const dm3 = await recordDmEvent(
-        { channel: "instagram", accountId: "page-1", customerId: "igsid-1", isEcho: false, messageId: "mid-3", text: "Hello?", timestamp: now + 1000, attachments: [] },
-        { pageId: "page-1", pageAccessToken: "test-token" },
-      );
-      ok(dm3?.ownerType === "client" && dm3.viaLeadId === null, "with two open leads, no card is picked");
+      const dm3 = await messageArrived({ channel: "instagram", page: { pageId: "page-1", pageAccessToken: "test-token" }, customerId: "igsid-1", echo: false, text: "Hello?", providerMessageId: "mid-3", at: now + 1000, attachments: [] });
+      ok(dm3?.ownerType === "client" && dm3.cardLeadId === null, "with two open leads, no card is picked");
 
       // A member's earlier card that came in (attended) is not open: the new enquiry is the card.
       const attended =
@@ -290,11 +281,8 @@ const scratch = makeScratchTenant(SLUG);
       db.insert(schema.leads).values({ source: "facebook", firstName: "Regular", phone: "087 000 0041", clientId: regular.id, stageId: attended.id }).run();
       const freshLead = db.insert(schema.leads).values({ source: "facebook", firstName: "Regular", phone: "087 000 0042", clientId: regular.id, status: "contacted" }).returning().get();
       db.insert(schema.socialContacts).values({ channel: "instagram", externalId: "igsid-2", pageId: "page-1", ownerType: "client", ownerId: regular.id, name: "Regular Example" }).run();
-      const dm4 = await recordDmEvent(
-        { channel: "instagram", accountId: "page-1", customerId: "igsid-2", isEcho: false, messageId: "mid-4", text: "Is Friday free?", timestamp: now + 2000, attachments: [] },
-        { pageId: "page-1", pageAccessToken: "test-token" },
-      );
-      ok(dm4?.ownerType === "client" && dm4.viaLeadId === freshLead.id, "an attended earlier card is not open: the new enquiry is the card");
+      const dm4 = await messageArrived({ channel: "instagram", page: { pageId: "page-1", pageAccessToken: "test-token" }, customerId: "igsid-2", echo: false, text: "Is Friday free?", providerMessageId: "mid-4", at: now + 2000, attachments: [] });
+      ok(dm4?.ownerType === "client" && dm4.cardLeadId === freshLead.id, "an attended earlier card is not open: the new enquiry is the card");
     });
     console.log(`conversation owner: ${n} checks passed.`);
   } finally {
