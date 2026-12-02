@@ -10,7 +10,6 @@ import { currentStageRecord, setStageToId } from "@/lib/pipeline/stage";
 import { listStages, listAllStagesOnConn } from "@/lib/pipeline/stageRepo";
 import { leadPipelineId } from "@/lib/pipeline/pipelineRepo";
 import { sendReply } from "@/lib/chat";
-import { tryMarkConversationRead } from "@/lib/conversation";
 import { draftFollowup } from "@/lib/ai/draftFollowup";
 import { offerableSlots } from "@/lib/scheduling/availability";
 import { bookConsultation } from "@/lib/scheduling/bookConsultation";
@@ -357,8 +356,7 @@ export async function sendWhatsappTool(ctx: ToolContext, input: Record<string, u
   const leadId = Number(input.leadId), text = String(input.text || "").trim();
   if (!leadId || !text) return { text: JSON.stringify({ error: "leadId and text are required." }) };
   try {
-    await sendReply({ to: { type: "lead", id: leadId }, on: "whatsapp", text, aiGenerated: true });
-    tryMarkConversationRead("lead", leadId, "whatsapp");
+    await sendReply({ to: { type: "lead", id: leadId }, on: "whatsapp", text, aiGenerated: true, by: "adonis" });
     return { text: JSON.stringify({ result: "WhatsApp message sent." }) };
   } catch (e) { return { text: JSON.stringify({ error: e instanceof Error ? e.message : "Send failed." }) }; }
 }
@@ -373,8 +371,7 @@ export async function sendDmReplyTool(ctx: ToolContext, input: Record<string, un
   const contactId = Number(input.contactId), text = String(input.text || "").trim();
   if (!contactId || !text) return { text: JSON.stringify({ error: "contactId and text are required." }) };
   try {
-    const sent = await sendReply({ to: { type: contactType, id: contactId }, on: "dm", text });
-    tryMarkConversationRead(contactType, contactId, sent.channel);
+    const sent = await sendReply({ to: { type: contactType, id: contactId }, on: "dm", text, by: "adonis" });
     return { text: JSON.stringify({ result: `${sent.channel === "messenger" ? "Messenger" : "Instagram"} reply sent.` }) };
   } catch (e) { return { text: JSON.stringify({ error: e instanceof Error ? e.message : "Send failed." }) }; }
 }

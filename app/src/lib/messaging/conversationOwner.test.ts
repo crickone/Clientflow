@@ -188,7 +188,7 @@ const scratch = makeScratchTenant(SLUG);
       const leadCount = () => db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, linked.id)).all().length;
       const c0 = clientCount();
       const l0 = leadCount();
-      const res = await sendReply({ to: { type: "lead", id: linked.id }, on: "whatsapp", text: "Booked you in" });
+      const res = await sendReply({ by: "staff", to: { type: "lead", id: linked.id }, on: "whatsapp", text: "Booked you in" });
       ok(res.storedOn.type === "client" && res.storedOn.id === client.id, "a reply from the lead page is stored on the client");
       ok(clientCount() === c0 + 1 && leadCount() === l0, "and not on the lead");
       ok(sent.at(-1)!.to === "087 000 0001", "sent to the lead's number");
@@ -223,10 +223,10 @@ const scratch = makeScratchTenant(SLUG);
 
       // ── B: replies go to the number that wrote ──
       ok(conv.replyTarget({ type: "lead", id: own.id }).record?.type === "lead", "the lead's latest message is on the lead");
-      const ownReply = await sendReply({ to: { type: "lead", id: own.id }, text: "Yes, 10 to 2" });
+      const ownReply = await sendReply({ by: "staff", to: { type: "lead", id: own.id }, text: "Yes, 10 to 2" });
       ok(ownReply.channel === "whatsapp" && sent.at(-1)!.to === "087 000 0006", "a reply to the lead goes to the lead's number");
       ok(db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, own.id)).all().length === 2, "and stays on the lead");
-      await sendReply({ to: { type: "client", id: other.id }, on: "whatsapp", text: "Your booking is confirmed" });
+      await sendReply({ by: "staff", to: { type: "client", id: other.id }, on: "whatsapp", text: "Your booking is confirmed" });
       ok(sent.at(-1)!.to === "+353870000005", "the client's page sends to the client's number");
       history = [{ id: "own-hist", fromMe: false, at: now - H, text: "Thanks", source: "mobile" }];
       await syncLeadWhatsApp(own.id, { force: true });
@@ -234,7 +234,7 @@ const scratch = makeScratchTenant(SLUG);
       ok(db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, other.id)).all().length === 1, "and the lead's chat never lands on its client");
 
       // ── C: a client with no number ──
-      const bareReply = await sendReply({ to: { type: "client", id: bare.id }, text: "Of course" });
+      const bareReply = await sendReply({ by: "staff", to: { type: "client", id: bare.id }, text: "Of course" });
       ok(bareReply.channel === "whatsapp" && sent.at(-1)!.to === "087 000 0007", "an inbox reply to the numberless client goes to its lead's number");
       ok(db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, bare.id)).all().length === 1, "stored on the client");
 
@@ -246,11 +246,11 @@ const scratch = makeScratchTenant(SLUG);
       ok("added" in bare2Fill && bare2Fill.added === 1 && listed.at(-1) === "353870000010", "the second lead's chat is read from its own number (not throttled by the first)");
       const bare2Row = db.select().from(schema.clientMessages).where(eq(schema.clientMessages.providerMessageId, "bare2-1")).get();
       ok(bare2Row?.clientId === bare.id && bare2Row.viaLeadId === bareLead2.id, "stored on the client, noting the lead whose number wrote");
-      await sendReply({ to: { type: "client", id: bare.id }, text: "Yes, 6pm works" });
+      await sendReply({ by: "staff", to: { type: "client", id: bare.id }, text: "Yes, 6pm works" });
       ok(sent.at(-1)!.to === "087 000 0010", "an inbox reply goes to the number that wrote last");
-      await sendReply({ to: { type: "client", id: bare.id }, on: "whatsapp", text: "See you then" });
+      await sendReply({ by: "staff", to: { type: "client", id: bare.id }, on: "whatsapp", text: "See you then" });
       ok(sent.at(-1)!.to === "087 000 0010", "and so does a send from the client page");
-      await sendReply({ to: { type: "lead", id: bareLead.id }, on: "whatsapp", text: "Hello" });
+      await sendReply({ by: "staff", to: { type: "lead", id: bareLead.id }, on: "whatsapp", text: "Hello" });
       ok(sent.at(-1)!.to === "087 000 0007", "a send from the first lead's page goes to that lead's number");
 
       // A Messenger message from a linked lead of the numberless client.

@@ -290,6 +290,8 @@ async function runTriageBound(
         to: { type: ownerType, id: ownerId },
         text: triage.suggestedReply,
         aiGenerated: true,
+        // Nobody has read the chat: it only sends and stores.
+        by: "automation",
       });
       setAutoReplyStatus(ownerType, messageId, "auto_sent");
       await logActivity(

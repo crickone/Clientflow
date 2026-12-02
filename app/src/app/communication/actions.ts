@@ -11,12 +11,8 @@ import {
   type ConversationDetail,
   type ReplyChannel,
 } from "@/lib/conversation";
-import { setLeadStatus } from "@/lib/leads";
 import { sendReply } from "@/lib/chat";
-import {
-  clearConversationDraft,
-  retriageConversation,
-} from "@/lib/inbox/triagePipeline";
+import { retriageConversation } from "@/lib/inbox/triagePipeline";
 import {
   getEmailMessage,
   listThreadMessages,
@@ -206,15 +202,10 @@ export async function sendInboxMessageAction(
       to: { type: kind, id: contactId },
       text,
       ...(attachments.length ? { attachments } : {}),
+      // Staff replied: read, the suggestion resolved, the lead contacted and rescored (lib/chat).
+      by: "staff",
     });
-    // A human has now replied — resolve any staged AI draft so it doesn't
-    // reappear when the thread reloads. A fresh draft is created on the next
-    // inbound message via triage.
-    clearConversationDraft(kind, contactId);
-    tryMarkConversationRead(kind, contactId, channel);
-    // Mirror the per-contact pages' side effects.
     if (kind === "lead") {
-      setLeadStatus(contactId, "contacted");
       revalidatePath(`/leads/${contactId}`);
       revalidatePath("/leads");
     } else {

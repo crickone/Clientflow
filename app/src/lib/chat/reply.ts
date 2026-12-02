@@ -1,15 +1,18 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { clients } from "@/lib/db/schema";
+import { clients, leadMessages } from "@/lib/db/schema";
+import { boundTenantId, getCurrentTenant } from "@/lib/db/tenant";
 import { attachmentLabel, checkOutgoingSet, type OutgoingFile } from "@/lib/attachments/outgoingModel";
 import { addClientMessage } from "@/lib/clientMessages";
-import { replyTarget, type ReplyChannel } from "@/lib/conversation";
+import { replyTarget, tryMarkConversationRead, type ReplyChannel } from "@/lib/conversation";
+import { clearConversationDraft } from "@/lib/inbox/triagePipeline";
 import { mediaPlaceholder, type MessageMedia } from "@/lib/inbox/mediaModel";
-import { addMessage, getLead } from "@/lib/leads";
-import { conversationOwner, type ChatOwner } from "@/lib/messaging/conversationOwner";
+import { scoreLead } from "@/lib/leadScore";
+import { addMessage, getLead, setLeadStatus } from "@/lib/leads";
+import { conversationOwner, conversationRecords, soleOpenLinkedLead, type ChatOwner } from "@/lib/messaging/conversationOwner";
 import { logActivity } from "@/lib/queries";
 import { dmLabel } from "@/lib/social/dm";
 import type { ChatAddress } from "./transport";
@@ -35,6 +38,14 @@ export interface Reply {
   on?: ReplyOn;
   /** An AI wrote the words with no person in between. Never gets Meta's 7-day human tag. */
   aiGenerated?: boolean;
+  /**
+   * Who replied. Staff (any page) and Adonis: the reply answers the
+   * Conversation, so the follow-ons run (marked read, the waiting suggestion
+   * cleared, an unsent lead-page draft of the same words cleared, the lead
+   * contacted and rescored). An automation (the triage auto-reply, a lead
+   * flow) only sends and stores: nobody has read the chat.
+   */
+  by: "staff" | "adonis" | "automation";
 }
 
 export interface SentReply {
@@ -50,14 +61,18 @@ export interface SentReply {
   storedOn: ChatOwner;
 }
 
-/** The address a reply goes to, and how the activity log names it. Throws a plain reason when there is none. */
-function addressFor(to: ChatOwner, on: ReplyOn): { address: ChatAddress; name: string } {
+/**
+ * The address a reply goes to, the record that address is on (whose number,
+ * or whose DM contact), and how the activity log names the person. Throws a
+ * plain reason when there is none.
+ */
+function addressFor(to: ChatOwner, on: ReplyOn): { address: ChatAddress; of: ChatOwner | null; name: string } {
   const target = replyTarget(to);
   const dm = on === "dm" || (on === "reply" && (target.channel === "messenger" || target.channel === "instagram"));
   if (dm) {
     if (!target.dm) throw new Error("This contact has no Messenger or Instagram conversation.");
-    const { channel, externalId, pageId, window } = target.dm;
-    return { address: { channel, externalId, pageId, window }, name: "" };
+    const { channel, externalId, pageId, window, record } = target.dm;
+    return { address: { channel, externalId, pageId, window }, of: record, name: "" };
   }
   let name: string;
   if (to.type === "lead") {
@@ -70,7 +85,60 @@ function addressFor(to: ChatOwner, on: ReplyOn): { address: ChatAddress; name: s
     name = `${client.firstName} ${client.lastName}`.trim();
   }
   if (!target.phone) throw new Error("No phone number on file for this contact.");
-  return { address: { channel: "whatsapp", phone: target.phone }, name };
+  return { address: { channel: "whatsapp", phone: target.phone }, of: target.phoneOf, name };
+}
+
+/**
+ * The lead card a reply is for: the lead itself; for a client, the lead whose
+ * number or DM contact the reply went to, else the client's one open lead
+ * (still before the visit), else none. The same card rule as a message that
+ * arrives (lib/messaging/conversationOwner soleOpenLinkedLead).
+ */
+function replyLead(to: ChatOwner, of: ChatOwner | null): number | null {
+  if (to.type === "lead") return to.id;
+  if (of?.type === "lead") return of.id;
+  return soleOpenLinkedLead(to.id);
+}
+
+/**
+ * Unsent lead-page drafts (AI-written, never sent) on the person's records
+ * whose words are exactly the reply's: that draft has now gone out, so it is
+ * removed, as the lead page does when it sends a draft. A draft with other
+ * words is left for staff.
+ */
+function clearSentDrafts(to: ChatOwner, text: string): void {
+  const leadIds = conversationRecords(to)
+    .filter((r) => r.type === "lead")
+    .map((r) => r.id);
+  if (leadIds.length === 0 || !text) return;
+  const drafts = db
+    .select({ id: leadMessages.id, content: leadMessages.content })
+    .from(leadMessages)
+    .where(and(inArray(leadMessages.leadId, leadIds), eq(leadMessages.direction, "outbound"), eq(leadMessages.aiGenerated, true), isNull(leadMessages.sentAt)))
+    .all()
+    .filter((d) => d.content.trim() === text);
+  if (drafts.length) db.delete(leadMessages).where(inArray(leadMessages.id, drafts.map((d) => d.id))).run();
+}
+
+/**
+ * What follows a reply from staff or Adonis, whichever page or tool sent it:
+ * the chat is read, the waiting AI suggestion is resolved, a lead-page draft
+ * of the same words is cleared, and the lead is contacted and rescored (so
+ * the new score is on screen when the page refreshes; the ticker catches a
+ * slow one). Never throws: the reply has already gone.
+ */
+async function afterReply(to: ChatOwner, channel: ReplyChannel, text: string, of: ChatOwner | null): Promise<void> {
+  try {
+    clearConversationDraft(to.type, to.id);
+    tryMarkConversationRead(to.type, to.id, channel);
+    clearSentDrafts(to, text);
+    const leadId = replyLead(to, of);
+    if (leadId == null) return;
+    setLeadStatus(leadId, "contacted");
+    await scoreLead(boundTenantId() ?? getCurrentTenant().id, leadId, 3000).catch(() => null);
+  } catch (err) {
+    console.error("[chat] follow-ons after a reply failed:", err);
+  }
 }
 
 type OutboundRow = { content: string; providerMessageId: string | null; status: "sent" | "failed"; media?: MessageMedia[]; error?: string };
@@ -90,7 +158,7 @@ export async function sendReply(reply: Reply): Promise<SentReply> {
   const text = (reply.text ?? "").trim();
   const files = reply.attachments ?? [];
   if (!text && files.length === 0) throw new Error("Message is empty.");
-  const { address, name } = addressFor(reply.to, reply.on ?? "reply");
+  const { address, of, name } = addressFor(reply.to, reply.on ?? "reply");
   if (files.length) {
     const set = checkOutgoingSet(files.map((f) => ({ size: f.bytes.length })), address.channel);
     if (!set.ok) throw new Error(set.error);
@@ -147,6 +215,7 @@ export async function sendReply(reply: Reply): Promise<SentReply> {
   } else {
     await logActivity(`${address.channel}.sent`, `${dmLabel(address.channel)} reply sent`, reply.to.type === "lead" ? { leadId: reply.to.id } : { clientId: reply.to.id });
   }
+  if (reply.by !== "automation") await afterReply(reply.to, address.channel, text, of);
 
   return { ...first, channel: address.channel, failed, failedFiles, storedOn: owner };
 }

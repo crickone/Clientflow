@@ -8,7 +8,6 @@ import { clientActivity, listBookings } from "@/lib/attendance";
 import { activityCutoff } from "@/lib/clientVisits";
 import { listClients } from "@/lib/queries";
 import { sendReply } from "@/lib/chat";
-import { tryMarkConversationRead } from "@/lib/conversation";
 import { tdb, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
@@ -289,8 +288,7 @@ export async function sendClientWhatsappTool(ctx: ToolContext, input: Record<str
   }
 
   try {
-    await sendReply({ to: { type: "client", id: clientId }, on: "whatsapp", text, aiGenerated: true });
-    tryMarkConversationRead("client", clientId, "whatsapp");
+    await sendReply({ to: { type: "client", id: clientId }, on: "whatsapp", text, aiGenerated: true, by: "adonis" });
     return { text: JSON.stringify({ result: `WhatsApp message sent to ${name}.` }) };
   } catch (e) {
     return { text: JSON.stringify({ error: e instanceof Error ? e.message : "Send failed." }) };

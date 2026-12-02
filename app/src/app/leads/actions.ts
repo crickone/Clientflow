@@ -231,6 +231,8 @@ export async function sendLeadWhatsAppAction(
       on: "whatsapp",
       text,
       ...(attachments.length ? { attachments } : {}),
+      // Staff replied: read, the suggestion resolved, the lead contacted and rescored (lib/chat).
+      by: "staff",
     });
     const { failed, failedFiles } = sent;
     // Stored on the client when it owns the lead's chat: the lead page shows that row under its read-through id.
@@ -240,9 +242,6 @@ export async function sendLeadWhatsAppAction(
         .where(eq(leadMessages.id, replaceMessageId))
         .run();
     }
-    tryMarkConversationRead("lead", leadId, "whatsapp");
-    setLeadStatus(leadId, "contacted");
-    await rescore(leadId);
     revalidatePath(`/leads/${leadId}`);
     revalidatePath("/leads");
     return { ok: true, messageId, failed, failedFiles };

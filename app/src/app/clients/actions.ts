@@ -15,7 +15,6 @@ import { sharedContact } from "@/lib/people/samePersonModel";
 import { logActivity } from "@/lib/queries";
 import { fireTrigger } from "@/lib/automations";
 import { sendReply } from "@/lib/chat";
-import { tryMarkConversationRead } from "@/lib/conversation";
 import { loadAttachments } from "@/lib/attachments/load";
 import { forgetImportedPerson } from "@/lib/ghlImport/store";
 import { voidReceiptsForClient } from "@/lib/receipts/store";
@@ -34,8 +33,9 @@ export async function sendClientWhatsAppAction(
       on: "whatsapp",
       text,
       ...(attachments.length ? { attachments } : {}),
+      // Staff replied: read, the suggestion resolved, the client's lead contacted and rescored (lib/chat).
+      by: "staff",
     });
-    tryMarkConversationRead("client", clientId, "whatsapp");
     revalidatePath(`/clients/${clientId}`);
     return { ok: true, messageId, failed, failedFiles };
   } catch (err) {
