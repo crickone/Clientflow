@@ -36,7 +36,7 @@ export interface ConversationSummary {
   needsReply: boolean;
   /** The latest inbound message is newer than the last time staff opened the conversation. */
   unread: boolean;
-  /** A suggested reply is waiting (model Suggestion; only while a reply is owed). */
+  /** A reply is owed and the AI left it to staff: a suggestion waits, or the message was drafted or held (model awaitingStaffReview). */
   aiDraftWaiting: boolean;
   /** A lead row kept off the board (leads.inbox_only): a DM chat, not a lead. Always false for a client. */
   inboxOnly: boolean;
@@ -114,7 +114,7 @@ export function listConversations(): ConversationSummary[] {
       tags: tagsOf(owner.type, owner.id),
       needsReply: state.needsReply,
       unread: state.unread,
-      aiDraftWaiting: state.suggestion != null,
+      aiDraftWaiting: state.awaitingStaffReview,
       inboxOnly: lead?.inboxOnly ?? false,
     });
   }

@@ -71,7 +71,13 @@ assert.equal(state([row("inbound", T, { aiPriority: "bogus" })]).priority, null,
 // ── the suggested reply only while a reply is owed ──
 const drafted = row("inbound", T, { aiSuggestedReply: "Yes, 10am is free.", autoReplyStatus: "drafted" });
 assert.deepEqual(state([drafted]).suggestion, { text: "Yes, 10am is free.", status: "drafted" }, "the AI's reply on the owed message");
-assert.deepEqual(state([{ ...drafted, autoReplyStatus: "held" }]).suggestion, { text: "Yes, 10am is free.", status: "held" }, "held for a human still waits");
+assert.equal(state([{ ...drafted, autoReplyStatus: "held" }]).suggestion, null, "held for a human: no suggestion to approve");
+assert.equal(state([{ ...drafted, autoReplyStatus: "held" }]).awaitingStaffReview, true, "but it still waits for staff");
+assert.equal(state([{ ...drafted, autoReplyStatus: "held" }, row("outbound", T + 1)]).awaitingStaffReview, false, "held, then answered: nothing waits");
+assert.equal(state([{ ...drafted, autoReplyStatus: "held" }, row("outbound", T + 2, { aiGenerated: true, sentAt: null, content: "Draft" })]).suggestion, null, "held: no draft offered either");
+assert.equal(state([drafted]).awaitingStaffReview, true);
+assert.equal(state([{ ...drafted, aiSuggestedReply: "" }]).awaitingStaffReview, true, "drafted with no words still counts, as before");
+assert.equal(state([row("inbound", T)]).awaitingStaffReview, false, "no AI reply: nothing for review");
 assert.equal(state([drafted, row("outbound", T + 1)]).suggestion, null, "answered: no suggestion");
 assert.equal(state([{ ...drafted, autoReplyStatus: "approved" }]).suggestion, null, "a resolved suggestion");
 assert.equal(state([{ ...drafted, autoReplyStatus: "auto_sent" }, row("outbound", T + 1, { aiGenerated: true })]).suggestion, null, "auto-sent: answered");

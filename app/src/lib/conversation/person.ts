@@ -96,7 +96,7 @@ export interface ConversationDetail {
   aiPriority: Priority | null;
   aiSummary: string | null;
   sensitive: boolean;
-  /** The suggested reply waiting for staff, only while a reply is owed. */
+  /** The suggested reply staff can approve and send, only while a reply is owed; never on a held (sensitive) message. */
   draft: { text: string; status: string } | null;
   /** True when the latest inbound message exists but was never triaged (AI failed at ingestion). */
   untriaged: boolean;

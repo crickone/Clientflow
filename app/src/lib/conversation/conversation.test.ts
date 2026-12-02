@@ -55,7 +55,7 @@ const scratch = makeScratchTenant(SLUG);
       const s = conv.conversationState({ type: c.kind, id: c.contactId });
       ok(s.owner.type === c.kind && s.owner.id === c.contactId, `${label}: ${c.name} is its own owner`);
       ok(
-        s.needsReply === c.needsReply && s.unread === c.unread && s.priority === c.aiPriority && (s.suggestion != null) === c.aiDraftWaiting,
+        s.needsReply === c.needsReply && s.unread === c.unread && s.priority === c.aiPriority && s.awaitingStaffReview === c.aiDraftWaiting,
         `${label}: ${c.name}: the state and the list agree`,
       );
     }
@@ -115,6 +115,13 @@ const scratch = makeScratchTenant(SLUG);
       // The linked lead's own email stays on its lead page.
       db.insert(schema.leadMessages).values({ leadId: linked.id, direction: "outbound", channel: "email", content: "Welcome pack", sentAt: at(8), createdAt: at(8) }).run();
 
+      // A sensitive message the AI held for staff.
+      const held = lead("Held", { phone: "087 000 0108" });
+      db.insert(schema.leadMessages).values({
+        leadId: held.id,
+        ...wa("inbound", 2, "I want a refund", { aiSensitive: true, aiSuggestedReply: "Sorry to hear that.", autoReplyStatus: "held", aiTriagedAt: at(2) }),
+      }).run();
+
       // Spam: unread, but not in the people pile.
       const spam = lead("Spam", { phone: "087 000 0106" });
       db.insert(schema.leadMessages).values({ leadId: spam.id, ...wa("inbound", 1, "Cheap followers", { aiCategory: "spam" }) }).run();
@@ -150,9 +157,12 @@ const scratch = makeScratchTenant(SLUG);
       ok(conv.conversationDetail({ type: "lead", id: answered.id })!.draft === null && !row("lead", answered.id).aiDraftWaiting, "answered: no suggestion");
       const draftDetail = conv.conversationDetail({ type: "lead", id: drafted.id })!;
       ok(draftDetail.draft?.status === "draft" && draftDetail.draft.text === "Thanks for asking about prices." && row("lead", drafted.id).aiDraftWaiting, "an unsent draft after their message waits");
+      const heldDetail = conv.conversationDetail({ type: "lead", id: held.id })!;
+      ok(heldDetail.draft === null && heldDetail.sensitive, "held (sensitive): the pane offers no suggestion to approve and send");
+      ok(conv.conversationState({ type: "lead", id: held.id }).suggestion === null && row("lead", held.id).aiDraftWaiting, "held: no suggestion, but the list still counts it as waiting for staff");
       const today = getTodayCounts({ tenantId: scratch.tid, withSales: false });
-      ok(today.draftsToApprove === list.filter((c) => c.aiDraftWaiting).length && today.draftsToApprove === 3, "Adonis's drafts to approve: the same suggestions");
-      ok(today.leadsWaiting === 3, "Adonis's leads waiting: lead conversations that owe a reply");
+      ok(today.draftsToApprove === list.filter((c) => c.aiDraftWaiting).length && today.draftsToApprove === 4, "Adonis's drafts to approve: the list's count, held included");
+      ok(today.leadsWaiting === 4, "Adonis's leads waiting: lead conversations that owe a reply");
 
       // ── one person, each message once ──
       ok(!list.some((c) => c.kind === "lead" && c.contactId === linked.id), "no separate conversation for the linked lead");

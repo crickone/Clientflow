@@ -47,11 +47,12 @@ export function isRealMessage(m: { direction: string; channel: string | null; ai
 export type Priority = "high" | "normal" | "low";
 
 /**
- * A suggested reply waiting for staff: the AI's reply on the message being
- * answered (status "drafted", or "held" when it was flagged sensitive), else an
- * unsent AI draft written after that message (status "draft").
+ * A suggested reply staff can approve and send: the AI's reply on the message
+ * being answered (status "drafted"), else an unsent AI draft written after that
+ * message (status "draft"). A message the AI held (flagged sensitive) never has
+ * one: staff handle it personally.
  */
-export type Suggestion = { text: string; status: "drafted" | "held" | "draft" };
+export type Suggestion = { text: string; status: "drafted" | "draft" };
 
 export interface StateOf<T> {
   /** The latest row of any kind. */
@@ -65,8 +66,14 @@ export interface StateOf<T> {
   unread: boolean;
   /** The AI's priority on the message being answered, only while a reply is owed. */
   priority: Priority | null;
-  /** Only while a reply is owed. */
+  /** Only while a reply is owed, never on a held message. */
   suggestion: Suggestion | null;
+  /**
+   * A reply is owed and the AI left it to staff: a suggestion is waiting, or
+   * the owed message was drafted or held. What the inbox list and Adonis's
+   * "drafts to approve" count.
+   */
+  awaitingStaffReview: boolean;
 }
 
 const PRIORITIES = new Set(["high", "normal", "low"]);
@@ -92,9 +99,9 @@ export function conversationStateOf<T extends StateRow>(rows: readonly T[], read
   const inboundAt = ms(lastInbound?.createdAt);
   const floor = Math.max(ms(readAt) ?? -Infinity, ms(since) ?? -Infinity);
   let suggestion: Suggestion | null = null;
-  if (needsReply && lastReal) {
-    const status = lastReal.autoReplyStatus;
-    if (lastReal.aiSuggestedReply && (status === "drafted" || status === "held")) {
+  const status = needsReply ? lastReal?.autoReplyStatus : null;
+  if (needsReply && lastReal && status !== "held") {
+    if (lastReal.aiSuggestedReply && status === "drafted") {
       suggestion = { text: lastReal.aiSuggestedReply, status };
     } else {
       const draft = rows.slice(lastRealAt + 1).filter((r) => isUnsentDraft(r) && !!r.content).at(-1);
@@ -110,6 +117,7 @@ export function conversationStateOf<T extends StateRow>(rows: readonly T[], read
     unread: inboundAt != null && inboundAt > floor,
     priority: needsReply && p && PRIORITIES.has(p) ? (p as Priority) : null,
     suggestion,
+    awaitingStaffReview: suggestion != null || status === "drafted" || status === "held",
   };
 }
 
