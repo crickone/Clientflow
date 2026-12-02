@@ -160,7 +160,7 @@ export function linkedLeadCount(clientId: number): number {
 }
 
 /** A record's phone number as stored, or null when it has none (or is gone). */
-export function recordPhone(record: ChatOwner): string | null {
+function recordPhone(record: ChatOwner): string | null {
   const row =
     record.type === "lead"
       ? db.select({ phone: schema.leads.phone }).from(schema.leads).where(eq(schema.leads.id, record.id)).get()
@@ -190,7 +190,7 @@ export function conversationPhone(record: ChatOwner): string | null {
  * conversation: a lead row's lead, a client row's via-lead, else the client.
  * Null when nobody has written on WhatsApp.
  */
-export function lastWhatsAppWriter(record: ChatOwner): ChatOwner | null {
+function lastWhatsAppWriter(record: ChatOwner): ChatOwner | null {
   let latest: { at: number; writer: ChatOwner } | null = null;
   for (const r of conversationRecords(record)) {
     const row =

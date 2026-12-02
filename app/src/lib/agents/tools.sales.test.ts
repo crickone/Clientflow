@@ -22,7 +22,7 @@ import path from "node:path";
 import { eq } from "drizzle-orm";
 
 // tools.sales.ts -> @/lib/db/tenant (react `cache`, next/headers) and,
-// separately, -> @/lib/leads / @/lib/pipeline/stage / @/lib/whatsapp/send /
+// separately, -> @/lib/leads / @/lib/pipeline/stage / @/lib/chat /
 // @/lib/ai/draftFollowup -> @/lib/db (the ambient `db` proxy, index.ts) ->
 // @/lib/tenants -> @/lib/auth -> `next/navigation`. Same two-part shim as
 // context.test.ts, for the same reason: under the runner's
