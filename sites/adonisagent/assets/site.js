@@ -6,14 +6,13 @@
   const $ = (selector) => root.querySelector(selector);
   const $$ = (selector) => [...root.querySelectorAll(selector)];
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
   let paused = reduced.matches;
+
   const track = (event, details = {}) => {
-    // Integration hook only. No analytics service or personal details sent.
     root.dispatchEvent(new CustomEvent('adonis:conversion', { bubbles: true, detail: { event, ...details } }));
   };
 
-  // Content stays readable if scripting fails or is disabled.
+  // Progressive scroll reveal; readable immediately if scripting is disabled.
   if ('IntersectionObserver' in window) {
     const observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
@@ -22,77 +21,101 @@
           observer.unobserve(entry.target);
         }
       });
-    }, { threshold: 0.07, rootMargin: '0px 0px 35px 0px' });
+    }, { threshold: 0.06, rootMargin: '0px 0px 30px 0px' });
     $$('[data-reveal]').forEach((element) => observer.observe(element));
     root.classList.add('motion-ready');
   }
+
   const motionButton = $('.motion-toggle');
   function applyMotionPreference() {
+    if (!motionButton) return;
     root.classList.toggle('motion-paused', paused);
     motionButton.setAttribute('aria-pressed', String(paused));
-    motionButton.innerHTML = paused ? 'Resume motion <span aria-hidden="true">▷</span>' : 'Pause motion <span aria-hidden="true">Ⅱ</span>';
+    motionButton.textContent = reduced.matches ? 'Reduced motion' : paused ? 'Resume motion' : 'Pause motion';
     motionButton.disabled = reduced.matches;
-    if (reduced.matches) motionButton.textContent = 'Reduced motion';
   }
   applyMotionPreference();
-  motionButton.addEventListener('click', () => { paused = !paused; applyMotionPreference(); });
+  motionButton?.addEventListener('click', () => { paused = !paused; applyMotionPreference(); });
   reduced.addEventListener('change', () => { paused = reduced.matches; applyMotionPreference(); });
 
+  // Mobile menu
   const menuButton = $('.menu-toggle');
   const mobileNav = $('#mobile-nav');
   function closeMenu(restoreFocus = false) {
+    if (!mobileNav || !menuButton) return;
     mobileNav.hidden = true;
     menuButton.setAttribute('aria-expanded', 'false');
     menuButton.setAttribute('aria-label', 'Open navigation');
     if (restoreFocus) menuButton.focus();
   }
-  menuButton.addEventListener('click', () => {
+  menuButton?.addEventListener('click', () => {
     const opening = mobileNav.hidden;
     mobileNav.hidden = !opening;
     menuButton.setAttribute('aria-expanded', String(opening));
     menuButton.setAttribute('aria-label', opening ? 'Close navigation' : 'Open navigation');
   });
-  mobileNav.addEventListener('click', (event) => { if (event.target.closest('a')) closeMenu(); });
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !mobileNav.hidden) closeMenu(true); });
+  mobileNav?.addEventListener('click', (event) => { if (event.target.closest('a')) closeMenu(); });
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && mobileNav && !mobileNav.hidden) closeMenu(true); });
   document.addEventListener('click', (event) => { if (!event.target.closest('.site-header')) closeMenu(); });
-  window.matchMedia('(min-width: 601px)').addEventListener('change', (event) => { if (event.matches) closeMenu(); });
+  window.matchMedia('(min-width: 721px)').addEventListener('change', (event) => { if (event.matches) closeMenu(); });
 
+  // Interactive single-agent workflow preview
   const scenarios = {
     sales: {
-      label: 'YOUR SALES AGENT', title: ['A new enquiry.', 'A reply in your words.'],
-      description: 'Every enquiry lands in one pipeline. Adonis drafts the reply from that client’s own history with you, and you read it before it sends.',
-      steps: ['Enquiry lands', 'Reply drafted', 'You approve it'],
-      heading: 'Your next opportunity', status: 'Ready to review', avatar: 'JD', person: 'Jamie D.', meta: 'New enquiry · Website',
-      incoming: '“I’d love to try a class. What’s the best way to get started?”', agent: 'Sales agent',
-      response: 'A welcome, a note on which class suits a beginner, and an invitation to book it.',
-      chips: ['Personalised reply', 'Client context included']
+      label: 'ENQUIRIES & INBOX',
+      title: ['A new enquiry.', 'A reply in your words.'],
+      description: 'Every WhatsApp, Instagram DM, Messenger and website enquiry lands in one person-centred inbox. Adonis drafts a tailored reply from their history and waits for your sign-off.',
+      steps: ['Enquiry arrives', 'Adonis drafts the reply', 'You approve in one click'],
+      heading: 'Priority enquiry',
+      status: 'Ready to approve',
+      avatar: 'JD',
+      person: 'Jamie D.',
+      meta: 'New enquiry · WhatsApp',
+      incoming: '“I’d love to try a session this week. What’s the best way to get started?”',
+      agent: 'Adonis · Enquiry response',
+      response: 'A plain, warm welcome in your business voice, a clear intro option, and one concrete next step to book.',
+      chips: ['Personalised reply', 'History included', 'Approve before send']
     },
     marketing: {
-      label: 'YOUR MARKETING AGENT', title: ['One brief in.', 'A week of posts out.'],
-      description: 'Give Adonis a one-line brief. Get a campaign outline, an email and designed posts, all in your brand, all waiting for your approval.',
-      steps: ['Send the brief', 'Review the direction', 'Approve the assets'],
-      heading: 'Your next campaign', status: 'Draft for review', avatar: 'YOU', person: 'Your campaign brief', meta: 'Marketing · New project',
-      incoming: '“Help me plan a campaign for our new beginner strength programme.”', agent: 'Marketing agent',
-      response: 'A campaign outline, a welcome email and a week of posts, all built around the first session.',
-      chips: ['Campaign outline', 'Email & social drafts']
+      label: 'CAMPAIGNS & CONTENT',
+      title: ['One brief in.', 'A full campaign kit out.'],
+      description: 'Give Adonis a short brief. It prepares the campaign plan, offer landing page, emails, designed social posts and Meta ad drafts — all in your brand and waiting for approval.',
+      steps: ['Share the offer brief', 'Review each asset', 'Approve to launch & schedule'],
+      heading: 'Seasonal campaign kit',
+      status: 'Assets drafted',
+      avatar: 'YOU',
+      person: 'Your campaign brief',
+      meta: 'Growth · Full campaign kit',
+      incoming: '“Build a campaign for our beginner intro offer starting next Monday.”',
+      agent: 'Adonis · Campaign kit',
+      response: 'Landing page with Stripe checkout, three follow-up emails, designed carousels and a dedicated leads pipeline — ready for review.',
+      chips: ['Landing page + Stripe', 'Designed posts', 'Meta ad draft']
     },
     operations: {
-      label: 'YOUR OPERATIONS AGENT', title: ['What needs you today,', 'in one answer.'],
-      description: 'Ask what needs you today. Adonis pulls the classes, the bookings and the follow-ups into one answer, without you opening anything else.',
-      steps: ['Ask about the day', 'See it pulled together', 'Pick the next thing'],
-      heading: 'A clearer picture', status: 'Overview prepared', avatar: 'YOU', person: 'Your morning check-in', meta: 'Operations · Daily overview',
-      incoming: '“Help me get a clear picture of what needs my attention today.”', agent: 'Operations agent',
-      response: 'Your schedule, the bookings that need chasing, and what to deal with first.',
-      chips: ['Your own data', 'One answer']
+      label: 'SCHEDULE & RETENTION',
+      title: ['What needs you today,', 'in one brief.'],
+      description: 'Open Adonis to see waiting enquiries, open slots, recent no-shows and quiet clients — with concrete drafts ready to approve from one screen.',
+      steps: ['Open Morning Brief', 'Pick the priority card', 'Approve the recovery action'],
+      heading: 'Morning operations brief',
+      status: 'Overview ready',
+      avatar: 'YOU',
+      person: 'Daily check-in',
+      meta: 'Operations · Connected business map',
+      incoming: '“Show what needs attention today and who we should invite into open slots.”',
+      agent: 'Adonis · Morning brief',
+      response: 'Waiting enquiries ranked first, open slots paired with warm bundle holders, and personalised win-back drafts ready to approve.',
+      chips: ['Connected map', 'Open slots matched', 'One-click approve']
     }
   };
+
   const tabs = $$('[data-scenario]');
   let selected = 'sales';
   let activeTransition;
-  const setText = (id, text) => { $(id).textContent = text; };
+  const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+
   function selectScenario(key, focus = false) {
     if (!scenarios[key]) return;
-    if (focus) tabs.find((tab) => tab.dataset.scenario === key).focus();
+    if (focus) tabs.find((tab) => tab.dataset.scenario === key)?.focus();
     if (selected === key) return;
     selected = key;
     const render = () => {
@@ -102,17 +125,24 @@
         tab.setAttribute('aria-selected', String(active));
         tab.tabIndex = active ? 0 : -1;
       });
-      $('#workflow-panel').setAttribute('aria-labelledby', `tab-${key}`);
+      $('#workflow-panel')?.setAttribute('aria-labelledby', `tab-${key}`);
       setText('#workflow-label', scene.label);
-      $('#workflow-title').replaceChildren(document.createTextNode(scene.title[0]), document.createElement('br'), document.createTextNode(scene.title[1]));
+      const titleEl = $('#workflow-title');
+      if (titleEl) titleEl.replaceChildren(document.createTextNode(scene.title[0]), document.createElement('br'), document.createTextNode(scene.title[1]));
       setText('#workflow-description', scene.description);
-      $('#workflow-steps').replaceChildren(...scene.steps.map((text, index) => {
+      $('#workflow-steps')?.replaceChildren(...scene.steps.map((text, index) => {
         const span = document.createElement('span');
-        const marker = document.createElement('i'); marker.textContent = String(index + 1);
-        span.append(marker, document.createTextNode(text)); return span;
+        const marker = document.createElement('i');
+        marker.textContent = String(index + 1);
+        span.append(marker, document.createTextNode(text));
+        return span;
       }));
       ['heading', 'status', 'avatar', 'person', 'meta', 'incoming', 'agent', 'response'].forEach((field) => setText(`#preview-${field}`, scene[field]));
-      $('#preview-chips').replaceChildren(...scene.chips.map((text) => { const span = document.createElement('span'); span.textContent = text; return span; }));
+      $('#preview-chips')?.replaceChildren(...scene.chips.map((text) => {
+        const span = document.createElement('span');
+        span.textContent = text;
+        return span;
+      }));
     };
     if (document.startViewTransition && !paused) {
       activeTransition?.skipTransition();
@@ -121,6 +151,7 @@
     } else render();
     track('workflow_view', { workflow: key });
   }
+
   tabs.forEach((tab, index) => {
     tab.addEventListener('click', () => selectScenario(tab.dataset.scenario));
     tab.addEventListener('keydown', (event) => {
@@ -133,24 +164,45 @@
     });
   });
 
-  // Native dialogs provide Escape, focus containment and focus restoration.
+  // Native dialogs (Escape, focus trap, focus restoration)
   const demo = $('#demo-dialog');
   const privacy = $('#privacy-dialog');
   const form = $('#demo-form');
+  const heroForm = $('#hero-preview-form');
   let submissionPending = false;
   let entrySource = 'direct';
+
   function syncScrollLock() {
     document.documentElement.classList.toggle('adonis-dialog-open', !!root.querySelector('dialog[open]'));
   }
+
+  function openDemoDialog(source, prefillBusiness = '') {
+    if (!demo) return;
+    entrySource = source || 'unknown';
+    const bizInput = $('#demo-business');
+    if (bizInput && prefillBusiness.trim()) bizInput.value = prefillBusiness.trim();
+    demo.showModal();
+    syncScrollLock();
+    track('demo_open', { source: entrySource });
+  }
+
+  heroForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const val = $('#hero-business-input')?.value || '';
+    openDemoDialog('hero', val);
+  });
+
   $$('[data-demo]').forEach((link) => link.addEventListener('click', (event) => {
     event.preventDefault();
-    entrySource = link.dataset.source || 'unknown';
-    demo.showModal(); syncScrollLock();
-    track('demo_open', { source: entrySource });
+    openDemoDialog(link.dataset.source || 'unknown');
   }));
+
   $$('[data-privacy]').forEach((link) => link.addEventListener('click', (event) => {
-    event.preventDefault(); privacy.showModal(); syncScrollLock();
+    event.preventDefault();
+    privacy?.showModal();
+    syncScrollLock();
   }));
+
   $$('dialog').forEach((dialog) => {
     dialog.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => dialog.close()));
     dialog.addEventListener('close', syncScrollLock);
@@ -159,7 +211,8 @@
       if (event.target === dialog && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)) dialog.close();
     });
   });
-  form.addEventListener('submit', async (event) => {
+
+  form?.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (submissionPending || !form.reportValidity()) return;
     submissionPending = true;
@@ -210,60 +263,17 @@
     }
   });
 
-  // Animate only while needed. Preserve native scrolling and the system cursor.
-  const aura = $('.cursor-aura');
-  let pointerFrame = 0;
-  let pointerX = 0, pointerY = 0;
-  root.addEventListener('pointermove', (event) => {
-    if (!finePointer.matches || paused) return;
-    pointerX = event.clientX; pointerY = event.clientY;
-    if (pointerFrame) return;
-    pointerFrame = requestAnimationFrame(() => {
-      aura.style.transform = `translate3d(${pointerX}px,${pointerY}px,0)`;
-      aura.style.opacity = '1'; pointerFrame = 0;
-    });
-  }, { passive: true });
-  root.addEventListener('pointerover', (event) => { aura.classList.toggle('over-control', !!event.target.closest('a,button,summary')); });
-  root.addEventListener('pointerleave', () => { aura.style.opacity = '0'; });
-  $$('[data-magnetic]').forEach((element) => {
-    element.addEventListener('pointermove', (event) => {
-      if (!finePointer.matches || paused) return;
-      const box = element.getBoundingClientRect();
-      const x = (event.clientX - box.left - box.width / 2) * .08;
-      const y = (event.clientY - box.top - box.height / 2) * .12;
-      element.style.translate = `${x}px ${y}px`;
-    }, { passive: true });
-    element.addEventListener('pointerleave', () => { element.style.translate = '0px 0px'; });
-  });
+  // Scroll header & reading bar
   const progress = $('.reading-progress');
   const header = $('.site-header');
-  const art = $('.sculpture-track');
   let scrollFrame = 0;
   function updateScroll() {
     scrollFrame = 0;
     const max = document.documentElement.scrollHeight - window.innerHeight;
-    header.classList.toggle('is-scrolled', window.scrollY > 60);
-    progress.style.transform = `scaleX(${max > 0 ? Math.min(1, window.scrollY / max) : 0})`;
-    if (!paused && finePointer.matches && window.scrollY < window.innerHeight) {
-      art.style.translate = `0 ${window.scrollY * .08}px`;
-    } else art.style.translate = '';
+    header?.classList.toggle('is-scrolled', window.scrollY > 40);
+    if (progress) progress.style.transform = `scaleX(${max > 0 ? Math.min(1, window.scrollY / max) : 0})`;
   }
   window.addEventListener('scroll', () => { if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScroll); }, { passive: true });
   window.addEventListener('resize', () => { if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScroll); }, { passive: true });
   updateScroll();
-
-  // Stop ambient work when it cannot be seen.
-  const sculpture = $('.sculpture');
-  let heroVisible = true;
-  const setAmbientState = () => {
-    sculpture.style.animationPlayState = heroVisible && !document.hidden ? 'running' : 'paused';
-  };
-  if ('IntersectionObserver' in window) {
-    const heroObserver = new IntersectionObserver(([entry]) => {
-      heroVisible = entry.isIntersecting;
-      setAmbientState();
-    });
-    heroObserver.observe($('.hero'));
-  }
-  document.addEventListener('visibilitychange', setAmbientState);
 })();

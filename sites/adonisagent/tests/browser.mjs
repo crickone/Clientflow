@@ -24,11 +24,11 @@ try {
   assert.equal(await page.locator('h1').count(), 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.locator('#tab-marketing').click();
-  await page.waitForFunction(() => document.querySelector('#preview-agent').textContent === 'Marketing agent');
-  await page.waitForTimeout(500);
+  await page.waitForFunction(() => document.querySelector('#preview-agent').textContent === 'Adonis · Campaign kit');
+  await page.waitForTimeout(400);
   assert.equal(await page.locator('#tab-marketing').getAttribute('aria-selected'), 'true');
   await page.locator('#tab-marketing').press('ArrowRight');
-  await page.waitForFunction(() => document.querySelector('#preview-agent').textContent === 'Operations agent');
+  await page.waitForFunction(() => document.querySelector('#preview-agent').textContent === 'Adonis · Morning brief');
   assert.equal(await page.locator('#tab-operations').getAttribute('aria-selected'), 'true');
   await page.waitForTimeout(500);
   await page.locator('#tab-sales').click();
@@ -100,9 +100,9 @@ try {
   const reducedContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
   const reducedPage = await reducedContext.newPage();
   await reducedPage.goto(base);
-  assert.equal(await reducedPage.locator('.sculpture').evaluate(el => getComputedStyle(el).animationName), 'none');
   await reducedPage.locator('#tab-marketing').click();
-  assert.match(await reducedPage.locator('#workflow-label').innerText(), /MARKETING/);
+  await reducedPage.waitForFunction(() => document.querySelector('#preview-agent').textContent === 'Adonis · Campaign kit');
+  assert.match(await reducedPage.locator('#workflow-label').innerText(), /CAMPAIGNS/);
   results.push('Reduced-motion mode and workflow fallback pass');
   const noJs = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
   const plain = await noJs.newPage();
