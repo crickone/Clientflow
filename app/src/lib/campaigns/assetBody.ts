@@ -81,6 +81,27 @@ export interface ParsedLandingBody {
   metaDescription: string;
 }
 
+export type GooglePostType = "OFFER" | "STANDARD";
+export type GooglePostCtaType = "BOOK" | "LEARN_MORE" | "SIGN_UP" | "ORDER" | "CALL";
+
+export interface ParsedGooglePostBody {
+  /** Native Google Business Profile post type: OFFER (with campaign dates) or STANDARD update. */
+  topicType: GooglePostType;
+  /** Short Offer/Update headline (<= 58 chars — Google's Offer title cap). */
+  title: string;
+  /** Google post body (front-loaded with offer + service + location, no hashtags, <= 1500 chars). */
+  summary: string;
+  /** Call-to-action button on Google Search & Maps. */
+  ctaType: GooglePostCtaType;
+  /** Real clinic photograph URL chosen from the site/library, or null. */
+  imageUrl: string | null;
+  /** Optional short terms line for Offer posts. */
+  terms: string;
+  /** Populated once published to Google Business Profile via API. */
+  publishedUrl: string | null;
+  publishedAt: string | null;
+}
+
 function asString(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
 }
@@ -209,4 +230,49 @@ export function landingGaps(b: ParsedLandingBody): string[] {
   if (!b.metaTitle.trim()) gaps.push("a metaTitle");
   if (!b.metaDescription.trim()) gaps.push("a metaDescription");
   return gaps;
+}
+
+const VALID_GBP_CTAS: readonly GooglePostCtaType[] = ["BOOK", "LEARN_MORE", "SIGN_UP", "ORDER", "CALL"];
+
+/**
+ * Parse a `google_post` asset's stored/model-output JSON into structured data
+ * for both the Google Business Profile preview card and the live GBP API publisher.
+ * Total (never throws): returns `null` for malformed JSON or missing summary.
+ */
+export function parseGooglePostBody(raw: string): ParsedGooglePostBody | null {
+  const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  let value: unknown;
+  try {
+    value = JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+
+  const obj = value as Record<string, unknown>;
+  const summary = asString(obj.summary || obj.body || obj.text);
+  if (!summary) return null;
+
+  const rawType = asString(obj.topicType).toUpperCase();
+  const topicType: GooglePostType = rawType === "OFFER" ? "OFFER" : "STANDARD";
+
+  const rawCta = asString(obj.ctaType || obj.cta).toUpperCase().replace(/\s+/g, "_");
+  const ctaType: GooglePostCtaType = (VALID_GBP_CTAS as readonly string[]).includes(rawCta)
+    ? (rawCta as GooglePostCtaType)
+    : "BOOK";
+
+  const imageUrl = asString(obj.imageUrl) || null;
+  const publishedUrl = asString(obj.publishedUrl) || null;
+  const publishedAt = asString(obj.publishedAt) || null;
+
+  return {
+    topicType,
+    title: asString(obj.title).slice(0, 58),
+    summary,
+    ctaType,
+    imageUrl,
+    terms: asString(obj.terms),
+    publishedUrl,
+    publishedAt,
+  };
 }

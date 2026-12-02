@@ -31,7 +31,7 @@ mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
 
 const requireLocal = createRequire(import.meta.url);
 
-type Kind = "offer" | "blog" | "social" | "email" | "ad_copy" | "video_script";
+type Kind = "offer" | "blog" | "social" | "google_post" | "email" | "ad_copy" | "video_script";
 type Status = "pending" | "drafted" | "approved";
 type Fixture = { kind: Kind; status: Status; externalKind: string | null; externalId: number | null };
 
@@ -53,6 +53,7 @@ type Fixture = { kind: Kind; status: Status; externalKind: string | null; extern
   const approvedOffer: Fixture = { kind: "offer", status: "approved", externalKind: null, externalId: null };
   const approvedAdCopy: Fixture = { kind: "ad_copy", status: "approved", externalKind: null, externalId: null };
   const approvedStaticAds: Fixture = { kind: "ad_copy", status: "approved", externalKind: "ad_creative", externalId: 4 };
+  const approvedGooglePost: Fixture = { kind: "google_post", status: "approved", externalKind: null, externalId: null };
   const approvedVideoScript: Fixture = { kind: "video_script", status: "approved", externalKind: null, externalId: null };
 
   // ── the honest-launch rule: only "blog" ever publishes ──
@@ -63,6 +64,7 @@ type Fixture = { kind: Kind; status: Status; externalKind: string | null; extern
 
   // ── no external home by design: always skip, regardless of status ──
   check('approved offer (no external link by design) -> "skip"', launchActionFor(approvedOffer) === "skip");
+  check('approved google_post (handled by dedicated GBP launch step) -> "skip"', launchActionFor(approvedGooglePost) === "skip");
   check('approved ad_copy with no linked ad_creative -> "skip"', launchActionFor(approvedAdCopy) === "skip");
   check('approved video_script (no external link by design) -> "skip"', launchActionFor(approvedVideoScript) === "skip");
 

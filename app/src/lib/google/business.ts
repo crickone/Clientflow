@@ -11,6 +11,7 @@ import { decryptToken, encryptToken } from "@/lib/google/tokenCrypto";
 import { refreshAccessToken } from "@/lib/google/oauth";
 import {
   API,
+  buildCampaignGooglePost,
   buildLocalPost,
   dailyMetricsUrl,
   gaChannelBody,
@@ -25,6 +26,7 @@ import {
   parseScRows,
   parseScSites,
   scQueryBody,
+  type CampaignGooglePostInput,
   type DailySeries,
 } from "@/lib/google/businessApi";
 
@@ -367,6 +369,22 @@ export async function postToGoogle(tenantId: number, input: { caption: string; i
   const c = need(getGoogleBusinessConnection(tenantId), "profile");
   const profile = getBusinessProfileForTenant(tenantId);
   const body = buildLocalPost({ caption: input.caption, imageUrl: input.imageUrl, phone: profile.phone || null, websiteUrl: profile.website || null });
+  const res = await g<{ name?: string; searchUrl?: string }>(tenantId, API.localPosts(c.accountName!, c.locationName!), { body });
+  return res.searchUrl ?? res.name ?? "posted";
+}
+
+/** Publish a dedicated campaign Offer or Update post to Google Business Profile. */
+export async function postCampaignToGoogle(
+  tenantId: number,
+  input: Omit<CampaignGooglePostInput, "phone">,
+): Promise<string> {
+  const c = need(getGoogleBusinessConnection(tenantId), "profile");
+  const profile = getBusinessProfileForTenant(tenantId);
+  const body = buildCampaignGooglePost({
+    ...input,
+    ctaUrl: input.ctaUrl || profile.website || null,
+    phone: profile.phone || null,
+  });
   const res = await g<{ name?: string; searchUrl?: string }>(tenantId, API.localPosts(c.accountName!, c.locationName!), { body });
   return res.searchUrl ?? res.name ?? "posted";
 }

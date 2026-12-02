@@ -8,8 +8,18 @@ import type { CampaignAsset } from "@/lib/db/schema";
 import { getBlogPost } from "@/lib/blog/posts";
 import { setPublishState } from "@/lib/cms/blog";
 import { getCampaign as getEmailCampaign } from "@/lib/marketing/campaigns";
+import { isGoogleProfileConnected, postCampaignToGoogle } from "@/lib/google/business";
+import { getAppBaseUrl } from "@/lib/appUrl";
 
-import { findApprovedLandingAsset, getCampaign, getCampaignLandingUrl, listAssets, setCampaignStatus } from "./store";
+import { parseGooglePostBody } from "./assetBody";
+import {
+  findApprovedLandingAsset,
+  getCampaign,
+  getCampaignLandingUrl,
+  listAssets,
+  setCampaignStatus,
+  updateAssetBody,
+} from "./store";
 
 /**
  * Launch (Campaign Engine Slice 1, Task 5): the final step of the
@@ -137,6 +147,7 @@ export function launchActionFor(
       return "queue";
     case "offer":
     case "landing_page":
+    case "google_post":
     case "video_script":
       return "skip";
     default: {
@@ -210,16 +221,76 @@ function queueAdCreative(asset: CampaignAsset): LaunchItem {
 }
 
 /**
- * Launch a "ready" campaign: publish what can honestly publish (blog),
- * queue what can't yet (email, social), surface the live landing page's URL
- * (if the campaign has an approved one) and skip the rest, then flip the
- * campaign to "active". Returns the truthful {published, queued} summary —
- * see this file's header comment for the full per-kind reasoning. Async
- * (unlike every other function in this file) solely because resolving the
- * landing URL needs `getCampaignLandingUrl`'s `listSites()` read
- * (@/lib/cms/sites) — everything else here stays synchronous better-sqlite3.
+ * Resolve a clinic photo URL stored on a Google Business post (`/sites/...` or
+ * `https://...`) into a publicly fetchable HTTPS URL for Google's servers.
  */
-export async function launchCampaign(campaignId: number): Promise<LaunchResult> {
+function resolvePublicGoogleImageUrl(imageUrl: string | null): string | null {
+  if (!imageUrl) return null;
+  const clean = imageUrl.trim();
+  if (!clean) return null;
+  if (/^https:\/\//i.test(clean)) return clean;
+  if (clean.startsWith("/")) {
+    const base = getAppBaseUrl();
+    if (/^https:\/\//i.test(base)) return `${base}${clean}`;
+  }
+  return null;
+}
+
+/**
+ * Publish one campaign Google Business Profile post to Google Search & Maps
+ * and record `publishedUrl` + `publishedAt` back onto the asset JSON body.
+ */
+export async function publishGooglePostAsset(
+  asset: CampaignAsset,
+  campaign: { slug: string; startsOn: string | null; endsOn: string | null },
+  tenantId: number,
+): Promise<{ ok: true; publishedUrl: string } | { ok: false; error: string }> {
+  const parsed = parseGooglePostBody(asset.body);
+  if (!parsed) return { ok: false, error: "Google Business post copy could not be read." };
+  if (!isGoogleProfileConnected(tenantId)) {
+    return {
+      ok: false,
+      error: "Connect Google Business Profile first (Settings > Integrations > Google).",
+    };
+  }
+  const landingUrl = await getCampaignLandingUrl(campaign.slug).catch(() => null);
+  const ctaUrl = landingUrl && /^https:\/\//i.test(landingUrl) ? landingUrl : null;
+  const imageUrl = resolvePublicGoogleImageUrl(parsed.imageUrl);
+
+  try {
+    const ref = await postCampaignToGoogle(tenantId, {
+      topicType: parsed.topicType,
+      title: parsed.title,
+      summary: parsed.summary,
+      ctaType: parsed.ctaType,
+      ctaUrl,
+      imageUrl,
+      startsOn: campaign.startsOn,
+      endsOn: campaign.endsOn,
+      terms: parsed.terms || null,
+    });
+    const updated = {
+      ...parsed,
+      publishedUrl: ref,
+      publishedAt: new Date().toISOString(),
+    };
+    updateAssetBody(asset.id, JSON.stringify(updated));
+    return { ok: true, publishedUrl: ref };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Could not publish to Google Business Profile.",
+    };
+  }
+}
+
+/**
+ * Launch a "ready" campaign: publish what can honestly publish (blog, Google
+ * Business Profile post when connected), queue what can't yet (email, social,
+ * static ads), surface the live landing page's URL (if the campaign has an
+ * approved one) and skip the rest, then flip the campaign to "active".
+ */
+export async function launchCampaign(campaignId: number, tenantId?: number): Promise<LaunchResult> {
   const campaign = getCampaign(campaignId);
   if (!campaign) throw new Error(`No campaign with id ${campaignId}.`);
   if (campaign.status !== "ready") throw new CampaignNotReadyError(campaign.status);
@@ -282,6 +353,46 @@ export async function launchCampaign(campaignId: number): Promise<LaunchResult> 
       }
     } catch (err) {
       console.error(`[launch] campaign #${campaignId}: failed to resolve the landing page URL — omitting it from the summary:`, err);
+    }
+  }
+
+  // Dedicated Google Business Profile post: publish directly to Google Search
+  // & Maps when GBP is connected, otherwise report honestly in `queued` so the
+  // operator can connect Google and publish with one click from the campaign hub.
+  for (const gp of assets) {
+    if (gp.kind !== "google_post" || gp.status !== "approved") continue;
+    const parsed = parseGooglePostBody(gp.body);
+    if (!parsed) continue;
+    if (parsed.publishedUrl) {
+      published.push({
+        kind: "google_post",
+        title: gp.title,
+        where: "published on Google Business Profile",
+      });
+      continue;
+    }
+    if (tenantId != null && isGoogleProfileConnected(tenantId)) {
+      const res = await publishGooglePostAsset(gp, campaign, tenantId);
+      if (res.ok) {
+        published.push({
+          kind: "google_post",
+          title: gp.title,
+          where: "published to Google Business Profile",
+        });
+      } else {
+        console.error(`[launch] google_post asset #${gp.id} failed to publish:`, res.error);
+        queued.push({
+          kind: "google_post",
+          title: gp.title,
+          where: `saved on the campaign page — Google publish failed (${res.error})`,
+        });
+      }
+    } else {
+      queued.push({
+        kind: "google_post",
+        title: gp.title,
+        where: "ready to publish from the campaign page (connect Google Business Profile in Settings > Integrations > Google)",
+      });
     }
   }
 

@@ -42,7 +42,7 @@ assert.ok(
 // Everything self-contained is untouched. These are the assets a business
 // with no website can still have, and blocking them would be the opposite
 // mistake — refusing work that would have succeeded.
-for (const kind of ["offer", "social", "email", "ad_copy", "video_script"] as const) {
+for (const kind of ["offer", "social", "google_post", "email", "ad_copy", "video_script"] as const) {
   assert.equal(assetBlockedReason(kind, NO_SITE), null, `${kind} does not need a website`);
 }
 
@@ -79,7 +79,7 @@ assert.ok(
 // all survive: losing a website must not cost the tenant the rest of the kit.
 assert.deepEqual(
   trimmed.assets.map((a) => a.kind),
-  ["offer", "social", "social", "social", "email", "email", "email", "ad_copy", "video_script"],
+  ["offer", "social", "social", "social", "google_post", "email", "email", "email", "ad_copy", "video_script"],
   "everything that does not need a website still gets built",
 );
 
@@ -88,7 +88,7 @@ assert.deepEqual(
 // second, quieter bug sitting on top of the one this prevents.
 assert.deepEqual(
   trimmed.assets.map((a) => a.sortOrder),
-  [0, 1, 2, 3, 4, 5, 6, 7, 8],
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
   "sortOrder stays 0-based and gapless after the drop",
 );
 

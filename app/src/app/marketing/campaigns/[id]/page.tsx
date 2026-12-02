@@ -26,9 +26,10 @@ import { getBlogPost } from "@/lib/blog/posts";
 import { isGenericBlogTitle, parseBlogDraft } from "@/lib/blog/blogModel";
 import { getSiteById, listSites } from "@/lib/cms/sites";
 import { renderMarkdown } from "@/lib/cms/markdown";
-import { parseEmailBody, parseLandingBody, parseSocialBody } from "@/lib/campaigns/assetBody";
+import { parseEmailBody, parseGooglePostBody, parseLandingBody, parseSocialBody } from "@/lib/campaigns/assetBody";
 import { displayHost, parseMultiAdCopy, parseVideoScript } from "@/lib/campaigns/assetPreviewModel";
 import { ctaWords, getAdCreative } from "@/lib/ads/creatives";
+import { getGoogleBusinessConnection, isGoogleProfileConnected } from "@/lib/google/business";
 import { getDesignSystem } from "@/lib/design/system";
 import { getCarousel } from "@/lib/image/carousels";
 import { renderFileUrl } from "@/lib/image/renderStore";
@@ -264,6 +265,29 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
         };
       }
 
+      if (asset.kind === "google_post") {
+        const parsed = parseGooglePostBody(asset.body);
+        const ctaUrl = landingUrl && /^https:\/\//i.test(landingUrl) ? landingUrl : profile.website || null;
+        return {
+          ...base,
+          googlePost: parsed
+            ? {
+                topicType: parsed.topicType,
+                title: parsed.title,
+                summary: parsed.summary,
+                ctaType: parsed.ctaType,
+                imageUrl: parsed.imageUrl,
+                terms: parsed.terms,
+                startsOn: campaign.startsOn,
+                endsOn: campaign.endsOn,
+                ctaUrl,
+                publishedUrl: parsed.publishedUrl,
+                publishedAt: parsed.publishedAt,
+              }
+            : null,
+        };
+      }
+
       if (asset.kind === "email") {
         const linkedEmail = asset.externalKind === "email_campaign" && asset.externalId != null ? getEmailCampaign(asset.externalId) : null;
         const parsed = parseEmailBody(asset.body);
@@ -365,6 +389,9 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
     .sort((a, b) => a.name.localeCompare(b.name));
   const stripeConnected = getStripeConnection(getCurrentMembership()!.tenant.id) !== null;
   const hasDesignSystem = getDesignSystem() !== null;
+  const googleConnected = isGoogleProfileConnected(tenantId);
+  const googleLocationTitle = getGoogleBusinessConnection(tenantId)?.locationTitle ?? null;
+  const hasGooglePost = assets.some((a) => a.kind === "google_post");
 
   // Products/services eligible for generating a dedicated 3-static-ad set on this campaign.
   const coveredAdProducts = new Set(
@@ -513,6 +540,9 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
                 brand={brandContext}
                 hasDesignSystem={hasDesignSystem}
                 productSuggestions={productSuggestions}
+                googleConnected={googleConnected}
+                googleLocationTitle={googleLocationTitle}
+                hasGooglePost={hasGooglePost}
               />
             )}
           </section>

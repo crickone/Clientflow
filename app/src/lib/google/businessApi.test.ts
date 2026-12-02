@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 
 import {
+  buildCampaignGooglePost,
   buildLocalPost,
   dailyMetricsUrl,
   googleErrorMessage,
@@ -79,6 +80,51 @@ const long = buildLocalPost({ caption: "a".repeat(2000), imageUrl: null, website
 assert.equal((long.summary as string).length, 1500);
 assert.deepEqual(long.callToAction, { actionType: "LEARN_MORE", url: "https://example.ie" });
 assert.equal(long.media, undefined);
+
+// Campaign Google Business Profile posts: native OFFER with schedule + redeemOnlineUrl, and STANDARD with direct CTA.
+{
+  const offerPost = buildCampaignGooglePost({
+    topicType: "OFFER",
+    title: "January 5-Session Block — Pay for 4",
+    summary: "Book five guided therapy sessions in Clonmel this December and pay for four.\n\n#clonmel #wellness",
+    ctaType: "BOOK",
+    ctaUrl: "https://www.optimalhealthatinspire.ie/c/before-christmas-plan-january",
+    imageUrl: "https://app.adonisagent.ie/sites/optimal-health/assets/hbot.jpg",
+    startsOn: "2026-12-02",
+    endsOn: "2026-12-31",
+    terms: "Book by 31 December 2026.",
+    phone: "083 867 2844",
+  });
+  assert.equal(offerPost.topicType, "OFFER");
+  assert.equal(offerPost.summary, "Book five guided therapy sessions in Clonmel this December and pay for four.");
+  assert.equal(offerPost.callToAction, undefined, "OFFER posts must not include callToAction (GBP v4 rejects it)");
+  assert.deepEqual(offerPost.event, {
+    title: "January 5-Session Block — Pay for 4",
+    schedule: {
+      startDate: { year: 2026, month: 12, day: 2 },
+      endDate: { year: 2026, month: 12, day: 31 },
+    },
+  });
+  assert.deepEqual(offerPost.offer, {
+    redeemOnlineUrl: "https://www.optimalhealthatinspire.ie/c/before-christmas-plan-january",
+    termsConditions: "Book by 31 December 2026.",
+  });
+  assert.deepEqual(offerPost.media, [{ mediaFormat: "PHOTO", sourceUrl: "https://app.adonisagent.ie/sites/optimal-health/assets/hbot.jpg" }]);
+
+  const standardPost = buildCampaignGooglePost({
+    topicType: "STANDARD",
+    title: "Recovery sessions in Clonmel",
+    summary: "Book your guided recovery block in Clonmel.",
+    ctaType: "BOOK",
+    ctaUrl: "https://www.optimalhealthatinspire.ie/c/recovery",
+    imageUrl: "/sites/optimal-health/assets/relative.jpg",
+    startsOn: null,
+    endsOn: null,
+  });
+  assert.equal(standardPost.topicType, "STANDARD");
+  assert.deepEqual(standardPost.callToAction, { actionType: "BOOK", url: "https://www.optimalhealthatinspire.ie/c/recovery" });
+  assert.equal(standardPost.media, undefined, "non-HTTPS relative image URLs are omitted rather than breaking GBP");
+}
 
 // Search Console + GA4.
 assert.deepEqual(parseScSites({ siteEntry: [{ siteUrl: "sc-domain:example.ie", permissionLevel: "siteOwner" }, { siteUrl: "https://x/", permissionLevel: "siteUnverifiedUser" }] }), ["sc-domain:example.ie"]);

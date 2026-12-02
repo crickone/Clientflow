@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 
-import { parseSocialBody, parseEmailBody, parseLandingBody, landingGaps } from "./assetBody";
+import { parseSocialBody, parseEmailBody, parseLandingBody, parseGooglePostBody, landingGaps } from "./assetBody";
 
 let passed = 0;
 function check(name: string, cond: boolean) {
@@ -232,6 +232,26 @@ check(
   const gaps = landingGaps(old);
   check("landingGaps: names what's missing", gaps.some((g) => g.startsWith("exactly 3 benefits")) && gaps.some((g) => g.startsWith("3 to 5 faqs")));
   check("parseLandingBody: 'details' is read as the facts list too", parseLandingBody(JSON.stringify({ details: ["x", "y"] }))!.bullets.length === 2);
+}
+
+// ── parseGooglePostBody ─────────────────────────────────────────────────────
+{
+  const gbp = parseGooglePostBody(
+    "```json\n" +
+      JSON.stringify({
+        topicType: "OFFER",
+        title: "January 5-Session Block — Pay for 4",
+        summary: "Book five guided therapy sessions in Clonmel this December and pay for four.",
+        ctaType: "BOOK",
+        imageUrl: "/sites/optimal-health/assets/hbot.jpg",
+        terms: "Book by 31 December 2026.",
+      }) +
+      "\n```",
+  );
+  check("parseGooglePostBody: parses fenced OFFER JSON", gbp !== null && gbp.topicType === "OFFER");
+  check("parseGooglePostBody: preserves title, summary, ctaType, imageUrl, terms", gbp?.title === "January 5-Session Block — Pay for 4" && gbp?.ctaType === "BOOK" && gbp?.imageUrl === "/sites/optimal-health/assets/hbot.jpg" && gbp?.terms === "Book by 31 December 2026.");
+  check("parseGooglePostBody: malformed JSON returns null", parseGooglePostBody("not json") === null);
+  check("parseGooglePostBody: empty summary returns null", parseGooglePostBody(JSON.stringify({ title: "No body" })) === null);
 }
 
 console.log(`\n${passed} passed`);

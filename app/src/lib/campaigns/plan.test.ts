@@ -119,7 +119,12 @@ check(
 );
 {
   const defaultPlan = buildCampaignAssetPlan();
-  check("buildCampaignAssetPlan() defaults to 11 assets with 1 static ad set", defaultPlan.length === 11 && defaultPlan.filter((a) => a.kind === "ad_copy").length === 1);
+  check(
+    "buildCampaignAssetPlan() defaults to 12 assets with 1 google_post and 1 static ad set",
+    defaultPlan.length === 12 &&
+      defaultPlan.filter((a) => a.kind === "google_post").length === 1 &&
+      defaultPlan.filter((a) => a.kind === "ad_copy").length === 1,
+  );
   const multi = buildCampaignAssetPlan(["Hands-on massage", "Hyperbaric oxygen", "Infrared sauna", "hyperbaric oxygen"]);
   const adAssets = multi.filter((a) => a.kind === "ad_copy");
   check(

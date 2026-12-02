@@ -386,3 +386,18 @@ export function linkAssetExternal(
     .run();
   touchCampaign(before.campaignId);
 }
+
+/** Update an asset's body in place without changing its approval status (e.g. recording publishedUrl after Google publish). */
+export function updateAssetBody(id: number, body: string): void {
+  const before = db
+    .select({ campaignId: schema.campaignAssets.campaignId })
+    .from(schema.campaignAssets)
+    .where(eq(schema.campaignAssets.id, id))
+    .get();
+  if (!before) return;
+  db.update(schema.campaignAssets)
+    .set({ body, updatedAt: new Date() })
+    .where(eq(schema.campaignAssets.id, id))
+    .run();
+  touchCampaign(before.campaignId);
+}

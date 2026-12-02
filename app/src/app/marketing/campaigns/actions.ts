@@ -29,6 +29,8 @@ import {
   staticAdAssetTitle,
 } from "@/lib/campaigns/store";
 import { startStaticAdsForAsset } from "@/lib/campaigns/materialise";
+import { generateAsset } from "@/lib/campaigns/generate";
+import { publishGooglePostAsset } from "@/lib/campaigns/launch";
 import { enqueueImageAd, getAdCreative } from "@/lib/ads/creatives";
 import { AiCapError, assertAiAllowed } from "@/lib/ai/usage";
 import { getDesignSystem } from "@/lib/design/system";
@@ -426,4 +428,72 @@ export async function pollCampaignStaticAdsAction(
     };
   }
   return out;
+}
+
+// ---- Dedicated Google Business Profile post --------------------------------
+
+/**
+ * Generate (or add + generate on an existing campaign) a dedicated Google
+ * Business Profile Offer/Update post matched with a real clinic photo.
+ */
+export async function generateCampaignGooglePostAction(
+  campaignId: number,
+): Promise<{ ok: true; assetId: number } | { ok: false; error: string }> {
+  await requireAdmin();
+  const cid = Number(campaignId);
+  const campaign = getCampaign(cid);
+  if (!campaign) return { ok: false, error: "Campaign not found." };
+
+  const tenantId = getCurrentMembership()!.tenant.id;
+  try {
+    assertAiAllowed(tenantId);
+  } catch (err) {
+    return { ok: false, error: err instanceof AiCapError ? err.message : "AI is not available right now." };
+  }
+
+  const existingAssets = listAssets(cid);
+  let target = existingAssets.find((a) => a.kind === "google_post") ?? null;
+  if (!target) {
+    const nextOrder = existingAssets.reduce((m, a) => Math.max(m, a.sortOrder), -1) + 1;
+    const [inserted] = addAssets(cid, [{ kind: "google_post", title: "Google Business post", sortOrder: nextOrder }]);
+    if (!inserted) return { ok: false, error: "Could not create the Google Business post asset." };
+    target = inserted;
+  }
+
+  try {
+    const draft = await generateAsset(target, campaign, { tenantId, agentKey: "marketing" });
+    setAssetDraft(target.id, draft);
+    if (campaign.status !== "building") {
+      approveAsset(target.id);
+    }
+    revalidatePath(`/marketing/campaigns/${cid}`);
+    return { ok: true, assetId: target.id };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to draft the Google Business post.",
+    };
+  }
+}
+
+/** Publish a campaign's dedicated Google Business Profile post straight to Google Search & Maps. */
+export async function publishCampaignGooglePostAction(
+  campaignId: number,
+  assetId: number,
+): Promise<{ ok: true; publishedUrl: string } | { ok: false; error: string }> {
+  await requireAdmin();
+  const cid = Number(campaignId);
+  const aid = Number(assetId);
+  const campaign = getCampaign(cid);
+  if (!campaign) return { ok: false, error: "Campaign not found." };
+  const asset = getAsset(aid);
+  if (!asset || asset.campaignId !== cid || asset.kind !== "google_post") {
+    return { ok: false, error: "Google Business post asset not found on this campaign." };
+  }
+
+  const tenantId = getCurrentMembership()!.tenant.id;
+  const res = await publishGooglePostAsset(asset, campaign, tenantId);
+  if (!res.ok) return res;
+  revalidatePath(`/marketing/campaigns/${cid}`);
+  return res;
 }

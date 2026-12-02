@@ -27,7 +27,7 @@ import {
   setCampaignStatus,
 } from "@/lib/campaigns/store";
 import type { AssetDef, AssetKind, Campaign, CampaignAsset } from "@/lib/campaigns/store";
-import { parseEmailBody, parseLandingBody, parseSocialBody } from "@/lib/campaigns/assetBody";
+import { parseEmailBody, parseGooglePostBody, parseLandingBody, parseSocialBody } from "@/lib/campaigns/assetBody";
 import { getCampaignScoreboard } from "@/lib/campaigns/scoreboardData";
 import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { campaignPageViews, computePanelMetrics } from "@/lib/campaigns/panelMetrics";
@@ -128,7 +128,7 @@ export const CAMPAIGN_TOOLS: ToolDefinition[] = [
   defineTool({
     name: "plan_campaign",
     description:
-      "Plan a new seasonal campaign kit from a brief: proposes a name/season/dates and GENERATES a real, house-rule-guarded core offer, plus the asset build plan (one offer, one landing page, one blog post, 3 social posts -- two carousels and one single image, say which in each title -- 3 emails, 3 dedicated static ads PER product promoted in the campaign — separate from organic social posts — and one video script). Pass every distinct product/service/package in `products` so each gets its own 3 static ads. Returns ONLY a plan — it does NOT save anything. Show the plan to the operator for Approve/Go-again before calling create_campaign.",
+      "Plan a new seasonal campaign kit from a brief: proposes a name/season/dates and GENERATES a real, house-rule-guarded core offer, plus the asset build plan (one offer, one landing page, one blog post, 3 social posts -- two carousels and one single image, say which in each title -- one dedicated Google Business Profile post for Search & Maps, 3 emails, 3 dedicated static ads PER product promoted in the campaign — separate from organic social posts — and one video script). Pass every distinct product/service/package in `products` so each gets its own 3 static ads. Returns ONLY a plan — it does NOT save anything. Show the plan to the operator for Approve/Go-again before calling create_campaign.",
     inputSchema: {
       type: "object",
       properties: {
@@ -169,7 +169,7 @@ export const CAMPAIGN_TOOLS: ToolDefinition[] = [
         assets: {
           type: "array",
           description:
-            "The asset plan to seed — normally plan_campaign's `assets` verbatim, or trimmed if the operator asked to drop some. Defaults to the standard 11-asset plan (offer, landing page, blog post, 3 social posts: two carousels + one single image, 3 emails, 3 static ads, video script) if omitted. A social asset whose title contains the word single is made as a single-image post; any other is a carousel. Each ad_copy asset generates 3 dedicated static ads in Content Studio on approval — put one ad_copy asset per product/service in multi-product campaigns (titled 'Static ads — <Product> (3 versions)').",
+            "The asset plan to seed — normally plan_campaign's `assets` verbatim, or trimmed if the operator asked to drop some. Defaults to the standard 12-asset plan (offer, landing page, blog post, 3 social posts: two carousels + one single image, Google Business post, 3 emails, 3 static ads, video script) if omitted. A social asset whose title contains the word single is made as a single-image post; any other is a carousel. Each ad_copy asset generates 3 dedicated static ads in Content Studio on approval — put one ad_copy asset per product/service in multi-product campaigns (titled 'Static ads — <Product> (3 versions)').",
           items: {
             type: "object",
             properties: {
@@ -304,6 +304,12 @@ function assetPreview(a: CampaignAsset): string {
   if (a.kind === "social") {
     const b = parseSocialBody(raw);
     if (b) return `Caption: ${b.caption.replace(/\s+/g, " ").slice(0, 200)} / ${b.slides.length} slides`;
+  }
+  if (a.kind === "google_post") {
+    const b = parseGooglePostBody(raw);
+    if (b) {
+      return `[Google ${b.topicType === "OFFER" ? "Offer" : "Update"}] ${b.title ? `${b.title} / ` : ""}${b.summary.replace(/\s+/g, " ").slice(0, 260)}${b.publishedUrl ? " (published)" : ""}`;
+    }
   }
   return raw.replace(/\s+/g, " ").slice(0, 500);
 }
@@ -793,7 +799,6 @@ function suggestSchedule(
 }
 
 export async function launchCampaignTool(ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
-  void ctx; // no tenant-scoped read needed beyond the campaign row itself (ambient db)
   const campaignId = Number(input.campaignId);
   if (!campaignId) return { text: JSON.stringify({ error: "campaignId is required." }) };
 
@@ -808,7 +813,7 @@ export async function launchCampaignTool(ctx: ToolContext, input: Record<string,
   }
 
   try {
-    const { published, queued } = await launchCampaign(campaignId);
+    const { published, queued } = await launchCampaign(campaignId, ctx.tenantId);
 
     const parts: string[] = [];
     if (published.length) {

@@ -8,13 +8,22 @@ import { draftBlogPost } from "@/lib/ai/draftBlog";
 import { generateCarouselSlides } from "@/lib/ai/generateCarousel";
 import { refreshSlidesContent } from "@/lib/ai/refreshSlides";
 import { DEFAULT_SINGLE_TEMPLATE } from "@/lib/image/slots";
+import { db, schema } from "@/lib/db";
+import { getSitePhotos } from "@/lib/cms/sitePhotos";
+import { topicWords } from "@/lib/cms/sitePhotosModel";
 import { adProductFromTitle, socialFormatFromTitle } from "./plan";
 import { draftCampaignEmail } from "@/lib/ai/draftCampaign";
 import { getCampaignBuildModel } from "@/lib/campaigns/buildModel";
 import type { Campaign, CampaignAsset } from "@/lib/db/schema";
 
-import { adCopyPrompt, landingPagePrompt, offerPrompt, videoScriptPrompt } from "./prompts";
-import { landingGaps, parseLandingBody, type ParsedLandingBody } from "./assetBody";
+import { adCopyPrompt, googlePostPrompt, landingPagePrompt, offerPrompt, videoScriptPrompt } from "./prompts";
+import {
+  landingGaps,
+  parseGooglePostBody,
+  parseLandingBody,
+  type ParsedGooglePostBody,
+  type ParsedLandingBody,
+} from "./assetBody";
 
 /**
  * Per-asset generation dispatch (Campaign Engine Slice 1 + Slice 2) — turns a
@@ -143,6 +152,20 @@ Formatting:
 
 Output format:
 - Return ONLY the 3 labelled ad blocks above. No extra preamble or sign-off.`;
+
+const GOOGLE_POST_FORMAT_RULES = `You write a dedicated Google Business Profile post (Google Search & Google Maps) for a local marketing campaign.
+
+A Google Business Profile post is NOT an Instagram caption: local searchers see the first ~100 characters on Search and Maps before tapping "More", hashtags do nothing on Google, and there is only one photo and one CTA button pointing straight to the campaign page.
+
+Formatting:
+- Return ONLY a single JSON object: no markdown, no code fences, no preamble, no notes.
+- Shape exactly: {"topicType": "OFFER" | "STANDARD", "title": string, "summary": string, "ctaType": "BOOK" | "LEARN_MORE" | "SIGN_UP" | "ORDER" | "CALL", "terms": string}.
+- topicType: "OFFER" if the campaign has start and end dates, otherwise "STANDARD".
+- title: short, concrete Offer or Update headline under 58 characters (e.g. "January 5-Session Block — Pay for 4").
+- summary: 80 to 180 words (500 to 1100 characters), plain factual paragraphs separated by blank lines. Lead in the very first sentence (under 100 characters) with the offer, service, and town. State concrete facts from the offer and business details. Zero hashtags, zero emojis, zero exclamation marks, never say "link in bio" or "swipe".
+- ctaType: "BOOK" for appointment/session offers, "LEARN_MORE" for general info, "SIGN_UP" for enquiry/intake campaigns, "CALL" only if phone booking is required.
+- terms: one brief plain sentence of dates or redemption conditions from the offer (empty string if none).
+- Represent the campaign's offer faithfully — never invent prices, guarantees, free consultations or deadlines it doesn't state.`;
 
 const VIDEO_SCRIPT_FORMAT_RULES = `You write short promotional video scripts (30-45 seconds) for a marketing campaign, built around a specific offer.
 
@@ -297,6 +320,42 @@ export async function generateAsset(
       const product = adProductFromTitle(asset.title);
       const body = await generateRaw(meter, AD_COPY_FORMAT_RULES, adCopyPrompt(campaign, tweak, product), model);
       return { title: asset.title, body };
+    }
+
+    case "google_post": {
+      const raw = await generateRaw(meter, GOOGLE_POST_FORMAT_RULES, googlePostPrompt(campaign, tweak), model);
+      const parsed = parseGooglePostBody(raw);
+      const hasDates = Boolean(campaign.startsOn && campaign.endsOn);
+      const title = parsed?.title || campaign.name.slice(0, 58);
+      const summary = parsed?.summary || campaign.offer || campaign.name;
+
+      // Pick a real clinic photograph matched to the campaign topic from the tenant's website.
+      let imageUrl: string | null = parsed?.imageUrl ?? null;
+      if (!imageUrl) {
+        try {
+          const sites = db.select({ id: schema.sites.id, status: schema.sites.status }).from(schema.sites).all();
+          const site = sites.find((s) => s.status === "live") ?? sites[0] ?? null;
+          if (site) {
+            imageUrl =
+              getSitePhotos(db, site.id, topicWords(title, campaign.name, campaign.offer, summary.slice(0, 400)), 1)[0] ??
+              null;
+          }
+        } catch {
+          imageUrl = null;
+        }
+      }
+
+      const normalised: ParsedGooglePostBody = {
+        topicType: parsed?.topicType ?? (hasDates ? "OFFER" : "STANDARD"),
+        title,
+        summary,
+        ctaType: parsed?.ctaType ?? "BOOK",
+        imageUrl,
+        terms: parsed?.terms ?? "",
+        publishedUrl: null,
+        publishedAt: null,
+      };
+      return { title: asset.title, body: JSON.stringify(normalised) };
     }
 
     case "video_script": {

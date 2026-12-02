@@ -217,20 +217,102 @@ export function parseReviews(json: unknown): { reviews: ParsedReview[]; average:
 /** Google caps a post's text at 1,500 characters. */
 export const POST_SUMMARY_MAX = 1500;
 
+function stripTrailingHashtags(text: string): string {
+  const lines = text.replace(/\r/g, "").split("\n");
+  while (lines.length && /^\s*(#[\p{L}\p{N}_]+\s*)+$/u.test(lines[lines.length - 1])) lines.pop();
+  let summary = lines.join("\n").replace(/(?:\s#[\p{L}\p{N}_]+)+\s*$/u, "").trim();
+  if (summary.length > POST_SUMMARY_MAX) summary = `${summary.slice(0, POST_SUMMARY_MAX - 1).trimEnd()}…`;
+  return summary;
+}
+
+function parseIsoYmd(iso: string | null | undefined): YMD | null {
+  if (!iso) return null;
+  const m = iso.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return { year, month, day };
+}
+
 /**
  * A Google post from a social caption and its first image. Hashtags mean
  * nothing on Google, so trailing tag lines are dropped. The button calls the
  * business when there is a phone number, else sends people to its website.
  */
 export function buildLocalPost(input: { caption: string; imageUrl: string | null; phone?: string | null; websiteUrl?: string | null }) {
-  const lines = input.caption.replace(/\r/g, "").split("\n");
-  while (lines.length && /^\s*(#[\p{L}\p{N}_]+\s*)+$/u.test(lines[lines.length - 1])) lines.pop();
-  let summary = lines.join("\n").replace(/(?:\s#[\p{L}\p{N}_]+)+\s*$/u, "").trim();
-  if (summary.length > POST_SUMMARY_MAX) summary = `${summary.slice(0, POST_SUMMARY_MAX - 1).trimEnd()}…`;
+  const summary = stripTrailingHashtags(input.caption);
   const body: Record<string, unknown> = { languageCode: "en-IE", summary, topicType: "STANDARD" };
   if (input.imageUrl) body.media = [{ mediaFormat: "PHOTO", sourceUrl: input.imageUrl }];
   if (input.phone) body.callToAction = { actionType: "CALL" };
   else if (input.websiteUrl) body.callToAction = { actionType: "LEARN_MORE", url: input.websiteUrl };
+  return body;
+}
+
+export interface CampaignGooglePostInput {
+  topicType: "OFFER" | "STANDARD";
+  title: string;
+  summary: string;
+  ctaType: "BOOK" | "LEARN_MORE" | "SIGN_UP" | "ORDER" | "CALL";
+  ctaUrl?: string | null;
+  imageUrl?: string | null;
+  startsOn?: string | null;
+  endsOn?: string | null;
+  terms?: string | null;
+  phone?: string | null;
+}
+
+/**
+ * Build a Google My Business v4 `localPosts` payload for a dedicated campaign
+ * Google Business Profile post.
+ *
+ * - OFFER posts (when topicType === "OFFER" and valid startsOn + endsOn exist)
+ *   carry `event.title`, `event.schedule`, and `offer.redeemOnlineUrl` (Google's
+ *   v4 API forbids `callToAction` on OFFER posts — the campaign link goes in
+ *   `offer.redeemOnlineUrl` instead).
+ * - STANDARD posts carry `callToAction` pointing directly to the campaign
+ *   landing page (falling back to CALL if ctaType === "CALL" or no URL exists).
+ */
+export function buildCampaignGooglePost(input: CampaignGooglePostInput): Record<string, unknown> {
+  const summary = stripTrailingHashtags(input.summary);
+  const startDate = parseIsoYmd(input.startsOn);
+  const endDate = parseIsoYmd(input.endsOn);
+  const isOffer = input.topicType === "OFFER" && startDate !== null && endDate !== null;
+  const cleanUrl = input.ctaUrl && /^https:\/\//i.test(input.ctaUrl.trim()) ? input.ctaUrl.trim() : null;
+  const cleanImg = input.imageUrl && /^https:\/\//i.test(input.imageUrl.trim()) ? input.imageUrl.trim() : null;
+
+  const body: Record<string, unknown> = {
+    languageCode: "en-IE",
+    summary,
+    topicType: isOffer ? "OFFER" : "STANDARD",
+  };
+
+  if (cleanImg) {
+    body.media = [{ mediaFormat: "PHOTO", sourceUrl: cleanImg }];
+  }
+
+  if (isOffer) {
+    const cleanTitle = (input.title || "Special offer").replace(/\s+/g, " ").trim().slice(0, 58) || "Special offer";
+    body.event = {
+      title: cleanTitle,
+      schedule: { startDate, endDate },
+    };
+    const offer: Record<string, string> = {};
+    if (cleanUrl) offer.redeemOnlineUrl = cleanUrl;
+    const cleanTerms = (input.terms ?? "").trim();
+    if (cleanTerms) offer.termsConditions = cleanTerms.slice(0, 5000);
+    if (Object.keys(offer).length > 0) body.offer = offer;
+  } else {
+    if (input.ctaType === "CALL") {
+      if (input.phone) body.callToAction = { actionType: "CALL" };
+    } else if (cleanUrl) {
+      body.callToAction = { actionType: input.ctaType, url: cleanUrl };
+    } else if (input.phone) {
+      body.callToAction = { actionType: "CALL" };
+    }
+  }
+
   return body;
 }
 

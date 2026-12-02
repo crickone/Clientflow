@@ -403,6 +403,7 @@ export function materialiseAsset(asset: CampaignAsset, campaign: Campaign, tenan
         return materialiseAd(asset, campaign, tenantId);
       case "offer":
       case "landing_page":
+      case "google_post":
       case "video_script":
         return null;
       default: {

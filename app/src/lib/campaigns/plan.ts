@@ -9,7 +9,7 @@
  */
 
 /**
- * The 7 artifact kinds a campaign kit can hold, in the order the Marketing
+ * The 8 artifact kinds a campaign kit can hold, in the order the Marketing
  * agent builds them. Matches campaign_assets.kind's DB enum exactly.
  */
 export const ASSET_ORDER = [
@@ -17,6 +17,7 @@ export const ASSET_ORDER = [
   "landing_page",
   "blog",
   "social",
+  "google_post",
   "email",
   "ad_copy",
   "video_script",
@@ -41,12 +42,13 @@ export interface AssetDef {
 export const STATIC_ADS_PER_PRODUCT = 3;
 
 /**
- * The default 11-asset kit, in build order: one offer, one landing page, one
+ * The default 12-asset kit, in build order: one offer, one landing page, one
  * blog post, 3 social posts (two carousels and one single image -- the mix a
- * week of posting actually needs; see socialFormatFromTitle), 3 emails, one
- * static ad set (3 distinct static ad versions — separate from organic social
- * posts), one video script.
- * sortOrder is 0..10 and doubles as campaign_assets.sort_order at insert
+ * week of posting actually needs; see socialFormatFromTitle), one dedicated
+ * Google Business Profile post (native Offer/Update for Google Search & Maps),
+ * 3 emails, one static ad set (3 distinct static ad versions — separate from
+ * organic social posts), one video script.
+ * sortOrder is 0..11 and doubles as campaign_assets.sort_order at insert
  * time — store.ts's addAssets(campaignId, DEFAULT_ASSET_PLAN) inserts these
  * verbatim under a freshly created campaign. landing_page sits right after
  * offer (sortOrder 1) since it's generated straight from the offer, same as
@@ -59,11 +61,12 @@ export const DEFAULT_ASSET_PLAN: AssetDef[] = [
   { kind: "social", title: "Social post 1 (carousel)", sortOrder: 3 },
   { kind: "social", title: "Social post 2 (carousel)", sortOrder: 4 },
   { kind: "social", title: "Social post 3 (single image)", sortOrder: 5 },
-  { kind: "email", title: "Email — Announce", sortOrder: 6 },
-  { kind: "email", title: "Email — Proof", sortOrder: 7 },
-  { kind: "email", title: "Email — Last chance", sortOrder: 8 },
-  { kind: "ad_copy", title: `Static ads (${STATIC_ADS_PER_PRODUCT} versions)`, sortOrder: 9 },
-  { kind: "video_script", title: "Video script", sortOrder: 10 },
+  { kind: "google_post", title: "Google Business post", sortOrder: 6 },
+  { kind: "email", title: "Email — Announce", sortOrder: 7 },
+  { kind: "email", title: "Email — Proof", sortOrder: 8 },
+  { kind: "email", title: "Email — Last chance", sortOrder: 9 },
+  { kind: "ad_copy", title: `Static ads (${STATIC_ADS_PER_PRODUCT} versions)`, sortOrder: 10 },
+  { kind: "video_script", title: "Video script", sortOrder: 11 },
 ];
 
 /** Canonical asset title for a product's set of 3 dedicated static ads. */

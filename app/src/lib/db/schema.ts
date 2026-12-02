@@ -1548,7 +1548,7 @@ export const campaignAssets = sqliteTable("campaign_assets", {
     .notNull()
     .references(() => campaigns.id, { onDelete: "cascade" }),
   kind: text("kind", {
-    enum: ["offer", "landing_page", "blog", "social", "email", "ad_copy", "video_script"],
+    enum: ["offer", "landing_page", "blog", "social", "google_post", "email", "ad_copy", "video_script"],
   }).notNull(),
   title: text("title").notNull().default(""),
   body: text("body").notNull().default(""),

@@ -21,6 +21,7 @@ import {
   LayoutGrid,
   Loader2,
   Mail,
+  MapPin,
   Megaphone,
   MessageCircle,
   Monitor,
@@ -30,12 +31,15 @@ import {
   Send,
   Smartphone,
   Sparkles,
+  Tag,
 } from "lucide-react";
 
 import {
   addProductStaticAdsAction,
+  generateCampaignGooglePostAction,
   generateCampaignStaticAdsAction,
   pollCampaignStaticAdsAction,
+  publishCampaignGooglePostAction,
   type StaticAdPollState,
 } from "@/app/marketing/campaigns/actions";
 import { AdPreview, type PreviewAd } from "@/components/ads/builder/AdPreview";
@@ -43,10 +47,18 @@ import { CopyAssetButton } from "@/components/campaigns/CopyAssetButton";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { ParsedAdCopy, ParsedScriptScene } from "@/lib/campaigns/assetPreviewModel";
-import type { ParsedLandingBody } from "@/lib/campaigns/assetBody";
+import type { GooglePostCtaType, GooglePostType, ParsedLandingBody } from "@/lib/campaigns/assetBody";
 import { STATIC_ADS_PER_PRODUCT } from "@/lib/campaigns/plan";
 
-export type AssetKind = "offer" | "landing_page" | "blog" | "social" | "email" | "ad_copy" | "video_script";
+export type AssetKind =
+  | "offer"
+  | "landing_page"
+  | "blog"
+  | "social"
+  | "google_post"
+  | "email"
+  | "ad_copy"
+  | "video_script";
 export type AssetStatus = "pending" | "drafted" | "approved";
 
 export interface SocialSlidePreview {
@@ -106,6 +118,20 @@ export interface CampaignAssetPreviewItem {
     caption: string;
     slides: SocialSlidePreview[];
   };
+  /** Dedicated Google Business Profile post */
+  googlePost?: {
+    topicType: GooglePostType;
+    title: string;
+    summary: string;
+    ctaType: GooglePostCtaType;
+    imageUrl: string | null;
+    terms: string;
+    startsOn: string | null;
+    endsOn: string | null;
+    ctaUrl: string | null;
+    publishedUrl: string | null;
+    publishedAt: string | null;
+  } | null;
   /** Email specific */
   email?: {
     fromName: string;
@@ -145,6 +171,7 @@ const KIND_ICON: Record<AssetKind, typeof Gift> = {
   landing_page: Globe,
   blog: FileText,
   social: ImageIcon,
+  google_post: MapPin,
   email: Mail,
   ad_copy: Megaphone,
   video_script: Clapperboard,
@@ -155,6 +182,7 @@ const KIND_NAME: Record<AssetKind, string> = {
   landing_page: "Landing page",
   blog: "Blog post",
   social: "Social post",
+  google_post: "Google Business post",
   email: "Email",
   ad_copy: "Static ads",
   video_script: "Video script",
@@ -178,6 +206,12 @@ function summaryHint(item: CampaignAssetPreviewItem, poll?: StaticAdPollState): 
     case "social": {
       const n = item.social?.slides.length ?? 0;
       return n > 1 ? `Social carousel · ${n} slides` : "Social post · Single image";
+    }
+    case "google_post": {
+      const gp = item.googlePost;
+      if (gp?.publishedUrl) return "Google Business Profile · Published on Search & Maps";
+      const label = gp?.topicType === "OFFER" ? "Offer post" : "Update post";
+      return gp?.title ? `Google Business Profile · ${label} · ${gp.title}` : `Google Business Profile · ${label}`;
     }
     case "email":
       return item.email?.subject ? `Email · ${item.email.subject}` : "Email";
@@ -212,12 +246,18 @@ export function CampaignAssetList({
   brand,
   hasDesignSystem,
   productSuggestions,
+  googleConnected,
+  googleLocationTitle,
+  hasGooglePost,
 }: {
   campaignId: number;
   items: CampaignAssetPreviewItem[];
   brand: PreviewBrandContext;
   hasDesignSystem: boolean;
   productSuggestions: ProductSuggestion[];
+  googleConnected: boolean;
+  googleLocationTitle: string | null;
+  hasGooglePost: boolean;
 }) {
   const router = useRouter();
   const [openIds, setOpenIds] = useState<Set<number>>(() => new Set());
@@ -266,6 +306,7 @@ export function CampaignAssetList({
         campaignId={campaignId}
         hasDesignSystem={hasDesignSystem}
         suggestions={productSuggestions}
+        hasGooglePost={hasGooglePost}
       />
 
       <div className="ch-assets">
@@ -332,6 +373,15 @@ export function CampaignAssetList({
                   {item.kind === "landing_page" && <LandingAssetPreview item={item} />}
                   {item.kind === "blog" && <BlogAssetPreview item={item} />}
                   {item.kind === "social" && <SocialAssetPreview item={item} brand={brand} />}
+                  {item.kind === "google_post" && (
+                    <GooglePostAssetPreview
+                      campaignId={campaignId}
+                      item={item}
+                      brand={brand}
+                      googleConnected={googleConnected}
+                      googleLocationTitle={googleLocationTitle}
+                    />
+                  )}
                   {item.kind === "email" && <EmailAssetPreview item={item} />}
                   {item.kind === "ad_copy" && (
                     <AdAssetPreview
@@ -358,10 +408,12 @@ function ProductStaticAdsBar({
   campaignId,
   hasDesignSystem,
   suggestions,
+  hasGooglePost,
 }: {
   campaignId: number;
   hasDesignSystem: boolean;
   suggestions: ProductSuggestion[];
+  hasGooglePost: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -370,6 +422,7 @@ function ProductStaticAdsBar({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [googlePending, startGoogleTransition] = useTransition();
 
   const missingOffers = suggestions.filter((s) => s.source === "offer" && !s.hasAds);
   const available = suggestions.filter((s) => !s.hasAds);
@@ -407,6 +460,20 @@ function ProductStaticAdsBar({
     });
   }
 
+  function generateGooglePost() {
+    setError(null);
+    setNotice(null);
+    startGoogleTransition(async () => {
+      const res = await generateCampaignGooglePostAction(campaignId);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setNotice("Google Business Profile post drafted and added to this campaign.");
+      router.refresh();
+    });
+  }
+
   return (
     <div className="cpv-prod-bar">
       <div className="cpv-prod-bar-head">
@@ -417,6 +484,12 @@ function ProductStaticAdsBar({
           </span>
         </div>
         <div className="cpv-actions">
+          {!hasGooglePost && (
+            <Button variant="secondary" size="sm" disabled={googlePending} onClick={generateGooglePost}>
+              {googlePending ? <Loader2 size={13} className="cpv-spin" /> : <MapPin size={13} />}
+              {googlePending ? "Writing Google post…" : "Add Google Business post"}
+            </Button>
+          )}
           {missingOffers.length > 0 && hasDesignSystem && !open && (
             <Button
               variant="secondary"
@@ -447,7 +520,7 @@ function ProductStaticAdsBar({
           {!hasDesignSystem ? (
             <p className="cpv-prod-sub-note">
               Static ads are designed in your brand&apos;s style.{" "}
-              <Link href="/settings" className="ch-link">
+              <Link href="/settings/design" className="ch-link">
                 Pick a design direction in Settings
               </Link>{" "}
               first.
@@ -916,6 +989,161 @@ function SocialAssetPreview({ item, brand }: { item: CampaignAssetPreviewItem; b
   );
 }
 
+/* ── 3b. Google Business Profile Post Preview (Search & Maps card) ────────── */
+
+const GBP_CTA_LABEL: Record<GooglePostCtaType, string> = {
+  BOOK: "Book",
+  LEARN_MORE: "Learn more",
+  SIGN_UP: "Sign up",
+  ORDER: "Order online",
+  CALL: "Call now",
+};
+
+function formatShortGbpDate(iso: string | null): string | null {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const d = new Date(`${iso}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString("en-IE", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+function GooglePostAssetPreview({
+  campaignId,
+  item,
+  brand,
+  googleConnected,
+  googleLocationTitle,
+}: {
+  campaignId: number;
+  item: CampaignAssetPreviewItem;
+  brand: PreviewBrandContext;
+  googleConnected: boolean;
+  googleLocationTitle: string | null;
+}) {
+  const router = useRouter();
+  const gp = item.googlePost;
+  const [mode, setMode] = useState<"preview" | "copy">("preview");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  if (!gp) return <div className="ch-asset-text">{item.rawBody}</div>;
+
+  const isOffer = gp.topicType === "OFFER" && Boolean(gp.startsOn && gp.endsOn);
+  const startNice = formatShortGbpDate(gp.startsOn);
+  const endNice = formatShortGbpDate(gp.endsOn);
+  const dateLabel = startNice && endNice ? `Valid ${startNice} – ${endNice}` : null;
+  const ctaLabel = isOffer ? "View offer" : GBP_CTA_LABEL[gp.ctaType];
+  const copyText = [gp.title, gp.summary, gp.terms ? `Terms: ${gp.terms}` : ""].filter(Boolean).join("\n\n");
+
+  function handlePublish() {
+    setError(null);
+    startTransition(async () => {
+      const res = await publishCampaignGooglePostAction(campaignId, item.id);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="cpv-wrap">
+      <div className="cpv-toolbar">
+        <div className="cpv-tabs" role="tablist">
+          <button type="button" className="cpv-tab" data-on={mode === "preview"} onClick={() => setMode("preview")}>
+            <Eye size={13} /> Google Search &amp; Maps preview
+          </button>
+          <button type="button" className="cpv-tab" data-on={mode === "copy"} onClick={() => setMode("copy")}>
+            <FileText size={13} /> Post copy
+          </button>
+        </div>
+
+        <div className="cpv-actions">
+          {gp.publishedUrl ? (
+            <>
+              <Badge tone="green">Published on Google</Badge>
+              {/^https:\/\//i.test(gp.publishedUrl) && (
+                <a href={gp.publishedUrl} target="_blank" rel="noreferrer">
+                  <Button variant="secondary" size="sm">
+                    <ExternalLink size={13} /> View on Google
+                  </Button>
+                </a>
+              )}
+            </>
+          ) : googleConnected ? (
+            <Button variant="primary" size="sm" disabled={pending} onClick={handlePublish}>
+              {pending ? <Loader2 size={13} className="cpv-spin" /> : <MapPin size={13} />}
+              {pending ? "Publishing…" : "Publish to Google"}
+            </Button>
+          ) : (
+            <Link href="/settings/integrations/google">
+              <Button variant="secondary" size="sm">
+                <ExternalLink size={13} /> Connect Google
+              </Button>
+            </Link>
+          )}
+          <CopyAssetButton text={copyText} label="Copy text" />
+        </div>
+      </div>
+
+      {error && (
+        <div className="cpv-ad-banner cpv-ad-banner--error">
+          <AlertCircle size={15} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {mode === "preview" ? (
+        <div className="cpv-gbp-stage">
+          <div className="cpv-gbp-card">
+            <div className="cpv-gbp-head">
+              {brand.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={brand.logoUrl} alt="" className="cpv-gbp-avatar" />
+              ) : (
+                <span className="cpv-gbp-avatar cpv-gbp-avatar--fallback">
+                  {(googleLocationTitle || brand.businessName).trim().charAt(0).toUpperCase() || "G"}
+                </span>
+              )}
+              <div className="cpv-gbp-head-meta">
+                <strong>{googleLocationTitle || brand.businessName}</strong>
+                <span>Google Business Profile · {isOffer ? "Offer" : "Update"}</span>
+              </div>
+              {isOffer && (
+                <span className="cpv-gbp-offer-pill">
+                  <Tag size={11} /> Offer
+                </span>
+              )}
+            </div>
+
+            {gp.imageUrl && (
+              <div className="cpv-gbp-media">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={gp.imageUrl} alt={gp.title || brand.businessName} />
+              </div>
+            )}
+
+            <div className="cpv-gbp-body">
+              {gp.title && <h4 className="cpv-gbp-title">{gp.title}</h4>}
+              {dateLabel && <div className="cpv-gbp-dates">{dateLabel}</div>}
+              <p className="cpv-gbp-text">{gp.summary}</p>
+              {gp.terms && <p className="cpv-gbp-terms">{gp.terms}</p>}
+              <div className="cpv-gbp-foot">
+                <span className="cpv-gbp-cta">{ctaLabel}</span>
+                {gp.ctaUrl && (
+                  <span className="cpv-gbp-url">{gp.ctaUrl.replace(/^https?:\/\//i, "")}</span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="ch-asset-text">{copyText}</div>
+      )}
+    </div>
+  );
+}
+
 /* ── 4. Email Preview (Real Branded Email Shell) ──────────────────────────── */
 
 function EmailAssetPreview({ item }: { item: CampaignAssetPreviewItem }) {
@@ -1146,7 +1374,7 @@ function AdAssetPreview({
               Generate {STATIC_ADS_PER_PRODUCT} static ads
             </Button>
           ) : (
-            <Link href="/settings">
+            <Link href="/settings/design">
               <Button variant="secondary" size="sm">
                 Pick design direction
               </Button>

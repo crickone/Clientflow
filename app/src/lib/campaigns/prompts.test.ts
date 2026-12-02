@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 
-import { HOUSE_RULES_CLAUSE, offerPrompt, adCopyPrompt, videoScriptPrompt, landingPagePrompt } from "./prompts";
+import { HOUSE_RULES_CLAUSE, offerPrompt, adCopyPrompt, googlePostPrompt, videoScriptPrompt, landingPagePrompt } from "./prompts";
 import type { Campaign } from "@/lib/db/schema";
 
 let passed = 0;
@@ -54,6 +54,7 @@ check(
 const builders: Array<[string, (c: Campaign, tweak?: string) => string]> = [
   ["offerPrompt", offerPrompt],
   ["adCopyPrompt", adCopyPrompt],
+  ["googlePostPrompt", googlePostPrompt],
   ["videoScriptPrompt", videoScriptPrompt],
   ["landingPagePrompt", landingPagePrompt],
 ];
@@ -88,6 +89,14 @@ for (const [name, build] of builders) {
   const out = adCopyPrompt(campaign, undefined, "Hyperbaric Oxygen");
   check("adCopyPrompt: names the specific product/service when provided", out.includes("Product / service focus: Hyperbaric Oxygen"));
   check("adCopyPrompt: asks for 3 distinct static ads separate from social posts", out.includes("3 distinct paid static ad concepts") && out.includes("NOT organic social posts"));
+}
+
+// googlePostPrompt-specific: OFFER when dates are set, STANDARD otherwise, distinct from Instagram captions.
+{
+  const offerGbp = googlePostPrompt(campaign);
+  check("googlePostPrompt: requests OFFER post when campaign has start+end dates", offerGbp.includes("OFFER") && offerGbp.includes("first 100 characters"));
+  const undatedGbp = googlePostPrompt({ ...campaign, startsOn: null, endsOn: null });
+  check("googlePostPrompt: requests STANDARD post when dates are absent", undatedGbp.includes("STANDARD") && undatedGbp.includes("zero hashtags"));
 }
 
 // A campaign with no season set / no offer decided yet still produces a

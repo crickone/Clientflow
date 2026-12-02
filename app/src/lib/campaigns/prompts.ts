@@ -100,6 +100,23 @@ export function videoScriptPrompt(campaign: Campaign, tweak?: string): string {
   return lines.join("\n");
 }
 
+/** Dedicated Google Business Profile post (native Offer or What's New update for Google Search & Maps). */
+export function googlePostPrompt(campaign: Campaign, tweak?: string): string {
+  const lines = campaignContextLines(campaign, tweak);
+  const hasDates = Boolean(campaign.startsOn && campaign.endsOn);
+  lines.push("");
+  lines.push(
+    hasDates
+      ? "Write a dedicated Google Business Profile OFFER post for this campaign (it appears on Google Search and Google Maps with the campaign's valid dates and links straight to the campaign page). This is NOT an Instagram caption: put the offer, service, and town in the first 100 characters (what shows before 'More'), write 2-3 crisp factual paragraphs (80-180 words total), use zero hashtags, zero emojis, and never say 'link in bio' or 'swipe'. Set topicType to 'OFFER' and write a clear Offer title under 58 characters."
+      : "Write a dedicated Google Business Profile Update post for this campaign (it appears on Google Search and Google Maps and links straight to the campaign page). This is NOT an Instagram caption: put the offer, service, and town in the first 100 characters (what shows before 'More'), write 2-3 crisp factual paragraphs (80-180 words total), use zero hashtags, zero emojis, and never say 'link in bio' or 'swipe'. Set topicType to 'STANDARD' and write a short headline under 58 characters.",
+  );
+  lines.push("");
+  lines.push(signoffRule("ad"));
+  lines.push("");
+  lines.push(HOUSE_RULES_CLAUSE);
+  return lines.join("\n");
+}
+
 /**
  * The campaign's landing-page copy, in the fixed structure every campaign
  * page follows (CampaignLanding; LANDING_FORMAT_RULES in ./generate): hero,

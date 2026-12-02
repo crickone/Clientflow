@@ -18,6 +18,7 @@ export const AVG_TOKENS: Record<AssetKind, { in: number; out: number }> = {
   landing_page: { in: 2200, out: 450 },
   blog: { in: 2500, out: 1500 },
   social: { in: 2000, out: 200 },
+  google_post: { in: 2000, out: 240 },
   email: { in: 2200, out: 450 },
   ad_copy: { in: 2000, out: 180 },
   video_script: { in: 2200, out: 800 },
