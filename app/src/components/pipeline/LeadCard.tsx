@@ -5,7 +5,7 @@ import type { LeadWithSla } from "@/lib/leads";
 import { Badge } from "@/components/ui/Badge";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { slaTone, isStale } from "@/lib/pipeline/boardMetrics";
-import { waitingMs as waitingFor } from "@/lib/pipeline/waitingModel";
+import { waitingMs as waitingFor } from "@/lib/firstContact/model";
 import { initialsOf } from "@/lib/utils";
 import { LeadNextStep, LeadScoreBadge } from "@/components/leads/LeadScoreBadge";
 import { band } from "@/lib/leadScoreModel";
@@ -47,7 +47,7 @@ export function LeadCard({ lead, now, onDraft, onWhatsApp, onCall }: LeadCardPro
         ? "ready to book or pay"
         : lead.hotReason;
 
-  // The shared rule (lib/pipeline/waitingModel): the sidebar's Leads badge counts the same leads.
+  // The shared rule (lib/firstContact): the sidebar's Leads badge counts the same leads.
   const waitingMs = waitingFor({ ...lead, createdAtMs: lead.createdAt.getTime() }, now);
   const tone = waitingMs != null ? slaTone(waitingMs) : null;
 

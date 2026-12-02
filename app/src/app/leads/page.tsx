@@ -7,8 +7,7 @@ import { listLeadsForBoard } from "@/lib/leads";
 import { listStages } from "@/lib/pipeline/stageRepo";
 import { defaultPipelineId, listPipelines } from "@/lib/pipeline/pipelineRepo";
 import { getCurrentMembership } from "@/lib/auth";
-import { readKey } from "@/lib/settings";
-import { figuresSinceMs, isBeforeFigures } from "@/lib/pipeline/waitingModel";
+import { leadFiguresSince } from "@/lib/firstContact";
 
 export const dynamic = "force-dynamic";
 
@@ -21,8 +20,8 @@ export default async function LeadsPage(props: { searchParams?: Promise<{ pipeli
   const requested = Number(searchParams?.pipeline);
   const activePipelineId = pipelines.some((p) => p.id === requested) ? requested : defaultPipelineId();
   // The day this business started running its leads here: figures and "waiting" count from it.
-  const figuresSince = figuresSinceMs(readKey<string | null>("lead_figures_since", null));
-  const leads = listLeadsForBoard(activePipelineId).map((l) => (isBeforeFigures(l.createdAt.getTime(), figuresSince) ? { ...l, beforeFigures: true } : l));
+  const figuresSince = leadFiguresSince();
+  const leads = listLeadsForBoard(activePipelineId);
   const stages = listStages(activePipelineId);
   // Only admins get the "Manage stages" affordance on the board (the editor
   // actions are admin-guarded server-side too).

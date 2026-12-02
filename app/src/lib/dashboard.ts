@@ -18,7 +18,7 @@ import { addDaysIso, weekBounds } from "@/lib/dashboard/metrics/stats";
 import { moneyReceivedBetween } from "@/lib/money/received";
 import { connectionProblems } from "@/lib/facebook/health";
 import { stuckLeadCounts } from "@/lib/facebook/leadQueue";
-import { countLeadsInEntryStage } from "@/lib/leads";
+import { countWaitingLeads } from "@/lib/firstContact";
 import { awaitingReply } from "@/lib/conversation";
 import { listStoredReviews } from "@/lib/google/business";
 import { dashboardKpis } from "@/lib/queries";
@@ -165,7 +165,7 @@ export async function getClinicBrief(): Promise<ClinicBriefSource> {
     confirmedToday: kpis.confirmed,
     earningsTodayEur: Number(Number(kpis.todaysEarnings).toFixed(2)),
     chatsAwaitingReply,
-    leadsWaiting: countLeadsInEntryStage(),
+    leadsWaiting: countWaitingLeads(),
     googleReviewsWithNoReply,
     moneyReceivedThisMonthEur: Number(moneyThisMonth.toFixed(2)),
   };
@@ -193,7 +193,7 @@ export function getNeedsAttention(): AttentionItem[] {
   }
 
   // The leads the board and the sidebar badge show as waiting (not leads.status).
-  const newLeads = countLeadsInEntryStage();
+  const newLeads = countWaitingLeads();
   if (newLeads > 0) {
     items.push({ key: "leads", label: newLeads === 1 ? "new lead to follow up" : "new leads to follow up", count: newLeads, href: "/leads", tone: "alert" });
   }

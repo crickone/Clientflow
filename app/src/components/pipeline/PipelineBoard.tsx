@@ -26,8 +26,7 @@ import type { LeadWithSla } from "@/lib/leads";
 import { setLeadStageAction } from "@/app/leads/actions";
 import { WON_ROLES, type StageRecord } from "@/lib/pipeline/roles";
 import type { PipelineRecord } from "@/lib/pipeline/pipelineRepo";
-import { computeBoardMetrics, type LeadMetricInput } from "@/lib/pipeline/boardMetrics";
-import { importedNotChased } from "@/lib/pipeline/waitingModel";
+import { computeBoardMetrics, metricInput } from "@/lib/pipeline/boardMetrics";
 import {
   ALL_TIME,
   LEAD_RANGE_LABELS,
@@ -239,16 +238,10 @@ export function PipelineBoard({
 
   // Segment-scoped metrics: recomputes from `filtered`, so the 4 tiles above
   // the board always describe the currently-visible segment (search + filters).
-  const metrics = useMemo(() => {
-    const input: LeadMetricInput[] = filtered.map((l) => ({
-      createdAt: l.createdAt.getTime(),
-      updatedAt: l.updatedAt.getTime(),
-      role: l.stage?.role ?? null,
-      firstOutboundAt: l.firstOutboundAt,
-      imported: importedNotChased(l),
-    }));
-    return computeBoardMetrics(input, now, figuresSince, { inRange: rangeBounds != null });
-  }, [filtered, now, figuresSince, rangeBounds]);
+  const metrics = useMemo(
+    () => computeBoardMetrics(filtered.map(metricInput), now, figuresSince, { inRange: rangeBounds != null }),
+    [filtered, now, figuresSince, rangeBounds],
+  );
 
   // Funnel = ordinary stages (position order, as returned by listStages()); rails = lapsed/lost.
   const funnelStages = useMemo(

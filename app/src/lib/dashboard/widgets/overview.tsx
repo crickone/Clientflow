@@ -15,7 +15,7 @@ import { TodaysClassesView } from "@/components/dashboard/views/TodaysClassesVie
 import { NeedsAttentionView } from "@/components/dashboard/views/NeedsAttentionView";
 import { MonthStrip, type MonthFigure } from "@/components/dashboard/views/MonthStrip";
 import { dublinHHMM } from "@/lib/classes/classRowState";
-import { countLeadsInEntryStage } from "@/lib/leads";
+import { countWaitingLeads } from "@/lib/firstContact";
 import { TodaysScheduleView } from "@/components/dashboard/views/TodaysScheduleView";
 import { getGymDashboard } from "@/lib/dashboard";
 import { db, schema } from "@/lib/db";
@@ -257,7 +257,7 @@ export const OVERVIEW_WIDGETS = {
       // Leads: the board's and the sidebar badge's "waiting" (entry stage,
       // nobody has messaged them, never inbox-only). Messages: the Inbox's
       // unread count, as the Unread messages tile.
-      return { leadsWaiting: countLeadsInEntryStage(), unread: (await unread(ctx)).total, tenantId: ctx.tenantId };
+      return { leadsWaiting: countWaitingLeads(), unread: (await unread(ctx)).total, tenantId: ctx.tenantId };
     },
     render: (d) => <NeedsAttentionView leadsWaiting={d.leadsWaiting} unread={d.unread} tenantId={d.tenantId} />,
   },

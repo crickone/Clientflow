@@ -119,8 +119,8 @@ const requireLocal = createRequire(import.meta.url);
       // A board whose entry column has no 'new' role: its first funnel column is
       // the entry (resolveEntryStageId), for the SLA count and the Leads badge alike.
       {
-        const { countLeadsInEntryStage } = requireLocal("../../leads") as typeof import("../../leads");
-        const badgeBefore = countLeadsInEntryStage();
+        const { countWaitingLeads } = requireLocal("../../firstContact") as typeof import("../../firstContact");
+        const badgeBefore = countWaitingLeads();
         const board = db.insert(schema.pipelines).values({ name: "Second board" } as never).returning().get();
         const enquiries = db.insert(schema.pipelineStages).values({ pipelineId: board.id, name: "Enquiries", colour: "#000", position: 0, role: null }).returning().get();
         const talking = db.insert(schema.pipelineStages).values({ pipelineId: board.id, name: "Talking", colour: "#000", position: 1, role: "engaged" }).returning().get();
@@ -131,7 +131,7 @@ const requireLocal = createRequire(import.meta.url);
         const drafted = mk2("Second draft only", enquiries.id);
         db.insert(schema.leadMessages).values({ leadId: drafted.id, direction: "outbound", channel: "sms", content: "draft" }).run();
         assert.equal(q.slaBreachCount(now), 3, "the second board's entry column counts though it has no 'new' role (a draft is not a reply); its later column does not");
-        assert.equal(countLeadsInEntryStage(), badgeBefore + 2, "the Leads badge uses the same entry column");
+        assert.equal(countWaitingLeads(), badgeBefore + 2, "the Leads badge uses the same entry column");
         db.delete(schema.leadMessages).where(eq(schema.leadMessages.leadId, drafted.id)).run();
         db.delete(schema.leads).where(eq(schema.leads.id, drafted.id)).run();
         db.delete(schema.leads).where(eq(schema.leads.id, entry.id)).run();

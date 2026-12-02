@@ -53,9 +53,8 @@ const requireLocal = createRequire(import.meta.url);
   const { listStages, resolveEntryStageId } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
   const { defaultPipelineId } = requireLocal("../pipeline/pipelineRepo") as typeof import("../pipeline/pipelineRepo");
   const { ROLE_TO_LEGACY_KEY } = requireLocal("../pipeline/roles") as typeof import("../pipeline/roles");
-  const { isWaiting } = requireLocal("../pipeline/waitingModel") as typeof import("../pipeline/waitingModel");
-  const { countLeadsInEntryStage, listLeadsForBoard } = requireLocal("../leads") as typeof import("../leads");
-  const { uncontactedEntryLeadCount } = requireLocal("../dashboard/metrics/salesQueries") as typeof import("../dashboard/metrics/salesQueries");
+  const { countWaitingLeads, isWaiting } = requireLocal("../firstContact") as typeof import("../firstContact");
+  const { listLeadsForBoard } = requireLocal("../leads") as typeof import("../leads");
   const { scoreLeadsIfDue } = requireLocal("../leadScore") as typeof import("../leadScore");
   const { setCallFlow } = requireLocal("../voice/flow") as typeof import("../voice/flow");
 
@@ -98,14 +97,13 @@ const requireLocal = createRequire(import.meta.url);
       ok(fiona.source === "import" && fiona.notes === "Source: gohighlevel", "the file's Source is a note; the source is import");
       ok(fiona.importQuiet === true, "marked as imported without follow-ups");
       ok(count("automation_queue") === 0 && count("lead_flow_runs") === 0 && count("voice_call_queue") === 0 && count("notifications") === 0, "nothing queued, called or announced");
-      ok(countLeadsInEntryStage() === 0, "not in the sidebar's waiting badge");
-      ok(uncontactedEntryLeadCount() === 0, "not in the strip's and brief's uncontacted count");
+      ok(countWaitingLeads() === 0, "not in the sidebar's waiting badge, the strip's or the brief's count");
       const card = listLeadsForBoard(board).find((l) => l.id === fiona.id)!;
       ok(!isWaiting(card), "no waiting timer on its card");
 
       // A lead that came in by itself, for comparison: it waits and is scored.
       tdb.insert(schema.leads).values({ source: "website", firstName: "Walk", lastName: "Testperson", email: "walk@example.test", pipelineId: board, stageId: entry }).run();
-      ok(countLeadsInEntryStage() === 1, "an enquiry nobody has answered still waits");
+      ok(countWaitingLeads() === 1, "an enquiry nobody has answered still waits");
       jevCalls = 0;
       await scoreLeadsIfDue(s.tid);
       ok(jevCalls === 1, "the ticker scores the enquiry only, not the imported lead");
@@ -118,7 +116,7 @@ const requireLocal = createRequire(import.meta.url);
       const hanaSent = (raw.prepare("SELECT count(*) AS n FROM lead_messages WHERE lead_id = ? AND direction = 'outbound' AND sent_at IS NOT NULL").get(hana.id) as { n: number }).n
         + (raw.prepare("SELECT count(*) AS n FROM automation_queue WHERE lead_id = ? AND kind = 'message' AND status = 'sent'").get(hana.id) as { n: number }).n;
       ok(hana.importQuiet === false && hana.stageId === entry, "follow-ups on: not marked quiet");
-      ok(countLeadsInEntryStage() === (hanaSent ? 1 : 2), "follow-ups on: it waits until its first message goes");
+      ok(countWaitingLeads() === (hanaSent ? 1 : 2), "follow-ups on: it waits until its first message goes");
       jevCalls = 0;
       await scoreLeadsIfDue(s.tid);
       ok(jevCalls === 1, "follow-ups on or off, an imported lead is not scored before it replies");

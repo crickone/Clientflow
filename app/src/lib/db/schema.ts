@@ -425,7 +425,7 @@ export const leads = sqliteTable("leads", {
   /**
    * Imported from a lead list with follow-ups off (lib/leads/importList.ts):
    * nobody here is due to send them a first message, so the lead is never
-   * "waiting" (lib/pipeline/waitingModel importedNotChased).
+   * "waiting" (lib/firstContact importedNotChased).
    */
   importQuiet: integer("import_quiet", { mode: "boolean" }).notNull().default(false),
   // Lead score (lib/leadScore.ts): readiness to buy out of 100 and the next

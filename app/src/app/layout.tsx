@@ -36,7 +36,7 @@ import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { Clock3 } from "lucide-react";
 import { isSetupDismissed } from "@/lib/setup/steps";
 import { getBilling } from "@/lib/billing/engine";
-import { countLeadsInEntryStage } from "@/lib/leads";
+import { countWaitingLeads } from "@/lib/firstContact";
 import { countPendingRequests } from "@/lib/cms/requests";
 import { unreadMessages } from "@/lib/dashboard/metrics/communicationQueries";
 import { PastDueBanner } from "@/components/billing/PastDueBanner";
@@ -414,7 +414,7 @@ export default async function RootLayout({
   // that count is skipped entirely for non-admins rather than computed unused.
   const navBadges: Record<string, number> = current
     ? {
-        "/leads": countLeadsInEntryStage(),
+        "/leads": countWaitingLeads(),
         "/cms": user?.role === "admin" ? countPendingRequests() : 0,
         // Same count as the dashboard's "Unread messages": unread email + unread chats.
         // Only when the Inbox is in the sidebar: the module is on (every role sees it).
