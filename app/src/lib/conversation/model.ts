@@ -11,6 +11,8 @@
  *   or answered the chat, and newer than the moment read tracking began.
  * - Priority (the AI read on the message being answered) and the suggested
  *   reply only exist while a reply is owed.
+ * - One order for rows on the same moment, on every path (compareThreadOrder
+ *   here, `created_at DESC, src = 'client' DESC, id DESC` in sql.ts).
  */
 
 import { isUnsentDraft } from "@/lib/messaging/conversationOwnerModel";
@@ -39,6 +41,17 @@ export type StateRow = {
   autoReplyStatus?: string | null;
 };
 
+/**
+ * The thread order every path uses: oldest first; on the same moment
+ * (created_at is whole seconds in production) a lead row before a client
+ * row, so the client copy counts as the later one, then the lower id first.
+ * sql.ts orders the same way, newest first: `created_at DESC, src = 'client' DESC, id DESC`.
+ */
+export function compareThreadOrder(a: { createdAt: At; id: number; from: { type: "lead" | "client" } }, b: { createdAt: At; id: number; from: { type: "lead" | "client" } }): number {
+  const src = (r: { from: { type: string } }) => (r.from.type === "client" ? 1 : 0);
+  return (ms(a.createdAt) ?? 0) - (ms(b.createdAt) ?? 0) || src(a) - src(b) || a.id - b.id;
+}
+
 /** Not a staff note, a manual or system row, or an unsent AI draft. lib/conversation/sql.ts REAL_SQL is the same test. */
 export function isRealMessage(m: { direction: string; channel: string | null; aiGenerated?: boolean | null; sentAt?: unknown }): boolean {
   return m.direction !== "note" && m.channel !== "manual" && m.channel !== "system" && !isUnsentDraft(m);
@@ -48,11 +61,11 @@ export type Priority = "high" | "normal" | "low";
 
 /**
  * A suggested reply staff can approve and send: the AI's reply on the message
- * being answered (status "drafted"), else an unsent AI draft written after that
- * message (status "draft"). A message the AI held (flagged sensitive) never has
- * one: staff handle it personally.
+ * being answered (status "drafted", with words). A message the AI held
+ * (flagged sensitive) never has one: staff handle it personally. An unsent
+ * lead-page draft (an email or SMS follow-up) is never one.
  */
-export type Suggestion = { text: string; status: "drafted" | "draft" };
+export type Suggestion = { text: string; status: "drafted" };
 
 export interface StateOf<T> {
   /** The latest row of any kind. */
@@ -69,9 +82,9 @@ export interface StateOf<T> {
   /** Only while a reply is owed, never on a held message. */
   suggestion: Suggestion | null;
   /**
-   * A reply is owed and the AI left it to staff: a suggestion is waiting, or
-   * the owed message was drafted or held. What the inbox list and Adonis's
-   * "drafts to approve" count.
+   * "Suggestion waiting", the one definition: a reply is owed and the AI left
+   * the owed message to staff (drafted or held). What the inbox list, Adonis's
+   * "drafts to approve" and the price-change redraft count.
    */
   awaitingStaffReview: boolean;
 }
@@ -85,29 +98,16 @@ const PRIORITIES = new Set(["high", "normal", "low"]);
  */
 export function conversationStateOf<T extends StateRow>(rows: readonly T[], readAt: At, since: At): StateOf<T> {
   let lastReal: T | null = null;
-  let lastRealAt = -1;
   let lastInbound: T | null = null;
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i];
+  for (const r of rows) {
     if (r.direction === "inbound") lastInbound = r;
-    if (isRealMessage(r)) {
-      lastReal = r;
-      lastRealAt = i;
-    }
+    if (isRealMessage(r)) lastReal = r;
   }
   const needsReply = lastReal?.direction === "inbound";
   const inboundAt = ms(lastInbound?.createdAt);
   const floor = Math.max(ms(readAt) ?? -Infinity, ms(since) ?? -Infinity);
-  let suggestion: Suggestion | null = null;
   const status = needsReply ? lastReal?.autoReplyStatus : null;
-  if (needsReply && lastReal && status !== "held") {
-    if (lastReal.aiSuggestedReply && status === "drafted") {
-      suggestion = { text: lastReal.aiSuggestedReply, status };
-    } else {
-      const draft = rows.slice(lastRealAt + 1).filter((r) => isUnsentDraft(r) && !!r.content).at(-1);
-      if (draft) suggestion = { text: draft.content!, status: "draft" };
-    }
-  }
+  const suggestion: Suggestion | null = status === "drafted" && lastReal?.aiSuggestedReply ? { text: lastReal.aiSuggestedReply, status } : null;
   const p = lastReal?.aiPriority;
   return {
     last: rows.at(-1) ?? null,
@@ -117,7 +117,7 @@ export function conversationStateOf<T extends StateRow>(rows: readonly T[], read
     unread: inboundAt != null && inboundAt > floor,
     priority: needsReply && p && PRIORITIES.has(p) ? (p as Priority) : null,
     suggestion,
-    awaitingStaffReview: suggestion != null || status === "drafted" || status === "held",
+    awaitingStaffReview: status === "drafted" || status === "held",
   };
 }
 

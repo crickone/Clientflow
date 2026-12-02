@@ -10,7 +10,7 @@
 // none.
 import assert from "node:assert/strict";
 
-import { byTime, clientOwnsLeadChat, dedupeMessages, fallbackKey, isChatChannel, isOwnedChatRow, mergeCopies, MessageSet, readThroughId, type RowTable } from "./conversationOwnerModel";
+import { clientOwnsLeadChat, dedupeMessages, fallbackKey, isChatChannel, isOwnedChatRow, mergeCopies, MessageSet, readThroughId, type RowTable } from "./conversationOwnerModel";
 
 type M = {
   providerMessageId: string | null;
@@ -102,12 +102,5 @@ ok(!clientOwnsLeadChat("", "353870000002"), "a lead with no number and a client 
 ok(readThroughId(5) < 0 && readThroughId(5) !== readThroughId(6) && readThroughId(1) !== -1, "read-through ids are negative, distinct and clear of -1");
 ok(readThroughId(1) > -Date.now(), "and never meet the -Date.now() ids of unsaved rows");
 
-const sorted = byTime([
-  { createdAt: 3, k: "c" },
-  { createdAt: 1, k: "a" },
-  { createdAt: 3, k: "d" },
-  { createdAt: 2, k: "b" },
-]);
-ok(sorted.map((s) => s.k).join("") === "abcd", "oldest first, ties in the order given");
 
 console.log(`conversationOwnerModel: ${n} checks passed.`);

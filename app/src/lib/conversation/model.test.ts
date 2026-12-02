@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 
-import { chatBucket, conversationStateOf, inboxChannel, isRealMessage, type StateRow } from "./model";
+import { chatBucket, compareThreadOrder, conversationStateOf, inboxChannel, isRealMessage, type StateRow } from "./model";
 
 const T = 1_700_000_000_000;
 const row = (direction: string, at: number, over: Partial<StateRow> = {}): StateRow => ({
@@ -74,7 +74,6 @@ assert.deepEqual(state([drafted]).suggestion, { text: "Yes, 10am is free.", stat
 assert.equal(state([{ ...drafted, autoReplyStatus: "held" }]).suggestion, null, "held for a human: no suggestion to approve");
 assert.equal(state([{ ...drafted, autoReplyStatus: "held" }]).awaitingStaffReview, true, "but it still waits for staff");
 assert.equal(state([{ ...drafted, autoReplyStatus: "held" }, row("outbound", T + 1)]).awaitingStaffReview, false, "held, then answered: nothing waits");
-assert.equal(state([{ ...drafted, autoReplyStatus: "held" }, row("outbound", T + 2, { aiGenerated: true, sentAt: null, content: "Draft" })]).suggestion, null, "held: no draft offered either");
 assert.equal(state([drafted]).awaitingStaffReview, true);
 assert.equal(state([{ ...drafted, aiSuggestedReply: "" }]).awaitingStaffReview, true, "drafted with no words still counts, as before");
 assert.equal(state([row("inbound", T)]).awaitingStaffReview, false, "no AI reply: nothing for review");
@@ -82,10 +81,20 @@ assert.equal(state([drafted, row("outbound", T + 1)]).suggestion, null, "answere
 assert.equal(state([{ ...drafted, autoReplyStatus: "approved" }]).suggestion, null, "a resolved suggestion");
 assert.equal(state([{ ...drafted, autoReplyStatus: "auto_sent" }, row("outbound", T + 1, { aiGenerated: true })]).suggestion, null, "auto-sent: answered");
 assert.equal(state([{ ...drafted, aiSuggestedReply: "" }]).suggestion, null, "no words, no suggestion");
-const draftRow = row("outbound", T + 2, { aiGenerated: true, sentAt: null, content: "Following up on your enquiry." });
-assert.deepEqual(state([row("inbound", T), draftRow]).suggestion, { text: "Following up on your enquiry.", status: "draft" }, "an unsent draft after the owed message");
-assert.equal(state([draftRow, row("inbound", T + 3)]).suggestion, null, "a draft from before their message is stale");
-assert.equal(state([row("outbound", T), draftRow]).suggestion, null, "nothing owed: no suggestion");
+// An unsent lead-page draft (an email or SMS follow-up) is never a suggestion, and never a reply.
+const draftRow = row("outbound", T + 2, { channel: "email", aiGenerated: true, sentAt: null, content: "Following up on your enquiry." });
+const withDraft = state([row("inbound", T), draftRow]);
+assert.ok(withDraft.needsReply && withDraft.suggestion === null && !withDraft.awaitingStaffReview, "an unsent draft: still owed, nothing offered or counted");
+assert.deepEqual(state([drafted, draftRow]).suggestion, { text: "Yes, 10am is free.", status: "drafted" }, "the AI's reply on the owed message still shows past a draft");
+
+// ── one order on the same moment (created_at is whole seconds in production) ──
+const r = (id: number, type: "lead" | "client", createdAt: number) => ({ id, from: { type }, createdAt });
+const ordered = [r(9, "client", T), r(3, "lead", T), r(1, "client", T), r(2, "lead", T + 1000), r(8, "lead", T)].sort(compareThreadOrder);
+assert.deepEqual(
+  ordered.map((x) => `${x.from.type[0]}${x.id}`),
+  ["l3", "l8", "c1", "c9", "l2"],
+  "oldest first; on the same moment lead rows, then client rows (the client copy is the later), then lower id",
+);
 
 // ── the inbox's channel and pile ──
 assert.equal(inboxChannel("messenger"), "messenger");

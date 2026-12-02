@@ -25,17 +25,19 @@ const REAL_SQL = sql.raw(
  * rows only (its emails, notes and drafts stay off the inbox), as
  * rows.gatherConversations. Columns: kind ('lead' | 'client'), owner_id, src
  * ('lead' | 'client'), id, direction, channel, created_at, at (sent_at, else
- * created_at), ai_category, real (1 for a real message).
+ * created_at), ai_category, pid (provider message id), content, real (1 for a
+ * real message). The latest row of a Conversation is picked in thread order
+ * (model.compareThreadOrder): `created_at DESC, src = 'client' DESC, id DESC`.
  */
 function personMessagesSql(): SQL {
   return sql`
     WITH owned AS (${ownedPairsSql()})
     SELECT 'client' AS kind, m.client_id AS owner_id, 'client' AS src, m.id, m.direction, m.channel,
-           m.created_at, coalesce(m.sent_at, m.created_at) AS at, m.ai_category, ${REAL_SQL} AS real
+           m.created_at, coalesce(m.sent_at, m.created_at) AS at, m.ai_category, m.provider_message_id AS pid, m.content, ${REAL_SQL} AS real
     FROM client_messages m
     UNION ALL
     SELECT CASE WHEN o.client_id IS NULL THEN 'lead' ELSE 'client' END, coalesce(o.client_id, m.lead_id), 'lead', m.id, m.direction, m.channel,
-           m.created_at, coalesce(m.sent_at, m.created_at), m.ai_category, ${REAL_SQL}
+           m.created_at, coalesce(m.sent_at, m.created_at), m.ai_category, m.provider_message_id, m.content, ${REAL_SQL}
     FROM lead_messages m
     LEFT JOIN owned o ON o.lead_id = m.lead_id
     WHERE o.client_id IS NULL
@@ -64,19 +66,26 @@ const ownerExists = (a: string) =>
  * Chats the inbox's Unread view lists: the latest inbound row is newer than
  * the read marker and the moment tracking began (model: unread), and the chat
  * is in the people pile (chatBucket, from that row's AI category, so spam is
- * left out). One person is one chat. Only unread chats leave the database.
+ * left out; a missing category is taken from the other table's copy of the
+ * same message, as the TS merge does). One person is one chat. Only unread
+ * chats leave the database.
  */
 export function countUnreadChats(): number {
   const since = readTrackingStartedAt();
   const rows = db.all<{ cat: string | null }>(sql`
     WITH pm AS (${personMessagesSql()}),
     inbound AS (
-      SELECT kind, owner_id, ai_category, created_at,
-             row_number() OVER (PARTITION BY kind, owner_id ORDER BY created_at DESC, ai_category IS NOT NULL DESC, src = 'client' DESC, id DESC) AS rn
+      SELECT kind, owner_id, src, pid, content, ai_category, created_at,
+             row_number() OVER (PARTITION BY kind, owner_id ORDER BY created_at DESC, src = 'client' DESC, id DESC) AS rn
       FROM pm WHERE direction = 'inbound'
     ),
     reads AS (${personReadsSql()})
-    SELECT i.ai_category AS cat
+    SELECT coalesce(i.ai_category, (
+      SELECT c.ai_category FROM inbound c
+      WHERE c.kind = i.kind AND c.owner_id = i.owner_id AND c.src != i.src AND c.created_at = i.created_at AND c.ai_category IS NOT NULL
+        AND (c.pid = i.pid OR ((c.pid IS NULL OR i.pid IS NULL) AND c.content = i.content))
+      LIMIT 1
+    )) AS cat
     FROM inbound i
     LEFT JOIN reads r ON r.kind = i.kind AND r.owner_id = i.owner_id
     WHERE i.rn = 1 AND ${ownerExists("i")}

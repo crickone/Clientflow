@@ -5,8 +5,8 @@ import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { ClientMessage, LeadMessage } from "@/lib/db/schema";
 import { conversationRecords, leadsOwnedByClients, owningClientId, type ChatOwner } from "@/lib/messaging/conversationOwner";
-import { byTime, CHAT_CHANNELS, dedupeMessages, isOwnedChatRow, readThroughId } from "@/lib/messaging/conversationOwnerModel";
-import { isRealMessage } from "./model";
+import { CHAT_CHANNELS, dedupeMessages, isOwnedChatRow, readThroughId } from "@/lib/messaging/conversationOwnerModel";
+import { compareThreadOrder, isRealMessage } from "./model";
 
 /**
  * The TS path: one person's rows, gathered from both tables under the owner
@@ -34,14 +34,18 @@ const fromClient = (rows: ClientMessage[]): PersonMessage[] => rows.map(({ clien
 function rowsOf(record: ChatOwner, opts: { ownedChatOnly?: boolean } = {}): PersonMessage[] {
   const rows =
     record.type === "lead"
-      ? fromLead(db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, record.id)).orderBy(asc(schema.leadMessages.createdAt)).all())
-      : fromClient(db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, record.id)).orderBy(asc(schema.clientMessages.createdAt)).all());
+      ? fromLead(db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, record.id)).orderBy(asc(schema.leadMessages.createdAt), asc(schema.leadMessages.id)).all())
+      : fromClient(db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, record.id)).orderBy(asc(schema.clientMessages.createdAt), asc(schema.clientMessages.id)).all());
   return opts.ownedChatOnly ? rows.filter(isOwnedChatRow) : rows;
 }
 
-/** The owner's rows first, then the chat rows of the leads it owns: oldest first, each message once. */
+/**
+ * Give the owner's rows first, then the chat rows of the leads it owns (so the
+ * owner's copy of a doubled message is the one kept): each message once, in
+ * thread order (model.compareThreadOrder).
+ */
 function assemble(rows: PersonMessage[]): PersonMessage[] {
-  return byTime(dedupeMessages(rows, tableOf));
+  return dedupeMessages(rows, tableOf).sort(compareThreadOrder);
 }
 
 function forPage(rows: PersonMessage[], page: ChatOwner): ConversationMessage[] {
@@ -65,7 +69,7 @@ export function conversationThread(person: ChatOwner, opts: { view?: "conversati
   if (opts.view === "leadPage" && person.type === "lead") {
     const own = rowsOf(person);
     const clientId = owningClientId(person.id);
-    if (!clientId) return forPage(own, person);
+    if (!clientId) return forPage(own.sort(compareThreadOrder), person);
     return forPage(assemble([...rowsOf({ type: "client", id: clientId }, { ownedChatOnly: true }), ...own]), person);
   }
   const [owner, ...leads] = conversationRecords(person);
