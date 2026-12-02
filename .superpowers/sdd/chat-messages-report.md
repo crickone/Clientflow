@@ -82,3 +82,45 @@ Results: `npm run typecheck` clean after each commit. Full `npm test`: 597/598 f
 8. Not moved, out of scope: WhatsApp broadcasts and voucher delivery send through the bridge directly (they are not replies to a Conversation). `sendWhatsApp`'s unused `phone` override was dropped.
 9. Log-only text changes: "[pipeline] <channel> inbound hook failed", "[triage] <channel> <owner> inbound ...", "[chat] follow-ons after a reply failed".
 10. lib/chat/reply.ts imports `clearConversationDraft` from lib/inbox/triagePipeline, which imports `sendReply` from lib/chat (and arrived.ts imports `runTriage`): an import cycle used only at call time, fine in tsx and Next; moving `clearConversationDraft` into lib/chat would break it if wanted.
+
+## Review fixes (review of 3d3bd0ef..e58a3916)
+
+Commits:
+- **e46e24a2** fix(chat): reply follow-ons only touch an open lead card, each step on its own.
+- **cd87e4c8** refactor(chat): deliveryUpdated in its own file; cycle comments; triage stubbed in tests.
+
+e46e24a2's index.ts already exports `deliveryUpdated` from status.ts, which only cd87e4c8 adds. So e46e24a2 does not typecheck on its own; the pair does.
+
+1. **Only an open lead card.**
+   - The reply's lead (status, rescore, same-words draft) is now only an open card: not Inbox-only, and its stage role is not attended, won, repeat, lapsed or lost.
+   - This is `isOpenLead` in lib/messaging/conversationOwner. It shares one query with `soleOpenLinkedLead`.
+   - A reply to a lead: that lead when open, else none.
+   - A reply to a client: the lead whose number or DM it went to when open, else the client's one open lead, else none.
+   - The reply itself is still sent and stored, and the chat is still marked read and the suggestion resolved.
+   - Same-words draft clearing now runs only on that one open lead, not on every lead record of the Conversation.
+   - Change against the old code: the old inbox and lead page set "contacted" on any lead, including an Inbox-only conversation or a lost card. They now leave those alone, per the coordinator's rule.
+   - Tests:
+     - a numberless client whose only linked lead is lost: the reply goes to that lead's number, the lead stays lost, its draft stays;
+     - a reply to the lost lead itself;
+     - a reply to an Inbox-only conversation: sent and marked read, status left.
+2. **One step at a time.** `afterReply` runs each step in its own try: read marker, suggestion, finding the lead, draft, status, finding the business, rescore. A failure is logged and the others still run. Nothing throws after the send.
+3. **Rescore timing.** It is awaited only on the lead page (`sendReply({ waitForScore: true })`, as before the refactor). Everywhere else it runs in the background and the reply returns at once. Rescore errors are logged.
+4. **Tests.**
+   - New shared stub, lib/inbox/testing/stubTriage.ts, imported first by chat.test and by the four tests that printed "[triage] ANTHROPIC_API_KEY is not set": conversationOwner, mergeDmLead, leads.inboxOnly and campaignLink. Their output no longer has triage errors.
+   - The draft test now uses three drafts:
+     - `same`: sms, same words, cleared;
+     - `other`: sms, other words, kept (differs only in the words);
+     - `sameByEmail`: email, same words, cleared (differs only in the channel, so the words decide).
+5. **deliveryUpdated** moved to lib/chat/status.ts. Each import in the cycle has a one-line comment saying uses must stay inside functions:
+   - reply.ts `clearConversationDraft`;
+   - arrived.ts `runTriage`;
+   - triagePipeline.ts `sendReply`.
+6. **Echo guard (review Minor 8).** The phone-echo branch now ignores `source === "api"` itself.
+
+Results:
+- `npm run typecheck` is clean.
+- chat.test passes with 54 checks.
+- The covering tests pass: conversationOwner, mergeDmLead, leads.inboxOnly, campaignLink, linkedLead, route, dmSend, send, attachmentActions, mergeDuplicateChats, tools.sales and tools.operations.
+- Full `npm test`: 597/598 files pass. The only failure is `src/lib/programs/memberPrograms.test.ts`, the known worktree seed-data failure, in a file not touched.
+- `npx next build` compiled successfully (exit 0), and `next-env.d.ts` was restored.
+- During page-data collection the build printed one line, `[control] token hashing migration failed: SqliteError: database is locked`. That is the control.db migration the build workers run, and it is unrelated to this task.
