@@ -44,6 +44,7 @@ mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
   return realLoad.call(this, request, ...rest);
 };
 
+import "@/lib/inbox/testing/stubTriage";
 import "@/lib/leadFlows/testing/stubs";
 
 import assert from "node:assert/strict";

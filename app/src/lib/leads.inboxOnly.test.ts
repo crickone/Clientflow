@@ -5,6 +5,7 @@
 // followed up, scored or counted. "Add as lead" puts it on the board with a
 // new lead's welcome; a card taken off the board and put back keeps its
 // column. A Messenger ad form is an enquiry, so it goes on the board.
+import "./inbox/testing/stubTriage";
 import "./leadFlows/testing/stubs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";

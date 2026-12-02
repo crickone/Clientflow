@@ -12,6 +12,7 @@
 //   - a Messenger copy of the form that came in first still joins the lead;
 //   - a Facebook lead ad posted to /api/leads/inbound (Make/Zapier) takes the
 //     link too; another source does not.
+import "../inbox/testing/stubTriage";
 import "../leadFlows/testing/stubs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";

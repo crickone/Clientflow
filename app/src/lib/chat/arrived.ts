@@ -7,23 +7,15 @@ import { socialContacts, type Client } from "@/lib/db/schema";
 import { boundTenantId, getCurrentTenant } from "@/lib/db/tenant";
 import { AiCapError } from "@/lib/ai/usage";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
-import { addClientMessage, findClientMessageByProviderId, setClientMessageStatus } from "@/lib/clientMessages";
+import { addClientMessage, findClientMessageByProviderId } from "@/lib/clientMessages";
 import type { ReplyChannel } from "@/lib/conversation";
 import { splitFullName } from "@/lib/humanName";
 import { ingestMessageMediaLater, type IncomingAttachment } from "@/lib/inbox/media";
 import { nameFromUrl } from "@/lib/inbox/mediaModel";
+// Import cycle (lib/chat <-> lib/inbox/triagePipeline): use runTriage only inside functions, never at module top level.
 import { runTriage } from "@/lib/inbox/triagePipeline";
 import { withdrawConsentOnStopReply } from "@/lib/leadFlows/consent";
-import { onWhatsAppDeliveryFailed } from "@/lib/leadFlows/undelivered";
-import {
-  addMessage,
-  addToPipeline,
-  fillLeadContact,
-  findLeadByPhone,
-  findLeadMessageByProviderId,
-  setLeadMessageStatus,
-  setLeadStatus,
-} from "@/lib/leads";
+import { addMessage, addToPipeline, fillLeadContact, findLeadByPhone, findLeadMessageByProviderId, setLeadStatus } from "@/lib/leads";
 import { enquiryArrived } from "@/lib/leads/intake";
 import { recordConsent } from "@/lib/marketingConsent";
 import { conversationOwner, linkedLeadCount, routeChatByPhone, soleOpenLinkedLead, type ChatOwner } from "@/lib/messaging/conversationOwner";
@@ -34,7 +26,7 @@ import { dmLabel, type DmChannel } from "@/lib/social/dm";
 import { hasFormDetails, parseFormDetails } from "@/lib/social/formDetails";
 import { recordPhoneSent } from "@/lib/whatsapp/history";
 import { whatsappNameFor } from "@/lib/whatsapp/contactsSync";
-import type { InboundMedia, MessageStatus } from "@/lib/whatsapp/types";
+import type { InboundMedia } from "@/lib/whatsapp/types";
 import { isOptedIn } from "@/lib/whatsappBroadcasts";
 import { isStopReply } from "@/lib/whatsappBroadcastModel";
 import type { DmProfile } from "./transport";
@@ -435,31 +427,11 @@ async function dmArrived(a: DmArrival): Promise<Arrived | null> {
 export async function messageArrived(a: Arrival): Promise<Arrived | null> {
   if (a.channel !== "whatsapp") return dmArrived(a);
   if (a.echo) {
+    // What Adonis sent itself (source "api") is already stored by sendReply.
+    if (a.source === "api") return null;
     // Onto the person's record, so their conversation is whole. Never makes a lead.
     recordPhoneSent([{ id: a.providerMessageId, fromMe: true, at: a.at, text: a.text, source: a.source, toPhoneDigits: a.to }]);
     return null;
   }
   return whatsAppArrived(a);
-}
-
-/**
- * The provider reported a WhatsApp message delivered, read or failed: onto
- * its stored row. A lead flow's first WhatsApp that never arrived is marked
- * undelivered and the rest goes by email (lib/leadFlows/undelivered).
- */
-export async function deliveryUpdated(u: { providerMessageId: string; status: MessageStatus }): Promise<void> {
-  const clientMsg = findClientMessageByProviderId(u.providerMessageId);
-  if (clientMsg) {
-    setClientMessageStatus(clientMsg.id, u.status);
-  } else {
-    const leadMsg = findLeadMessageByProviderId(u.providerMessageId);
-    if (leadMsg) setLeadMessageStatus(leadMsg.id, u.status);
-  }
-  if (u.status === "failed") {
-    try {
-      await onWhatsAppDeliveryFailed(tenantId(), u.providerMessageId);
-    } catch (err) {
-      console.error("[lead flows] undelivered handling failed:", err);
-    }
-  }
 }

@@ -20,6 +20,7 @@
 //   - a DM lead a person has already moved on the board is left alone;
 //   - a DM conversation that existed before the form copy joins the form lead
 //     and the old (empty) conversation row is kept.
+import "../inbox/testing/stubTriage";
 import "../leadFlows/testing/stubs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";

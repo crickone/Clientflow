@@ -24,6 +24,7 @@ import {
   decideAutoReply,
   type AutoReplyDecision,
 } from "@/lib/inbox/autoReplyDecision";
+// Import cycle (lib/chat <-> lib/inbox/triagePipeline): use sendReply only inside functions, never at module top level.
 import { sendReply } from "@/lib/chat";
 import { logActivity } from "@/lib/queries";
 import { shadowJevTriage } from "@/lib/inbox/jevTrial";
