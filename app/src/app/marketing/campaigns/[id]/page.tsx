@@ -8,7 +8,13 @@ import {
 } from "lucide-react";
 
 import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
-import { findApprovedLandingAsset, getCampaign, getCampaignLandingUrl, listAssets } from "@/lib/campaigns/store";
+import {
+  adProductFromTitle,
+  findApprovedLandingAsset,
+  getCampaign,
+  getCampaignLandingUrl,
+  listAssets,
+} from "@/lib/campaigns/store";
 import type { CampaignAsset } from "@/lib/campaigns/store";
 import { getCampaignBuildModel, campaignModelLabel } from "@/lib/campaigns/buildModel";
 import { estimateCampaignTotalCents, formatCentsEur } from "@/lib/campaigns/costEstimate";
@@ -21,7 +27,9 @@ import { isGenericBlogTitle, parseBlogDraft } from "@/lib/blog/blogModel";
 import { getSiteById, listSites } from "@/lib/cms/sites";
 import { renderMarkdown } from "@/lib/cms/markdown";
 import { parseEmailBody, parseLandingBody, parseSocialBody } from "@/lib/campaigns/assetBody";
-import { displayHost, parseAdCopy, parseVideoScript } from "@/lib/campaigns/assetPreviewModel";
+import { displayHost, parseMultiAdCopy, parseVideoScript } from "@/lib/campaigns/assetPreviewModel";
+import { ctaWords, getAdCreative } from "@/lib/ads/creatives";
+import { getDesignSystem } from "@/lib/design/system";
 import { getCarousel } from "@/lib/image/carousels";
 import { renderFileUrl } from "@/lib/image/renderStore";
 import { getCampaign as getEmailCampaign } from "@/lib/marketing/campaigns";
@@ -37,7 +45,13 @@ import { Card, CardLabel, CardValue } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { CopyAssetButton } from "@/components/campaigns/CopyAssetButton";
 import { LaunchCampaignButton } from "@/components/campaigns/LaunchCampaignButton";
-import { CampaignAssetList, type CampaignAssetPreviewItem, type SocialSlidePreview } from "@/components/campaigns/CampaignAssetList";
+import {
+  CampaignAssetList,
+  type CampaignAssetPreviewItem,
+  type ProductSuggestion,
+  type SocialSlidePreview,
+  type StaticAdVersionPreview,
+} from "@/components/campaigns/CampaignAssetList";
 import { setCampaignAdSpendAction } from "../actions";
 import { OfferPanel } from "@/components/campaigns/OfferPanel";
 import { PriceVisibility } from "@/components/campaigns/PriceVisibility";
@@ -55,6 +69,7 @@ const EXTERNAL_HOME_LABEL: Record<NonNullable<CampaignAsset["externalKind"]>, st
   blog_post: "Edit blog post",
   carousel_set: "Open in Content Studio",
   email_campaign: "Edit & send email",
+  ad_creative: "Edit static ads in Content Studio",
 };
 
 async function externalHref(asset: CampaignAsset): Promise<string | null> {
@@ -71,6 +86,8 @@ async function externalHref(asset: CampaignAsset): Promise<string | null> {
       return `/content-studio/images/${asset.externalId}`;
     case "email_campaign":
       return `/campaigns/${asset.externalId}`;
+    case "ad_creative":
+      return `/content-studio/ads/${asset.externalId}`;
     default:
       return null;
   }
@@ -150,9 +167,6 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
     logoUrl,
   };
 
-  // Collect rendered PNGs from this campaign's social posts so the Meta Ad preview
-  // shows actual campaign artwork instead of an empty placeholder.
-  const campaignCreativeImages: string[] = [];
   const socialDataByAssetId = new Map<number, { caption: string; slides: SocialSlidePreview[] }>();
   for (const asset of assets) {
     if (asset.kind !== "social" || asset.status === "pending") continue;
@@ -165,7 +179,6 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
       slotSlides.forEach((s, idx) => {
         const file = s.renderFilename || s.snapshotFilename;
         const imageUrl = file ? renderFileUrl(file) : null;
-        if (imageUrl && campaignCreativeImages.length < 5) campaignCreativeImages.push(imageUrl);
         const fallbackSlide = parsed?.slides[idx];
         slides.push({
           index: idx,
@@ -282,12 +295,44 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
       }
 
       if (asset.kind === "ad_copy") {
+        const creative = asset.externalKind === "ad_creative" && asset.externalId != null ? getAdCreative(asset.externalId) : null;
+        const product = adProductFromTitle(asset.title);
+        const versions: StaticAdVersionPreview[] = (creative?.versions ?? []).map((v) => {
+          const feedFile = v.images["4:5"]?.renderFilename ?? null;
+          const squareFile = v.images["1:1"]?.renderFilename ?? null;
+          const tallFile = v.images["9:16"]?.renderFilename ?? null;
+          return {
+            designId: v.designId,
+            variant: v.variant,
+            angle: v.copy?.angle ?? "",
+            hook: v.copy?.hook ?? "",
+            support: v.copy?.support ?? "",
+            primaryText: v.copy?.primaryText ?? "",
+            headline: v.copy?.headline ?? product ?? campaign.name,
+            description: v.copy?.description ?? "",
+            ctaLabel: v.copy ? ctaWords(v.copy.cta) : "Learn more",
+            images: {
+              "4:5": feedFile ? renderFileUrl(feedFile) : null,
+              "1:1": squareFile ? renderFileUrl(squareFile) : null,
+              "9:16": tallFile ? renderFileUrl(tallFile) : null,
+            },
+          };
+        });
         return {
           ...base,
           ad: {
-            parsed: parseAdCopy(asset.body, campaign.name),
-            creativeImages: campaignCreativeImages,
+            product,
+            parsedVersions: parseMultiAdCopy(asset.body, product || campaign.name),
             linkHost: displayHost(landingUrl || (repSite?.primaryHost ? `https://${repSite.primaryHost}` : null)),
+            creative: creative
+              ? {
+                  id: creative.id,
+                  status: creative.status,
+                  stage: creative.stage,
+                  error: creative.error,
+                  versions,
+                }
+              : null,
           },
         };
       }
@@ -319,6 +364,31 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
     .all()
     .sort((a, b) => a.name.localeCompare(b.name));
   const stripeConnected = getStripeConnection(getCurrentMembership()!.tenant.id) !== null;
+  const hasDesignSystem = getDesignSystem() !== null;
+
+  // Products/services eligible for generating a dedicated 3-static-ad set on this campaign.
+  const coveredAdProducts = new Set(
+    assets
+      .filter((a) => a.kind === "ad_copy")
+      .map((a) => adProductFromTitle(a.title)?.toLowerCase())
+      .filter((p): p is string => Boolean(p)),
+  );
+  const seenSuggested = new Set<string>();
+  const productSuggestions: ProductSuggestion[] = [];
+  for (const offer of campaignOffers) {
+    const clean = offer.title.trim();
+    const key = clean.toLowerCase();
+    if (!clean || seenSuggested.has(key)) continue;
+    seenSuggested.add(key);
+    productSuggestions.push({ name: clean, source: "offer", hasAds: coveredAdProducts.has(key) });
+  }
+  for (const svc of services) {
+    const clean = svc.name.trim();
+    const key = clean.toLowerCase();
+    if (!clean || seenSuggested.has(key)) continue;
+    seenSuggested.add(key);
+    productSuggestions.push({ name: clean, source: "service", hasAds: coveredAdProducts.has(key) });
+  }
 
   const dateRange =
     campaign.startsOn || campaign.endsOn
@@ -437,7 +507,13 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
                 }
               />
             ) : (
-              <CampaignAssetList items={assetItems} brand={brandContext} />
+              <CampaignAssetList
+                campaignId={campaign.id}
+                items={assetItems}
+                brand={brandContext}
+                hasDesignSystem={hasDesignSystem}
+                productSuggestions={productSuggestions}
+              />
             )}
           </section>
         </div>

@@ -15,7 +15,23 @@ import { getStripeConnection } from "@/lib/stripe/connection";
 import { setOfferAccessKey } from "@/lib/offers/access";
 import { deleteCampaign } from "@/lib/campaigns/deleteCampaign";
 import { setCampaignBuildModel } from "@/lib/campaigns/buildModel";
-import { getCampaign, setCampaignAdSpend } from "@/lib/campaigns/store";
+import {
+  STATIC_ADS_PER_PRODUCT,
+  adProductFromTitle,
+  addAssets,
+  approveAsset,
+  getAsset,
+  getCampaign,
+  linkAssetExternal,
+  listAssets,
+  setAssetDraft,
+  setCampaignAdSpend,
+  staticAdAssetTitle,
+} from "@/lib/campaigns/store";
+import { startStaticAdsForAsset } from "@/lib/campaigns/materialise";
+import { enqueueImageAd, getAdCreative } from "@/lib/ads/creatives";
+import { AiCapError, assertAiAllowed } from "@/lib/ai/usage";
+import { getDesignSystem } from "@/lib/design/system";
 
 /**
  * Campaign Engine Slice 4, Task 5 — admin action behind the "Campaign build
@@ -260,4 +276,154 @@ export async function deleteCampaignAction(campaignId: number): Promise<{ ok: tr
     revalidatePath("/leads");
   }
   return r;
+}
+
+// ---- Dedicated static ads (3 versions per product, separate from social) ---
+
+/**
+ * Generate (or retry) 3 dedicated static ad designs for an existing `ad_copy`
+ * campaign asset and link the resulting Content Studio `ad_creative`.
+ */
+export async function generateCampaignStaticAdsAction(
+  campaignId: number,
+  assetId: number,
+): Promise<{ ok: true; adCreativeId: number } | { ok: false; error: string }> {
+  await requireAdmin();
+  const cid = Number(campaignId);
+  const aid = Number(assetId);
+  const campaign = getCampaign(cid);
+  if (!campaign) return { ok: false, error: "Campaign not found." };
+  const asset = getAsset(aid);
+  if (!asset || asset.campaignId !== cid || asset.kind !== "ad_copy") {
+    return { ok: false, error: "Static ad asset not found on this campaign." };
+  }
+
+  const tenantId = getCurrentMembership()!.tenant.id;
+
+  if (asset.externalKind === "ad_creative" && asset.externalId != null) {
+    const existing = getAdCreative(asset.externalId);
+    if (existing) {
+      if (existing.status === "writing") return { ok: true, adCreativeId: existing.id };
+      if (existing.status === "failed" || existing.versions.length === 0) {
+        if (!getDesignSystem()) {
+          return { ok: false, error: "Pick a design style first in Settings > Design direction." };
+        }
+        try {
+          assertAiAllowed(tenantId);
+        } catch (err) {
+          return { ok: false, error: err instanceof AiCapError ? err.message : "AI is not available right now." };
+        }
+        enqueueImageAd(tenantId, existing.id);
+        revalidatePath(`/marketing/campaigns/${cid}`);
+        return { ok: true, adCreativeId: existing.id };
+      }
+      return { ok: true, adCreativeId: existing.id };
+    }
+  }
+
+  const started = startStaticAdsForAsset(asset, campaign, tenantId);
+  if (!started.ok) return started;
+  linkAssetExternal(asset.id, started.externalKind, started.externalId);
+  revalidatePath(`/marketing/campaigns/${cid}`);
+  return { ok: true, adCreativeId: started.externalId };
+}
+
+/**
+ * Add dedicated static ad sets (3 static ads per product) for one or more
+ * products/services on an existing campaign, queueing background generation
+ * sequentially so each product gets 3 distinct static ads in 4:5, 1:1 and 9:16.
+ */
+export async function addProductStaticAdsAction(
+  campaignId: number,
+  products: string[],
+): Promise<{ ok: true; created: number; skipped: number } | { ok: false; error: string }> {
+  await requireAdmin();
+  const cid = Number(campaignId);
+  const campaign = getCampaign(cid);
+  if (!campaign) return { ok: false, error: "Campaign not found." };
+
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const raw of Array.isArray(products) ? products : []) {
+    const p = String(raw ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!p) continue;
+    const k = p.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    cleaned.push(p);
+    if (cleaned.length >= 12) break;
+  }
+  if (cleaned.length === 0) return { ok: false, error: "Pick or enter at least one product or service." };
+
+  if (!getDesignSystem()) {
+    return { ok: false, error: "Static ads are designed in your brand's style. Pick a design direction first in Settings > Design direction." };
+  }
+  const tenantId = getCurrentMembership()!.tenant.id;
+  try {
+    assertAiAllowed(tenantId);
+  } catch (err) {
+    return { ok: false, error: err instanceof AiCapError ? err.message : "AI is not available right now." };
+  }
+
+  const existingAssets = listAssets(cid);
+  const coveredProducts = new Set(
+    existingAssets
+      .filter((a) => a.kind === "ad_copy")
+      .map((a) => adProductFromTitle(a.title)?.toLowerCase())
+      .filter((p): p is string => Boolean(p)),
+  );
+  let nextOrder = existingAssets.reduce((m, a) => Math.max(m, a.sortOrder), -1) + 1;
+
+  let created = 0;
+  let skipped = 0;
+
+  for (const product of cleaned) {
+    if (coveredProducts.has(product.toLowerCase())) {
+      skipped++;
+      continue;
+    }
+    const title = staticAdAssetTitle(product);
+    const [row] = addAssets(cid, [{ kind: "ad_copy", title, sortOrder: nextOrder++ }]);
+    if (!row) continue;
+    const body = `Product: ${product}\n\n${STATIC_ADS_PER_PRODUCT} dedicated paid static ads for ${product} under "${campaign.name}".`;
+    setAssetDraft(row.id, { title, body });
+    const started = startStaticAdsForAsset({ id: row.id, title, body }, campaign, tenantId);
+    if (!started.ok) {
+      return created > 0 ? { ok: true, created, skipped } : started;
+    }
+    approveAsset(row.id, { externalKind: started.externalKind, externalId: started.externalId });
+    coveredProducts.add(product.toLowerCase());
+    created++;
+  }
+
+  revalidatePath(`/marketing/campaigns/${cid}`);
+  return { ok: true, created, skipped };
+}
+
+export interface StaticAdPollState {
+  status: "writing" | "failed" | null;
+  stage: string | null;
+  error: string | null;
+  versionCount: number;
+}
+
+/** Lightweight status check for static ad sets actively generating on a campaign page. */
+export async function pollCampaignStaticAdsAction(
+  adCreativeIds: number[],
+): Promise<Record<number, StaticAdPollState>> {
+  await requireAdmin();
+  const out: Record<number, StaticAdPollState> = {};
+  for (const rawId of (Array.isArray(adCreativeIds) ? adCreativeIds : []).slice(0, 20)) {
+    const id = Number(rawId);
+    if (!Number.isInteger(id) || id <= 0) continue;
+    const ad = getAdCreative(id);
+    if (!ad) continue;
+    out[id] = {
+      status: ad.status,
+      stage: ad.stage,
+      error: ad.error,
+      versionCount: ad.versions.length,
+    };
+  }
+  return out;
 }

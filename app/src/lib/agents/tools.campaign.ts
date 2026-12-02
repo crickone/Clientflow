@@ -12,6 +12,7 @@ import {
   DEFAULT_ASSET_PLAN,
   addAssets,
   assetBlockedReason,
+  buildCampaignAssetPlan,
   filterPlanForSites,
   getSiteAvailability,
   approveAsset,
@@ -101,6 +102,7 @@ const EXTERNAL_KIND_LABEL: Record<NonNullable<CampaignAsset["externalKind"]>, st
   blog_post: "blog post",
   carousel_set: "carousel",
   email_campaign: "email campaign",
+  ad_creative: "static ad set (3 versions)",
 };
 
 /** Validate + coerce a model-supplied `assets` array into AssetDef[], or an error message. Unknown kinds are rejected rather than silently dropped or defaulted. */
@@ -126,7 +128,7 @@ export const CAMPAIGN_TOOLS: ToolDefinition[] = [
   defineTool({
     name: "plan_campaign",
     description:
-      "Plan a new seasonal campaign kit from a brief: proposes a name/season/dates and GENERATES a real, house-rule-guarded core offer, plus the standard 11-asset build plan (one offer, one landing page, one blog post, 3 social posts -- two carousels and one single image, say which in each title -- 3 emails, one ad copy, one video script). Returns ONLY a plan — it does NOT save anything. Show the plan to the operator for Approve/Go-again before calling create_campaign.",
+      "Plan a new seasonal campaign kit from a brief: proposes a name/season/dates and GENERATES a real, house-rule-guarded core offer, plus the asset build plan (one offer, one landing page, one blog post, 3 social posts -- two carousels and one single image, say which in each title -- 3 emails, 3 dedicated static ads PER product promoted in the campaign — separate from organic social posts — and one video script). Pass every distinct product/service/package in `products` so each gets its own 3 static ads. Returns ONLY a plan — it does NOT save anything. Show the plan to the operator for Approve/Go-again before calling create_campaign.",
     inputSchema: {
       type: "object",
       properties: {
@@ -139,6 +141,12 @@ export const CAMPAIGN_TOOLS: ToolDefinition[] = [
         season: { type: "string", description: "e.g. 'Summer 2026'. Optional." },
         startsOn: { type: "string", description: "YYYY-MM-DD. Optional." },
         endsOn: { type: "string", description: "YYYY-MM-DD. Optional." },
+        products: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Distinct products, services, or packages this campaign promotes (e.g. ['Hands-on massage', 'Hyperbaric oxygen', 'Infrared sauna']). Each product gets its own set of 3 dedicated static ads (never shared with organic social posts). Omit or pass one item for a single-offer campaign.",
+        },
       },
       required: ["brief"],
     },
@@ -161,7 +169,7 @@ export const CAMPAIGN_TOOLS: ToolDefinition[] = [
         assets: {
           type: "array",
           description:
-            "The asset plan to seed — normally plan_campaign's `assets` verbatim, or trimmed if the operator asked to drop some. Defaults to the standard 11-asset plan (offer, landing page, blog post, 3 social posts: two carousels + one single image, 3 emails, ad copy, video script) if omitted. A social asset whose title contains the word single is made as a single-image post; any other is a carousel.",
+            "The asset plan to seed — normally plan_campaign's `assets` verbatim, or trimmed if the operator asked to drop some. Defaults to the standard 11-asset plan (offer, landing page, blog post, 3 social posts: two carousels + one single image, 3 emails, 3 static ads, video script) if omitted. A social asset whose title contains the word single is made as a single-image post; any other is a carousel. Each ad_copy asset generates 3 dedicated static ads in Content Studio on approval — put one ad_copy asset per product/service in multi-product campaigns (titled 'Static ads — <Product> (3 versions)').",
           items: {
             type: "object",
             properties: {
@@ -474,8 +482,12 @@ export async function planCampaignTool(ctx: ToolContext, input: Record<string, u
     // with no site cannot have them. Drop them from the PROPOSED plan rather
     // than letting the operator approve a kit containing an artifact that
     // would be built, approved and then quietly have nowhere to live.
+    const products = Array.isArray(input.products)
+      ? input.products.map((p) => String(p ?? "").trim()).filter(Boolean)
+      : [];
+    const basePlan = buildCampaignAssetPlan(products);
     const { assets: plannedAssets, dropped } = filterPlanForSites(
-      DEFAULT_ASSET_PLAN,
+      basePlan,
       await getSiteAvailability(),
     );
     const droppedLine = dropped.length
@@ -485,7 +497,7 @@ export async function planCampaignTool(ctx: ToolContext, input: Record<string, u
     const buildModel = await getCampaignBuildModel();
     const modelLabel = campaignModelLabel(buildModel);
     const estimateCents = estimateCampaignTotalCents(plannedAssets, buildModel);
-    const estimateLine = `Estimated build cost for the full kit of ${plannedAssets.length} assets: about ${formatCentsEur(estimateCents)} (fewer assets cost less) — writing every asset on ${modelLabel} plus designing the social posts (a designed carousel is roughly EUR1, a single image roughly EUR0.35); redoing a post or asset adds to it. Your own replies in this chat are metered separately (roughly 10-15c each). Quote this figure and that breakdown; never call it the whole cost.`;
+    const estimateLine = `Estimated build cost for the full kit of ${plannedAssets.length} assets: about ${formatCentsEur(estimateCents)} (fewer assets cost less) — writing every asset on ${modelLabel} plus designing the social posts (a designed carousel is roughly EUR1, a single image roughly EUR0.35) and dedicated static ad sets (roughly EUR1.40 per product for 3 static ads in 3 sizes); redoing a post or asset adds to it. Your own replies in this chat are metered separately (roughly 10-15c each). Quote this figure and that breakdown; never call it the whole cost.`;
 
     return {
       text: JSON.stringify({

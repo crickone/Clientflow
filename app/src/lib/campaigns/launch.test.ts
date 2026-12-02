@@ -52,16 +52,18 @@ type Fixture = { kind: Kind; status: Status; externalKind: string | null; extern
   const approvedSocial: Fixture = { kind: "social", status: "approved", externalKind: "carousel_set", externalId: 3 };
   const approvedOffer: Fixture = { kind: "offer", status: "approved", externalKind: null, externalId: null };
   const approvedAdCopy: Fixture = { kind: "ad_copy", status: "approved", externalKind: null, externalId: null };
+  const approvedStaticAds: Fixture = { kind: "ad_copy", status: "approved", externalKind: "ad_creative", externalId: 4 };
   const approvedVideoScript: Fixture = { kind: "video_script", status: "approved", externalKind: null, externalId: null };
 
   // ── the honest-launch rule: only "blog" ever publishes ──
   check('approved + linked blog -> "publish"', launchActionFor(approvedBlog) === "publish");
   check('approved + linked email -> "queue" (never auto-sent)', launchActionFor(approvedEmail) === "queue");
   check('approved + linked social -> "queue" (never auto-posted)', launchActionFor(approvedSocial) === "queue");
+  check('approved + linked static ads (ad_creative) -> "queue" (never auto-spent on Meta)', launchActionFor(approvedStaticAds) === "queue");
 
   // ── no external home by design: always skip, regardless of status ──
   check('approved offer (no external link by design) -> "skip"', launchActionFor(approvedOffer) === "skip");
-  check('approved ad_copy (no external link by design) -> "skip"', launchActionFor(approvedAdCopy) === "skip");
+  check('approved ad_copy with no linked ad_creative -> "skip"', launchActionFor(approvedAdCopy) === "skip");
   check('approved video_script (no external link by design) -> "skip"', launchActionFor(approvedVideoScript) === "skip");
 
   // ── not approved yet -> always skip, even if (hypothetically) linked ──

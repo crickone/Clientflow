@@ -37,11 +37,15 @@ export interface AssetDef {
   sortOrder: number;
 }
 
+/** How many distinct static ad designs (angles) each product in a campaign kit gets. */
+export const STATIC_ADS_PER_PRODUCT = 3;
+
 /**
  * The default 11-asset kit, in build order: one offer, one landing page, one
  * blog post, 3 social posts (two carousels and one single image -- the mix a
- * week of posting actually needs; see socialFormatFromTitle), 3 emails, one ad
- * copy, one video script.
+ * week of posting actually needs; see socialFormatFromTitle), 3 emails, one
+ * static ad set (3 distinct static ad versions — separate from organic social
+ * posts), one video script.
  * sortOrder is 0..10 and doubles as campaign_assets.sort_order at insert
  * time — store.ts's addAssets(campaignId, DEFAULT_ASSET_PLAN) inserts these
  * verbatim under a freshly created campaign. landing_page sits right after
@@ -58,9 +62,75 @@ export const DEFAULT_ASSET_PLAN: AssetDef[] = [
   { kind: "email", title: "Email — Announce", sortOrder: 6 },
   { kind: "email", title: "Email — Proof", sortOrder: 7 },
   { kind: "email", title: "Email — Last chance", sortOrder: 8 },
-  { kind: "ad_copy", title: "Ad copy", sortOrder: 9 },
+  { kind: "ad_copy", title: `Static ads (${STATIC_ADS_PER_PRODUCT} versions)`, sortOrder: 9 },
   { kind: "video_script", title: "Video script", sortOrder: 10 },
 ];
+
+/** Canonical asset title for a product's set of 3 dedicated static ads. */
+export function staticAdAssetTitle(product?: string | null): string {
+  const clean = (product ?? "").replace(/\s+/g, " ").trim();
+  return clean
+    ? `Static ads — ${clean} (${STATIC_ADS_PER_PRODUCT} versions)`
+    : `Static ads (${STATIC_ADS_PER_PRODUCT} versions)`;
+}
+
+/**
+ * Extract the product/service name from an `ad_copy` asset title, or null for
+ * a campaign-wide generic title ("Ad copy", "Static ads (3 versions)").
+ * campaign_assets has no product column, so the title carries the product name
+ * the same way socialFormatFromTitle and emailAngleFromTitle carry format/angle.
+ */
+export function adProductFromTitle(title: string): string | null {
+  const clean = title.replace(/\s+/g, " ").trim();
+  if (!clean) return null;
+  const withoutCount = clean.replace(/\s*\(\d+\s+(?:versions?|ads?|static ads?)\)\s*$/i, "").trim();
+  const match = withoutCount.match(/^(?:static\s+ads?|paid\s+ads?|ad\s+copy|ads?)\s*(?:—|–|-|:)\s*(.+)$/i);
+  if (!match) return null;
+  const product = match[1].trim();
+  return product || null;
+}
+
+/**
+ * Build a campaign kit's asset plan with 3 dedicated static ads per distinct
+ * product/service promoted by the campaign.
+ *
+ * - Empty `products`: returns a fresh copy of DEFAULT_ASSET_PLAN (one 3-version
+ *   static ad set covering the campaign offer).
+ * - One product: labels that static ad set with the product name.
+ * - Multiple products (capped at 12): creates one 3-version static ad set per
+ *   product in the `ad_copy` slot so every product gets its own 3 distinct
+ *   static ads (never shared with organic social posts), with gapless 0-based
+ *   sortOrder.
+ */
+export function buildCampaignAssetPlan(products?: readonly string[] | null): AssetDef[] {
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const raw of products ?? []) {
+    const p = String(raw ?? "").replace(/\s+/g, " ").trim();
+    if (!p) continue;
+    const key = p.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cleaned.push(p);
+    if (cleaned.length >= 12) break;
+  }
+
+  const out: AssetDef[] = [];
+  for (const item of DEFAULT_ASSET_PLAN) {
+    if (item.kind !== "ad_copy") {
+      out.push({ ...item });
+      continue;
+    }
+    if (cleaned.length === 0) {
+      out.push({ kind: "ad_copy", title: staticAdAssetTitle(), sortOrder: 0 });
+    } else {
+      for (const product of cleaned) {
+        out.push({ kind: "ad_copy", title: staticAdAssetTitle(product), sortOrder: 0 });
+      }
+    }
+  }
+  return out.map((a, i) => ({ ...a, sortOrder: i }));
+}
 
 export type SocialFormat = "single" | "carousel";
 

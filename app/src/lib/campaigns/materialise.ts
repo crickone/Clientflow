@@ -21,8 +21,14 @@ import { getBusinessProfile } from "@/lib/businessProfile";
 
 import { createCampaign as createEmailCampaign } from "@/lib/marketing/campaigns";
 import { getEmailSenderForTenant } from "@/lib/email";
+import { createAdCreative, enqueueImageAd } from "@/lib/ads/creatives";
+import { parseBrief, type AdBrief, type AdGoal } from "@/lib/ads/adCopy";
+import { AiCapError, assertAiAllowed } from "@/lib/ai/usage";
 
 import { parseSocialBody, parseEmailBody, type ParsedSocialBody } from "./assetBody";
+import { parseMultiAdCopy } from "./assetPreviewModel";
+import { buildCampaignLandingUrl } from "./landingUrl";
+import { STATIC_ADS_PER_PRODUCT, adProductFromTitle } from "./plan";
 
 /**
  * Materialise-on-approve (Campaign Engine Slice 1, Task 4): when the operator
@@ -263,6 +269,112 @@ function materialiseEmail(asset: CampaignAsset, campaign: Campaign, tenantId: nu
   return { externalKind: "email_campaign", externalId: emailCampaign.id };
 }
 
+function inferAdGoal(rawBody: string): AdGoal {
+  const versions = parseMultiAdCopy(rawBody);
+  const ctas = versions.map((v) => v.ctaLabel.toLowerCase()).join(" ");
+  if (/\bsign\s+up\b|\bregister\b/.test(ctas)) return "leads";
+  if (/\bmessage\b|\bwhatsapp\b/.test(ctas)) return "messages";
+  if (/\blearn\s+more\b/.test(ctas) && !/\bbook\b|\boffer\b|\bshop\b/.test(ctas)) return "website";
+  return "bookings";
+}
+
+function resolveCampaignHttpsLandingUrl(campaignSlug: string): string {
+  const sites = db
+    .select({
+      slug: schema.sites.slug,
+      primaryHost: schema.sites.primaryHost,
+      status: schema.sites.status,
+    })
+    .from(schema.sites)
+    .all();
+  const url = buildCampaignLandingUrl(sites, campaignSlug);
+  return url && /^https:\/\//i.test(url) ? url : "";
+}
+
+/**
+ * Build a Content Studio image-ad brief (3 distinct static ad versions in 4:5,
+ * 1:1, and 9:16) anchored on one product/offer from a campaign kit.
+ */
+export function buildAdBriefForAsset(
+  asset: Pick<CampaignAsset, "title" | "body">,
+  campaign: Pick<Campaign, "name" | "slug" | "offer" | "startsOn" | "endsOn">,
+  landingUrl?: string | null,
+): AdBrief {
+  const product = adProductFromTitle(asset.title);
+  const parsed = parseMultiAdCopy(asset.body, product || campaign.name);
+  const angles = parsed
+    .map((p) => p.angle || p.hook || p.headline)
+    .filter((s): s is string => Boolean(s && s.trim()))
+    .slice(0, STATIC_ADS_PER_PRODUCT);
+
+  const parts: string[] = [];
+  if (product) parts.push(`Product: ${product}.`);
+  const coreOffer = (campaign.offer || "").trim() || campaign.name;
+  parts.push(coreOffer);
+  if (angles.length > 0) parts.push(`Angles: ${angles.join("; ")}.`);
+
+  const link = landingUrl && /^https:\/\//i.test(landingUrl) ? landingUrl : "";
+  return parseBrief({
+    offer: parts.join(" ").slice(0, 600),
+    audience: "",
+    goal: inferAdGoal(asset.body),
+    linkUrl: link,
+    versions: STATIC_ADS_PER_PRODUCT,
+  });
+}
+
+export type StaticAdStartResult =
+  | { ok: true; externalKind: "ad_creative"; externalId: number }
+  | { ok: false; error: string };
+
+/**
+ * Create a dedicated Content Studio static ad set (3 distinct ad versions in
+ * 4:5, 1:1, and 9:16 — completely separate from organic social posts) and
+ * enqueue background generation for a campaign's `ad_copy` asset.
+ */
+export function startStaticAdsForAsset(
+  asset: Pick<CampaignAsset, "id" | "title" | "body">,
+  campaign: Pick<Campaign, "name" | "slug" | "offer" | "startsOn" | "endsOn">,
+  tenantId: number,
+): StaticAdStartResult {
+  if (!getDesignSystem()) {
+    return {
+      ok: false,
+      error: "Static ads are designed in your brand's style. Pick a design direction first in Settings > Design direction.",
+    };
+  }
+  try {
+    assertAiAllowed(tenantId);
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof AiCapError ? err.message : "AI is not available right now.",
+    };
+  }
+
+  const product = adProductFromTitle(asset.title);
+  const linkUrl = resolveCampaignHttpsLandingUrl(campaign.slug);
+  const brief = buildAdBriefForAsset(asset, campaign, linkUrl);
+  const name = product
+    ? `${campaign.name} — ${product} (static ads)`
+    : `${campaign.name} — Static ads`;
+
+  const creative = createAdCreative({ name, kind: "image", brief });
+  enqueueImageAd(tenantId, creative.id);
+  return { ok: true, externalKind: "ad_creative", externalId: creative.id };
+}
+
+function materialiseAd(asset: CampaignAsset, campaign: Campaign, tenantId: number): MaterialiseResult | null {
+  const started = startStaticAdsForAsset(asset, campaign, tenantId);
+  if (!started.ok) {
+    console.error(
+      `[materialise] ad_copy asset #${asset.id}: ${started.error} — approving without a materialised static ad creative.`,
+    );
+    return null;
+  }
+  return { externalKind: started.externalKind, externalId: started.externalId };
+}
+
 /**
  * Materialise ONE approved campaign asset into its real home. Returns null
  * (no external link — content stays on the asset row) for offer/landing_page/
@@ -287,9 +399,10 @@ export function materialiseAsset(asset: CampaignAsset, campaign: Campaign, tenan
         return materialiseSocial(asset, campaign, tenantId);
       case "email":
         return materialiseEmail(asset, campaign, tenantId);
+      case "ad_copy":
+        return materialiseAd(asset, campaign, tenantId);
       case "offer":
       case "landing_page":
-      case "ad_copy":
       case "video_script":
         return null;
       default: {

@@ -133,10 +133,10 @@ export function launchActionFor(
       return "publish";
     case "email":
     case "social":
+    case "ad_copy":
       return "queue";
     case "offer":
     case "landing_page":
-    case "ad_copy":
     case "video_script":
       return "skip";
     default: {
@@ -199,6 +199,16 @@ function queueSocial(asset: CampaignAsset): LaunchItem {
   };
 }
 
+/** Report one static-ad set (3 versions per product) as ready in Content Studio — never spends ad budget automatically on launch. */
+function queueAdCreative(asset: CampaignAsset): LaunchItem {
+  return {
+    kind: "ad_copy",
+    title: asset.title,
+    where: "3 static ads designed in Content Studio, ready to launch in Ads",
+    externalId: asset.externalId,
+  };
+}
+
 /**
  * Launch a "ready" campaign: publish what can honestly publish (blog),
  * queue what can't yet (email, social), surface the live landing page's URL
@@ -229,7 +239,12 @@ export async function launchCampaign(campaignId: number): Promise<LaunchResult> 
         const item = publishBlog(asset);
         if (item) published.push(item);
       } else {
-        const item = asset.kind === "email" ? queueEmail(asset) : queueSocial(asset);
+        const item =
+          asset.kind === "email"
+            ? queueEmail(asset)
+            : asset.kind === "ad_copy"
+              ? queueAdCreative(asset)
+              : queueSocial(asset);
         if (item) queued.push(item);
       }
     } catch (err) {

@@ -83,6 +83,13 @@ for (const [name, build] of builders) {
   );
 }
 
+// adCopyPrompt-specific: 3 distinct static ads per product, separate from organic social posts.
+{
+  const out = adCopyPrompt(campaign, undefined, "Hyperbaric Oxygen");
+  check("adCopyPrompt: names the specific product/service when provided", out.includes("Product / service focus: Hyperbaric Oxygen"));
+  check("adCopyPrompt: asks for 3 distinct static ads separate from social posts", out.includes("3 distinct paid static ad concepts") && out.includes("NOT organic social posts"));
+}
+
 // A campaign with no season set / no offer decided yet still produces a
 // coherent prompt (no crash, no "null"/"undefined" leaking into the text).
 const bareCampaign: Campaign = { ...campaign, season: null, offer: "" };

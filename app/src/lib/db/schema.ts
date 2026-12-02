@@ -1559,7 +1559,7 @@ export const campaignAssets = sqliteTable("campaign_assets", {
     .notNull()
     .default("pending"),
   externalKind: text("external_kind", {
-    enum: ["blog_post", "carousel_set", "email_campaign"],
+    enum: ["blog_post", "carousel_set", "email_campaign", "ad_creative"],
   }),
   externalId: integer("external_id"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })

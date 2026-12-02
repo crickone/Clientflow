@@ -14,7 +14,14 @@
 // kind of mistake.
 import assert from "node:assert/strict";
 
-import { findApprovedLandingAsset, type LandingAssetLike } from "./plan";
+import {
+  STATIC_ADS_PER_PRODUCT,
+  adProductFromTitle,
+  buildCampaignAssetPlan,
+  findApprovedLandingAsset,
+  staticAdAssetTitle,
+  type LandingAssetLike,
+} from "./plan";
 
 let passed = 0;
 function check(name: string, cond: boolean) {
@@ -86,6 +93,48 @@ check(
   const realAsset = { id: 42, campaignId: 7, kind: "landing_page" as const, status: "approved" as const, body: "{}" };
   const result = findApprovedLandingAsset("ready", [realAsset]);
   check("generic: returns the FULL asset object (id/campaignId/body preserved), not just kind/status", result === realAsset && result?.body === "{}");
+}
+
+// ── per-product static ads planning (3 static ads per product, distinct from social) ──
+check("STATIC_ADS_PER_PRODUCT is 3", STATIC_ADS_PER_PRODUCT === 3);
+check(
+  'staticAdAssetTitle with product -> "Static ads — Hyperbaric Oxygen (3 versions)"',
+  staticAdAssetTitle("Hyperbaric Oxygen") === "Static ads — Hyperbaric Oxygen (3 versions)",
+);
+check(
+  'staticAdAssetTitle without product -> "Static ads (3 versions)"',
+  staticAdAssetTitle() === "Static ads (3 versions)",
+);
+check(
+  'adProductFromTitle extracts product from "Static ads — Hyperbaric Oxygen (3 versions)"',
+  adProductFromTitle("Static ads — Hyperbaric Oxygen (3 versions)") === "Hyperbaric Oxygen",
+);
+check(
+  'adProductFromTitle extracts product from "Ad copy - Infrared Sauna"',
+  adProductFromTitle("Ad copy - Infrared Sauna") === "Infrared Sauna",
+);
+check(
+  'adProductFromTitle returns null for generic "Static ads (3 versions)" or "Ad copy"',
+  adProductFromTitle("Static ads (3 versions)") === null && adProductFromTitle("Ad copy") === null,
+);
+{
+  const defaultPlan = buildCampaignAssetPlan();
+  check("buildCampaignAssetPlan() defaults to 11 assets with 1 static ad set", defaultPlan.length === 11 && defaultPlan.filter((a) => a.kind === "ad_copy").length === 1);
+  const multi = buildCampaignAssetPlan(["Hands-on massage", "Hyperbaric oxygen", "Infrared sauna", "hyperbaric oxygen"]);
+  const adAssets = multi.filter((a) => a.kind === "ad_copy");
+  check(
+    "buildCampaignAssetPlan(3 distinct products + 1 dupe) creates 3 per-product static ad assets",
+    adAssets.length === 3 &&
+      adAssets.map((a) => adProductFromTitle(a.title)).join("|") === "Hands-on massage|Hyperbaric oxygen|Infrared sauna",
+  );
+  check(
+    "buildCampaignAssetPlan keeps sortOrder gapless 0..N-1",
+    multi.every((a, i) => a.sortOrder === i),
+  );
+  check(
+    "buildCampaignAssetPlan keeps organic social posts separate (still 3 social assets)",
+    multi.filter((a) => a.kind === "social").length === 3,
+  );
 }
 
 console.log(`\nplan.test.ts: ${passed} checks passed.`);

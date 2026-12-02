@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, useTransition } from "react";
 import {
+  AlertCircle,
   Bookmark,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -15,21 +18,33 @@ import {
   Globe,
   Heart,
   Image as ImageIcon,
+  LayoutGrid,
+  Loader2,
   Mail,
   Megaphone,
   MessageCircle,
   Monitor,
   MoreHorizontal,
+  Plus,
+  RefreshCw,
   Send,
   Smartphone,
+  Sparkles,
 } from "lucide-react";
 
+import {
+  addProductStaticAdsAction,
+  generateCampaignStaticAdsAction,
+  pollCampaignStaticAdsAction,
+  type StaticAdPollState,
+} from "@/app/marketing/campaigns/actions";
 import { AdPreview, type PreviewAd } from "@/components/ads/builder/AdPreview";
 import { CopyAssetButton } from "@/components/campaigns/CopyAssetButton";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { ParsedAdCopy, ParsedScriptScene } from "@/lib/campaigns/assetPreviewModel";
 import type { ParsedLandingBody } from "@/lib/campaigns/assetBody";
+import { STATIC_ADS_PER_PRODUCT } from "@/lib/campaigns/plan";
 
 export type AssetKind = "offer" | "landing_page" | "blog" | "social" | "email" | "ad_copy" | "video_script";
 export type AssetStatus = "pending" | "drafted" | "approved";
@@ -39,6 +54,29 @@ export interface SocialSlidePreview {
   imageUrl: string | null;
   heading: string;
   body: string;
+}
+
+export interface StaticAdVersionPreview {
+  designId: number;
+  variant: number;
+  angle: string;
+  hook: string;
+  support: string;
+  primaryText: string;
+  headline: string;
+  description: string;
+  ctaLabel: string;
+  images: {
+    "4:5": string | null;
+    "1:1": string | null;
+    "9:16": string | null;
+  };
+}
+
+export interface ProductSuggestion {
+  name: string;
+  source: "offer" | "service";
+  hasAds: boolean;
 }
 
 export interface CampaignAssetPreviewItem {
@@ -77,11 +115,18 @@ export interface CampaignAssetPreviewItem {
     renderedHtml: string;
     emailStatus: string | null;
   };
-  /** Ad copy specific */
+  /** Dedicated static ads (3 versions per product, separate from social posts) */
   ad?: {
-    parsed: ParsedAdCopy;
-    creativeImages: string[];
+    product: string | null;
+    parsedVersions: ParsedAdCopy[];
     linkHost: string | null;
+    creative: {
+      id: number;
+      status: "writing" | "failed" | null;
+      stage: string | null;
+      error: string | null;
+      versions: StaticAdVersionPreview[];
+    } | null;
   };
   /** Video script specific */
   script?: {
@@ -111,7 +156,7 @@ const KIND_NAME: Record<AssetKind, string> = {
   blog: "Blog post",
   social: "Social post",
   email: "Email",
-  ad_copy: "Ad copy",
+  ad_copy: "Static ads",
   video_script: "Video script",
 };
 
@@ -121,7 +166,7 @@ const STATUS_TONE: Record<AssetStatus, "neutral" | "amber" | "green"> = {
   approved: "green",
 };
 
-function summaryHint(item: CampaignAssetPreviewItem): string {
+function summaryHint(item: CampaignAssetPreviewItem, poll?: StaticAdPollState): string {
   if (item.status === "pending") return KIND_NAME[item.kind];
   switch (item.kind) {
     case "landing_page":
@@ -136,8 +181,22 @@ function summaryHint(item: CampaignAssetPreviewItem): string {
     }
     case "email":
       return item.email?.subject ? `Email · ${item.email.subject}` : "Email";
-    case "ad_copy":
-      return "Meta ad · Facebook & Instagram preview";
+    case "ad_copy": {
+      const creative = item.ad?.creative;
+      const status = poll ? poll.status : creative?.status;
+      const stage = poll ? poll.stage : creative?.stage;
+      const readyCount = creative?.versions.length ?? 0;
+      if (status === "writing") {
+        return `Static ads · ${stage || "Generating 3 versions"}`;
+      }
+      if (readyCount > 0) {
+        return `Static ads · ${readyCount} dedicated ${readyCount === 1 ? "ad" : "ads"} (4:5, 1:1, 9:16)`;
+      }
+      if (status === "failed") {
+        return "Static ads · Design run failed — retry available";
+      }
+      return "Static ads · Copy ready — generate 3 static designs";
+    }
     case "video_script": {
       const n = item.script?.scenes.length ?? 0;
       return n > 0 ? `Video script · ${n} ${n === 1 ? "scene" : "scenes"}` : "Video script";
@@ -148,13 +207,49 @@ function summaryHint(item: CampaignAssetPreviewItem): string {
 }
 
 export function CampaignAssetList({
+  campaignId,
   items,
   brand,
+  hasDesignSystem,
+  productSuggestions,
 }: {
+  campaignId: number;
   items: CampaignAssetPreviewItem[];
   brand: PreviewBrandContext;
+  hasDesignSystem: boolean;
+  productSuggestions: ProductSuggestion[];
 }) {
+  const router = useRouter();
   const [openIds, setOpenIds] = useState<Set<number>>(() => new Set());
+  const [pollMap, setPollMap] = useState<Record<number, StaticAdPollState>>({});
+
+  const writingCreativeIds = items
+    .map((it) => it.ad?.creative)
+    .filter((c): c is NonNullable<NonNullable<CampaignAssetPreviewItem["ad"]>["creative"]> => Boolean(c && c.status === "writing"))
+    .map((c) => c.id);
+  const writingKey = writingCreativeIds.join(",");
+
+  useEffect(() => {
+    if (!writingKey) return;
+    let active = true;
+    const ids = writingKey.split(",").map(Number).filter((n) => n > 0);
+    const tick = async () => {
+      try {
+        const res = await pollCampaignStaticAdsAction(ids);
+        if (!active) return;
+        setPollMap((prev) => ({ ...prev, ...res }));
+        const anyFinished = ids.some((id) => res[id] && res[id].status !== "writing");
+        if (anyFinished) router.refresh();
+      } catch {
+        // ignore transient poll error
+      }
+    };
+    const timer = window.setInterval(tick, 4500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [writingKey, router]);
 
   function toggle(id: number) {
     setOpenIds((prev) => {
@@ -166,76 +261,260 @@ export function CampaignAssetList({
   }
 
   return (
-    <div className="ch-assets">
-      {items.map((item) => {
-        const Icon = KIND_ICON[item.kind];
-        const hasBody = item.status !== "pending" && Boolean(item.rawBody.trim());
-        const isOpen = hasBody && openIds.has(item.id);
-        const quickExternalUrl =
-          item.kind === "landing_page"
-            ? item.landing?.sitePreviewUrl || item.landing?.publicUrl || null
-            : item.kind === "blog"
-              ? item.blog?.sitePreviewUrl || item.blog?.publicUrl || null
-              : null;
+    <div className="cpv-assets-stack">
+      <ProductStaticAdsBar
+        campaignId={campaignId}
+        hasDesignSystem={hasDesignSystem}
+        suggestions={productSuggestions}
+      />
 
-        return (
-          <div key={item.id} className="ch-asset" data-open={isOpen ? "true" : "false"} data-empty={!hasBody}>
-            <div className="ch-asset-row">
-              <button
-                type="button"
-                className="ch-asset-trigger"
-                onClick={() => hasBody && toggle(item.id)}
-                disabled={!hasBody}
-                aria-expanded={isOpen}
-              >
-                <span className="ch-asset-icon" aria-hidden>
-                  <Icon size={15} strokeWidth={1.75} />
-                </span>
-                <span className="ch-asset-main">
-                  <span className="ch-asset-title">{item.title}</span>
-                  <span className="ch-asset-kind">{summaryHint(item)}</span>
-                </span>
-                <Badge tone={STATUS_TONE[item.status]}>
-                  {item.status === "pending" ? "Not drafted" : item.status === "drafted" ? "Draft" : "Approved"}
-                </Badge>
-                {hasBody && (
-                  <ChevronDown
-                    size={15}
-                    className="ch-asset-chev"
-                    style={{ transform: isOpen ? "rotate(180deg)" : undefined }}
-                    aria-hidden
-                  />
-                )}
-              </button>
+      <div className="ch-assets">
+        {items.map((item) => {
+          const Icon = KIND_ICON[item.kind];
+          const creativeId = item.ad?.creative?.id ?? null;
+          const livePoll = creativeId != null ? pollMap[creativeId] : undefined;
+          const hasBody =
+            item.status !== "pending" && (Boolean(item.rawBody.trim()) || Boolean(item.ad?.creative));
+          const isOpen = hasBody && openIds.has(item.id);
+          const quickExternalUrl =
+            item.kind === "landing_page"
+              ? item.landing?.sitePreviewUrl || item.landing?.publicUrl || null
+              : item.kind === "blog"
+                ? item.blog?.sitePreviewUrl || item.blog?.publicUrl || null
+                : null;
 
-              {quickExternalUrl && hasBody && (
-                <a
-                  href={quickExternalUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="ch-asset-quick"
-                  title={item.kind === "landing_page" ? "Open landing page preview in new tab" : "Preview blog post on site in new tab"}
+          return (
+            <div key={item.id} className="ch-asset" data-open={isOpen ? "true" : "false"} data-empty={!hasBody}>
+              <div className="ch-asset-row">
+                <button
+                  type="button"
+                  className="ch-asset-trigger"
+                  onClick={() => hasBody && toggle(item.id)}
+                  disabled={!hasBody}
+                  aria-expanded={isOpen}
                 >
-                  <Eye size={13} />
-                  <span>Preview</span>
-                </a>
+                  <span className="ch-asset-icon" aria-hidden>
+                    <Icon size={15} strokeWidth={1.75} />
+                  </span>
+                  <span className="ch-asset-main">
+                    <span className="ch-asset-title">{item.title}</span>
+                    <span className="ch-asset-kind">{summaryHint(item, livePoll)}</span>
+                  </span>
+                  <Badge tone={STATUS_TONE[item.status]}>
+                    {item.status === "pending" ? "Not drafted" : item.status === "drafted" ? "Draft" : "Approved"}
+                  </Badge>
+                  {hasBody && (
+                    <ChevronDown
+                      size={15}
+                      className="ch-asset-chev"
+                      style={{ transform: isOpen ? "rotate(180deg)" : undefined }}
+                      aria-hidden
+                    />
+                  )}
+                </button>
+
+                {quickExternalUrl && hasBody && (
+                  <a
+                    href={quickExternalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="ch-asset-quick"
+                    title={item.kind === "landing_page" ? "Open landing page preview in new tab" : "Preview blog post on site in new tab"}
+                  >
+                    <Eye size={13} />
+                    <span>Preview</span>
+                  </a>
+                )}
+              </div>
+
+              {isOpen && (
+                <div className="ch-asset-body">
+                  {item.kind === "landing_page" && <LandingAssetPreview item={item} />}
+                  {item.kind === "blog" && <BlogAssetPreview item={item} />}
+                  {item.kind === "social" && <SocialAssetPreview item={item} brand={brand} />}
+                  {item.kind === "email" && <EmailAssetPreview item={item} />}
+                  {item.kind === "ad_copy" && (
+                    <AdAssetPreview
+                      campaignId={campaignId}
+                      item={item}
+                      brand={brand}
+                      hasDesignSystem={hasDesignSystem}
+                      livePoll={livePoll}
+                    />
+                  )}
+                  {item.kind === "video_script" && <VideoScriptPreview item={item} />}
+                  {item.kind === "offer" && <OfferAssetPreview item={item} />}
+                </div>
               )}
             </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
-            {isOpen && (
-              <div className="ch-asset-body">
-                {item.kind === "landing_page" && <LandingAssetPreview item={item} />}
-                {item.kind === "blog" && <BlogAssetPreview item={item} />}
-                {item.kind === "social" && <SocialAssetPreview item={item} brand={brand} />}
-                {item.kind === "email" && <EmailAssetPreview item={item} />}
-                {item.kind === "ad_copy" && <AdAssetPreview item={item} brand={brand} />}
-                {item.kind === "video_script" && <VideoScriptPreview item={item} />}
-                {item.kind === "offer" && <OfferAssetPreview item={item} />}
+function ProductStaticAdsBar({
+  campaignId,
+  hasDesignSystem,
+  suggestions,
+}: {
+  campaignId: number;
+  hasDesignSystem: boolean;
+  suggestions: ProductSuggestion[];
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [customInput, setCustomInput] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const missingOffers = suggestions.filter((s) => s.source === "offer" && !s.hasAds);
+  const available = suggestions.filter((s) => !s.hasAds);
+
+  function toggleProduct(name: string) {
+    setSelected((prev) => (prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]));
+  }
+
+  function addCustom() {
+    const clean = customInput.replace(/\s+/g, " ").trim();
+    if (!clean) return;
+    if (!selected.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+      setSelected((prev) => [...prev, clean]);
+    }
+    setCustomInput("");
+  }
+
+  function submit(productsToGenerate: string[]) {
+    setError(null);
+    setNotice(null);
+    startTransition(async () => {
+      const res = await addProductStaticAdsAction(campaignId, productsToGenerate);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setSelected([]);
+      setOpen(false);
+      setNotice(
+        res.created > 0
+          ? `Started generating ${res.created * STATIC_ADS_PER_PRODUCT} dedicated static ads (${res.created} ${res.created === 1 ? "product" : "products"} × ${STATIC_ADS_PER_PRODUCT}).`
+          : "Every selected product already has a static ad set.",
+      );
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="cpv-prod-bar">
+      <div className="cpv-prod-bar-head">
+        <div className="cpv-prod-bar-copy">
+          <span className="cpv-prod-bar-title">Dedicated static ads ({STATIC_ADS_PER_PRODUCT} per product)</span>
+          <span className="cpv-prod-bar-sub">
+            Designed separately from organic social posts in Feed (4:5), Square (1:1) and Stories (9:16).
+          </span>
+        </div>
+        <div className="cpv-actions">
+          {missingOffers.length > 0 && hasDesignSystem && !open && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={pending}
+              onClick={() => submit(missingOffers.map((o) => o.name))}
+            >
+              {pending ? <Loader2 size={13} className="cpv-spin" /> : <Sparkles size={13} />}
+              Generate for {missingOffers.length} {missingOffers.length === 1 ? "offer" : "offers"} (
+              {missingOffers.length * STATIC_ADS_PER_PRODUCT} ads)
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => { setOpen((v) => !v); setError(null); }}>
+            <Plus size={13} /> {open ? "Close" : "Add product ads"}
+          </Button>
+        </div>
+      </div>
+
+      {notice && <p className="cpv-prod-notice">{notice}</p>}
+      {error && (
+        <p className="cpv-prod-error">
+          <AlertCircle size={13} /> {error}
+        </p>
+      )}
+
+      {open && (
+        <div className="cpv-prod-drawer">
+          {!hasDesignSystem ? (
+            <p className="cpv-prod-sub-note">
+              Static ads are designed in your brand&apos;s style.{" "}
+              <Link href="/settings" className="ch-link">
+                Pick a design direction in Settings
+              </Link>{" "}
+              first.
+            </p>
+          ) : (
+            <>
+              {available.length > 0 && (
+                <div className="cpv-prod-chips">
+                  {available.map((s) => {
+                    const on = selected.includes(s.name);
+                    return (
+                      <button
+                        key={s.name}
+                        type="button"
+                        className="cpv-prod-chip"
+                        data-on={on}
+                        onClick={() => toggleProduct(s.name)}
+                      >
+                        {on ? <Check size={12} /> : <Plus size={12} />}
+                        <span>{s.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="cpv-prod-custom">
+                <input
+                  type="text"
+                  value={customInput}
+                  onChange={(e) => setCustomInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addCustom();
+                    }
+                  }}
+                  placeholder="Or type another product / therapy (e.g. Hyperbaric Oxygen)"
+                  className="cpv-prod-input"
+                />
+                <Button type="button" variant="secondary" size="sm" onClick={addCustom} disabled={!customInput.trim()}>
+                  Add
+                </Button>
               </div>
-            )}
-          </div>
-        );
-      })}
+
+              {selected.length > 0 && (
+                <div className="cpv-prod-footer">
+                  <span className="cpv-prod-count">
+                    Selected: {selected.join(", ")} — will generate{" "}
+                    <strong>{selected.length * STATIC_ADS_PER_PRODUCT} static ads</strong>
+                  </span>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={pending}
+                    onClick={() => submit(selected)}
+                  >
+                    {pending ? <Loader2 size={13} className="cpv-spin" /> : <Sparkles size={13} />}
+                    Generate {selected.length * STATIC_ADS_PER_PRODUCT} static ads
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -704,56 +983,284 @@ function EmailAssetPreview({ item }: { item: CampaignAssetPreviewItem }) {
   );
 }
 
-/* ── 5. Ad Copy Preview (Reuses Live Meta <AdPreview />) ──────────────────── */
+/* ── 5. Dedicated Static Ads Preview (3 versions per product, never social) ─ */
 
-function AdAssetPreview({ item, brand }: { item: CampaignAssetPreviewItem; brand: PreviewBrandContext }) {
+function AdAssetPreview({
+  campaignId,
+  item,
+  brand,
+  hasDesignSystem,
+  livePoll,
+}: {
+  campaignId: number;
+  item: CampaignAssetPreviewItem;
+  brand: PreviewBrandContext;
+  hasDesignSystem: boolean;
+  livePoll?: StaticAdPollState;
+}) {
+  const router = useRouter();
   const ad = item.ad;
-  const [mode, setMode] = useState<"preview" | "raw">("preview");
+  const creative = ad?.creative ?? null;
+  const versions = creative?.versions ?? [];
+  const status = livePoll ? livePoll.status : creative?.status ?? null;
+  const stage = livePoll ? livePoll.stage : creative?.stage ?? null;
+  const creativeError = livePoll ? livePoll.error : creative?.error ?? null;
+
+  const [mode, setMode] = useState<"preview" | "gallery" | "copy">("preview");
+  const [versionIdx, setVersionIdx] = useState(0);
+  const [gallerySize, setGallerySize] = useState<"4:5" | "1:1" | "9:16">("4:5");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
 
   if (!ad) return <div className="ch-asset-text">{item.rawBody}</div>;
 
-  const previewAd: PreviewAd = {
-    pageName: brand.businessName,
-    instagramHandle: brand.instagramHandle,
-    logoUrl: brand.logoUrl,
-    primaryText: ad.parsed.primaryText,
-    headline: ad.parsed.headline,
-    description: ad.parsed.description || undefined,
-    ctaLabel: ad.parsed.ctaLabel,
-    images: ad.creativeImages,
-    linkHost: ad.linkHost,
-  };
+  function triggerGenerate() {
+    setActionError(null);
+    startTransition(async () => {
+      const res = await generateCampaignStaticAdsAction(campaignId, item.id);
+      if (!res.ok) {
+        setActionError(res.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  const activeVersion = versions[Math.min(versionIdx, Math.max(0, versions.length - 1))] ?? null;
+  const feedImage = activeVersion?.images["4:5"] || activeVersion?.images["1:1"] || null;
+  const storyImage = activeVersion?.images["9:16"] || null;
+
+  const previewAd: PreviewAd | null = activeVersion
+    ? {
+        pageName: brand.businessName,
+        instagramHandle: brand.instagramHandle,
+        logoUrl: brand.logoUrl,
+        primaryText: activeVersion.primaryText,
+        headline: activeVersion.headline,
+        description: activeVersion.description || undefined,
+        ctaLabel: activeVersion.ctaLabel,
+        images: feedImage ? [feedImage] : [],
+        story: storyImage ? { kind: "image", url: storyImage } : null,
+        linkHost: ad.linkHost,
+      }
+    : null;
+
+  const copyPayload =
+    versions.length > 0
+      ? versions
+          .map(
+            (v) =>
+              `Version ${v.variant}${v.angle ? ` — ${v.angle}` : ""}\nImage hook: ${v.hook}\nHeadline: ${v.headline}\nPrimary text:\n${v.primaryText}\nCTA: ${v.ctaLabel}`,
+          )
+          .join("\n\n---\n\n")
+      : item.rawBody;
 
   return (
     <div className="cpv-wrap">
       <div className="cpv-toolbar">
         <div className="cpv-tabs" role="tablist">
-          <button type="button" className="cpv-tab" data-on={mode === "preview"} onClick={() => setMode("preview")}>
-            <Eye size={13} /> Meta ad preview
-          </button>
-          <button type="button" className="cpv-tab" data-on={mode === "raw"} onClick={() => setMode("raw")}>
-            <FileText size={13} /> Ad copy text
+          {versions.length > 0 && (
+            <>
+              <button type="button" className="cpv-tab" data-on={mode === "preview"} onClick={() => setMode("preview")}>
+                <Eye size={13} /> Placement preview
+              </button>
+              <button type="button" className="cpv-tab" data-on={mode === "gallery"} onClick={() => setMode("gallery")}>
+                <LayoutGrid size={13} /> All {versions.length} static ads
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="cpv-tab"
+            data-on={versions.length === 0 || mode === "copy"}
+            onClick={() => setMode("copy")}
+          >
+            <FileText size={13} /> Ad copy
           </button>
         </div>
 
         <div className="cpv-actions">
+          {creative && (
+            <Link href={`/content-studio/ads/${creative.id}`}>
+              <Button variant="secondary" size="sm">
+                <ExternalLink size={13} /> Edit static ads
+              </Button>
+            </Link>
+          )}
           <Link href="/marketing/ads">
-            <Button variant="secondary" size="sm">
+            <Button variant="ghost" size="sm">
               <ExternalLink size={13} /> Open Ads
             </Button>
           </Link>
-          <CopyAssetButton text={item.rawBody} />
+          <CopyAssetButton text={copyPayload} label="Copy ad copy" />
         </div>
       </div>
 
-      {mode === "preview" ? (
-        <div className="cpv-ad-stage">
-          <AdPreview ad={previewAd} platforms="both" />
-          {ad.creativeImages.length > 0 && (
-            <p className="cpv-ad-note">
-              Previewing with artwork from this campaign&apos;s social designs. You can choose any image or video when launching in Ads.
-            </p>
+      {actionError && (
+        <div className="cpv-ad-banner cpv-ad-banner--error">
+          <AlertCircle size={15} />
+          <span>{actionError}</span>
+        </div>
+      )}
+
+      {status === "writing" ? (
+        <div className="cpv-ad-banner cpv-ad-banner--writing">
+          <Loader2 size={16} className="cpv-spin" />
+          <div className="cpv-ad-banner-copy">
+            <strong>Generating {STATIC_ADS_PER_PRODUCT} dedicated static ads</strong>
+            <span>
+              {stage || "Writing 3 distinct ad angles and designing 4:5, 1:1 and 9:16 creatives."} This updates automatically when ready.
+            </span>
+          </div>
+          {creative && (
+            <Link href={`/content-studio/ads/${creative.id}`}>
+              <Button variant="secondary" size="sm">
+                View progress
+              </Button>
+            </Link>
           )}
+        </div>
+      ) : status === "failed" ? (
+        <div className="cpv-ad-banner cpv-ad-banner--error">
+          <AlertCircle size={16} />
+          <div className="cpv-ad-banner-copy">
+            <strong>Static ad generation stopped</strong>
+            <span>{creativeError || "Something went wrong while designing these static ads."}</span>
+          </div>
+          <Button variant="secondary" size="sm" disabled={pending} onClick={triggerGenerate}>
+            {pending ? <Loader2 size={13} className="cpv-spin" /> : <RefreshCw size={13} />} Try again
+          </Button>
+        </div>
+      ) : versions.length === 0 ? (
+        <div className="cpv-ad-banner">
+          <Sparkles size={16} />
+          <div className="cpv-ad-banner-copy">
+            <strong>No dedicated static ad designs yet</strong>
+            <span>
+              Static ads are built separately from organic social posts — {STATIC_ADS_PER_PRODUCT} distinct angles in Feed (4:5), Square (1:1) and Stories (9:16).
+            </span>
+          </div>
+          {hasDesignSystem ? (
+            <Button variant="primary" size="sm" disabled={pending} onClick={triggerGenerate}>
+              {pending ? <Loader2 size={13} className="cpv-spin" /> : <Sparkles size={13} />}
+              Generate {STATIC_ADS_PER_PRODUCT} static ads
+            </Button>
+          ) : (
+            <Link href="/settings">
+              <Button variant="secondary" size="sm">
+                Pick design direction
+              </Button>
+            </Link>
+          )}
+        </div>
+      ) : null}
+
+      {versions.length > 0 && mode === "preview" && previewAd && activeVersion ? (
+        <div className="cpv-static-layout">
+          <div className="cpv-static-versions" role="tablist" aria-label="Static ad versions">
+            {versions.map((v, i) => {
+              const thumb = v.images["4:5"] || v.images["1:1"];
+              return (
+                <button
+                  key={v.designId}
+                  type="button"
+                  className="cpv-static-ver"
+                  data-on={i === versionIdx}
+                  onClick={() => setVersionIdx(i)}
+                >
+                  <span className="cpv-static-ver-thumb">
+                    {thumb ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={thumb} alt={`Static ad version ${v.variant}`} />
+                    ) : (
+                      <span>{v.variant}</span>
+                    )}
+                  </span>
+                  <span className="cpv-static-ver-meta">
+                    <strong>Version {v.variant}</strong>
+                    <span>{v.angle || v.hook || v.headline}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="cpv-ad-stage">
+            <AdPreview ad={previewAd} platforms="both" />
+          </div>
+        </div>
+      ) : versions.length > 0 && mode === "gallery" ? (
+        <div className="cpv-static-gallery-wrap">
+          <div className="cpv-tabs" role="tablist" aria-label="Static ad size">
+            {(["4:5", "1:1", "9:16"] as const).map((sz) => (
+              <button
+                key={sz}
+                type="button"
+                className="cpv-tab"
+                data-on={gallerySize === sz}
+                onClick={() => setGallerySize(sz)}
+              >
+                {sz === "4:5" ? "Feed (4:5)" : sz === "1:1" ? "Square (1:1)" : "Stories (9:16)"}
+              </button>
+            ))}
+          </div>
+          <div className="cpv-static-gallery">
+            {versions.map((v) => {
+              const src = v.images[gallerySize] || v.images["4:5"] || v.images["1:1"];
+              return (
+                <div key={v.designId} className="cpv-static-card">
+                  <div className="cpv-static-card-img" data-ratio={gallerySize}>
+                    {src ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={src} alt={`Version ${v.variant}: ${v.headline}`} />
+                    ) : (
+                      <span className="cpv-static-card-empty">Not rendered for {gallerySize}</span>
+                    )}
+                  </div>
+                  <div className="cpv-static-card-body">
+                    <div className="cpv-static-card-kicker">
+                      Version {v.variant}
+                      {v.angle ? ` · ${v.angle}` : ""}
+                    </div>
+                    <strong>{v.headline}</strong>
+                    <p>{v.hook || v.primaryText.slice(0, 110)}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : versions.length > 0 ? (
+        <div className="cpv-scenes">
+          {versions.map((v) => (
+            <div key={v.designId} className="cpv-scene">
+              <span className="cpv-scene-num">Version {v.variant}</span>
+              <div className="cpv-scene-body">
+                {v.angle && <div className="cpv-scene-dir">Angle: {v.angle}</div>}
+                {v.hook && <strong>On image: {v.hook}</strong>}
+                <strong>
+                  Headline: {v.headline} · Button: {v.ctaLabel}
+                </strong>
+                <p style={{ whiteSpace: "pre-wrap" }}>{v.primaryText}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : ad.parsedVersions.length > 0 ? (
+        <div className="cpv-scenes">
+          {ad.parsedVersions.map((v, i) => (
+            <div key={i} className="cpv-scene">
+              <span className="cpv-scene-num">Ad {i + 1}</span>
+              <div className="cpv-scene-body">
+                {v.angle && <div className="cpv-scene-dir">Angle: {v.angle}</div>}
+                {v.hook && <strong>On image: {v.hook}</strong>}
+                <strong>
+                  {v.headline} · {v.ctaLabel}
+                </strong>
+                <p style={{ whiteSpace: "pre-wrap" }}>{v.primaryText}</p>
+              </div>
+            </div>
+          ))}
         </div>
       ) : (
         <div className="ch-asset-text">{item.rawBody}</div>

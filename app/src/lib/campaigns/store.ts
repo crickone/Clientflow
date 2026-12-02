@@ -12,11 +12,15 @@ import { listSites } from "@/lib/cms/sites";
 import {
   ASSET_ORDER,
   DEFAULT_ASSET_PLAN,
+  STATIC_ADS_PER_PRODUCT,
+  adProductFromTitle,
   assetBlockedReason,
+  buildCampaignAssetPlan,
   filterPlanForSites,
   findApprovedLandingAsset,
   isTerminalStatus,
   nextPendingAsset,
+  staticAdAssetTitle,
   type AssetDef,
   type AssetKind,
   type AssetLike,
@@ -56,11 +60,15 @@ import { pickFreeSlug } from "./campaignSlug";
 export {
   ASSET_ORDER,
   DEFAULT_ASSET_PLAN,
+  STATIC_ADS_PER_PRODUCT,
+  adProductFromTitle,
   assetBlockedReason,
+  buildCampaignAssetPlan,
   filterPlanForSites,
   findApprovedLandingAsset,
   isTerminalStatus,
   nextPendingAsset,
+  staticAdAssetTitle,
   buildCampaignLandingUrl,
 };
 export type {
@@ -352,6 +360,28 @@ export function approveAsset(
       ...(opts?.externalId !== undefined ? { externalId: opts.externalId } : {}),
       updatedAt: new Date(),
     })
+    .where(eq(schema.campaignAssets.id, id))
+    .run();
+  touchCampaign(before.campaignId);
+}
+
+/**
+ * Attach a real external record (e.g. a newly generated Content Studio ad_creative)
+ * to an existing campaign asset without changing its approval status.
+ */
+export function linkAssetExternal(
+  id: number,
+  externalKind: NonNullable<CampaignAsset["externalKind"]>,
+  externalId: number,
+): void {
+  const before = db
+    .select({ campaignId: schema.campaignAssets.campaignId })
+    .from(schema.campaignAssets)
+    .where(eq(schema.campaignAssets.id, id))
+    .get();
+  if (!before) return;
+  db.update(schema.campaignAssets)
+    .set({ externalKind, externalId, updatedAt: new Date() })
     .where(eq(schema.campaignAssets.id, id))
     .run();
   touchCampaign(before.campaignId);

@@ -67,12 +67,17 @@ export function offerPrompt(campaign: Campaign, tweak?: string): string {
   return lines.join("\n");
 }
 
-/** Short-form paid social ad copy (Facebook/Instagram) built around the offer above. */
-export function adCopyPrompt(campaign: Campaign, tweak?: string): string {
+/** Paid static social ads (3 distinct angles per product, separate from organic social posts). */
+export function adCopyPrompt(campaign: Campaign, tweak?: string, product?: string | null): string {
   const lines = campaignContextLines(campaign, tweak);
+  if (product && product.trim()) {
+    lines.push(`Product / service focus: ${product.trim()}`);
+  }
   lines.push("");
   lines.push(
-    "Write paid social ad copy (Facebook/Instagram) for this campaign: a short attention-grabbing headline, punchy primary text, and one clear call to action — all built around the offer above.",
+    product && product.trim()
+      ? `Write 3 distinct paid static ad concepts (Facebook/Instagram) specifically for "${product.trim()}" under the campaign offer above. Paid static ads are NOT organic social posts — each one interrupts a cold or warm scroller with a direct-response hook, its own distinct angle (never 3 rewordings of the same idea), a punchy image hook, scannable primary text, a short headline, and one clear call to action. On approval, these 3 angles will be designed as 3 dedicated static ad creatives in 4:5, 1:1, and 9:16.`
+      : "Write 3 distinct paid static ad concepts (Facebook/Instagram) for this campaign offer. Paid static ads are NOT organic social posts — each one interrupts a cold or warm scroller with a direct-response hook, its own distinct angle (never 3 rewordings of the same idea), a punchy image hook, scannable primary text, a short headline, and one clear call to action. On approval, these 3 angles will be designed as 3 dedicated static ad creatives in 4:5, 1:1, and 9:16.",
   );
   lines.push("");
   lines.push(signoffRule("ad"));

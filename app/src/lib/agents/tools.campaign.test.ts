@@ -404,6 +404,31 @@ const requireLocal = createRequire(import.meta.url);
     const planMissingBrief = JSON.parse((await planCampaignTool(ctx, {})).text);
     assert.ok(planMissingBrief.error, "plan_campaign requires a brief");
 
+    // Multi-product brief: plan_campaign creates one 3-static-ad set per distinct product, separate from social posts.
+    const multiProductPlan = JSON.parse(
+      (
+        await runWithTenant(tid, async () =>
+          planCampaignTool(ctx, {
+            brief: "January therapy blocks across massage, hyperbaric oxygen and infrared.",
+            name: "January Recovery",
+            products: ["Hands-on massage", "Hyperbaric oxygen", "Infrared sauna"],
+          }),
+        )
+      ).text,
+    );
+    assert.ok(!multiProductPlan.error, "plan_campaign with products succeeds");
+    const multiAdAssets = (multiProductPlan.assets as Array<{ kind: string; title: string }>).filter((a) => a.kind === "ad_copy");
+    assert.equal(multiAdAssets.length, 3, "plan_campaign creates one 3-version static ad set per product");
+    assert.deepEqual(
+      multiAdAssets.map((a) => a.title),
+      [
+        "Static ads — Hands-on massage (3 versions)",
+        "Static ads — Hyperbaric oxygen (3 versions)",
+        "Static ads — Infrared sauna (3 versions)",
+      ],
+      "each product's static ad asset carries its product name and 3-version label",
+    );
+
     // ── (h) approve_campaign_asset (WRITE) — rejects an asset that was never
     // drafted, an unknown id, and a campaignId/assetId mismatch; a valid
     // approval advances nextAsset and only flips the campaign to "ready" once

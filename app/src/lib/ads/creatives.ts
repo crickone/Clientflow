@@ -226,22 +226,47 @@ function setState(id: number, patch: Partial<Pick<AdCreative, "status" | "stage"
 
 // ─── Generation ──────────────────────────────────────────────────────────────
 
+async function runImageAdAndRecord(tenantId: number, adId: number): Promise<void> {
+  try {
+    await runImageAd(tenantId, adId);
+    setState(adId, { status: null, stage: null, error: null });
+  } catch (err) {
+    console.error(`[ads] image ad ${adId} failed:`, err);
+    setState(adId, {
+      status: "failed",
+      stage: null,
+      error: err instanceof AiCapError ? err.message : err instanceof Error ? err.message : "The ad could not be made.",
+    });
+  }
+}
+
 /** Mark the ad as being written and run it detached. Returns at once. */
 export function queueImageAd(tenantId: number, adId: number): void {
   setState(adId, { status: "writing", stage: "Writing the ad copy", error: null, startedAt: new Date() });
-  void runWithTenant(tenantId, async () => {
-    try {
-      await runImageAd(tenantId, adId);
-      setState(adId, { status: null, stage: null, error: null });
-    } catch (err) {
-      console.error(`[ads] image ad ${adId} failed:`, err);
-      setState(adId, {
-        status: "failed",
-        stage: null,
-        error: err instanceof AiCapError ? err.message : err instanceof Error ? err.message : "The ad could not be made.",
-      });
-    }
-  });
+  void runWithTenant(tenantId, () => runImageAdAndRecord(tenantId, adId));
+}
+
+/**
+ * Serialised queue for generating multiple static ad sets (e.g. 3 static ads
+ * per product across a multi-product campaign) one after another so concurrent
+ * renders do not saturate the Node process. Stamps a fresh startedAt when each
+ * ad's turn actually begins so waiting ads are never falsely marked stale.
+ */
+let imageAdQueue: Promise<void> = Promise.resolve();
+
+export function enqueueImageAd(tenantId: number, adId: number): void {
+  setState(adId, { status: "writing", stage: "Queued to design 3 static ads", error: null, startedAt: new Date() });
+  imageAdQueue = imageAdQueue
+    .then(() =>
+      runWithTenant(tenantId, async () => {
+        if (!db.select({ id: adCreatives.id }).from(adCreatives).where(eq(adCreatives.id, adId)).get()) return;
+        setState(adId, { status: "writing", stage: "Writing the ad copy", error: null, startedAt: new Date() });
+        await runImageAdAndRecord(tenantId, adId);
+      }),
+    )
+    .catch(() => {
+      // runImageAdAndRecord never throws; guard the chain so one bad link cannot stall the rest.
+    });
 }
 
 async function runImageAd(tenantId: number, adId: number): Promise<void> {

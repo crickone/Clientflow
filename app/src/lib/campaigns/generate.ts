@@ -8,7 +8,7 @@ import { draftBlogPost } from "@/lib/ai/draftBlog";
 import { generateCarouselSlides } from "@/lib/ai/generateCarousel";
 import { refreshSlidesContent } from "@/lib/ai/refreshSlides";
 import { DEFAULT_SINGLE_TEMPLATE } from "@/lib/image/slots";
-import { socialFormatFromTitle } from "./plan";
+import { adProductFromTitle, socialFormatFromTitle } from "./plan";
 import { draftCampaignEmail } from "@/lib/ai/draftCampaign";
 import { getCampaignBuildModel } from "@/lib/campaigns/buildModel";
 import type { Campaign, CampaignAsset } from "@/lib/db/schema";
@@ -120,18 +120,29 @@ The copy must read right for EVERY visitor: some see the prices and Buy buttons,
 Plain copy: short factual sentences. No "X rather than Y", no "not just X", no poetic or punning lines, no warm filler, no exclamation marks, no emojis. Cut any sentence that states no fact.
 Represent the offer faithfully: don't add discounts, guarantees, bonuses or deadlines it doesn't state.`;
 
-const AD_COPY_FORMAT_RULES = `You write paid social ad copy (Facebook/Instagram) for a marketing campaign, built around a specific offer.
+const AD_COPY_FORMAT_RULES = `You write PAID static social ads (Facebook/Instagram) for a marketing campaign — 3 distinct ad angles for one product or offer.
+
+Paid static ads are NOT organic social posts: they interrupt someone who did not ask to see them, lead with one concrete idea, and drive an immediate click. Each of the 3 ads MUST test a genuinely different angle (for example: outcome wanted, objection removed, how simple it is to start) — never three rewordings of the same pitch.
 
 Formatting:
 - Plain text only. No markdown, no emojis, no hashtags.
-- Structure as three clearly labelled parts, each on its own line:
-    Headline: (short and attention-grabbing, under 40 characters)
-    Primary text: (2-4 short sentences, scannable, builds on the headline)
-    CTA: (one short call to action, e.g. "Book your first session")
+- Write exactly 3 ads, separated by a blank line, using this exact structure:
+    Ad 1
+    Angle: (2-5 words naming what this version tests)
+    Image hook: (short, concrete words ON the static ad image, under 60 characters; no personal-attribute questions like "Do you have back pain?")
+    Headline: (under 40 characters, shown below the image beside the button)
+    Primary text: (2-4 short, scannable sentences built around this angle)
+    CTA: (one short button label, e.g. "Book now", "Get offer", "Learn more")
+
+    Ad 2
+    ...
+
+    Ad 3
+    ...
 - Represent the campaign's offer faithfully — don't add discounts, guarantees, bonuses or deadlines the offer doesn't already state, and don't publish a specific standard price.
 
 Output format:
-- Return ONLY the three labelled lines above. No extra preamble or sign-off.`;
+- Return ONLY the 3 labelled ad blocks above. No extra preamble or sign-off.`;
 
 const VIDEO_SCRIPT_FORMAT_RULES = `You write short promotional video scripts (30-45 seconds) for a marketing campaign, built around a specific offer.
 
@@ -283,7 +294,8 @@ export async function generateAsset(
     }
 
     case "ad_copy": {
-      const body = await generateRaw(meter, AD_COPY_FORMAT_RULES, adCopyPrompt(campaign, tweak), model);
+      const product = adProductFromTitle(asset.title);
+      const body = await generateRaw(meter, AD_COPY_FORMAT_RULES, adCopyPrompt(campaign, tweak, product), model);
       return { title: asset.title, body };
     }
 

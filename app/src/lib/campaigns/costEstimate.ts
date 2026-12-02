@@ -32,18 +32,24 @@ export function estimateCampaignBuildCents(assets: { kind: AssetKind }[], model:
 }
 
 /**
- * Designing a social post costs far more than writing it: each slide's
- * layout is a model call and most slides get an AI background photo. These
- * are averages measured from metered usage (Oct 2026: a designed carousel
- * ~EUR0.50-1.50, a single image ~EUR0.25-0.50), not a price list.
+ * Designing a social post or static ad set costs far more than writing it:
+ * each slide or static ad version's layout is a model call and may generate a
+ * photo. These are averages measured from metered usage (a designed carousel
+ * ~EUR1, a single image ~EUR0.35, a 3-version static ad set in 3 sizes ~EUR1.40),
+ * not a price list.
  */
-export const DESIGN_CENTS = { carousel: 100, single: 35 } as const;
+export const DESIGN_CENTS = { carousel: 100, single: 35, staticAdSet: 140 } as const;
 
 /** Writing + designing: what a kit really costs to build, before any reworks. */
 export function estimateCampaignTotalCents(assets: { kind: AssetKind; title?: string }[], model: string): number {
   const design = assets.reduce((sum, a) => {
-    if (a.kind !== "social") return sum;
-    return sum + (/\bsingle\b/i.test(a.title ?? "") ? DESIGN_CENTS.single : DESIGN_CENTS.carousel);
+    if (a.kind === "social") {
+      return sum + (/\bsingle\b/i.test(a.title ?? "") ? DESIGN_CENTS.single : DESIGN_CENTS.carousel);
+    }
+    if (a.kind === "ad_copy") {
+      return sum + DESIGN_CENTS.staticAdSet;
+    }
+    return sum;
   }, 0);
   return estimateCampaignBuildCents(assets, model) + design;
 }
