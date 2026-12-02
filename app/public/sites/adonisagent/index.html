@@ -4,608 +4,2205 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ADONIS — The operating system for gyms, studios and clinics</title>
-  <meta name="description" content="Bookings, memberships, omnichannel inbox, Meta ads, websites and your branded client app in one workspace — with Adonis drafting every action until you approve.">
+  <meta name="description" content="Bookings, memberships, omnichannel inbox, campaign kits, 3 static ads per product, Google Business posts, websites and your branded client app in one workspace — with Adonis preparing every action until you approve.">
   <meta name="theme-color" content="#0B0C0E">
   <link rel="canonical" href="https://www.adonisagent.ie/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="ADONIS — The operating system for gyms, studios and clinics">
-  <meta property="og:description" content="One operating system for bookings, inbox, Meta ads, campaigns and your branded client app — with Adonis drafting the work and waiting for your approval.">
+  <meta property="og:title" content="ADONIS — Run the rooms. Approve the rest.">
+  <meta property="og:description" content="The operating system for gyms, recovery studios and clinics. Adonis prepares every daily task — nothing sends, books or spends until you approve.">
   <meta property="og:url" content="https://www.adonisagent.ie/">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://www.adonisagent.ie/sites/adonisagent/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ADONIS — Run the rooms. Approve the rest. Operating system for gyms, studios and clinics.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ADONIS — Run the rooms. Approve the rest.">
+  <meta name="twitter:description" content="The operating system for gyms, recovery studios and clinics with an explicit human Approval Gate.">
+  <meta name="twitter:image" content="https://www.adonisagent.ie/sites/adonisagent/assets/og-image.png">
   <link rel="icon" href="/sites/adonisagent/assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/sites/adonisagent/assets/geist.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/sites/adonisagent/assets/geist-mono.woff2" as="font" type="font/woff2" crossorigin>
   <style data-adonis-style>
 @font-face {
-  font-family: "Adonis Display";
-  src: url("/sites/adonisagent/assets/geist.woff2") format("woff2");
+  font-family: "Geist";
+  src: url("/sites/adonisagent/assets/geist.woff2") format("woff2-variations"),
+       url("/sites/adonisagent/assets/geist.woff2") format("woff2");
   font-weight: 300 800;
+  font-style: normal;
   font-display: swap;
 }
+
 @font-face {
-  font-family: "Adonis Body";
-  src: url("/sites/adonisagent/assets/geist.woff2") format("woff2");
-  font-weight: 300 800;
-  font-display: swap;
+  font-family: "Geist Fallback";
+  src: local("Helvetica Neue"), local("Arial");
+  size-adjust: 100%;
+  ascent-override: 93%;
+  descent-override: 23%;
+  line-gap-override: 0%;
 }
+
 @font-face {
-  font-family: "Adonis Mono";
-  src: url("/sites/adonisagent/assets/geist-mono.woff2") format("woff2");
+  font-family: "Geist Mono";
+  src: url("/sites/adonisagent/assets/geist-mono.woff2") format("woff2-variations"),
+       url("/sites/adonisagent/assets/geist-mono.woff2") format("woff2");
   font-weight: 400 700;
+  font-style: normal;
   font-display: swap;
 }
 
-html:has(#adonis-site) {
-  scroll-behavior: smooth;
-  scroll-padding-top: 88px;
-  background: #0B0C0E;
+/* ── Tokens (OKLCH, Swiss Architectural Precision) ─────────────────────────── */
+:root {
   color-scheme: dark;
-}
-body:has(#adonis-site) {
-  margin: 0;
-  background: #0B0C0E;
+
+  --bg:            oklch(14% 0.008 260);
+  --bg-well:       oklch(11.4% 0.007 260);
+  --bg-elev:       oklch(17.6% 0.009 260);
+  --bg-hover:      oklch(21% 0.011 260);
+  --line:          oklch(27% 0.01 260);
+  --line-strong:   oklch(37% 0.014 258);
+
+  --ink:           oklch(96.5% 0.004 260);
+  --ink-2:         oklch(77% 0.011 258);
+  --ink-3:         oklch(65% 0.012 258);
+
+  /* One signature accent: Clinical Cobalt */
+  --accent:        oklch(67% 0.17 258);
+  --accent-bright: oklch(75% 0.15 258);
+  --accent-ink:    oklch(13% 0.03 258);
+  --accent-soft:   oklch(67% 0.17 258 / 0.13);
+  --accent-line:   oklch(67% 0.17 258 / 0.45);
+
+  /* Semantic state */
+  --ok:            oklch(75% 0.15 152);
+  --ok-soft:       oklch(75% 0.15 152 / 0.14);
+  --ok-line:       oklch(75% 0.15 152 / 0.45);
+  --danger:        oklch(70% 0.18 24);
+  --danger-soft:   oklch(70% 0.18 24 / 0.14);
+
+  /* One deliberate daylight inversion band: Warm Alabaster */
+  --alabaster:       oklch(95.8% 0.007 85);
+  --alabaster-elev:  oklch(98.4% 0.004 85);
+  --alabaster-ink:   oklch(15.5% 0.01 260);
+  --alabaster-muted: oklch(43% 0.01 260);
+  --alabaster-line:  oklch(83% 0.009 85);
+  --alabaster-accent:oklch(48% 0.2 260);
+
+  /* Typography — strict 1.25 fluid ratio */
+  --font-sans: "Geist", "Geist Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --step--1: clamp(0.8125rem, 0.79rem + 0.12vw, 0.875rem);
+  --step-0:  clamp(1rem, 0.96rem + 0.18vw, 1.09rem);
+  --step-1:  clamp(1.2rem, 1.12rem + 0.36vw, 1.42rem);
+  --step-2:  clamp(1.5rem, 1.32rem + 0.8vw, 2.05rem);
+  --step-3:  clamp(2rem, 1.55rem + 2vw, 3.25rem);
+  --step-4:  clamp(2.4rem, 1.65rem + 3.4vw, 4.65rem);
+  --display: clamp(2.85rem, 1.15rem + 4.9vw, 5.95rem);
+
+  /* Spacing rhythm (8px base) */
+  --space-2xs: 0.5rem;
+  --space-xs:  0.75rem;
+  --space-s:   1rem;
+  --space-m:   1.5rem;
+  --space-l:   2.5rem;
+  --space-xl:  4rem;
+  --space-2xl: 6rem;
+  --space-3xl: clamp(5rem, 8.5vw, 9.5rem);
+
+  /* Grid & Geometry */
+  --gutter:   clamp(1.15rem, 3.2vw, 3.25rem);
+  --page-max: 1440px;
+  --radius-s: 3px;
+  --radius-m: 6px;
+  --header-h: 64px;
+
+  /* Motion — one decisive mechanical easing family */
+  --dur-fast: 0.18s;
+  --dur-base: 0.42s;
+  --dur-slow: 0.78s;
+  --ease-snap: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out:  cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-#adonis-site {
-  --bg: #0B0C0E;
-  --surface: #131519;
-  --surface-2: #1A1D23;
-  --line: rgba(245, 246, 247, 0.09);
-  --line-strong: rgba(245, 246, 247, 0.18);
-  --ink: #F5F6F7;
-  --muted: #A4ABB5;
-  --tertiary: #7F8794;
-  --accent: #5B95FF;
-  --accent-hover: #74A6FF;
-  --accent-ink: #88B4FF;
-  --accent-contrast: #071226;
-  --accent-soft: rgba(91, 149, 255, 0.15);
-  --accent-ring: rgba(91, 149, 255, 0.35);
-  --success: #3FB950;
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  font-family: "Adonis Body", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: var(--ink);
+/* ── Reset & Document Hygiene ────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
   background: var(--bg);
-  font-size: 15px;
-  line-height: 1.6;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
-  overflow-x: clip;
-  isolation: isolate;
+  -moz-osx-font-smoothing: grayscale;
+  font-synthesis: none;
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--header-h) + 24px);
+  scrollbar-color: var(--line-strong) var(--bg);
+  scrollbar-width: thin;
 }
-#adonis-site *, #adonis-site *::before, #adonis-site *::after { box-sizing: border-box; }
-#adonis-site h1, #adonis-site h2, #adonis-site h3, #adonis-site h4, #adonis-site p { margin: 0; }
-#adonis-site h1, #adonis-site h2, #adonis-site h3, #adonis-site h4 {
-  font-family: "Adonis Display", "Adonis Body", sans-serif;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-}
-#adonis-site a { color: inherit; text-decoration: none; }
-#adonis-site button, #adonis-site input { font: inherit; }
-#adonis-site button { color: inherit; cursor: pointer; }
-#adonis-site button:disabled { cursor: wait; opacity: 0.65; }
-#adonis-site svg { width: 18px; height: 18px; flex-shrink: 0; }
-#adonis-site ::selection { background: var(--accent); color: var(--accent-contrast); }
-#adonis-site :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
-#adonis-site [hidden] { display: none !important; }
-#adonis-site .icon-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
-#adonis-site .sr-only {
-  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
-}
-#adonis-site .skip {
-  position: fixed; top: 12px; left: 20px; z-index: 100;
-  width: 1px; height: 1px; padding: 0; overflow: hidden;
-  clip-path: inset(50%); white-space: nowrap;
-  background: var(--ink); color: var(--bg); border-radius: 8px;
-}
-#adonis-site .skip:focus {
-  width: auto; height: auto; padding: 12px 20px; overflow: visible;
-  clip-path: none;
-}
-
-#adonis-site .reading-progress {
-  position: fixed; left: 0; top: 0; height: 2px; width: 100%;
-  background: var(--accent); transform: scaleX(0); transform-origin: left;
-  z-index: 40; pointer-events: none;
-}
-
-#adonis-site .section-pad {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 96px clamp(20px, 5vw, 56px);
-}
-#adonis-site .eyebrow, #adonis-site .small-label {
-  font-family: "Adonis Mono", ui-monospace, monospace;
-  font-size: 11px;
-  line-height: 1.4;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--accent-ink);
-}
-#adonis-site .eyebrow { display: inline-flex; align-items: center; gap: 9px; margin-bottom: 20px; }
-#adonis-site .muted { color: var(--muted); }
-#adonis-site .signal {
-  display: inline-block; width: 7px; height: 7px; border-radius: 50%;
-  background: var(--accent); box-shadow: 0 0 10px var(--accent-ring); flex-shrink: 0;
-}
-
-/* Header */
-#adonis-site .site-header {
-  position: fixed; top: 0; left: 0; width: 100%; height: 76px;
-  padding: 0 clamp(20px, 5vw, 56px);
-  display: flex; align-items: center; justify-content: space-between; gap: 20px;
-  border-bottom: 1px solid var(--line);
-  background: rgba(11, 12, 14, 0.86);
-  backdrop-filter: blur(14px);
-  z-index: 30;
-  transition: height 0.2s var(--ease), border-color 0.2s var(--ease);
-}
-#adonis-site .site-header.is-scrolled { height: 68px; border-bottom-color: var(--line-strong); }
-#adonis-site .wordmark { display: inline-flex; align-items: center; }
-#adonis-site .wordmark svg.aa-logo { width: 146px; height: 20px; display: block; color: var(--ink); }
-#adonis-site .desktop-nav { display: flex; gap: 28px; font-size: 13.5px; font-weight: 500; color: var(--muted); }
-#adonis-site .desktop-nav a { padding: 8px 0; transition: color 0.15s var(--ease); }
-#adonis-site .desktop-nav a:hover { color: var(--ink); }
-#adonis-site .header-actions { display: flex; gap: 12px; align-items: center; }
-#adonis-site .header-cta {
-  display: inline-flex; align-items: center; gap: 10px;
-  padding: 9px 16px; border-radius: 9px;
-  background: var(--accent); color: var(--accent-contrast);
-  font-size: 13px; font-weight: 600; white-space: nowrap;
-  transition: background 0.15s var(--ease);
-}
-#adonis-site .header-cta:hover { background: var(--accent-hover); }
-#adonis-site .menu-toggle {
-  display: none; background: none; border: 1px solid var(--line-strong);
-  border-radius: 8px; width: 40px; height: 40px; padding: 9px;
-}
-#adonis-site .menu-toggle span { display: block; width: 20px; height: 1.5px; background: var(--ink); margin: 5px 0; }
-#adonis-site .mobile-nav {
-  position: absolute; left: 0; right: 0; top: 100%;
-  padding: 12px 24px 20px; background: var(--surface);
-  border-bottom: 1px solid var(--line-strong);
-}
-#adonis-site .mobile-nav a { display: block; padding: 12px 0; font-size: 15px; border-bottom: 1px solid var(--line); }
-#adonis-site .mobile-nav a:last-child { border-bottom: 0; color: var(--accent-ink); font-weight: 600; }
-
-/* Buttons & Links */
-#adonis-site .button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-  min-height: 46px; padding: 11px 20px; border-radius: 10px; border: 1px solid transparent;
-  font-size: 14px; font-weight: 600; white-space: nowrap;
-  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
-}
-#adonis-site .button-primary { background: var(--accent); color: var(--accent-contrast); }
-#adonis-site .button-primary:hover { background: var(--accent-hover); }
-#adonis-site .button-secondary { background: var(--surface-2); border-color: var(--line-strong); color: var(--ink); }
-#adonis-site .button-secondary:hover { background: #232730; }
-#adonis-site .text-link {
-  display: inline-flex; align-items: center; gap: 8px;
-  font-size: 14px; font-weight: 500; color: var(--accent-ink);
-}
-#adonis-site .text-link:hover { color: var(--ink); }
-
-/* Hero */
-#adonis-site .hero {
-  border-bottom: 1px solid var(--line);
-  background: radial-gradient(70% 55% at 75% 15%, rgba(91, 149, 255, 0.10), transparent 65%);
-}
-#adonis-site .hero-inner {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 126px clamp(20px, 5vw, 56px) 72px;
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-  gap: 56px;
-  align-items: center;
-}
-#adonis-site .hero h1 {
-  font-size: clamp(36px, 4.8vw, 62px);
-  line-height: 1.05;
-  letter-spacing: -0.035em;
-}
-#adonis-site .hero-description {
-  margin-top: 22px;
-  max-width: 540px;
-  font-size: 16.5px;
-  line-height: 1.65;
-  color: var(--muted);
-}
-#adonis-site .hero-preview-bar {
-  margin-top: 28px;
-  max-width: 540px;
-  display: flex;
-  gap: 8px;
-  padding: 6px;
-  border-radius: 13px;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-}
-#adonis-site .hero-preview-bar input {
-  flex: 1; min-width: 0; padding: 10px 14px; border: 0; background: transparent;
-  color: var(--ink); font-size: 14px; outline: none;
-}
-#adonis-site .hero-preview-bar input::placeholder { color: var(--tertiary); }
-#adonis-site .hero-meta {
-  margin-top: 20px;
-  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px;
-}
-#adonis-site .hero-note { font-size: 13px; color: var(--tertiary); }
-
-/* Illustrative Cockpit Card in Hero */
-#adonis-site .cockpit-card {
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: 16px;
-  padding: 20px;
-  display: flex; flex-direction: column; gap: 16px;
-  box-shadow: 0 24px 64px -24px rgba(0, 0, 0, 0.8);
-}
-#adonis-site .cockpit-top {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
-  padding-bottom: 14px; border-bottom: 1px solid var(--line);
-}
-#adonis-site .cockpit-brand { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; white-space: nowrap; }
-#adonis-site .mark-badge {
-  display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 9px;
-  background: var(--accent-soft); border: 1px solid var(--accent-ring); color: var(--accent-ink);
-}
-#adonis-site .mark-badge--lg { width: 44px; height: 44px; border-radius: 12px; }
-#adonis-site .mark-badge--lg svg { width: 24px; height: 24px; }
-#adonis-site .preview-tag {
-  font-family: "Adonis Mono", ui-monospace, monospace;
-  font-size: 11px; letter-spacing: 0.06em; color: var(--tertiary);
-}
-#adonis-site .cockpit-brief { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-#adonis-site .brief-tile {
-  padding: 13px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--line);
-  display: flex; flex-direction: column; gap: 4px;
-}
-#adonis-site .brief-tile--accent { border-color: var(--accent-ring); background: rgba(91, 149, 255, 0.08); }
-#adonis-site .brief-k { font-family: "Adonis Mono", ui-monospace, monospace; font-size: 11px; color: var(--accent-ink); }
-#adonis-site .brief-tile strong { font-size: 14px; color: var(--ink); }
-#adonis-site .brief-tile > span:last-child { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
-#adonis-site .cockpit-proposal {
-  padding: 15px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line-strong);
-  display: flex; flex-direction: column; gap: 12px;
-}
-#adonis-site .proposal-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
-#adonis-site .proposal-copy { font-size: 13.5px; line-height: 1.6; color: var(--ink); }
-#adonis-site .proposal-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#adonis-site .pill {
-  padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 500;
-  border: 1px solid var(--line-strong); color: var(--muted);
-}
-#adonis-site .pill--accent { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); font-weight: 600; }
-#adonis-site .proposal-meta { margin-left: auto; font-size: 12px; color: var(--tertiary); }
-
-#adonis-site .hero-foot {
-  max-width: 1240px; margin: 0 auto;
-  padding: 16px clamp(20px, 5vw, 56px);
-  border-top: 1px solid var(--line);
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  font-family: "Adonis Mono", ui-monospace, monospace;
-  font-size: 11px; letter-spacing: 0.08em; color: var(--tertiary);
-}
-#adonis-site .motion-toggle {
-  background: transparent; border: 1px solid var(--line); border-radius: 7px;
-  padding: 6px 12px; font-size: 11px; color: var(--muted);
-}
-
-/* Section Heading */
-#adonis-site h2 { font-size: clamp(30px, 3.8vw, 48px); line-height: 1.1; }
-#adonis-site .section-heading {
-  display: flex; align-items: flex-end; justify-content: space-between; gap: 36px; margin-bottom: 44px;
-}
-#adonis-site .section-heading > p { max-width: 360px; font-size: 15px; color: var(--muted); line-height: 1.65; }
-
-/* Interactive Workflow Stage */
-#adonis-site .product-stage {
-  border: 1px solid var(--line-strong); border-radius: 16px;
-  background: var(--surface); overflow: hidden;
-}
-#adonis-site .scenario-nav {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-bottom: 1px solid var(--line); background: #0E1013;
-}
-#adonis-site .scenario-nav button {
-  padding: 20px 22px; border: 0; border-right: 1px solid var(--line); background: none;
-  display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 500;
-  color: var(--muted); text-align: left; position: relative;
-  transition: color 0.15s var(--ease), background 0.15s var(--ease);
-}
-#adonis-site .scenario-nav button:last-child { border-right: 0; }
-#adonis-site .scenario-nav button:hover { color: var(--ink); background: rgba(255, 255, 255, 0.02); }
-#adonis-site .scenario-nav button[aria-selected="true"] { color: var(--ink); background: var(--accent-soft); }
-#adonis-site .scenario-nav button::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px;
-  background: var(--accent); transform: scaleX(0); transform-origin: left;
-  transition: transform 0.3s var(--ease);
-}
-#adonis-site .scenario-nav button[aria-selected="true"]::after { transform: scaleX(1); }
-#adonis-site .scenario-nav svg { margin-left: auto; }
-#adonis-site .tab-number { font-family: "Adonis Mono", ui-monospace, monospace; font-size: 12px; color: var(--accent-ink); }
-
-#adonis-site .workflow-panel {
-  display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-  gap: 44px; padding: 44px; align-items: center; view-transition-name: workflow;
-}
-#adonis-site .workflow-copy h3 { font-size: clamp(24px, 2.4vw, 34px); line-height: 1.15; margin: 14px 0; }
-#adonis-site .workflow-copy > p { font-size: 15px; color: var(--muted); line-height: 1.65; margin-bottom: 20px; }
-#adonis-site .workflow-steps { display: flex; flex-direction: column; gap: 10px; margin-top: 26px; font-size: 13.5px; color: var(--muted); }
-#adonis-site .workflow-steps span { display: flex; gap: 10px; align-items: center; }
-#adonis-site .workflow-steps i {
-  font-family: "Adonis Mono", ui-monospace, monospace; font-style: normal; font-size: 11px;
-  width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
-  border: 1px solid var(--accent-ring); color: var(--accent-ink); background: var(--accent-soft);
-}
-
-#adonis-site .product-window {
-  border: 1px solid var(--line-strong); border-radius: 13px; background: var(--bg); overflow: hidden;
-}
-#adonis-site .window-bar {
-  padding: 12px 16px; border-bottom: 1px solid var(--line); background: #0E1013;
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
-  font-family: "Adonis Mono", ui-monospace, monospace; font-size: 11px; color: var(--tertiary);
-}
-#adonis-site .window-dots { display: flex; gap: 6px; }
-#adonis-site .window-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--line-strong); }
-#adonis-site .window-bar .preview-tag { margin-left: auto; }
-#adonis-site .window-body { padding: 22px; }
-#adonis-site .window-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; font-size: 14px; }
-#adonis-site .status-pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--accent-ink); }
-#adonis-site .preview-message { display: flex; gap: 12px; align-items: center; }
-#adonis-site .avatar {
-  width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--surface-2); border: 1px solid var(--line-strong);
-  font-family: "Adonis Mono", ui-monospace, monospace; font-size: 12px; color: var(--ink);
-}
-#adonis-site .preview-message strong { display: block; font-size: 14px; font-weight: 600; }
-#adonis-site .preview-message div > span { display: block; font-size: 12px; color: var(--tertiary); }
-#adonis-site .message-time { margin-left: auto; font-size: 12px; color: var(--tertiary); }
-#adonis-site .incoming-message { font-size: 14px; color: var(--ink); padding: 16px 0 18px; line-height: 1.6; }
-#adonis-site .agent-response {
-  border: 1px solid var(--accent-ring); border-radius: 11px; padding: 16px;
-  background: rgba(91, 149, 255, 0.06);
-}
-#adonis-site .agent-response-label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; font-weight: 600; color: var(--ink); }
-#adonis-site .agent-response-label svg { color: var(--accent-ink); }
-#adonis-site .badge-muted {
-  margin-left: auto; font-family: "Adonis Mono", ui-monospace, monospace;
-  font-size: 11px; color: var(--tertiary); font-weight: 400;
-}
-#adonis-site .agent-response > p { font-size: 13.5px; color: var(--muted); line-height: 1.6; margin: 12px 0 14px; }
-#adonis-site .preview-chips { display: flex; gap: 8px; flex-wrap: wrap; }
-#adonis-site .preview-chips span {
-  font-size: 12px; color: var(--muted); border: 1px solid var(--line-strong);
-  background: var(--surface); padding: 4px 9px; border-radius: 6px;
-}
-#adonis-site .approval-line {
-  display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; margin-top: 16px;
-}
-#adonis-site .approval-line svg { width: 15px; height: 15px; color: var(--accent-ink); }
-
-/* Manifesto */
-#adonis-site .manifesto { border-top: 1px solid var(--line); }
-#adonis-site .manifesto h2 { font-size: clamp(32px, 4.6vw, 62px); line-height: 1.08; max-width: 960px; }
-#adonis-site .manifesto-sub { margin-top: 22px; max-width: 620px; font-size: 16px; line-height: 1.7; color: var(--muted); }
-
-/* Capabilities */
-#adonis-site .capabilities { border-top: 1px solid var(--line); }
-#adonis-site .cap-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-#adonis-site .cap-card {
-  border: 1px solid var(--line); border-radius: 14px; padding: 28px;
-  background: var(--surface); transition: border-color 0.2s var(--ease);
-}
-#adonis-site .cap-card:hover { border-color: var(--accent-ring); }
-#adonis-site .cap-card h3 { font-size: 22px; margin: 12px 0 10px; line-height: 1.2; }
-#adonis-site .cap-card p { font-size: 14.5px; line-height: 1.65; color: var(--muted); }
-
-/* Meet Adonis (Single Agent, Connected Map) */
-#adonis-site .adonis-section {
-  border-top: 1px solid var(--line);
-  display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  gap: 56px; align-items: center;
-}
-#adonis-site .adonis-intro > p:not(.eyebrow) { font-size: 15.5px; line-height: 1.7; color: var(--muted); margin: 20px 0 24px; }
-#adonis-site .adonis-panel {
-  border: 1px solid var(--line-strong); border-radius: 16px; padding: 22px;
-  background: var(--surface); display: flex; flex-direction: column; gap: 16px;
-}
-#adonis-site .adonis-core {
-  display: flex; align-items: center; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--line);
-}
-#adonis-site .adonis-core h3 { font-size: 20px; }
-#adonis-site .adonis-core div span { font-size: 13px; color: var(--muted); }
-#adonis-site .badge-cobalt {
-  margin-left: auto; padding: 5px 10px; border-radius: 999px;
-  background: var(--accent-soft); border: 1px solid var(--accent-ring); color: var(--accent-ink);
-  font-family: "Adonis Mono", ui-monospace, monospace; font-size: 11px; white-space: nowrap;
-}
-#adonis-site .domain-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-#adonis-site .domain-tile {
-  border: 1px solid var(--line); border-radius: 11px; padding: 16px; background: var(--bg);
-}
-#adonis-site .domain-tile h4 { font-size: 15px; margin-bottom: 6px; }
-#adonis-site .domain-tile p { font-size: 13px; color: var(--muted); line-height: 1.55; }
-
-/* Onboarding */
-#adonis-site .onboarding { border-top: 1px solid var(--line); }
-#adonis-site .onboarding-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
-#adonis-site .onboarding-grid article { border-top: 1px solid var(--line-strong); padding-top: 20px; }
-#adonis-site .step-number { font-family: "Adonis Mono", ui-monospace, monospace; font-size: 12px; color: var(--accent-ink); }
-#adonis-site .onboarding-grid h3 { font-size: 20px; margin: 16px 0 10px; }
-#adonis-site .onboarding-grid p { font-size: 14.5px; color: var(--muted); line-height: 1.65; }
-
-/* FAQ */
-#adonis-site .faq-section {
-  border-top: 1px solid var(--line);
-  display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: 56px;
-}
-#adonis-site .faq-list details { border-bottom: 1px solid var(--line); }
-#adonis-site .faq-list details:first-child { border-top: 1px solid var(--line); }
-#adonis-site summary {
-  list-style: none; cursor: pointer; padding: 20px 0; font-size: 15.5px; font-weight: 500;
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-}
-#adonis-site summary::-webkit-details-marker { display: none; }
-#adonis-site summary svg { color: var(--tertiary); transition: transform 0.2s var(--ease); }
-#adonis-site details[open] summary svg { transform: rotate(45deg); color: var(--accent-ink); }
-#adonis-site details > p { padding: 0 24px 20px 0; font-size: 14.5px; line-height: 1.7; color: var(--muted); }
-
-/* Closing */
-#adonis-site .closing {
-  text-align: center; border-top: 1px solid var(--line);
-  background: radial-gradient(60% 70% at 50% 100%, rgba(91, 149, 255, 0.10), transparent 70%);
-}
-#adonis-site .closing-eyebrow { justify-content: center; }
-#adonis-site .closing h2 { font-size: clamp(36px, 5vw, 64px); line-height: 1.06; }
-#adonis-site .closing-description { max-width: 480px; margin: 20px auto 28px; font-size: 16px; color: var(--muted); }
-#adonis-site .closing-note { display: block; margin-top: 14px; font-size: 12.5px; color: var(--tertiary); }
-#adonis-site .noscript-note { font-size: 13px; margin-top: 14px; color: var(--muted); }
-
-/* Footer */
-#adonis-site .site-footer {
-  max-width: 1240px; margin: 0 auto; padding: 40px clamp(20px, 5vw, 56px) 28px;
-  border-top: 1px solid var(--line);
-}
-#adonis-site .footer-top { display: flex; flex-wrap: wrap; align-items: center; gap: 24px 48px; padding-bottom: 28px; }
-#adonis-site .footer-top > p { font-size: 13.5px; color: var(--muted); }
-#adonis-site .back-top {
-  margin-left: auto; font-family: "Adonis Mono", ui-monospace, monospace;
-  font-size: 11px; letter-spacing: 0.08em; color: var(--tertiary);
-}
-#adonis-site .back-top:hover { color: var(--ink); }
-#adonis-site .footer-bottom {
-  padding-top: 20px; border-top: 1px solid var(--line);
-  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px;
-  font-size: 12.5px; color: var(--tertiary);
-}
-#adonis-site .footer-links { display: inline-flex; gap: 20px; }
-#adonis-site .footer-links a:hover { color: var(--ink); }
-#adonis-site .footer-legal { margin-top: 12px; font-size: 12px; color: var(--tertiary); }
-
-/* Dialogs */
-#adonis-site .site-dialog {
-  position: fixed; inset: 0; margin: auto; max-width: 500px; width: calc(100% - 32px);
-  max-height: calc(100dvh - 40px); padding: 36px; border: 1px solid var(--line-strong);
-  border-radius: 16px; background: var(--surface); color: var(--ink);
-  overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 40px 100px rgba(0, 0, 0, 0.8);
-}
-#adonis-site .site-dialog::backdrop { background: rgba(7, 8, 10, 0.82); backdrop-filter: blur(8px); }
-#adonis-site .site-dialog[open] { animation: dialog-in 0.25s var(--ease); }
-#adonis-site .site-dialog h2 { font-size: 28px; line-height: 1.15; }
-#adonis-site .dialog-close {
-  position: absolute; top: 14px; right: 14px; width: 34px; height: 34px;
-  border: 0; border-radius: 8px; background: transparent; font-size: 22px; color: var(--muted);
-}
-#adonis-site .dialog-close:hover { background: var(--surface-2); color: var(--ink); }
-#adonis-site .dialog-description { font-size: 14.5px; color: var(--muted); margin: 12px 0 22px; }
-#adonis-site .form-field { margin: 14px 0; }
-#adonis-site .form-field label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; }
-#adonis-site .form-field label span { color: var(--tertiary); font-weight: 400; }
-#adonis-site .site-dialog input {
-  width: 100%; padding: 11px 14px; background: var(--bg);
-  border: 1px solid var(--line-strong); border-radius: 9px;
-  color: var(--ink); font-size: 14px; min-height: 44px;
-}
-#adonis-site .site-dialog input::placeholder { color: var(--tertiary); }
-#adonis-site .site-dialog form > .button { width: 100%; margin-top: 12px; }
-#adonis-site .form-privacy { font-size: 12px; color: var(--tertiary); margin-top: 14px; line-height: 1.6; }
-#adonis-site .form-privacy a { text-decoration: underline; text-underline-offset: 3px; color: var(--muted); }
-#adonis-site .honeypot { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
-#adonis-site .form-error {
-  font-size: 13px; padding: 11px 13px; border: 1px solid rgba(248, 81, 73, 0.45);
-  background: rgba(248, 81, 73, 0.12); color: #FCA5A5; border-radius: 9px; margin-top: 10px;
-}
-#adonis-site .form-status { font-size: 12.5px; color: var(--accent-ink); margin-top: 10px; }
-#adonis-site .demo-success { padding: 16px 0; }
-#adonis-site .demo-success > p:not(.eyebrow) { font-size: 15px; color: var(--muted); margin: 14px 0 24px; }
-#adonis-site .success-mark {
-  width: 52px; height: 52px; display: grid; place-items: center;
-  border: 1px solid var(--accent-ring); background: var(--accent-soft);
-  border-radius: 50%; margin-bottom: 20px; color: var(--accent-ink);
-}
-#adonis-site .privacy-dialog > p { font-size: 14.5px; color: var(--muted); line-height: 1.7; margin: 16px 0; }
-
-/* Reveal & transitions */
-#adonis-site.motion-ready [data-reveal] {
-  opacity: 0; transform: translateY(16px);
-  transition: opacity 0.55s var(--ease), transform 0.65s var(--ease);
-}
-#adonis-site.motion-ready [data-reveal].revealed { opacity: 1; transform: none; }
-@keyframes dialog-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
-::view-transition-old(workflow) { animation: workflow-out 0.15s ease both; }
-::view-transition-new(workflow) { animation: workflow-in 0.3s var(--ease) both; }
-@keyframes workflow-out { to { opacity: 0; transform: translateY(-6px); } }
-@keyframes workflow-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-#adonis-site.motion-paused *, #adonis-site.motion-paused *::before, #adonis-site.motion-paused *::after {
-  animation: none !important; transition: none !important;
-}
-#adonis-site.motion-paused [data-reveal] { opacity: 1; transform: none; }
-
-/* Legal pages (/privacy, /data-deletion) */
-#adonis-site.legal-site .site-header { position: relative; background: var(--bg); }
-#adonis-site .legal {
-  max-width: 1180px; margin: 0 auto; padding: 72px clamp(20px, 5vw, 56px) 96px;
-  display: grid; grid-template-columns: 240px minmax(0, 1fr); column-gap: 72px;
-}
-#adonis-site .legal-head { grid-column: 1 / -1; margin-bottom: 56px; max-width: 760px; }
-#adonis-site.legal-site h1 { font-size: clamp(36px, 5vw, 64px); line-height: 1.08; }
-#adonis-site .legal-lede { font-size: 16.5px; color: var(--muted); margin-top: 20px; }
-#adonis-site .legal-updated {
-  font-family: "Adonis Mono", ui-monospace, monospace; font-size: 11px;
-  letter-spacing: 0.1em; color: var(--tertiary); margin-top: 18px; text-transform: uppercase;
-}
-#adonis-site .legal-toc { position: sticky; top: 30px; align-self: start; }
-#adonis-site .legal-toc ol { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 9px; font-size: 13.5px; }
-#adonis-site .legal-toc a { color: var(--muted); }
-#adonis-site .legal-toc a:hover { color: var(--ink); }
-#adonis-site .legal-body { max-width: 720px; min-width: 0; }
-#adonis-site .legal-body section { padding: 30px 0; border-top: 1px solid var(--line); scroll-margin-top: 24px; }
-#adonis-site.legal-site .legal-body h2 { font-size: clamp(22px, 2.2vw, 28px); margin-bottom: 14px; }
-#adonis-site .legal-body p, #adonis-site .legal-body li { color: var(--muted); font-size: 15px; line-height: 1.75; }
-#adonis-site .legal-body p { margin-bottom: 14px; }
-#adonis-site .legal-body ul, #adonis-site .legal-body ol { margin-bottom: 14px; padding-left: 20px; display: grid; gap: 8px; }
-#adonis-site .legal-body strong { color: var(--ink); font-weight: 600; }
-#adonis-site .legal-body a { color: var(--accent-ink); text-underline-offset: 3px; overflow-wrap: anywhere; }
-#adonis-site .legal-body code { font-family: "Adonis Mono", monospace; font-size: 13px; background: var(--surface); padding: 2px 6px; border-radius: 4px; }
 
 html.adonis-dialog-open { overflow: hidden; }
 
-/* Responsive */
-@media (max-width: 980px) {
-  #adonis-site .hero-inner { grid-template-columns: 1fr; padding-top: 108px; gap: 36px; }
-  #adonis-site .workflow-panel { grid-template-columns: 1fr; padding: 28px; gap: 28px; }
-  #adonis-site .adonis-section, #adonis-site .faq-section { grid-template-columns: 1fr; gap: 36px; }
-  #adonis-site .section-heading { flex-direction: column; align-items: flex-start; gap: 16px; }
-  #adonis-site .legal { grid-template-columns: 1fr; padding-top: 48px; }
-  #adonis-site .legal-toc { position: static; margin-bottom: 28px; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  overflow-x: clip;
 }
-@media (max-width: 720px) {
-  #adonis-site .desktop-nav { display: none; }
-  #adonis-site .menu-toggle { display: block; }
-  #adonis-site .header-cta { padding: 8px 12px; font-size: 12.5px; }
-  #adonis-site .wordmark svg.aa-logo { width: 120px; height: 17px; }
-  #adonis-site .section-pad { padding: 64px 20px; }
-  #adonis-site .hero-inner { padding: 98px 20px 48px; }
-  #adonis-site .hero-preview-bar { flex-direction: column; padding: 8px; }
-  #adonis-site .hero-preview-bar input { font-size: 16px; padding: 10px 10px; }
-  #adonis-site .hero-preview-bar .button { width: 100%; }
-  #adonis-site .cockpit-brief, #adonis-site .cap-grid, #adonis-site .domain-grid, #adonis-site .onboarding-grid { grid-template-columns: 1fr; }
-  #adonis-site .scenario-nav button { padding: 14px 10px; font-size: 12px; flex-direction: column; align-items: flex-start; gap: 4px; }
-  #adonis-site .scenario-nav svg { display: none; }
-  #adonis-site .workflow-panel { padding: 20px 16px; }
-  #adonis-site .hero-foot > span { display: none; }
-  #adonis-site .site-dialog { padding: 26px 20px; }
-  #adonis-site .site-dialog input { font-size: 16px; }
-  #adonis-site .preview-tag, #adonis-site .badge-muted { font-size: 10px; }
+
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
 }
+
+img, svg { display: block; max-width: 100%; }
+button, input { font: inherit; color: inherit; }
+a { color: inherit; }
+p { text-wrap: pretty; }
+h1, h2, h3, h4 { text-wrap: balance; margin: 0; font-weight: 500; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: var(--radius-s);
+}
+
+.icon-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Subtle static film grain (zero per-frame JS/canvas cost) */
+#adonis-site {
+  position: relative;
+  min-height: 100svh;
+  isolation: isolate;
+}
+
+#adonis-site::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  opacity: 0.028;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+
+.container {
+  width: min(100% - var(--gutter) * 2, var(--page-max));
+  margin-inline: auto;
+}
+
+/* ── Skip Link & Reading Progress ────────────────────────────────────────── */
+.skip {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 200;
+  padding: 12px 18px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-decoration: none;
+  border-radius: var(--radius-s);
+  transform: translateY(-160%);
+  transition: transform var(--dur-fast) var(--ease-snap);
+}
+.skip:focus { transform: translateY(0); }
+
+.reading-progress {
+  position: fixed;
+  top: var(--header-h);
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 65;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  pointer-events: none;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────── */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  height: var(--header-h);
+  background: color-mix(in oklch, var(--bg) 92%, transparent);
+  border-bottom: 1px solid var(--line);
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.site-header.is-scrolled {
+  background: color-mix(in oklch, var(--bg) 97%, transparent);
+  border-bottom-color: var(--line-strong);
+}
+
+.header-inner {
+  height: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-m);
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 2px;
+  text-decoration: none;
+  color: var(--ink);
+}
+.wordmark .aa-logo {
+  height: 16px;
+  width: 118px;
+}
+
+.desktop-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(1rem, 2.4vw, 2.25rem);
+}
+
+.nav-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  text-decoration: none;
+  font-size: var(--step--1);
+  color: var(--ink-2);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.nav-link .nav-idx {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.nav-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 9px;
+  height: 1px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: right center;
+  transition: transform 0.36s var(--ease-snap);
+}
+.nav-link:hover,
+.nav-link:focus-visible {
+  color: var(--ink);
+}
+.nav-link:hover::after,
+.nav-link:focus-visible::after {
+  transform: scaleX(1);
+  transform-origin: left center;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.header-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  background: var(--ink);
+  color: var(--bg);
+  text-decoration: none;
+  font-size: var(--step--1);
+  font-weight: 600;
+  border-radius: var(--radius-s);
+  transition: background var(--dur-fast) var(--ease-snap), color var(--dur-fast) var(--ease-snap), transform var(--dur-fast) var(--ease-snap);
+}
+.header-cta svg { width: 15px; height: 15px; transition: transform var(--dur-fast) var(--ease-snap); }
+.header-cta:hover,
+.header-cta:focus-visible {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.header-cta:hover svg { transform: translateX(3px); }
+.header-cta:active { transform: scale(0.98); }
+
+.menu-toggle {
+  display: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 6px;
+}
+.menu-toggle span {
+  display: block;
+  width: 18px;
+  height: 1.5px;
+  background: var(--ink);
+  transition: transform var(--dur-fast) var(--ease-snap), opacity var(--dur-fast) var(--ease-snap);
+}
+.menu-toggle[aria-expanded="true"] span:first-child { transform: translateY(3.75px) rotate(45deg); }
+.menu-toggle[aria-expanded="true"] span:last-child  { transform: translateY(-3.75px) rotate(-45deg); }
+
+.mobile-nav {
+  position: absolute;
+  top: var(--header-h);
+  left: 0;
+  right: 0;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--line-strong);
+  padding: var(--space-s) var(--gutter) var(--space-m);
+  display: grid;
+  gap: 2px;
+}
+.mobile-nav[hidden] { display: none; }
+.mobile-nav a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 0 4px;
+  text-decoration: none;
+  font-size: var(--step-0);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.mobile-nav a:last-child {
+  border-bottom: 0;
+  margin-top: 8px;
+  padding: 0 16px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+  border-radius: var(--radius-s);
+  justify-content: center;
+}
+
+/* ── Shared Typography & Architectural Chrome ────────────────────────────── */
+.mono-label {
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.signal-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+.signal-dot--pulse {
+  animation: adonisPulse 2.4s var(--ease-out) infinite;
+}
+.signal-dot--ok {
+  background: var(--ok);
+  animation: none;
+}
+
+@keyframes adonisPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.84); }
+}
+
+.section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: var(--space-s);
+  margin-bottom: var(--space-l);
+  border-bottom: 1px solid var(--line);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: var(--radius-s);
+  border: 1px solid transparent;
+  font-size: 0.94rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-snap),
+              color var(--dur-fast) var(--ease-snap),
+              border-color var(--dur-fast) var(--ease-snap),
+              transform var(--dur-fast) var(--ease-snap);
+}
+.button svg { width: 16px; height: 16px; flex-shrink: 0; transition: transform var(--dur-fast) var(--ease-snap); }
+.button:hover svg { transform: translateX(3px); }
+.button:active { transform: scale(0.985); }
+.button:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.button-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.button-primary:hover,
+.button-primary:focus-visible {
+  background: var(--accent-bright);
+  color: var(--accent-ink);
+}
+
+.button-secondary {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+.button-secondary:hover,
+.button-secondary:focus-visible {
+  background: var(--bg-hover);
+  border-color: var(--ink-2);
+}
+
+.text-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  text-decoration: none;
+  font-size: var(--step--1);
+  font-weight: 500;
+  color: var(--ink);
+}
+.text-link svg { width: 15px; height: 15px; transition: transform var(--dur-fast) var(--ease-snap); }
+.text-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 9px;
+  height: 1px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: right center;
+  transition: transform 0.36s var(--ease-snap);
+}
+.text-link:hover::after,
+.text-link:focus-visible::after {
+  transform: scaleX(1);
+  transform-origin: left center;
+}
+.text-link:hover svg { transform: translateX(3px); }
+
+/* ── Beat 01: Opening Architectural Frame (Hero + Signature Approval Gate) ─ */
+.hero {
+  position: relative;
+  border-bottom: 1px solid var(--line);
+  background:
+    radial-gradient(ellipse 68% 58% at 78% 18%, oklch(67% 0.17 258 / 0.1), transparent 72%),
+    var(--bg);
+}
+
+.telemetry-rail {
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-well);
+}
+
+.telemetry-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-height: 44px;
+  padding-block: 4px;
+}
+
+.telemetry-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.telemetry-sep { color: var(--line-strong); }
+
+.motion-toggle {
+  min-height: 44px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.motion-toggle:hover,
+.motion-toggle:focus-visible { color: var(--ink); }
+.motion-toggle:disabled { cursor: default; opacity: 0.7; }
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  align-items: stretch;
+}
+
+.hero-copy {
+  padding: clamp(2.5rem, 6vw, 5.25rem) clamp(1.25rem, 4vw, 3.75rem) clamp(2.5rem, 5.5vw, 4.5rem) 0;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-l);
+}
+
+.hero-headline {
+  font-size: var(--display);
+  line-height: 0.94;
+  letter-spacing: -0.045em;
+  font-weight: 500;
+  color: var(--ink);
+  margin-top: var(--space-s);
+}
+.hero-headline .dim {
+  display: block;
+  color: var(--ink-3);
+  font-weight: 400;
+}
+@media (min-width: 1180px) {
+  .hero-headline .dim { white-space: nowrap; }
+}
+
+.hero-lede {
+  margin: var(--space-m) 0 0;
+  max-width: 54ch;
+  font-size: var(--step-1);
+  line-height: 1.48;
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.hero-form-wrap {
+  display: grid;
+  gap: var(--space-xs);
+  max-width: 560px;
+}
+
+.hero-preview-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--bg-well);
+  padding: 4px;
+  gap: 6px;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+.hero-preview-bar:focus-within {
+  border-color: var(--accent);
+}
+.hero-preview-bar input {
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 14px;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  font-size: 0.95rem;
+}
+.hero-preview-bar input::placeholder { color: var(--ink-3); }
+.hero-preview-bar input:focus { outline: none; }
+
+.hero-foot-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.hero-note {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+
+/* ── Signature Moment: The Live Approval Gate Instrument ─────────────────── */
+.hero-instrument {
+  padding: clamp(2rem, 4.5vw, 3.5rem) 0 clamp(2rem, 4.5vw, 3.5rem) clamp(1.25rem, 3.5vw, 3rem);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.gate-console {
+  position: relative;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--bg-well);
+  display: grid;
+  overflow: hidden;
+  transition: border-color var(--dur-base) var(--ease-snap);
+}
+.gate-console[data-state="charging"] { border-color: var(--accent); }
+.gate-console[data-state="approved"] { border-color: var(--ok-line); }
+
+.gate-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-elev);
+}
+.gate-bar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.mark-chip {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  color: var(--ink);
+  flex-shrink: 0;
+}
+.mark-chip svg { width: 15px; height: 15px; }
+
+.gate-scenarios {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.gate-scene-btn {
+  min-height: 44px;
+  padding: 6px 8px;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--line);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.gate-scene-btn:last-child { border-right: 0; }
+.gate-scene-btn .sc-num {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--ink-3);
+  letter-spacing: 0.06em;
+}
+.gate-scene-btn .sc-name {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.gate-scene-btn:hover { background: var(--bg-elev); }
+.gate-scene-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.gate-scene-btn[aria-pressed="true"] .sc-num { color: var(--accent-bright); }
+.gate-scene-btn[aria-pressed="true"] .sc-name { color: var(--ink); font-weight: 600; }
+
+.gate-body {
+  padding: 20px 18px 18px;
+  display: grid;
+  gap: 14px;
+}
+
+.gate-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.gate-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-bright);
+}
+.gate-console[data-state="approved"] .gate-status-badge {
+  color: var(--ok);
+}
+
+.gate-context {
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  display: grid;
+  gap: 4px;
+}
+.gate-context-meta {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.gate-context-line {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+
+.gate-proposal {
+  padding: 14px 16px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-s);
+  display: grid;
+  gap: 10px;
+  transition: border-left-color var(--dur-base) var(--ease-snap), background var(--dur-base) var(--ease-snap);
+}
+.gate-console[data-state="approved"] .gate-proposal {
+  border-left-color: var(--ok);
+  background: color-mix(in oklch, var(--ok) 6%, var(--bg-elev));
+}
+.gate-proposal-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.gate-proposal-copy {
+  margin: 0;
+  font-size: 0.91rem;
+  line-height: 1.52;
+  color: var(--ink-2);
+}
+.gate-artifacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gate-artifact-tag {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  color: var(--ink-2);
+  background: var(--bg);
+}
+.gate-console[data-state="approved"] .gate-artifact-tag {
+  border-color: var(--ok-line);
+  color: var(--ok);
+}
+
+/* The Hold-to-Approve physical control */
+.gate-control-zone {
+  padding: 14px 18px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  display: grid;
+  gap: 10px;
+}
+
+.hold-gate-btn {
+  position: relative;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 18px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-s);
+  background: var(--accent-soft);
+  color: var(--ink);
+  cursor: pointer;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transition: transform 0.14s var(--ease-snap), border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.hold-gate-btn:hover {
+  border-color: var(--accent);
+}
+.hold-gate-btn[data-holding="true"] {
+  transform: scale(0.985);
+  border-color: var(--accent-bright);
+}
+.hold-gate-btn[data-done="true"] {
+  border-color: var(--ok-line);
+  background: var(--ok-soft);
+}
+
+.hold-gate-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  pointer-events: none;
+  z-index: 0;
+}
+.hold-gate-btn[data-done="true"] .hold-gate-fill {
+  background: var(--ok);
+  opacity: 0.18;
+  transform: scaleX(1);
+}
+
+.hold-gate-label,
+.hold-gate-timer {
+  position: relative;
+  z-index: 1;
+}
+.hold-gate-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ink);
+  mix-blend-mode: normal;
+}
+.hold-gate-label svg { width: 16px; height: 16px; }
+.hold-gate-timer {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.hold-gate-btn[data-filled="high"] .hold-gate-label,
+.hold-gate-btn[data-filled="high"] .hold-gate-timer {
+  color: var(--accent-ink);
+}
+.hold-gate-btn[data-done="true"] .hold-gate-label,
+.hold-gate-btn[data-done="true"] .hold-gate-timer {
+  color: var(--ok);
+}
+
+.gate-feedback-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 36px;
+}
+.gate-feedback {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+.gate-console[data-state="approved"] .gate-feedback { color: var(--ok); }
+
+.gate-next-btn {
+  min-height: 44px;
+  padding: 0 12px;
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.gate-next-btn[hidden] { display: none; }
+.gate-next-btn:hover,
+.gate-next-btn:focus-visible {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+}
+.gate-next-btn svg { width: 13px; height: 13px; }
+
+/* ── Beat 02: Operating Desk (Sticky 4/8 Architectural Split) ─────────────── */
+.section-pad {
+  padding-block: var(--space-3xl);
+}
+
+.platform-section {
+  border-bottom: 1px solid var(--line);
+}
+
+.desk-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 4.3fr) minmax(0, 7.7fr);
+  gap: clamp(2rem, 5vw, 5rem);
+  align-items: start;
+}
+
+.desk-rail {
+  position: sticky;
+  top: calc(var(--header-h) + 32px);
+  display: grid;
+  gap: var(--space-l);
+}
+
+.section-title {
+  font-size: var(--step-3);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+}
+.section-title .muted { color: var(--ink-3); font-weight: 400; }
+
+.section-intro {
+  margin: var(--space-s) 0 0;
+  max-width: 44ch;
+  font-size: var(--step-0);
+  color: var(--ink-2);
+}
+
+.scenario-nav {
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.scenario-nav button {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 14px 12px 14px 14px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink-2);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.scenario-nav button::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  transform: scaleY(0);
+  transform-origin: top center;
+  transition: transform var(--dur-base) var(--ease-snap);
+}
+.scenario-nav button:hover {
+  background: var(--bg-elev);
+  color: var(--ink);
+}
+.scenario-nav button[aria-selected="true"] {
+  background: var(--bg-elev);
+  color: var(--ink);
+}
+.scenario-nav button[aria-selected="true"]::before {
+  transform: scaleY(1);
+}
+.scenario-nav .tab-number {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.scenario-nav button[aria-selected="true"] .tab-number { color: var(--accent-bright); }
+.scenario-nav .tab-label { font-size: 0.98rem; font-weight: 500; }
+.scenario-nav svg {
+  width: 15px;
+  height: 15px;
+  opacity: 0.35;
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-snap);
+}
+.scenario-nav button[aria-selected="true"] svg {
+  opacity: 1;
+  color: var(--accent-bright);
+  transform: translateX(2px);
+}
+
+.workflow-panel {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--bg-well);
+  overflow: hidden;
+  view-transition-name: adonis-desk;
+}
+
+.workflow-panel-head {
+  padding: clamp(1.5rem, 3vw, 2.5rem);
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: var(--space-s);
+}
+.workflow-panel-head h3 {
+  font-size: var(--step-2);
+  line-height: 1.12;
+  letter-spacing: -0.028em;
+  color: var(--ink);
+}
+.workflow-panel-head p {
+  margin: 0;
+  max-width: 60ch;
+  color: var(--ink-2);
+  font-size: var(--step-0);
+}
+
+.workflow-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.workflow-steps span {
+  padding: 14px 18px;
+  border-right: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.86rem;
+  color: var(--ink-2);
+}
+.workflow-steps span:last-child { border-right: 0; }
+.workflow-steps i {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-bright);
+  flex-shrink: 0;
+}
+
+.product-window {
+  padding: clamp(1.25rem, 2.8vw, 2.25rem);
+  display: grid;
+  gap: 16px;
+}
+
+.window-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.window-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.window-heading strong {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  border-radius: var(--radius-s);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-bright);
+}
+
+.preview-message {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elev);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.preview-message strong { display: block; font-size: 0.94rem; color: var(--ink); }
+.preview-message span { font-size: 0.82rem; color: var(--ink-3); }
+.message-time { font-family: var(--font-mono); font-size: 0.72rem; color: var(--ink-3); }
+
+.incoming-message {
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  font-size: 0.95rem;
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+.agent-response {
+  padding: 16px 18px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line-strong);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-s);
+  display: grid;
+  gap: 12px;
+}
+.agent-response-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.agent-response-label svg { width: 15px; height: 15px; color: var(--accent-bright); }
+.badge-muted {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+}
+.agent-response p {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--ink-2);
+  line-height: 1.55;
+}
+.preview-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.preview-chips span {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  color: var(--ink-2);
+}
+
+.approval-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 0.84rem;
+  color: var(--ink-3);
+}
+.approval-line-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.approval-line svg { width: 15px; height: 15px; color: var(--accent-bright); flex-shrink: 0; }
+
+/* ── Beat 03: Architectural Daylight Inversion (Warm Alabaster Monolith) ─── */
+.manifesto-band {
+  background: var(--alabaster);
+  color: var(--alabaster-ink);
+  border-bottom: 1px solid var(--alabaster-line);
+  padding-block: clamp(5.5rem, 10vw, 10rem);
+}
+
+.manifesto-band .section-bar {
+  border-bottom-color: var(--alabaster-line);
+}
+.manifesto-band .mono-label {
+  color: var(--alabaster-muted);
+}
+
+.manifesto-headline {
+  font-size: var(--step-4);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  font-weight: 500;
+  max-width: 19ch;
+  color: var(--alabaster-ink);
+}
+.manifesto-headline .soft {
+  color: var(--alabaster-muted);
+  font-weight: 400;
+}
+
+.manifesto-sub-row {
+  margin-top: var(--space-xl);
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--space-l);
+  align-items: end;
+}
+.manifesto-sub {
+  margin: 0;
+  grid-column: 2;
+  font-size: var(--step-1);
+  line-height: 1.5;
+  color: var(--alabaster-muted);
+  max-width: 48ch;
+}
+
+.truth-strip {
+  margin-top: var(--space-2xl);
+  border-top: 1px solid var(--alabaster-line);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.truth-cell {
+  padding: var(--space-l) var(--space-m) 0 0;
+  border-right: 1px solid var(--alabaster-line);
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.truth-cell:not(:first-child) { padding-left: var(--space-m); }
+.truth-cell:last-child { border-right: 0; padding-right: 0; }
+.truth-cell .mono-label { color: var(--alabaster-accent); }
+.truth-cell h3 {
+  font-size: var(--step-1);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--alabaster-ink);
+}
+.truth-cell p {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.55;
+  color: var(--alabaster-muted);
+}
+
+/* ── Beat 04: Exposed 1px System Matrix (Zero Floating Cards) ────────────── */
+.capabilities-section {
+  border-bottom: 1px solid var(--line);
+}
+
+.section-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: var(--space-l);
+  align-items: end;
+  margin-bottom: var(--space-xl);
+}
+.section-heading p {
+  margin: 0;
+  max-width: 46ch;
+  justify-self: end;
+  color: var(--ink-2);
+  font-size: var(--step-0);
+}
+
+.matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+.matrix-cell {
+  position: relative;
+  padding: clamp(1.5rem, 3vw, 2.5rem);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.matrix-cell::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform var(--dur-base) var(--ease-snap);
+}
+.matrix-cell:hover { background: var(--bg-elev); }
+.matrix-cell:hover::before { transform: scaleX(1); }
+
+.matrix-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.matrix-code {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--accent-bright);
+  letter-spacing: 0.08em;
+}
+.matrix-cell h3 {
+  font-size: var(--step-1);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.matrix-cell p {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.58;
+  color: var(--ink-2);
+}
+
+/* ── Beat 05: One Teammate Interactive Context Map ───────────────────────── */
+.adonis-section {
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-well);
+}
+
+.context-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: clamp(2rem, 5vw, 4.5rem);
+  align-items: start;
+}
+
+.context-intro {
+  display: grid;
+  gap: var(--space-m);
+  align-content: start;
+}
+
+.boundary-card {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  overflow: hidden;
+}
+.boundary-head {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-elev);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.boundary-head strong {
+  font-size: 0.98rem;
+  color: var(--ink);
+}
+.boundary-rows {
+  display: grid;
+}
+.boundary-row {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 5px;
+}
+.boundary-row:last-child { border-bottom: 0; }
+.boundary-row p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.boundary-tag {
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.boundary-tag--gated { color: var(--accent-bright); }
+
+.context-stage {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  padding: clamp(1.25rem, 3vw, 2.25rem);
+  display: grid;
+  gap: var(--space-m);
+}
+
+.context-core-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: var(--space-m);
+  border-bottom: 1px solid var(--line);
+}
+.context-core-id {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mark-chip--lg {
+  width: 40px;
+  height: 40px;
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.mark-chip--lg svg { width: 22px; height: 22px; }
+.context-core-id strong { display: block; font-size: 1.06rem; color: var(--ink); }
+.context-core-id span { font-size: 0.84rem; color: var(--ink-3); }
+
+.node-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.node-btn {
+  position: relative;
+  min-height: 88px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--bg-well);
+  text-align: left;
+  cursor: pointer;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  transition: border-color var(--dur-fast) var(--ease-snap), background var(--dur-fast) var(--ease-out);
+}
+.node-btn:hover {
+  border-color: var(--line-strong);
+  background: var(--bg-elev);
+}
+.node-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.node-btn-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.node-btn strong { font-size: 0.95rem; color: var(--ink); }
+.node-btn p {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+/* ── Beat 06: Walkthrough Spine + Hairline Questions ─────────────────────── */
+.onboarding-section {
+  border-bottom: 1px solid var(--line);
+}
+
+.spine-rows {
+  border-top: 1px solid var(--line);
+}
+.spine-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 5fr) minmax(0, 6fr);
+  gap: var(--space-m);
+  align-items: baseline;
+  padding: clamp(1.5rem, 3vw, 2.25rem) 0;
+  border-bottom: 1px solid var(--line);
+}
+.spine-num {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--accent-bright);
+  letter-spacing: 0.08em;
+}
+.spine-row h3 {
+  font-size: var(--step-1);
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.spine-row p {
+  margin: 0;
+  font-size: var(--step-0);
+  color: var(--ink-2);
+  max-width: 56ch;
+}
+
+.faq-section {
+  border-bottom: 1px solid var(--line);
+}
+
+.faq-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 4.5fr) minmax(0, 7.5fr);
+  gap: clamp(2rem, 5vw, 5rem);
+  align-items: start;
+}
+
+.faq-list {
+  border-top: 1px solid var(--line);
+}
+.faq-list details {
+  border-bottom: 1px solid var(--line);
+}
+.faq-list summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 60px;
+  padding: 16px 0;
+  font-size: clamp(1rem, 0.96rem + 0.25vw, 1.15rem);
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.faq-list summary::-webkit-details-marker { display: none; }
+.faq-list summary:hover { color: var(--accent-bright); }
+.faq-list summary svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--ink-3);
+  transition: transform var(--dur-base) var(--ease-snap), color var(--dur-fast) var(--ease-out);
+}
+.faq-list details[open] summary svg {
+  transform: rotate(45deg);
+  color: var(--accent-bright);
+}
+.faq-list details p {
+  margin: 0 0 22px;
+  max-width: 62ch;
+  font-size: var(--step-0);
+  line-height: 1.62;
+  color: var(--ink-2);
+}
+
+/* ── Beat 07: Monumental Closing Invitation ──────────────────────────────── */
+.closing-section {
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+  padding-block: clamp(5.5rem, 11vw, 10.5rem);
+  background:
+    radial-gradient(ellipse 64% 64% at 50% 100%, oklch(67% 0.17 258 / 0.12), transparent 72%),
+    var(--bg);
+}
+
+.closing-watermark {
+  position: absolute;
+  left: 50%;
+  bottom: -4%;
+  transform: translateX(-50%);
+  width: min(94vw, 1380px);
+  height: auto;
+  color: var(--ink);
+  opacity: 0.032;
+  pointer-events: none;
+  user-select: none;
+}
+
+.closing-inner {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  gap: var(--space-l);
+  align-items: end;
+}
+
+.closing-headline {
+  font-size: var(--step-4);
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+  margin-top: var(--space-s);
+}
+.closing-headline .muted { color: var(--ink-3); font-weight: 400; }
+
+.closing-action-col {
+  display: grid;
+  gap: var(--space-s);
+  justify-items: start;
+}
+.closing-description {
+  margin: 0;
+  font-size: var(--step-0);
+  color: var(--ink-2);
+  max-width: 36ch;
+}
+.closing-note {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+.noscript-note {
+  margin: 8px 0 0;
+  font-size: 0.86rem;
+  color: var(--ink-2);
+}
+
+/* ── Unified Architectural Footer (Home + Legal Pages) ───────────────────── */
+.site-footer {
+  background: var(--bg-well);
+  padding-block: var(--space-xl) var(--space-l);
+}
+
+.footer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 2fr) auto;
+  gap: var(--space-l);
+  padding-bottom: var(--space-xl);
+  border-bottom: 1px solid var(--line);
+  align-items: start;
+}
+
+.footer-brand {
+  display: grid;
+  gap: var(--space-s);
+  align-content: start;
+}
+.footer-brand p {
+  margin: 0;
+  max-width: 34ch;
+  font-size: var(--step--1);
+  color: var(--ink-2);
+}
+
+.footer-col {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+}
+.footer-col .mono-label { margin-bottom: 8px; }
+.footer-col a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+  font-size: var(--step--1);
+  color: var(--ink-2);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.footer-col a:hover,
+.footer-col a:focus-visible { color: var(--ink); }
+
+.back-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.back-top:hover,
+.back-top:focus-visible {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.footer-bottom {
+  padding-top: var(--space-m);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
+
+/* ── Native Dialogs (Walkthrough + Privacy) ──────────────────────────────── */
+.site-dialog {
+  width: min(540px, calc(100vw - 24px));
+  max-height: calc(100svh - 32px);
+  overflow-y: auto;
+  margin: auto;
+  padding: clamp(1.5rem, 4vw, 2.5rem);
+  background: var(--bg-elev);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-top: 2px solid var(--accent);
+  border-radius: var(--radius-s);
+  box-shadow: 0 28px 90px oklch(0% 0 0 / 0.65);
+}
+.site-dialog::backdrop {
+  background: oklch(7% 0.01 260 / 0.76);
+}
+.site-dialog h2 {
+  font-size: var(--step-2);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  margin-top: 10px;
+}
+.site-dialog h2 .muted { color: var(--ink-3); font-weight: 400; }
+
+.dialog-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  color: var(--ink-2);
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.dialog-close:hover,
+.dialog-close:focus-visible {
+  border-color: var(--accent);
+  color: var(--ink);
+  background: var(--bg-hover);
+}
+
+.dialog-description {
+  margin: 10px 0 22px;
+  font-size: 0.95rem;
+  color: var(--ink-2);
+}
+
+#demo-form {
+  display: grid;
+  gap: 16px;
+}
+.form-field { display: grid; gap: 6px; }
+.form-field label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.form-field label span { color: var(--ink-3); text-transform: none; letter-spacing: 0; }
+.form-field input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  background: var(--bg-well);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  color: var(--ink);
+  font-size: 0.95rem;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+.form-field input::placeholder { color: var(--ink-3); }
+.form-field input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.honeypot {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.form-error {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--danger);
+  background: var(--danger-soft);
+  color: var(--ink);
+  border-radius: var(--radius-s);
+  font-size: 0.88rem;
+}
+.form-privacy {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--ink-3);
+  line-height: 1.5;
+}
+.form-privacy a {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.form-privacy a:hover { color: var(--ink); }
+.form-status {
+  margin: 0;
+  min-height: 18px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-3);
+}
+
+.demo-success {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  padding-top: 8px;
+}
+.demo-success[hidden] { display: none; }
+.demo-success p { margin: 0; color: var(--ink-2); }
+.success-mark {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--ok-line);
+  background: var(--ok-soft);
+  color: var(--ok);
+  border-radius: var(--radius-s);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.success-mark svg { width: 20px; height: 20px; }
+
+.privacy-dialog p {
+  font-size: 0.94rem;
+  color: var(--ink-2);
+  line-height: 1.6;
+  margin: 12px 0;
+}
+.privacy-dialog .button { margin-top: 10px; }
+
+/* ── Legal Inner Pages (/privacy, /data-deletion) — Same Design Language ── */
+.legal-main {
+  padding-block: clamp(3rem, 7vw, 5.5rem) var(--space-3xl);
+  border-bottom: 1px solid var(--line);
+}
+
+.legal-head {
+  padding-bottom: var(--space-xl);
+  margin-bottom: var(--space-xl);
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: var(--space-s);
+}
+.legal-head h1 {
+  font-size: var(--step-4);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+}
+.legal-lede {
+  margin: 0;
+  max-width: 62ch;
+  font-size: var(--step-1);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.legal-lede a {
+  color: var(--accent-bright);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.legal-updated {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.legal-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  gap: clamp(2rem, 5vw, 5rem);
+  align-items: start;
+}
+.legal-layout--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.legal-toc {
+  position: sticky;
+  top: calc(var(--header-h) + 28px);
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-s);
+}
+.legal-toc ol {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  counter-reset: toc;
+}
+.legal-toc li {
+  counter-increment: toc;
+  border-bottom: 1px solid var(--line);
+}
+.legal-toc a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  text-decoration: none;
+  font-size: 0.86rem;
+  color: var(--ink-2);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.legal-toc a::before {
+  content: counter(toc, decimal-leading-zero);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--ink-3);
+}
+.legal-toc a:hover,
+.legal-toc a:focus-visible { color: var(--accent-bright); }
+
+.legal-body {
+  max-width: 66ch;
+  display: grid;
+  gap: var(--space-xl);
+}
+.legal-body section {
+  padding-top: var(--space-m);
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 12px;
+}
+.legal-body section:first-child { padding-top: 0; border-top: 0; }
+.legal-body h2 {
+  font-size: var(--step-2);
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.legal-body p,
+.legal-body li {
+  margin: 0;
+  font-size: var(--step-0);
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+.legal-body ul,
+.legal-body ol {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+}
+.legal-body strong { color: var(--ink); font-weight: 600; }
+.legal-body code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 2px 6px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  color: var(--ink);
+}
+.legal-body a {
+  color: var(--accent-bright);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ── Progressive Scroll Reveals (Safe for No-JS & Reduced Motion) ────────── */
+.motion-ready:not(.motion-paused) [data-reveal] {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity var(--dur-slow) var(--ease-snap), transform var(--dur-slow) var(--ease-snap);
+}
+.motion-ready:not(.motion-paused) [data-reveal].revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.motion-paused .signal-dot--pulse { animation: none; }
+
+/* View Transitions for workflow desk */
+::view-transition-old(adonis-desk) {
+  animation: deskOut 0.18s var(--ease-out) both;
+}
+::view-transition-new(adonis-desk) {
+  animation: deskIn 0.28s var(--ease-snap) both;
+}
+@keyframes deskOut { to { opacity: 0; transform: translateY(-6px); } }
+@keyframes deskIn  { from { opacity: 0; transform: translateY(8px); } }
+
+/* ── Responsive Breakpoints (Designed per Breakpoint, Never Shrunk) ─────── */
+@media (max-width: 1080px) {
+  .hero-grid { grid-template-columns: 1fr; }
+  .hero-copy {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: clamp(2rem, 5vw, 3.5rem) 0;
+  }
+  .hero-instrument { padding: var(--space-l) 0; }
+  .desk-grid { grid-template-columns: 1fr; }
+  .desk-rail { position: static; }
+  .matrix-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .context-grid { grid-template-columns: 1fr; }
+  .closing-inner { grid-template-columns: 1fr; }
+  .footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 820px) {
+  .desktop-nav { display: none; }
+  .header-cta { display: none; }
+  .menu-toggle { display: inline-flex; }
+  .header-inner { grid-template-columns: 1fr auto; }
+
+  .section-heading { grid-template-columns: 1fr; }
+  .section-heading p { justify-self: start; }
+  .manifesto-sub-row { grid-template-columns: 1fr; }
+  .manifesto-sub { grid-column: 1; }
+  .truth-strip { grid-template-columns: 1fr; }
+  .truth-cell {
+    padding: var(--space-m) 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--alabaster-line);
+  }
+  .truth-cell:not(:first-child) { padding-left: 0; }
+  .truth-cell:last-child { border-bottom: 0; }
+
+  .workflow-steps { grid-template-columns: 1fr; }
+  .workflow-steps span { border-right: 0; border-bottom: 1px solid var(--line); }
+  .workflow-steps span:last-child { border-bottom: 0; }
+
+  .spine-row { grid-template-columns: 1fr; gap: 8px; }
+  .faq-grid { grid-template-columns: 1fr; }
+  .legal-layout { grid-template-columns: 1fr; }
+  .legal-toc { position: static; }
+}
+
+@media (max-width: 600px) {
+  .telemetry-inner { gap: 2px 12px; padding-block: 4px; }
+  .telemetry-group { gap: 7px; }
+  .hero-preview-bar { grid-template-columns: 1fr; }
+  .hero-preview-bar .button { width: 100%; }
+  .gate-scenarios { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gate-scene-btn:nth-child(2) { border-right: 0; }
+  .gate-scene-btn:nth-child(1),
+  .gate-scene-btn:nth-child(2) { border-bottom: 1px solid var(--line); }
+  .matrix-grid { grid-template-columns: 1fr; }
+  .node-grid { grid-template-columns: 1fr; }
+  .footer-grid { grid-template-columns: 1fr; }
+  .telemetry-mid { display: none; }
+}
+
+/* ── Reduced Motion (Complete & Calm, Never Blank) ───────────────────────── */
 @media (prefers-reduced-motion: reduce) {
-  html:has(#adonis-site) { scroll-behavior: auto; }
-  #adonis-site *, #adonis-site *::before, #adonis-site *::after { animation: none !important; transition: none !important; }
-  #adonis-site.motion-ready [data-reveal] { opacity: 1; transform: none; }
-  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  html { scroll-behavior: auto; }
+  .signal-dot--pulse { animation: none; }
+  .motion-ready [data-reveal] { opacity: 1 !important; transform: none !important; transition: none !important; }
+  ::view-transition-old(adonis-desk),
+  ::view-transition-new(adonis-desk) { animation: none; }
+}
+
+/* ── Print Hygiene ───────────────────────────────────────────────────────── */
+@media print {
+  #adonis-site::before,
+  .reading-progress,
+  .site-header,
+  .hero-preview-bar,
+  .gate-control-zone,
+  .motion-toggle,
+  .back-top,
+  .site-dialog { display: none !important; }
+  body, #adonis-site, .manifesto-band { background: #fff !important; color: #111 !important; }
 }
 
 </style>
@@ -614,183 +2211,256 @@ html.adonis-dialog-open { overflow: hidden; }
 <div id="adonis-site">
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
     <symbol id="aa-logo" viewBox="48 -704 5311 721"><path d="M662.2396850585938 -702.8358154296875H339.7859191894531C178.89561462402344 -702.8358154296875 48.0 -571.9402008056641 48.0 -411.04791259765625V-1.0749969482421875H222.2265625V-175.7173309326172H779.7990570068359V-1.0749969482421875H954.0256195068359V-411.04791259765625C954.0256195068359 -571.9402008056641 823.1300048828125 -702.8358154296875 662.2397003173828 -702.8358154296875ZM222.22657775878906 -349.9438781738281V-411.0498809814453C222.22657775878906 -475.87205505371094 274.96376037597656 -528.6092376708984 339.7859344482422 -528.6092376708984H662.2377166748047C727.0598907470703 -528.6092376708984 779.7970733642578 -475.87205505371094 779.7970733642578 -411.0498809814453V-349.9438781738281Z M1706.214584350586 -703.7089233398438H1062.0V-0.8453369140625H1706.214584350586C1899.9941101074219 -0.8453369140625 2057.6453857421875 -158.49661254882812 2057.6453857421875 -352.2781219482422C2057.6453857421875 -546.0596313476562 1899.9941101074219 -703.7089385986328 1706.214584350586 -703.7089385986328ZM1706.214584350586 -175.06991577148438H1236.2265625V-529.4823760986328H1706.214584350586C1803.9259796142578 -529.4823760986328 1883.4188232421875 -449.987548828125 1883.4188232421875 -352.2761535644531C1883.4188232421875 -254.56475830078125 1803.9239959716797 -175.06993103027344 1706.2145690917969 -175.06993103027344Z M2811.6317138671875 -702.8358154296875H2359.3336334228516C2232.8788146972656 -702.8358154296875 2130.0 -599.9570159912109 2130.0 -473.50218200683594V-230.178955078125C2130.0 -103.72413635253906 2232.8787994384766 -0.8453216552734375 2359.3336334228516 -0.8453216552734375H2811.6317138671875C2938.0865325927734 -0.8453216552734375 3040.965347290039 -103.72412109375 3040.965347290039 -230.178955078125V-473.50218200683594C3040.965347290039 -599.9570007324219 2938.0865478515625 -702.8358154296875 2811.6317138671875 -702.8358154296875ZM2866.738784790039 -230.17897033691406C2866.738784790039 -199.79226684570312 2842.0184173583984 -175.0718994140625 2811.6317138671875 -175.0718994140625H2359.3336334228516C2328.9469299316406 -175.0718994140625 2304.2265625 -199.79226684570312 2304.2265625 -230.17897033691406V-473.502197265625C2304.2265625 -503.88890075683594 2328.9469299316406 -528.6092681884766 2359.3336334228516 -528.6092681884766H2811.6317138671875C2842.0184173583984 -528.6092681884766 2866.738784790039 -503.88890075683594 2866.738784790039 -473.502197265625Z M4054.555679321289 -2.548004150390625V-704.25537109375H3880.329116821289V-169.17788696289062L3320.855972290039 -704.25537109375H3145.0V-1.0749969482421875H3319.2265625V-464.7294921875L3804.0198822021484 -1.0749969482421875H4056.0960083007812Z M4349.2265625 -1.0749969482421875V-704.2613067626953H4175.0V-1.0749969482421875Z M5141.956604003906 -416.777587890625H4666.890274047852C4643.365737915039 -416.777587890625 4624.226547241211 -435.91676330566406 4624.226547241211 -459.4413146972656C4624.226547241211 -487.73728942871094 4647.24821472168 -510.7589569091797 4675.544189453125 -510.7589569091797H5358.371734619141V-684.9875030517578H4675.544189453125C4551.180084228516 -684.9875030517578 4449.999984741211 -583.8093872070312 4449.999984741211 -459.44329833984375C4449.999984741211 -339.84864807128906 4547.297592163086 -242.55300903320312 4666.890274047852 -242.55300903320312H5141.956604003906C5165.483123779297 -242.55300903320312 5184.622314453125 -223.41383361816406 5184.622314453125 -199.8892822265625C5184.622314453125 -176.36474609375 5165.483139038086 -157.22555541992188 5141.956604003906 -157.22555541992188H4450.409820556641V17.001007080078125H5141.956604003906C5261.551254272461 17.001007080078125 5358.848876953125 -80.29660034179688 5358.848876953125 -199.8892822265625C5358.848876953125 -319.48194885253906 5261.55126953125 -416.7795715332031 5141.956604003906 -416.7795715332031Z" fill="currentColor"/></symbol>
-    <symbol id="aa-mark" viewBox="0 0 64 64"><path d="M39.11798306069686 16.509029250995688H24.882016265644975C17.778892420074037 16.509029250995688 12.0 22.287921671069725 12.0 29.391133092203006V47.49097074900431H19.691904456071974V39.78071045506536H44.30809554392803V47.49097074900431H52.0V29.391133092203006C52.0 22.287921671069725 46.22110757992596 16.509029250995688 39.11798373435503 16.509029250995688ZM19.691905129730145 32.08880667265156V29.391046190298834C19.691905129730145 26.529220975795546 22.020191724799858 24.200934380725833 24.88201693930315 24.200934380725833H39.11789615879268C41.97972137329597 24.200934380725833 44.308007968365686 26.529220975795546 44.308007968365686 29.391046190298834V32.08880667265156Z" fill="currentColor"/></symbol>
+    <symbol id="aa-mark" viewBox="0 4 64 50"><path d="M -0.62 66.00 L 11.04 45.80 Q 12.54 43.20 15.54 43.20 L 36.85 43.20 Q 39.45 43.20 38.15 40.95 L 34.74 35.05 Q 33.44 32.80 30.84 32.80 L 21.55 32.80 Q 18.55 32.80 20.05 30.20 L 30.30 12.44 Q 32.00 9.50 33.70 12.44 L 64.62 66.00" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="butt" stroke-linejoin="round"/></symbol>
     <symbol id="aa-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="aa-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></symbol>
-    <symbol id="aa-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="aa-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="aa-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></symbol>
   </defs></svg>
 
   <a class="skip" href="#main">Skip to content</a>
   <div class="reading-progress" aria-hidden="true"></div>
 
   <header class="site-header">
-    <a class="wordmark" href="#home" aria-label="ADONIS home">
-      <svg class="aa-logo" aria-hidden="true"><use href="#aa-logo"/></svg>
-    </a>
-    <nav class="desktop-nav" aria-label="Main navigation">
-      <a href="#platform">Workflows</a>
-      <a href="#capabilities">Capabilities</a>
-      <a href="#adonis">Meet Adonis</a>
-      <a href="#questions">Questions</a>
-    </nav>
-    <div class="header-actions">
-      <a class="header-cta" href="#demo" data-demo data-source="navigation">
-        Request a demo
-        <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+    <div class="container header-inner">
+      <a class="wordmark" href="#home" aria-label="ADONIS home">
+        <svg class="aa-logo" aria-hidden="true"><use href="#aa-logo"/></svg>
       </a>
-      <button class="menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="mobile-nav">
-        <span></span><span></span>
-      </button>
+      <nav class="desktop-nav" aria-label="Main navigation">
+        <a class="nav-link" href="#platform"><span class="nav-idx">01</span> Operating desk</a>
+        <a class="nav-link" href="#capabilities"><span class="nav-idx">02</span> System</a>
+        <a class="nav-link" href="#adonis"><span class="nav-idx">03</span> Context map</a>
+        <a class="nav-link" href="#questions"><span class="nav-idx">04</span> Questions</a>
+      </nav>
+      <div class="header-actions">
+        <a class="header-cta" href="#demo" data-demo data-source="navigation">
+          Request a demo
+          <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+        </a>
+        <button class="menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="mobile-nav">
+          <span></span><span></span>
+        </button>
+      </div>
     </div>
     <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile navigation" hidden>
-      <a href="#platform">Workflows</a>
-      <a href="#capabilities">Capabilities</a>
-      <a href="#adonis">Meet Adonis</a>
-      <a href="#questions">Questions</a>
+      <a href="#platform">01 · Operating desk</a>
+      <a href="#capabilities">02 · System</a>
+      <a href="#adonis">03 · Context map</a>
+      <a href="#questions">04 · Questions</a>
       <a href="#demo" data-demo data-source="mobile-navigation">Request a demo</a>
     </nav>
   </header>
 
   <main id="main">
+    <!-- ── Beat 01: Opening Architectural Frame + Signature Approval Gate ── -->
     <section class="hero" id="home" aria-labelledby="hero-heading">
-      <div class="hero-inner">
-        <div class="hero-copy">
-          <div class="eyebrow">
-            <span class="signal"></span>
-            BUILT FOR GYMS, RECOVERY STUDIOS AND CLINICS
+      <div class="telemetry-rail">
+        <div class="container telemetry-inner">
+          <div class="telemetry-group">
+            <span class="signal-dot signal-dot--pulse" aria-hidden="true"></span>
+            <span class="mono-label">ADONIS OS · GYMS · STUDIOS · CLINICS</span>
           </div>
-          <h1 id="hero-heading">The operating system that fills your rooms and runs your front desk.</h1>
-          <p class="hero-description">
-            Bookings, memberships, omnichannel inbox, Meta ads, campaigns, websites and your branded client app in one workspace — with Adonis drafting the work until you approve it.
-          </p>
-
-          <form class="hero-preview-bar" id="hero-preview-form" novalidate>
-            <label class="sr-only" for="hero-business-input">Your business name or website</label>
-            <input
-              id="hero-business-input"
-              name="business_preview"
-              type="text"
-              maxlength="160"
-              placeholder="Your gym, studio or clinic"
-              autocomplete="organization"
-            >
-            <button type="submit" class="button button-primary" data-source="hero">
-              <span>Request a demo</span>
-              <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-            </button>
-          </form>
-
-          <div class="hero-meta">
-            <a class="text-link" href="#platform">
-              Explore live workflows
-              <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-            </a>
-            <span class="hero-note">Nothing reaches a client until you approve it.</span>
-          </div>
-        </div>
-
-        <div class="hero-stage" aria-label="Illustrative ADONIS cockpit preview">
-          <div class="cockpit-card">
-            <div class="cockpit-top">
-              <div class="cockpit-brand">
-                <span class="mark-badge"><svg aria-hidden="true"><use href="#aa-mark"/></svg></span>
-                <strong>ADONIS Cockpit</strong>
-              </div>
-              <span class="preview-tag">ILLUSTRATIVE PREVIEW</span>
-            </div>
-
-            <div class="cockpit-brief">
-              <div class="brief-tile brief-tile--accent">
-                <span class="brief-k">LEAD RESPONSE</span>
-                <strong>New enquiries</strong>
-                <span>Replies drafted from real client history</span>
-              </div>
-              <div class="brief-tile">
-                <span class="brief-k">CAPACITY</span>
-                <strong>Open slots</strong>
-                <span>Warm bundle holders matched to gaps</span>
-              </div>
-            </div>
-
-            <div class="cockpit-proposal">
-              <div class="proposal-head">
-                <span class="signal"></span>
-                <span>Waiting for your OK — nothing sent yet</span>
-              </div>
-              <p class="proposal-copy">
-                “Hi Jamie, we have a beginner strength slot open tomorrow evening or Friday morning. Want me to reserve a spot for you?”
-              </p>
-              <div class="proposal-foot">
-                <span class="pill pill--accent">Approve &amp; send</span>
-                <span class="pill">Change it</span>
-                <span class="proposal-meta">WhatsApp · Client record linked</span>
-              </div>
-            </div>
+          <span class="mono-label telemetry-mid">VANTAIGE LIMITED · IRELAND</span>
+          <div class="telemetry-group">
+            <span class="mono-label">APPROVAL GATE: ARMED</span>
+            <span class="telemetry-sep" aria-hidden="true">|</span>
+            <button class="motion-toggle" type="button" aria-pressed="false">Pause motion</button>
           </div>
         </div>
       </div>
 
-      <div class="hero-foot">
-        <span>ONE WORKSPACE. ONE AI TEAMMATE. FULL OPERATOR CONTROL.</span>
-        <button class="motion-toggle" type="button" aria-pressed="false">Pause motion</button>
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div>
+            <span class="mono-label">00 / OPERATING SYSTEM FOR PHYSICAL BUSINESSES</span>
+            <h1 id="hero-heading" class="hero-headline">
+              Run the rooms.<span class="dim">Approve the rest.</span>
+            </h1>
+            <p class="hero-lede">
+              Bookings, memberships, omnichannel inbox, full campaign kits, three dedicated static ads per product, Google Business posts, websites and your branded client app in one workspace. Adonis prepares every task — nothing sends, books or spends until you approve.
+            </p>
+          </div>
+
+          <div class="hero-form-wrap">
+            <form class="hero-preview-bar" id="hero-preview-form" novalidate>
+              <label class="sr-only" for="hero-business-input">Your gym, studio or clinic name</label>
+              <input
+                id="hero-business-input"
+                name="business_preview"
+                type="text"
+                maxlength="160"
+                placeholder="Your gym, recovery studio or clinic"
+                autocomplete="organization"
+              >
+              <button type="submit" class="button button-primary" data-magnetic data-source="hero">
+                <span>Request a demo</span>
+                <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+              </button>
+            </form>
+            <div class="hero-foot-meta">
+              <a class="text-link" href="#platform">
+                Inspect the operating desk
+                <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+              </a>
+              <span class="hero-note">20-minute live walkthrough · Zero automated sends without your OK</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- SIGNATURE MOMENT: Live Hold-to-Approve Operating Desk Instrument -->
+        <div class="hero-instrument" aria-label="Interactive ADONIS Approval Gate demonstration">
+          <div class="gate-console" id="hero-gate" data-state="armed">
+            <div class="gate-bar">
+              <div class="gate-bar-brand">
+                <span class="mark-chip"><svg aria-hidden="true"><use href="#aa-mark"/></svg></span>
+                <span class="mono-label" style="color: var(--ink);">APPROVAL GATE · LIVE</span>
+              </div>
+              <span class="mono-label">ILLUSTRATIVE</span>
+            </div>
+
+            <div class="gate-scenarios" role="group" aria-label="Choose a proposed Adonis action">
+              <button type="button" class="gate-scene-btn" data-gate-scene="inbox" aria-pressed="true">
+                <span class="sc-num">01</span>
+                <span class="sc-name">Inbox</span>
+              </button>
+              <button type="button" class="gate-scene-btn" data-gate-scene="campaign" aria-pressed="false">
+                <span class="sc-num">02</span>
+                <span class="sc-name">Campaign</span>
+              </button>
+              <button type="button" class="gate-scene-btn" data-gate-scene="capacity" aria-pressed="false">
+                <span class="sc-num">03</span>
+                <span class="sc-name">Slots</span>
+              </button>
+              <button type="button" class="gate-scene-btn" data-gate-scene="google" aria-pressed="false">
+                <span class="sc-num">04</span>
+                <span class="sc-name">Google</span>
+              </button>
+            </div>
+
+            <div class="gate-body">
+              <div class="gate-status-row">
+                <span class="gate-status-badge" id="gate-status-badge">
+                  <span class="signal-dot signal-dot--pulse" id="gate-status-dot" aria-hidden="true"></span>
+                  <span id="gate-status-text">WAITING FOR YOUR OK — NOTHING SENT</span>
+                </span>
+                <span class="mono-label" id="gate-channel">WHATSAPP</span>
+              </div>
+
+              <div class="gate-context">
+                <span class="gate-context-meta" id="gate-context-meta">INCOMING ENQUIRY · JAMIE D.</span>
+                <p class="gate-context-line" id="gate-context-line">“I’d love to book an intro session this week. What times do you have?”</p>
+              </div>
+
+              <div class="gate-proposal">
+                <div class="gate-proposal-title" id="gate-proposal-title">Proposed WhatsApp reply in your voice</div>
+                <p class="gate-proposal-copy" id="gate-proposal-copy">“Hi Jamie, we have a guided beginner slot open tomorrow at 18:00 or Friday at 09:30. Want me to hold either one for you?”</p>
+                <div class="gate-artifacts" id="gate-artifacts">
+                  <span class="gate-artifact-tag">Client history linked</span>
+                  <span class="gate-artifact-tag">Live diary checked</span>
+                  <span class="gate-artifact-tag">0 messages sent yet</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="gate-control-zone">
+              <button
+                type="button"
+                class="hold-gate-btn"
+                id="hold-gate-btn"
+                data-holding="false"
+                data-done="false"
+                aria-describedby="gate-feedback"
+              >
+                <span class="hold-gate-fill" id="hold-gate-fill" aria-hidden="true"></span>
+                <span class="hold-gate-label" id="hold-gate-label">
+                  <svg aria-hidden="true"><use id="hold-gate-icon" href="#aa-lock"/></svg>
+                  <span id="hold-gate-cta">Hold to approve &amp; send</span>
+                </span>
+                <span class="hold-gate-timer" id="hold-gate-timer">0.00s / 0.65s</span>
+              </button>
+
+              <div class="gate-feedback-row">
+                <p class="gate-feedback" id="gate-feedback" role="status" aria-live="polite">
+                  Press and hold (or Space) — release early to cancel.
+                </p>
+                <button type="button" class="gate-next-btn" id="gate-next-btn" hidden>
+                  <span>Next action</span>
+                  <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
+    <!-- ── Beat 02: The Live Operating Desk (Sticky 4/8 Architectural Split) ── -->
     <section class="platform-section section-pad" id="platform" aria-labelledby="platform-heading">
-      <div class="section-heading" data-reveal>
-        <div>
-          <p class="eyebrow">HOW IT WORKS</p>
-          <h2 id="platform-heading">One teammate across<br><span class="muted">every daily workflow.</span></h2>
-        </div>
-        <p>Adonis reads your real clients, bookings, campaigns and messages, prepares the work, and waits for one click before anything goes out.</p>
-      </div>
-
-      <div class="product-stage" data-reveal>
-        <div class="scenario-nav" role="tablist" aria-label="Explore a workflow">
-          <button type="button" role="tab" id="tab-sales" aria-selected="true" aria-controls="workflow-panel" data-scenario="sales">
-            <span class="tab-number">01</span>
-            <span>Answer an enquiry</span>
-            <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-          </button>
-          <button type="button" role="tab" id="tab-marketing" aria-selected="false" aria-controls="workflow-panel" tabindex="-1" data-scenario="marketing">
-            <span class="tab-number">02</span>
-            <span>Build a campaign kit</span>
-            <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-          </button>
-          <button type="button" role="tab" id="tab-operations" aria-selected="false" aria-controls="workflow-panel" tabindex="-1" data-scenario="operations">
-            <span class="tab-number">03</span>
-            <span>Run the day</span>
-            <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-          </button>
+      <div class="container">
+        <div class="section-bar">
+          <span class="mono-label">01 / OPERATING DESK</span>
+          <span class="mono-label">ONE TEAMMATE · FOUR DAILY WORKFLOWS</span>
         </div>
 
-        <div id="workflow-panel" class="workflow-panel" role="tabpanel" aria-labelledby="tab-sales" tabindex="0">
-          <div class="workflow-copy">
-            <span class="small-label" id="workflow-label">ENQUIRIES &amp; INBOX</span>
-            <h3 id="workflow-title">A new enquiry.<br>A reply in your words.</h3>
-            <p id="workflow-description">Every WhatsApp, Instagram DM, Messenger and website enquiry lands in one person-centred inbox. Adonis drafts a tailored reply from their history and waits for your sign-off.</p>
-            <a href="#demo" class="text-link" data-demo data-source="workflow">
-              See it on your workflows
-              <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-            </a>
+        <div class="desk-grid">
+          <div class="desk-rail" data-reveal>
+            <div>
+              <h2 id="platform-heading" class="section-title">
+                One teammate across<br><span class="muted">every daily workflow.</span>
+              </h2>
+              <p class="section-intro">
+                Adonis reads your real clients, diary, payments, campaigns and messages, prepares the finished artifact, and waits for your sign-off before anything touches a customer.
+              </p>
+            </div>
+
+            <div class="scenario-nav" role="tablist" aria-label="Explore a workflow">
+              <button type="button" role="tab" id="tab-sales" aria-selected="true" aria-controls="workflow-panel" data-scenario="sales">
+                <span class="tab-number">01</span>
+                <span class="tab-label">Answer an enquiry</span>
+                <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+              </button>
+              <button type="button" role="tab" id="tab-marketing" aria-selected="false" aria-controls="workflow-panel" tabindex="-1" data-scenario="marketing">
+                <span class="tab-number">02</span>
+                <span class="tab-label">Build a campaign kit</span>
+                <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+              </button>
+              <button type="button" role="tab" id="tab-operations" aria-selected="false" aria-controls="workflow-panel" tabindex="-1" data-scenario="operations">
+                <span class="tab-number">03</span>
+                <span class="tab-label">Run the morning brief</span>
+                <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+              </button>
+              <button type="button" role="tab" id="tab-google" aria-selected="false" aria-controls="workflow-panel" tabindex="-1" data-scenario="google">
+                <span class="tab-number">04</span>
+                <span class="tab-label">Publish to Google &amp; web</span>
+                <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="workflow-panel" class="workflow-panel" role="tabpanel" aria-labelledby="tab-sales" tabindex="0" data-reveal>
+            <div class="workflow-panel-head">
+              <span class="mono-label" id="workflow-label">ENQUIRIES &amp; INBOX</span>
+              <h3 id="workflow-title">A new enquiry.<br>A reply in your words.</h3>
+              <p id="workflow-description">Every WhatsApp, Instagram DM, Messenger and website enquiry lands in one person-centred inbox. Adonis drafts a tailored reply from their history and waits for your approval.</p>
+            </div>
+
             <div class="workflow-steps" id="workflow-steps">
               <span><i>1</i> Enquiry arrives</span>
               <span><i>2</i> Adonis drafts the reply</span>
               <span><i>3</i> You approve in one click</span>
             </div>
-          </div>
 
-          <div class="product-window" id="product-window">
-            <div class="window-bar">
-              <span class="window-dots"><i></i><i></i><i></i></span>
-              <span>ADONIS WORKSPACE</span>
-              <span class="preview-tag">ILLUSTRATIVE PREVIEW</span>
-            </div>
-            <div class="window-body">
+            <div class="product-window" id="product-window">
+              <div class="window-bar">
+                <span class="mono-label">ADONIS WORKSPACE</span>
+                <span class="mono-label">ILLUSTRATIVE PREVIEW</span>
+              </div>
+
               <div class="window-heading">
                 <strong id="preview-heading">Priority enquiry</strong>
-                <span class="status-pill"><span class="signal"></span> <span id="preview-status">Ready to approve</span></span>
+                <span class="status-pill"><span class="signal-dot" aria-hidden="true"></span> <span id="preview-status">Ready to approve</span></span>
               </div>
+
               <div class="preview-message">
                 <div class="avatar" id="preview-avatar">JD</div>
                 <div>
@@ -799,7 +2469,9 @@ html.adonis-dialog-open { overflow: hidden; }
                 </div>
                 <span class="message-time">Just now</span>
               </div>
+
               <p class="incoming-message" id="preview-incoming">“I’d love to try a session this week. What’s the best way to get started?”</p>
+
               <div class="agent-response">
                 <div class="agent-response-label">
                   <svg aria-hidden="true"><use href="#aa-mark"/></svg>
@@ -813,9 +2485,16 @@ html.adonis-dialog-open { overflow: hidden; }
                   <span>Approve before send</span>
                 </div>
               </div>
+
               <div class="approval-line">
-                <svg aria-hidden="true"><use href="#aa-check"/></svg>
-                <span>Nothing sends, books or publishes until you approve it.</span>
+                <span class="approval-line-check">
+                  <svg aria-hidden="true"><use href="#aa-check"/></svg>
+                  <span>Nothing sends, books or publishes until you approve it.</span>
+                </span>
+                <a href="#demo" class="text-link" data-demo data-source="workflow">
+                  See it on your workflows
+                  <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+                </a>
               </div>
             </div>
           </div>
@@ -823,181 +2502,365 @@ html.adonis-dialog-open { overflow: hidden; }
       </div>
     </section>
 
-    <section class="manifesto section-pad" aria-labelledby="manifesto-heading">
-      <span class="eyebrow" data-reveal>WHY WE BUILT IT</span>
-      <h2 id="manifesto-heading" data-reveal>
-        You didn’t start a business<br>to spend your life <span class="muted">running software.</span>
-      </h2>
-      <p class="manifesto-sub" data-reveal>
-        The admin still has to happen — chasing enquiries, filling rooms, launching offers, answering reviews. It does not have to be you stitching five tools together at nine at night.
-      </p>
-    </section>
-
-    <section class="capabilities section-pad" id="capabilities" aria-labelledby="capabilities-heading">
-      <div class="section-heading" data-reveal>
-        <div>
-          <p class="eyebrow">ONE CONNECTED PLATFORM</p>
-          <h2 id="capabilities-heading">Everything your business runs on,<br><span class="muted">under one login.</span></h2>
+    <!-- ── Beat 03: Warm Alabaster Architectural Inversion (Manifesto) ────── -->
+    <section class="manifesto-band" aria-labelledby="manifesto-heading">
+      <div class="container">
+        <div class="section-bar">
+          <span class="mono-label">02 / WHY WE BUILT IT</span>
+          <span class="mono-label">DESIGNED FOR REAL OPERATORS</span>
         </div>
-        <p>Built from the ground up for physical studios, gyms and clinics — not bolted together from generic templates.</p>
-      </div>
 
-      <div class="cap-grid">
-        <article class="cap-card" data-reveal>
-          <span class="small-label">INBOX &amp; VOICE</span>
-          <h3>Every message in one conversation.</h3>
-          <p>WhatsApp, Instagram DMs, Facebook Messenger, email and automated outbound voice follow-up grouped per person — never scattered across tabs or phones.</p>
-        </article>
-        <article class="cap-card" data-reveal>
-          <span class="small-label">GROWTH &amp; ADS</span>
-          <h3>Campaigns, Meta ads and Content Studio.</h3>
-          <p>Plan a full campaign from one brief: offer landing page with Stripe checkout, emails, designed social posts, Meta ad drafts, competitor tracking and a dedicated pipeline.</p>
-        </article>
-        <article class="cap-card" data-reveal>
-          <span class="small-label">OPERATIONS &amp; COMMERCE</span>
-          <h3>Bookings, timetables and payments.</h3>
-          <p>Room and equipment booking rules, group timetables, staff rotas, memberships, prepaid session bundles, online gift vouchers and numbered receipts.</p>
-        </article>
-        <article class="cap-card" data-reveal>
-          <span class="small-label">BRANDED CLIENT APP</span>
-          <h3>Your members’ own mobile app.</h3>
-          <p>Installable on iOS and Android under your brand for bookings, workouts, nutrition plans, daily habits, InBody body scans and wearable syncs.</p>
-        </article>
+        <h2 id="manifesto-heading" class="manifesto-headline" data-reveal>
+          You didn’t start a business to spend your life <span class="soft">running software.</span>
+        </h2>
+
+        <div class="manifesto-sub-row" data-reveal>
+          <p class="manifesto-sub">
+            The admin still has to happen — replying fast, filling open rooms, launching seasonal offers, keeping Google fresh, collecting payments. It should not mean stitching five tabs together at nine at night.
+          </p>
+        </div>
+
+        <div class="truth-strip" data-reveal>
+          <article class="truth-cell">
+            <span class="mono-label">T.01 / ISOLATED BY DESIGN</span>
+            <h3>Dedicated database per business</h3>
+            <p>Every gym, recovery studio and clinic runs on its own separated database — clean client histories, clean receipts, zero cross-tenant bleed.</p>
+          </article>
+          <article class="truth-cell">
+            <span class="mono-label">T.02 / ONE AI TEAMMATE</span>
+            <h3>One context across every tool</h3>
+            <p>Adonis reads your real diary, client bundles, inbox, campaigns and website directly. No hand-offs between disconnected bots or third-party glue.</p>
+          </article>
+          <article class="truth-cell">
+            <span class="mono-label">T.03 / HUMAN APPROVAL GATE</span>
+            <h3>Zero silent outbound actions</h3>
+            <p>Every message, booking edit, campaign publish and Meta ad launch presents an explicit approval card first. Edit, pause or cancel in one click.</p>
+          </article>
+        </div>
       </div>
     </section>
 
+    <!-- ── Beat 04: Exposed 1px System Matrix ─────────────────────────────── -->
+    <section class="capabilities-section section-pad" id="capabilities" aria-labelledby="capabilities-heading">
+      <div class="container">
+        <div class="section-bar">
+          <span class="mono-label">03 / ONE CONNECTED PLATFORM</span>
+          <span class="mono-label">SIX INTEGRATED MODULES</span>
+        </div>
+
+        <div class="section-heading" data-reveal>
+          <h2 id="capabilities-heading" class="section-title">
+            Everything your business runs on,<br><span class="muted">under one login.</span>
+          </h2>
+          <p>Built from the ground up for physical studios, gyms and clinics — not bolted together from generic templates.</p>
+        </div>
+
+        <div class="matrix-grid" data-reveal>
+          <article class="matrix-cell">
+            <div class="matrix-head">
+              <span class="mono-label">INBOX &amp; VOICE</span>
+              <span class="matrix-code">M.01</span>
+            </div>
+            <h3>Every message in one person-centred thread.</h3>
+            <p>WhatsApp, Instagram DMs, Facebook Messenger, email and automated outbound voice follow-up grouped per client — never scattered across staff phones.</p>
+          </article>
+
+          <article class="matrix-cell">
+            <div class="matrix-head">
+              <span class="mono-label">CAMPAIGN KITS &amp; ADS</span>
+              <span class="matrix-code">M.02</span>
+            </div>
+            <h3>Full kits plus 3 dedicated static ads per product.</h3>
+            <p>One brief builds your offer landing page with Stripe checkout, clinic blog post, social posts, 3 emails, video script, and 3 distinct static ads per product in 4:5, 1:1 and 9:16.</p>
+          </article>
+
+          <article class="matrix-cell">
+            <div class="matrix-head">
+              <span class="mono-label">GOOGLE &amp; LOCAL SEO</span>
+              <span class="matrix-code">M.03</span>
+            </div>
+            <h3>Google Business offers, reviews and live site pages.</h3>
+            <p>Publish native Google Business Profile Offer posts with real clinic photography linked straight to your campaign page, plus review replies and Search Console metrics.</p>
+          </article>
+
+          <article class="matrix-cell">
+            <div class="matrix-head">
+              <span class="mono-label">SCHEDULE &amp; ROTAS</span>
+              <span class="matrix-code">M.04</span>
+            </div>
+            <h3>Room rules, group timetables and staff staffing.</h3>
+            <p>Configure concurrency for chambers, saunas and treatment rooms, manage group classes and waitlists, and match open slots with warm bundle holders.</p>
+          </article>
+
+          <article class="matrix-cell">
+            <div class="matrix-head">
+              <span class="mono-label">COMMERCE &amp; LEDGER</span>
+              <span class="matrix-code">M.05</span>
+            </div>
+            <h3>Stripe checkout, bundles, vouchers and receipts.</h3>
+            <p>Sell session blocks, memberships and digital gift vouchers online or at the desk, with a full business payment history, CSV exports and sequential PDF receipts.</p>
+          </article>
+
+          <article class="matrix-cell">
+            <div class="matrix-head">
+              <span class="mono-label">BRANDED CLIENT APP</span>
+              <span class="matrix-code">M.06</span>
+            </div>
+            <h3>Your members’ own iOS and Android app.</h3>
+            <p>Installable under your brand for class and treatment bookings, coach workout programmes, nutrition plans, daily habits, InBody scans and wearable syncs.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Beat 05: One Teammate Interactive Context Map ──────────────────── -->
     <section class="adonis-section section-pad" id="adonis" aria-labelledby="adonis-heading">
-      <div class="adonis-intro" data-reveal>
-        <p class="eyebrow">MEET ADONIS</p>
-        <h2 id="adonis-heading">One AI teammate.<br><span class="muted">Full context. Explicit approval.</span></h2>
-        <p>Adonis works directly across your live clients, bookings, memberships, campaigns, inbox and website — no hand-offs, no copy-pasting between apps, and a clear approval card before any write runs.</p>
-        <a class="text-link" href="#demo" data-demo data-source="agents">
-          See Adonis on your workflows
-          <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-        </a>
-      </div>
-
-      <div class="adonis-panel" data-reveal>
-        <div class="adonis-core">
-          <span class="mark-badge mark-badge--lg"><svg aria-hidden="true"><use href="#aa-mark"/></svg></span>
-          <div>
-            <h3>Adonis</h3>
-            <span>Connected to your live business map</span>
-          </div>
-          <span class="badge-cobalt">APPROVAL GATE ON</span>
+      <div class="container">
+        <div class="section-bar">
+          <span class="mono-label">04 / ARCHITECTURE &amp; CONTROL</span>
+          <span class="mono-label">INSPECT READ VS. APPROVAL BOUNDARIES</span>
         </div>
-        <div class="domain-grid">
-          <div class="domain-tile">
-            <h4>Enquiries &amp; inbox</h4>
-            <p>Triages incoming messages and drafts tailored replies across WhatsApp, DMs and email.</p>
+
+        <div class="context-grid">
+          <div class="context-intro" data-reveal>
+            <h2 id="adonis-heading" class="section-title">
+              One AI teammate.<br><span class="muted">Full context. Explicit gate.</span>
+            </h2>
+            <p class="section-intro">
+              Select any operational area to see what Adonis reads freely from your live business map and which actions always stop at your Approval Gate.
+            </p>
+
+            <div class="boundary-card" id="boundary-card" aria-live="polite">
+              <div class="boundary-head">
+                <strong id="boundary-name">Inbox &amp; enquiries</strong>
+                <span class="mono-label" id="boundary-code">NODE · 01</span>
+              </div>
+              <div class="boundary-rows">
+                <div class="boundary-row">
+                  <span class="boundary-tag">READS FREELY (LIVE CONTEXT)</span>
+                  <p id="boundary-reads">Unread WhatsApp, Instagram DMs, Messenger threads, emails, lead pipeline stage and client visit history.</p>
+                </div>
+                <div class="boundary-row">
+                  <span class="boundary-tag boundary-tag--gated">REQUIRES YOUR APPROVAL GATE</span>
+                  <p id="boundary-writes">Sending any WhatsApp, DM or email reply, moving pipeline stages, or logging follow-up outcomes.</p>
+                </div>
+              </div>
+            </div>
+
+            <a class="text-link" href="#demo" data-demo data-source="agents">
+              Walk through Adonis on your real data
+              <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+            </a>
           </div>
-          <div class="domain-tile">
-            <h4>Campaigns &amp; ads</h4>
-            <p>Builds campaign kits, designs on-brand posts and manages Meta ad drafts and budgets.</p>
-          </div>
-          <div class="domain-tile">
-            <h4>Schedule &amp; retention</h4>
-            <p>Spots open slots, recent no-shows and quiet clients, and drafts concrete recovery steps.</p>
-          </div>
-          <div class="domain-tile">
-            <h4>Websites &amp; Google</h4>
-            <p>Updates site copy, drafts blog posts and prepares Google Business review replies.</p>
+
+          <div class="context-stage" data-reveal>
+            <div class="context-core-bar">
+              <div class="context-core-id">
+                <span class="mark-chip mark-chip--lg"><svg aria-hidden="true"><use href="#aa-mark"/></svg></span>
+                <div>
+                  <strong>Adonis Core</strong>
+                  <span>Connected to six live operational surfaces</span>
+                </div>
+              </div>
+              <span class="status-pill"><span class="signal-dot" aria-hidden="true"></span> Approval Gate On</span>
+            </div>
+
+            <div class="node-grid" role="group" aria-label="Select a connected business surface">
+              <button type="button" class="node-btn" data-node="inbox" aria-pressed="true">
+                <div class="node-btn-top">
+                  <strong>Inbox &amp; enquiries</strong>
+                  <span class="mono-label">01</span>
+                </div>
+                <p>WhatsApp, Instagram DMs, Messenger &amp; email grouped by person.</p>
+              </button>
+
+              <button type="button" class="node-btn" data-node="campaigns" aria-pressed="false">
+                <div class="node-btn-top">
+                  <strong>Campaign kits &amp; ads</strong>
+                  <span class="mono-label">02</span>
+                </div>
+                <p>Landing pages, 3 static ads per product, emails and Meta ad drafts.</p>
+              </button>
+
+              <button type="button" class="node-btn" data-node="calendar" aria-pressed="false">
+                <div class="node-btn-top">
+                  <strong>Calendar &amp; rooms</strong>
+                  <span class="mono-label">03</span>
+                </div>
+                <p>Appointments, classes, equipment concurrency, no-shows and gaps.</p>
+              </button>
+
+              <button type="button" class="node-btn" data-node="clients" aria-pressed="false">
+                <div class="node-btn-top">
+                  <strong>Clients &amp; programmes</strong>
+                  <span class="mono-label">04</span>
+                </div>
+                <p>Active bundles, quiet members, workouts, nutrition and InBody logs.</p>
+              </button>
+
+              <button type="button" class="node-btn" data-node="web" aria-pressed="false">
+                <div class="node-btn-top">
+                  <strong>Website &amp; Google</strong>
+                  <span class="mono-label">05</span>
+                </div>
+                <p>CMS pages, clinic blog posts, Google Business offers and review replies.</p>
+              </button>
+
+              <button type="button" class="node-btn" data-node="payments" aria-pressed="false">
+                <div class="node-btn-top">
+                  <strong>Payments &amp; receipts</strong>
+                  <span class="mono-label">06</span>
+                </div>
+                <p>Stripe checkouts, vouchers, memberships and sequential PDF receipts.</p>
+              </button>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="onboarding section-pad" aria-labelledby="onboarding-heading">
-      <div class="section-heading" data-reveal>
-        <div>
-          <p class="eyebrow">GETTING STARTED</p>
-          <h2 id="onboarding-heading">A 20-minute walkthrough,<br><span class="muted">on your real workflows.</span></h2>
+    <!-- ── Beat 06: Walkthrough Spine + Questions ─────────────────────────── -->
+    <section class="onboarding-section section-pad" aria-labelledby="onboarding-heading">
+      <div class="container">
+        <div class="section-bar">
+          <span class="mono-label">05 / GETTING STARTED</span>
+          <span class="mono-label">TWENTY MINUTES · NO SLIDE DECK</span>
         </div>
-        <p>No slide deck. We open the live platform on the exact workflows your team runs every day.</p>
-      </div>
-      <div class="onboarding-grid">
-        <article data-reveal>
-          <span class="step-number">01</span>
-          <h3>Tell us how you run today.</h3>
-          <p>Where admin piles up, which tools you want to replace, and what you would hand to Adonis first.</p>
-        </article>
-        <article data-reveal>
-          <span class="step-number">02</span>
-          <h3>Walk through the live product.</h3>
-          <p>Twenty minutes inside the workspace on bookings, inbox, marketing and your client app.</p>
-        </article>
-        <article data-reveal>
-          <span class="step-number">03</span>
-          <h3>Migrate cleanly with a real person.</h3>
-          <p>Guided imports (including GoHighLevel pipelines and client lists), Stripe setup and launch support.</p>
-        </article>
+
+        <div class="section-heading" data-reveal>
+          <h2 id="onboarding-heading" class="section-title">
+            A 20-minute walkthrough,<br><span class="muted">on your real workflows.</span>
+          </h2>
+          <p>We open the live workspace against the exact booking, inbox and marketing tasks your team handles every week.</p>
+        </div>
+
+        <div class="spine-rows" data-reveal>
+          <article class="spine-row">
+            <span class="spine-num">STEP 01</span>
+            <h3>Tell us how you run today.</h3>
+            <p>Where enquiries stall, which disconnected tools you want to retire, and what you want Adonis preparing first.</p>
+          </article>
+          <article class="spine-row">
+            <span class="spine-num">STEP 02</span>
+            <h3>Walk through the live product.</h3>
+            <p>Twenty minutes inside ADONIS across bookings, inbox, full campaign kits, static ads, receipts and your branded client app.</p>
+          </article>
+          <article class="spine-row">
+            <span class="spine-num">STEP 03</span>
+            <h3>Migrate cleanly with a real person.</h3>
+            <p>Guided client and GoHighLevel pipeline imports, Stripe connection, Google Business linking and launch support.</p>
+          </article>
+        </div>
       </div>
     </section>
 
     <section class="faq-section section-pad" id="questions" aria-labelledby="faq-heading">
-      <div data-reveal>
-        <p class="eyebrow">BEFORE YOU BOOK</p>
-        <h2 id="faq-heading">Questions we<br><span class="muted">get asked.</span></h2>
-      </div>
-      <div class="faq-list" data-reveal>
-        <details>
-          <summary>Is ADONIS right for my business?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
-          <p>It is built specifically for gyms, fitness studios, recovery centres and wellness clinics. The 20-minute walkthrough tests it against your exact booking, marketing and client workflows.</p>
-        </details>
-        <details>
-          <summary>How much control do I have over the AI?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
-          <p>Adonis prepares the work and presents an approval card showing exactly what will change, send or publish. Nothing executes until an admin approves it, and you can edit or cancel any proposal.</p>
-        </details>
-        <details>
-          <summary>Can I bring my existing clients and pipelines?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
-          <p>Yes. The platform includes client, contact and GoHighLevel importers, plus guided onboarding so you move without losing history or active leads.</p>
-        </details>
-        <details>
-          <summary>What does it cost?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
-          <p>We walk through monthly plans, included modules and any optional usage-based channels (AI voice, bulk email) transparently during the walkthrough so you know the exact figure upfront.</p>
-        </details>
-        <details>
-          <summary>What happens when I request a demo?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
-          <p>Leave your name and email, and optionally your business name. We email you directly to arrange a 20-minute walkthrough. Submitting the form does not create an account or sign you up to a newsletter.</p>
-        </details>
+      <div class="container">
+        <div class="section-bar">
+          <span class="mono-label">06 / BEFORE YOU BOOK</span>
+          <span class="mono-label">PLAIN ANSWERS</span>
+        </div>
+
+        <div class="faq-grid">
+          <div data-reveal>
+            <h2 id="faq-heading" class="section-title">
+              Questions we<br><span class="muted">get asked.</span>
+            </h2>
+          </div>
+
+          <div class="faq-list" data-reveal>
+            <details>
+              <summary>Is ADONIS right for my business?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
+              <p>It is built specifically for gyms, fitness studios, recovery centres and wellness clinics. The 20-minute walkthrough tests it directly against your booking, inbox and marketing workflows.</p>
+            </details>
+            <details>
+              <summary>How much control do I have over Adonis?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
+              <p>Adonis drafts the work and presents an explicit approval card showing exactly what will send, book, publish or spend. Nothing executes until an admin approves it, and you can edit or cancel any proposal.</p>
+            </details>
+            <details>
+              <summary>Can I bring my existing clients and pipelines?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
+              <p>Yes. ADONIS includes client, contact and GoHighLevel importers plus hands-on onboarding so you migrate without losing active leads or visit history.</p>
+            </details>
+            <details>
+              <summary>What does it cost?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
+              <p>We walk through monthly plans, included modules and any optional usage-based channels (AI voice, bulk email) transparently during the walkthrough so you know the exact figure upfront.</p>
+            </details>
+            <details>
+              <summary>What happens when I request a demo?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
+              <p>Leave your name and email, and optionally your business name. We email you directly to arrange a 20-minute walkthrough. Submitting the form does not create an account or sign you up to a newsletter.</p>
+            </details>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="closing section-pad" id="demo" aria-labelledby="closing-heading">
-      <p class="eyebrow closing-eyebrow" data-reveal>REQUEST A WALKTHROUGH</p>
-      <h2 id="closing-heading" data-reveal>See ADONIS on<br><span class="muted">your business.</span></h2>
-      <p class="closing-description" data-reveal>Twenty minutes in the live product, on your real workflows, with a real person.</p>
-      <a href="#demo" class="button button-primary" data-demo data-source="closing">
-        <span>Request a demo</span>
-        <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-      </a>
-      <span class="closing-note">Requesting a demo does not create an account.</span>
-      <noscript><p class="noscript-note">Please enable JavaScript to use the demo request form.</p></noscript>
+    <!-- ── Beat 07: Monumental Closing Invitation ─────────────────────────── -->
+    <section class="closing-section" id="demo" aria-labelledby="closing-heading">
+      <svg class="closing-watermark" aria-hidden="true"><use href="#aa-logo"/></svg>
+      <div class="container closing-inner">
+        <div data-reveal>
+          <span class="mono-label">07 / REQUEST A WALKTHROUGH</span>
+          <h2 id="closing-heading" class="closing-headline">
+            See ADONIS on<br><span class="muted">your business.</span>
+          </h2>
+        </div>
+
+        <div class="closing-action-col" data-reveal>
+          <p class="closing-description">Twenty minutes in the live workspace, on your real workflows, with a real person.</p>
+          <a href="#demo" class="button button-primary" data-magnetic data-demo data-source="closing">
+            <span>Request a demo</span>
+            <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+          </a>
+          <span class="closing-note">Requesting a demo does not create an account.</span>
+          <noscript><p class="noscript-note">Please enable JavaScript to submit the demo request form.</p></noscript>
+        </div>
+      </div>
     </section>
   </main>
 
   <footer class="site-footer">
-    <div class="footer-top">
-      <a class="wordmark" href="#home" aria-label="ADONIS home"><svg class="aa-logo" aria-hidden="true"><use href="#aa-logo"/></svg></a>
-      <p>One operating system for gyms, studios and clinics.</p>
-      <a href="#home" class="back-top">BACK TO TOP</a>
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="wordmark" href="#home" aria-label="ADONIS home">
+            <svg class="aa-logo" aria-hidden="true"><use href="#aa-logo"/></svg>
+          </a>
+          <p>One operating system for gyms, recovery studios and clinics — with Adonis preparing the work until you approve.</p>
+        </div>
+
+        <div class="footer-col">
+          <span class="mono-label">NAVIGATION</span>
+          <a href="#platform">Operating desk</a>
+          <a href="#capabilities">System modules</a>
+          <a href="#adonis">Context map</a>
+          <a href="#questions">Questions</a>
+        </div>
+
+        <div class="footer-col">
+          <span class="mono-label">LEGAL</span>
+          <a href="/privacy">Privacy policy</a>
+          <a href="/data-deletion">Data deletion</a>
+        </div>
+
+        <div>
+          <a href="#home" class="back-top">Back to top</a>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>© 2026 VANTAIGE LIMITED · REGISTERED IN IRELAND</span>
+        <span>ADONISAGENT.IE</span>
+      </div>
     </div>
-    <div class="footer-bottom">
-      <span>© 2026 Vantaige Limited</span>
-      <span class="footer-links">
-        <a href="/privacy">Privacy</a>
-        <a href="/data-deletion">Data deletion</a>
-      </span>
-    </div>
-    <p class="footer-legal">AdonisAgent is a product of Vantaige Limited, registered in Ireland.</p>
   </footer>
 
+  <!-- ── Native Walkthrough Request Dialog ───────────────────────────────── -->
   <dialog id="demo-dialog" class="site-dialog" aria-labelledby="demo-title">
     <button class="dialog-close" type="button" data-close aria-label="Close demo request">×</button>
     <div class="demo-form-view">
-      <span class="eyebrow">REQUEST A DEMO</span>
-      <h2 id="demo-title">Book a twenty-minute<br><span class="muted">walkthrough.</span></h2>
-      <p class="dialog-description">Leave your details and we will email you to arrange a time.</p>
+      <span class="mono-label">REQUEST A WALKTHROUGH</span>
+      <h2 id="demo-title">Book a twenty-minute<br><span class="muted">live walkthrough.</span></h2>
+      <p class="dialog-description">Leave your details and we will email you directly to arrange a time.</p>
       <form id="demo-form">
         <div class="form-field">
           <label for="demo-name">Your name</label>
@@ -1026,21 +2889,27 @@ html.adonis-dialog-open { overflow: hidden; }
     </div>
     <div class="demo-success" hidden tabindex="-1">
       <div class="success-mark"><svg aria-hidden="true"><use href="#aa-check"/></svg></div>
-      <p class="eyebrow">REQUEST RECEIVED</p>
+      <span class="mono-label">REQUEST RECEIVED</span>
       <h2>Thanks. We will be in touch.</h2>
       <p>We will email you directly to arrange a time that suits you.</p>
-      <button class="button button-primary" type="button" data-close>Close <svg aria-hidden="true"><use href="#aa-arrow"/></svg></button>
+      <button class="button button-primary" type="button" data-close>
+        <span>Close</span>
+        <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+      </button>
     </div>
   </dialog>
 
   <dialog id="privacy-dialog" class="site-dialog privacy-dialog" aria-labelledby="privacy-title">
     <button class="dialog-close" type="button" data-close aria-label="Close privacy information">×</button>
-    <span class="eyebrow">YOUR DEMO REQUEST</span>
+    <span class="mono-label">YOUR DEMO REQUEST</span>
     <h2 id="privacy-title">A note on privacy.</h2>
     <p>This form asks for your name, email address and, optionally, business name. AdonisAgent stores your request in its customer relationship system so the team can respond and arrange a walkthrough.</p>
     <p>Your details are used solely to follow up on this enquiry. This form does not sign you up to a marketing newsletter. The site uses an IP-based rate limit to prevent spam.</p>
     <p>You can ask the team to correct or remove your enquiry details at any time.</p>
-    <button class="button button-secondary" type="button" data-close>Got it <svg aria-hidden="true"><use href="#aa-check"/></svg></button>
+    <button class="button button-secondary" type="button" data-close>
+      <span>Got it</span>
+      <svg aria-hidden="true"><use href="#aa-check"/></svg>
+    </button>
   </dialog>
 </div>
 <script data-adonis-script>
@@ -1049,16 +2918,18 @@ html.adonis-dialog-open { overflow: hidden; }
   const root = document.getElementById('adonis-site');
   if (!root || root.dataset.initialized) return;
   root.dataset.initialized = 'true';
+
   const $ = (selector) => root.querySelector(selector);
   const $$ = (selector) => [...root.querySelectorAll(selector)];
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
   let paused = reduced.matches;
 
   const track = (event, details = {}) => {
     root.dispatchEvent(new CustomEvent('adonis:conversion', { bubbles: true, detail: { event, ...details } }));
   };
 
-  // Progressive scroll reveal; readable immediately if scripting is disabled.
+  // ── Progressive Scroll Reveals (safe for no-JS & reduced motion) ──────────
   if ('IntersectionObserver' in window) {
     const observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
@@ -1067,24 +2938,31 @@ html.adonis-dialog-open { overflow: hidden; }
           observer.unobserve(entry.target);
         }
       });
-    }, { threshold: 0.06, rootMargin: '0px 0px 30px 0px' });
-    $$('[data-reveal]').forEach((element) => observer.observe(element));
+    }, { threshold: 0.08, rootMargin: '0px 0px -24px 0px' });
+    $$('[data-reveal]').forEach((el) => observer.observe(el));
     root.classList.add('motion-ready');
   }
 
+  // ── Motion Control ────────────────────────────────────────────────────────
   const motionButton = $('.motion-toggle');
   function applyMotionPreference() {
-    if (!motionButton) return;
     root.classList.toggle('motion-paused', paused);
+    if (!motionButton) return;
     motionButton.setAttribute('aria-pressed', String(paused));
     motionButton.textContent = reduced.matches ? 'Reduced motion' : paused ? 'Resume motion' : 'Pause motion';
     motionButton.disabled = reduced.matches;
   }
   applyMotionPreference();
-  motionButton?.addEventListener('click', () => { paused = !paused; applyMotionPreference(); });
-  reduced.addEventListener('change', () => { paused = reduced.matches; applyMotionPreference(); });
+  motionButton?.addEventListener('click', () => {
+    paused = !paused;
+    applyMotionPreference();
+  });
+  reduced.addEventListener('change', () => {
+    paused = reduced.matches;
+    applyMotionPreference();
+  });
 
-  // Mobile menu
+  // ── Mobile Navigation ─────────────────────────────────────────────────────
   const menuButton = $('.menu-toggle');
   const mobileNav = $('#mobile-nav');
   function closeMenu(restoreFocus = false) {
@@ -1101,11 +2979,233 @@ html.adonis-dialog-open { overflow: hidden; }
     menuButton.setAttribute('aria-label', opening ? 'Close navigation' : 'Open navigation');
   });
   mobileNav?.addEventListener('click', (event) => { if (event.target.closest('a')) closeMenu(); });
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && mobileNav && !mobileNav.hidden) closeMenu(true); });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && mobileNav && !mobileNav.hidden) closeMenu(true);
+  });
   document.addEventListener('click', (event) => { if (!event.target.closest('.site-header')) closeMenu(); });
-  window.matchMedia('(min-width: 721px)').addEventListener('change', (event) => { if (event.matches) closeMenu(); });
+  window.matchMedia('(min-width: 821px)').addEventListener('change', (event) => { if (event.matches) closeMenu(); });
 
-  // Interactive single-agent workflow preview
+  // ── SIGNATURE MOMENT: Live Hold-to-Approve Operating Gate ─────────────────
+  const GATE_DURATION_MS = 650;
+  const gateOrder = ['inbox', 'campaign', 'capacity', 'google'];
+  const gateScenes = {
+    inbox: {
+      channel: 'WHATSAPP',
+      contextMeta: 'INCOMING ENQUIRY · JAMIE D.',
+      contextLine: '“I’d love to book an intro session this week. What times do you have?”',
+      title: 'Proposed WhatsApp reply in your voice',
+      copy: '“Hi Jamie, we have a guided beginner slot open tomorrow at 18:00 or Friday at 09:30. Want me to hold either one for you?”',
+      armedArtifacts: ['Client history linked', 'Live diary checked', '0 messages sent yet'],
+      doneTitle: 'WhatsApp reply dispatched to Jamie D.',
+      doneArtifacts: ['Sent via WhatsApp', 'Client timeline updated', 'Pipeline: Replied'],
+      cta: 'Hold to approve & send',
+      doneFeedback: 'Approved — WhatsApp sent and client record updated.',
+    },
+    campaign: {
+      channel: 'CAMPAIGN KIT',
+      contextMeta: 'SEASONAL BRIEF · JANUARY RECOVERY BLOCK',
+      contextLine: '“Build a campaign for our 5-for-4 block across massage, hyperbaric oxygen and infrared.”',
+      title: 'Proposed 14-asset campaign kit + 9 static ads',
+      copy: 'Offer landing page with Stripe checkout, editorial clinic blog post, 3 social posts, Google Business Offer, 3 emails, and 3 dedicated static ads per therapy.',
+      armedArtifacts: ['3 static ads / therapy', 'Landing page + Stripe', '0 posts live yet'],
+      doneTitle: 'Campaign kit approved & queued cleanly',
+      doneArtifacts: ['Landing page ready', '9 static ads queued', 'Blog & Google Offer ready'],
+      cta: 'Hold to approve kit',
+      doneFeedback: 'Approved — assets materialised to CMS, Content Studio & Email.',
+    },
+    capacity: {
+      channel: 'MORNING BRIEF',
+      contextMeta: 'OPEN ROOM SLOTS · TOMORROW 14:00 & 16:00',
+      contextLine: 'Two unbooked afternoon slots matched against warm clients with unused prepaid bundle credits.',
+      title: 'Proposed fill-slot outreach (2 bundle holders)',
+      copy: 'Personalised nudges drafted for two regular clients who have 3+ sessions remaining and typically book mid-week afternoons.',
+      armedArtifacts: ['Bundle credits verified', 'Room concurrency checked', '0 nudges sent yet'],
+      doneTitle: 'Recovery nudges dispatched to 2 bundle holders',
+      doneArtifacts: ['2 tailored messages sent', 'Slots flagged pending', 'Zero overbooking risk'],
+      cta: 'Hold to approve outreach',
+      doneFeedback: 'Approved — 2 warm bundle holders invited into open slots.',
+    },
+    google: {
+      channel: 'GOOGLE BUSINESS',
+      contextMeta: 'SEARCH & MAPS · NATIVE OFFER POST',
+      contextLine: 'Local-intent Offer post with clinic hero photo, valid campaign dates and direct link to your offer page.',
+      title: 'Proposed Google Business Profile Offer post',
+      copy: '“January 5-Session Block — Pay for 4. Book five guided therapy sessions before 31 December and start January with your plan set.”',
+      armedArtifacts: ['4:3 clinic photo matched', 'Valid dates attached', 'Not published yet'],
+      doneTitle: 'Published live to Google Search & Maps',
+      doneArtifacts: ['Live on Google Maps', 'Offer badge active', 'Linked to /c/ offer page'],
+      cta: 'Hold to publish to Google',
+      doneFeedback: 'Approved — Offer post published to Google Business Profile.',
+    },
+  };
+
+  const gateEl = $('#hero-gate');
+  const gateBtn = $('#hold-gate-btn');
+  const gateFill = $('#hold-gate-fill');
+  const gateCta = $('#hold-gate-cta');
+  const gateTimer = $('#hold-gate-timer');
+  const gateFeedback = $('#gate-feedback');
+  const gateNext = $('#gate-next-btn');
+  const gateSceneButtons = $$('[data-gate-scene]');
+  let gateKey = 'inbox';
+  let gateDone = false;
+  let holdRaf = 0;
+  let holdStart = 0;
+  let holding = false;
+
+  const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+
+  function renderArtifacts(container, items) {
+    if (!container) return;
+    container.replaceChildren(...items.map((label) => {
+      const span = document.createElement('span');
+      span.className = 'gate-artifact-tag';
+      span.textContent = label;
+      return span;
+    }));
+  }
+
+  function renderGateScene(key) {
+    if (!gateScenes[key] || !gateEl) return;
+    cancelHold(false);
+    gateKey = key;
+    gateDone = false;
+    const sc = gateScenes[key];
+    gateEl.dataset.state = 'armed';
+    gateSceneButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.gateScene === key)));
+
+    setText('#gate-status-text', 'WAITING FOR YOUR OK — NOTHING SENT');
+    $('#gate-status-dot')?.classList.remove('signal-dot--ok');
+    $('#gate-status-dot')?.classList.add('signal-dot--pulse');
+    setText('#gate-channel', sc.channel);
+    setText('#gate-context-meta', sc.contextMeta);
+    setText('#gate-context-line', sc.contextLine);
+    setText('#gate-proposal-title', sc.title);
+    setText('#gate-proposal-copy', sc.copy);
+    renderArtifacts($('#gate-artifacts'), sc.armedArtifacts);
+
+    if (gateBtn) {
+      gateBtn.dataset.done = 'false';
+      gateBtn.dataset.holding = 'false';
+      gateBtn.dataset.filled = 'low';
+    }
+    if (gateFill) gateFill.style.transform = 'scaleX(0)';
+    $('#hold-gate-icon')?.setAttribute('href', '#aa-lock');
+    if (gateCta) gateCta.textContent = reduced.matches ? sc.cta.replace(/^Hold to /, 'Click to ') : sc.cta;
+    if (gateTimer) gateTimer.textContent = reduced.matches ? 'READY' : '0.00s / 0.65s';
+    if (gateFeedback) {
+      gateFeedback.textContent = reduced.matches
+        ? 'Reduced motion active — click once to test approval.'
+        : 'Press and hold (or Space) — release early to cancel.';
+    }
+    if (gateNext) gateNext.hidden = true;
+  }
+
+  function commitGate() {
+    holding = false;
+    cancelAnimationFrame(holdRaf);
+    gateDone = true;
+    const sc = gateScenes[gateKey];
+    if (gateEl) gateEl.dataset.state = 'approved';
+    setText('#gate-status-text', 'APPROVED & EXECUTED');
+    $('#gate-status-dot')?.classList.remove('signal-dot--pulse');
+    $('#gate-status-dot')?.classList.add('signal-dot--ok');
+    setText('#gate-proposal-title', sc.doneTitle);
+    renderArtifacts($('#gate-artifacts'), sc.doneArtifacts);
+
+    if (gateBtn) {
+      gateBtn.dataset.holding = 'false';
+      gateBtn.dataset.done = 'true';
+      gateBtn.dataset.filled = 'low';
+    }
+    if (gateFill) gateFill.style.transform = 'scaleX(1)';
+    $('#hold-gate-icon')?.setAttribute('href', '#aa-check');
+    if (gateCta) gateCta.textContent = 'Approved & executed';
+    if (gateTimer) gateTimer.textContent = '0.65s · DONE';
+    if (gateFeedback) gateFeedback.textContent = sc.doneFeedback;
+    if (gateNext) gateNext.hidden = false;
+    track('gate_approved', { scenario: gateKey });
+  }
+
+  function cancelHold(showCancelledNotice = true) {
+    if (!holding) return;
+    holding = false;
+    cancelAnimationFrame(holdRaf);
+    if (gateEl) gateEl.dataset.state = 'armed';
+    if (gateBtn) {
+      gateBtn.dataset.holding = 'false';
+      gateBtn.dataset.filled = 'low';
+    }
+    if (gateFill) gateFill.style.transform = 'scaleX(0)';
+    if (gateTimer) gateTimer.textContent = '0.00s / 0.65s';
+    if (showCancelledNotice && gateFeedback) {
+      gateFeedback.textContent = 'Released early — nothing executed. Hold to 0.65s to commit.';
+    }
+  }
+
+  function tickHold(now) {
+    if (!holding) return;
+    const elapsed = now - holdStart;
+    const ratio = Math.min(1, elapsed / GATE_DURATION_MS);
+    if (gateFill) gateFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    if (gateTimer) gateTimer.textContent = `${(ratio * 0.65).toFixed(2)}s / 0.65s`;
+    if (gateBtn) gateBtn.dataset.filled = ratio > 0.52 ? 'high' : 'low';
+    if (ratio >= 1) {
+      commitGate();
+      return;
+    }
+    holdRaf = requestAnimationFrame(tickHold);
+  }
+
+  function startHold() {
+    if (gateDone) {
+      const nextIdx = (gateOrder.indexOf(gateKey) + 1) % gateOrder.length;
+      renderGateScene(gateOrder[nextIdx]);
+      return;
+    }
+    if (reduced.matches || paused) {
+      commitGate();
+      return;
+    }
+    if (holding) return;
+    holding = true;
+    holdStart = performance.now();
+    if (gateEl) gateEl.dataset.state = 'charging';
+    if (gateBtn) gateBtn.dataset.holding = 'true';
+    if (gateFeedback) gateFeedback.textContent = 'Holding Approval Gate… keep pressing to commit.';
+    holdRaf = requestAnimationFrame(tickHold);
+  }
+
+  if (gateBtn) {
+    gateBtn.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      try { gateBtn.setPointerCapture(e.pointerId); } catch {}
+      startHold();
+    });
+    gateBtn.addEventListener('pointerup', () => cancelHold(true));
+    gateBtn.addEventListener('pointercancel', () => cancelHold(true));
+    gateBtn.addEventListener('keydown', (e) => {
+      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+        e.preventDefault();
+        startHold();
+      }
+    });
+    gateBtn.addEventListener('keyup', (e) => {
+      if (e.key === ' ' || e.key === 'Enter') cancelHold(true);
+    });
+    gateBtn.addEventListener('blur', () => cancelHold(false));
+  }
+
+  gateSceneButtons.forEach((btn) => {
+    btn.addEventListener('click', () => renderGateScene(btn.dataset.gateScene));
+  });
+  gateNext?.addEventListener('click', () => {
+    const nextIdx = (gateOrder.indexOf(gateKey) + 1) % gateOrder.length;
+    renderGateScene(gateOrder[nextIdx]);
+  });
+
+  // ── Beat 02: Operating Desk Workflow Tabs (View Transitions) ──────────────
   const scenarios = {
     sales: {
       label: 'ENQUIRIES & INBOX',
@@ -1120,50 +3220,65 @@ html.adonis-dialog-open { overflow: hidden; }
       incoming: '“I’d love to try a session this week. What’s the best way to get started?”',
       agent: 'Adonis · Enquiry response',
       response: 'A plain, warm welcome in your business voice, a clear intro option, and one concrete next step to book.',
-      chips: ['Personalised reply', 'History included', 'Approve before send']
+      chips: ['Personalised reply', 'History included', 'Approve before send'],
     },
     marketing: {
-      label: 'CAMPAIGNS & CONTENT',
+      label: 'CAMPAIGNS & STATIC ADS',
       title: ['One brief in.', 'A full campaign kit out.'],
-      description: 'Give Adonis a short brief. It prepares the campaign plan, offer landing page, emails, designed social posts and Meta ad drafts — all in your brand and waiting for approval.',
-      steps: ['Share the offer brief', 'Review each asset', 'Approve to launch & schedule'],
+      description: 'Give Adonis a short brief and your products. It drafts the offer landing page with Stripe checkout, clinic blog post, social posts, Google Business Offer, 3 emails and 3 dedicated static ads per product.',
+      steps: ['Share the offer & products', 'Preview every asset', 'Approve to launch & schedule'],
       heading: 'Seasonal campaign kit',
       status: 'Assets drafted',
       avatar: 'YOU',
       person: 'Your campaign brief',
-      meta: 'Growth · Full campaign kit',
-      incoming: '“Build a campaign for our beginner intro offer starting next Monday.”',
+      meta: 'Growth · 12+ assets + 3 static ads / product',
+      incoming: '“Build a campaign for our January 5-for-4 block across massage, hyperbaric oxygen and infrared.”',
       agent: 'Adonis · Campaign kit',
-      response: 'Landing page with Stripe checkout, three follow-up emails, designed carousels and a dedicated leads pipeline — ready for review.',
-      chips: ['Landing page + Stripe', 'Designed posts', 'Meta ad draft']
+      response: 'Landing page with Stripe checkout, editorial clinic blog post, 3 social posts, Google Business Offer, 3 emails and 9 dedicated static ads (4:5, 1:1, 9:16) — ready for review.',
+      chips: ['Landing page + Stripe', '3 static ads / product', 'Google Offer post'],
     },
     operations: {
       label: 'SCHEDULE & RETENTION',
       title: ['What needs you today,', 'in one brief.'],
-      description: 'Open Adonis to see waiting enquiries, open slots, recent no-shows and quiet clients — with concrete drafts ready to approve from one screen.',
+      description: 'Open Adonis to see waiting enquiries, open room slots, recent no-shows and quiet clients — with concrete drafts ready to approve from one screen.',
       steps: ['Open Morning Brief', 'Pick the priority card', 'Approve the recovery action'],
       heading: 'Morning operations brief',
       status: 'Overview ready',
       avatar: 'YOU',
       person: 'Daily check-in',
       meta: 'Operations · Connected business map',
-      incoming: '“Show what needs attention today and who we should invite into open slots.”',
+      incoming: '“Show what needs attention today and who we should invite into open afternoon slots.”',
       agent: 'Adonis · Morning brief',
       response: 'Waiting enquiries ranked first, open slots paired with warm bundle holders, and personalised win-back drafts ready to approve.',
-      chips: ['Connected map', 'Open slots matched', 'One-click approve']
-    }
+      chips: ['Connected map', 'Open slots matched', 'One-click approve'],
+    },
+    google: {
+      label: 'GOOGLE BUSINESS & WEB',
+      title: ['Stay visible locally,', 'without extra admin.'],
+      description: 'Draft native Google Business Profile Offer posts with real clinic photography, publish blog articles to your website, and answer new Google reviews in your own voice.',
+      steps: ['Draft Offer or review reply', 'Preview on Search & Maps', 'Approve to publish live'],
+      heading: 'Google Business Profile',
+      status: 'Ready to publish',
+      avatar: 'GP',
+      person: 'Local Search & Maps',
+      meta: 'Google · Offer post + review replies',
+      incoming: '“Publish our January offer to Google Business Profile and draft replies to this week’s three new reviews.”',
+      agent: 'Adonis · Local visibility',
+      response: 'Native Google Offer post linked straight to your campaign landing page with a topic-matched clinic photo, plus three tailored review replies.',
+      chips: ['Native Google Offer', 'Clinic photo matched', 'Direct landing URL'],
+    },
   };
 
   const tabs = $$('[data-scenario]');
   let selected = 'sales';
   let activeTransition;
-  const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
 
   function selectScenario(key, focus = false) {
     if (!scenarios[key]) return;
     if (focus) tabs.find((tab) => tab.dataset.scenario === key)?.focus();
     if (selected === key) return;
     selected = key;
+
     const render = () => {
       const scene = scenarios[key];
       tabs.forEach((tab) => {
@@ -1174,27 +3289,38 @@ html.adonis-dialog-open { overflow: hidden; }
       $('#workflow-panel')?.setAttribute('aria-labelledby', `tab-${key}`);
       setText('#workflow-label', scene.label);
       const titleEl = $('#workflow-title');
-      if (titleEl) titleEl.replaceChildren(document.createTextNode(scene.title[0]), document.createElement('br'), document.createTextNode(scene.title[1]));
+      if (titleEl) {
+        titleEl.replaceChildren(
+          document.createTextNode(scene.title[0]),
+          document.createElement('br'),
+          document.createTextNode(scene.title[1]),
+        );
+      }
       setText('#workflow-description', scene.description);
-      $('#workflow-steps')?.replaceChildren(...scene.steps.map((text, index) => {
+      $('#workflow-steps')?.replaceChildren(...scene.steps.map((text, idx) => {
         const span = document.createElement('span');
         const marker = document.createElement('i');
-        marker.textContent = String(index + 1);
+        marker.textContent = String(idx + 1);
         span.append(marker, document.createTextNode(text));
         return span;
       }));
-      ['heading', 'status', 'avatar', 'person', 'meta', 'incoming', 'agent', 'response'].forEach((field) => setText(`#preview-${field}`, scene[field]));
+      ['heading', 'status', 'avatar', 'person', 'meta', 'incoming', 'agent', 'response'].forEach((field) => {
+        setText(`#preview-${field}`, scene[field]);
+      });
       $('#preview-chips')?.replaceChildren(...scene.chips.map((text) => {
         const span = document.createElement('span');
         span.textContent = text;
         return span;
       }));
     };
+
     if (document.startViewTransition && !paused) {
       activeTransition?.skipTransition();
       activeTransition = document.startViewTransition(render);
       activeTransition.finished.catch(() => {});
-    } else render();
+    } else {
+      render();
+    }
     track('workflow_view', { workflow: key });
   }
 
@@ -1202,28 +3328,102 @@ html.adonis-dialog-open { overflow: hidden; }
     tab.addEventListener('click', () => selectScenario(tab.dataset.scenario));
     tab.addEventListener('keydown', (event) => {
       let next;
-      if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
-      if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % tabs.length;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + tabs.length) % tabs.length;
       if (event.key === 'Home') next = 0;
       if (event.key === 'End') next = tabs.length - 1;
-      if (next !== undefined) { event.preventDefault(); selectScenario(tabs[next].dataset.scenario, true); }
+      if (next !== undefined) {
+        event.preventDefault();
+        selectScenario(tabs[next].dataset.scenario, true);
+      }
     });
   });
 
-  // Native dialogs (Escape, focus trap, focus restoration)
+  // ── Beat 05: Interactive Context Map Boundary Inspector ───────────────────
+  const nodeData = {
+    inbox: {
+      code: 'NODE · 01',
+      name: 'Inbox & enquiries',
+      reads: 'Unread WhatsApp, Instagram DMs, Messenger threads, emails, lead pipeline stage and client visit history.',
+      writes: 'Sending any WhatsApp, DM or email reply, moving pipeline stages, or logging follow-up outcomes.',
+    },
+    campaigns: {
+      code: 'NODE · 02',
+      name: 'Campaign kits & static ads',
+      reads: 'Past campaign results, ROAS, page views, email open rates, Meta ad insights and active offers.',
+      writes: 'Approving campaign assets, generating 3 static ads per product, launching campaigns, or changing Meta budgets.',
+    },
+    calendar: {
+      code: 'NODE · 03',
+      name: 'Calendar & rooms',
+      reads: 'Today’s diary, group timetables, treatment room concurrency, staff rotas, open gaps and recent no-shows.',
+      writes: 'Creating or rescheduling bookings, inviting clients into open slots, or updating treatment availability.',
+    },
+    clients: {
+      code: 'NODE · 04',
+      name: 'Clients & programmes',
+      reads: 'Active memberships, prepaid session balances, workout and nutrition programmes, InBody scans and quiet members.',
+      writes: 'Assigning new programmes, sending win-back nudges, or updating client notes and tags.',
+    },
+    web: {
+      code: 'NODE · 05',
+      name: 'Website & Google Business',
+      reads: 'Published pages, clinic photo library, Google Search & Maps metrics, Search Console queries and customer reviews.',
+      writes: 'Publishing clinic blog articles, posting Google Business Offers, editing website copy, or posting review replies.',
+    },
+    payments: {
+      code: 'NODE · 06',
+      name: 'Payments & receipts',
+      reads: 'Collected revenue, Stripe checkouts, gift voucher balances, client payment history and receipt delivery status.',
+      writes: 'Emailing sequential PDF receipts, putting campaign offers on sale, or issuing desk sales and refunds.',
+    },
+  };
+
+  const nodeButtons = $$('[data-node]');
+  nodeButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const info = nodeData[btn.dataset.node];
+      if (!info) return;
+      nodeButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      setText('#boundary-code', info.code);
+      setText('#boundary-name', info.name);
+      setText('#boundary-reads', info.reads);
+      setText('#boundary-writes', info.writes);
+    });
+  });
+
+  // ── Subtle Clamped Magnetic Pull on Primary CTAs (Desktop Fine Pointer) ───
+  if (finePointer.matches) {
+    $$('[data-magnetic]').forEach((el) => {
+      el.addEventListener('pointermove', (e) => {
+        if (paused || reduced.matches) return;
+        const r = el.getBoundingClientRect();
+        const x = Math.max(-6, Math.min(6, (e.clientX - (r.left + r.width / 2)) * 0.14));
+        const y = Math.max(-4, Math.min(4, (e.clientY - (r.top + r.height / 2)) * 0.18));
+        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+      }, { passive: true });
+      el.addEventListener('pointerleave', () => {
+        el.style.transform = '';
+      });
+    });
+  }
+
+  // ── Native Dialogs + Real /api/site-demo-lead Submission ──────────────────
   const demo = $('#demo-dialog');
   const privacy = $('#privacy-dialog');
   const form = $('#demo-form');
   const heroForm = $('#hero-preview-form');
   let submissionPending = false;
   let entrySource = 'direct';
+  let lastTrigger = null;
 
   function syncScrollLock() {
     document.documentElement.classList.toggle('adonis-dialog-open', !!root.querySelector('dialog[open]'));
   }
 
-  function openDemoDialog(source, prefillBusiness = '') {
+  function openDemoDialog(source, prefillBusiness = '', triggerEl = null) {
     if (!demo) return;
+    lastTrigger = triggerEl || document.activeElement;
     entrySource = source || 'unknown';
     const bizInput = $('#demo-business');
     if (bizInput && prefillBusiness.trim()) bizInput.value = prefillBusiness.trim();
@@ -1235,26 +3435,43 @@ html.adonis-dialog-open { overflow: hidden; }
   heroForm?.addEventListener('submit', (event) => {
     event.preventDefault();
     const val = $('#hero-business-input')?.value || '';
-    openDemoDialog('hero', val);
+    const submitBtn = heroForm.querySelector('[data-source="hero"]');
+    openDemoDialog('hero', val, submitBtn);
   });
 
-  $$('[data-demo]').forEach((link) => link.addEventListener('click', (event) => {
-    event.preventDefault();
-    openDemoDialog(link.dataset.source || 'unknown');
-  }));
+  $$('[data-demo]').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      openDemoDialog(link.dataset.source || 'unknown', '', link);
+    });
+  });
 
-  $$('[data-privacy]').forEach((link) => link.addEventListener('click', (event) => {
-    event.preventDefault();
-    privacy?.showModal();
-    syncScrollLock();
-  }));
+  $$('[data-privacy]').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      privacy?.showModal();
+      syncScrollLock();
+    });
+  });
 
   $$('dialog').forEach((dialog) => {
-    dialog.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => dialog.close()));
-    dialog.addEventListener('close', syncScrollLock);
+    dialog.querySelectorAll('[data-close]').forEach((button) => {
+      button.addEventListener('click', () => dialog.close());
+    });
+    dialog.addEventListener('close', () => {
+      syncScrollLock();
+      if (dialog === demo && lastTrigger && typeof lastTrigger.focus === 'function') {
+        lastTrigger.focus();
+      }
+    });
     dialog.addEventListener('click', (event) => {
       const box = dialog.getBoundingClientRect();
-      if (event.target === dialog && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)) dialog.close();
+      if (
+        event.target === dialog &&
+        (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)
+      ) {
+        dialog.close();
+      }
     });
   });
 
@@ -1275,14 +3492,18 @@ html.adonis-dialog-open { overflow: hidden; }
     const timeout = setTimeout(() => controller.abort(), 20000);
     try {
       const response = await fetch('/api/site-demo-lead', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(fields), signal: controller.signal,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(fields),
+        signal: controller.signal,
       });
       const data = await response.json().catch(() => null);
       if (!response.ok || !data?.ok) {
-        throw new Error(response.status === 429
-          ? 'You’ve made a few requests recently. Please wait 10 minutes, then try again.'
-          : 'We couldn’t save your request. Your details are still here — please try again in a moment.');
+        throw new Error(
+          response.status === 429
+            ? 'You’ve made a few requests recently. Please wait 10 minutes, then try again.'
+            : 'We couldn’t save your request. Your details are still here — please try again in a moment.',
+        );
       }
       $('.demo-form-view').hidden = true;
       const success = $('.demo-success');
@@ -1309,18 +3530,24 @@ html.adonis-dialog-open { overflow: hidden; }
     }
   });
 
-  // Scroll header & reading bar
+  // ── Scroll Header & Reading Progress (Single Passive RAF) ─────────────────
   const progress = $('.reading-progress');
   const header = $('.site-header');
   let scrollFrame = 0;
   function updateScroll() {
     scrollFrame = 0;
     const max = document.documentElement.scrollHeight - window.innerHeight;
-    header?.classList.toggle('is-scrolled', window.scrollY > 40);
-    if (progress) progress.style.transform = `scaleX(${max > 0 ? Math.min(1, window.scrollY / max) : 0})`;
+    header?.classList.toggle('is-scrolled', window.scrollY > 36);
+    if (progress) {
+      progress.style.transform = `scaleX(${max > 0 ? Math.min(1, window.scrollY / max) : 0})`;
+    }
   }
-  window.addEventListener('scroll', () => { if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScroll); }, { passive: true });
-  window.addEventListener('resize', () => { if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScroll); }, { passive: true });
+  window.addEventListener('scroll', () => {
+    if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScroll);
+  }, { passive: true });
+  window.addEventListener('resize', () => {
+    if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScroll);
+  }, { passive: true });
   updateScroll();
 })();
 

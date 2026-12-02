@@ -55,7 +55,11 @@ const SITE_NAME = "AdonisAgent";
 //   vendored Inter Tight/Inter/Space Mono, single-agent copy (retiring old
 //   "Three specialists" & Greek-key sculpture), hero business prefill bar.
 // rev 11 (2026-12-02): switch ADONIS system typography to Geist + Geist Mono.
-const MARKETING_SITE_REV = 11;
+// rev 12 (2026-12-02): Awwwards architectural redesign — live Hold-to-Approve
+//   operating gate, 4-tab View Transition desk, Warm Alabaster manifesto band,
+//   exposed 3x2 system matrix, interactive 6-node context map, geometric A mark
+//   and bespoke 1200x630 OG card across /, /privacy and /data-deletion.
+const MARKETING_SITE_REV = 12;
 const REV_KEY = "marketing_site_rev";
 
 /**

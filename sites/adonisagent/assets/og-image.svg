@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <radialGradient id="cobaltGlow" cx="0.82" cy="0.34" r="0.58">
+      <stop offset="0%" stop-color="#5B95FF" stop-opacity="0.24"/>
+      <stop offset="65%" stop-color="#5B95FF" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#0B0C0E" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="80" height="80" patternUnits="userSpaceOnUse">
+      <path d="M 80 0 L 0 0 0 80" fill="none" stroke="#1C2029" stroke-width="1"/>
+    </pattern>
+    <clipPath id="ogMarkClip">
+      <rect x="0" y="4" width="64" height="50"/>
+    </clipPath>
+  </defs>
+  <rect width="1200" height="630" fill="#0B0C0E"/>
+  <rect width="1200" height="630" fill="url(#grid)" opacity="0.6"/>
+  <rect width="1200" height="630" fill="url(#cobaltGlow)"/>
+  <rect x="0" y="0" width="1200" height="4" fill="#5B95FF"/>
+  <line x1="72" y1="112" x2="1128" y2="112" stroke="#242934" stroke-width="1"/>
+  <line x1="72" y1="538" x2="1128" y2="538" stroke="#242934" stroke-width="1"/>
+
+  <!-- Wordmark top-left -->
+  <g transform="translate(72, 54) scale(0.034)">
+    <path d="M662.24 -702.84H339.79C178.90 -702.84 48.0 -571.94 48.0 -411.05V-1.07H222.23V-175.72H779.80V-1.07H954.03V-411.05C954.03 -571.94 823.13 -702.84 662.24 -702.84ZM222.23 -349.94V-411.05C222.23 -475.87 274.96 -528.61 339.79 -528.61H662.24C727.06 -528.61 779.80 -475.87 779.80 -411.05V-349.94Z M1706.21 -703.71H1062.0V-0.85H1706.21C1899.99 -0.85 2057.65 -158.50 2057.65 -352.28C2057.65 -546.06 1899.99 -703.71 1706.21 -703.71ZM1706.21 -175.07H1236.23V-529.48H1706.21C1803.93 -529.48 1883.42 -449.99 1883.42 -352.28C1883.42 -254.56 1803.92 -175.07 1706.21 -175.07Z M2811.63 -702.84H2359.33C2232.88 -702.84 2130.0 -599.96 2130.0 -473.50V-230.18C2130.0 -103.72 2232.88 -0.85 2359.33 -0.85H2811.63C2938.09 -0.85 3040.97 -103.72 3040.97 -230.18V-473.50C3040.97 -599.96 2938.09 -702.84 2811.63 -702.84ZM2866.74 -230.18C2866.74 -199.79 2842.02 -175.07 2811.63 -175.07H2359.33C2328.95 -175.07 2304.23 -199.79 2304.23 -230.18V-473.50C2304.23 -503.89 2328.95 -528.61 2359.33 -528.61H2811.63C2842.02 -528.61 2866.74 -503.89 2866.74 -473.50Z M4054.56 -2.55V-704.26H3880.33V-169.18L3320.86 -704.26H3145.0V-1.07H3319.23V-464.73L3804.02 -1.07H4056.10Z M4349.23 -1.07V-704.26H4175.0V-1.07Z M5141.96 -416.78H4666.89C4643.37 -416.78 4624.23 -435.92 4624.23 -459.44C4624.23 -487.74 4647.25 -510.76 4675.54 -510.76H5358.37V-684.99H4675.54C4551.18 -684.99 4450.0 -583.81 4450.0 -459.44C4450.0 -339.85 4547.30 -242.55 4666.89 -242.55H5141.96C5165.48 -242.55 5184.62 -223.41 5184.62 -199.89C5184.62 -176.36 5165.48 -157.23 5141.96 -157.23H4450.41V17.0H5141.96C5261.55 17.0 5358.85 -80.30 5358.85 -199.89C5358.85 -319.48 5261.55 -416.78 5141.96 -416.78Z" transform="translate(-48, 704)" fill="#F5F6F7"/>
+  </g>
+  <circle cx="916" cy="72" r="5" fill="#5B95FF"/>
+  <text x="932" y="77" fill="#A4ABB5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" letter-spacing="2">APPROVAL GATE · ARMED</text>
+
+  <!-- Left editorial headline & pill -->
+  <text x="72" y="256" fill="#F5F6F7" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="76" font-weight="600" letter-spacing="-3">Run the rooms.</text>
+  <text x="72" y="344" fill="#8C95A6" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="76" font-weight="500" letter-spacing="-3">Approve the rest.</text>
+  <text x="72" y="418" fill="#B4BCC8" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="22">The operating system for gyms, recovery studios and clinics.</text>
+  <rect x="72" y="454" width="224" height="44" rx="4" fill="#5B95FF"/>
+  <text x="184" y="481" text-anchor="middle" fill="#081224" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700" letter-spacing="1.4">HOLD TO APPROVE</text>
+
+  <!-- Right architectural framed A emblem -->
+  <rect x="816" y="158" width="312" height="338" rx="4" fill="#0F1116" stroke="#283040" stroke-width="1"/>
+  <line x1="816" y1="204" x2="1128" y2="204" stroke="#212633" stroke-width="1"/>
+  <text x="836" y="186" fill="#7F8794" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" letter-spacing="1.6">ADONIS OS · 01</text>
+  <circle cx="1106" cy="181" r="4" fill="#5B95FF"/>
+  <g transform="translate(860, 240) scale(3.5)" clip-path="url(#ogMarkClip)">
+    <path d="M -0.62 66.00 L 11.04 45.80 Q 12.54 43.20 15.54 43.20 L 36.85 43.20 Q 39.45 43.20 38.15 40.95 L 34.74 35.05 Q 33.44 32.80 30.84 32.80 L 21.55 32.80 Q 18.55 32.80 20.05 30.20 L 30.30 12.44 Q 32.00 9.50 33.70 12.44 L 64.62 66.00" fill="none" stroke="#F5F6F7" stroke-width="6" stroke-linecap="butt" stroke-linejoin="round"/>
+  </g>
+  <line x1="816" y1="452" x2="1128" y2="452" stroke="#212633" stroke-width="1"/>
+  <text x="836" y="479" fill="#8EAEE8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" letter-spacing="1.4">0 ACTIONS WITHOUT YOUR OK</text>
+
+  <!-- Bottom footer rail -->
+  <text x="72" y="582" fill="#7F8794" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" letter-spacing="1.8">ADONISAGENT.IE</text>
+  <text x="1128" y="582" text-anchor="end" fill="#7F8794" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" letter-spacing="1.8">VANTAIGE LIMITED · IRELAND</text>
+</svg>
