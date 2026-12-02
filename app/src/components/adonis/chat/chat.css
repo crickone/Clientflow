@@ -381,6 +381,22 @@ a.ax-ti:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 
   .ax-step[data-state="running"] .ax-dot { animation: none !important; border-top-color: var(--text-primary); }
 }
 
+/* Compact mode for the ambient CopilotDrawer (460px right-hand sheet). */
+.ax-root--compact .ax-col { max-width: none; padding: 18px 16px 16px; }
+.ax-root--compact .ax-q { font-size: 19px; margin-bottom: 12px; }
+.ax-root--compact .ax-dock { padding: 8px 14px calc(12px + var(--ax-kb, 0px)); }
+.ax-root--compact .ax-top { min-height: 38px; padding: 0 8px; }
+.ax-hero--compact { justify-content: flex-start; max-width: none; padding: 20px 16px 24px; }
+.ax-hero--compact .ax-mark { width: 38px; height: 38px; margin-bottom: 12px; border-radius: 11px; }
+.ax-hero--compact .ax-hello { font-size: 20px; }
+.ax-hero--compact .ax-sub { font-size: 13px; margin-bottom: 14px; }
+.ax-hero--compact .ax-sug { grid-template-columns: 1fr; gap: 7px; }
+.ax-ctx-pill {
+  align-self: flex-start; margin-bottom: 10px; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--accent-ring); background: var(--accent-soft); color: var(--accent-ink);
+  font: 500 11px/1.3 var(--font-mono), ui-monospace, monospace; letter-spacing: 0.04em;
+}
+
 /* Composer: spinners honour reduced motion; chips and 16px input text for touch. */
 @media (prefers-reduced-motion: reduce) {
   .ax-ic .spin, .ax-send .spin { animation: none !important; }

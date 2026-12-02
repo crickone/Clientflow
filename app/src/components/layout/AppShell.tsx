@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 
@@ -9,9 +9,12 @@ import {
   type SidebarAccount,
   type SidebarUser,
 } from "@/components/layout/Sidebar";
+import { AdonisMark } from "@/components/ui/AdonisMark";
 import { Logo } from "@/components/ui/Logo";
 import { VocabProvider } from "@/components/providers/VocabProvider";
 import { GenerationWatcher } from "@/components/content-studio/GenerationWatcher";
+import { CopilotDrawer } from "@/components/adonis/CopilotDrawer";
+import type { ToolLabels } from "@/components/adonis/chat/toolLabels";
 import type { Vocab } from "@/lib/vocabulary";
 import type { ThemeMode } from "@/lib/theme";
 import type { FeatureFlags } from "@/lib/features";
@@ -33,6 +36,8 @@ export function AppShell({
   showSetup,
   navBadges,
   themeMode,
+  copilotVoiceEnabled = false,
+  copilotToolLabels = {},
   children,
 }: {
   user: SidebarUser | null;
@@ -49,10 +54,24 @@ export function AppShell({
   /** Nav-row count pills, keyed by href — see Sidebar's renderLink. */
   navBadges?: Record<string, number>;
   themeMode: ThemeMode;
+  copilotVoiceEnabled?: boolean;
+  copilotToolLabels?: ToolLabels;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const [navOpen, setNavOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
+  const [copilotMounted, setCopilotMounted] = useState(false);
+  const isAdonisRoute = pathname === "/adonis" || pathname?.startsWith("/adonis/");
+  const toggleCopilot = useCallback(() => {
+    if (isAdonisRoute) return;
+    setCopilotMounted(true);
+    setCopilotOpen((o) => !o);
+  }, [isAdonisRoute]);
+  // Close the drawer if the operator navigates directly to the full-screen /adonis cockpit.
+  useEffect(() => {
+    if (isAdonisRoute) setCopilotOpen(false);
+  }, [isAdonisRoute]);
   // Desktop nav collapse. Persisted per browser so it survives navigation and
   // reloads; read after mount so the server render stays deterministic.
   const [navCollapsed, setNavCollapsed] = useState(false);
@@ -158,6 +177,7 @@ export function AppShell({
         tenantSlug={tenantSlug}
         vocab={vocab}
         featureFlags={featureFlags}
+        onToggleCopilot={activeTenantId ? toggleCopilot : undefined}
       />
       <div className="app-shell">
         <Sidebar
@@ -208,6 +228,35 @@ export function AppShell({
             from the editor while the run continues on the server. Idle (the
             usual case) it holds no timer and makes no requests. */}
         <GenerationWatcher />
+        {activeTenantId && !isAdonisRoute && !copilotOpen && (
+          <button
+            type="button"
+            className="copilot-fab"
+            onClick={toggleCopilot}
+            aria-label="Open Adonis copilot (Cmd+J)"
+            title="Ask Adonis (Cmd+J)"
+          >
+            <AdonisMark
+              size={16}
+              pulse={((navBadges?.["/leads"] ?? 0) + (navBadges?.["/communication"] ?? 0)) > 0}
+            />
+            <span className="copilot-fab-label">Ask Adonis</span>
+            <kbd className="copilot-fab-kbd">⌘J</kbd>
+          </button>
+        )}
+        {activeTenantId && copilotMounted && (
+          <CopilotDrawer
+            open={copilotOpen}
+            onOpenChange={setCopilotOpen}
+            tenantId={activeTenantId}
+            isAdmin={user.role === "admin"}
+            firstName={user.name?.trim().split(/\s+/)[0] || null}
+            businessName={businessName}
+            voiceEnabled={copilotVoiceEnabled}
+            toolLabels={copilotToolLabels}
+            vocab={vocab}
+          />
+        )}
       </div>
       </NotificationsProvider>
     </VocabProvider>

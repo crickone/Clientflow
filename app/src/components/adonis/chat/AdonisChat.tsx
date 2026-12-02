@@ -61,6 +61,10 @@ export type AdonisChatProps = {
   modelChip?: ReactNode;
   /** Extra controls at the right of the top bar (the settings gear). */
   headerEnd?: ReactNode;
+  /** Compact layout for the ambient slide-over CopilotDrawer (disables split rail & full brief). */
+  compact?: boolean;
+  /** Active screen label displayed in compact mode (e.g. "Schedule", "Inbox"). */
+  contextLabel?: string;
 };
 
 /**
@@ -81,6 +85,8 @@ export function AdonisChat({
   initialInput,
   modelChip,
   headerEnd,
+  compact = false,
+  contextLabel,
 }: AdonisChatProps) {
   const base = `/api/agents/${agentKey}/conversations`;
   // Where an older build of this page kept chats in the browser; moved to the server once, below.
@@ -206,9 +212,9 @@ export function AdonisChat({
     toLatest("auto");
   }, [conv, toLatest]);
 
-  // "Needs you today", read when the opening screen shows.
+  // "Needs you today", read when the full-page opening screen shows.
   useEffect(() => {
-    if (!empty) return;
+    if (!empty || compact) return;
     let off = false;
     fetch("/api/adonis/today", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
@@ -515,10 +521,18 @@ export function AdonisChat({
     () => collectCockpitPanel(exchanges, Boolean(campaign)),
     [exchanges, campaign],
   );
-  const splitActive = chatting && cockpitPanel.hasContent;
+  const splitActive = !compact && chatting && cockpitPanel.hasContent;
+
+  const rootClass = [
+    "ax-root",
+    splitActive ? "ax-root--split" : "",
+    compact ? "ax-root--compact" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
-    <div className={splitActive ? "ax-root ax-root--split" : "ax-root"} ref={rootRef}>
+    <div className={rootClass} ref={rootRef}>
       <div className="ax-top">
         <button type="button" className="ax-top-btn" onClick={newChat}>
           <Plus size={15} strokeWidth={1.9} aria-hidden />
@@ -558,6 +572,8 @@ export function AdonisChat({
             disabled={busy}
             composer={composer("hero")}
             today={today}
+            compact={compact}
+            contextLabel={contextLabel}
           />
         </div>
       )}

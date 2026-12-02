@@ -111,6 +111,10 @@ const base = { isAdmin: true, mode: "appointments" as const, tenantSlug: "inspir
   check("Ctrl+K too", t({ metaKey: false, ctrlKey: true }), "palette");
   check("Cmd+K works WHILE typing — it is the way out", t({ target: { tagName: "INPUT" } }), "palette");
   check("Alt+Cmd+K is someone else's shortcut", t({ altKey: true }), null);
+  check("Cmd+J toggles the Adonis copilot", resolveAppShortcut({ key: "j", metaKey: true }), "copilot");
+  check("Ctrl+J toggles the Adonis copilot", resolveAppShortcut({ key: "J", ctrlKey: true }), "copilot");
+  check("Cmd+J works while typing", resolveAppShortcut({ key: "j", metaKey: true, target: { tagName: "INPUT" } }), "copilot");
+  check("Alt+Cmd+J is ignored", resolveAppShortcut({ key: "j", metaKey: true, altKey: true }), null);
   check("Cmd+Enter submits", resolveAppShortcut({ key: "Enter", metaKey: true }), "submit");
   check("Cmd+Enter submits from inside a field", resolveAppShortcut({ key: "Enter", metaKey: true, target: { tagName: "TEXTAREA" } }), "submit");
   check("Esc closes", resolveAppShortcut({ key: "Escape" }), "close");

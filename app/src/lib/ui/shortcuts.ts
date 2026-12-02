@@ -13,7 +13,7 @@
  * bindings that mean the same thing everywhere.
  */
 
-export type AppAction = "palette" | "help" | "submit" | "close" | "search";
+export type AppAction = "palette" | "copilot" | "help" | "submit" | "close" | "search";
 
 /** The shape this needs off a KeyboardEvent — so a test can pass a literal. */
 export interface KeyLike {
@@ -54,6 +54,7 @@ export function resolveAppShortcut(e: KeyLike): AppAction | null {
   if (commandHeld(e) && !e.altKey) {
     const k = e.key.toLowerCase();
     if (k === "k") return "palette";
+    if (k === "j") return "copilot";
     if (e.key === "Enter") return "submit";
   }
 
@@ -71,6 +72,7 @@ export function resolveAppShortcut(e: KeyLike): AppAction | null {
 /** What the `?` sheet lists. Order is the order it renders. */
 export const SHORTCUTS: { keys: string; does: string }[] = [
   { keys: "⌘K", does: "Open the command palette" },
+  { keys: "⌘J", does: "Toggle the Adonis copilot drawer" },
   { keys: "/", does: "Jump to search on this page" },
   { keys: "⌘↵", does: "Submit the form you are in" },
   { keys: "Esc", does: "Close a dialog, panel or the palette" },

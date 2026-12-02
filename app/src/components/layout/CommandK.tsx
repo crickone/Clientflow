@@ -26,6 +26,7 @@ export function CommandK({
   tenantSlug,
   vocab,
   featureFlags,
+  onToggleCopilot,
 }: {
   isAdmin: boolean;
   mode: "appointments" | "timetable";
@@ -33,6 +34,8 @@ export function CommandK({
   vocab: Vocab;
   /** Modules this business has; a switched-off one is not offered. */
   featureFlags: FeatureFlags;
+  /** Optional handler for Cmd/Ctrl+J ambient Adonis copilot drawer. */
+  onToggleCopilot?: () => void;
 }) {
   const [palette, setPalette] = useState<null | "commands" | "help">(null);
 
@@ -58,7 +61,17 @@ export function CommandK({
         if (action === "close") {
           e.preventDefault();
           setPalette(null);
+        } else if (action === "copilot" && onToggleCopilot) {
+          e.preventDefault();
+          setPalette(null);
+          onToggleCopilot();
         }
+        return;
+      }
+
+      if (action === "copilot" && onToggleCopilot) {
+        e.preventDefault();
+        onToggleCopilot();
         return;
       }
 
@@ -111,7 +124,7 @@ export function CommandK({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette]);
+  }, [palette, onToggleCopilot]);
 
   return (
     <CommandPalette

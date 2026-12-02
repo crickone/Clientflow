@@ -4331,6 +4331,142 @@ a.stat-row:hover .stat-label { color: var(--text-primary); }
   .workspace-tabs-wrap .app-page { padding-top: 20px; }
 }
 
+/* Ambient Adonis Copilot Drawer (Cmd+J) + floating trigger pill. */
+.copilot-fab {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-ring);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-2);
+  font: 600 13px/1 var(--font-body), sans-serif;
+  cursor: pointer;
+  transition: transform 0.14s var(--ease), border-color 0.15s var(--ease), background 0.15s var(--ease);
+}
+.copilot-fab > :first-child { color: var(--accent-ink); }
+.copilot-fab:hover {
+  border-color: var(--accent);
+  background: var(--surface-2);
+  transform: translateY(-1px);
+}
+.copilot-fab-kbd {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  color: var(--text-tertiary);
+  font: 500 11px/1.2 var(--font-mono), ui-monospace, monospace;
+}
+@media (max-width: 640px) {
+  .copilot-fab { right: 14px; bottom: 16px; padding: 0 12px; height: 40px; }
+  .copilot-fab-kbd { display: none; }
+}
+
+.copilot-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 54;
+  background: color-mix(in srgb, var(--bg) 52%, transparent);
+  backdrop-filter: blur(2px);
+}
+.copilot-sheet {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 55;
+  width: min(460px, 100vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-left: 1px solid var(--hairline-strong);
+  box-shadow: var(--shadow-2);
+  outline: none;
+}
+@media (max-width: 640px) {
+  .copilot-sheet { width: 100vw; border-left: 0; }
+}
+.copilot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--sidebar-bg, var(--surface-1));
+  flex-shrink: 0;
+}
+.copilot-head-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.copilot-mark-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-ring);
+  color: var(--accent-ink);
+  flex-shrink: 0;
+}
+.copilot-title {
+  margin: 0;
+  font: 600 14px/1 var(--font-heading), sans-serif;
+  color: var(--text-primary);
+}
+.copilot-ctx-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  color: var(--text-secondary);
+  font: 500 11px/1.2 var(--font-mono), ui-monospace, monospace;
+  white-space: nowrap;
+}
+.copilot-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.copilot-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+.copilot-icon-btn:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+.copilot-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
 /* ---- Full-width pages and Vercel-style page headers (2026-10-12) ---- */
 .app-page { max-width: none !important; margin: 0; padding: 28px clamp(20px, 3vw, 44px) 88px; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; margin: 0 0 28px; padding-bottom: 22px; border-bottom: 1px solid var(--hairline); }

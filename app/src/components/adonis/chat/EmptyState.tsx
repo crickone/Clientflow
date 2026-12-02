@@ -19,23 +19,31 @@ export type EmptyStateProps = {
   /** The composer, rendered here (big) until the first question is sent. */
   composer: ReactNode;
   today: TodayCounts | null;
+  /** Compact drawer variant (hides full-page Morning Brief, shows route context badge). */
+  compact?: boolean;
+  contextLabel?: string;
   /** For screenshots with fixed data; defaults to the current time. */
   now?: number;
 };
 
 /** Opening screen for the /adonis cockpit: canonical mark, composer, and clickable Morning Brief cards. */
-export function EmptyState({ firstName, businessName, suggestions, onPick, disabled, composer, today, now }: EmptyStateProps) {
-  const briefCards = today ? buildMorningBrief(today, businessName) : [];
+export function EmptyState({ firstName, businessName, suggestions, onPick, disabled, composer, today, compact, contextLabel, now }: EmptyStateProps) {
+  const briefCards = !compact && today ? buildMorningBrief(today, businessName) : [];
   const hasAttention = Boolean(today && (today.leadsWaiting > 0 || today.draftsToApprove > 0));
 
   return (
-    <div className="ax-hero">
+    <div className={compact ? "ax-hero ax-hero--compact" : "ax-hero"}>
       <div className="ax-mark" aria-hidden>
-        <AdonisMark size={26} pulse={hasAttention} />
+        <AdonisMark size={compact ? 22 : 26} pulse={hasAttention} />
       </div>
-      <h1 className="ax-hello">{greetingFor(now ?? Date.now(), firstName)}</h1>
+      {compact && contextLabel ? <div className="ax-ctx-pill">Context: {contextLabel}</div> : null}
+      <h1 className="ax-hello">{compact ? "Ask Adonis" : greetingFor(now ?? Date.now(), firstName)}</h1>
       <p className="ax-sub">
-        {businessName ? `What should we get done for ${businessName}?` : "What should we get done today?"}
+        {compact
+          ? `Working from ${contextLabel ? contextLabel.toLowerCase() : "this page"}${businessName ? ` for ${businessName}` : ""}. Nothing runs until you approve.`
+          : businessName
+            ? `What should we get done for ${businessName}?`
+            : "What should we get done today?"}
       </p>
 
       {briefCards.length > 0 && (

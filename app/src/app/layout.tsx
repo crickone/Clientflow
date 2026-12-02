@@ -64,6 +64,8 @@ import "@/lib/dispatch/ticker";
 // Hourly health snapshots + platform alert sync for the console (Tier 1).
 import "@/lib/platform/healthScheduler";
 import { CHROME_FONT_VARS } from "./fonts";
+import { TOOL_STEP_LABELS } from "@/lib/assistant/tools";
+import { transcribeConfigured } from "@/lib/ai/voiceTranscribe";
 import "./globals.css";
 
 // The platform's own icon, for the admin screens. Set here rather than as an
@@ -459,6 +461,8 @@ export default async function RootLayout({
                 showSetup={showSetup}
                 navBadges={navBadges}
                 themeMode={themeMode}
+                copilotVoiceEnabled={transcribeConfigured()}
+                copilotToolLabels={TOOL_STEP_LABELS}
                 user={
                   user
                     ? {
