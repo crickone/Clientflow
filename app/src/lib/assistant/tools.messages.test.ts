@@ -10,7 +10,9 @@
 //   4. the output stays fenced as untrusted content;
 //   5. a row with no channel is legacy WhatsApp: shown and filtered as
 //      "whatsapp", as the business map reads it;
-//   6. search_messages leaves out staff notes.
+//   6. search_messages leaves out staff notes;
+//   7. one person, each message once (lib/conversation): a linked lead's copy
+//      of a client's message shows once, as the client.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import Module from "node:module";
@@ -96,6 +98,18 @@ function unfence(text: string): { matches?: Msg[]; messages?: Msg[] } {
     // 5: search finds the legacy row as WhatsApp.
     const legacySearch = unfence((await executeTool("search_messages", { query: "Tuesday" }, ctx)).text);
     assert.deepEqual((legacySearch.matches ?? []).map((m) => `${m.who}|${m.channel}`), ["Legacy Client|whatsapp"]);
+
+    // 7: one person, each message once (lib/conversation): a message stored on a
+    // client and on its linked lead (same number) is one message, the client's.
+    const shared = db.insert(schema.clients).values({ firstName: "Shared", lastName: "Person", phone: "+353800000003" }).returning().get();
+    const sharedLead = db.insert(schema.leads).values({ firstName: "Shared", lastName: "Lead", source: "facebook", phone: "0800 000 003", clientId: shared.id }).returning().get();
+    const copy = { direction: "inbound" as const, channel: "whatsapp" as const, content: "Is the plunge pool free at 7?", providerMessageId: "wamid-shared-1", createdAt: new Date() };
+    db.insert(schema.clientMessages).values({ clientId: shared.id, ...copy }).run();
+    db.insert(schema.leadMessages).values({ leadId: sharedLead.id, ...copy }).run();
+    const plunge = unfence((await executeTool("search_messages", { query: "plunge" }, ctx)).text);
+    assert.deepEqual((plunge.matches ?? []).map((m) => m.who), ["Shared Person"], "search_messages: the doubled message once, as the person");
+    const recentShared = unfence((await executeTool("list_recent_messages", { days: 7 }, ctx)).text);
+    assert.deepEqual((recentShared.messages ?? []).filter((m) => m.content === copy.content).map((m) => m.who), ["Shared Person"], "list_recent_messages: once, as the person");
 
     console.log("tools.messages.test.ts: all assertions passed");
   } finally {
