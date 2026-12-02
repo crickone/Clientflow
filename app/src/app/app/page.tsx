@@ -8,7 +8,11 @@ import { HomeButtons } from "@/components/clientapp/home/HomeButtons";
 import { HomeHero } from "@/components/clientapp/home/HomeHero";
 import { HomeStrength } from "@/components/clientapp/home/HomeStrength";
 import { HomeTiles } from "@/components/clientapp/home/HomeTiles";
+import { ReadinessRingCard } from "@/components/clientapp/ReadinessRingCard";
 import { clockLabel, dublinHour, featureButtons, greeting, heroChips, homeTiles, pickHero, roundTotal, strengthTrend } from "@/components/clientapp/home/homeModel";
+import { connectionsFor, recentDays } from "@/lib/wearables/store";
+import { PROVIDER_NAME } from "@/lib/wearables/model";
+import { buildReadinessSnapshot } from "@/lib/wearables/readiness";
 import { memberSeesPrograms } from "@/lib/programs/access";
 import { enrolmentCounts, liveEnrolment, planFor, programWeek } from "@/lib/programs/enrolments";
 import { sessionCount, weekLabel } from "@/lib/programs/planner";
@@ -86,6 +90,9 @@ export default async function ClientHome() {
     habits: habits ? { done: habits.tickedToday.size, total: habits.habits.length } : null,
   });
   const trend = strengthTrend(t.strength, t.lifts.filter((l) => l.sessions > 1).length);
+  const devices = connectionsFor(tenantId, clientId);
+  const readiness = devices.length > 0 ? buildReadinessSnapshot(recentDays(tenantId, clientId, 7)) : null;
+  const deviceLabel = devices.length === 1 ? PROVIDER_NAME[devices[0].provider] : devices.length > 1 ? "Wearables" : undefined;
   const dateLine = new Date(now).toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Dublin" });
 
   return (
@@ -105,6 +112,14 @@ export default async function ClientHome() {
       )}
 
       <HomeTiles tiles={tiles} />
+
+      {readiness && (
+        <ReadinessRingCard
+          snapshot={readiness}
+          deviceLabel={deviceLabel}
+          href="/app/progress#biometrics"
+        />
+      )}
 
       <HomeButtons buttons={buttons} />
 

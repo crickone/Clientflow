@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Card, dayLabel, euros, PageTitle, SectionTitle } from "@/components/clientapp/ui";
 import { QuietRow } from "@/components/clientapp/programs/kit";
 import { LogoutButton } from "@/components/clientapp/LogoutButton";
+import { PoweredByAdonis } from "@/components/clientapp/PoweredByAdonis";
 import { MessagePrefs } from "@/components/clientapp/MessagePrefs";
 import { PushSetup } from "@/components/clientapp/PushSetup";
 import { getPrefs, vapidPublicKey } from "@/lib/push";
@@ -182,6 +183,8 @@ export default async function ClientProfilePage(props: { searchParams: Promise<{
       <div style={{ marginTop: 6 }}>
         <LogoutButton />
       </div>
+
+      <PoweredByAdonis />
     </div>
   );
 }

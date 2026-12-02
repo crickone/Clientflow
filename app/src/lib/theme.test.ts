@@ -2,10 +2,12 @@
 import assert from "node:assert/strict";
 
 import {
+  CLIENT_APP_PRESETS,
   coerceThemeMode,
   resolveThemeVars,
   themeCss,
   themeForMode,
+  themeForPreset,
   THEME_MODES,
 } from "./theme";
 
@@ -109,7 +111,43 @@ assert.ok(
   "Custom mid-tone accent must pick AA-compliant contrast ink",
 );
 
-// 7. themeCss serializes valid :root block with mode tokens.
+// 7. Curated Client App Presets: every single preset meets WCAG AA across surfaces & accent ink.
+assert.equal(CLIENT_APP_PRESETS.length, 6);
+for (const preset of CLIENT_APP_PRESETS) {
+  const vars = toMap(resolveThemeVars(themeForPreset(preset.id)));
+  assert.equal(vars.get("--bg")?.toLowerCase(), preset.bg.toLowerCase());
+  assert.equal(vars.get("color-scheme"), preset.dark ? "dark" : "light");
+  for (const inkKey of ["--text-primary", "--text-secondary", "--text-tertiary"] as const) {
+    const ink = vars.get(inkKey)!;
+    assert.ok(ink.startsWith("#"), `${preset.id} ${inkKey} should be hex`);
+    for (const bgKey of ["--bg", "--surface-1", "--surface-2"] as const) {
+      const ratio = contrastRatio(ink, vars.get(bgKey)!);
+      assert.ok(
+        ratio >= 4.5,
+        `Preset ${preset.id} ${inkKey} (${ink}) on ${bgKey} (${vars.get(bgKey)}) contrast ${ratio.toFixed(2)} < 4.5`,
+      );
+    }
+  }
+  const btnRatio = contrastRatio(vars.get("--accent-contrast")!, vars.get("--accent")!);
+  assert.ok(btnRatio >= 4.5, `Preset ${preset.id} button contrast ${btnRatio.toFixed(2)} < 4.5`);
+  const inkRatio = contrastRatio(vars.get("--accent-ink")!, vars.get("--surface-1")!);
+  assert.ok(inkRatio >= 4.5, `Preset ${preset.id} accent-ink contrast on surface-1 ${inkRatio.toFixed(2)} < 4.5`);
+}
+
+// 8. Custom accent override on a curated preset keeps AA-compliant button ink & text ink.
+const customOnWarm = toMap(resolveThemeVars(themeForPreset("warm-clinical", { accent: "#f59e0b" })));
+assert.equal(customOnWarm.get("--bg")?.toLowerCase(), "#f6f4ef");
+assert.equal(customOnWarm.get("--accent")?.toLowerCase(), "#f59e0b");
+assert.ok(
+  contrastRatio(customOnWarm.get("--accent-contrast")!, "#f59e0b") >= 4.5,
+  "Custom amber accent on warm-clinical must choose AA contrast button ink",
+);
+assert.ok(
+  contrastRatio(customOnWarm.get("--accent-ink")!, customOnWarm.get("--surface-1")!) >= 4.5,
+  "Custom amber accent on warm-clinical must darken accent-ink to >= 4.5:1 on white card",
+);
+
+// 9. themeCss serializes valid :root block with mode tokens.
 const css = themeCss(themeForMode("dark"));
 assert.ok(css.startsWith(":root{") && css.endsWith("}"));
 assert.ok(css.includes("--accent:#5B95FF;") || css.includes("--accent:#5b95ff;"));

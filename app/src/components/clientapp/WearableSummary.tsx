@@ -1,4 +1,6 @@
 import { average, sleepLabel, type WearableDay } from "@/lib/wearables/model";
+import { buildReadinessSnapshot } from "@/lib/wearables/readiness";
+import { ReadinessRingCard } from "./ReadinessRingCard";
 
 /**
  * The last seven days from the member's watch or ring: averages up top,
@@ -25,17 +27,24 @@ export function WearableSummary({ days, today }: { days: WearableDay[]; today: s
   const maxSleep = Math.max(1, ...week.map((d) => d.sleepMinutes ?? 0));
   const dow = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-IE", { weekday: "narrow", timeZone: "UTC" });
 
-  if (tiles.length === 0) return <p className="wsum-empty">Nothing in from your device yet. It updates every hour.</p>;
+  const readiness = buildReadinessSnapshot(days);
+
+  if (tiles.length === 0 && !readiness) {
+    return <p className="wsum-empty">Nothing in from your device yet. It updates every hour.</p>;
+  }
   return (
     <div className="wsum">
-      <div className="wsum-tiles">
-        {tiles.map((t) => (
-          <div key={t.label}>
-            <span>{t.label}</span>
-            <b>{t.value}</b>
-          </div>
-        ))}
-      </div>
+      {readiness && <ReadinessRingCard snapshot={readiness} />}
+      {tiles.length > 0 && (
+        <div className="wsum-tiles">
+          {tiles.map((t) => (
+            <div key={t.label}>
+              <span>{t.label}</span>
+              <b>{t.value}</b>
+            </div>
+          ))}
+        </div>
+      )}
       {steps !== null && (
         <Bars label="Steps" week={week.map((d) => ({ day: d.day, v: d.steps, text: d.steps?.toLocaleString("en-IE") }))} max={maxSteps} dow={dow} />
       )}

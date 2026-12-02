@@ -7,6 +7,9 @@ import { dateKey, signed } from "@/lib/trainingProgress";
 import { connectionsFor, recentDays } from "@/lib/wearables/store";
 import { PROVIDER_NAME } from "@/lib/wearables/model";
 import { WearableSummary } from "@/components/clientapp/WearableSummary";
+import { MilestoneShareCard } from "@/components/clientapp/MilestoneShareCard";
+import { buildMilestoneSummary } from "@/lib/clientapp/milestones";
+import { businessContact } from "@/lib/agreements";
 import { formatSet } from "@/lib/workoutLogModel";
 import { bodyScansEnabled, getScanProfile, listClientScans } from "@/lib/inbody/scans";
 import { formatChange, formatMetric, METRIC_BY_KEY, type MetricKey } from "@/lib/inbody/metrics";
@@ -57,6 +60,25 @@ export default async function ProgressPage() {
   const hasStrength = t.strength.length > 1 && tracked.length > 0;
   const hasWeeks = t.weeks.some((w) => w.workouts > 0);
   const devices = connectionsFor(tenantId, clientId);
+  const muscleDeltaKg =
+    latestScan && firstScan && firstScan !== latestScan &&
+    latestScan.metrics.smm !== undefined && firstScan.metrics.smm !== undefined
+      ? latestScan.metrics.smm - firstScan.metrics.smm
+      : null;
+  const bodyFatDeltaPct =
+    latestScan && firstScan && firstScan !== latestScan &&
+    latestScan.metrics.pbf !== undefined && firstScan.metrics.pbf !== undefined
+      ? latestScan.metrics.pbf - firstScan.metrics.pbf
+      : null;
+  const milestone = buildMilestoneSummary({
+    businessName: businessContact().name,
+    memberFirstName: client.firstName ?? "",
+    totalWorkouts: t.totalWorkouts,
+    streakWeeks: t.streak,
+    strengthGainPct: hasStrength ? strengthNow : null,
+    muscleDeltaKg,
+    bodyFatDeltaPct,
+  });
 
   // No zero tiles: a number shows only when it is above zero, and the strip only when a workout is logged.
   const strip: { label: string; value: string; sub?: string }[] = [];
@@ -78,6 +100,8 @@ export default async function ProgressPage() {
       )}
 
       {strip.length > 0 && <StatStrip items={strip} />}
+
+      {milestone && <MilestoneShareCard summary={milestone} />}
 
       {hasStrength ? (
         <PkCard>
@@ -156,9 +180,11 @@ export default async function ProgressPage() {
         ))}
 
       {devices.length > 0 && (
-        <PkSection label={`From your ${devices.length === 1 ? PROVIDER_NAME[devices[0].provider] : "devices"}`}>
-          <WearableSummary days={recentDays(tenantId, clientId, 14)} today={dateKey(Date.now())} />
-        </PkSection>
+        <div id="biometrics">
+          <PkSection label={`From your ${devices.length === 1 ? PROVIDER_NAME[devices[0].provider] : "devices"}`}>
+            <WearableSummary days={recentDays(tenantId, clientId, 14)} today={dateKey(Date.now())} />
+          </PkSection>
+        </div>
       )}
     </div>
   );

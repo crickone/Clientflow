@@ -136,13 +136,16 @@ export function ClientAppFrame({
 
         {!isLogin && !isWelcome && (
           <nav
+            aria-label="Primary"
             style={{
               position: "sticky",
               bottom: 0,
+              zIndex: 10,
               display: "grid",
               gridTemplateColumns: `repeat(${tabs.length}, 1fr)`,
+              padding: "6px 6px max(10px, env(safe-area-inset-bottom))",
               background: "var(--glass)",
-              backdropFilter: "blur(10px)",
+              backdropFilter: "blur(14px)",
               borderTop: "1px solid var(--hairline)",
             }}
           >
@@ -152,21 +155,41 @@ export function ClientAppFrame({
               return (
                 <button
                   key={t.href}
+                  type="button"
+                  aria-current={active ? "page" : undefined}
                   onClick={() => router.push(t.href)}
                   style={{
                     display: "flex",
                     flexDirection: "column",
                     alignItems: "center",
+                    justifyContent: "center",
                     gap: 3,
-                    padding: "9px 0 11px",
+                    minHeight: 46,
+                    padding: "4px 2px",
                     background: "transparent",
                     border: "none",
                     cursor: "pointer",
                     color: active ? "var(--accent-ink)" : "var(--text-tertiary)",
+                    transition: "color 0.15s ease",
                   }}
                 >
-                  <Icon size={21} strokeWidth={active ? 2.2 : 1.8} />
-                  <span style={{ fontSize: 10.5, fontWeight: active ? 600 : 400 }}>{t.label}</span>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: 40,
+                      height: 28,
+                      borderRadius: 999,
+                      background: active ? "var(--accent-soft)" : "transparent",
+                      transition: "background 0.15s ease",
+                    }}
+                  >
+                    <Icon size={19} strokeWidth={active ? 2.2 : 1.8} />
+                  </span>
+                  <span style={{ fontSize: 10.5, fontWeight: active ? 600 : 500, letterSpacing: "0.01em" }}>
+                    {t.label}
+                  </span>
                 </button>
               );
             })}

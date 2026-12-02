@@ -13,6 +13,175 @@ export interface ThemeConfig {
   headingFont: string; // id from HEADING_FONTS below
   /** Set by `themeForMode` so staff chrome receives the hand-tuned mode table. */
   mode?: ThemeMode;
+  /** Optional curated client-app preset id (see `CLIENT_APP_PRESETS`). */
+  presetId?: string;
+}
+
+export interface ClientAppPreset {
+  id: string;
+  name: string;
+  tagline: string;
+  dark: boolean;
+  bg: string;
+  surface1: string;
+  surface2: string;
+  surface3: string;
+  sidebarBg: string;
+  fieldBg: string;
+  fieldBgFocus: string;
+  textPrimary: string;
+  textSecondary: string;
+  textTertiary: string;
+  accent: string;
+  accentHover: string;
+  accentInk: string;
+  accentContrast: string;
+}
+
+/**
+ * Six hand-tuned perceptual tenant presets for the customer-facing client app
+ * (`/app`), campaign landings, and client emails. Every surface ladder and
+ * foreground ink pair is contrast-verified (WCAG AA >= 4.5:1) in `theme.test.ts`.
+ */
+export const CLIENT_APP_PRESETS: ClientAppPreset[] = [
+  {
+    id: "obsidian-performance",
+    name: "Obsidian Performance",
+    tagline: "Deep slate and cobalt for strength and athletic clubs",
+    dark: true,
+    bg: "#0B0C0E",
+    surface1: "#131519",
+    surface2: "#1A1D23",
+    surface3: "#232730",
+    sidebarBg: "#0E1013",
+    fieldBg: "#171A20",
+    fieldBgFocus: "#1E222A",
+    textPrimary: "#F5F6F7",
+    textSecondary: "#A4ABB5",
+    textTertiary: "#7F8794",
+    accent: "#5B95FF",
+    accentHover: "#74A6FF",
+    accentInk: "#88B4FF",
+    accentContrast: "#071226",
+  },
+  {
+    id: "warm-clinical",
+    name: "Warm Clinical",
+    tagline: "Ivory surfaces and deep teal for physio, recovery and longevity clinics",
+    dark: false,
+    bg: "#F6F4EF",
+    surface1: "#FFFFFF",
+    surface2: "#ECE8DF",
+    surface3: "#E2DDD2",
+    sidebarBg: "#F1EEE7",
+    fieldBg: "#FFFFFF",
+    fieldBgFocus: "#FFFFFF",
+    textPrimary: "#141817",
+    textSecondary: "#47514E",
+    textTertiary: "#596461",
+    accent: "#1F6E5C",
+    accentHover: "#18594A",
+    accentInk: "#17594A",
+    accentContrast: "#FFFFFF",
+  },
+  {
+    id: "botanical-wellness",
+    name: "Botanical Wellness",
+    tagline: "Deep pine and fresh mint for contrast studios, saunas and Pilates",
+    dark: true,
+    bg: "#0D1412",
+    surface1: "#141F1C",
+    surface2: "#1B2A26",
+    surface3: "#243631",
+    sidebarBg: "#101916",
+    fieldBg: "#172420",
+    fieldBgFocus: "#1E2F2A",
+    textPrimary: "#F2F7F5",
+    textSecondary: "#A5BAB2",
+    textTertiary: "#88A198",
+    accent: "#34D399",
+    accentHover: "#52DFAA",
+    accentInk: "#5EE6B4",
+    accentContrast: "#062018",
+  },
+  {
+    id: "editorial-light",
+    name: "Editorial Light",
+    tagline: "Warm alabaster and terracotta clay for boutique wellness studios",
+    dark: false,
+    bg: "#F7F5F2",
+    surface1: "#FFFFFF",
+    surface2: "#EFEAE3",
+    surface3: "#E5DFD6",
+    sidebarBg: "#F2EFE9",
+    fieldBg: "#FFFFFF",
+    fieldBgFocus: "#FFFFFF",
+    textPrimary: "#181512",
+    textSecondary: "#544C45",
+    textTertiary: "#635A52",
+    accent: "#B84B27",
+    accentHover: "#9E3E1E",
+    accentInk: "#9E3E1E",
+    accentContrast: "#FFFFFF",
+  },
+  {
+    id: "athletic-carbon",
+    name: "Athletic Carbon",
+    tagline: "Carbon slate and solar copper for high-output training spaces",
+    dark: true,
+    bg: "#0D0F12",
+    surface1: "#15181D",
+    surface2: "#1D2128",
+    surface3: "#262B34",
+    sidebarBg: "#101318",
+    fieldBg: "#181C22",
+    fieldBgFocus: "#20252D",
+    textPrimary: "#F5F6F8",
+    textSecondary: "#A7AFBA",
+    textTertiary: "#8993A1",
+    accent: "#F0823E",
+    accentHover: "#F5985E",
+    accentInk: "#F6A16B",
+    accentContrast: "#180C04",
+  },
+  {
+    id: "monochrome-minimal",
+    name: "Monochrome Minimal",
+    tagline: "Quiet luxury obsidian and brushed silver for private member clubs",
+    dark: true,
+    bg: "#0A0A0B",
+    surface1: "#141416",
+    surface2: "#1C1C20",
+    surface3: "#26262B",
+    sidebarBg: "#0F0F11",
+    fieldBg: "#17171A",
+    fieldBgFocus: "#202024",
+    textPrimary: "#FAFAFA",
+    textSecondary: "#A8A8B2",
+    textTertiary: "#8C8C98",
+    accent: "#E4E4E7",
+    accentHover: "#FFFFFF",
+    accentInk: "#F4F4F5",
+    accentContrast: "#0A0A0B",
+  },
+];
+
+export function findClientAppPreset(id?: string | null): ClientAppPreset | null {
+  if (!id) return null;
+  return CLIENT_APP_PRESETS.find((p) => p.id === id) ?? null;
+}
+
+export function themeForPreset(
+  presetId: string,
+  opts?: { accent?: string; headingFont?: string },
+): ThemeConfig {
+  const preset = findClientAppPreset(presetId) ?? CLIENT_APP_PRESETS[0];
+  return {
+    bg: preset.bg,
+    accent: opts?.accent && isHexColor(opts.accent) ? opts.accent : preset.accent,
+    headingFont: opts?.headingFont ?? DEFAULT_HEADING_FONT,
+    presetId: preset.id,
+  };
 }
 
 /**
@@ -225,14 +394,93 @@ function resolveModeVars(mode: ThemeMode, headingFont?: string): Array<[string, 
   ];
 }
 
+function resolvePresetVars(preset: ClientAppPreset, cfg: ThemeConfig): Array<[string, string]> {
+  const dark = preset.dark;
+  const fg = parseHex(preset.textPrimary);
+  const customAccent = isHexColor(cfg.accent) && cfg.accent.toLowerCase() !== preset.accent.toLowerCase();
+  const accentHex = customAccent ? cfg.accent : preset.accent;
+  const accent = parseHex(accentHex);
+
+  let accentHoverHex = preset.accentHover;
+  let accentInkHex = preset.accentInk;
+  let accentContrastHex = preset.accentContrast;
+  if (customAccent) {
+    accentHoverHex = toHex(dark ? lighten(accent, 0.12) : darken(accent, 0.1));
+    // Ensure readable text ink on surface1 by stepping toward foreground until >= 4.5:1 if needed.
+    const surface1Rgb = parseHex(preset.surface1);
+    let inkRgb = dark ? lighten(accent, 0.16) : darken(accent, 0.12);
+    for (let step = 1; step <= 6 && contrastRatioRgb(inkRgb, surface1Rgb) < 4.5; step++) {
+      inkRgb = dark ? lighten(inkRgb, 0.18) : darken(inkRgb, 0.18);
+    }
+    accentInkHex = toHex(inkRgb);
+    accentContrastHex = toHex(
+      contrastRatioRgb(DARK_INK, accent) >= contrastRatioRgb(WHITE, accent) ? DARK_INK : WHITE,
+    );
+  }
+
+  const surface1Rgb = parseHex(preset.surface1);
+
+  return [
+    ["--bg", preset.bg],
+    ["--surface-1", preset.surface1],
+    ["--surface-2", preset.surface2],
+    ["--surface-3", preset.surface3],
+    ["--sidebar-bg", preset.sidebarBg],
+    ["--grid", rgba(fg, 0.04)],
+    ["--hairline", rgba(fg, dark ? 0.08 : 0.09)],
+    ["--hairline-strong", rgba(fg, dark ? 0.18 : 0.18)],
+    ["--field-bg", preset.fieldBg],
+    ["--field-bg-focus", preset.fieldBgFocus],
+    ["--field-border", rgba(fg, dark ? 0.14 : 0.18)],
+    ["--text-primary", preset.textPrimary],
+    ["--text-secondary", preset.textSecondary],
+    ["--text-tertiary", preset.textTertiary],
+    ["--accent", accentHex],
+    ["--accent-hover", accentHoverHex],
+    ["--accent-ink", accentInkHex],
+    ["--accent-contrast", accentContrastHex],
+    ["--accent-soft", rgba(accent, dark ? 0.15 : 0.1)],
+    ["--accent-ring", rgba(accent, dark ? 0.35 : 0.28)],
+    ["--accent-glow", `0 0 0 1px ${rgba(accent, dark ? 0.35 : 0.28)}, 0 6px 24px -6px ${rgba(accent, dark ? 0.4 : 0.3)}`],
+    ["--success", dark ? "#3FB950" : "#15803D"],
+    ["--success-soft", dark ? "rgba(63, 185, 80, 0.14)" : "rgba(21, 128, 61, 0.10)"],
+    ["--info", dark ? "#60A5FA" : "#1D4ED8"],
+    ["--info-soft", dark ? "rgba(96, 165, 250, 0.14)" : "rgba(29, 78, 216, 0.10)"],
+    ["--warning", dark ? "#E5B449" : "#B45309"],
+    ["--warning-soft", dark ? "rgba(229, 180, 73, 0.14)" : "rgba(180, 83, 9, 0.10)"],
+    ["--danger", dark ? "#F85149" : "#DC2626"],
+    ["--danger-soft", dark ? "rgba(248, 81, 73, 0.14)" : "rgba(220, 38, 38, 0.10)"],
+    [
+      "--shadow-1",
+      dark
+        ? "0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.60)"
+        : "0 1px 2px rgba(17, 19, 21, 0.05), 0 6px 20px -10px rgba(17, 19, 21, 0.08)",
+    ],
+    [
+      "--shadow-2",
+      dark
+        ? "0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 60px -24px rgba(0, 0, 0, 0.78)"
+        : "0 18px 48px -16px rgba(17, 19, 21, 0.16)",
+    ],
+    ["--glass", rgba(surface1Rgb, dark ? 0.8 : 0.86)],
+    ["--font-heading", headingFontStack(cfg.headingFont)],
+    ["color-scheme", dark ? "dark" : "light"],
+  ];
+}
+
 /**
  * Derive the full CSS-variable palette. Hand-tuned ADONIS modes (`themeForMode`)
- * emit exact contrast-verified palettes; arbitrary tenant `{ bg, accent }` pairs
- * (client app, campaign pages) derive lifted surfaces and AA-optimal contrast.
+ * emit exact contrast-verified palettes; curated client-app presets emit their
+ * perceptual surface ladder; arbitrary tenant `{ bg, accent }` pairs derive
+ * lifted surfaces and AA-optimal contrast.
  */
 export function resolveThemeVars(cfg: ThemeConfig): Array<[string, string]> {
   if (cfg.mode) {
     return resolveModeVars(cfg.mode, cfg.headingFont);
+  }
+  const preset = findClientAppPreset(cfg.presetId);
+  if (preset && (!isHexColor(cfg.bg) || cfg.bg.toLowerCase() === preset.bg.toLowerCase())) {
+    return resolvePresetVars(preset, cfg);
   }
 
   const bgHex = isHexColor(cfg.bg) ? cfg.bg : DEFAULT_THEME.bg;

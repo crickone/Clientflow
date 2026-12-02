@@ -8,7 +8,7 @@ import {
   DEFAULT_BODY_FONT_ID,
   DEFAULT_HEADING_FONT_ID,
 } from "@/lib/image/fonts";
-import { DEFAULT_THEME, HEADING_FONTS, isHexColor, type ThemeConfig } from "@/lib/theme";
+import { DEFAULT_THEME, findClientAppPreset, HEADING_FONTS, isHexColor, type ThemeConfig } from "@/lib/theme";
 import { applyRollout, parseFeatureFlags, type FeatureFlags } from "@/lib/features";
 import { listPlatformFlags } from "@/lib/platform/flags";
 
@@ -156,13 +156,15 @@ export function setBrandFontIds(input: { heading: string; body: string }) {
  */
 function themeFromRaw(raw: Partial<ThemeConfig> | null): ThemeConfig {
   const validFont = new Set(HEADING_FONTS.map((f) => f.id));
+  const preset = findClientAppPreset(raw?.presetId);
   return {
-    bg: raw && isHexColor(raw.bg) ? raw.bg : DEFAULT_THEME.bg,
-    accent: raw && isHexColor(raw.accent) ? raw.accent : DEFAULT_THEME.accent,
+    bg: raw && isHexColor(raw.bg) ? raw.bg : preset ? preset.bg : DEFAULT_THEME.bg,
+    accent: raw && isHexColor(raw.accent) ? raw.accent : preset ? preset.accent : DEFAULT_THEME.accent,
     headingFont:
       raw && typeof raw.headingFont === "string" && validFont.has(raw.headingFont)
         ? raw.headingFont
         : DEFAULT_THEME.headingFont,
+    ...(preset ? { presetId: preset.id } : {}),
   };
 }
 

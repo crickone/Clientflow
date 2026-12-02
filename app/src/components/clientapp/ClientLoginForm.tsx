@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 
 import { Logo } from "@/components/ui/Logo";
+import { PoweredByAdonis } from "./PoweredByAdonis";
 import { Button } from "@/components/ui/Button";
 import { Input, Label, PasswordInput } from "@/components/ui/Input";
 import { requestClientResetAction } from "@/app/app/reset/actions";
@@ -119,6 +120,7 @@ export function ClientLoginForm({ logoSrc, businessName }: { logoSrc: string | n
           Forgot password?
         </button>
       </div>
+      <PoweredByAdonis compact />
     </div>
   );
 }
