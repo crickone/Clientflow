@@ -39,7 +39,11 @@ export const JEV_TRIAGE_QUESTIONS: Record<"category" | "priority" | "sensitive",
   priority: {
     type: "score",
     instructions: "How urgent is this message for the business?",
-    criteria: ["Low: FYI, spam or vague", "Normal: a standard enquiry or booking", "High: urgent, time-sensitive, a hot lead, upset, or a complaint"],
+    criteria: [
+      "Low: FYI, spam or vague",
+      "Normal: a standard enquiry or booking. A new enquiry or a lead form is normal unless it is time-sensitive",
+      "High: time-sensitive (wants a slot today or tomorrow), upset, a complaint or a dispute",
+    ],
   },
   sensitive: {
     type: "boolean",
