@@ -60,12 +60,22 @@ export function startOfWeekMs(now: number): number {
  * Leads that came in before it are left out of every figure: they were
  * handled somewhere else, so they say nothing about this system.
  */
-export function computeBoardMetrics(all: LeadMetricInput[], now: number, since: number | null = null): BoardMetrics {
+export function computeBoardMetrics(
+  all: LeadMetricInput[],
+  now: number,
+  since: number | null = null,
+  /**
+   * `inRange`: the set is already cut to a date range the user picked, so the
+   * rolling windows are dropped: `newThisWeek` counts every lead in the set
+   * (delta 0), and speed and conversion cover the whole set.
+   */
+  opts: { inRange?: boolean } = {},
+): BoardMetrics {
   const leads = since == null ? all : all.filter((l) => l.createdAt >= since);
-  const weekStart = startOfWeekMs(now);
+  const weekStart = opts.inRange ? -Infinity : startOfWeekMs(now);
   const prevWeekStart = weekStart - 7 * DAY_MS;
-  const cutoff30 = now - 30 * DAY_MS;
-  const cutoff90 = now - 90 * DAY_MS;
+  const cutoff30 = opts.inRange ? -Infinity : now - 30 * DAY_MS;
+  const cutoff90 = opts.inRange ? -Infinity : now - 90 * DAY_MS;
 
   let newThisWeek = 0;
   let newPrevWeek = 0;
@@ -100,7 +110,7 @@ export function computeBoardMetrics(all: LeadMetricInput[], now: number, since: 
 
   return {
     newThisWeek,
-    newThisWeekDelta: newThisWeek - newPrevWeek,
+    newThisWeekDelta: opts.inRange ? 0 : newThisWeek - newPrevWeek,
     avgSpeedToLeadMs: speedCount ? Math.round(speedSum / speedCount) : null,
     uncontactedNow,
     uncontactedBreaching,
