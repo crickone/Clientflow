@@ -244,7 +244,7 @@ export function PipelineBoard({
       createdAt: l.createdAt.getTime(),
       updatedAt: l.updatedAt.getTime(),
       role: l.stage?.role ?? null,
-      firstOutboundAt: l.firstOutboundAt,
+      firstContactAt: l.firstContactAt,
       imported: importedNotChased(l),
     }));
     return computeBoardMetrics(input, now, figuresSince, { inRange: rangeBounds != null });

@@ -15,11 +15,11 @@ import { figuresSinceMs, isBeforeFigures, isWaiting, waitingMs } from "./waiting
 
 // --- the pure rule ---------------------------------------------------------
 const now = Date.parse("2026-11-29T12:00:00Z");
-const base = { firstOutboundAt: null, source: "form", createdAtMs: now - 30 * 60_000 };
+const base = { firstContactAt: null, source: "form", createdAtMs: now - 30 * 60_000 };
 assert.equal(isWaiting(base), true, "a fresh lead nobody has messaged is waiting");
 assert.equal(waitingMs(base, now), 30 * 60_000, "waiting since it came in");
-assert.equal(isWaiting({ ...base, firstOutboundAt: now - 60_000 }), false, "messaged: not waiting");
-assert.equal(waitingMs({ ...base, firstOutboundAt: now - 60_000 }, now), null);
+assert.equal(isWaiting({ ...base, firstContactAt: now - 60_000 }), false, "messaged: not waiting");
+assert.equal(waitingMs({ ...base, firstContactAt: now - 60_000 }, now), null);
 assert.equal(isWaiting({ ...base, source: "gohighlevel" }), false, "imported from GoHighLevel: contacted there");
 assert.equal(isWaiting({ ...base, source: "import", importQuiet: true }), false, "a list imported with follow-ups off: nobody is due to message them");
 assert.equal(isWaiting({ ...base, source: "import", importQuiet: false }), true, "a list imported with follow-ups on waits like new leads");
@@ -129,7 +129,7 @@ const requireLocal = createRequire(import.meta.url);
         const since = figuresSinceMs(readKey<string | null>("lead_figures_since", null));
         return listLeadsForBoard().filter((l) =>
           l.stageId === entry &&
-          isWaiting({ firstOutboundAt: l.firstOutboundAt, source: l.source, importQuiet: l.importQuiet, beforeFigures: isBeforeFigures(l.createdAt.getTime(), since) }),
+          isWaiting({ firstContactAt: l.firstContactAt, source: l.source, importQuiet: l.importQuiet, beforeFigures: isBeforeFigures(l.createdAt.getTime(), since) }),
         ).length;
       };
 
@@ -148,7 +148,7 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(countLeadsInEntryStage(), 3, "the member's enquiry, answered, is not waiting");
       assert.equal(modelCount(), 3, "the model agrees");
       const card = listLeadsForBoard().find((l) => l.id === enquiry.id)!;
-      assert.equal(card.firstOutboundAt, enquiry.createdAt.getTime() + 3_600_000, "first contact is the reply after the enquiry, not the older booking email");
+      assert.equal(card.firstContactAt, enquiry.createdAt.getTime() + 3_600_000, "first contact is the reply after the enquiry, not the older booking email");
       const { boardMetricsFromLeads } = requireLocal("./metrics") as typeof import("./metrics");
       assert.equal(boardMetricsFromLeads([card]).avgSpeedToLeadMs, 3_600_000, "and it counts in the speed-to-lead average");
     });

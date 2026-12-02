@@ -12,7 +12,7 @@ import { zonedTimeToUtc } from "../leadFlows/sendingWindow";
 
 export type WaitingLead = {
   /** Epoch ms of the first sent outbound message (lead message, linked client's message or flow message), or null. */
-  firstOutboundAt: number | null;
+  firstContactAt: number | null;
   source: string | null;
   /** leads.import_quiet: imported from a list with follow-ups off. */
   importQuiet?: boolean | null;
@@ -31,7 +31,7 @@ export function importedNotChased(l: { source: string | null; importQuiet?: bool
 }
 
 export function isWaiting(l: WaitingLead): boolean {
-  return l.firstOutboundAt == null && !importedNotChased(l) && !l.beforeFigures;
+  return l.firstContactAt == null && !importedNotChased(l) && !l.beforeFigures;
 }
 
 /** How long a waiting lead has waited, or null when it is not waiting. */

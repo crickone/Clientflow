@@ -881,15 +881,15 @@ export function countLeadsInEntryStage(): number {
 
 /** A board lead: the full row plus the epoch-ms of its first *sent* outbound message (or null). */
 export type LeadWithSla = Lead & {
-  firstOutboundAt: number | null;
+  firstContactAt: number | null;
   /** Came in before the business started running leads here (setting lead_figures_since): no "waiting", not in the figures. */
   beforeFigures?: boolean;
   stage: { id: number; name: string; colour: string; position: number; role: StageRole | null } | null;
 };
 
 /**
- * All leads for the pipeline board, each with `firstOutboundAt` computed in a
- * single grouped left-join (no N+1). `firstOutboundAt` = MIN(sent_at) over that
+ * All leads for the pipeline board, each with `firstContactAt` computed in a
+ * single grouped left-join (no N+1). `firstContactAt` = MIN(sent_at) over that
  * lead's SENT outbound messages (drafts have null sent_at and are excluded),
  * its linked client's messages sent since the lead came in, and its follow-up flow's sent messages.
  * A second left-join resolves each lead's `stage` (pipeline_stages row) —
@@ -900,7 +900,7 @@ export function listLeadsForBoard(pipelineId?: number): LeadWithSla[] {
   const firstOutbound = db
     .select({
       leadId: leadMessages.leadId,
-      firstOutboundAt: sql<number>`min(${leadMessages.sentAt})`.as("first_outbound_at"),
+      firstContactAt: sql<number>`min(${leadMessages.sentAt})`.as("first_contact_at"),
     })
     .from(leadMessages)
     .where(and(eq(leadMessages.direction, "outbound"), isNotNull(leadMessages.sentAt)))
@@ -934,7 +934,7 @@ export function listLeadsForBoard(pipelineId?: number): LeadWithSla[] {
   const rows = db
     .select({
       lead: leads,
-      firstOutboundAt: firstOutbound.firstOutboundAt,
+      firstContactAt: firstOutbound.firstContactAt,
       sId: pipelineStages.id, sName: pipelineStages.name, sColour: pipelineStages.colour, sPos: pipelineStages.position, sRole: pipelineStages.role,
     })
     .from(leads)
@@ -945,13 +945,13 @@ export function listLeadsForBoard(pipelineId?: number): LeadWithSla[] {
     .all();
 
   return rows.map((r) => {
-    const own = r.firstOutboundAt ?? null;
+    const own = r.firstContactAt ?? null;
     const toClient = r.lead.clientId != null ? firstClientSendSince(r.lead.clientId, r.lead.createdAt.getTime()) : null;
     const mine = own == null ? toClient : toClient == null ? own : Math.min(own, toClient);
     const flow = flowFirst.get(r.lead.id) ?? null;
     return {
     ...r.lead,
-    firstOutboundAt: mine == null ? flow : flow == null ? mine : Math.min(mine, flow),
+    firstContactAt: mine == null ? flow : flow == null ? mine : Math.min(mine, flow),
     stage: r.sId != null ? { id: r.sId, name: r.sName!, colour: r.sColour!, position: r.sPos!, role: (r.sRole as StageRole | null) } : null,
     };
   });

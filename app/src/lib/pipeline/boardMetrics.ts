@@ -29,7 +29,7 @@ export interface LeadMetricInput {
   createdAt: number; // epoch ms
   updatedAt: number; // epoch ms
   role: StageRole | null;
-  firstOutboundAt: number | null; // epoch ms of first *sent* outbound, or null
+  firstContactAt: number | null; // epoch ms of first *sent* outbound, or null
   /** Imported with nobody to chase here (waitingModel.importedNotChased): never "uncontacted" and not a speed-to-lead sample. */
   imported?: boolean;
 }
@@ -92,12 +92,12 @@ export function computeBoardMetrics(
 
     // A first message from before the lead reached Adonis (an older WhatsApp chat
     // filled in from the phone) says nothing about how fast Adonis answered.
-    if (!l.imported && l.firstOutboundAt != null && l.createdAt >= cutoff30 && l.firstOutboundAt >= l.createdAt) {
-      speedSum += l.firstOutboundAt - l.createdAt;
+    if (!l.imported && l.firstContactAt != null && l.createdAt >= cutoff30 && l.firstContactAt >= l.createdAt) {
+      speedSum += l.firstContactAt - l.createdAt;
       speedCount++;
     }
 
-    if (!l.imported && l.firstOutboundAt == null && (l.role == null || !INACTIVE_ROLES.has(l.role))) {
+    if (!l.imported && l.firstContactAt == null && (l.role == null || !INACTIVE_ROLES.has(l.role))) {
       uncontactedNow++;
       if (now - l.createdAt > SLA_RED_MS) uncontactedBreaching = true;
     }

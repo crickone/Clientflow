@@ -40,13 +40,13 @@ const weekStart = startOfWeekMs(NOW);
 
 const fixture: LeadMetricInput[] = [
   // L1: this week, contacted 10m after create (speed sample), new
-  { createdAt: weekStart + HOUR, updatedAt: weekStart + HOUR, role: "new", firstOutboundAt: weekStart + HOUR + 10 * 60_000 },
+  { createdAt: weekStart + HOUR, updatedAt: weekStart + HOUR, role: "new", firstContactAt: weekStart + HOUR + 10 * 60_000 },
   // L2: previous week, uncontacted, engaged (age > 1h → breaching)
-  { createdAt: weekStart - HOUR, updatedAt: weekStart - HOUR, role: "engaged", firstOutboundAt: null },
+  { createdAt: weekStart - HOUR, updatedAt: weekStart - HOUR, role: "engaged", firstContactAt: null },
   // L3: 100d ago (outside 90d), won, uncontacted but inactive stage → not counted
-  { createdAt: NOW - 100 * DAY, updatedAt: NOW - 100 * DAY, role: "won", firstOutboundAt: null },
+  { createdAt: NOW - 100 * DAY, updatedAt: NOW - 100 * DAY, role: "won", firstContactAt: null },
   // L4: 15d ago (outside prevWeek), won (within 90d), contacted 1h after create (speed sample)
-  { createdAt: NOW - 15 * DAY, updatedAt: NOW - 15 * DAY, role: "won", firstOutboundAt: NOW - 15 * DAY + HOUR },
+  { createdAt: NOW - 15 * DAY, updatedAt: NOW - 15 * DAY, role: "won", firstContactAt: NOW - 15 * DAY + HOUR },
 ];
 
 const m = computeBoardMetrics(fixture, NOW);
@@ -64,30 +64,30 @@ check("empty → not breaching", empty.uncontactedBreaching, false);
 
 // Boundary coverage (Task 2 review): bracket the strict thresholds, mirroring
 // Task 1's boundary rigor. Each uses a focused single-lead fixture.
-const breachAtThreshold: LeadMetricInput = { createdAt: NOW - 60 * 60_000, updatedAt: NOW - 60 * 60_000, role: "engaged", firstOutboundAt: null };
+const breachAtThreshold: LeadMetricInput = { createdAt: NOW - 60 * 60_000, updatedAt: NOW - 60 * 60_000, role: "engaged", firstContactAt: null };
 check("uncontacted at exactly 1h → NOT breaching (strict >)", computeBoardMetrics([breachAtThreshold], NOW).uncontactedBreaching, false);
-const breachPastThreshold: LeadMetricInput = { createdAt: NOW - 60 * 60_000 - 1, updatedAt: NOW - 60 * 60_000 - 1, role: "engaged", firstOutboundAt: null };
+const breachPastThreshold: LeadMetricInput = { createdAt: NOW - 60 * 60_000 - 1, updatedAt: NOW - 60 * 60_000 - 1, role: "engaged", firstContactAt: null };
 check("uncontacted at 1h+1ms → breaching", computeBoardMetrics([breachPastThreshold], NOW).uncontactedBreaching, true);
 
-const atWeekStart: LeadMetricInput = { createdAt: weekStart, updatedAt: weekStart, role: "new", firstOutboundAt: null };
+const atWeekStart: LeadMetricInput = { createdAt: weekStart, updatedAt: weekStart, role: "new", firstContactAt: null };
 check("createdAt exactly weekStart → this week (inclusive)", computeBoardMetrics([atWeekStart], NOW).newThisWeek, 1);
-const atPrevWeekStart: LeadMetricInput = { createdAt: weekStart - 7 * DAY, updatedAt: weekStart - 7 * DAY, role: "new", firstOutboundAt: null };
+const atPrevWeekStart: LeadMetricInput = { createdAt: weekStart - 7 * DAY, updatedAt: weekStart - 7 * DAY, role: "new", firstContactAt: null };
 check("createdAt exactly prevWeekStart → prev week, delta -1", computeBoardMetrics([atPrevWeekStart], NOW).newThisWeekDelta, -1);
 
-const atCutoff30: LeadMetricInput = { createdAt: NOW - 30 * DAY, updatedAt: NOW - 30 * DAY, role: "new", firstOutboundAt: NOW - 30 * DAY + HOUR };
+const atCutoff30: LeadMetricInput = { createdAt: NOW - 30 * DAY, updatedAt: NOW - 30 * DAY, role: "new", firstContactAt: NOW - 30 * DAY + HOUR };
 check("speed sample at exactly 30d cutoff → included", computeBoardMetrics([atCutoff30], NOW).avgSpeedToLeadMs, HOUR);
-const beforeCutoff30: LeadMetricInput = { createdAt: NOW - 30 * DAY - 1, updatedAt: NOW - 30 * DAY - 1, role: "new", firstOutboundAt: NOW - 30 * DAY - 1 + HOUR };
+const beforeCutoff30: LeadMetricInput = { createdAt: NOW - 30 * DAY - 1, updatedAt: NOW - 30 * DAY - 1, role: "new", firstContactAt: NOW - 30 * DAY - 1 + HOUR };
 check("speed sample just before 30d cutoff → excluded (null)", computeBoardMetrics([beforeCutoff30], NOW).avgSpeedToLeadMs, null);
 
-const atCutoff90Won: LeadMetricInput = { createdAt: NOW - 90 * DAY, updatedAt: NOW - 90 * DAY, role: "won", firstOutboundAt: null };
+const atCutoff90Won: LeadMetricInput = { createdAt: NOW - 90 * DAY, updatedAt: NOW - 90 * DAY, role: "won", firstContactAt: null };
 check("won lead at exactly 90d cutoff → counted (100%)", computeBoardMetrics([atCutoff90Won], NOW).conversionPct, 100);
-const beforeCutoff90Won: LeadMetricInput = { createdAt: NOW - 90 * DAY - 1, updatedAt: NOW - 90 * DAY - 1, role: "won", firstOutboundAt: null };
+const beforeCutoff90Won: LeadMetricInput = { createdAt: NOW - 90 * DAY - 1, updatedAt: NOW - 90 * DAY - 1, role: "won", firstContactAt: null };
 check("won lead just before 90d cutoff → excluded (null)", computeBoardMetrics([beforeCutoff90Won], NOW).conversionPct, null);
 
 // Figures from the rollout day: older leads are left out of everything.
 const since = NOW - 2 * HOUR;
-const oldUnanswered: LeadMetricInput = { createdAt: NOW - 10 * DAY, updatedAt: NOW - 10 * DAY, role: "new", firstOutboundAt: null };
-const freshAnswered: LeadMetricInput = { createdAt: NOW - HOUR, updatedAt: NOW - HOUR, role: "new", firstOutboundAt: NOW - HOUR + 60_000 };
+const oldUnanswered: LeadMetricInput = { createdAt: NOW - 10 * DAY, updatedAt: NOW - 10 * DAY, role: "new", firstContactAt: null };
+const freshAnswered: LeadMetricInput = { createdAt: NOW - HOUR, updatedAt: NOW - HOUR, role: "new", firstContactAt: NOW - HOUR + 60_000 };
 const withSince = computeBoardMetrics([oldUnanswered, freshAnswered], NOW, since);
 check("since: a lead from before is not uncontacted", withSince.uncontactedNow, 0);
 check("since: speed from the new lead only", withSince.avgSpeedToLeadMs, 60_000);
@@ -95,12 +95,12 @@ check("since: new this week counts only the new lead", withSince.newThisWeek, 1)
 check("no since: the old lead still counts", computeBoardMetrics([oldUnanswered, freshAnswered], NOW).uncontactedNow, 1);
 
 // A first message from before the lead reached here (old WhatsApp chat) is not a speed sample.
-const historyFirst: LeadMetricInput = { createdAt: NOW - DAY, updatedAt: NOW - DAY, role: "engaged", firstOutboundAt: NOW - 20 * DAY };
+const historyFirst: LeadMetricInput = { createdAt: NOW - DAY, updatedAt: NOW - DAY, role: "engaged", firstContactAt: NOW - 20 * DAY };
 check("first message before the lead existed → no speed sample", computeBoardMetrics([historyFirst], NOW).avgSpeedToLeadMs, null);
 check("...but it was contacted", computeBoardMetrics([historyFirst], NOW).uncontactedNow, 0);
 
 // Imported leads were contacted in the old system.
-const imported: LeadMetricInput = { createdAt: NOW - DAY, updatedAt: NOW - DAY, role: "nurture" as LeadMetricInput["role"], firstOutboundAt: null, imported: true };
+const imported: LeadMetricInput = { createdAt: NOW - DAY, updatedAt: NOW - DAY, role: "nurture" as LeadMetricInput["role"], firstContactAt: null, imported: true };
 check("imported → not uncontacted", computeBoardMetrics([imported], NOW).uncontactedNow, 0);
 
 // A picked date range: the set is already cut to it, so no rolling windows.

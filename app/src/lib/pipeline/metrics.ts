@@ -13,7 +13,7 @@ export function boardMetricsFromLeads(leads: LeadWithSla[], since: number | null
     createdAt: l.createdAt.getTime(),
     updatedAt: l.updatedAt.getTime(),
     role: l.stage?.role ?? null,
-    firstOutboundAt: l.firstOutboundAt,
+    firstContactAt: l.firstContactAt,
     imported: importedNotChased(l),
   }));
   return computeBoardMetrics(input, Date.now(), since);
