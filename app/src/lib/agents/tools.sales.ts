@@ -4,14 +4,14 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { leads, pipelineStages } from "@/lib/db/schema";
 import { runWithTenant } from "@/lib/db/tenant";
-import { leadPageMessages } from "@/lib/messaging/conversationOwner";
+import { conversationThread } from "@/lib/conversation";
 import { addMessage, getLead } from "@/lib/leads";
 import { currentStageRecord, setStageToId } from "@/lib/pipeline/stage";
 import { listStages, listAllStagesOnConn } from "@/lib/pipeline/stageRepo";
 import { leadPipelineId } from "@/lib/pipeline/pipelineRepo";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
 import { sendDm } from "@/lib/social/dm";
-import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
+import { tryMarkConversationRead } from "@/lib/conversation";
 import { draftFollowup } from "@/lib/ai/draftFollowup";
 import { offerableSlots } from "@/lib/scheduling/availability";
 import { bookConsultation } from "@/lib/scheduling/bookConsultation";
@@ -278,9 +278,9 @@ export function listLeadsTool(ctx: ToolContext, input: Record<string, unknown>):
   return { text: JSON.stringify({ count: out.length, leads: out }) };
 }
 
-/** The lead page's messages (lib/messaging/conversationOwner leadPageMessages), oldest first, in the tool's tenant. */
+/** The lead page's messages (lib/conversation, view "leadPage"), oldest first, in the tool's tenant. */
 function leadThread(ctx: ToolContext, leadId: number) {
-  return runWithTenant(ctx.tenantId, () => leadPageMessages(leadId));
+  return runWithTenant(ctx.tenantId, () => conversationThread({ type: "lead", id: leadId }, { view: "leadPage" }));
 }
 
 /** READ — stage, days since last touch, last inbound snippet. Lead-authored text is fenced. */

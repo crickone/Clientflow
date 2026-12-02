@@ -143,10 +143,3 @@ export function readThroughId(id: number): number {
   return -(READ_THROUGH_ID_OFFSET + id);
 }
 
-/** Oldest first; on the same moment the earlier position wins (stable). */
-export function byTime<T extends { createdAt: At }>(rows: T[]): T[] {
-  return rows
-    .map((r, i) => ({ r, i }))
-    .sort((a, b) => ms(a.r.createdAt) - ms(b.r.createdAt) || a.i - b.i)
-    .map((x) => x.r);
-}

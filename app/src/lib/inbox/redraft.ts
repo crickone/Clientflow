@@ -1,11 +1,8 @@
 import "server-only";
 
-import { and, desc, eq, gt, gte, inArray, isNotNull } from "drizzle-orm";
-
-import { db } from "@/lib/db";
 import { runWithTenant } from "@/lib/db/tenant";
-import { clientMessages, leadMessages } from "@/lib/db/schema";
 import { AiCapError } from "@/lib/ai/usage";
+import { listConversations } from "@/lib/conversation";
 import { retriageConversation } from "./triagePipeline";
 
 /**
@@ -13,70 +10,20 @@ import { retriageConversation } from "./triagePipeline";
  *
  * A draft is written once, when the message arrives, and never changes after
  * that: change a price in Settings and every waiting draft keeps the old one.
- * This re-runs the draft for each conversation whose latest customer message
- * still has an unsent draft and no reply from us since. Always draft-only: a
- * rewrite never goes to the customer on its own.
+ * This re-runs the draft for each Conversation whose suggestion is still
+ * waiting (lib/conversation: a reply is owed and the AI drafted or held the
+ * owed message), when that message came in inside the window. Always
+ * draft-only: a rewrite never goes to the customer on its own.
  */
 const WINDOW_DAYS = 30;
 
 type Waiting = { ownerType: "lead" | "client"; ownerId: number };
 
 export function waitingDrafts(sinceMs: number): Waiting[] {
-  const out: Waiting[] = [];
-  const since = new Date(sinceMs);
-
-  const leadRows = db
-    .select({ id: leadMessages.id, ownerId: leadMessages.leadId, createdAt: leadMessages.createdAt })
-    .from(leadMessages)
-    .where(
-      and(
-        eq(leadMessages.direction, "inbound"),
-        inArray(leadMessages.autoReplyStatus, ["drafted", "held"]),
-        isNotNull(leadMessages.aiSuggestedReply),
-        gte(leadMessages.createdAt, since),
-      ),
-    )
-    .orderBy(desc(leadMessages.createdAt))
-    .all();
-  const seenLead = new Set<number>();
-  for (const r of leadRows) {
-    if (seenLead.has(r.ownerId)) continue;
-    seenLead.add(r.ownerId);
-    const newer = db
-      .select({ id: leadMessages.id })
-      .from(leadMessages)
-      .where(and(eq(leadMessages.leadId, r.ownerId), gt(leadMessages.createdAt, r.createdAt)))
-      .limit(1)
-      .get();
-    if (!newer) out.push({ ownerType: "lead", ownerId: r.ownerId });
-  }
-
-  const clientRows = db
-    .select({ id: clientMessages.id, ownerId: clientMessages.clientId, createdAt: clientMessages.createdAt })
-    .from(clientMessages)
-    .where(
-      and(
-        eq(clientMessages.direction, "inbound"),
-        inArray(clientMessages.autoReplyStatus, ["drafted", "held"]),
-        isNotNull(clientMessages.aiSuggestedReply),
-        gte(clientMessages.createdAt, since),
-      ),
-    )
-    .orderBy(desc(clientMessages.createdAt))
-    .all();
-  const seenClient = new Set<number>();
-  for (const r of clientRows) {
-    if (seenClient.has(r.ownerId)) continue;
-    seenClient.add(r.ownerId);
-    const newer = db
-      .select({ id: clientMessages.id })
-      .from(clientMessages)
-      .where(and(eq(clientMessages.clientId, r.ownerId), gt(clientMessages.createdAt, r.createdAt)))
-      .limit(1)
-      .get();
-    if (!newer) out.push({ ownerType: "client", ownerId: r.ownerId });
-  }
-  return out;
+  // A row waiting for staff owes a reply, so its time is the owed message's.
+  return listConversations()
+    .filter((c) => c.aiDraftWaiting && c.lastAt.getTime() >= sinceMs)
+    .map((c) => ({ ownerType: c.kind, ownerId: c.contactId }));
 }
 
 /** Rewrite every waiting draft for this business. Returns how many were rewritten. */

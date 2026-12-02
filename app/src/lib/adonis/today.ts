@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { offerOrders, voucherOrders } from "@/lib/db/schema";
-import { listConversations } from "@/lib/conversations";
+import { listConversations } from "@/lib/conversation";
 import { getStripeConnection } from "@/lib/stripe/connection";
 import { countInbox, weekStartDublin, type TodayCounts } from "./todayModel";
 

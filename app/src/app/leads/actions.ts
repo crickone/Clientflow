@@ -17,7 +17,7 @@ import { enquiryArrived } from "@/lib/leads/intake";
 import { logActivity } from "@/lib/queries";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
 import { readThroughId } from "@/lib/messaging/conversationOwnerModel";
-import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
+import { tryMarkConversationRead } from "@/lib/conversation";
 import { isEmailConfigured, renderEmailShell, sendEmail, textToParagraphs } from "@/lib/email";
 import { loadAttachments } from "@/lib/attachments/load";
 import { emailAttachmentsFrom, emailAttachmentsRefusal } from "@/lib/email/attachments";

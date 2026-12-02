@@ -11,8 +11,7 @@ import { listLeadCalls } from "@/lib/leadFlows/calls";
 import { leadFlowStatus } from "@/lib/leadFlows/runs";
 import { getLead } from "@/lib/leads";
 import type { LeadMessage } from "@/lib/db/schema";
-import { leadPageMessages } from "@/lib/messaging/conversationOwner";
-import { readThroughId } from "@/lib/messaging/conversationOwnerModel";
+import { conversationThread } from "@/lib/conversation";
 import { leadActivity } from "@/lib/leadActivity";
 import { listStages } from "@/lib/pipeline/stageRepo";
 import { voiceAvailability } from "@/lib/voice/dial";
@@ -30,9 +29,9 @@ export default async function LeadDetailPage(
   if (!lead) notFound();
   // The lead's own rows, and its client's chat when the lead is linked to one
   // (the client owns it). Rows read through from the client get ids of their own.
-  const messages: LeadMessage[] = leadPageMessages(id).map(({ from, ...m }) => ({
+  const messages: LeadMessage[] = conversationThread({ type: "lead", id }, { view: "leadPage" }).map(({ from: _from, pageId, real: _real, ...m }) => ({
     ...m,
-    id: from.type === "lead" ? m.id : readThroughId(m.id),
+    id: pageId,
     leadId: id,
   }));
   const stages = listStages(lead.pipelineId);

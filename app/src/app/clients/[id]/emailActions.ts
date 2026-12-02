@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { requireUser } from "@/lib/auth";
 import { sendClientEmail, type SendClientEmailResult } from "@/lib/clientEmail";
-import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
+import { tryMarkConversationRead } from "@/lib/conversation";
 import { loadAttachments } from "@/lib/attachments/load";
 
 export async function sendClientEmailAction(

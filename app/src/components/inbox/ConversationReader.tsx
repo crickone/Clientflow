@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { ConversationThread, type ThreadMessage } from "@/components/messaging/ConversationThread";
 import { loadThreadAction, retriageAction, sendInboxMessageAction } from "@/app/communication/actions";
-import type { ConversationDetail } from "@/lib/conversations";
+import type { ConversationDetail } from "@/lib/conversation";
 import { failedFilesNote, type SendOutcome } from "@/components/messaging/attachmentsModel";
 
 const CHANNEL_LABELS = { whatsapp: "WhatsApp", messenger: "Messenger", instagram: "Instagram" } as const;

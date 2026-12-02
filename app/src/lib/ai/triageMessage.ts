@@ -86,7 +86,7 @@ function buildSystemPrompt(coreTags: string[]): string {
     "You may also suggest a NEW short tag (lowercase, one or two words) when clearly useful, but keep tags minimal — at most three per message.",
     "",
     "=== PRIORITY ===",
-    "high = urgent, time-sensitive, a hot lead, upset, or a complaint. normal = a standard enquiry or booking. low = FYI, spam, or vague.",
+    "high = time-sensitive (wants a slot today or tomorrow), upset, a complaint, or a dispute. normal = a standard enquiry or booking. A new enquiry or a lead form is normal unless it is time-sensitive. low = FYI, spam, or vague.",
     "",
     "=== SENSITIVE ===",
     "Set sensitive=true for anything medical, health-condition-specific, a complaint, distress, legal, or a refund/cancellation dispute. Sensitive messages must NEVER be auto-replied.",

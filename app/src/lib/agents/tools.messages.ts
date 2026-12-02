@@ -1,10 +1,11 @@
 import "server-only";
 
-import { and, desc, gte, like, ne, or, sql } from "drizzle-orm";
+import { and, desc, gte, like, or } from "drizzle-orm";
 import { fenceUntrusted, tdb, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
-import { clientMessages, clients, emailMessages, leadMessages, leads } from "@/lib/db/schema";
+import { clients, emailMessages, leads } from "@/lib/db/schema";
+import { runWithTenant } from "@/lib/db/tenant";
 import { sendClientEmail } from "@/lib/clientEmail";
-import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
+import { messagesInRange, tryMarkConversationRead, type RangeMessage } from "@/lib/conversation";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import { DAY, clientName, findOneClient } from "@/lib/agents/toolLookups";
 
@@ -90,27 +91,11 @@ function listRecentMessages(ctx: ToolContext, days: number, channel: string): st
   if (channel !== "email") {
     // Chat rows carry their own channel; a filter other than "all" keeps only
     // that channel (a row with none is legacy WhatsApp, see chatChannel).
-    const chatFilter = channel === "all" ? undefined : channel;
-    const onChannel = (col: typeof leadMessages.channel | typeof clientMessages.channel) =>
-      chatFilter === "whatsapp" ? sql`coalesce(${col}, 'whatsapp') = 'whatsapp'` : sql`${col} = ${chatFilter}`;
-    const clientMap = new Map(db.select().from(clients).all().map((c) => [c.id, clientName(c)]));
-    const leadMap = leadNameMap(db);
-    const lm = db
-      .select()
-      .from(leadMessages)
-      .where(chatFilter ? and(gte(leadMessages.createdAt, since), onChannel(leadMessages.channel)) : gte(leadMessages.createdAt, since))
-      .orderBy(desc(leadMessages.createdAt))
-      .limit(40)
-      .all();
-    for (const m of lm) out.push({ channel: chatChannel(m.channel), direction: m.direction, who: leadMap.get(m.leadId) ?? "Lead", content: m.content, at: m.createdAt.toISOString() });
-    const cm = db
-      .select()
-      .from(clientMessages)
-      .where(chatFilter ? and(gte(clientMessages.createdAt, since), onChannel(clientMessages.channel)) : gte(clientMessages.createdAt, since))
-      .orderBy(desc(clientMessages.createdAt))
-      .limit(40)
-      .all();
-    for (const m of cm) out.push({ channel: chatChannel(m.channel), direction: m.direction, who: clientMap.get(m.clientId) ?? "Client", content: m.content, at: m.createdAt.toISOString() });
+    const who = whoOf(db);
+    const chats = chatMessagesSince(ctx, since)
+      .filter((m) => channel === "all" || chatChannel(m.channel) === channel)
+      .slice(0, 80);
+    for (const m of chats) out.push({ channel: chatChannel(m.channel), direction: m.direction, who: who(m), content: m.content, at: m.createdAt.toISOString() });
   }
 
   out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -130,28 +115,13 @@ function searchMessages(ctx: ToolContext, query: string, days: number): string {
     .all()
     .map((r) => ({ channel: "email", from: r.fromName || r.fromEmail, subject: r.subject, snippet: r.snippet, at: r.internalDate?.toISOString() ?? null }));
 
-  const clientMap = new Map(db.select().from(clients).all().map((c) => [c.id, clientName(c)]));
-  const fromClients = db
-    .select()
-    .from(clientMessages)
-    .where(and(gte(clientMessages.createdAt, since), like(clientMessages.content, q), ne(clientMessages.direction, "note")))
-    .orderBy(desc(clientMessages.createdAt))
-    .limit(30)
-    .all()
-    .map((m) => ({ channel: chatChannel(m.channel), direction: m.direction, who: clientMap.get(m.clientId) ?? "Client", content: m.content, at: m.createdAt.toISOString() }));
-
-  // Leads' messages too, Inbox-only DM contacts included: those chats are what staff search for.
-  const leadMap = leadNameMap(db);
-  const fromLeads = db
-    .select()
-    .from(leadMessages)
-    .where(and(gte(leadMessages.createdAt, since), like(leadMessages.content, q), ne(leadMessages.direction, "note")))
-    .orderBy(desc(leadMessages.createdAt))
-    .limit(30)
-    .all()
-    .map((m) => ({ channel: chatChannel(m.channel), direction: m.direction, who: leadMap.get(m.leadId) ?? "Lead", content: m.content, at: m.createdAt.toISOString() }));
-
-  const chats = [...fromClients, ...fromLeads].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
+  // Every chat message of clients, leads and Inbox-only DM contacts: those chats are what staff search for.
+  const who = whoOf(db);
+  const needle = query.toLowerCase();
+  const chats = chatMessagesSince(ctx, since)
+    .filter((m) => m.direction !== "note" && m.content.toLowerCase().includes(needle))
+    .slice(0, 40)
+    .map((m) => ({ channel: chatChannel(m.channel), direction: m.direction, who: who(m), content: m.content, at: m.createdAt.toISOString() }));
   return fenceUntrusted(JSON.stringify({ query, matches: [...emails, ...chats] }));
 }
 
@@ -160,8 +130,22 @@ function chatChannel(channel: string | null): string {
   return channel ?? "whatsapp";
 }
 
-function leadNameMap(db: ReturnType<typeof tdb>): Map<number, string> {
-  return new Map(db.select().from(leads).all().map((l) => [l.id, `${l.firstName ?? ""} ${l.lastName ?? ""}`.trim() || "Lead"]));
+/**
+ * Lead and client messages stored since `since`, newest first, from
+ * lib/conversation: each message once, and a lead whose chat its client owns
+ * is the client (one person).
+ */
+function chatMessagesSince(ctx: ToolContext, since: Date): RangeMessage[] {
+  return runWithTenant(ctx.tenantId, () => messagesInRange(since.getTime(), Date.now() + DAY))
+    .filter((m) => m.createdAt.getTime() >= since.getTime())
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+}
+
+/** The person's name for a message: the client, else the lead. */
+function whoOf(db: ReturnType<typeof tdb>): (m: RangeMessage) => string {
+  const clientMap = new Map(db.select().from(clients).all().map((c) => [c.id, clientName(c)]));
+  const leadMap = new Map(db.select().from(leads).all().map((l) => [l.id, `${l.firstName ?? ""} ${l.lastName ?? ""}`.trim() || "Lead"]));
+  return (m) => (m.person.type === "client" ? (clientMap.get(m.person.id) ?? "Client") : (leadMap.get(m.person.id) ?? "Lead"));
 }
 
 async function sendClientEmailTool(ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {

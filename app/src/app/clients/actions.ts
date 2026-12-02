@@ -15,7 +15,7 @@ import { sharedContact } from "@/lib/people/samePersonModel";
 import { logActivity } from "@/lib/queries";
 import { fireTrigger } from "@/lib/automations";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
-import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
+import { tryMarkConversationRead } from "@/lib/conversation";
 import { loadAttachments } from "@/lib/attachments/load";
 import { forgetImportedPerson } from "@/lib/ghlImport/store";
 import { voidReceiptsForClient } from "@/lib/receipts/store";

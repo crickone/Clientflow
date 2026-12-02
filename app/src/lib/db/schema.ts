@@ -765,7 +765,7 @@ export const conversationTags = sqliteTable("conversation_tags", {
 /**
  * Inbox: when staff last opened (or replied to) a WhatsApp / Messenger /
  * Instagram conversation. A conversation is unread while its latest inbound
- * message is newer than this (lib/inbox/chatFlags). Same owner key as
+ * message is newer than this (lib/conversation). Same owner key as
  * conversation_tags; a conversation's read time is the latest across channels.
  */
 export const conversationReads = sqliteTable(

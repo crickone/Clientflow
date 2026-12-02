@@ -3672,7 +3672,7 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     // Later lead-flow columns go here.
   }
 
-  // Inbox read markers (lib/inbox/conversationReads): when staff last opened a
+  // Inbox read markers (lib/conversation/reads): when staff last opened a
   // chat. Additive and idempotent. NOT swallowed: the inbox list and the nav
   // badge read it on every page.
   sqlite.exec(`
@@ -3689,7 +3689,7 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     CREATE INDEX IF NOT EXISTS idx_client_messages_client_dir_created ON client_messages(client_id, direction, created_at);
   `);
   // When read tracking began. Chats whose latest inbound message is older than
-  // this are not unread (lib/inbox/chatFlags), so the first deploy does not
+  // this are not unread (lib/conversation), so the first deploy does not
   // flag every past chat. INSERT OR IGNORE on every boot: the first boot that
   // runs this code sets it, later boots leave it. The settings table holds it
   // as a JSON number, like the other small per-tenant values.

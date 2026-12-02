@@ -1,13 +1,13 @@
 import "server-only";
 
-import { and, asc, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
-import type { Client, ClientMessage, Lead, LeadMessage } from "@/lib/db/schema";
+import type { Client, Lead } from "@/lib/db/schema";
 import { findClientByPhone } from "@/lib/clientMessages";
 import { findLeadByPhone } from "@/lib/leads";
 import { normalizePhone } from "@/lib/whatsapp/phone";
-import { byTime, clientOwnsLeadChat, dedupeMessages, isOwnedChatRow } from "./conversationOwnerModel";
+import { clientOwnsLeadChat } from "./conversationOwnerModel";
 
 /**
  * Who owns a person's WhatsApp / Messenger / Instagram conversation.
@@ -21,9 +21,10 @@ import { byTime, clientOwnsLeadChat, dedupeMessages, isOwnedChatRow } from "./co
  * its own chat, as before.
  *
  * Rows written before this rule may still sit on the linked lead (and twice,
- * once on each record). Readers merge the owner's rows with the linked
- * leads' chat rows and show each message once (conversationOwnerModel);
- * scripts/merge-duplicate-chats.cjs moves the old rows over.
+ * once on each record). Readers go through lib/conversation, which merges the
+ * owner's rows with the linked leads' chat rows and shows each message once
+ * (conversationOwnerModel); scripts/merge-duplicate-chats.cjs moves the old
+ * rows over.
  */
 
 export type ChatOwner = { type: "lead" | "client"; id: number };
@@ -87,40 +88,6 @@ export function ownedPairsSql(): SQL {
   const pairs = [...leadsOwnedByClients()];
   if (pairs.length === 0) return sql.raw(`SELECT NULL AS lead_id, NULL AS client_id WHERE 0`);
   return sql.raw(`SELECT column1 AS lead_id, column2 AS client_id FROM (VALUES ${pairs.map(([l, c]) => `(${Math.trunc(l)}, ${Math.trunc(c)})`).join(", ")})`);
-}
-
-/**
- * Every lead / client message row with the conversation it belongs to: a
- * lead whose chat its client owns counts as the client's conversation, for
- * its chat rows only (its emails, notes and drafts stay off the inbox).
- * Columns: kind ('lead' | 'client'), owner_id, src ('lead' | 'client'), id,
- * direction, channel, created_at, at (sent_at, else created_at), ai_category.
- */
-export function personMessagesSql(): SQL {
-  return sql`
-    WITH owned AS (${ownedPairsSql()})
-    SELECT 'client' AS kind, m.client_id AS owner_id, 'client' AS src, m.id, m.direction, m.channel,
-           m.created_at, coalesce(m.sent_at, m.created_at) AS at, m.ai_category
-    FROM client_messages m
-    UNION ALL
-    SELECT CASE WHEN o.client_id IS NULL THEN 'lead' ELSE 'client' END, coalesce(o.client_id, m.lead_id), 'lead', m.id, m.direction, m.channel,
-           m.created_at, coalesce(m.sent_at, m.created_at), m.ai_category
-    FROM lead_messages m
-    LEFT JOIN owned o ON o.lead_id = m.lead_id
-    WHERE o.client_id IS NULL
-       OR (m.channel IN ('whatsapp', 'messenger', 'instagram') AND NOT (m.direction = 'outbound' AND m.ai_generated = 1 AND m.sent_at IS NULL))
-  `;
-}
-
-/** Read markers keyed the same way: a read under an owned lead counts for its client. Columns: kind, owner_id, read_at. */
-export function personReadsSql(): SQL {
-  return sql`
-    WITH owned AS (${ownedPairsSql()})
-    SELECT CASE WHEN o.client_id IS NULL THEN r.owner_type ELSE 'client' END AS kind,
-           coalesce(o.client_id, r.owner_id) AS owner_id, r.read_at
-    FROM conversation_reads r
-    LEFT JOIN owned o ON r.owner_type = 'lead' AND o.lead_id = r.owner_id
-  `;
 }
 
 export type InboundChatRoute =
@@ -250,56 +217,6 @@ export function replyPhoneFor(record: ChatOwner): string | null {
   if (record.type === "lead") return recordPhone(record) ?? conversationPhone(record);
   const writer = lastWhatsAppWriter(record);
   return (writer ? recordPhone(writer) : null) ?? conversationPhone(record);
-}
-
-/** A message row from either table, with the record it sits on (viaLeadId: null on a lead row). */
-export type PersonMessage = Omit<ClientMessage, "clientId" | "viaLeadId"> & { from: ChatOwner; viaLeadId: number | null };
-
-function rowsOf(record: ChatOwner, opts: { ownedChatOnly?: boolean } = {}): PersonMessage[] {
-  const keep = <T extends { channel: string | null; direction: string; aiGenerated: boolean; sentAt: Date | null }>(rows: T[]) =>
-    opts.ownedChatOnly ? rows.filter(isOwnedChatRow) : rows;
-  if (record.type === "lead") {
-    const rows: LeadMessage[] = db
-      .select()
-      .from(schema.leadMessages)
-      .where(eq(schema.leadMessages.leadId, record.id))
-      .orderBy(asc(schema.leadMessages.createdAt))
-      .all();
-    return keep(rows).map(({ leadId: _leadId, ...m }) => ({ ...m, viaLeadId: null, from: record }));
-  }
-  const rows: ClientMessage[] = db
-    .select()
-    .from(schema.clientMessages)
-    .where(eq(schema.clientMessages.clientId, record.id))
-    .orderBy(asc(schema.clientMessages.createdAt))
-    .all();
-  return keep(rows).map(({ clientId: _clientId, ...m }) => ({ ...m, from: record }));
-}
-
-const tableOf = (m: PersonMessage) => m.from.type;
-
-/**
- * One person's thread, oldest first, each message once: all of the owner's
- * rows, and the chat rows (no emails, notes or unsent drafts) of every lead
- * whose chat it owns. The owner's copy of a doubled message is kept, filled
- * in from the other copy.
- */
-export function conversationMessages(record: ChatOwner): PersonMessage[] {
-  const [owner, ...leads] = conversationRecords(record);
-  return byTime(dedupeMessages([...rowsOf(owner), ...leads.flatMap((r) => rowsOf(r, { ownedChatOnly: true }))], tableOf));
-}
-
-/**
- * What a lead page shows: the lead's own rows (emails, notes, drafts) and,
- * when its client owns the chat, the client's WhatsApp / Messenger /
- * Instagram messages, each message once (the client's copy kept).
- */
-export function leadPageMessages(leadId: number): PersonMessage[] {
-  const own = rowsOf({ type: "lead", id: leadId });
-  const clientId = owningClientId(leadId);
-  if (!clientId) return own;
-  const clientChat = rowsOf({ type: "client", id: clientId }, { ownedChatOnly: true });
-  return byTime(dedupeMessages([...clientChat, ...own], tableOf));
 }
 
 /** Provider ids among these records' rows that are one of `ids`, for "already stored" checks. */

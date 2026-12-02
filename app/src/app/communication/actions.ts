@@ -5,16 +5,18 @@ import { z } from "zod";
 
 import { getCurrentMembership, requireUser } from "@/lib/auth";
 import {
-  getConversationThread,
+  conversationDetail,
+  markConversationRead,
+  tryMarkConversationRead,
   type ConversationDetail,
-} from "@/lib/conversations";
+  type ReplyChannel,
+} from "@/lib/conversation";
 import { setLeadStatus } from "@/lib/leads";
-import { sendReply, type ReplyChannel } from "@/lib/messaging/reply";
+import { sendReply } from "@/lib/messaging/reply";
 import {
   clearConversationDraft,
   retriageConversation,
 } from "@/lib/inbox/triagePipeline";
-import { markConversationRead, tryMarkConversationRead } from "@/lib/inbox/conversationReads";
 import {
   getEmailMessage,
   listThreadMessages,
@@ -176,7 +178,7 @@ export async function loadThreadAction(
     // Read time is taken before the thread loads: a message that lands during
     // the load is newer than the mark, so it stays unread until staff see it.
     const readAt = Date.now();
-    const detail = getConversationThread(kind, contactId);
+    const detail = conversationDetail({ type: kind, id: contactId });
     if (!detail) return { ok: false, error: "Conversation not found." };
     tryMarkConversationRead(kind, contactId, detail.messages[detail.messages.length - 1]?.channel ?? null, readAt);
     // No revalidate, as with email threads: the inbox clears the row in place.

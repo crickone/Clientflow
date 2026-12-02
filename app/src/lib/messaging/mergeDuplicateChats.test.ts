@@ -36,7 +36,7 @@ function runScript(apply: boolean): { status: number | null; out: string } {
 }
 
 (async () => {
-  const { conversationMessages } = await import("./conversationOwner");
+  const { conversationThread } = await import("@/lib/conversation");
   const { getDmTarget } = await import("@/lib/social/dm");
   let n = 0;
   const ok = (c: boolean, m: string) => {
@@ -101,7 +101,7 @@ function runScript(apply: boolean): { status: number | null; out: string } {
         client: db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, ids.client)).all(),
         solo: db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, ids.solo)).all(),
         elsewhere: db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, ids.elsewhere)).all(),
-        thread: conversationMessages({ type: "client", id: ids.client }).map((m) => `${m.direction}|${m.channel}|${m.content}`),
+        thread: conversationThread({ type: "client", id: ids.client }).map((m) => `${m.direction}|${m.channel}|${m.content}`),
         contacts: db.select().from(schema.socialContacts).all(),
         reads: db.select().from(schema.conversationReads).all(),
         tags: db.select().from(schema.conversationTags).all(),

@@ -62,13 +62,13 @@ const scratch = makeScratchTenant(SLUG);
 
 (async () => {
   const owner = await import("./conversationOwner");
-  const { listConversations, getConversationThread } = await import("@/lib/conversations");
+  const conv = await import("@/lib/conversation");
+  const { listConversations, conversationDetail } = conv;
   const { listInboxItems } = await import("@/lib/inbox/unified");
-  const reads = await import("@/lib/inbox/conversationReads");
   const q = await import("@/lib/dashboard/metrics/communicationQueries");
   const { setKey } = await import("@/lib/settings");
   const { sendWhatsApp } = await import("@/lib/whatsapp/send");
-  const { sendReply, lastInbound } = await import("./reply");
+  const { sendReply } = await import("./reply");
   const { syncLeadWhatsApp, recordPhoneSent } = await import("@/lib/whatsapp/history");
   const { clearConversationDraft } = await import("@/lib/inbox/triagePipeline");
   const { getDmTarget, recordDmEvent } = await import("@/lib/social/dm");
@@ -85,7 +85,7 @@ const scratch = makeScratchTenant(SLUG);
 
   try {
     await runWithTenant(scratch.tid, async () => {
-      setKey(reads.READ_TRACKING_KEY, now - 30 * 24 * H);
+      setKey(conv.READ_TRACKING_KEY, now - 30 * 24 * H);
       const chat = (i: number, dir: "inbound" | "outbound", id: string | null, text: string) => ({
         direction: dir,
         channel: "whatsapp" as const,
@@ -146,7 +146,7 @@ const scratch = makeScratchTenant(SLUG);
       const items = listInboxItems("sent-log").filter((i) => i.type === "conversation");
       ok(items.length === 3, "three conversation rows: the person, the lead with its own number, the numberless client");
 
-      const thread = getConversationThread("client", client.id)!;
+      const thread = conversationDetail({ type: "client", id: client.id })!;
       const texts = thread.messages.map((m) => m.content);
       ok(texts.filter((t) => t !== "ok").length === new Set(texts.filter((t) => t !== "ok")).size, "each message once in the thread");
       ok(texts.filter((t) => t === "ok").length === 2, "two alike id-less messages of the client stay two");
@@ -155,21 +155,21 @@ const scratch = makeScratchTenant(SLUG);
       const friday = thread.messages.find((m) => m.content === "See you Friday")!;
       ok(!!friday.media?.length && thread.aiCategory === "booking", "the lead copy's photo and AI read are kept");
       ok(new Set(thread.messages.map((m) => m.id)).size === thread.messages.length, "message ids do not collide");
-      const viaLead = getConversationThread("lead", linked.id)!;
+      const viaLead = conversationDetail({ type: "lead", id: linked.id })!;
       ok(viaLead.kind === "client" && viaLead.contactId === client.id, "opening the lead opens the client's conversation");
-      const bareThread = getConversationThread("client", bare.id)!;
+      const bareThread = conversationDetail({ type: "client", id: bare.id })!;
       ok(bareThread.canReply && bareThread.hasPhone, "a client with no number can be answered on its lead's number");
 
       // ── unread and the badge ──
-      ok(reads.countUnreadChats() === 3, "badge: the person once, plus the other two");
+      ok(conv.countUnreadChats() === 3, "badge: the person once, plus the other two");
       ok(mine[0].unread, "never opened: unread");
-      reads.markConversationRead("lead", linked.id, "whatsapp", now);
-      ok(reads.countUnreadChats() === 2, "a read under the lead counts for the client");
+      conv.markConversationRead("lead", linked.id, "whatsapp", now);
+      ok(conv.countUnreadChats() === 2, "a read under the lead counts for the client");
       ok(listConversations().find((c) => c.kind === "client" && c.contactId === client.id)!.unread === false, "the list agrees");
       ok(q.countUnreadInbox({ twoWayEmail: false }).chats === 2, "the nav badge agrees");
 
       // ── awaiting reply, the dashboard rows, the contacts list ──
-      const waiting = q.awaitingReply(10);
+      const waiting = conv.awaitingReply(10);
       ok(waiting.filter((w) => w.contactId === client.id && w.kind === "client").length === 1, "awaiting reply lists the person once, as the client");
       ok(!waiting.some((w) => w.kind === "lead" && w.contactId === linked.id), "never as the lead");
       ok(waiting.some((w) => w.kind === "lead" && w.contactId === own.id), "the lead with its own number is its own");
@@ -180,9 +180,9 @@ const scratch = makeScratchTenant(SLUG);
       ok(!!bareRow && bareRow.lastAt === now - 2 * H, "contacts: the numberless client's last activity is its lead's chat");
 
       // ── the lead page reads through ──
-      const page = owner.leadPageMessages(linked.id);
+      const page = conv.conversationThread({ type: "lead", id: linked.id }, { view: "leadPage" });
       ok(page.filter((m) => m.channel === "whatsapp" && !(m.aiGenerated && !m.sentAt)).length === 8 && page.some((m) => m.channel === "email") && page.some((m) => m.content === "Draft"), "the lead page shows the client's chat once, its own email and draft");
-      ok(owner.leadPageMessages(own.id).length === 1, "a lead with its own number shows its own chat");
+      ok(conv.conversationThread({ type: "lead", id: own.id }, { view: "leadPage" }).length === 1, "a lead with its own number shows its own chat");
 
       // ── writes land on the owner ──
       const clientCount = () => db.select().from(schema.clientMessages).where(eq(schema.clientMessages.clientId, client.id)).all().length;
@@ -223,7 +223,7 @@ const scratch = makeScratchTenant(SLUG);
       ok(touch != null && Date.parse(touch) >= now - 31 * 60_000, "list_leads: the last touch includes the client's chat");
 
       // ── B: replies go to the number that wrote ──
-      ok(lastInbound("lead", own.id)?.record.type === "lead", "the lead's latest message is on the lead");
+      ok(conv.replyTarget({ type: "lead", id: own.id }).record?.type === "lead", "the lead's latest message is on the lead");
       const ownReply = await sendReply({ subjectType: "lead", subjectId: own.id, text: "Yes, 10 to 2" });
       ok(ownReply.channel === "whatsapp" && sent.at(-1)!.to === "087 000 0006", "a reply to the lead goes to the lead's number");
       ok(db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, own.id)).all().length === 2, "and stays on the lead");
