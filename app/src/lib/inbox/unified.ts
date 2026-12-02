@@ -4,8 +4,7 @@ import { desc, eq, isNotNull, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { emailMessages } from "@/lib/db/schema";
-import { listConversations, type ConvTag } from "@/lib/conversations";
-import { chatBucket, inboxChannel } from "./chatFlags";
+import { chatBucket, inboxChannel, listConversations, type ConvTag } from "@/lib/conversation";
 import { listRecentClientEmails } from "@/lib/clientEmail";
 import { listStoredReviews } from "@/lib/google/business";
 import { cleanSnippet, decodeEntities, displaySender, inboundEmailBucket, inUnreadView, type InboxBucket } from "./emailDisplay";

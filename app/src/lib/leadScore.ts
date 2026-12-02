@@ -5,7 +5,8 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
 import { onLeadScored } from "@/lib/pipeline/stage";
 import { clientMessages, leadMessages, leads, pipelineStages } from "@/lib/db/schema";
-import { leadPageMessages, leadsOwnedByClients } from "@/lib/messaging/conversationOwner";
+import { leadsOwnedByClients } from "@/lib/messaging/conversationOwner";
+import { conversationThread } from "@/lib/conversation";
 import { CHAT_CHANNELS } from "@/lib/messaging/conversationOwnerModel";
 import { isImportedLeadSource } from "@/lib/leadImport";
 import { jevConfigured, jevDecide } from "@/lib/ai/jev";
@@ -31,8 +32,8 @@ function factsFor(tenantId: number, leadId: number): LeadFacts | null {
     .get();
   if (!row || row.lead.inboxOnly) return null;
   const l = row.lead;
-  // What the lead page shows: its own rows and its client's chat when the client owns it (lib/messaging/conversationOwner).
-  const msgs = runWithTenant(tenantId, () => leadPageMessages(leadId))
+  // What the lead page shows: its own rows and its client's chat when the client owns it (lib/conversation).
+  const msgs = runWithTenant(tenantId, () => conversationThread({ type: "lead", id: leadId }, { view: "leadPage" }))
     .slice(-30)
     // An unsent AI draft isn't something we said.
     .filter((m) => !(m.direction === "outbound" && m.aiGenerated && m.sentAt === null));

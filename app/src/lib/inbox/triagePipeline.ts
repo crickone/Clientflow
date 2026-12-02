@@ -1,6 +1,7 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
-import { conversationMessages, conversationRecords, soleOpenLinkedLead } from "@/lib/messaging/conversationOwner";
+import { conversationRecords, soleOpenLinkedLead } from "@/lib/messaging/conversationOwner";
+import { conversationThread } from "@/lib/conversation";
 
 import { db } from "@/lib/db";
 import { getCurrentTenant, runWithTenant } from "@/lib/db/tenant";
@@ -94,7 +95,7 @@ function gatherContext(
  * lib/messaging/conversationOwner), each once.
  */
 function recentHistory(ownerType: OwnerType, ownerId: number, excludeMessageId: number): TriageHistoryItem[] {
-  return conversationMessages({ type: ownerType, id: ownerId })
+  return conversationThread({ type: ownerType, id: ownerId })
     .slice(-8)
     .filter((r) => !(r.from.type === ownerType && r.from.id === ownerId && r.id === excludeMessageId))
     .slice(-7)
@@ -316,7 +317,7 @@ export async function retriageConversation(
   opts: { draftOnly?: boolean } = {},
 ): Promise<RunTriageOutcome | null> {
   // The latest inbound message on any record of the person's conversation; it is triaged where it is stored.
-  const msg = conversationMessages({ type: ownerType, id: ownerId })
+  const msg = conversationThread({ type: ownerType, id: ownerId })
     .filter((m) => m.direction === "inbound")
     .at(-1);
   if (!msg) return null;

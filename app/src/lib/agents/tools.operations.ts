@@ -8,7 +8,7 @@ import { clientActivity, listBookings } from "@/lib/attendance";
 import { activityCutoff } from "@/lib/clientVisits";
 import { listClients } from "@/lib/queries";
 import { sendWhatsApp } from "@/lib/whatsapp/send";
-import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
+import { tryMarkConversationRead } from "@/lib/conversation";
 import { tdb, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 

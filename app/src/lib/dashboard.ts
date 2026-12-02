@@ -19,7 +19,7 @@ import { moneyReceivedBetween } from "@/lib/money/received";
 import { connectionProblems } from "@/lib/facebook/health";
 import { stuckLeadCounts } from "@/lib/facebook/leadQueue";
 import { countLeadsInEntryStage } from "@/lib/leads";
-import { awaitingReply } from "@/lib/dashboard/metrics/communicationQueries";
+import { awaitingReply } from "@/lib/conversation";
 import { listStoredReviews } from "@/lib/google/business";
 import { dashboardKpis } from "@/lib/queries";
 import type { ClinicBriefSource } from "@/lib/dashboard/briefData";

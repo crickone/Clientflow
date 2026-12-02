@@ -4,7 +4,7 @@ import { and, desc, gte, like, ne, or, sql } from "drizzle-orm";
 import { fenceUntrusted, tdb, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
 import { clientMessages, clients, emailMessages, leadMessages, leads } from "@/lib/db/schema";
 import { sendClientEmail } from "@/lib/clientEmail";
-import { tryMarkConversationRead } from "@/lib/inbox/conversationReads";
+import { tryMarkConversationRead } from "@/lib/conversation";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import { DAY, clientName, findOneClient } from "@/lib/agents/toolLookups";
 

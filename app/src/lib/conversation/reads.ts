@@ -5,16 +5,15 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { readKey } from "@/lib/settings";
 import { conversationReads } from "@/lib/db/schema";
-import { chatBucket, inboxChannel } from "./chatFlags";
-import { inUnreadView } from "./emailDisplay";
-import { personMessagesSql, personReadsSql } from "@/lib/messaging/conversationOwner";
+import { conversationRecords, type ChatOwner } from "@/lib/messaging/conversationOwner";
+import { inboxChannel } from "./model";
 
 /**
  * Read markers for WhatsApp / Messenger / Instagram conversations (D6). Staff
- * opening a conversation in the inbox, or replying to it, writes `read_at`;
- * lib/inbox/chatFlags decides unread from it. Keyed like conversation_tags
- * (lead or client, id) plus the channel; a conversation's read time is the
- * latest across its channels, since the inbox shows one row per person.
+ * opening a conversation in the inbox, or replying to it, writes `read_at`.
+ * Keyed like conversation_tags (lead or client, id) plus the channel; a
+ * conversation's read time is the latest across its channels and its records
+ * (a read under a lead whose chat its client owns counts for the client).
  */
 
 type Kind = "lead" | "client";
@@ -69,34 +68,13 @@ export function readMarkers(): Map<string, number> {
   return new Map(rows.map((r) => [`${r.ownerType}:${r.ownerId}`, Number(r.at)]));
 }
 
-/**
- * Chats the inbox's Unread view lists: the latest inbound message is newer
- * than the read marker (the same rule as chatFlags().unread), and the chat is
- * in the people pile (chatBucket, from the latest inbound message's AI
- * category, so spam is left out). One person is one chat (a lead whose chat
- * its client owns counts for the client, lib/messaging/conversationOwner). The unread test runs in SQL, so
- * only unread chats leave the database and the nav badge never loads the
- * message list.
- */
-export function countUnreadChats(): number {
-  const since = readTrackingStartedAt();
-  const rows = db.all<{ cat: string | null }>(sql`
-    WITH pm AS (${personMessagesSql()}),
-    inbound AS (
-      SELECT kind, owner_id, ai_category, created_at, src,
-             row_number() OVER (PARTITION BY kind, owner_id ORDER BY created_at DESC, src = 'client' DESC, id DESC) AS rn
-      FROM pm WHERE direction = 'inbound'
-    ),
-    reads AS (
-      SELECT kind, owner_id, max(read_at) AS read_at FROM (${personReadsSql()}) GROUP BY kind, owner_id
-    )
-    SELECT i.ai_category AS cat
-    FROM inbound i
-    LEFT JOIN reads r ON r.kind = i.kind AND r.owner_id = i.owner_id
-    WHERE i.rn = 1
-      AND ((i.kind = 'lead' AND EXISTS (SELECT 1 FROM leads o WHERE o.id = i.owner_id))
-        OR (i.kind = 'client' AND EXISTS (SELECT 1 FROM clients o WHERE o.id = i.owner_id)))
-      AND i.created_at > max(coalesce(r.read_at, 0), ${since})
-  `);
-  return rows.filter((r) => inUnreadView({ unread: true, bucket: chatBucket(r.cat) })).length;
+/** The latest read time across these records, or null when none was ever opened. */
+export function latestRead(records: ChatOwner[], markers: Map<string, number> = readMarkers()): number | null {
+  const times = records.map((r) => markers.get(`${r.type}:${r.id}`)).filter((t): t is number => t != null);
+  return times.length ? Math.max(...times) : null;
+}
+
+/** The latest read time of the conversation this record belongs to. */
+export function conversationReadAt(record: ChatOwner): number | null {
+  return latestRead(conversationRecords(record));
 }

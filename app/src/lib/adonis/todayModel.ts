@@ -7,9 +7,9 @@ import { dublinDay } from "@/lib/cashModel";
 import { dublinToMs } from "@/lib/remindersModel";
 
 export type TodayCounts = {
-  /** Lead conversations (WhatsApp, Messenger, Instagram) whose latest message came in. Inbox-only DM chats are messages, not leads: left out. */
+  /** Lead conversations that owe a reply (lib/conversation: the last real message came in). Inbox-only DM chats are messages, not leads: left out. */
   leadsWaiting: number;
-  /** Conversations whose latest inbound message has an AI draft waiting (drafted or held). */
+  /** Conversations with a suggested reply waiting (lib/conversation; only while a reply is owed). */
   draftsToApprove: number;
   /** Paid offer and voucher orders since Monday; null for staff who are not admins. */
   salesCents: number | null;
@@ -25,12 +25,12 @@ export function weekStartDublin(now: number): number {
   return dublinToMs(monday, "00:00");
 }
 
-export function countInbox(rows: { kind: "lead" | "client"; lastDirection: string; aiDraftWaiting: boolean; inboxOnly: boolean }[]): {
+export function countInbox(rows: { kind: "lead" | "client"; needsReply: boolean; aiDraftWaiting: boolean; inboxOnly: boolean }[]): {
   leadsWaiting: number;
   draftsToApprove: number;
 } {
   return {
-    leadsWaiting: rows.filter((r) => r.kind === "lead" && !r.inboxOnly && r.lastDirection === "inbound").length,
+    leadsWaiting: rows.filter((r) => r.kind === "lead" && !r.inboxOnly && r.needsReply).length,
     draftsToApprove: rows.filter((r) => r.aiDraftWaiting).length,
   };
 }
