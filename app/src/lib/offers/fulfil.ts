@@ -24,6 +24,7 @@ import type { CheckoutSession } from "@/lib/stripe/api";
 import { expiryFor, formatEur, formatUseByDate, splitPrice } from "./model";
 import { refundPlan } from "./refundModel";
 import { getOffer, getOrder, orderForPaymentIntent, orderForSession, setOrderStatus } from "./store";
+import { checkoutBuyerName } from "./buyerName";
 
 /**
  * A paid Stripe Checkout becomes, in the business's own records:
@@ -65,7 +66,7 @@ export async function fulfilCheckout(
     const offer = getOffer(order.offerId);
     const details = session.customer_details ?? {};
     const email = (details.email ?? "").trim().toLowerCase() || null;
-    const fullName = (details.name ?? "").trim();
+    const fullName = checkoutBuyerName(session);
     const phone = (details.phone ?? "").trim();
     const { firstName, lastName } = splitFullName(fullName);
 
@@ -292,7 +293,7 @@ export async function recoverAbandonedCheckout(tenantId: number, session: Checko
         offerId: offer.id,
         campaignId: campaign?.id ?? null,
         campaign: campaign?.name ?? offer.title,
-        person: { fullName: (details.name ?? "").trim() || null, email, phone },
+        person: { fullName: checkoutBuyerName(session) || null, email, phone },
         notes: `Started checkout for ${offer.title} (${formatEur(order.amountCents)}) but did not pay.`,
         arrival: parseArrival(order.arrival),
       });

@@ -156,6 +156,8 @@ export interface CheckoutSession {
   client_reference_id?: string | null;
   metadata?: Record<string, string>;
   customer_details?: { email?: string | null; name?: string | null; phone?: string | null } | null;
+  /** Fields the session asked for itself (the offer checkout's "Full name", lib/offers/buyerName). */
+  custom_fields?: { key?: string | null; text?: { value?: string | null } | null }[] | null;
 }
 
 export function createCheckoutSession(account: string, params: Record<string, unknown>, idempotencyKey: string): Promise<StripeResult<CheckoutSession>> {

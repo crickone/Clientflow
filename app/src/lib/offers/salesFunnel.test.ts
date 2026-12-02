@@ -145,6 +145,26 @@ const requireLocal = createRequire(import.meta.url);
       await buy("cs_maeve", "maeve@example.ie");
       assert.equal(tdb.select().from(schema.leads).where(sql`lower(${schema.leads.email}) = 'maeve@example.ie'`).all().length, 1, "the checkout card is the buyer's card");
 
+      // ── a payment that passes no name (Klarna) takes the typed "Full name" ──
+      {
+        const o = store.createPendingOrder(offer, "acct_1", null);
+        store.setOrderSession(o.id, "cs_klarna_1");
+        const r = await fulfil.fulfilCheckout(tid, "acct_1", {
+          id: "cs_klarna_1",
+          client_reference_id: String(o.id),
+          payment_status: "paid",
+          amount_total: 6400,
+          currency: "eur",
+          payment_intent: "pi_cs_klarna_1",
+          customer_details: { email: "klarna@example.ie", name: null, phone: "0870000009" },
+          custom_fields: [{ key: "fullname", text: { value: "Kay Example" } }],
+        } as never);
+        assert.equal(r.status, "fulfilled");
+        const buyer = tdb.select().from(schema.clients).where(eq(schema.clients.email, "klarna@example.ie")).get();
+        assert.equal(buyer?.firstName, "Kay", "the typed first name, not Online");
+        assert.equal(buyer?.lastName, "Example", "and the typed last name");
+      }
+
       // ── a sale keeps its ad credit on a return visit ──
       // Came from the ad, did not pay; came back through the follow-up email (no tags) and paid.
       const first = store.createPendingOrder(offer, "acct_1", { source: "facebook", medium: "paid", campaign: META, click: "facebook", landing: "/c/black-friday" });

@@ -9,6 +9,7 @@ import type { Arrival } from "@/lib/arrival";
 import type { CheckoutClaim } from "./checkoutToken";
 import { queueFunnelEvent, rememberCheckoutContext } from "@/lib/facebook/capi";
 import type { AdContext, Person } from "@/lib/facebook/capiModel";
+import { NAME_FIELD } from "./buyerName";
 
 /**
  * Open a Stripe Checkout page for one offer, on the business's own connected
@@ -72,6 +73,8 @@ export async function startCheckout(
         metadata: meta,
         payment_intent_data: { metadata: meta, description: `${offer.title} (${formatEur(offer.priceCents)})` },
         phone_number_collection: { enabled: true },
+        // Some ways to pay (Klarna) pass no name, so the page asks for one (lib/offers/buyerName).
+        custom_fields: [NAME_FIELD],
         customer_creation: "always",
         custom_text: { submit: { message: termsLine } },
         expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
