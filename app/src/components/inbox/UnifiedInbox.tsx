@@ -590,7 +590,16 @@ export function UnifiedInbox({
                   focusReplyToken={replyToken}
                   onLoaded={() => patch(openItem.key, { unread: false })}
                   onSent={(text, channel) =>
-                    patch(openItem.key, { snippet: `You: ${text}`, outbound: true, at: Date.now(), unread: false, needsReply: false, channel })
+                    // Answered: no reply owed, so no priority either (lib/conversation).
+                    patch(openItem.key, {
+                      snippet: `You: ${text}`,
+                      outbound: true,
+                      at: Date.now(),
+                      unread: false,
+                      needsReply: false,
+                      channel,
+                      conv: openItem.conv ? { ...openItem.conv, aiPriority: null } : null,
+                    })
                   }
                 />
               ) : (
