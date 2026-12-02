@@ -87,6 +87,16 @@ export default async function ClientProfilePage(props: { searchParams: Promise<{
         </Card>
       </Link>
 
+      <Link href="/app/concierge">
+        <Card style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>Member assistant</div>
+            <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>24/7 answers on your credits, bookings, receipts and recovery</div>
+          </div>
+          <ChevronRight size={18} style={{ color: "var(--text-tertiary)" }} />
+        </Card>
+      </Link>
+
       <Link href="/app/receipts">
         <Card style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ flex: 1 }}>

@@ -1,0 +1,185 @@
+import { checkClinicalGuardrail } from "@/lib/adonis/autonomyPolicy";
+import type { ReadinessSnapshot } from "@/lib/wearables/readiness";
+import type { MemberPackageSummary } from "./biometricCoach";
+
+export interface ConciergeContext {
+  businessName: string;
+  firstName: string;
+  membership: {
+    name: string;
+    status: string;
+    priceEur: string;
+    nextBillingDate: string | null;
+  } | null;
+  packages: MemberPackageSummary[];
+  nextClass: {
+    name: string;
+    date: string;
+    startTime: string;
+  } | null;
+  readiness: ReadinessSnapshot | null;
+  latestScan: {
+    dateLabel: string;
+    weightKg?: number;
+    smmKg?: number;
+    pbfPct?: number;
+  } | null;
+  weekAttended: number;
+  weekBooked: number;
+}
+
+export interface ConciergeReply {
+  intent:
+    | "clinical_guardrail"
+    | "credits"
+    | "membership"
+    | "schedule"
+    | "biometrics"
+    | "receipts"
+    | "overview";
+  answer: string;
+  links: Array<{ label: string; href: string }>;
+}
+
+/**
+ * Deterministic, tenant-and-client-isolated 24/7 member concierge.
+ * Strictly reads ONLY the authenticated member's own context and enforces
+ * deterministic clinical safety guardrails before answering.
+ */
+export function answerMemberConcierge(
+  question: string,
+  ctx: ConciergeContext,
+): ConciergeReply {
+  const q = (question ?? "").trim();
+
+  // 1. Clinical safety guardrail ALWAYS runs first.
+  if (checkClinicalGuardrail(q).flagged || /\b(injury|pain|dizzy|faint|pregnant|doctor|gp|symptom|medication)\b/i.test(q)) {
+    return {
+      intent: "clinical_guardrail",
+      answer: `I cannot give medical or clinical advice. Please speak directly with your coach at ${ctx.businessName} or your GP — and if you are experiencing urgent symptoms, seek medical care straight away.`,
+      links: [{ label: "View your profile", href: "/app/profile" }],
+    };
+  }
+
+  // 2. Package credits & balances
+  if (/\b(credit|credits|session|sessions|pack|package|bundle|left|remaining|balance|expire|expiry)\b/i.test(q)) {
+    const active = ctx.packages.filter((p) => p.remainingSessions > 0);
+    if (active.length === 0) {
+      return {
+        intent: "credits",
+        answer: ctx.membership
+          ? `You do not have separate prepaid session packs right now, and your ${ctx.membership.name} membership is ${ctx.membership.status}.`
+          : `You have no active prepaid session packs on file right now. Speak with ${ctx.businessName} or check the timetable for available sessions.`,
+        links: [
+          { label: "Membership", href: "/app/membership" },
+          { label: "Book a session", href: "/app/timetable" },
+        ],
+      };
+    }
+    const list = active
+      .map(
+        (p) =>
+          `${p.name}: ${p.remainingSessions} of ${p.totalSessions} left (valid until ${p.expiryDate})`,
+      )
+      .join("; ");
+    return {
+      intent: "credits",
+      answer: `Your active session credits — ${list}.`,
+      links: [{ label: "Book a session", href: "/app/timetable" }],
+    };
+  }
+
+  // 3. Bookings, classes, reschedule, cancel
+  if (/\b(book|booking|class|classes|next|schedule|timetable|reschedule|cancel|move|slot|appointment)\b/i.test(q)) {
+    const nextLine = ctx.nextClass
+      ? `Your next booked session is ${ctx.nextClass.name} on ${ctx.nextClass.date} at ${ctx.nextClass.startTime}.`
+      : "You do not have an upcoming class booked yet.";
+    const weekLine =
+      ctx.weekBooked > 0 ? ` This week: ${ctx.weekAttended} of ${ctx.weekBooked} attended.` : "";
+    return {
+      intent: "schedule",
+      answer: `${nextLine}${weekLine} You can book, cancel or switch times directly from the timetable.`,
+      links: [{ label: "Open timetable", href: "/app/timetable" }],
+    };
+  }
+
+  // 4. Membership & billing
+  if (/\b(membership|plan|billing|renew|renewal|subscription|payment|price|cost)\b/i.test(q)) {
+    if (!ctx.membership) {
+      return {
+        intent: "membership",
+        answer: `You do not have an active recurring membership linked to your account right now. Message ${ctx.businessName} if you would like to activate one.`,
+        links: [{ label: "Membership details", href: "/app/membership" }],
+      };
+    }
+    const nextBill = ctx.membership.nextBillingDate
+      ? ` Next billing date: ${ctx.membership.nextBillingDate}.`
+      : "";
+    return {
+      intent: "membership",
+      answer: `Your current plan is ${ctx.membership.name} (${ctx.membership.priceEur}, status: ${ctx.membership.status}).${nextBill}`,
+      links: [
+        { label: "Manage membership", href: "/app/membership" },
+        { label: "Receipts", href: "/app/receipts" },
+      ],
+    };
+  }
+
+  // 5. Receipts / insurance / tax relief
+  if (/\b(receipt|receipts|invoice|insurance|tax|claim|download|pdf)\b/i.test(q)) {
+    return {
+      intent: "receipts",
+      answer: "All of your numbered payment receipts are ready to download as PDFs or a ZIP archive for insurance claims and tax relief.",
+      links: [{ label: "Open receipts", href: "/app/receipts" }],
+    };
+  }
+
+  // 6. Wearable readiness & InBody scans
+  if (/\b(readiness|recovery|sleep|hrv|wearable|oura|whoop|garmin|inbody|scan|muscle|body fat|weight|progress)\b/i.test(q)) {
+    const parts: string[] = [];
+    if (ctx.readiness) {
+      parts.push(
+        `Readiness is ${ctx.readiness.score}/100 (${ctx.readiness.label.toLowerCase()}). ${ctx.readiness.cue}`,
+      );
+    }
+    if (ctx.latestScan) {
+      const scanBits: string[] = [];
+      if (ctx.latestScan.weightKg !== undefined) scanBits.push(`${ctx.latestScan.weightKg} kg`);
+      if (ctx.latestScan.smmKg !== undefined) scanBits.push(`${ctx.latestScan.smmKg} kg muscle`);
+      if (ctx.latestScan.pbfPct !== undefined) scanBits.push(`${ctx.latestScan.pbfPct}% body fat`);
+      if (scanBits.length > 0) {
+        parts.push(`Latest InBody (${ctx.latestScan.dateLabel}): ${scanBits.join(", ")}.`);
+      }
+    }
+    return {
+      intent: "biometrics",
+      answer:
+        parts.length > 0
+          ? parts.join(" ")
+          : "No synced wearable or InBody scan data yet. Connect your wearable in Profile or step on the InBody scanner on your next visit.",
+      links: [
+        { label: "View progress", href: "/app/progress" },
+        { label: "Body scans", href: "/app/body" },
+      ],
+    };
+  }
+
+  // Default helpful overview
+  const summaryBits: string[] = [];
+  if (ctx.nextClass) summaryBits.push(`next session is ${ctx.nextClass.name} (${ctx.nextClass.date} ${ctx.nextClass.startTime})`);
+  if (ctx.membership) summaryBits.push(`plan is ${ctx.membership.name}`);
+  const activeCount = ctx.packages.reduce((s, p) => s + Math.max(0, p.remainingSessions), 0);
+  if (activeCount > 0) summaryBits.push(`${activeCount} prepaid session credit${activeCount === 1 ? "" : "s"} available`);
+
+  return {
+    intent: "overview",
+    answer:
+      summaryBits.length > 0
+        ? `Hi ${ctx.firstName || "there"} — ${summaryBits.join(", ")}. Ask me about your remaining credits, next booking, membership, receipts or recovery stats.`
+        : `Hi ${ctx.firstName || "there"} — ask me about your bookings, session credits, membership, receipts, InBody scans or wearable recovery anytime.`,
+    links: [
+      { label: "Timetable", href: "/app/timetable" },
+      { label: "Progress", href: "/app/progress" },
+    ],
+  };
+}

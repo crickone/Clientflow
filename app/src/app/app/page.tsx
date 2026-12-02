@@ -1,4 +1,10 @@
+import { and, eq } from "drizzle-orm";
+
 import { memberCheckin } from "@/lib/checkins";
+import { db } from "@/lib/db";
+import { packages } from "@/lib/db/schema";
+import { buildBiometricRecommendations } from "@/lib/clientapp/biometricCoach";
+import { BiometricActionsCard } from "@/components/clientapp/BiometricActionsCard";
 import { memberHabits } from "@/lib/habits";
 import { WEEKDAYS } from "@/lib/memberChoicesModel";
 
@@ -93,6 +99,24 @@ export default async function ClientHome() {
   const devices = connectionsFor(tenantId, clientId);
   const readiness = devices.length > 0 ? buildReadinessSnapshot(recentDays(tenantId, clientId, 7)) : null;
   const deviceLabel = devices.length === 1 ? PROVIDER_NAME[devices[0].provider] : devices.length > 1 ? "Wearables" : undefined;
+  const activePkgs = db
+    .select()
+    .from(packages)
+    .where(and(eq(packages.clientId, clientId), eq(packages.isActive, true)))
+    .all()
+    .map((p) => ({
+      id: p.id,
+      name: p.packageName,
+      remainingSessions: Math.max(0, p.totalSessions - p.sessionsUsed),
+      totalSessions: p.totalSessions,
+      expiryDate: p.expiryDate,
+    }));
+  const actionCues = buildBiometricRecommendations({
+    readiness,
+    packages: activePkgs,
+    hasBookedToday: Boolean(next && next.date === todayIso()),
+    todayIso: todayIso(),
+  });
   const dateLine = new Date(now).toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Dublin" });
 
   return (
@@ -120,6 +144,8 @@ export default async function ClientHome() {
           href="/app/progress#biometrics"
         />
       )}
+
+      {actionCues.length > 0 && <BiometricActionsCard cues={actionCues} />}
 
       <HomeButtons buttons={buttons} />
 
