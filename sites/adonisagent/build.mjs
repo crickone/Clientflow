@@ -11,11 +11,10 @@ const assets = join(here, 'assets');
 mkdirSync(join(output, 'assets'), { recursive: true });
 mkdirSync(assets, { recursive: true });
 
-// Vendor the same 3 ADONIS chrome faces used by app/ and admin/.
+// Vendor the same ADONIS chrome faces (Geist + Geist Mono) used by app/ and admin/.
 for (const [source, target] of [
-  ['inter-tight-400-700-normal.woff2', 'inter-tight.woff2'],
-  ['inter-400-700-normal.woff2', 'inter.woff2'],
-  ['space-mono-400-normal.woff2', 'space-mono.woff2'],
+  ['geist-300-800-normal.woff2', 'geist.woff2'],
+  ['geist-mono-400-700-normal.woff2', 'geist-mono.woff2'],
 ]) {
   copyFileSync(join(vendoredFonts, source), join(assets, target));
   copyFileSync(join(assets, target), join(output, 'assets', target));

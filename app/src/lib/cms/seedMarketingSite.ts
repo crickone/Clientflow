@@ -54,7 +54,8 @@ const SITE_NAME = "AdonisAgent";
 // rev 10 (2026-12-02): unified ADONIS Obsidian + Clinical Cobalt redesign,
 //   vendored Inter Tight/Inter/Space Mono, single-agent copy (retiring old
 //   "Three specialists" & Greek-key sculpture), hero business prefill bar.
-const MARKETING_SITE_REV = 10;
+// rev 11 (2026-12-02): switch ADONIS system typography to Geist + Geist Mono.
+const MARKETING_SITE_REV = 11;
 const REV_KEY = "marketing_site_rev";
 
 /**

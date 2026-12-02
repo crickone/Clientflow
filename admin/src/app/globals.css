@@ -3,6 +3,7 @@
 /* ----------------------------------------------------------------------- */
 
 :root {
+  --font-heading: var(--font-body);
   --bg: #0B0C0E;
   --surface-1: #131519;
   --surface-2: #1A1D23;
@@ -124,7 +125,6 @@ body {
   font-family: var(--font-body), -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-feature-settings: "ss01", "ss02", "cv11";
   letter-spacing: -0.011em;
   min-height: 100vh;
 }

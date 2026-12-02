@@ -1,19 +1,19 @@
 @font-face {
   font-family: "Adonis Display";
-  src: url("/sites/adonisagent/assets/inter-tight.woff2") format("woff2");
-  font-weight: 400 700;
+  src: url("/sites/adonisagent/assets/geist.woff2") format("woff2");
+  font-weight: 300 800;
   font-display: swap;
 }
 @font-face {
   font-family: "Adonis Body";
-  src: url("/sites/adonisagent/assets/inter.woff2") format("woff2");
-  font-weight: 400 700;
+  src: url("/sites/adonisagent/assets/geist.woff2") format("woff2");
+  font-weight: 300 800;
   font-display: swap;
 }
 @font-face {
   font-family: "Adonis Mono";
-  src: url("/sites/adonisagent/assets/space-mono.woff2") format("woff2");
-  font-weight: 400;
+  src: url("/sites/adonisagent/assets/geist-mono.woff2") format("woff2");
+  font-weight: 400 700;
   font-display: swap;
 }
 

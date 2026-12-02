@@ -2,7 +2,14 @@ import localFont from "next/font/local";
 
 // Scoped design faces for Content Studio previews (ImageDesigner, PreviewStage)
 // and the Content Studio font picker in /settings/branding. Kept out of root
-// layout.tsx so everyday operational routes load only the 3 chrome faces.
+// layout.tsx so everyday operational routes load only the 2 Geist chrome faces.
+
+export const inter = localFont({
+  src: "./fonts/google/inter-400-700-normal.woff2",
+  weight: "400 700",
+  display: "swap",
+  variable: "--font-inter",
+});
 
 export const hanken = localFont({
   src: "./fonts/google/hanken-grotesk-300-700-normal.woff2",
@@ -73,4 +80,4 @@ export const bebasNeue = localFont({
   variable: "--font-bebas",
 });
 
-export const STUDIO_FONT_VARS = `${hanken.variable} ${familjen.variable} ${nebula.variable} ${nebulaHollow.variable} ${preon.variable} ${clashDisplay.variable} ${manrope.variable} ${spaceGrotesk.variable} ${playfairDisplay.variable} ${bebasNeue.variable}`;
+export const STUDIO_FONT_VARS = `${inter.variable} ${hanken.variable} ${familjen.variable} ${nebula.variable} ${nebulaHollow.variable} ${preon.variable} ${clashDisplay.variable} ${manrope.variable} ${spaceGrotesk.variable} ${playfairDisplay.variable} ${bebasNeue.variable}`;

@@ -189,7 +189,7 @@ export function themeForPreset(
  * the document (see app/fonts.ts). Choosing one repoints `--font-heading`.
  */
 export const HEADING_FONTS: { id: string; label: string; cssVar: string }[] = [
-  { id: "helvetica-now", label: "Inter Tight", cssVar: "--font-display" },
+  { id: "helvetica-now", label: "Geist (Default)", cssVar: "--font-display" },
   { id: "preon", label: "Preon (Adonis)", cssVar: "--font-preon" },
   { id: "space-grotesk", label: "Space Grotesk", cssVar: "--font-space-grotesk" },
   { id: "familjen", label: "Familjen Grotesk", cssVar: "--font-familjen" },
@@ -312,7 +312,7 @@ function contrastRatioRgb(a: RGB, b: RGB): number {
 }
 
 function headingFontStack(headingFont?: string): string {
-  return `var(${headingCssVar(headingFont ?? DEFAULT_HEADING_FONT)}), var(--font-inter-tight), var(--font-inter), sans-serif`;
+  return `var(${headingCssVar(headingFont ?? DEFAULT_HEADING_FONT)}), var(--font-geist), sans-serif`;
 }
 
 /** Hand-tuned ADONIS chrome palettes (Obsidian dark + Daylight light). */

@@ -12,9 +12,9 @@
   --day-col-min: 380px;
   --month-col-min: 240px;
   --app-topbar-h: 56px;
-  /* 3-role ADONIS chrome typography (vendored via app/fonts.ts). */
-  --font-body: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-display: var(--font-inter-tight), "Inter Tight", var(--font-inter), -apple-system, BlinkMacSystemFont, sans-serif;
+  /* ADONIS chrome typography (Geist + Geist Mono, vendored via app/fonts.ts). */
+  --font-body: var(--font-geist), "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: var(--font-geist), "Geist", -apple-system, BlinkMacSystemFont, sans-serif;
   /* Backward-compatible alias for existing display selectors. */
   --font-helvetica-now: var(--font-display);
   --font-heading: var(--font-display);
@@ -172,7 +172,6 @@ body {
   font-family: var(--font-body), -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-feature-settings: "ss01", "ss02", "cv11";
   letter-spacing: -0.011em;
   min-height: 100vh;
 }
