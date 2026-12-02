@@ -30,7 +30,7 @@ export interface LeadMetricInput {
   createdAt: number; // epoch ms
   updatedAt: number; // epoch ms
   role: StageRole | null;
-  firstContactAt: number | null; // epoch ms of first *sent* outbound, or null
+  firstContactAt: number | null; // epoch ms of first contact (lib/firstContact), or null
   /** Imported with nobody to chase here (firstContact importedNotChased): never "uncontacted" and not a speed-to-lead sample. */
   imported?: boolean;
 }
