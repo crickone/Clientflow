@@ -1,13 +1,11 @@
 import "server-only";
 
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
 import { onLeadScored } from "@/lib/pipeline/stage";
-import { clientMessages, leadMessages, leads, pipelineStages } from "@/lib/db/schema";
-import { leadsOwnedByClients } from "@/lib/messaging/conversationOwner";
-import { conversationThread } from "@/lib/conversation";
-import { CHAT_CHANNELS } from "@/lib/messaging/conversationOwnerModel";
+import { leads, pipelineStages } from "@/lib/db/schema";
+import { conversationThread, lastMessageTimes } from "@/lib/conversation";
 import { isImportedLeadSource } from "@/lib/leadImport";
 import { jevConfigured, jevDecide } from "@/lib/ai/jev";
 import { LEAD_SCORE_QUESTIONS, leadScoreState, readLeadScore, scoreDue, type LeadFacts, type LeadScore } from "@/lib/leadScoreModel";
@@ -79,35 +77,16 @@ export async function scoreLead(tenantId: number, leadId: number, timeoutMs = 80
 export async function scoreLeadsIfDue(tenantId: number): Promise<number> {
   if (!jevConfigured()) return 0;
   const tdb = getTenantDbById(tenantId);
-  const lastMsg = tdb
-    .select({ leadId: leadMessages.leadId, at: sql<number>`max(${leadMessages.createdAt})`.as("last_msg_at") })
-    .from(leadMessages)
-    .groupBy(leadMessages.leadId)
-    .as("last_msg");
-  // A reply: an imported lead is scored once they reply. The import's own
-  // follow-ups are outbound, so the first WhatsApp of a flow does not count.
-  const lastInbound = tdb
-    .select({ leadId: leadMessages.leadId, at: sql<number>`max(${leadMessages.createdAt})`.as("last_in_at") })
-    .from(leadMessages)
-    .where(eq(leadMessages.direction, "inbound"))
-    .groupBy(leadMessages.leadId)
-    .as("last_in");
-  const clientChat = clientChatTimes(tenantId);
+  // Its own messages, and its client's chat when the client owns it (lib/conversation lastMessageTimes).
+  const times = runWithTenant(tenantId, () => lastMessageTimes().lead);
   const rows = tdb
-    .select({ id: leads.id, source: leads.source, scoredAt: leads.leadScoredAt, updatedAt: leads.updatedAt, clientId: leads.clientId, role: pipelineStages.role, lastMsgAt: lastMsg.at, lastInboundAt: lastInbound.at })
+    .select({ id: leads.id, source: leads.source, scoredAt: leads.leadScoredAt, updatedAt: leads.updatedAt, clientId: leads.clientId, role: pipelineStages.role })
     .from(leads)
     .leftJoin(pipelineStages, eq(pipelineStages.id, leads.stageId))
-    .leftJoin(lastMsg, eq(lastMsg.leadId, leads.id))
-    .leftJoin(lastInbound, eq(lastInbound.leadId, leads.id))
     // An Inbox-only conversation is not a lead: not scored until someone adds them.
     .where(eq(leads.inboxOnly, false))
     .all()
-    .map((r) => {
-      const c = clientChat.get(r.id);
-      if (!c) return r;
-      const max = (a: number | null, b: number | null) => (a == null ? b : b == null ? a : Math.max(a, b));
-      return { ...r, lastMsgAt: max(r.lastMsgAt == null ? null : Number(r.lastMsgAt), c.lastMsgAt), lastInboundAt: max(r.lastInboundAt == null ? null : Number(r.lastInboundAt), c.lastInboundAt) };
-    });
+    .map((r) => ({ ...r, lastMsgAt: times.get(r.id)?.at ?? null, lastInboundAt: times.get(r.id)?.inboundAt ?? null }));
   const now = Date.now();
   const due = rows
     .filter((r) => scoreDue({ scoredAt: r.scoredAt, lastActivity: Math.max(r.updatedAt.getTime(), Number(r.lastMsgAt) || 0), stageRole: r.role ?? null, isClient: r.clientId !== null, importedUntouched: isImportedLeadSource(r.source) && !r.lastInboundAt }, now))
@@ -121,35 +100,6 @@ export async function scoreLeadsIfDue(tenantId: number): Promise<number> {
     n += done.filter(Boolean).length;
   }
   return n;
-}
-
-/**
- * A lead whose chat its client owns (lib/messaging/conversationOwner): its
- * client's chat messages count as its activity and its replies too.
- */
-function clientChatTimes(tenantId: number): Map<number, { lastMsgAt: number; lastInboundAt: number | null }> {
-  return runWithTenant(tenantId, () => {
-    const owned = leadsOwnedByClients();
-    const clientIds = [...new Set(owned.values())];
-    const out = new Map<number, { lastMsgAt: number; lastInboundAt: number | null }>();
-    if (!clientIds.length) return out;
-    const rows = getTenantDbById(tenantId)
-      .select({
-        clientId: clientMessages.clientId,
-        at: sql<number>`max(${clientMessages.createdAt})`,
-        inAt: sql<number | null>`max(case when ${clientMessages.direction} = 'inbound' then ${clientMessages.createdAt} end)`,
-      })
-      .from(clientMessages)
-      .where(and(inArray(clientMessages.clientId, clientIds), inArray(clientMessages.channel, [...CHAT_CHANNELS])))
-      .groupBy(clientMessages.clientId)
-      .all();
-    const byClient = new Map(rows.map((r) => [r.clientId, { lastMsgAt: Number(r.at), lastInboundAt: r.inAt == null ? null : Number(r.inAt) }]));
-    for (const [leadId, clientId] of owned) {
-      const t = byClient.get(clientId);
-      if (t) out.set(leadId, t);
-    }
-    return out;
-  });
 }
 
 /** Scores for a set of leads, for Adonis's lead tools. */
