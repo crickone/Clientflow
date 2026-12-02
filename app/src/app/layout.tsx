@@ -63,21 +63,7 @@ import "@/lib/voice/runner";
 import "@/lib/dispatch/ticker";
 // Hourly health snapshots + platform alert sync for the console (Tier 1).
 import "@/lib/platform/healthScheduler";
-import {
-  bebasNeue,
-  body,
-  clashDisplay,
-  familjen,
-  heading,
-  inter, interTight,
-  manrope,
-  mono,
-  nebula,
-  nebulaHollow,
-  playfairDisplay,
-  spaceGrotesk,
-  preon,
-} from "./fonts";
+import { CHROME_FONT_VARS } from "./fonts";
 import "./globals.css";
 
 // The platform's own icon, for the admin screens. Set here rather than as an
@@ -117,7 +103,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export const dynamic = "force-dynamic";
 
-const FONT_VARS = `${body.variable} ${mono.variable} ${heading.variable} ${familjen.variable} ${nebula.variable} ${nebulaHollow.variable} ${clashDisplay.variable} ${inter.variable} ${interTight.variable} ${manrope.variable} ${spaceGrotesk.variable} ${playfairDisplay.variable} ${bebasNeue.variable} ${preon.variable}`;
+const FONT_VARS = CHROME_FONT_VARS;
 
 export default async function RootLayout({
   children,

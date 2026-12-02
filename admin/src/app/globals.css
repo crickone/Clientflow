@@ -1,45 +1,51 @@
 /* ----------------------------------------------------------------------- */
-/*  AdonisAgent Platform (admin) — ported from the main app's design system.  */
-/*  Dark-premium charcoal canvas, elevated surfaces, glowing orange accent.  */
-/*  Token-driven so the whole admin re-skins from :root.                     */
+/*  ADONIS Platform (admin) — Obsidian default + Daylight + Clinical Cobalt */
 /* ----------------------------------------------------------------------- */
 
 :root {
-  --bg: #0c0d10;                /* charcoal page canvas */
-  --surface-1: #17181c;         /* elevated cells/cards */
-  --surface-2: #1e1f25;
-  --surface-3: #272930;
-  --grid: rgba(255, 255, 255, 0.05);
-  --hairline: rgba(255, 255, 255, 0.09);
-  --hairline-strong: rgba(255, 255, 255, 0.2);
-  --text-primary: #f4f5f7;
-  --text-secondary: rgba(244, 245, 247, 0.64);
-  --text-tertiary: rgba(244, 245, 247, 0.42);
-  /* Monochrome, matching the CRM chrome (THEME_MODES in app/src/lib/theme:
-     #ffffff on dark) and the marketing site, whose primary button is white on
-     near-black. The console was the last surface still on the old glowing
-     orange. The brand orange lives on in customer-facing output — client app,
-     campaign landings, emails — not in operator chrome. */
-  --accent: #ffffff;
-  --accent-ink: #ffffff;
-  --accent-soft: rgba(255, 255, 255, 0.12);
-  --accent-glow: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 6px 24px -10px rgba(255, 255, 255, 0.35);
+  --bg: #0B0C0E;
+  --surface-1: #131519;
+  --surface-2: #1A1D23;
+  --surface-3: #232730;
+  --sidebar-bg: #0E1013;
+  --grid: rgba(245, 246, 247, 0.04);
+  --hairline: rgba(245, 246, 247, 0.08);
+  --hairline-strong: rgba(245, 246, 247, 0.18);
+  --text-primary: #F5F6F7;
+  --text-secondary: #A4ABB5;
+  --text-tertiary: #7F8794;
+
+  /* Clinical Cobalt — unified with the main ADONIS app. */
+  --accent: #5B95FF;
+  --accent-hover: #74A6FF;
+  --accent-ink: #88B4FF;
+  --accent-contrast: #071226;
+  --accent-soft: rgba(91, 149, 255, 0.15);
+  --accent-ring: rgba(91, 149, 255, 0.35);
+  --accent-glow: 0 0 0 1px rgba(91, 149, 255, 0.35), 0 6px 24px -10px rgba(91, 149, 255, 0.40);
   --max-width: 1200px;
   --radius-sm: 6px;
   --radius: 9px;
   --radius-lg: 14px;
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-2: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 60px -24px rgba(0, 0, 0, 0.7);
-  --glass: rgba(23, 24, 28, 0.72);
+  --shadow-1: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.60);
+  --shadow-2: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 60px -24px rgba(0, 0, 0, 0.78);
+  --glass: rgba(19, 21, 25, 0.78);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  /* Semantic status colours (tuned for the dark theme). */
-  --green: #3fb950;
-  --amber: #f2c14e;
-  --red: #f0809a;
+  /* Semantic status colours — aligned with app/src/app/globals.css. */
+  --success: #3FB950;
+  --success-soft: rgba(63, 185, 80, 0.14);
+  --info: #60A5FA;
+  --info-soft: rgba(96, 165, 250, 0.14);
+  --warning: #E5B449;
+  --warning-soft: rgba(229, 180, 73, 0.14);
+  --danger: #F85149;
+  --danger-soft: rgba(248, 81, 73, 0.14);
+  --green: var(--success);
+  --amber: var(--warning);
+  --red: var(--danger);
 
-  /* Legacy aliases — pages still reference these inline; map them on-theme so
-     nothing looks off while the new token names take over. */
+  /* Legacy aliases — pages still reference these inline; map them on-theme. */
   --surface: var(--surface-1);
   --line: var(--hairline);
   --line-2: var(--hairline-strong);
@@ -47,9 +53,62 @@
   --muted: var(--text-secondary);
   --muted-2: var(--text-tertiary);
 
-  /* Render native controls (selects, checkboxes, date pickers, scrollbars) in
-     dark mode so they don't fall back to black-on-light. */
   color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #F6F5F2;
+  --surface-1: #FFFFFF;
+  --surface-2: #EFECE6;
+  --surface-3: #E6E2D9;
+  --sidebar-bg: #F1EFEA;
+  --grid: rgba(17, 19, 21, 0.04);
+  --hairline: rgba(17, 19, 21, 0.09);
+  --hairline-strong: rgba(17, 19, 21, 0.18);
+  --text-primary: #111315;
+  --text-secondary: #4D535B;
+  --text-tertiary: #646B75;
+  --accent: #2563EB;
+  --accent-hover: #1D4ED8;
+  --accent-ink: #1D4ED8;
+  --accent-contrast: #FFFFFF;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --accent-ring: rgba(37, 99, 235, 0.28);
+  --accent-glow: 0 0 0 1px rgba(37, 99, 235, 0.28), 0 6px 20px -6px rgba(37, 99, 235, 0.30);
+  --success: #15803D;
+  --success-soft: rgba(21, 128, 61, 0.10);
+  --info: #1D4ED8;
+  --info-soft: rgba(29, 78, 216, 0.10);
+  --warning: #B45309;
+  --warning-soft: rgba(180, 83, 9, 0.10);
+  --danger: #DC2626;
+  --danger-soft: rgba(220, 38, 38, 0.10);
+  --shadow-1: 0 1px 2px rgba(17, 19, 21, 0.05), 0 6px 20px -10px rgba(17, 19, 21, 0.08);
+  --shadow-2: 0 18px 48px -16px rgba(17, 19, 21, 0.16);
+  --glass: rgba(255, 255, 255, 0.84);
+  color-scheme: light;
+}
+
+@keyframes adonis-mark-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--accent-ring); opacity: 1; }
+  60% { box-shadow: 0 0 0 6px rgba(0, 0, 0, 0); opacity: 0.85; }
+}
+.adonis-mark-pulse {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: adonis-mark-pulse 2.4s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .adonis-mark-pulse { animation: none; }
+}
+
+table, th, td, .tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 * {
@@ -168,16 +227,16 @@ a {
 .btn--lg { font-size: 15px; padding: 0 21px; height: 44px; }
 .btn--icon { padding: 0; width: 36px; height: 36px; }
 
-.btn--primary { background: var(--accent); color: #0b0e12; font-weight: 600; }
-.btn--primary:hover:not(:disabled) { filter: brightness(1.08); }
+.btn--primary { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+.btn--primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn--secondary { background: var(--surface-2); color: var(--text-primary); border-color: var(--hairline); }
 .btn--secondary:hover:not(:disabled) { background: var(--surface-3); border-color: var(--hairline-strong); }
 .btn--outline { background: transparent; color: var(--text-primary); border-color: var(--hairline-strong); }
 .btn--outline:hover:not(:disabled) { background: var(--surface-2); }
 .btn--ghost { background: transparent; color: var(--text-secondary); }
 .btn--ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--text-primary); }
-.btn--destructive { background: rgba(240, 128, 154, 0.06); color: var(--red); border-color: rgba(240, 128, 154, 0.35); }
-.btn--destructive:hover:not(:disabled) { background: rgba(240, 128, 154, 0.14); border-color: rgba(240, 128, 154, 0.6); }
+.btn--destructive { background: var(--danger-soft); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+.btn--destructive:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 20%, transparent); border-color: color-mix(in srgb, var(--danger) 60%, transparent); }
 
 /* Legacy raw-class buttons: a bare `.btn` (no size/variant) reads as a medium
    primary; `.btn.ghost` / `.btn.danger` map to the on-theme secondary /
@@ -187,10 +246,10 @@ a {
   padding: 0 16px;
   height: 38px;
   background: var(--accent);
-  color: #0b0e12;
+  color: var(--accent-contrast);
   font-weight: 600;
 }
-.btn:not([class*="btn--"]):hover:not(:disabled) { filter: brightness(1.08); }
+.btn:not([class*="btn--"]):hover:not(:disabled) { background: var(--accent-hover); }
 .btn.ghost {
   background: var(--surface-2);
   color: var(--text-primary);

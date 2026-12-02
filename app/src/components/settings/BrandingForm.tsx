@@ -135,10 +135,10 @@ export function BrandingForm({
                       alt="Business logo"
                       height={56}
                       oneColour
-                      colour={THEME_MODES[mode].accent}
+                      colour={THEME_MODES[mode].ink}
                       onShapeMissing={() => setNoShape(true)}
                     />
-                    <span style={{ fontSize: 12, color: THEME_MODES[mode].accent, opacity: 0.6 }}>{mode === "light" ? "Light mode" : "Dark mode"}</span>
+                    <span style={{ fontSize: 12, color: THEME_MODES[mode].ink, opacity: 0.72 }}>{mode === "light" ? "Light mode" : "Dark mode"}</span>
                   </div>
                 ))}
               </div>

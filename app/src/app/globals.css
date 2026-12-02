@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 /* ----------------------------------------------------------------------- */
-/*  Technical-Swiss theme — grey canvas, white modular cells, orange accent */
+/*  ADONIS theme — Obsidian default + Daylight toggle + Clinical Cobalt     */
 /* ----------------------------------------------------------------------- */
 
 :root {
@@ -11,64 +11,115 @@
      week, and in the calendar month. Wider than the viewport scrolls sideways. */
   --day-col-min: 380px;
   --month-col-min: 240px;
-  /* App text faces. Body: San Francisco, Apple's system font (it cannot be
-     shipped as a web font; this stack renders it on Apple devices and the
-     platform UI font elsewhere). Heading: Helvetica Now where installed or
-     once licensed web files are added (app/src/app/fonts), else Helvetica. */
+  --app-topbar-h: 56px;
+  /* 3-role ADONIS chrome typography (vendored via app/fonts.ts). */
   --font-body: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-helvetica-now: var(--font-inter-tight), "Inter Tight", var(--font-inter), "Helvetica Neue", Helvetica, Arial, sans-serif;
-  /* Dark premium theme — charcoal canvas, elevated glass surfaces, glowing
-     orange accent. Token-driven so the whole admin re-skins from here. */
-  --bg: #0c0d10;                /* charcoal page canvas */
-  --surface-1: #17181c;         /* elevated cells/cards */
-  --surface-2: #1e1f25;
-  --surface-3: #272930;
-  --grid: rgba(255, 255, 255, 0.05);
-  --hairline: rgba(255, 255, 255, 0.09);
-  --hairline-strong: rgba(255, 255, 255, 0.2);
-  --text-primary: #f4f5f7;
-  --text-secondary: rgba(244, 245, 247, 0.64);
-  --text-tertiary: rgba(244, 245, 247, 0.42);
-  --accent: #ff6a32;            /* brand orange — base/public fallback; the admin
-                                   chrome overrides this with a mono accent via
-                                   the injected theme <style> (see lib/theme.ts) */
-  --accent-ink: #ff8a5c;        /* accent text on dark surfaces */
-  --accent-contrast: #141517;   /* ink that sits ON the accent (e.g. button label) */
-  --accent-soft: rgba(255, 106, 50, 0.14);
-  --accent-glow: 0 0 0 1px rgba(255, 106, 50, 0.4), 0 6px 24px -6px rgba(255, 106, 50, 0.5);
-  --accent-hbot: #4d8df0;       /* per-therapy — charts/data only */
-  --accent-ir: #e0843a;
-  --accent-pemf: #a366e6;
-  /* Semantic status colours — success/info/warning/danger + soft (14%) fills for
-     badge/pill backgrounds. Tuned for the dark canvas; used by StatusBadge, the
-     Content Studio status pills, and anywhere state is shown (retires the six
-     hardcoded hex literals that were duplicated across the app). */
-  --success: #3fb950;  --success-soft: rgba(63, 185, 80, 0.14);
-  --info: #4d8df0;     --info-soft: rgba(77, 141, 240, 0.14);
-  --warning: #d6a635;  --warning-soft: rgba(214, 166, 53, 0.14);
-  --danger: #f85149;   --danger-soft: rgba(248, 81, 73, 0.14);
+  --font-display: var(--font-inter-tight), "Inter Tight", var(--font-inter), -apple-system, BlinkMacSystemFont, sans-serif;
+  /* Backward-compatible alias for existing display selectors. */
+  --font-helvetica-now: var(--font-display);
+  --font-heading: var(--font-display);
+
+  /* Obsidian default palette — matched by lib/theme.ts `themeForMode("dark")`. */
+  --bg: #0B0C0E;
+  --surface-1: #131519;
+  --surface-2: #1A1D23;
+  --surface-3: #232730;
+  --sidebar-bg: #0E1013;
+  --grid: rgba(245, 246, 247, 0.04);
+  --hairline: rgba(245, 246, 247, 0.08);
+  --hairline-strong: rgba(245, 246, 247, 0.18);
+  --text-primary: #F5F6F7;
+  --text-secondary: #A4ABB5;
+  --text-tertiary: #7F8794;
+  --accent: #5B95FF;
+  --accent-hover: #74A6FF;
+  --accent-ink: #88B4FF;
+  --accent-contrast: #071226;
+  --accent-soft: rgba(91, 149, 255, 0.15);
+  --accent-ring: rgba(91, 149, 255, 0.35);
+  --accent-glow: 0 0 0 1px rgba(91, 149, 255, 0.35), 0 6px 24px -6px rgba(91, 149, 255, 0.40);
+  --accent-hbot: #5B95FF;       /* per-therapy — charts/data only */
+  --accent-ir: #E0843A;
+  --accent-pemf: #A366E6;
+  /* Semantic status colours — WCAG-tuned for Obsidian; Daylight overrides below. */
+  --success: #3FB950;  --success-soft: rgba(63, 185, 80, 0.14);
+  --info: #60A5FA;     --info-soft: rgba(96, 165, 250, 0.14);
+  --warning: #E5B449;  --warning-soft: rgba(229, 180, 73, 0.14);
+  --danger: #F85149;   --danger-soft: rgba(248, 81, 73, 0.14);
   /* Lead score bands (lib/leadScoreModel band()): hot, warm, cold. */
-  --score-hot: #ff6b3d;  --score-hot-soft: rgba(255, 107, 61, 0.16);
-  --score-warm: #f2b33d; --score-warm-soft: rgba(242, 179, 61, 0.16);
-  --score-cold: #5c9cf5; --score-cold-soft: rgba(92, 156, 245, 0.16);
+  --score-hot: #F0823E;  --score-hot-soft: rgba(240, 130, 62, 0.16);
+  --score-warm: #E5B449; --score-warm-soft: rgba(229, 180, 73, 0.16);
+  --score-cold: #5B95FF; --score-cold-soft: rgba(91, 149, 255, 0.16);
   --max-width: 1200px;
   --radius-sm: 6px;
   --radius: 9px;
   --radius-lg: 14px;
-  /* Form fields: a softer, more rounded pill than the app's card radius, with a
-     filled surface and no resting border (the fill IS the affordance). */
-  --radius-field: 13px;
-  --field-bg: #22242b;
-  --field-bg-focus: #282b33;
-  /* Resting edge on every field (lib/theme.ts sets it per theme). */
-  --field-border: rgba(255, 255, 255, 0.14);
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-2: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 60px -24px rgba(0, 0, 0, 0.7);
-  --glass: rgba(23, 24, 28, 0.72);
+  --radius-field: 11px;
+  --field-bg: #171A20;
+  --field-bg-focus: #1E222A;
+  --field-border: rgba(245, 246, 247, 0.14);
+  --shadow-1: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.60);
+  --shadow-2: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 60px -24px rgba(0, 0, 0, 0.78);
+  --glass: rgba(19, 21, 25, 0.78);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  /* Render native controls (selects, checkboxes, date pickers, scrollbars) in
-     dark mode so they don't fall back to black-on-light. */
   color-scheme: dark;
+}
+
+/* Daylight mode fallback tokens (SSR also injects the matching table via lib/theme.ts). */
+:root[data-theme="light"] {
+  --bg: #F6F5F2;
+  --surface-1: #FFFFFF;
+  --surface-2: #EFECE6;
+  --surface-3: #E6E2D9;
+  --sidebar-bg: #F1EFEA;
+  --grid: rgba(17, 19, 21, 0.04);
+  --hairline: rgba(17, 19, 21, 0.09);
+  --hairline-strong: rgba(17, 19, 21, 0.18);
+  --field-bg: #FFFFFF;
+  --field-bg-focus: #FFFFFF;
+  --field-border: rgba(17, 19, 21, 0.18);
+  --text-primary: #111315;
+  --text-secondary: #4D535B;
+  --text-tertiary: #646B75;
+  --accent: #2563EB;
+  --accent-hover: #1D4ED8;
+  --accent-ink: #1D4ED8;
+  --accent-contrast: #FFFFFF;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --accent-ring: rgba(37, 99, 235, 0.28);
+  --accent-glow: 0 0 0 1px rgba(37, 99, 235, 0.28), 0 6px 20px -6px rgba(37, 99, 235, 0.30);
+  --success: #15803D;  --success-soft: rgba(21, 128, 61, 0.10);
+  --info: #1D4ED8;     --info-soft: rgba(29, 78, 216, 0.10);
+  --warning: #B45309;  --warning-soft: rgba(180, 83, 9, 0.10);
+  --danger: #DC2626;   --danger-soft: rgba(220, 38, 38, 0.10);
+  --shadow-1: 0 1px 2px rgba(17, 19, 21, 0.05), 0 6px 20px -10px rgba(17, 19, 21, 0.08);
+  --shadow-2: 0 18px 48px -16px rgba(17, 19, 21, 0.16);
+  --glass: rgba(255, 255, 255, 0.84);
+  color-scheme: light;
+}
+
+/* Adonis active/waiting AI pulse indicator (AdonisMark `pulse` prop). */
+@keyframes adonis-mark-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--accent-ring); opacity: 1; }
+  60% { box-shadow: 0 0 0 6px rgba(0, 0, 0, 0); opacity: 0.85; }
+}
+.adonis-mark-pulse {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: adonis-mark-pulse 2.4s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .adonis-mark-pulse { animation: none; }
+}
+
+/* Precision operational numerals across tables and metric surfaces. */
+table, th, td, .tabular, .kpi-value {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Pulsing status dot (Badge `pulse` — e.g. "Generating"). */
@@ -168,13 +219,6 @@ a {
    chat's compose box lands just below the fold (you'd have to scroll to it).
    --app-topbar-h is the single source of truth, enforced on .app-topbar's own
    height in the mobile media query below so the subtraction is exact. */
-:root {
-  /* App text faces. Body: San Francisco, Apple's system font (it cannot be
-     shipped as a web font; this stack renders it on Apple devices and the
-     platform UI font elsewhere). Heading: Helvetica Now where installed or
-     once licensed web files are added (app/src/app/fonts), else Helvetica. */
-  --font-body: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-helvetica-now: var(--font-inter-tight), "Inter Tight", var(--font-inter), "Helvetica Neue", Helvetica, Arial, sans-serif; --app-topbar-h: 56px; }
 .adonis-shell { height: 100dvh; }
 @media (max-width: 900px) {
   .adonis-shell { height: calc(100dvh - var(--app-topbar-h)); }
@@ -293,8 +337,8 @@ a {
    light mode is a dark halo under a dark button. Brightness on hover instead
    of opacity, so the label does not fade with the fill. */
 .btn--primary { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
-.btn--primary:hover:not(:disabled) { filter: brightness(1.12); }
-.btn--secondary { background: var(--surface-2); color: var(--text-primary); border-color: var(--grid); }
+.btn--primary:hover:not(:disabled) { background: var(--accent-hover, var(--accent)); }
+.btn--secondary { background: var(--surface-2); color: var(--text-primary); border-color: var(--hairline); }
 .btn--secondary:hover:not(:disabled) { background: var(--surface-3); border-color: var(--hairline-strong); }
 .btn--outline { background: transparent; color: var(--text-primary); border-color: var(--hairline-strong); }
 .btn--outline:hover:not(:disabled) { background: var(--surface-2); }
@@ -1108,12 +1152,6 @@ a {
    second set of rules. (The ADMIN accent is monochrome by design, so it
    cannot carry this: see the hologram note below.) */
 :root {
-  /* App text faces. Body: San Francisco, Apple's system font (it cannot be
-     shipped as a web font; this stack renders it on Apple devices and the
-     platform UI font elsewhere). Heading: Helvetica Now where installed or
-     once licensed web files are added (app/src/app/fonts), else Helvetica. */
-  --font-body: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-helvetica-now: var(--font-inter-tight), "Inter Tight", var(--font-inter), "Helvetica Neue", Helvetica, Arial, sans-serif;
   --writing-ink-4: color-mix(in srgb, var(--text-primary) 4%, transparent);
   --writing-ink-7: color-mix(in srgb, var(--text-primary) 7%, transparent);
   --writing-ink-9: color-mix(in srgb, var(--text-primary) 9%, transparent);
@@ -1295,12 +1333,6 @@ a {
    dark surface and does nothing on a near-white one, so on light the layers
    switch to multiply and the pools carry the colour themselves. */
 :root {
-  /* App text faces. Body: San Francisco, Apple's system font (it cannot be
-     shipped as a web font; this stack renders it on Apple devices and the
-     platform UI font elsewhere). Heading: Helvetica Now where installed or
-     once licensed web files are added (app/src/app/fonts), else Helvetica. */
-  --font-body: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-helvetica-now: var(--font-inter-tight), "Inter Tight", var(--font-inter), "Helvetica Neue", Helvetica, Arial, sans-serif;
   --holo-a: #a86bff; /* violet */
   --holo-b: #3fd2ff; /* cyan */
   --holo-c: #ff6ad5; /* magenta */

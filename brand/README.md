@@ -1,66 +1,49 @@
-# AdonisAgent — Brand Kit
+# ADONIS (AdonisAgent) — Brand System
 
-Single-file logo assets + the full brand system. Everything here is black & white,
-built on one continuous **Greek-key meander** mark and **Familjen Grotesk**.
+Unified brand assets and token specification shared across the main workspace (`app/`), platform console (`admin/`), and marketing site (`sites/adonisagent/`).
 
 ## Files
 
 ```
 brand/
-  brand-pack.html          Full visual brand system (open in a browser)
-  favicon.svg              App / browser-tab icon (black tile, white mark)
+  favicon.svg              App / browser-tab icon (Obsidian tile, white mark)
   mark/
-    mark-black.svg         Mark only — black line, transparent bg
-    mark-white.svg         Mark only — white line, transparent bg (for dark grounds)
-    mark-tile-black.svg    Mark in a black square (app icon)
-    mark-tile-white.svg    Mark in a white square (inverse)
+    mark-black.svg         Canonical wide-arch A mark — dark ink on transparent
+    mark-white.svg         Canonical wide-arch A mark — light ink on transparent
+    mark-tile-black.svg    Mark in an Obsidian rounded tile (#0B0C0E)
+    mark-tile-white.svg    Mark in a white rounded tile (#FFFFFF)
   logo/
-    lockup-black.svg       Mark + "AdonisAgent" wordmark — on light
-    lockup-white.svg       Mark + "AdonisAgent" wordmark — on dark
-    wordmark-black.svg     Wordmark only — on light
-    wordmark-white.svg     Wordmark only — on dark
+    adonis-logo.svg        Outlined ADONIS wordmark (dark ink)
+    adonis-logo-white.svg  Outlined ADONIS wordmark (light ink)
 ```
 
-## The mark
+## The Mark & Wordmark
 
-One continuous meander spiralling into a square — right angles only, one stroke
-weight, balanced ~50/50 stroke-to-gap so it holds from a header down to a 16px
-favicon. Vector path (viewBox `0 0 120 120`):
+- **Mark:** The Preon wide-arch `A` monolith (`viewBox="0 0 64 64"`). Pure outlined vector path — no font dependency, legible from 16px favicons up to hero surfaces.
+- **Wordmark:** Outlined `ADONIS` (`viewBox="48 -704 5311 721"`), rendered via `currentColor` in `adonisLogoPath.ts` and `AdonisMark.tsx`.
+- **Retired:** The older Greek-key meander spiral is retired and must not be introduced on new surfaces.
 
-```
-M20 20 L100 20 L100 100 L20 100 L20 40 L80 40 L80 80 L40 80 L40 60 L60 60
-```
+## Colour Architecture
 
-Stroke: `9` for the line marks, `11` inside the tiles. Caps square, joins miter.
+Two hand-tuned modes — **Obsidian** (default) and **Daylight** — paired with one disciplined signature accent, **Clinical Cobalt**, reserved for Adonis intelligence, active selection, and primary forward actions.
 
-## Colour
+| Token             | Obsidian (`dark`, default) | Daylight (`light`)         | Role                                  |
+|-------------------|----------------------------|----------------------------|---------------------------------------|
+| `--bg`            | `#0B0C0E`                  | `#F6F5F2`                  | Page canvas (Obsidian / Warm Alabaster) |
+| `--surface-1`     | `#131519`                  | `#FFFFFF`                  | Primary elevated card                 |
+| `--surface-2`     | `#1A1D23`                  | `#EFECE6`                  | Nested panel / secondary fill         |
+| `--surface-3`     | `#232730`                  | `#E6E2D9`                  | Hover / raised control fill           |
+| `--sidebar-bg`    | `#0E1013`                  | `#F1EFEA`                  | Navigation rail                       |
+| `--text-primary`  | `#F5F6F7`                  | `#111315`                  | Primary copy                          |
+| `--text-secondary`| `#A4ABB5`                  | `#4D535B`                  | Supporting copy                       |
+| `--text-tertiary` | `#7F8794`                  | `#646B75`                  | Metadata (WCAG AA compliant)          |
+| `--accent`        | `#5B95FF`                  | `#2563EB`                  | Clinical Cobalt signature accent      |
+| `--accent-contrast`| `#071226`                 | `#FFFFFF`                  | Ink on primary accent button (>= 5:1) |
 
-| Name     | Hex       | Use                          |
-|----------|-----------|------------------------------|
-| Black    | `#0E0E0E` | Text, mark, ground           |
-| White    | `#FFFFFF` | Surface, reverse mark        |
-| Graphite | `#6B6B6B` | Secondary text               |
-| Mist     | `#F4F4F4` | Panels, fills                |
-| Hairline | `#DCDCDC` | Rules, grid, borders         |
+## Typography (3 Chrome Roles)
 
-No accent — the brand is strictly black & white; rhythm comes from inverting
-(black on white / white on black), not colour.
+- **Display / Headings:** `Inter Tight` (`--font-display`, `--font-heading`) — tight `-0.025em` tracking, sentence case on operational screens.
+- **UI Body & Tables:** `Inter` (`--font-body`) — `tabular-nums` on financial figures, times, counts, and tables.
+- **Precision Metadata / Codes:** `Space Mono` (`--font-mono`).
 
-## Typeface
-
-**Familjen Grotesk** — the display/logo face (open-source, on Google Fonts, so it
-self-hosts in the app and site). Used for the wordmark and headings.
-
-> ⚠️ **Wordmark & lockup SVGs** render their text with `<text font-family="Familjen
-> Grotesk">`, so they display correctly only where the font is installed. For print
-> or fully portable files, open the SVG in a vector editor and **outline the text to
-> paths** (the `mark-*.svg` files have no font dependency — they're pure vector).
-
-## Usage
-
-- **Favicon / app icon** → `favicon.svg` (or `mark/mark-tile-black.svg`).
-- **On light backgrounds** → the `*-black.svg` files.
-- **On dark backgrounds** → the `*-white.svg` files.
-- **Full logo** → `logo/lockup-*.svg`. **Icon-only** → `mark/mark-*.svg`.
-- Keep clear space ≥ the mark's inner square on all sides. Never recolour, rotate,
-  stretch, add gradients, or place the mark on a busy background.
+All three faces are vendored locally in both `app/src/app/fonts/google/` and `admin/src/app/fonts/` so builds never depend on network font fetches. Content Studio design fonts are scoped exclusively to Content Studio and client-branded views.
