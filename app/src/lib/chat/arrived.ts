@@ -165,8 +165,10 @@ async function stopBroadcasts(client: Client, from: string, text: string): Promi
 async function followOns(m: Taken): Promise<void> {
   const card = m.cardLeadId;
   if (card != null && !m.formCopy) setLeadStatus(card, "replied");
-  // STOP withdraws the lead's marketing consent (fail-soft).
-  if (card != null && m.channel === "whatsapp") withdrawConsentOnStopReply(card, m.text);
+  // STOP on any channel withdraws the card's marketing consent, so its nurture
+  // flow stops (fail-soft). Broadcasts are WhatsApp only: a client's STOP opts
+  // them out only when it came on WhatsApp, and the confirmation goes there.
+  if (card != null) withdrawConsentOnStopReply(card, m.text);
   if (m.whatsapp?.client) await stopBroadcasts(m.whatsapp.client, m.whatsapp.from, m.text);
   await logActivity(m.activity.type, m.activity.text, m.owner.type === "lead" ? { leadId: m.owner.id } : { clientId: m.owner.id });
   try {
