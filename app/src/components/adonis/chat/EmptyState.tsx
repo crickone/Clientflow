@@ -3,8 +3,11 @@
 import "./chat.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ArrowUpRight } from "lucide-react";
 
-import { formatEuros, type TodayCounts } from "@/lib/adonis/todayModel";
+import { AdonisMark } from "@/components/ui/AdonisMark";
+import { buildMorningBrief } from "@/lib/adonis/briefModel";
+import type { TodayCounts } from "@/lib/adonis/todayModel";
 import { greetingFor } from "./history";
 
 export type EmptyStateProps = {
@@ -20,16 +23,54 @@ export type EmptyStateProps = {
   now?: number;
 };
 
-/** What the operator sees before asking anything. */
+/** Opening screen for the /adonis cockpit: canonical mark, composer, and clickable Morning Brief cards. */
 export function EmptyState({ firstName, businessName, suggestions, onPick, disabled, composer, today, now }: EmptyStateProps) {
+  const briefCards = today ? buildMorningBrief(today, businessName) : [];
+  const hasAttention = Boolean(today && (today.leadsWaiting > 0 || today.draftsToApprove > 0));
+
   return (
     <div className="ax-hero">
       <div className="ax-mark" aria-hidden>
-        A
+        <AdonisMark size={26} pulse={hasAttention} />
       </div>
       <h1 className="ax-hello">{greetingFor(now ?? Date.now(), firstName)}</h1>
-      <p className="ax-sub">{businessName ? `What should we get done for ${businessName}?` : "What should we get done today?"}</p>
+      <p className="ax-sub">
+        {businessName ? `What should we get done for ${businessName}?` : "What should we get done today?"}
+      </p>
+
+      {briefCards.length > 0 && (
+        <section className="ax-brief" aria-label="Morning operations brief">
+          <div className="ax-today-k">Morning brief — click a card to act</div>
+          <div className="ax-brief-grid">
+            {briefCards.map((card) => (
+              <div key={card.id} className="ax-brief-card" data-tone={card.tone}>
+                <button
+                  type="button"
+                  className="ax-brief-action"
+                  disabled={disabled}
+                  onClick={() => onPick(card.prompt)}
+                >
+                  <div className="ax-brief-top">
+                    <span className="ax-brief-eyebrow">{card.eyebrow}</span>
+                    <span className="ax-brief-metric tabular">{card.metric}</span>
+                  </div>
+                  <div className="ax-brief-title">{card.title}</div>
+                  <div className="ax-brief-sub">{card.subtitle}</div>
+                </button>
+                {card.href && card.hrefLabel ? (
+                  <Link className="ax-brief-link" href={card.href}>
+                    {card.hrefLabel}
+                    <ArrowUpRight size={12} strokeWidth={2} aria-hidden />
+                  </Link>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {composer}
+
       {suggestions.length > 0 && (
         <div className="ax-sug">
           {suggestions.slice(0, 4).map((s) => (
@@ -38,25 +79,6 @@ export function EmptyState({ firstName, businessName, suggestions, onPick, disab
             </button>
           ))}
         </div>
-      )}
-      {today && (
-        <section className="ax-today" aria-label="Needs you today">
-          <div className="ax-today-k">Needs you today</div>
-          <Link className="ax-ti" href="/communication">
-            <span>Leads waiting for a reply</span>
-            <b>{today.leadsWaiting}</b>
-          </Link>
-          <Link className="ax-ti" href="/communication">
-            <span>AI drafts to approve</span>
-            <b>{today.draftsToApprove}</b>
-          </Link>
-          {today.salesCents !== null && (
-            <div className="ax-ti">
-              <span>Offer and voucher sales this week</span>
-              <b>{formatEuros(today.salesCents)}</b>
-            </div>
-          )}
-        </section>
       )}
     </div>
   );

@@ -506,9 +506,8 @@ a {
   width: 240px;
   min-width: 240px;
   flex-shrink: 0;
-  /* Floating: no panel fill and no divider — the nav sits on the page canvas
-     rather than in a chrome column. */
-  background: transparent;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--hairline);
   display: flex;
   flex-direction: column;
   position: sticky;
@@ -4290,6 +4289,47 @@ a.stat-row:hover .stat-label { color: var(--text-primary); }
 .nav-heading { padding: 0 13px 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-tertiary); }
 .app-sidebar.is-collapsed .nav-section { margin-top: 0; }
 .app-sidebar.is-collapsed .nav-heading { display: none; }
+
+/* Workspace sub-navigation tabs (/campaigns, /nutrition, /workout, /forms). */
+.workspace-tabs-bar {
+  border-bottom: 1px solid var(--hairline);
+  background: var(--bg);
+}
+.workspace-tabs {
+  max-width: var(--max-width);
+  margin: 0 auto;
+  padding: 12px 40px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.workspace-tabs::-webkit-scrollbar { display: none; }
+.workspace-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 9px 14px 12px;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.workspace-tab:hover { color: var(--text-primary); }
+.workspace-tab.is-active {
+  color: var(--text-primary);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+.workspace-tabs-wrap .app-page { padding-top: 28px; }
+@media (max-width: 900px) {
+  .workspace-tabs { padding: 10px 20px 0; }
+  .workspace-tabs-wrap .app-page { padding-top: 20px; }
+}
 
 /* ---- Full-width pages and Vercel-style page headers (2026-10-12) ---- */
 .app-page { max-width: none !important; margin: 0; padding: 28px clamp(20px, 3vw, 44px) 88px; }

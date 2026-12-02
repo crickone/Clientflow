@@ -135,10 +135,12 @@ export function Exchange({ exchange: x, live, phases, isLast, folded, onToggleFo
             {x.replies.map((r) => (
               <Fragment key={r.index}>
                 {r.body && <AnswerDocument text={r.body} streaming={live && r === lastReply} />}
-                {openCard(r) && card(r)}
+                {openCard(r) && <div className="ax-inline-appr">{card(r)}</div>}
               </Fragment>
             ))}
-            <ResultCards artifacts={x.artifacts} campaign={campaign} />
+            <div className={isLast ? "ax-inline-results" : undefined}>
+              <ResultCards artifacts={x.artifacts} campaign={campaign} />
+            </div>
             {showFollowUps({ isLast, live, openCards: cards.length }) && <FollowUps items={x.followups} disabled={busy} onPick={actions.onFollowUp} />}
           </>
         )}

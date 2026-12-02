@@ -59,12 +59,23 @@ import {
 import { toast } from "sonner";
 
 import { chooseAccount } from "@/app/select-account/actions";
+import { AdonisMark } from "@/components/ui/AdonisMark";
 import { LogoLoader, finishSwitchLoader } from "@/components/ui/LogoLoader";
 import { useVocab } from "@/components/providers/VocabProvider";
 import { Logo } from "@/components/ui/Logo";
 import type { Vocab } from "@/lib/vocabulary";
 import { pathAllowed, type FeatureFlags } from "@/lib/features";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import {
+  ADONIS_LINK_DEF,
+  DASHBOARD_LINK_DEF,
+  NAV_GROUP_DEFS,
+  NAV_TOP_DEFS,
+  PALETTE_SUB_GROUP_DEFS,
+  type NavGroupDef,
+  type NavIconKey,
+  type NavLinkDef,
+} from "@/lib/ui/navStructure";
 
 export type SidebarUser = {
   id: number;
@@ -122,115 +133,68 @@ function groupHasActiveDescendant(group: NavGroup, pathname: string | null): boo
   );
 }
 
-/** The flagship item — pinned above Dashboard, rendered prominently, not part of a group. */
-export const ADONIS_LINK: NavLink = { href: "/adonis", label: "Adonis", icon: Bot };
-export const DASHBOARD_LINK: NavLink = { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard };
+const ICONS: Record<NavIconKey, typeof LayoutDashboard> = {
+  adonis: Bot,
+  home: LayoutDashboard,
+  inbox: MessagesSquare,
+  leads: Sparkles,
+  people: Users,
+  contacts: BookUser,
+  appointments: CalendarDays,
+  timetable: CalendarRange,
+  diary: CalendarClock,
+  reports: BarChart3,
+  campaigns: Megaphone,
+  contentStudio: Clapperboard,
+  ads: Target,
+  broadcasts: Send,
+  whatsapp: MessageCircle,
+  automations: Zap,
+  website: Globe,
+  competitors: Binoculars,
+  calendar: Calendar,
+  programmes: GraduationCap,
+  nutrition: Salad,
+  workouts: Dumbbell,
+  forms: ClipboardList,
+  attendance: ClipboardCheck,
+  commerce: ShoppingBag,
+  memberships: CreditCard,
+  packagePlans: PackageIcon,
+  bundles: PackageIcon,
+  vouchers: Gift,
+  settings: SettingsIcon,
+  staff: UserCog,
+  clientApp: Smartphone,
+  training: GraduationCap,
+  setup: Rocket,
+};
+
+const toNavLink = (def: NavLinkDef): NavLink => {
+  const { iconKey, ...rest } = def;
+  return { ...rest, icon: ICONS[iconKey] };
+};
+
+const toNavGroup = (def: NavGroupDef): NavGroup => ({
+  label: def.label,
+  labelKey: def.labelKey,
+  icon: ICONS[def.iconKey],
+  adminOnly: def.adminOnly,
+  children: def.children.map(toNavLink),
+});
+
+/** The flagship item — pinned above Home, rendered with the ADONIS mark. */
+export const ADONIS_LINK: NavLink = toNavLink(ADONIS_LINK_DEF);
+export const DASHBOARD_LINK: NavLink = toNavLink(DASHBOARD_LINK_DEF);
 
 /**
- * The pages used all day, flat at the top (one click, no heading), then four
- * headed sections. Both lists are EXPORTED because the command palette indexes
- * this exact tree — see @/lib/ui/commands. A second, hand-written list of
- * destinations would drift, and a palette offering a page the sidebar hides
- * sends someone to a route the layout redirects away from.
+ * Core daily destinations (flat at the top of the rail), followed by four
+ * single-level headed sections. Exported alongside PALETTE_SUB_GROUPS so
+ * CommandPalette (Cmd+K) indexes the exact same tree + workspace sub-tabs.
  */
-export const NAV_TOP: NavLink[] = [
-  { href: "/communication", label: "Inbox", icon: MessagesSquare },
-  { href: "/leads", label: "Leads", icon: Sparkles },
-  { href: "/clients", label: "Clients", icon: Users, labelKey: "members" },
-  { href: "/contacts", label: "Contacts", icon: BookUser },
-  { href: "/appointments", label: "Appointments", icon: CalendarDays, labelKey: "bookings", mode: "appointments" },
-  { href: "/timetable", label: "Timetable", icon: CalendarRange, mode: "timetable" },
-  { href: "/calendar", label: "Diary", icon: CalendarClock },
-  { href: "/reports", label: "Reports", icon: BarChart3, adminOnly: true },
-];
-
-export const NAV_GROUPS: NavGroup[] = [
-  {
-    label: "Marketing",
-    icon: Megaphone,
-    children: [
-      { href: "/marketing/campaigns", label: "Campaigns", icon: Megaphone, adminOnly: true },
-      { href: "/content-studio", label: "Content Studio", icon: Clapperboard },
-      { href: "/marketing/ads", label: "Ads", icon: Target, adminOnly: true },
-      {
-        label: "Messaging",
-        icon: Send,
-        adminOnly: true,
-        children: [
-          { href: "/campaigns", label: "Email campaigns", icon: Send, exact: true },
-          { href: "/campaigns/whatsapp", label: "WhatsApp broadcasts", icon: MessageCircle },
-          { href: "/campaigns/contacts", label: "Contacts", icon: Send },
-          { href: "/campaigns/domains", label: "Sending domains", icon: Send, adminOnly: true },
-        ],
-      },
-      { href: "/automations", label: "Automations", icon: Zap },
-      { href: "/cms", label: "Website", icon: Globe, adminOnly: true },
-      { href: "/marketing/research", label: "Competitors", icon: Binoculars, adminOnly: true },
-      { href: "/marketing/calendar", label: "Seasonal calendar", icon: Calendar, adminOnly: true },
-    ],
-  },
-  {
-    label: "Programmes",
-    labelKey: "programmes",
-    icon: GraduationCap,
-    children: [
-      {
-        label: "Nutrition",
-        icon: Salad,
-        children: [
-          { href: "/nutrition", label: "Plans", icon: Salad, exact: true },
-          { href: "/nutrition/meals", label: "Meals", icon: Salad },
-          { href: "/nutrition/foods", label: "Foods", icon: Salad },
-        ],
-      },
-      {
-        label: "Workout",
-        icon: Dumbbell,
-        children: [
-          { href: "/workout", label: "Programs", icon: Dumbbell, exact: true },
-          { href: "/workout/workouts", label: "Workouts", icon: Dumbbell },
-          { href: "/workout/exercises", label: "Exercise library", icon: Dumbbell },
-          { href: "/workout/circuits", label: "Circuits", icon: Dumbbell },
-          // The programs module owns this path, so pathAllowed hides it where Programs is off.
-          { href: "/workout/library", label: "Program library", icon: Dumbbell },
-        ],
-      },
-      {
-        label: "Forms",
-        icon: ClipboardList,
-        children: [
-          { href: "/forms/initial", label: "Initial questionnaire", icon: ClipboardList },
-          { href: "/forms/checkin", label: "Check-in form", icon: ClipboardList },
-          { href: "/forms/habits", label: "Daily habits", icon: ClipboardList },
-          { href: "/forms/contact", label: "Contact forms", icon: ClipboardList },
-          { href: "/forms/terms", label: "Terms and conditions", icon: ClipboardList },
-        ],
-      },
-      { href: "/attendance", label: "Attendance", icon: ClipboardCheck, mode: "timetable" },
-    ],
-  },
-  {
-    label: "Sales",
-    icon: ShoppingBag,
-    children: [
-      { href: "/memberships", label: "Memberships", icon: CreditCard },
-      { href: "/session-packages", label: "Packages", icon: PackageIcon },
-      { href: "/packages", label: "Session bundles", icon: PackageIcon },
-      { href: "/vouchers", label: "Gift vouchers", icon: Gift },
-    ],
-  },
-  {
-    label: "Settings",
-    icon: SettingsIcon,
-    children: [
-      { href: "/settings", label: "Settings", icon: SettingsIcon, adminOnly: true },
-      { href: "/staff", label: "Staff", icon: UserCog, adminOnly: true },
-      { href: "/my-app", label: "Client app", icon: Smartphone },
-      { href: "/training", label: "Sales training", icon: GraduationCap, tenants: ["optimal-health", "renova"] },
-      { href: "/setup", label: "Set-up guide", icon: Rocket, adminOnly: true, dot: true },
-    ],
-  },
-];
+export const NAV_TOP: NavLink[] = NAV_TOP_DEFS.map(toNavLink);
+export const NAV_GROUPS: NavGroup[] = NAV_GROUP_DEFS.map(toNavGroup);
+export const PALETTE_SUB_GROUPS: NavGroup[] = PALETTE_SUB_GROUP_DEFS.map(toNavGroup);
 
 /**
  * Per-nesting-level sibling labels for every group, computed once from the
@@ -471,19 +435,20 @@ export function Sidebar({
    */
   function renderAdonisLink(item: NavLink) {
     const active = isActiveLink(item, pathname);
-    const Icon = item.icon;
+    const attention = (navBadges["/leads"] ?? 0) + (navBadges["/communication"] ?? 0);
     return (
       <Link
         key={item.href}
         href={item.href}
-        className="nav-link nav-link--slide"
+        className={cn("nav-link nav-link--slide nav-adonis", active && "nav-link--active")}
         onMouseEnter={() => setHoverKey(item.href)}
         style={{
           ...navRowStyle,
-          paddingLeft: indentFor(0),
-          color: "var(--accent)",
+          ...rowPadding(0),
+          color: active ? "var(--accent-ink)" : "var(--accent)",
           fontSize: 14,
-          fontWeight: 800,
+          fontWeight: 700,
+          border: active ? "1px solid var(--accent-ring)" : "1px solid transparent",
           ...(active ? { background: "var(--accent-soft)" } : {}),
         }}
       >
@@ -497,8 +462,30 @@ export function Sidebar({
           />
         )}
         {hoverPill(item.href, !active)}
-        <Icon size={18} strokeWidth={2} />
+        <AdonisMark size={18} pulse={attention > 0} />
         <span className="nav-label">{item.label}</span>
+        {attention > 0 && (
+          <span
+            className="nav-badge"
+            style={{
+              marginLeft: "auto",
+              flexShrink: 0,
+              minWidth: 18,
+              height: 18,
+              padding: "0 5px",
+              borderRadius: 999,
+              background: "var(--accent-soft)",
+              color: "var(--accent-ink)",
+              fontFamily: "var(--font-mono), ui-monospace, monospace",
+              fontSize: 10,
+              fontWeight: 700,
+              lineHeight: "18px",
+              textAlign: "center",
+            }}
+          >
+            {attention > 99 ? "99+" : attention}
+          </span>
+        )}
       </Link>
     );
   }

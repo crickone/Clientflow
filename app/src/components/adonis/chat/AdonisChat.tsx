@@ -9,6 +9,7 @@ import { attachmentLine } from "@/lib/agents/attachmentLine";
 import type { ConversationSummary, ConversationView } from "@/lib/agents/conversationModel";
 import { uploadVideoToLibrary } from "@/lib/image/videoUploadClient";
 import { videoTypeOf } from "@/lib/image/videoUploadModel";
+import { collectCockpitPanel } from "@/lib/adonis/briefModel";
 import type { TodayCounts } from "@/lib/adonis/todayModel";
 import { deriveCampaignProgress } from "@/components/messaging/campaignProgress";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -18,6 +19,7 @@ import { Composer, type ComposerAttachment } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { Exchange, type ExchangeActions } from "./Exchange";
 import { HistoryDrawer } from "./HistoryDrawer";
+import { ProposalQueuePanel } from "./ProposalQueuePanel";
 import { groupExchanges } from "./exchanges";
 import { keyboardInset } from "./scrollModel";
 import { useChatScroll } from "./useChatScroll";
@@ -509,8 +511,14 @@ export function AdonisChat({
     />
   );
 
+  const cockpitPanel = useMemo(
+    () => collectCockpitPanel(exchanges, Boolean(campaign)),
+    [exchanges, campaign],
+  );
+  const splitActive = chatting && cockpitPanel.hasContent;
+
   return (
-    <div className="ax-root" ref={rootRef}>
+    <div className={splitActive ? "ax-root ax-root--split" : "ax-root"} ref={rootRef}>
       <div className="ax-top">
         <button type="button" className="ax-top-btn" onClick={newChat}>
           <Plus size={15} strokeWidth={1.9} aria-hidden />
@@ -555,42 +563,54 @@ export function AdonisChat({
       )}
 
       {chatting && (
-        <>
-          <div className="ax-scroll" ref={scroll.scrollRef} onScroll={scroll.onScroll}>
-            <div className="ax-col" ref={scroll.contentRef}>
-              {exchanges.map((x, i) => {
-                const isLast = i === exchanges.length - 1;
-                // An Approve card still open keeps its exchange unfolded (plan decision 8).
-                const waiting = x.replies.some((r) => r.message.pending?.status === "awaiting" || r.message.pending?.status === "approving");
-                return (
-                  <Exchange
-                    // Keyed by chat too: two chats both have a "q0", and a tab picked in one must not carry to the other.
-                    key={`${activeId}:${x.key}`}
-                    exchange={x}
-                    live={isLast && running}
-                    phases={live.phases}
-                    isLast={isLast}
-                    folded={!isLast && !waiting && !expanded.has(x.key)}
-                    onToggleFold={isLast || waiting ? undefined : () => toggleFold(x.key)}
-                    busy={busy}
-                    canApprove={isAdmin}
-                    campaign={isLast ? campaign : null}
-                    actions={actions}
-                  />
-                );
-              })}
+        <div className={splitActive ? "ax-workspace ax-workspace--split" : "ax-workspace"}>
+          <div className="ax-thread-pane">
+            <div className="ax-scroll" ref={scroll.scrollRef} onScroll={scroll.onScroll}>
+              <div className="ax-col" ref={scroll.contentRef}>
+                {exchanges.map((x, i) => {
+                  const isLast = i === exchanges.length - 1;
+                  // An Approve card still open keeps its exchange unfolded (plan decision 8).
+                  const waiting = x.replies.some((r) => r.message.pending?.status === "awaiting" || r.message.pending?.status === "approving");
+                  return (
+                    <Exchange
+                      // Keyed by chat too: two chats both have a "q0", and a tab picked in one must not carry to the other.
+                      key={`${activeId}:${x.key}`}
+                      exchange={x}
+                      live={isLast && running}
+                      phases={live.phases}
+                      isLast={isLast}
+                      folded={!isLast && !waiting && !expanded.has(x.key)}
+                      onToggleFold={isLast || waiting ? undefined : () => toggleFold(x.key)}
+                      busy={busy}
+                      canApprove={isAdmin}
+                      campaign={isLast ? campaign : null}
+                      actions={actions}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+            <div className="ax-dock">
+              {scroll.showJump && (
+                <button type="button" className="ax-jump" onClick={() => toLatest("smooth")}>
+                  <ArrowDown size={14} strokeWidth={2} aria-hidden />
+                  Jump to latest
+                </button>
+              )}
+              {composer("dock")}
             </div>
           </div>
-          <div className="ax-dock">
-            {scroll.showJump && (
-              <button type="button" className="ax-jump" onClick={() => toLatest("smooth")}>
-                <ArrowDown size={14} strokeWidth={2} aria-hidden />
-                Jump to latest
-              </button>
-            )}
-            {composer("dock")}
-          </div>
-        </>
+
+          {splitActive && (
+            <ProposalQueuePanel
+              panel={cockpitPanel}
+              campaign={campaign}
+              busy={busy}
+              canApprove={isAdmin}
+              actions={actions}
+            />
+          )}
+        </div>
       )}
 
       {!empty && !chatting && <div className="ax-scroll" aria-busy="true" />}
