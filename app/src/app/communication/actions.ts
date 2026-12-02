@@ -11,12 +11,8 @@ import {
   type ConversationDetail,
   type ReplyChannel,
 } from "@/lib/conversation";
-import { setLeadStatus } from "@/lib/leads";
-import { sendReply } from "@/lib/messaging/reply";
-import {
-  clearConversationDraft,
-  retriageConversation,
-} from "@/lib/inbox/triagePipeline";
+import { sendReply } from "@/lib/chat";
+import { retriageConversation } from "@/lib/inbox/triagePipeline";
 import {
   getEmailMessage,
   listThreadMessages,
@@ -203,19 +199,13 @@ export async function sendInboxMessageAction(
     await requireUser();
     const attachments = loadAttachments(attachmentTokens);
     const { messageId, channel, failed, failedFiles } = await sendReply({
-      subjectType: kind,
-      subjectId: contactId,
+      to: { type: kind, id: contactId },
       text,
       ...(attachments.length ? { attachments } : {}),
+      // Staff replied: read, the suggestion resolved, the open lead contacted and rescored (lib/chat).
+      by: "staff",
     });
-    // A human has now replied — resolve any staged AI draft so it doesn't
-    // reappear when the thread reloads. A fresh draft is created on the next
-    // inbound message via triage.
-    clearConversationDraft(kind, contactId);
-    tryMarkConversationRead(kind, contactId, channel);
-    // Mirror the per-contact pages' side effects.
     if (kind === "lead") {
-      setLeadStatus(contactId, "contacted");
       revalidatePath(`/leads/${contactId}`);
       revalidatePath("/leads");
     } else {

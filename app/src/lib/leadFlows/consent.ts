@@ -103,7 +103,8 @@ export function setLeadMarketingConsent(
 }
 
 /**
- * A lead replied "STOP" (or another opt-out word) on WhatsApp: marketing
+ * A lead replied "STOP" (or another opt-out word) on WhatsApp, Messenger or
+ * Instagram (lib/chat messageArrived): marketing
  * consent is withdrawn, so Long-term nurture stops and never starts. Ambient
  * tenant. Fail-soft; returns true when consent was withdrawn.
  */

@@ -1,44 +1,28 @@
 import "server-only";
 
-import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { socialContacts } from "@/lib/db/schema";
-import { boundTenantId, getCurrentTenant } from "@/lib/db/tenant";
-import { ingestMessageMediaLater } from "@/lib/inbox/media";
-import { mediaPlaceholder, nameFromUrl, type MessageMedia } from "@/lib/inbox/mediaModel";
-import { attachmentLabel, checkOutgoingSet, type OutgoingFile } from "@/lib/attachments/outgoingModel";
-import { publicFileUrl } from "@/lib/attachments/publicLink";
-import { getAppBaseUrl } from "@/lib/appUrl";
-import { graph, MetaApiError } from "@/lib/facebook/graph";
-import { notePageRefusal } from "@/lib/facebook/health";
+import { graph } from "@/lib/facebook/graph";
 import { getPageTokenForTenant } from "@/lib/facebook/pages";
-import type { MessagingEvent } from "@/lib/facebook/webhook";
-import { addMessage, addToPipeline, fillLeadContact, findLeadMessageByProviderId, setLeadStatus } from "@/lib/leads";
-import { enquiryArrived } from "@/lib/leads/intake";
-import { hasFormDetails, parseFormDetails } from "./formDetails";
+import type { MessageMedia } from "@/lib/inbox/mediaModel";
+import { fillLeadContact } from "@/lib/leads";
 import { participantName } from "./participant";
-import { addClientMessage, findClientMessageByProviderId } from "@/lib/clientMessages";
 import { splitFullName } from "@/lib/humanName";
-import { logActivity } from "@/lib/queries";
-import { notifyInboundMessage } from "@/lib/notifications/notify";
-import { conversationOwner, conversationRecords, soleOpenLinkedLead } from "@/lib/messaging/conversationOwner";
 
 /**
- * Facebook Messenger + Instagram DMs on the lead/client conversation threads.
+ * Meta's rules and lookups for Facebook Messenger + Instagram DMs. The DMs
+ * themselves arrive and go out through Chat messages (lib/chat): its Meta
+ * adapter builds every reply from the bodies here.
  *
- * Inbound: the Meta webhook hands each message here (already inside the owning
- * tenant). The sender is matched to a social_contacts row, or becomes a new
- * lead, and the message is threaded exactly like an inbound WhatsApp.
- *
- * Outbound: Meta only lets a business REPLY. Within 24 hours of the customer's
- * last message any reply is allowed; up to 7 days a reply written by a person
- * may go out with the HUMAN_AGENT tag; after that the conversation is closed
+ * Meta only lets a business REPLY. Within 24 hours of the customer's last
+ * message any reply is allowed; up to 7 days a reply written by a person may
+ * go out with the HUMAN_AGENT tag; after that the conversation is closed
  * until the customer writes again. AI auto-replies never use the human tag.
  */
 
 export type DmChannel = "messenger" | "instagram";
-type Owner = { ownerType: "lead" | "client"; ownerId: number };
 
 const DAY = 24 * 60 * 60 * 1000;
 export const STANDARD_WINDOW_MS = DAY;
@@ -75,7 +59,17 @@ export function replyWindow(lastInboundAt: number | null, now: number): ReplyWin
 
 const CHANNEL_LABEL: Record<DmChannel, string> = { messenger: "Messenger", instagram: "Instagram" };
 
-async function fetchProfile(
+/** "Messenger" / "Instagram". */
+export function dmLabel(channel: DmChannel): string {
+  return CHANNEL_LABEL[channel];
+}
+
+/**
+ * What Meta says about a sender: Messenger's first and last name, else the
+ * name on the Page's conversation with them; Instagram's name and username.
+ * Empty when Meta will not say (name access, a slow API). Never throws.
+ */
+export async function fetchDmProfile(
   channel: DmChannel,
   customerId: string,
   page: { pageId: string; pageAccessToken: string },
@@ -97,219 +91,6 @@ async function fetchProfile(
   }
 }
 
-function findContact(channel: DmChannel, externalId: string, pageId: string) {
-  return db
-    .select()
-    .from(socialContacts)
-    .where(and(eq(socialContacts.channel, channel), eq(socialContacts.externalId, externalId), eq(socialContacts.pageId, pageId)))
-    .get();
-}
-
-function storeMessage(
-  owner: Owner,
-  input: {
-    direction: "inbound" | "outbound";
-    channel: DmChannel;
-    content: string;
-    providerMessageId: string | null;
-    sentAt: Date;
-    aiGenerated?: boolean;
-    media?: MessageMedia[];
-    /** Defaults to "sent" on an outbound row. */
-    status?: "sent" | "failed";
-    error?: string;
-    /** On a client row: the linked lead whose DM contact wrote it. */
-    viaLeadId?: number | null;
-  },
-) {
-  const { status, viaLeadId, ...rest } = input;
-  const row = { ...rest, status: status ?? (input.direction === "outbound" ? ("sent" as const) : undefined) };
-  return owner.ownerType === "lead" ? addMessage({ leadId: owner.ownerId, ...row }) : addClientMessage({ clientId: owner.ownerId, ...row, viaLeadId: viaLeadId ?? null });
-}
-
-export interface RecordedInbound extends Owner {
-  messageId: number;
-  created: boolean;
-  /**
-   * Meta's Messenger copy of a lead-ad form that is already a lead: the
-   * conversation joined that lead. It is not the person replying, so the
-   * caller does not treat it as a reply (no Hot lead move).
-   */
-  formCopy: boolean;
-  /**
-   * Stored on a client: the lead card that hears about the reply (the
-   * contact's lead when the client owns its chat, else the client's one open
-   * linked lead). Null otherwise, or when no single lead fits.
-   */
-  viaLeadId: number | null;
-}
-
-/**
- * File one webhook message on its conversation. Echoes (the business's own
- * sends) are recorded as outbound unless we already stored them when sending.
- * Returns the inbound row for triage, or null for an echo / duplicate.
- */
-export async function recordDmEvent(ev: MessagingEvent, page: { pageId: string; pageAccessToken: string }): Promise<RecordedInbound | null> {
-  if (findLeadMessageByProviderId(ev.messageId) || findClientMessageByProviderId(ev.messageId)) return null;
-
-  let contact = findContact(ev.channel, ev.customerId, page.pageId);
-  let created = false;
-  if (!contact) {
-    if (ev.isEcho) return null; // the business wrote first to someone we have never seen: nothing to thread under
-    const profile = await fetchProfile(ev.channel, ev.customerId, page);
-    const display = profile.name || [profile.firstName, profile.lastName].filter(Boolean).join(" ") || profile.username || null;
-    // A direct message is a conversation, not a lead: Enquiry intake keeps it in the Inbox until someone adds them.
-    const { lead, outcome } = await enquiryArrived({
-      channel: "dm",
-      platform: ev.channel,
-      providerRef: `${page.pageId}:${ev.customerId}`,
-      person: { firstName: profile.firstName, lastName: profile.lastName, fullName: profile.firstName ? undefined : profile.name },
-      notes: `Started a conversation on ${CHANNEL_LABEL[ev.channel]}${profile.username ? ` (@${profile.username})` : ""}.`,
-    });
-    created = outcome === "inbox_only";
-    db.insert(socialContacts)
-      .values({
-        channel: ev.channel,
-        externalId: ev.customerId,
-        pageId: page.pageId,
-        ownerType: "lead",
-        ownerId: lead.id,
-        name: display,
-        username: profile.username ?? null,
-      })
-      .onConflictDoNothing()
-      .run();
-    contact = findContact(ev.channel, ev.customerId, page.pageId);
-    if (!contact) return null;
-  }
-
-  // A lead whose chat its client owns: the message goes on the client
-  // (lib/messaging/conversationOwner); the contact's lead still hears about it (viaLeadId).
-  const resolved = conversationOwner({ type: contact.ownerType, id: contact.ownerId });
-  let owner: Owner = { ownerType: resolved.type, ownerId: resolved.id };
-  // The lead whose contact wrote, when its client owns the chat.
-  const writerLeadId = contact.ownerType === "lead" && resolved.type === "client" ? contact.ownerId : null;
-  const sentAt = new Date(ev.timestamp);
-  const stored = storeMessage(owner, {
-    direction: ev.isEcho ? "outbound" : "inbound",
-    channel: ev.channel,
-    content: ev.text,
-    providerMessageId: ev.messageId,
-    sentAt,
-    viaLeadId: writerLeadId,
-  });
-  // Photos and files (theirs or the business's own echo): fetched after the row exists, never awaited.
-  ingestMessageMediaLater({
-    tenantId: boundTenantId() ?? getCurrentTenant().id,
-    owner: owner.ownerType,
-    messageId: stored.id,
-    attachments: ev.attachments.map((a) => ({ kind: a.type, sources: [{ url: a.url }], name: a.type === "file" ? nameFromUrl(a.url) : undefined })),
-  });
-  if (ev.isEcho) return null;
-  // The lead card this is a reply on: the lead whose contact wrote, else (a contact on
-  // the client itself) the client's one open lead; none with several (lib/messaging/conversationOwner).
-  const viaLeadId = writerLeadId ?? (owner.ownerType === "client" ? soleOpenLinkedLead(owner.ownerId) : null);
-
-  db.update(socialContacts).set({ lastInboundAt: sentAt }).where(eq(socialContacts.id, contact.id)).run();
-  let senderName = contact.name ?? contact.username ?? null;
-  let formCopy = false;
-  let leadRemoved = false;
-  // The lead card this message is a reply on: the owner, or the contact's lead when its client owns the chat.
-  let leadId = owner.ownerType === "lead" ? owner.ownerId : viaLeadId;
-  if (leadId != null) {
-    // A click-to-Messenger ad form arrives as "Full name: ... / Email: ... / Phone number: ..." in the message itself.
-    const form = parseFormDetails(ev.text);
-    if (hasFormDetails(form) && owner.ownerType === "lead") {
-      // An enquiry inside the conversation (Enquiry intake): a lead ad's copy
-      // joins the lead it is the same enquiry or person as (a lead ad's form
-      // that came first, an older enquiry, a GoHighLevel import); else this
-      // conversation goes on the board as a lead. Joining moves a conversation
-      // between leads, so it runs only for a message stored on the lead.
-      const { joined } = await enquiryArrived({ channel: "dm", platform: ev.channel, person: form, conversation: { leadId: owner.ownerId, createdNow: created } });
-      if (joined) {
-        owner = { ownerType: "lead", ownerId: joined.toLeadId };
-        leadId = joined.toLeadId;
-        formCopy = true;
-        leadRemoved = joined.dropped;
-      }
-    }
-    if (!formCopy) {
-      setLeadStatus(leadId, "replied");
-      // A form on a chat the client owns: its lead card takes the details and goes on the board.
-      if (owner.ownerType === "client" && hasFormDetails(form)) {
-        fillLeadContact(leadId, form);
-        addToPipeline(leadId, "system");
-      }
-    }
-    // The first profile lookup can fail (Meta's name access, a slow API): try again while we still have no name.
-    if (!contact.name && !created) {
-      const profile = await fetchProfile(ev.channel, ev.customerId, page);
-      const display = profile.name || [profile.firstName, profile.lastName].filter(Boolean).join(" ") || profile.username || null;
-      if (display) {
-        senderName = display;
-        db.update(socialContacts).set({ name: display, username: profile.username ?? contact.username ?? null }).where(eq(socialContacts.id, contact.id)).run();
-        const split = profile.firstName ? { firstName: profile.firstName, lastName: profile.lastName ?? null } : splitFullName(profile.name);
-        fillLeadContact(leadId, split);
-      }
-    }
-  }
-  await logActivity(
-    `${ev.channel}.inbound`,
-    `${CHANNEL_LABEL[ev.channel]} message from ${contact.name ?? contact.username ?? "a new contact"}`,
-    owner.ownerType === "lead" ? { leadId: owner.ownerId } : { clientId: owner.ownerId },
-  );
-  notifyInboundMessage({
-    channel: ev.channel,
-    owner: owner.ownerType,
-    contactId: owner.ownerId,
-    name: senderName,
-    text: ev.text,
-    messageId: stored.id,
-    providerMessageId: ev.messageId,
-  });
-  return { ...owner, messageId: stored.id, created: created && !leadRemoved, formCopy, viaLeadId };
-}
-
-export interface DmTarget {
-  channel: DmChannel;
-  externalId: string;
-  pageId: string;
-  window: ReplyWindow;
-}
-
-/**
- * The DM conversation a reply to this lead/client would go to: the one they
- * wrote on most recently, on any record of the person's conversation (a
- * linked lead's contact counts for its client).
- */
-export function getDmTarget(ownerType: "lead" | "client", ownerId: number, now = Date.now()): DmTarget | null {
-  const records = conversationRecords({ type: ownerType, id: ownerId });
-  const row = db
-    .select()
-    .from(socialContacts)
-    .where(or(...records.map((r) => and(eq(socialContacts.ownerType, r.type), eq(socialContacts.ownerId, r.id)))))
-    .orderBy(desc(socialContacts.lastInboundAt))
-    .get();
-  if (!row) return null;
-  return {
-    channel: row.channel,
-    externalId: row.externalId,
-    pageId: row.pageId,
-    window: replyWindow(row.lastInboundAt ? row.lastInboundAt.getTime() : null, now),
-  };
-}
-
-export interface SendDmInput {
-  subjectType: "lead" | "client";
-  subjectId: number;
-  /** The words. May be empty when files are attached. */
-  text?: string;
-  /** An AI wrote it with no person in between (auto-reply). Never gets the 7-day human tag. */
-  aiGenerated?: boolean;
-  /** Files to send after the text, one message each. */
-  attachments?: OutgoingFile[];
-}
-
 /**
  * Why Meta would refuse a reply in this window, or null when it may go. The
  * same rules for text and files. Pure.
@@ -325,8 +106,8 @@ export function dmSendRefusal(window: ReplyWindow, opts: { label: string; aiGene
   return null;
 }
 
-/** RESPONSE inside 24 hours; the HUMAN_AGENT tag up to 7 days. */
-function messagingFields(window: ReplyWindow): { messaging_type: string; tag?: string } {
+/** RESPONSE inside 24 hours; the HUMAN_AGENT tag up to 7 days. Pure. */
+export function dmMessagingFields(window: ReplyWindow): { messaging_type: string; tag?: string } {
   return window === "open" ? { messaging_type: "RESPONSE" } : { messaging_type: "MESSAGE_TAG", tag: "HUMAN_AGENT" };
 }
 
@@ -352,7 +133,7 @@ export function dmAttachmentForm(input: {
   form.set("recipient", JSON.stringify({ id: input.recipientId }));
   const type = META_ATTACHMENT_TYPE[input.file.kind] ?? "file";
   form.set("message", JSON.stringify({ attachment: { type, payload: { is_reusable: false } } }));
-  const m = messagingFields(input.window);
+  const m = dmMessagingFields(input.window);
   form.set("messaging_type", m.messaging_type);
   if (m.tag) form.set("tag", m.tag);
   const name = input.file.name?.trim() || `${type}`;
@@ -370,112 +151,12 @@ export function dmAttachmentUrlBody(input: { recipientId: string; window: ReplyW
   return {
     recipient: { id: input.recipientId },
     message: { attachment: { type, payload: { url: input.url } } },
-    ...messagingFields(input.window),
+    ...dmMessagingFields(input.window),
   };
 }
 
 /** How long a send (text or file) may take before it is given up on. */
 export const DM_FILE_TIMEOUT_MS = 60_000;
-
-/**
- * Reply on the contact's Messenger / Instagram conversation and record it.
- * Text goes first, then each file as its own message and row. Throws with a
- * plain reason when Meta would refuse (window closed, Page disconnected), or
- * when nothing at all was sent, so the caller keeps the draft. A file Meta
- * refuses after something went is stored as a failed row with its reason.
- */
-export async function sendDm(input: SendDmInput): Promise<{ messageId: number; providerMessageId: string; channel: DmChannel; failed: string[]; failedFiles: string[] }> {
-  const text = (input.text ?? "").trim();
-  const files = input.attachments ?? [];
-  if (!text && files.length === 0) throw new Error("Message is empty.");
-  const target = getDmTarget(input.subjectType, input.subjectId);
-  if (!target) throw new Error("This contact has no Messenger or Instagram conversation.");
-  const label = CHANNEL_LABEL[target.channel];
-  if (files.length) {
-    const set = checkOutgoingSet(files.map((f) => ({ size: f.bytes.length })), target.channel);
-    if (!set.ok) throw new Error(set.error);
-  }
-  const refusal = dmSendRefusal(target.window, { label, aiGenerated: input.aiGenerated, humanAgentApproved: humanAgentApproved() });
-  if (refusal) throw new Error(refusal);
-  const tenantId = boundTenantId() ?? getCurrentTenant().id;
-  const token = getPageTokenForTenant(tenantId, target.pageId);
-  if (!token) throw new Error("The Facebook Page for this conversation is no longer connected.");
-
-  const messagesPath = `${encodeURIComponent(target.pageId)}/messages`;
-  /** One message: a JSON body, or a file as multipart. Either may take up to DM_FILE_TIMEOUT_MS. */
-  const post = async (body: { json: unknown } | { form: FormData }, isFile: boolean): Promise<string> => {
-    // An answer without a message id is a failed send, with Meta's real status.
-    const opts = { timeoutMs: DM_FILE_TIMEOUT_MS, requireField: "message_id", fallback: (status: number) => `${label} send failed (${status}).` };
-    let json: { message_id?: string };
-    try {
-      json = "json" in body ? await graph.postJson(messagesPath, token, body.json, opts) : await graph.upload(messagesPath, token, body.form, opts);
-    } catch (err) {
-      if (!(err instanceof MetaApiError)) throw err;
-      if (err.kind === "timeout") {
-        throw new Error(`${label} took more than a minute to take the ${isFile ? "file" : "message"}. Check the conversation before you send it again.`);
-      }
-      if (err.kind !== "refused") throw err.cause ?? err;
-      if (/HUMAN_AGENT/.test(err.message)) throw new Error(lateReplyMessage(label));
-      // A refused token marks the Page for reconnect and tells the admins. Not
-      // the Graph client's `connection` option: a closed HUMAN_AGENT window
-      // above must not mark the Page.
-      if (await notePageRefusal(target.pageId, err).catch(() => false)) {
-        throw new Error(`Facebook stopped accepting this Page's connection. Reconnect Facebook in Settings, then send again. (${err.message})`);
-      }
-      throw err;
-    }
-    return json.message_id as string;
-  };
-  const chatOwner = conversationOwner({ type: input.subjectType, id: input.subjectId });
-  const owner: Owner = { ownerType: chatOwner.type, ownerId: chatOwner.id };
-  const store = (row: { content: string; providerMessageId: string | null; media?: MessageMedia[]; status?: "sent" | "failed"; error?: string }) =>
-    storeMessage(owner, { direction: "outbound", channel: target.channel, sentAt: new Date(), aiGenerated: input.aiGenerated, ...row });
-
-  let first: { messageId: number; providerMessageId: string } | null = null;
-  if (text) {
-    const body: Record<string, unknown> = {
-      recipient: { id: target.externalId },
-      message: { text },
-      ...messagingFields(target.window),
-    };
-    const providerMessageId = await post({ json: body }, false);
-    const stored = store({ content: text, providerMessageId });
-    first = { messageId: stored.id, providerMessageId };
-  }
-
-  // As in sendWhatsApp: failures before anything went wait, so a send where nothing went stores nothing.
-  const failed: string[] = [];
-  const failedFiles: string[] = [];
-  let waiting: Array<{ media: MessageMedia; error: string }> = [];
-  for (const f of files) {
-    try {
-      let body: { json: unknown } | { form: FormData };
-      if (target.channel === "instagram") {
-        // Instagram fetches the file from a URL; Messenger takes the upload.
-        const link = publicFileUrl(getAppBaseUrl(), { tenantId, file: f.media.file });
-        if (!link) throw new Error("Files can't be sent on Instagram from this server yet.");
-        body = { json: dmAttachmentUrlBody({ recipientId: target.externalId, window: target.window, kind: f.media.kind, url: link }) };
-      } else {
-        body = { form: dmAttachmentForm({ recipientId: target.externalId, window: target.window, file: { kind: f.media.kind, mime: f.media.mime, name: f.media.name, bytes: f.bytes } }) };
-      }
-      const providerMessageId = await post(body, true);
-      for (const w of waiting) store({ content: mediaPlaceholder(w.media.kind), providerMessageId: null, media: [w.media], status: "failed", error: w.error });
-      waiting = [];
-      const stored = store({ content: mediaPlaceholder(f.media.kind), providerMessageId, media: [f.media] });
-      if (!first) first = { messageId: stored.id, providerMessageId };
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      failed.push(`${attachmentLabel(f.media)}: ${reason}`);
-      failedFiles.push(f.media.file);
-      if (first) store({ content: mediaPlaceholder(f.media.kind), providerMessageId: null, media: [f.media], status: "failed", error: reason });
-      else waiting.push({ media: f.media, error: reason });
-    }
-  }
-  if (!first) throw new Error(failed.length === 1 ? failed[0] : `Nothing was sent. ${failed.join(" ")}`);
-
-  await logActivity(`${target.channel}.sent`, `${label} reply sent`, input.subjectType === "lead" ? { leadId: input.subjectId } : { clientId: input.subjectId });
-  return { ...first, channel: target.channel, failed, failedFiles };
-}
 
 const NAME_FILL_EVERY_MS = 6 * 60 * 60 * 1000;
 const NAME_FILL_BATCH = 25;
@@ -500,7 +181,7 @@ export async function fillMissingDmNamesIfStale(tenantId: number, now = Date.now
   for (const c of nameless) {
     const token = getPageTokenForTenant(tenantId, c.pageId);
     if (!token) continue;
-    const profile = await fetchProfile(c.channel as DmChannel, c.externalId, { pageId: c.pageId, pageAccessToken: token });
+    const profile = await fetchDmProfile(c.channel as DmChannel, c.externalId, { pageId: c.pageId, pageAccessToken: token });
     const display = profile.name || [profile.firstName, profile.lastName].filter(Boolean).join(" ") || profile.username || null;
     if (!display) continue;
     db.update(socialContacts).set({ name: display, username: profile.username ?? c.username ?? null }).where(eq(socialContacts.id, c.id)).run();

@@ -24,7 +24,8 @@ import {
   decideAutoReply,
   type AutoReplyDecision,
 } from "@/lib/inbox/autoReplyDecision";
-import { sendReply } from "@/lib/messaging/reply";
+// Import cycle (lib/chat <-> lib/inbox/triagePipeline): use sendReply only inside functions, never at module top level.
+import { sendReply } from "@/lib/chat";
 import { logActivity } from "@/lib/queries";
 import { shadowJevTriage } from "@/lib/inbox/jevTrial";
 import { scoreLead } from "@/lib/leadScore";
@@ -281,16 +282,17 @@ async function runTriageBound(
   }
 
   // Auto-send path: send the grounded reply now, on the channel the contact
-  // wrote on (lib/messaging/reply). It throws on any
+  // wrote on (lib/chat sendReply). It throws on any
   // failure (no phone, bridge down, provider reject) — in that case we leave the
   // message as a draft so nothing is lost and the operator can send manually.
   if (decision === "auto_send" && triage.suggestedReply) {
     try {
       await sendReply({
-        subjectType: ownerType,
-        subjectId: ownerId,
+        to: { type: ownerType, id: ownerId },
         text: triage.suggestedReply,
         aiGenerated: true,
+        // Nobody has read the chat: it only sends and stores.
+        by: "automation",
       });
       setAutoReplyStatus(ownerType, messageId, "auto_sent");
       await logActivity(

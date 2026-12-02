@@ -144,14 +144,25 @@ const CLOSED_ROLES = ["attended", "won", "repeat", "lapsed", "lost"];
  * picked (null), so no lead moves on a guess.
  */
 export function soleOpenLinkedLead(clientId: number): number | null {
-  const open = db
+  const open = openLeads(eq(schema.leads.clientId, clientId));
+  return open.length === 1 ? open[0] : null;
+}
+
+/** The open lead cards (on the board, before the visit) among the leads `where` picks. */
+function openLeads(where: SQL): number[] {
+  return db
     .select({ id: schema.leads.id, role: schema.pipelineStages.role })
     .from(schema.leads)
     .leftJoin(schema.pipelineStages, eq(schema.pipelineStages.id, schema.leads.stageId))
-    .where(and(eq(schema.leads.clientId, clientId), eq(schema.leads.inboxOnly, false)))
+    .where(and(where, eq(schema.leads.inboxOnly, false)))
     .all()
-    .filter((l) => !l.role || !CLOSED_ROLES.includes(l.role));
-  return open.length === 1 ? open[0].id : null;
+    .filter((l) => !l.role || !CLOSED_ROLES.includes(l.role))
+    .map((l) => l.id);
+}
+
+/** Whether this lead's card is still open: on the board (not Inbox-only) and before the visit (the soleOpenLinkedLead rule). */
+export function isOpenLead(leadId: number): boolean {
+  return openLeads(eq(schema.leads.id, leadId)).length > 0;
 }
 
 /** How many leads are linked to a client. */
@@ -160,7 +171,7 @@ export function linkedLeadCount(clientId: number): number {
 }
 
 /** A record's phone number as stored, or null when it has none (or is gone). */
-export function recordPhone(record: ChatOwner): string | null {
+function recordPhone(record: ChatOwner): string | null {
   const row =
     record.type === "lead"
       ? db.select({ phone: schema.leads.phone }).from(schema.leads).where(eq(schema.leads.id, record.id)).get()
@@ -168,13 +179,21 @@ export function recordPhone(record: ChatOwner): string | null {
   return row?.phone?.trim() ? row.phone : null;
 }
 
-/** The first phone number among the conversation's records (the owner first, then its leads oldest first). */
-export function conversationPhone(record: ChatOwner): string | null {
+/** A phone number and the record it is on. */
+export type ChatNumber = { phone: string; of: ChatOwner };
+
+/** The first phone number among the record and the conversation's records (the owner first, then its leads oldest first), and whose it is. */
+function conversationNumber(record: ChatOwner): ChatNumber | null {
   for (const r of [record, ...conversationRecords(record)]) {
     const p = recordPhone(r);
-    if (p) return p;
+    if (p) return { phone: p, of: r };
   }
   return null;
+}
+
+/** The first phone number among the conversation's records (the owner first, then its leads oldest first). */
+export function conversationPhone(record: ChatOwner): string | null {
+  return conversationNumber(record)?.phone ?? null;
 }
 
 /**
@@ -182,7 +201,7 @@ export function conversationPhone(record: ChatOwner): string | null {
  * conversation: a lead row's lead, a client row's via-lead, else the client.
  * Null when nobody has written on WhatsApp.
  */
-export function lastWhatsAppWriter(record: ChatOwner): ChatOwner | null {
+function lastWhatsAppWriter(record: ChatOwner): ChatOwner | null {
   let latest: { at: number; writer: ChatOwner } | null = null;
   for (const r of conversationRecords(record)) {
     const row =
@@ -208,15 +227,19 @@ export function lastWhatsAppWriter(record: ChatOwner): ChatOwner | null {
 }
 
 /**
- * The number a WhatsApp to this record goes to. A lead: its own number. A
- * client: the number that wrote the latest inbound message of its chat (a
- * linked lead's, when that lead wrote), else the client's own, else the
- * oldest owned lead's.
+ * The number a WhatsApp to this record goes to, and whose number it is. A
+ * lead: its own number. A client: the number that wrote the latest inbound
+ * message of its chat (a linked lead's, when that lead wrote), else the
+ * client's own, else the oldest owned lead's. Null when no record has one.
  */
-export function replyPhoneFor(record: ChatOwner): string | null {
-  if (record.type === "lead") return recordPhone(record) ?? conversationPhone(record);
+export function replyNumber(record: ChatOwner): ChatNumber | null {
+  if (record.type === "lead") {
+    const own = recordPhone(record);
+    return own ? { phone: own, of: record } : conversationNumber(record);
+  }
   const writer = lastWhatsAppWriter(record);
-  return (writer ? recordPhone(writer) : null) ?? conversationPhone(record);
+  const writerPhone = writer ? recordPhone(writer) : null;
+  return writer && writerPhone ? { phone: writerPhone, of: writer } : conversationNumber(record);
 }
 
 /** Provider ids among these records' rows that are one of `ids`, for "already stored" checks. */

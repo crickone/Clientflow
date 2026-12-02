@@ -5,6 +5,7 @@
 // followed up, scored or counted. "Add as lead" puts it on the board with a
 // new lead's welcome; a card taken off the board and put back keeps its
 // column. A Messenger ad form is an enquiry, so it goes on the board.
+import "./inbox/testing/stubTriage";
 import "./leadFlows/testing/stubs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -21,7 +22,7 @@ const requireLocal = createRequire(import.meta.url);
   const { listStages, resolveEntryStageId } = requireLocal("./pipeline/stageRepo") as typeof import("./pipeline/stageRepo");
   const runs = requireLocal("./leadFlows/runs") as typeof import("./leadFlows/runs");
   const sales = requireLocal("./dashboard/metrics/salesQueries") as typeof import("./dashboard/metrics/salesQueries");
-  const { recordDmEvent } = requireLocal("./social/dm") as typeof import("./social/dm");
+  const { messageArrived } = requireLocal("./chat") as typeof import("./chat");
   const { dispatchDueAutomationQueue } = requireLocal("./leadFlows/dispatch") as typeof import("./leadFlows/dispatch");
 
   const s = h.makeScratchTenant("inbox-only-leads-test");
@@ -86,25 +87,19 @@ const requireLocal = createRequire(import.meta.url);
 
       // Messenger: a new sender stays in the Inbox; an ad's form goes on the board.
       const page = { pageId: "page-1", pageAccessToken: "not-a-token" };
-      const dm = await recordDmEvent(
-        { channel: "messenger", accountId: "page-1", customerId: "psid-new", isEcho: false, messageId: "m-1", text: "Hi, are you open Saturday?", timestamp: Date.now(), attachments: [] },
-        page,
-      );
+      const dm = await messageArrived({ channel: "messenger", page, customerId: "psid-new", echo: false, text: "Hi, are you open Saturday?", providerMessageId: "m-1", at: Date.now(), attachments: [] });
       const dmLead = tdb.select().from(schema.leads).where(eq(schema.leads.id, dm!.ownerId)).get()!;
       ok(dm?.ownerType === "lead" && dmLead.inboxOnly === true && dmLead.stageId == null, "a direct message is a conversation");
-      const form = await recordDmEvent(
-        {
-          channel: "messenger",
-          accountId: "page-1",
-          customerId: "psid-ad",
-          isEcho: false,
-          messageId: "m-2",
-          text: "Full name: Ad Example\nEmail: ad@example.com\nPhone number: 087 000 0012",
-          timestamp: Date.now(),
-          attachments: [],
-        },
+      const form = await messageArrived({
+        channel: "messenger",
         page,
-      );
+        customerId: "psid-ad",
+        echo: false,
+        providerMessageId: "m-2",
+        text: "Full name: Ad Example\nEmail: ad@example.com\nPhone number: 087 000 0012",
+        at: Date.now(),
+        attachments: [],
+      });
       const adLead = tdb.select().from(schema.leads).where(eq(schema.leads.id, form!.ownerId)).get()!;
       ok(adLead.inboxOnly === false && adLead.stageId != null && adLead.email === "ad@example.com", "an ad's Messenger form is a lead on the board");
     });

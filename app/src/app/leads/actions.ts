@@ -15,7 +15,7 @@ import {
 } from "@/lib/leads";
 import { enquiryArrived } from "@/lib/leads/intake";
 import { logActivity } from "@/lib/queries";
-import { sendWhatsApp } from "@/lib/whatsapp/send";
+import { sendReply } from "@/lib/chat";
 import { readThroughId } from "@/lib/messaging/conversationOwnerModel";
 import { tryMarkConversationRead } from "@/lib/conversation";
 import { isEmailConfigured, renderEmailShell, sendEmail, textToParagraphs } from "@/lib/email";
@@ -226,11 +226,15 @@ export async function sendLeadWhatsAppAction(
   await requireUser();
   try {
     const attachments = loadAttachments(attachmentTokens);
-    const sent = await sendWhatsApp({
-      subjectType: "lead",
-      subjectId: leadId,
+    const sent = await sendReply({
+      to: { type: "lead", id: leadId },
+      on: "whatsapp",
       text,
       ...(attachments.length ? { attachments } : {}),
+      // Staff replied: read, the suggestion resolved, the open lead contacted and rescored (lib/chat).
+      by: "staff",
+      // As before: the new score is on screen when the page refreshes.
+      waitForScore: true,
     });
     const { failed, failedFiles } = sent;
     // Stored on the client when it owns the lead's chat: the lead page shows that row under its read-through id.
@@ -240,9 +244,6 @@ export async function sendLeadWhatsAppAction(
         .where(eq(leadMessages.id, replaceMessageId))
         .run();
     }
-    tryMarkConversationRead("lead", leadId, "whatsapp");
-    setLeadStatus(leadId, "contacted");
-    await rescore(leadId);
     revalidatePath(`/leads/${leadId}`);
     revalidatePath("/leads");
     return { ok: true, messageId, failed, failedFiles };

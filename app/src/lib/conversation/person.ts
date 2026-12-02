@@ -1,13 +1,13 @@
 import "server-only";
 
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { clientMessages, clients, leadMessages, leads } from "@/lib/db/schema";
+import { clientMessages, clients, leadMessages, leads, socialContacts } from "@/lib/db/schema";
 import type { ThreadMessage } from "@/components/messaging/ConversationThread";
 import { parseMedia } from "@/lib/inbox/mediaModel";
-import { getDmTarget, humanAgentApproved, lateReplyMessage, META_INBOX_URL } from "@/lib/social/dm";
-import { conversationOwner, conversationPhone, conversationRecords, replyPhoneFor, type ChatOwner } from "@/lib/messaging/conversationOwner";
+import { humanAgentApproved, lateReplyMessage, META_INBOX_URL, replyWindow, type DmChannel, type ReplyWindow } from "@/lib/social/dm";
+import { conversationOwner, conversationPhone, conversationRecords, replyNumber, type ChatOwner } from "@/lib/messaging/conversationOwner";
 import { conversationStateOf, type Priority, type ReplyChannel, type StateOf } from "./model";
 import { conversationReadAt, readTrackingStartedAt } from "./reads";
 import { conversationThread, type ConversationMessage } from "./rows";
@@ -15,6 +15,18 @@ import { conversationThread, type ConversationMessage } from "./rows";
 /** One person's reads: their state, where a reply goes, and the inbox pane. */
 
 const REPLYABLE = ["whatsapp", "messenger", "instagram"] as const;
+
+/** The Messenger / Instagram conversation a reply goes to. */
+export type DmTarget = {
+  channel: DmChannel;
+  /** The customer's page-scoped id (PSID / IGSID). */
+  externalId: string;
+  pageId: string;
+  /** Which reply Meta allows now (lib/social/dm replyWindow). */
+  window: ReplyWindow;
+  /** The record the DM contact is kept under (a linked lead's contact counts for its client). */
+  record: ChatOwner;
+};
 
 /** Where a reply to this person goes. */
 export type ReplyTarget = {
@@ -24,6 +36,10 @@ export type ReplyTarget = {
   record: ChatOwner | null;
   /** The WhatsApp number a reply goes to: a lead's own; for a client, the number that wrote last, else its own, else a linked lead's. */
   phone: string | null;
+  /** The record that number is on; null with no number. */
+  phoneOf: ChatOwner | null;
+  /** The DM conversation a Messenger / Instagram reply goes to: the one they wrote on most recently, on any record of the Conversation. Null with none. */
+  dm: DmTarget | null;
 };
 
 /**
@@ -53,10 +69,34 @@ function lastInboundChat(person: ChatOwner): { channel: ReplyChannel; record: Ch
   return latest ? { channel: latest.channel as ReplyChannel, record: latest.record } : null;
 }
 
-/** Where a reply to this lead or client goes: the channel they last wrote on, and for WhatsApp the number. */
+/**
+ * The DM conversation a reply to this person would go to: the one they wrote
+ * on most recently, on any record of the Conversation (a linked lead's
+ * contact counts for its client).
+ */
+function dmTarget(person: ChatOwner, now = Date.now()): DmTarget | null {
+  const records = conversationRecords(person);
+  const row = db
+    .select()
+    .from(socialContacts)
+    .where(or(...records.map((r) => and(eq(socialContacts.ownerType, r.type), eq(socialContacts.ownerId, r.id)))))
+    .orderBy(desc(socialContacts.lastInboundAt))
+    .get();
+  if (!row) return null;
+  return {
+    channel: row.channel as DmChannel,
+    externalId: row.externalId,
+    pageId: row.pageId,
+    window: replyWindow(row.lastInboundAt ? row.lastInboundAt.getTime() : null, now),
+    record: { type: row.ownerType, id: row.ownerId },
+  };
+}
+
+/** Where a reply to this lead or client goes: the channel they last wrote on, the WhatsApp number and the DM conversation. */
 export function replyTarget(person: ChatOwner): ReplyTarget {
   const last = lastInboundChat(person);
-  return { channel: last?.channel ?? null, record: last?.record ?? null, phone: replyPhoneFor(person) };
+  const number = replyNumber(person);
+  return { channel: last?.channel ?? null, record: last?.record ?? null, phone: number?.phone ?? null, phoneOf: number?.of ?? null, dm: dmTarget(person) };
 }
 
 export type ConversationState = StateOf<ConversationMessage> & {
@@ -106,7 +146,7 @@ export interface ConversationDetail {
 function replyState(kind: "lead" | "client", contactId: number, hasPhone: boolean): Pick<ConversationDetail, "replyChannel" | "canReply" | "replyNote" | "replyLink"> {
   const channel = lastInboundChat({ type: kind, id: contactId })?.channel ?? null;
   if (channel === "messenger" || channel === "instagram") {
-    const target = getDmTarget(kind, contactId);
+    const target = dmTarget({ type: kind, id: contactId });
     const label = channel === "messenger" ? "Messenger" : "Instagram";
     if (!target || target.window === "closed") {
       return {
