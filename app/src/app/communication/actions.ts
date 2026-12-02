@@ -202,7 +202,7 @@ export async function sendInboxMessageAction(
       to: { type: kind, id: contactId },
       text,
       ...(attachments.length ? { attachments } : {}),
-      // Staff replied: read, the suggestion resolved, the lead contacted and rescored (lib/chat).
+      // Staff replied: read, the suggestion resolved, the open lead contacted and rescored (lib/chat).
       by: "staff",
     });
     if (kind === "lead") {

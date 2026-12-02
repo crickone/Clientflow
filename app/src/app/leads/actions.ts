@@ -231,8 +231,10 @@ export async function sendLeadWhatsAppAction(
       on: "whatsapp",
       text,
       ...(attachments.length ? { attachments } : {}),
-      // Staff replied: read, the suggestion resolved, the lead contacted and rescored (lib/chat).
+      // Staff replied: read, the suggestion resolved, the open lead contacted and rescored (lib/chat).
       by: "staff",
+      // As before: the new score is on screen when the page refreshes.
+      waitForScore: true,
     });
     const { failed, failedFiles } = sent;
     // Stored on the client when it owns the lead's chat: the lead page shows that row under its read-through id.

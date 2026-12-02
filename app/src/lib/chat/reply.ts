@@ -8,11 +8,12 @@ import { boundTenantId, getCurrentTenant } from "@/lib/db/tenant";
 import { attachmentLabel, checkOutgoingSet, type OutgoingFile } from "@/lib/attachments/outgoingModel";
 import { addClientMessage } from "@/lib/clientMessages";
 import { replyTarget, tryMarkConversationRead, type ReplyChannel } from "@/lib/conversation";
+// Import cycle (lib/chat <-> lib/inbox/triagePipeline): use clearConversationDraft only inside functions, never at module top level.
 import { clearConversationDraft } from "@/lib/inbox/triagePipeline";
 import { mediaPlaceholder, type MessageMedia } from "@/lib/inbox/mediaModel";
 import { scoreLead } from "@/lib/leadScore";
 import { addMessage, getLead, setLeadStatus } from "@/lib/leads";
-import { conversationOwner, conversationRecords, soleOpenLinkedLead, type ChatOwner } from "@/lib/messaging/conversationOwner";
+import { conversationOwner, isOpenLead, soleOpenLinkedLead, type ChatOwner } from "@/lib/messaging/conversationOwner";
 import { logActivity } from "@/lib/queries";
 import { dmLabel } from "@/lib/social/dm";
 import type { ChatAddress } from "./transport";
@@ -41,11 +42,17 @@ export interface Reply {
   /**
    * Who replied. Staff (any page) and Adonis: the reply answers the
    * Conversation, so the follow-ons run (marked read, the waiting suggestion
-   * cleared, an unsent lead-page draft of the same words cleared, the lead
-   * contacted and rescored). An automation (the triage auto-reply, a lead
-   * flow) only sends and stores: nobody has read the chat.
+   * cleared, and on the open lead card an unsent draft of the same words
+   * cleared, the lead contacted and rescored). An automation (the triage
+   * auto-reply, a lead flow) only sends and stores: nobody has read the chat.
    */
   by: "staff" | "adonis" | "automation";
+  /**
+   * Wait for the lead's rescore before returning (the lead page, so the new
+   * score is on screen when it refreshes). Otherwise the rescore runs in the
+   * background and the reply returns at once.
+   */
+  waitForScore?: boolean;
 }
 
 export interface SentReply {
@@ -89,56 +96,69 @@ function addressFor(to: ChatOwner, on: ReplyOn): { address: ChatAddress; of: Cha
 }
 
 /**
- * The lead card a reply is for: the lead itself; for a client, the lead whose
- * number or DM contact the reply went to, else the client's one open lead
- * (still before the visit), else none. The same card rule as a message that
- * arrives (lib/messaging/conversationOwner soleOpenLinkedLead).
+ * The lead card a reply is for, only ever an open card (on the board, before
+ * the visit: lib/messaging/conversationOwner isOpenLead). A reply to a lead:
+ * that lead when open. A reply to a client: the lead whose number or DM
+ * contact the reply went to when open, else the client's one open lead, else
+ * none. A closed card (won, lost, attended, a member's earlier card) or an
+ * Inbox-only conversation is never touched.
  */
 function replyLead(to: ChatOwner, of: ChatOwner | null): number | null {
-  if (to.type === "lead") return to.id;
-  if (of?.type === "lead") return of.id;
+  if (to.type === "lead") return isOpenLead(to.id) ? to.id : null;
+  if (of?.type === "lead" && isOpenLead(of.id)) return of.id;
   return soleOpenLinkedLead(to.id);
 }
 
 /**
- * Unsent lead-page drafts (AI-written, never sent) on the person's records
- * whose words are exactly the reply's: that draft has now gone out, so it is
+ * Unsent lead-page drafts (AI-written, never sent) on the reply's lead whose
+ * words are exactly the reply's: that draft has now gone out, so it is
  * removed, as the lead page does when it sends a draft. A draft with other
  * words is left for staff.
  */
-function clearSentDrafts(to: ChatOwner, text: string): void {
-  const leadIds = conversationRecords(to)
-    .filter((r) => r.type === "lead")
-    .map((r) => r.id);
-  if (leadIds.length === 0 || !text) return;
+function clearSentDrafts(leadId: number, text: string): void {
+  if (!text) return;
   const drafts = db
     .select({ id: leadMessages.id, content: leadMessages.content })
     .from(leadMessages)
-    .where(and(inArray(leadMessages.leadId, leadIds), eq(leadMessages.direction, "outbound"), eq(leadMessages.aiGenerated, true), isNull(leadMessages.sentAt)))
+    .where(and(eq(leadMessages.leadId, leadId), eq(leadMessages.direction, "outbound"), eq(leadMessages.aiGenerated, true), isNull(leadMessages.sentAt)))
     .all()
     .filter((d) => d.content.trim() === text);
   if (drafts.length) db.delete(leadMessages).where(inArray(leadMessages.id, drafts.map((d) => d.id))).run();
 }
 
+/** One follow-on step: a failure is logged (null) and the other steps still run. */
+function step<T>(name: string, run: () => T): T | null {
+  try {
+    return run();
+  } catch (err) {
+    console.error(`[chat] after a reply, ${name} failed:`, err);
+    return null;
+  }
+}
+
 /**
  * What follows a reply from staff or Adonis, whichever page or tool sent it:
- * the chat is read, the waiting AI suggestion is resolved, a lead-page draft
- * of the same words is cleared, and the lead is contacted and rescored (so
- * the new score is on screen when the page refreshes; the ticker catches a
- * slow one). Never throws: the reply has already gone.
+ * the chat is read, the waiting AI suggestion is resolved, and on the reply's
+ * open lead card (replyLead) a draft of the same words is cleared and the
+ * lead is contacted and rescored. Each step is on its own: one failing never
+ * skips the others, and nothing here throws (the reply has already gone).
+ * The rescore is awaited only with `waitForScore`; otherwise it runs in the
+ * background (the ticker catches a slow one).
  */
-async function afterReply(to: ChatOwner, channel: ReplyChannel, text: string, of: ChatOwner | null): Promise<void> {
-  try {
-    clearConversationDraft(to.type, to.id);
-    tryMarkConversationRead(to.type, to.id, channel);
-    clearSentDrafts(to, text);
-    const leadId = replyLead(to, of);
-    if (leadId == null) return;
-    setLeadStatus(leadId, "contacted");
-    await scoreLead(boundTenantId() ?? getCurrentTenant().id, leadId, 3000).catch(() => null);
-  } catch (err) {
-    console.error("[chat] follow-ons after a reply failed:", err);
-  }
+async function afterReply(to: ChatOwner, channel: ReplyChannel, text: string, of: ChatOwner | null, waitForScore: boolean): Promise<void> {
+  step("marking the chat read", () => tryMarkConversationRead(to.type, to.id, channel));
+  step("resolving the suggestion", () => clearConversationDraft(to.type, to.id));
+  const lead = step("finding the lead", () => replyLead(to, of));
+  if (lead == null) return;
+  step("clearing the sent draft", () => clearSentDrafts(lead, text));
+  step("setting the lead contacted", () => setLeadStatus(lead, "contacted"));
+  const tenantId = step("finding the business", () => boundTenantId() ?? getCurrentTenant().id);
+  if (tenantId == null) return;
+  const rescore = scoreLead(tenantId, lead, 3000).catch((err) => {
+    console.error("[chat] after a reply, the rescore failed:", err);
+    return null;
+  });
+  if (waitForScore) await rescore;
 }
 
 type OutboundRow = { content: string; providerMessageId: string | null; status: "sent" | "failed"; media?: MessageMedia[]; error?: string };
@@ -215,7 +235,7 @@ export async function sendReply(reply: Reply): Promise<SentReply> {
   } else {
     await logActivity(`${address.channel}.sent`, `${dmLabel(address.channel)} reply sent`, reply.to.type === "lead" ? { leadId: reply.to.id } : { clientId: reply.to.id });
   }
-  if (reply.by !== "automation") await afterReply(reply.to, address.channel, text, of);
+  if (reply.by !== "automation") await afterReply(reply.to, address.channel, text, of, !!reply.waitForScore);
 
   return { ...first, channel: address.channel, failed, failedFiles, storedOn: owner };
 }

@@ -6,9 +6,12 @@
 // Replies (sendReply):
 //   - every reply from staff or Adonis, whichever page sent it, marks the chat
 //     read, resolves the waiting AI suggestion, sets the lead contacted, and
-//     clears an unsent lead-page draft only when it has the same words;
+//     clears an unsent lead-page draft only when it has the same words (the
+//     words decide, not the draft's channel);
 //   - a reply to a client moves the lead its number wrote from, else the
 //     client's one open lead, else none;
+//   - a closed card (lost) or an Inbox-only conversation is never set
+//     contacted, and its draft is left; the reply still goes;
 //   - an automation (triage auto-reply, a lead flow) only sends and stores;
 //   - the send itself: text then each file, a refused file stored failed with
 //     its reason, nothing stored when nothing went, a transport refusal
@@ -28,29 +31,7 @@
 //     profile; the business's own echo is stored outbound with no follow-ons;
 //   - a WhatsApp sent from the business's phone lands on the person's record,
 //     an unknown number is left alone; a delivery status lands on its row.
-import Module from "node:module";
-
-type Loader = (request: string, ...rest: unknown[]) => unknown;
-const mod = Module as unknown as { _load: Loader };
-const realLoad = mod._load;
-mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
-  if (request === "@/lib/ai/triageMessage")
-    return {
-      triageMessage: async () => ({
-        category: "other",
-        priority: "low",
-        tags: [],
-        summary: "A message.",
-        confidence: 0.9,
-        sensitive: false,
-        autoReplyEligible: false,
-        suggestedReply: null,
-        usage: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
-      }),
-    };
-  return realLoad.call(this, request, ...rest);
-};
-
+import "@/lib/inbox/testing/stubTriage";
 import "@/lib/leadFlows/testing/stubs";
 
 import assert from "node:assert/strict";
@@ -106,9 +87,13 @@ function file(kind: MessageMedia["kind"], mime: string, name: string): OutgoingF
       // ── a staff reply from the lead page: read, suggestion resolved, contacted ──
       const a = db.insert(schema.leads).values({ source: "facebook", firstName: "Alpha", phone: "087 000 0101", status: "replied" }).returning().get();
       const asked = inbound(a.id, "Is Saturday free?", { aiTriagedAt: at(now - H), aiPriority: "high", aiSuggestedReply: "Yes, 10 to 2.", autoReplyStatus: "drafted" });
-      // Two unsent lead-page drafts: one with the words staff send, one with others.
-      const same = db.insert(schema.leadMessages).values({ leadId: a.id, direction: "outbound", channel: "sms", content: "Yes, we are open 10 to 2.", aiGenerated: true, sentAt: null }).returning().get();
-      const other = db.insert(schema.leadMessages).values({ leadId: a.id, direction: "outbound", channel: "email", content: "Our prices are attached.", aiGenerated: true, sentAt: null }).returning().get();
+      // Unsent lead-page drafts. `same` and `other` differ only in the words (both sms);
+      // `sameByEmail` differs from `same` only in the channel: the words decide, not the channel.
+      const draft = (channel: "sms" | "email", content: string) =>
+        db.insert(schema.leadMessages).values({ leadId: a.id, direction: "outbound", channel, content, aiGenerated: true, sentAt: null }).returning().get();
+      const same = draft("sms", "Yes, we are open 10 to 2.");
+      const other = draft("sms", "Yes, we are open 9 to 5.");
+      const sameByEmail = draft("email", "Yes, we are open 10 to 2.");
       const before = conv.conversationState({ type: "lead", id: a.id });
       ok(before.needsReply && before.unread && before.suggestion?.text === "Yes, 10 to 2.", "before: owed, unread, a suggestion waits");
 
@@ -121,7 +106,8 @@ function file(kind: MessageMedia["kind"], mime: string, name: string): OutgoingF
       ok(lead(a.id).status === "contacted", "the lead is contacted");
       const ids = db.select({ id: schema.leadMessages.id }).from(schema.leadMessages).where(eq(schema.leadMessages.leadId, a.id)).all().map((r) => r.id);
       ok(!ids.includes(same.id), "the unsent draft with the same words is cleared");
-      ok(ids.includes(other.id), "a draft with other words is left");
+      ok(ids.includes(other.id), "a draft on the same channel with other words is left");
+      ok(!ids.includes(sameByEmail.id), "a draft with the same words on another channel is cleared too");
 
       // ── Adonis replying: the same follow-ons ──
       const b = db.insert(schema.leads).values({ source: "facebook", firstName: "Bravo", phone: "087 000 0102", status: "replied" }).returning().get();
@@ -160,6 +146,26 @@ function file(kind: MessageMedia["kind"], mime: string, name: string): OutgoingF
       const p2 = db.insert(schema.leads).values({ source: "ghl", firstName: "Foxtrot", phone: "087 000 0109", clientId: pair.id, status: "replied" }).returning().get();
       await sendReply({ to: { type: "client", id: pair.id }, text: "Thanks", by: "staff" });
       ok(lead(p1.id).status === "replied" && lead(p2.id).status === "replied", "two open leads: neither moves");
+
+      // ── a closed card is never touched ──
+      const lostStage =
+        db.select().from(schema.pipelineStages).where(eq(schema.pipelineStages.role, "lost")).get() ??
+        db.insert(schema.pipelineStages).values({ name: "Lost", colour: "#888888", position: 90, role: "lost" }).returning().get();
+      // A numberless client whose only linked lead is lost: the reply goes to that lead's number, the lead stays lost.
+      const india = db.insert(schema.clients).values({ firstName: "India", lastName: "Example", phone: "" }).returning().get();
+      const lostLead = db.insert(schema.leads).values({ source: "facebook", firstName: "India", phone: "087 000 0111", clientId: india.id, stageId: lostStage.id, status: "lost" }).returning().get();
+      db.insert(schema.leadMessages).values({ leadId: lostLead.id, direction: "outbound", channel: "sms", content: "Welcome back", aiGenerated: true, sentAt: null }).run();
+      await sendReply({ to: { type: "client", id: india.id }, text: "Welcome back", by: "staff" });
+      ok(chat.sent.at(-1)!.to === "087 000 0111", "the reply is sent to the lost lead's number");
+      ok(lead(lostLead.id).status === "lost" && lead(lostLead.id).stageId === lostStage.id, "the lost lead stays lost");
+      ok(db.select().from(schema.leadMessages).where(eq(schema.leadMessages.leadId, lostLead.id)).all().length === 1, "and its draft is left");
+      // A reply to a lost lead itself, and to an Inbox-only conversation: sent, status left.
+      await sendReply({ to: { type: "lead", id: lostLead.id }, on: "whatsapp", text: "Still here if you need us", by: "staff" });
+      ok(lead(lostLead.id).status === "lost", "a reply to a lost lead leaves it lost");
+      const juliet = db.insert(schema.leads).values({ source: "whatsapp", firstName: "Juliet", phone: "087 000 0112", inboxOnly: true, status: "new" }).returning().get();
+      await sendReply({ to: { type: "lead", id: juliet.id }, on: "whatsapp", text: "Hello", by: "staff" });
+      ok(chat.sent.at(-1)!.to === "087 000 0112" && lead(juliet.id).status === "new", "an Inbox-only conversation: sent, status left");
+      ok(!conv.conversationState({ type: "lead", id: juliet.id }).unread, "but still marked read");
 
       // ── the send: text, then files ──
       const g = db.insert(schema.leads).values({ source: "facebook", firstName: "Golf", phone: "087 000 0110" }).returning().get();

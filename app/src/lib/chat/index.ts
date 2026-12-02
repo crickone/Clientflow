@@ -22,14 +22,19 @@ import "server-only";
  * Meta's reply window, the send itself (text, then each file), storing each
  * message once on the Conversation's owner, the activity entry, and for a
  * reply from staff or Adonis (any page, any tool) the follow-ons: marked
- * read, the waiting AI suggestion resolved, an unsent lead-page draft of the
- * same words cleared, the lead contacted and rescored.
+ * read, the waiting AI suggestion resolved, and on the reply's open lead
+ * card only (never a closed or Inbox-only one) an unsent draft of the same
+ * words cleared, the lead contacted and rescored (in the background; the
+ * lead page waits for it). Each follow-on step fails on its own.
+ *
+ * deliveryUpdated is in status.ts.
  *
  * Transports: WhatsApp (whapi.ts) and Meta (meta.ts) are the two adapters at
  * the seam in transport.ts; tests install fake.ts. Runs in the ambient tenant.
  */
 
-export { messageArrived, deliveryUpdated } from "./arrived";
+export { messageArrived } from "./arrived";
+export { deliveryUpdated } from "./status";
 export type { Arrival, Arrived, WhatsAppArrival, WhatsAppEcho, DmArrival } from "./arrived";
 export { sendReply } from "./reply";
 export type { Reply, ReplyOn, SentReply } from "./reply";

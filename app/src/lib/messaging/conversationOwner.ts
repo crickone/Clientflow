@@ -144,14 +144,25 @@ const CLOSED_ROLES = ["attended", "won", "repeat", "lapsed", "lost"];
  * picked (null), so no lead moves on a guess.
  */
 export function soleOpenLinkedLead(clientId: number): number | null {
-  const open = db
+  const open = openLeads(eq(schema.leads.clientId, clientId));
+  return open.length === 1 ? open[0] : null;
+}
+
+/** The open lead cards (on the board, before the visit) among the leads `where` picks. */
+function openLeads(where: SQL): number[] {
+  return db
     .select({ id: schema.leads.id, role: schema.pipelineStages.role })
     .from(schema.leads)
     .leftJoin(schema.pipelineStages, eq(schema.pipelineStages.id, schema.leads.stageId))
-    .where(and(eq(schema.leads.clientId, clientId), eq(schema.leads.inboxOnly, false)))
+    .where(and(where, eq(schema.leads.inboxOnly, false)))
     .all()
-    .filter((l) => !l.role || !CLOSED_ROLES.includes(l.role));
-  return open.length === 1 ? open[0].id : null;
+    .filter((l) => !l.role || !CLOSED_ROLES.includes(l.role))
+    .map((l) => l.id);
+}
+
+/** Whether this lead's card is still open: on the board (not Inbox-only) and before the visit (the soleOpenLinkedLead rule). */
+export function isOpenLead(leadId: number): boolean {
+  return openLeads(eq(schema.leads.id, leadId)).length > 0;
 }
 
 /** How many leads are linked to a client. */
