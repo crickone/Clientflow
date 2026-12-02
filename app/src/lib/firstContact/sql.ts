@@ -2,6 +2,8 @@ import "server-only";
 
 import { sql, type SQL } from "drizzle-orm";
 
+import { ownedPairsSql } from "@/lib/messaging/conversationOwner";
+
 /**
  * First contact, the SQL form: the one definition of what counts as
  * contacting a lead, for the lead row of the surrounding query (the table
@@ -12,7 +14,12 @@ import { sql, type SQL } from "drizzle-orm";
  * Each row is one contact, with its time in `at`:
  *  - a sent outbound message to the lead (sent_at set: an unsent draft is not contact);
  *  - a sent outbound message to its linked client (leads.client_id), sent at
- *    or after the lead came in (older ones were for something else);
+ *    or after the lead came in (older ones were for something else), when
+ *    the client's chat is the lead's Conversation by the owner rule
+ *    (lib/messaging/conversationOwner ownedPairsSql: the same number, or the
+ *    client has none). A client on a different number, or a lead with no
+ *    number linked to a client with one, is a different Conversation: a
+ *    message to that client is not contact with this lead;
  *  - a sent message from the lead's follow-up flow (automation_queue).
  */
 export function contactsSql(): SQL {
@@ -23,6 +30,7 @@ export function contactsSql(): SQL {
     SELECT cm.sent_at FROM client_messages cm
      WHERE cm.client_id = "leads"."client_id" AND cm.direction = 'outbound' AND cm.sent_at IS NOT NULL
        AND cm.sent_at >= "leads"."created_at"
+       AND "leads"."id" IN (SELECT lead_id FROM (${ownedPairsSql()}))
     UNION ALL
     SELECT aq.sent_at FROM automation_queue aq
      WHERE aq.lead_id = "leads"."id" AND aq.kind = 'message' AND aq.status = 'sent' AND aq.sent_at IS NOT NULL`;

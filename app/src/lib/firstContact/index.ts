@@ -23,7 +23,9 @@ import { firstContactSql, waitingConditions } from "./sql";
  *   model (client-safe, ./model) isWaiting / waitingMs on a loaded lead, importedNotChased,
  *                                figuresSinceMs, isBeforeFigures
  *
- * What counts as contact is written once, in SQL (sql.ts contactsSql). The
+ * What counts as contact is written once, in SQL (sql.ts contactsSql), with
+ * the Conversation's owner rule deciding whether a message to the linked
+ * client counts (lib/messaging/conversationOwner, as lib/conversation). The
  * waiting rule has two forms side by side: the SQL conditions (sql.ts, for
  * counts that must not load every lead) and model.isWaiting (for cards the
  * board has loaded, in the browser). firstContact.test.ts holds both to one

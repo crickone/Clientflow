@@ -1,8 +1,9 @@
 // Run: npm test -- src/lib/firstContact/firstContact.test.ts
 //
 // First contact (CONTEXT.md): a lead is first contacted at the earliest of a
-// sent message to the lead, a sent message to its linked client since the
-// lead came in, or a sent lead-flow message. It waits until then, unless it
+// sent message to the lead, a sent message to its linked client in the same
+// Conversation (the owner rule: the same number, or the client has none)
+// since the lead came in, or a sent lead-flow message. It waits until then, unless it
 // was imported with nobody to chase here (GoHighLevel, a quiet list import)
 // or came in before lead_figures_since. One fixture, read by both forms: the
 // SQL count (countWaitingLeads, the badge / strip / SLA count) must equal the
@@ -92,7 +93,7 @@ const requireLocal = createRequire(import.meta.url);
           inboxOnly: o.inboxOnly ?? false, importQuiet: o.importQuiet ?? false,
           createdAt: new Date(o.createdMs ?? nowMs - DAY), updatedAt: new Date(o.createdMs ?? nowMs - DAY),
         } as never).returning().get();
-      const client = (last: string, phone: string | null) =>
+      const client = (last: string, phone: string) =>
         db.insert(schema.clients).values({ firstName: "Member", lastName: last, phone } as never).returning().get();
       const link = (leadId: number, clientId: number) => db.update(schema.leads).set({ clientId }).where(eq(schema.leads.id, leadId)).run();
       const toClient = (clientId: number, atMs: number | null, channel: "whatsapp" | "email" = "whatsapp") =>
@@ -153,6 +154,23 @@ const requireLocal = createRequire(import.meta.url);
       link(enquiry.id, regular.id);
       toClient(regular.id, nowMs - 10 * DAY, "email");
       expected.set(enquiry.id, null);
+      // The owner rule (lib/conversation): a message to the linked client counts only when the
+      // client's chat is the lead's Conversation, the same number or a client with none.
+      const elsewhere = client("Four", "+353870000044");
+      const otherNumber = mk("Other number", { phone: "+353870000045" });
+      link(otherNumber.id, elsewhere.id);
+      toClient(elsewhere.id, created + 6_000);
+      expected.set(otherNumber.id, null);
+      const noNumberClient = client("Five", "");
+      const clientHasNone = mk("Client has no number", { phone: "+353870000047" });
+      link(clientHasNone.id, noNumberClient.id);
+      toClient(noNumberClient.id, created + 7_000, "email");
+      expected.set(clientHasNone.id, created + 7_000);
+      const numbered = client("Six", "+353870000048");
+      const leadHasNone = mk("Lead has no number");
+      link(leadHasNone.id, numbered.id);
+      toClient(numbered.id, created + 8_000);
+      expected.set(leadHasNone.id, null);
 
       const entryCards = () => listLeadsForBoard().filter((l) => l.stageId === entry);
       /** Both forms on the same data: per-card first contact, and the SQL count equals the in-memory count. */
@@ -176,7 +194,11 @@ const requireLocal = createRequire(import.meta.url);
       };
 
       // No lead_figures_since: the old lead still waits.
-      assert.equal(agree("start"), 5, "waiting, draft only, old, linked to an unmessaged client and a member's new enquiry");
+      assert.equal(
+        agree("start"),
+        7,
+        "waiting, draft only, old, linked to an unmessaged client, a member's new enquiry, and the two linked to a client in another Conversation",
+      );
       assert.equal(fc.firstContactAt(999_999), null, "no such lead");
       const workedCard = listLeadsForBoard().find((l) => l.id === worked.id)!;
       assert.equal(isWaiting(workedCard), true, "a card in a later column waits on the board");
@@ -184,12 +206,23 @@ const requireLocal = createRequire(import.meta.url);
       setKey("lead_figures_since", new Date(nowMs - 30 * DAY).toISOString().slice(0, 10));
       assert.equal(fc.leadFiguresSince(), figuresSinceMs(new Date(nowMs - 30 * DAY).toISOString().slice(0, 10)));
       assert.equal(listLeadsForBoard().find((l) => l.id === old.id)!.beforeFigures, true, "the board marks a lead from before lead_figures_since");
-      assert.equal(agree("figures since"), 4, "a lead from before lead_figures_since is not waiting");
+      assert.equal(agree("figures since"), 6, "a lead from before lead_figures_since is not waiting");
 
       // Answered an hour after it came in: no longer waiting, and its first reply is a speed-to-lead sample.
       toClient(regular.id, enquiry.createdAt.getTime() + 3_600_000);
       expected.set(enquiry.id, enquiry.createdAt.getTime() + 3_600_000);
-      assert.equal(agree("member answered"), 3, "the member's enquiry, answered, is not waiting");
+      assert.equal(agree("member answered"), 5, "the member's enquiry, answered, is not waiting");
+
+      // The lead on another number is contacted on its own chat: that message is its first contact,
+      // not the earlier one to the client's number.
+      toLead(otherNumber.id, created + 30_000);
+      expected.set(otherNumber.id, created + 30_000);
+      assert.equal(agree("other number answered"), 4, "answered on its own number, it is not waiting");
+
+      // The client takes the lead's number: one Conversation, so the earlier message to the client counts.
+      db.update(schema.clients).set({ phone: "+353870000045" }).where(eq(schema.clients.id, elsewhere.id)).run();
+      expected.set(otherNumber.id, created + 6_000);
+      assert.equal(agree("same number now"), 4, "the earliest contact in the one Conversation");
       const card = listLeadsForBoard().find((l) => l.id === enquiry.id)!;
       assert.equal(computeBoardMetrics([metricInput(card)], Date.now()).avgSpeedToLeadMs, 3_600_000, "and it counts in the speed-to-lead average");
     });
