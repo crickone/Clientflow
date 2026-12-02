@@ -24,6 +24,7 @@ import { checkMetaCountsIfDue, processDueCapiEvents } from "@/lib/facebook/capi"
 import { resealAllSecrets } from "@/lib/security/resealSecrets";
 import { dispatchDueVoucherGifts } from "@/lib/vouchers/deliver";
 import { dispatchMorningBriefIfDue } from "@/lib/adonis/morningBriefDelivery";
+import { runWithConcurrency } from "@/lib/jobs/queueModel";
 
 /**
  * The dispatch ticker: everything that was booked for a time, sent when that
@@ -174,14 +175,15 @@ export async function runDispatchOnce(): Promise<DispatchSummary> {
   const summary = emptySummary();
   const baseUrl = getAppBaseUrl();
   const active = controlDb.select({ id: tenants.id }).from(tenants).where(eq(tenants.isActive, true)).all();
-  for (const t of active) {
+  const TENANT_CONCURRENCY = 4;
+  await runWithConcurrency(active, TENANT_CONCURRENCY, async (t) => {
     summary.tenants++;
     try {
       await runTenant(t.id, baseUrl, summary);
     } catch (err) {
       console.error(`[dispatch] tenant ${t.id} failed (retrying next tick):`, err);
     }
-  }
+  });
   // Facebook lead ads whose first fetch failed. Not per tenant: the queue is
   // control-plane, since a lead's business is only known once its Page is.
   try {
