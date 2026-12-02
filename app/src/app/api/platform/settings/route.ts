@@ -4,10 +4,14 @@ import { z } from "zod";
 import { guardPlatform } from "@/lib/platform/auth";
 import { logEvent } from "@/lib/billing/engine";
 import {
+  getConnectFeeBps,
   getMonthlyPriceCents,
   getVatRateBp,
+  setConnectFeeBps,
   setPlatformSetting,
 } from "@/lib/billing/settings";
+import { resolvePaymentProviderName } from "@/lib/payments/stripeProviderModel";
+import { MAX_CONNECT_FEE_BPS } from "@/lib/stripe/platformFee";
 import { getEmailPricePer1000Cents, setEmailPricePer1000Cents } from "@/lib/email/credits";
 import { getAiMarginBp, setAiMarginBp } from "@/lib/ai/creditsLedger";
 import { getEmailIncludedPerMonth, setEmailIncludedPerMonth } from "@/lib/email/included";
@@ -32,7 +36,12 @@ function currentSettings() {
     voicePricePerMinuteCents: getVoicePricePerMinuteCents(),
     voiceIncludedMinutes: getVoiceIncludedMinutes(),
     voiceTrialMinutes: getVoiceTrialMinutes(),
-    provider: process.env.PAYMENT_PROVIDER ?? "dev",
+    connectFeeBps: getConnectFeeBps(),
+    provider: resolvePaymentProviderName({
+      PAYMENT_PROVIDER: process.env.PAYMENT_PROVIDER,
+      STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY,
+      NODE_ENV: process.env.NODE_ENV,
+    }),
   };
 }
 
@@ -63,6 +72,7 @@ const schema = z.object({
   voicePricePerMinuteCents: z.number().int().min(0).max(2_000).optional(),
   voiceIncludedMinutes: z.number().int().min(0).max(100_000).optional(),
   voiceTrialMinutes: z.number().int().min(0).max(100_000).optional(),
+  connectFeeBps: z.number().int().min(0).max(MAX_CONNECT_FEE_BPS).optional(),
 });
 
 /** Update pricing + VAT rate + email credit price (audited). */
@@ -87,6 +97,7 @@ export async function PUT(req: NextRequest) {
   if (parsed.data.voicePricePerMinuteCents !== undefined) setVoicePricePerMinuteCents(parsed.data.voicePricePerMinuteCents);
   if (parsed.data.voiceIncludedMinutes !== undefined) setVoiceIncludedMinutes(parsed.data.voiceIncludedMinutes);
   if (parsed.data.voiceTrialMinutes !== undefined) setVoiceTrialMinutes(parsed.data.voiceTrialMinutes);
+  if (parsed.data.connectFeeBps !== undefined) setConnectFeeBps(parsed.data.connectFeeBps);
   logEvent(null, "settings_changed", parsed.data, actor);
   return NextResponse.json(currentSettings());
 }

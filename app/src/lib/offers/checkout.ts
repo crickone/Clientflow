@@ -3,6 +3,8 @@ import "server-only";
 import { runWithTenant } from "@/lib/db/tenant";
 import { createCheckoutSession } from "@/lib/stripe/api";
 import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
+import { computeApplicationFeeCents, withApplicationFee } from "@/lib/stripe/platformFee";
+import { getConnectFeeBps } from "@/lib/billing/settings";
 import { formatEur, useByLabel } from "./model";
 import { createPendingOrder, getOffer, setOrderSession, setOrderStatus } from "./store";
 import type { Arrival } from "@/lib/arrival";
@@ -52,6 +54,7 @@ export async function startCheckout(
     const termsLine = [`${useByLabel(offer)}.`, offer.terms ?? ""].join(" ").trim().slice(0, 1000);
     const sep = claim.returnUrl.includes("?") ? "&" : "?";
     const meta = { tenant_id: String(claim.tenantId), offer_id: String(offer.id), order_id: String(order.id) };
+    const feeCents = computeApplicationFeeCents(offer.priceCents, getConnectFeeBps(claim.tenantId));
 
     const r = await createCheckoutSession(
       conn.accountId,
@@ -71,7 +74,10 @@ export async function startCheckout(
         cancel_url: claim.returnUrl,
         client_reference_id: String(order.id),
         metadata: meta,
-        payment_intent_data: { metadata: meta, description: `${offer.title} (${formatEur(offer.priceCents)})` },
+        payment_intent_data: withApplicationFee(
+          { metadata: meta, description: `${offer.title} (${formatEur(offer.priceCents)})` },
+          feeCents,
+        ),
         phone_number_collection: { enabled: true },
         // Some ways to pay (Klarna) pass no name, so the page asks for one (lib/offers/buyerName).
         custom_fields: [NAME_FIELD],

@@ -16,7 +16,7 @@ export interface CaptureStart {
  * Recurring charges are merchant-initiated (Continuous Authority) on the token.
  */
 export interface PaymentProvider {
-  name: "dev" | "cardstream";
+  name: "dev" | "stripe" | "cardstream";
   createCaptureSession(opts: {
     tenantId: number;
     /** Gross amount to charge on completion; null = save card only. */
@@ -35,10 +35,23 @@ export interface PaymentProvider {
 }
 
 import { devProvider } from "./devProvider";
+import { stripeProvider } from "./stripeProvider";
+import { resolvePaymentProviderName } from "./stripeProviderModel";
 
-/** Active provider. CardstreamProvider is added when CreatePay credentials arrive. */
+/**
+ * Active SaaS billing provider.
+ * - `PAYMENT_PROVIDER=stripe` -> Stripe Checkout + off-session PaymentIntents.
+ * - `PAYMENT_PROVIDER=dev` -> deterministic local dev mock.
+ * - Unset -> Stripe in production when `STRIPE_SECRET_KEY` is configured, else dev.
+ * - CreatePay/Cardstream can be added as an optional adapter later.
+ */
 export function getPaymentProvider(): PaymentProvider {
-  const which = process.env.PAYMENT_PROVIDER ?? "dev";
+  const which = resolvePaymentProviderName({
+    PAYMENT_PROVIDER: process.env.PAYMENT_PROVIDER,
+    STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY,
+    NODE_ENV: process.env.NODE_ENV,
+  });
   if (which === "dev") return devProvider;
-  throw new Error(`Unknown PAYMENT_PROVIDER: ${which} (cardstream adapter not yet installed)`);
+  if (which === "stripe") return stripeProvider;
+  throw new Error(`Unknown PAYMENT_PROVIDER: ${which}`);
 }

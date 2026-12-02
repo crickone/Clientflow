@@ -3,6 +3,8 @@ import "server-only";
 import { runWithTenant } from "@/lib/db/tenant";
 import { createCheckoutSession } from "@/lib/stripe/api";
 import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
+import { computeApplicationFeeCents, withApplicationFee } from "@/lib/stripe/platformFee";
+import { getConnectFeeBps } from "@/lib/billing/settings";
 import {
   colourways,
   dublinDate,
@@ -60,6 +62,7 @@ export async function startVoucherCheckout(claim: VoucherStoreClaim, draft: Orde
     });
     const what = o.kind === "treatment" ? `${o.therapyName}` : formatEuro(o.valueCents / 100);
     const meta = { kind: "voucher", tenant_id: String(claim.tenantId), voucher_order_id: String(order.id) };
+    const feeCents = computeApplicationFeeCents(o.valueCents, getConnectFeeBps(claim.tenantId));
     const r = await createCheckoutSession(
       conn.accountId,
       {
@@ -82,7 +85,7 @@ export async function startVoucherCheckout(claim: VoucherStoreClaim, draft: Orde
         cancel_url: `${claim.siteUrl}/vouchers`,
         client_reference_id: String(order.id),
         metadata: meta,
-        payment_intent_data: { metadata: meta, description: `Gift voucher ${what}` },
+        payment_intent_data: withApplicationFee({ metadata: meta, description: `Gift voucher ${what}` }, feeCents),
         expires_at: Math.floor(now / 1000) + 31 * 60,
         locale: "auto",
       },
