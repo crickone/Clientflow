@@ -5,6 +5,7 @@
  * is the fully-tested logic.
  */
 import { WON_ROLES, INACTIVE_ROLES, STALE_SUPPRESSED_ROLES, type StageRole } from "./roles";
+import { importedNotChased } from "../firstContact/model";
 
 export const SLA_AMBER_MS = 15 * 60 * 1000; // 900000
 export const SLA_RED_MS = 60 * 60 * 1000; // 3600000
@@ -30,8 +31,26 @@ export interface LeadMetricInput {
   updatedAt: number; // epoch ms
   role: StageRole | null;
   firstContactAt: number | null; // epoch ms of first *sent* outbound, or null
-  /** Imported with nobody to chase here (waitingModel.importedNotChased): never "uncontacted" and not a speed-to-lead sample. */
+  /** Imported with nobody to chase here (firstContact importedNotChased): never "uncontacted" and not a speed-to-lead sample. */
   imported?: boolean;
+}
+
+/** A board card (lib/leads listLeadsForBoard) as a metrics input. */
+export function metricInput(l: {
+  createdAt: Date;
+  updatedAt: Date;
+  stage: { role: StageRole | null } | null;
+  firstContactAt: number | null;
+  source: string | null;
+  importQuiet?: boolean | null;
+}): LeadMetricInput {
+  return {
+    createdAt: l.createdAt.getTime(),
+    updatedAt: l.updatedAt.getTime(),
+    role: l.stage?.role ?? null,
+    firstContactAt: l.firstContactAt,
+    imported: importedNotChased(l),
+  };
 }
 
 export interface BoardMetrics {

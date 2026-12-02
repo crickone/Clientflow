@@ -1,11 +1,11 @@
 import "server-only";
-import { and, desc, eq, gte, inArray, isNotNull, like, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, like, or, sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
-import { activityLog, automationQueue, clientMessages, leadMessages, leadSourceRefs, leads, pipelineStages, type Lead, type LeadMessage } from "./db/schema";
+import { activityLog, leadMessages, leadSourceRefs, leads, pipelineStages, type Lead, type LeadMessage } from "./db/schema";
 import type { MessageMedia } from "./inbox/mediaModel";
 import { normalizePhone } from "./whatsapp/phone";
 import { splitFullName } from "./humanName";
-import { entryStageIds, listStages, resolveEntryStageId } from "./pipeline/stageRepo";
+import { listStages, resolveEntryStageId } from "./pipeline/stageRepo";
 import { recordStageEvent, type StageActor } from "./pipeline/stageEvents";
 import { defaultPipelineId, getPipeline } from "./pipeline/pipelineRepo";
 import { enrolLeadInNurture, enrolLeadInSequence, sequenceEnabled } from "./automations/nurture";
@@ -13,9 +13,7 @@ import { getCurrentTenantDb } from "./db/tenant";
 import { getCallFlow } from "./voice/flow";
 import { enqueueCall } from "./voice/queue";
 import type { StageRecord, StageRole } from "./pipeline/roles";
-import { figuresSinceMs } from "./pipeline/waitingModel";
-import { waitingConditions } from "./pipeline/waitingSql";
-import { readKey } from "./settings";
+import { firstContactTimes, isBeforeFigures, leadFiguresSince } from "./firstContact";
 import { notifyNewLead } from "./notifications/notify";
 import { setLeadMarketingConsent } from "./leadFlows/consent";
 import { defaultAssigneeForNewLead } from "./leadFlows/assignment";
@@ -96,7 +94,7 @@ export interface ImportedLeadInput {
  *    call or sequence unless `followUps`; with it, the lead starts what a
  *    new lead in that column starts.
  * Without `followUps` a lead it puts on the board is marked import_quiet
- * (never "waiting", lib/pipeline/waitingModel).
+ * (never "waiting", lib/firstContact).
  */
 export interface ImportBulk {
   followUps: boolean;
@@ -859,27 +857,7 @@ export function appendLeadNotes(leadId: number, line: string): void {
   db.update(leads).set({ notes, updatedAt: new Date() }).where(eq(leads.id, leadId)).run();
 }
 
-/**
- * The sidebar's Leads badge: leads in a board's entry stage (where fresh
- * leads land, see resolveEntryStageId) that the board shows as waiting. The
- * rule is lib/pipeline/waitingModel (nobody has messaged them, not imported
- * from GoHighLevel, not from before lead_figures_since), counted in SQL by
- * waitingSql. Runs on every page load: the stage list plus one COUNT.
- */
-export function countLeadsInEntryStage(): number {
-  // Each board has its own entry stage; a campaign's new sign-ups count too.
-  const entryIds = entryStageIds();
-  if (entryIds.length === 0) return 0;
-  const since = figuresSinceMs(readKey<string | null>("lead_figures_since", null));
-  const row = db
-    .select({ n: sql<number>`count(*)` })
-    .from(leads)
-    .where(and(onBoard, inArray(leads.stageId, entryIds), ...waitingConditions(since)))
-    .get();
-  return Number(row?.n ?? 0);
-}
-
-/** A board lead: the full row plus the epoch-ms of its first *sent* outbound message (or null). */
+/** A board lead: the full row plus its first contact (lib/firstContact, epoch ms, or null). */
 export type LeadWithSla = Lead & {
   firstContactAt: number | null;
   /** Came in before the business started running leads here (setting lead_figures_since): no "waiting", not in the figures. */
@@ -888,71 +866,30 @@ export type LeadWithSla = Lead & {
 };
 
 /**
- * All leads for the pipeline board, each with `firstContactAt` computed in a
- * single grouped left-join (no N+1). `firstContactAt` = MIN(sent_at) over that
- * lead's SENT outbound messages (drafts have null sent_at and are excluded),
- * its linked client's messages sent since the lead came in, and its follow-up flow's sent messages.
- * A second left-join resolves each lead's `stage` (pipeline_stages row) —
- * null when a lead has no stage_id. Ordered newest-first; the board buckets
- * by stage client-side.
+ * All leads for the pipeline board, each with its first contact
+ * (lib/firstContact firstContactTimes, one query) and `beforeFigures`, so a
+ * card is everything lib/firstContact's isWaiting needs. A left-join resolves
+ * each lead's `stage` (pipeline_stages row): null when a lead has no
+ * stage_id. Ordered newest-first; the board buckets by stage client-side.
  */
 export function listLeadsForBoard(pipelineId?: number): LeadWithSla[] {
-  const firstOutbound = db
-    .select({
-      leadId: leadMessages.leadId,
-      firstContactAt: sql<number>`min(${leadMessages.sentAt})`.as("first_contact_at"),
-    })
-    .from(leadMessages)
-    .where(and(eq(leadMessages.direction, "outbound"), isNotNull(leadMessages.sentAt)))
-    .groupBy(leadMessages.leadId)
-    .as("first_outbound");
-  // A message sent to the linked client since the lead came in is contact too (the client may own
-  // the lead's chat, lib/messaging/conversationOwner). Older ones were for something else.
-  const clientSends = new Map<number, number[]>();
-  for (const r of db
-    .select({ clientId: clientMessages.clientId, at: clientMessages.sentAt })
-    .from(clientMessages)
-    .where(and(eq(clientMessages.direction, "outbound"), isNotNull(clientMessages.sentAt), inArray(clientMessages.clientId, db.select({ id: leads.clientId }).from(leads).where(isNotNull(leads.clientId)))))
-    .orderBy(clientMessages.sentAt)
-    .all()) {
-    const list = clientSends.get(r.clientId) ?? [];
-    list.push(r.at!.getTime());
-    clientSends.set(r.clientId, list);
-  }
-  const firstClientSendSince = (clientId: number, since: number) => clientSends.get(clientId)?.find((t) => t >= since) ?? null;
-  // A follow-up flow's message is contact too (they are not lead messages).
-  const flowFirst = new Map(
-    db
-      .select({ leadId: automationQueue.leadId, at: sql<number>`min(${automationQueue.sentAt})` })
-      .from(automationQueue)
-      .where(and(eq(automationQueue.kind, "message"), eq(automationQueue.status, "sent"), isNotNull(automationQueue.sentAt), isNotNull(automationQueue.leadId)))
-      .groupBy(automationQueue.leadId)
-      .all()
-      .map((r) => [r.leadId!, Number(r.at)]),
-  );
-
+  const firstContact = firstContactTimes();
+  const since = leadFiguresSince();
   const rows = db
     .select({
       lead: leads,
-      firstContactAt: firstOutbound.firstContactAt,
       sId: pipelineStages.id, sName: pipelineStages.name, sColour: pipelineStages.colour, sPos: pipelineStages.position, sRole: pipelineStages.role,
     })
     .from(leads)
-    .leftJoin(firstOutbound, eq(firstOutbound.leadId, leads.id))
     .leftJoin(pipelineStages, eq(pipelineStages.id, leads.stageId))
     .where(pipelineId == null ? onBoard : and(onBoard, eq(leads.pipelineId, pipelineId)))
     .orderBy(desc(leads.createdAt))
     .all();
 
-  return rows.map((r) => {
-    const own = r.firstContactAt ?? null;
-    const toClient = r.lead.clientId != null ? firstClientSendSince(r.lead.clientId, r.lead.createdAt.getTime()) : null;
-    const mine = own == null ? toClient : toClient == null ? own : Math.min(own, toClient);
-    const flow = flowFirst.get(r.lead.id) ?? null;
-    return {
+  return rows.map((r) => ({
     ...r.lead,
-    firstContactAt: mine == null ? flow : flow == null ? mine : Math.min(mine, flow),
+    firstContactAt: firstContact.get(r.lead.id) ?? null,
+    ...(isBeforeFigures(r.lead.createdAt.getTime(), since) ? { beforeFigures: true } : {}),
     stage: r.sId != null ? { id: r.sId, name: r.sName!, colour: r.sColour!, position: r.sPos!, role: (r.sRole as StageRole | null) } : null,
-    };
-  });
+  }));
 }

@@ -1,17 +1,16 @@
 /**
- * The "waiting" rule: a lead is waiting for its first message when nobody
- * has messaged them yet (a sent lead message, a message sent to the client
- * the lead is linked to since the lead came in, or a sent follow-up flow message), unless they were imported with nobody to chase here (see
- * importedNotChased) or came in before the business started running its
- * leads here (setting lead_figures_since). The board's speed-to-lead timer
- * (components/pipeline/LeadCard.tsx) and the sidebar's Leads badge
- * (lib/leads.ts countLeadsInEntryStage) both use it. Pure: no DB, no
- * server-only, so it loads in the client card and the plain-tsx tests.
+ * First contact, the in-memory form (CONTEXT.md "First contact"): whether a
+ * lead the board has loaded is waiting, and for how long. The lead carries
+ * its firstContactAt (lib/firstContact firstContactTimes: the one definition
+ * of what counts as contact). Pure: no DB, no server-only, so it loads in the
+ * client card (components/pipeline/LeadCard) and the plain-tsx tests. The SQL
+ * form of the same rule, for counting without loading leads, is sql.ts;
+ * firstContact.test.ts holds both to one fixture.
  */
 import { zonedTimeToUtc } from "../leadFlows/sendingWindow";
 
 export type WaitingLead = {
-  /** Epoch ms of the first sent outbound message (lead message, linked client's message or flow message), or null. */
+  /** Epoch ms of first contact (lib/firstContact), or null while nobody has contacted them. */
   firstContactAt: number | null;
   source: string | null;
   /** leads.import_quiet: imported from a list with follow-ups off. */
@@ -30,6 +29,11 @@ export function importedNotChased(l: { source: string | null; importQuiet?: bool
   return l.source === "gohighlevel" || l.importQuiet === true;
 }
 
+/**
+ * Waiting: nobody has contacted them yet, and they were neither imported
+ * with nobody to chase here nor in before the business started running its
+ * leads here (setting lead_figures_since).
+ */
 export function isWaiting(l: WaitingLead): boolean {
   return l.firstContactAt == null && !importedNotChased(l) && !l.beforeFigures;
 }
