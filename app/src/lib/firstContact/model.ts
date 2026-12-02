@@ -30,6 +30,18 @@ export function importedNotChased(l: { source: string | null; importQuiet?: bool
 }
 
 /**
+ * A linked lead and its client on different chats, on normalised numbers:
+ * both have a number and they differ (e.g. a household member). Only then
+ * does a message to the client not count as contact with the lead. A lead
+ * or a client with no number shares the client's messages. Narrower than
+ * the Conversation owner rule (conversationOwnerModel.clientOwnsLeadChat),
+ * which gives an email-only lead its own chat.
+ */
+export function isOtherChat(leadPhone: string, clientPhone: string): boolean {
+  return !!leadPhone && !!clientPhone && leadPhone !== clientPhone;
+}
+
+/**
  * Waiting: nobody has contacted them yet, and they were neither imported
  * with nobody to chase here nor in before the business started running its
  * leads here (setting lead_figures_since).

@@ -1,8 +1,29 @@
 import "server-only";
 
-import { sql, type SQL } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 
-import { ownedPairsSql } from "@/lib/messaging/conversationOwner";
+import { db } from "@/lib/db";
+import { clients, leads } from "@/lib/db/schema";
+import { normalizePhone } from "@/lib/whatsapp/phone";
+import { isOtherChat } from "./model";
+
+/**
+ * Linked leads on a different chat from their client (model.isOtherChat:
+ * both have a number and the normalised numbers differ), as SQL rows
+ * (lead_id). The numbers are normalised in TS, so the list is built here,
+ * once per statement. Ids are integers from the database.
+ */
+function otherChatLeadsSql(): SQL {
+  const ids = db
+    .select({ id: leads.id, leadPhone: leads.phone, clientPhone: clients.phone })
+    .from(leads)
+    .innerJoin(clients, eq(clients.id, leads.clientId))
+    .all()
+    .filter((r) => isOtherChat(normalizePhone(r.leadPhone ?? "") || "", normalizePhone(r.clientPhone ?? "") || ""))
+    .map((r) => Math.trunc(r.id));
+  if (ids.length === 0) return sql.raw(`SELECT NULL AS lead_id WHERE 0`);
+  return sql.raw(`SELECT column1 AS lead_id FROM (VALUES ${ids.map((id) => `(${id})`).join(", ")})`);
+}
 
 /**
  * First contact, the SQL form: the one definition of what counts as
@@ -14,12 +35,10 @@ import { ownedPairsSql } from "@/lib/messaging/conversationOwner";
  * Each row is one contact, with its time in `at`:
  *  - a sent outbound message to the lead (sent_at set: an unsent draft is not contact);
  *  - a sent outbound message to its linked client (leads.client_id), sent at
- *    or after the lead came in (older ones were for something else), when
- *    the client's chat is the lead's Conversation by the owner rule
- *    (lib/messaging/conversationOwner ownedPairsSql: the same number, or the
- *    client has none). A client on a different number, or a lead with no
- *    number linked to a client with one, is a different Conversation: a
- *    message to that client is not contact with this lead;
+ *    or after the lead came in (older ones were for something else), unless
+ *    the two are on different chats (model.isOtherChat: both have a number
+ *    and the numbers differ, e.g. a household member). A lead with no number
+ *    (an email-only enquiry) counts its client's messages;
  *  - a sent message from the lead's follow-up flow (automation_queue).
  */
 export function contactsSql(): SQL {
@@ -30,7 +49,7 @@ export function contactsSql(): SQL {
     SELECT cm.sent_at FROM client_messages cm
      WHERE cm.client_id = "leads"."client_id" AND cm.direction = 'outbound' AND cm.sent_at IS NOT NULL
        AND cm.sent_at >= "leads"."created_at"
-       AND "leads"."id" IN (SELECT lead_id FROM (${ownedPairsSql()}))
+       AND "leads"."id" NOT IN (SELECT lead_id FROM (${otherChatLeadsSql()}))
     UNION ALL
     SELECT aq.sent_at FROM automation_queue aq
      WHERE aq.lead_id = "leads"."id" AND aq.kind = 'message' AND aq.status = 'sent' AND aq.sent_at IS NOT NULL`;
