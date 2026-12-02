@@ -4,7 +4,11 @@ import { db, schema } from "@/lib/db";
 import { getCurrentTenant, runWithTenant } from "@/lib/db/tenant";
 import { eq } from "drizzle-orm";
 import { draftBlogPost, type BlogDraftInput } from "@/lib/ai/draftBlog";
+import { isGenericBlogTitle } from "@/lib/blog/blogModel";
 import { getBlogPost, updateBlogContent } from "@/lib/blog/posts";
+import { updateBlogMeta } from "@/lib/cms/blog";
+import { getSitePhotos } from "@/lib/cms/sitePhotos";
+import { topicWords } from "@/lib/cms/sitePhotosModel";
 import type { Transcript } from "@/lib/ai/transcribe";
 import { AiCapError } from "@/lib/ai/usage";
 
@@ -85,11 +89,28 @@ export function runBlogGeneration(postId: number) {
       // meteredCreate) under this "blog" agentKey — AiCapError propagates to
       // the catch below, which surfaces it as this post's `failed` status.
       const result = await draftBlogPost(draftInput, { tenantId, agentKey: "blog" });
+      const resolvedTitle = isGenericBlogTitle(post.title) && result.title ? result.title : post.title;
+      const coverImageUrl =
+        post.coverImageUrl ||
+        (post.siteId != null
+          ? getSitePhotos(db, post.siteId, topicWords(resolvedTitle, result.excerpt, result.content.slice(0, 500)), 1)[0] ?? null
+          : null);
       updateBlogContent(postId, {
+        title: resolvedTitle,
         content: result.content,
+        coverImageUrl,
+        coverAspect: coverImageUrl ? post.coverAspect ?? "16/9" : post.coverAspect,
         status: "ready",
         error: null,
       });
+      if (post.siteId != null) {
+        updateBlogMeta(post.siteId, postId, {
+          ...(resolvedTitle !== post.title ? { title: resolvedTitle, slug: resolvedTitle } : {}),
+          excerpt: post.excerpt || result.excerpt || null,
+          seoTitle: post.seoTitle || resolvedTitle,
+          seoDescription: post.seoDescription || result.excerpt || null,
+        });
+      }
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Blog generation failed.";

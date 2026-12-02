@@ -2,6 +2,9 @@ import "server-only";
 
 import { sites } from "@/lib/db/schema";
 import { draftBlogPost } from "@/lib/ai/draftBlog";
+import { isGenericBlogTitle, parseBlogDraft } from "@/lib/blog/blogModel";
+import { getSitePhotos } from "@/lib/cms/sitePhotos";
+import { topicWords } from "@/lib/cms/sitePhotosModel";
 import { generateCarouselSlides } from "@/lib/ai/generateCarousel";
 import {
   createSiteBlogPost,
@@ -254,7 +257,8 @@ export async function draftBlogPostTool(ctx: ToolContext, input: Record<string, 
       text: JSON.stringify({
         result:
           "Draft prepared — this has NOT been saved. Share it with the operator and get approval before calling save_blog_post.",
-        title,
+        title: draft.title,
+        excerpt: draft.excerpt,
         content: draft.content,
       }),
     };
@@ -274,11 +278,17 @@ export function saveBlogPostTool(ctx: ToolContext, input: Record<string, unknown
   const site = resolveSite(ctx, input.siteId);
   if ("error" in site) return site.error;
 
-  const wordCount = content.split(/\s+/).filter(Boolean).length;
+  const parsed = parseBlogDraft(content, title);
+  const finalTitle = !isGenericBlogTitle(title) ? title : parsed.title;
+  const finalBody = parsed.body || content;
+  const finalExcerpt = excerpt || parsed.excerpt;
+  const wordCount = finalBody.split(/\s+/).filter(Boolean).length;
+  const coverImageUrl =
+    getSitePhotos(tdb(ctx), site.id, topicWords(finalTitle, finalExcerpt, finalBody.slice(0, 500)), 1)[0] ?? null;
 
   const post = createSiteBlogPost({
     siteId: site.id,
-    title,
+    title: finalTitle,
     inputMode: "prompt",
     prompt: null,
     tone: null,
@@ -293,12 +303,22 @@ export function saveBlogPostTool(ctx: ToolContext, input: Record<string, unknown
   // returns). We already HAVE the content here (drafted via draft_blog_post,
   // or supplied directly by the operator), so flip it to "ready" immediately
   // rather than leaving the post stuck mid-generation forever.
-  updateBlogContent(post.id, { content, status: "ready" });
-  if (excerpt) updateBlogMeta(site.id, post.id, { excerpt });
+  updateBlogContent(post.id, {
+    title: finalTitle,
+    content: finalBody,
+    coverImageUrl,
+    coverAspect: coverImageUrl ? "16/9" : null,
+    status: "ready",
+  });
+  updateBlogMeta(site.id, post.id, {
+    excerpt: finalExcerpt || null,
+    seoTitle: finalTitle,
+    seoDescription: finalExcerpt || null,
+  });
 
   return {
     text: JSON.stringify({
-      result: `Saved "${title}" as a draft on ${site.name}. It is NOT published — use publish_blog_post when the operator is ready to go live.`,
+      result: `Saved "${finalTitle}" as a draft on ${site.name}. It is NOT published — use publish_blog_post when the operator is ready to go live.`,
       postId: post.id,
       siteId: site.id,
       status: "ready",

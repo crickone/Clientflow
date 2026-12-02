@@ -3,7 +3,10 @@ import "server-only";
 import { db, schema } from "@/lib/db";
 import type { Campaign, CampaignAsset } from "@/lib/db/schema";
 
-import { createSiteBlogPost } from "@/lib/cms/blog";
+import { createSiteBlogPost, updateBlogMeta } from "@/lib/cms/blog";
+import { getSitePhotos } from "@/lib/cms/sitePhotos";
+import { topicWords } from "@/lib/cms/sitePhotosModel";
+import { isGenericBlogTitle, parseBlogDraft } from "@/lib/blog/blogModel";
 import { updateBlogContent } from "@/lib/blog/posts";
 
 import { createCarousel, addSlide } from "@/lib/image/carousels";
@@ -101,8 +104,15 @@ function materialiseBlog(asset: CampaignAsset, campaign: Campaign): MaterialiseR
     return null;
   }
 
-  const title = asset.title || campaign.name;
-  const wordCount = asset.body.split(/\s+/).filter(Boolean).length;
+  const fallbackTitle = !isGenericBlogTitle(asset.title) ? asset.title : campaign.name;
+  const parsed = parseBlogDraft(asset.body, fallbackTitle);
+  const title = parsed.title || fallbackTitle;
+  const body = parsed.body || asset.body;
+  const wordCount = body.split(/\s+/).filter(Boolean).length;
+
+  // Pick a real photograph from the business's own website matched to what the post is about.
+  const coverImageUrl =
+    getSitePhotos(db, siteId, topicWords(title, parsed.excerpt, campaign.name, campaign.offer, body.slice(0, 500)), 1)[0] ?? null;
 
   const post = createSiteBlogPost({
     siteId,
@@ -118,7 +128,18 @@ function materialiseBlog(asset: CampaignAsset, campaign: Campaign): MaterialiseR
   // async-generation flow) — we already HAVE the content (this asset was
   // already drafted+approved), so flip it to "ready" immediately, same as
   // saveBlogPostTool does.
-  updateBlogContent(post.id, { content: asset.body, status: "ready" });
+  updateBlogContent(post.id, {
+    title,
+    content: body,
+    coverImageUrl,
+    coverAspect: coverImageUrl ? "16/9" : null,
+    status: "ready",
+  });
+  updateBlogMeta(siteId, post.id, {
+    excerpt: parsed.excerpt || null,
+    seoTitle: title,
+    seoDescription: parsed.excerpt || null,
+  });
 
   return { externalKind: "blog_post", externalId: post.id };
 }

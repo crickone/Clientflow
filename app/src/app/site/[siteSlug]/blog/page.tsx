@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { isGenericBlogTitle, parseBlogDraft } from "@/lib/blog/blogModel";
 import { resolvePublicSite, siteUrl } from "@/lib/cms/resolveHost";
 import { listPublishedPosts } from "@/lib/cms/blog";
 import { excerptFromMarkdown } from "@/lib/cms/markdown";
 import { getSiteChrome, CHROME_CONTENT_CSS } from "@/lib/cms/siteChrome";
+import { getSitePhotos } from "@/lib/cms/sitePhotos";
+import { topicWords } from "@/lib/cms/sitePhotosModel";
 import { SiteTracking } from "@/components/cms/SiteTracking";
 import { SiteBeacon } from "@/components/cms/SiteBeacon";
 import { siteVerificationMeta, resolvePageContext, studioEditZones } from "@/lib/cms/render";
@@ -125,38 +128,49 @@ export default async function PublicBlogIndex(
           <p>No posts published yet.</p>
         ) : (
           <ul className="cms-grid">
-            {posts.map((p) => (
-              <li className="cms-card" key={p.id}>
-                <Link href={`${base}/blog/${p.slug}`}>
-                  {p.coverImageUrl ? (
-                    <div className="cms-card__media">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={p.coverImageUrl}
-                        alt=""
-                        loading="lazy"
-                        style={{ objectPosition: p.coverPosition ?? "50% 50%" }}
-                      />
-                    </div>
-                  ) : (
-                    // Keeps the card the same height as its neighbours, so one
-                    // picture-less article doesn't knock the row out of line.
-                    <div className="cms-card__media--empty" />
-                  )}
-                  {p.publishedAt && (
-                    <time dateTime={new Date(p.publishedAt).toISOString()}>
-                      {new Date(p.publishedAt).toLocaleDateString("en-IE", {
-                        year: "numeric",
-                        month: "long",
-                        day: "numeric",
-                      })}
-                    </time>
-                  )}
-                  <h2>{p.title}</h2>
-                  <p>{p.excerpt || excerptFromMarkdown(p.content)}</p>
-                </Link>
-              </li>
-            ))}
+            {posts.map((p) => {
+              const rawContent = p.content ?? "";
+              const parsed = parseBlogDraft(rawContent, p.title);
+              const cardTitle = isGenericBlogTitle(p.title) ? parsed.title : p.title;
+              const bodyText = parsed.body || rawContent;
+              const cardExcerpt = p.excerpt?.trim() || parsed.excerpt || excerptFromMarkdown(bodyText);
+              const cardImage =
+                p.coverImageUrl ||
+                getSitePhotos(db, site.id, topicWords(cardTitle, cardExcerpt, bodyText.slice(0, 400)), 1)[0] ||
+                null;
+              return (
+                <li className="cms-card" key={p.id}>
+                  <Link href={`${base}/blog/${p.slug}`}>
+                    {cardImage ? (
+                      <div className="cms-card__media">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={cardImage}
+                          alt={cardTitle}
+                          loading="lazy"
+                          style={{ objectPosition: p.coverPosition ?? "50% 50%" }}
+                        />
+                      </div>
+                    ) : (
+                      // Keeps the card the same height as its neighbours, so one
+                      // picture-less article doesn't knock the row out of line.
+                      <div className="cms-card__media--empty" />
+                    )}
+                    {p.publishedAt && (
+                      <time dateTime={new Date(p.publishedAt).toISOString()}>
+                        {new Date(p.publishedAt).toLocaleDateString("en-IE", {
+                          year: "numeric",
+                          month: "long",
+                          day: "numeric",
+                        })}
+                      </time>
+                    )}
+                    <h2>{cardTitle}</h2>
+                    <p>{cardExcerpt}</p>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         )}
       </main>

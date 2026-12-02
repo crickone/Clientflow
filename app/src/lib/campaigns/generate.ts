@@ -300,10 +300,10 @@ export async function generateAsset(
       ];
       if (tweak && tweak.trim()) promptLines.push(`Operator tweak: ${tweak.trim()}`);
 
-      const title = asset.title || campaign.name;
       const draft = await draftBlogPost(
         {
-          title,
+          title: campaign.name,
+          writeTitle: true,
           inputMode: "prompt",
           prompt: promptLines.join("\n"),
           tone: null,
@@ -315,7 +315,7 @@ export async function generateAsset(
         meter,
         model,
       );
-      return { title, body: draft.content };
+      return { title: draft.title || asset.title, body: draft.rawMarkdown };
     }
 
     case "social": {

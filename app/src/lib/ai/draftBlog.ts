@@ -7,6 +7,7 @@ import {
 } from "@/lib/ai/businessContext";
 import { CONTENT_MODEL } from "@/lib/ai/client";
 import { meteredCreate, type MeterContext } from "@/lib/ai/metered";
+import { isGenericBlogTitle, parseBlogDraft } from "@/lib/blog/blogModel";
 
 // Blog-specific task + format rules. The business identity, services, and voice
 // are supplied by getBusinessContext() (venue-aware) and prepended at call time.
@@ -14,19 +15,20 @@ const BLOG_FORMAT_RULES = `You write blog posts that are friendly, informative, 
 
 Formatting:
 - No emojis. No clickbait. No bullet lists of vague benefits.
-- Write in markdown:
-    - Start with a single \`# Title\` line (use the title we give you).
-    - Use \`##\` for section headings. Keep them concrete and specific (e.g. "How a session feels" not "Benefits").
-    - Use \`**bold**\` sparingly for the most important phrases.
-    - Use short bullet lists only when listing concrete steps or items.
+- Write in markdown with this exact structure:
+    1. First line: a single \`# Headline\` line — concrete, editorial, and specific (6 to 12 words). Never write generic placeholders like "Blog post" or internal campaign code names.
+    2. Second line (after a blank line): \`Tagline: <one crisp editorial sentence of 14 to 26 words summarizing the article's core insight and why it matters to the reader>\`.
+    3. Body: use \`##\` for concrete section headings (e.g. "How a session feels" not "Benefits"), short readable paragraphs, \`**bold**\` sparingly for the most important phrases, and short bullet lists only for concrete steps or items.
 - End with a short closing paragraph that asks the reader to sign up (see the sign-off rule below), mentioning the business by name, but keep it understated — a sentence or two at most.
 
 Output format:
-- Return ONLY the markdown body of the blog post. Begin with the \`# Title\` line.
+- Return ONLY the markdown post starting with \`# Headline\` followed by \`Tagline: ...\`.
 - Do not add a preamble, sign-off, or notes about the writing process.`;
 
 export interface BlogDraftInput {
   title: string;
+  /** When true (or when `title` is a generic placeholder like "Blog post"), the model invents a real editorial headline instead of echoing `title`. */
+  writeTitle?: boolean;
   inputMode: "prompt" | "therapy" | "video";
   prompt: string | null;
   tone: string | null;
@@ -37,7 +39,12 @@ export interface BlogDraftInput {
 }
 
 export interface BlogDraftResult {
+  title: string;
+  excerpt: string;
+  /** Clean body markdown without the leading `# Headline` and `Tagline:` lines. */
   content: string;
+  /** Full markdown (`# Headline\n\nTagline: ...\n\n<content>`) for review/copying. */
+  rawMarkdown: string;
   usage: {
     inputTokens: number;
     outputTokens: number;
@@ -48,7 +55,13 @@ export interface BlogDraftResult {
 
 function buildUserPrompt(input: BlogDraftInput): string {
   const lines: string[] = [];
-  lines.push(`Blog post title: ${input.title}`);
+  const shouldInventTitle = Boolean(input.writeTitle) || isGenericBlogTitle(input.title);
+  if (shouldInventTitle) {
+    lines.push("Headline: write a specific, compelling editorial headline (6-12 words) that fits this topic — do not use 'Blog post' or an internal campaign label.");
+  } else {
+    lines.push(`Blog post headline: ${input.title}`);
+  }
+  lines.push("Tagline: include a crisp 1-sentence standfirst right under the headline as `Tagline: ...`.");
   lines.push(`Target length: roughly ${input.targetWords} words.`);
   if (input.tone && input.tone.trim()) {
     lines.push(`Tone notes: ${input.tone.trim()}`);
@@ -92,7 +105,7 @@ function buildUserPrompt(input: BlogDraftInput): string {
 
   lines.push("");
   lines.push(
-    "Write the full blog post in markdown, starting with the `# Title` line.",
+    "Write the full blog post in markdown, starting with `# Headline` followed by `Tagline: ...` and then the article body.",
   );
   return lines.join("\n");
 }
@@ -134,14 +147,19 @@ export async function draftBlogPost(
     ],
   }));
 
-  const content = message.content
+  const raw = message.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
     .map((b) => b.text)
     .join("\n")
     .trim();
 
+  const parsed = parseBlogDraft(raw, input.title);
+
   return {
-    content,
+    title: parsed.title,
+    excerpt: parsed.excerpt,
+    content: parsed.body || raw,
+    rawMarkdown: parsed.rawMarkdown,
     usage: {
       inputTokens: message.usage.input_tokens,
       outputTokens: message.usage.output_tokens,

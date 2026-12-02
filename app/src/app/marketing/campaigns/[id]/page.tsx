@@ -17,6 +17,7 @@ import { campaignPageViews } from "@/lib/campaigns/panelMetrics";
 import { landingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
 import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { getBlogPost } from "@/lib/blog/posts";
+import { isGenericBlogTitle, parseBlogDraft } from "@/lib/blog/blogModel";
 import { getSiteById, listSites } from "@/lib/cms/sites";
 import { renderMarkdown } from "@/lib/cms/markdown";
 import { parseEmailBody, parseLandingBody, parseSocialBody } from "@/lib/campaigns/assetBody";
@@ -220,14 +221,25 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
               : `/site/${postSite.slug}/blog/${post.slug}`
             : null;
         const markdown = post?.content?.trim() || asset.body;
+        const parsed = parseBlogDraft(markdown, post?.title || asset.title);
+        const displayTitle = post && !isGenericBlogTitle(post.title) ? post.title : parsed.title;
+        const displayTagline = post?.excerpt?.trim() || parsed.excerpt || "";
+        const articleMd = [
+          `# ${displayTitle}`,
+          displayTagline ? `*${displayTagline}*` : "",
+          parsed.body || markdown,
+        ]
+          .filter(Boolean)
+          .join("\n\n");
         return {
           ...base,
+          title: isGenericBlogTitle(base.title) ? displayTitle : base.title,
           blog: {
             sitePreviewUrl,
             publicUrl,
             publishState: post?.publishState ?? null,
-            articleHtml: renderMarkdown(markdown),
-            postTitle: post?.title || asset.title,
+            articleHtml: renderMarkdown(articleMd),
+            postTitle: displayTitle,
           },
         };
       }

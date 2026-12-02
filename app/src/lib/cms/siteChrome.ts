@@ -145,7 +145,11 @@ export const CHROME_CONTENT_CSS = `
 .cms-card__media--empty{aspect-ratio:3/2;border-radius:10px;margin-bottom:14px;border:1px solid currentColor;opacity:.13}
 
 /* A post. */
-.cms-prose{line-height:1.75;font-size:17px}
+.cms-lead{font-size:clamp(18px,2.1vw,21px);line-height:1.55;opacity:.76;margin:.75em 0 0;max-width:60ch}
+.cms-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;letter-spacing:.06em;text-transform:uppercase;opacity:.58;margin-top:1em}
+.cms-hero{width:100%;aspect-ratio:16/9;max-height:460px;overflow:hidden;border-radius:12px;margin:28px 0 36px}
+.cms-hero img{width:100%;height:100%;object-fit:cover;display:block}
+.cms-prose{line-height:1.75;font-size:17px;margin-top:26px}
 .cms-prose h2{font-size:clamp(23px,2.6vw,30px);margin:1.9em 0 .55em;line-height:1.18}
 .cms-prose h3{font-size:clamp(19px,2.1vw,23px);margin:1.5em 0 .45em;line-height:1.25}
 .cms-prose p,.cms-prose ul,.cms-prose ol,.cms-prose blockquote{margin:0 0 1.15em}
@@ -154,9 +158,6 @@ export const CHROME_CONTENT_CSS = `
 .cms-prose img{max-width:100%;height:auto;border-radius:10px;display:block;margin:1.9em 0}
 .cms-prose a{text-decoration:underline;text-underline-offset:3px}
 .cms-prose blockquote{padding-left:1em;border-left:2px solid currentColor;opacity:.85}
-.cms-hero{width:100%;aspect-ratio:16/9;max-height:460px;overflow:hidden;border-radius:12px;margin:26px 0 8px}
-.cms-hero img{width:100%;height:100%;object-fit:cover;display:block}
-.cms-meta{display:block;font-size:13px;letter-spacing:.06em;text-transform:uppercase;opacity:.6;margin-top:.6em}
 .cms-back{display:inline-block;font-size:13.5px;letter-spacing:.04em;opacity:.7;text-decoration:none;margin-bottom:1.6em}
 .cms-back:hover{opacity:1}
 
