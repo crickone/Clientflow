@@ -59,7 +59,9 @@ const SITE_NAME = "AdonisAgent";
 //   operating gate, 4-tab View Transition desk, Warm Alabaster manifesto band,
 //   exposed 3x2 system matrix, interactive 6-node context map, geometric A mark
 //   and bespoke 1200x630 OG card across /, /privacy and /data-deletion.
-const MARKETING_SITE_REV = 12;
+// rev 13 (2026-12-02): canonical Mark 02 (Diagonal Switchback) + optically
+//   kerned Geist 535 ADONIS lockup across header, footer, OG card and favicon.
+const MARKETING_SITE_REV = 13;
 const REV_KEY = "marketing_site_rev";
 
 /**
