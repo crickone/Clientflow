@@ -20,8 +20,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_PORT = parseInt(process.env.PORT || "3000", 10) || 3000;
 const PUBLIC_HOST = process.env.HOSTNAME || "0.0.0.0";
 const INTERNAL_PORT = parseInt(process.env.NEXT_INTERNAL_PORT || String(PUBLIC_PORT + 1), 10);
-const INTERNAL_HOST = "127.0.0.1";
-const INTERNAL_BASE_URL = `http://${INTERNAL_HOST}:${INTERNAL_PORT}`;
+// Must be "0.0.0.0" (not "127.0.0.1") so Next.js formatHostname() normalizes
+// initURL to "localhost" matching middleware's req.nextUrl — otherwise internal
+// NextResponse.rewrite() on custom domains gets misclassified as an external
+// HTTPS proxy to localhost and fails with EPROTO.
+const INTERNAL_HOST = "0.0.0.0";
+const INTERNAL_BASE_URL = `http://127.0.0.1:${INTERNAL_PORT}`;
 const INTERNAL_SECRET =
   process.env.INTERNAL_VOICE_BRIDGE_SECRET?.trim() || crypto.randomBytes(32).toString("hex");
 
@@ -54,7 +58,7 @@ const wss = new WebSocketServer({ noServer: true });
 const server = http.createServer((req, res) => {
   const proxyReq = http.request(
     {
-      hostname: INTERNAL_HOST,
+      hostname: "127.0.0.1",
       port: INTERNAL_PORT,
       path: req.url,
       method: req.method,
