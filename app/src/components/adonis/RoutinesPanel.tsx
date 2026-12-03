@@ -2,7 +2,17 @@
 
 import "./adonisWorkspace.css";
 import { useEffect, useMemo, useState } from "react";
-import { Check, RotateCcw, ShieldCheck } from "lucide-react";
+import {
+  ArrowUpRight,
+  Check,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -15,6 +25,18 @@ import {
   type AutonomyPolicy,
   type AutonomyTier,
 } from "@/lib/adonis/autonomyPolicy";
+import {
+  CUSTOM_ROUTINE_TEMPLATES,
+  formatCustomRoutineSchedule,
+  MAX_CUSTOM_ROUTINES,
+  MAX_ROUTINE_NAME_CHARS,
+  MAX_ROUTINE_PROMPT_CHARS,
+  WEEKDAY_OPTIONS,
+  type CustomRoutine,
+  type CustomRoutineCadence,
+  type CustomRoutineTemplate,
+  type WeekdayKey,
+} from "@/lib/adonis/customRoutinesModel";
 import type { EarnedTrustSummary } from "@/lib/adonis/proactiveModel";
 import {
   countRoutineTiers,
@@ -32,7 +54,37 @@ interface RoutinesPayload {
   error?: string;
 }
 
-export function RoutinesPanel({ isAdmin }: { isAdmin: boolean }) {
+interface CustomFormState {
+  editingId: string | null;
+  name: string;
+  prompt: string;
+  cadence: CustomRoutineCadence;
+  timeHm: string;
+  dayOfWeek: WeekdayKey;
+  dayOfMonth: number;
+  notifyAdmin: boolean;
+  deliverWhatsApp: boolean;
+}
+
+const EMPTY_CUSTOM_FORM: CustomFormState = {
+  editingId: null,
+  name: "",
+  prompt: "",
+  cadence: "weekly",
+  timeHm: "08:00",
+  dayOfWeek: "mon",
+  dayOfMonth: 1,
+  notifyAdmin: true,
+  deliverWhatsApp: false,
+};
+
+export function RoutinesPanel({
+  isAdmin,
+  onOpenConversation,
+}: {
+  isAdmin: boolean;
+  onOpenConversation?: (conversationId: string) => void;
+}) {
   const [saved, setSaved] = useState<AutonomyPolicy>(DEFAULT_AUTONOMY_POLICY);
   const [draft, setDraft] = useState<AutonomyPolicy>(DEFAULT_AUTONOMY_POLICY);
   const [trustScores, setTrustScores] = useState<EarnedTrustSummary[]>([]);
@@ -42,12 +94,23 @@ export function RoutinesPanel({ isAdmin }: { isAdmin: boolean }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  const [customRoutines, setCustomRoutines] = useState<CustomRoutine[]>([]);
+  const [showCustomForm, setShowCustomForm] = useState(false);
+  const [customForm, setCustomForm] = useState<CustomFormState>(EMPTY_CUSTOM_FORM);
+  const [customSaving, setCustomSaving] = useState(false);
+  const [customBusyId, setCustomBusyId] = useState<string | null>(null);
+  const [runningId, setRunningId] = useState<string | null>(null);
+
   useEffect(() => {
     let active = true;
     void (async () => {
       try {
-        const res = await fetch("/api/adonis/routines", { cache: "no-store" });
+        const [res, crRes] = await Promise.all([
+          fetch("/api/adonis/routines", { cache: "no-store" }),
+          fetch("/api/adonis/custom-routines", { cache: "no-store" }),
+        ]);
         const data = (await res.json()) as RoutinesPayload;
+        const crData = (await crRes.json().catch(() => ({}))) as { ok?: boolean; routines?: CustomRoutine[] };
         if (!active) return;
         if (res.ok && data.ok) {
           setSaved(data.policy);
@@ -58,6 +121,9 @@ export function RoutinesPanel({ isAdmin }: { isAdmin: boolean }) {
           setCanEdit(data.canEdit);
         } else {
           toast.error(data.error || "Could not load routines.");
+        }
+        if (crRes.ok && crData.ok && Array.isArray(crData.routines)) {
+          setCustomRoutines(crData.routines);
         }
       } catch {
         if (active) toast.error("Could not load routines.");
@@ -102,6 +168,157 @@ export function RoutinesPanel({ isAdmin }: { isAdmin: boolean }) {
       toast.error("Could not save routines.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  function openNewRoutineForm(template?: CustomRoutineTemplate) {
+    if (!canEdit) return;
+    if (template) {
+      setCustomForm({
+        editingId: null,
+        name: template.name,
+        prompt: template.prompt,
+        cadence: template.cadence,
+        timeHm: template.timeHm,
+        dayOfWeek: template.dayOfWeek,
+        dayOfMonth: template.dayOfMonth,
+        notifyAdmin: true,
+        deliverWhatsApp: false,
+      });
+    } else {
+      setCustomForm(EMPTY_CUSTOM_FORM);
+    }
+    setShowCustomForm(true);
+  }
+
+  function openEditRoutineForm(r: CustomRoutine) {
+    if (!canEdit) return;
+    setCustomForm({
+      editingId: r.id,
+      name: r.name,
+      prompt: r.prompt,
+      cadence: r.cadence,
+      timeHm: r.timeHm,
+      dayOfWeek: r.dayOfWeek,
+      dayOfMonth: r.dayOfMonth,
+      notifyAdmin: r.notifyAdmin,
+      deliverWhatsApp: r.deliverWhatsApp,
+    });
+    setShowCustomForm(true);
+  }
+
+  async function saveCustomRoutine(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canEdit || customSaving) return;
+    setCustomSaving(true);
+    try {
+      const isEdit = Boolean(customForm.editingId);
+      const res = await fetch("/api/adonis/custom-routines", {
+        method: isEdit ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(isEdit ? { id: customForm.editingId } : {}),
+          name: customForm.name,
+          prompt: customForm.prompt,
+          cadence: customForm.cadence,
+          timeHm: customForm.timeHm,
+          dayOfWeek: customForm.dayOfWeek,
+          dayOfMonth: customForm.dayOfMonth,
+          notifyAdmin: customForm.notifyAdmin,
+          deliverWhatsApp: customForm.deliverWhatsApp,
+        }),
+      });
+      const data = (await res.json()) as { ok: boolean; routines?: CustomRoutine[]; error?: string };
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || "Could not save custom routine.");
+        return;
+      }
+      if (data.routines) setCustomRoutines(data.routines);
+      setShowCustomForm(false);
+      setCustomForm(EMPTY_CUSTOM_FORM);
+      toast.success(isEdit ? "Custom routine updated" : "Custom routine created");
+    } catch {
+      toast.error("Could not save custom routine.");
+    } finally {
+      setCustomSaving(false);
+    }
+  }
+
+  async function toggleCustomRoutineEnabled(r: CustomRoutine) {
+    if (!canEdit || customBusyId) return;
+    setCustomBusyId(r.id);
+    try {
+      const res = await fetch("/api/adonis/custom-routines", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: r.id, enabled: !r.enabled }),
+      });
+      const data = (await res.json()) as { ok: boolean; routines?: CustomRoutine[]; error?: string };
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || "Could not update routine.");
+        return;
+      }
+      if (data.routines) setCustomRoutines(data.routines);
+      toast.success(r.enabled ? "Routine paused" : "Routine resumed");
+    } catch {
+      toast.error("Could not update routine.");
+    } finally {
+      setCustomBusyId(null);
+    }
+  }
+
+  async function removeCustomRoutine(r: CustomRoutine) {
+    if (!canEdit || customBusyId) return;
+    setCustomBusyId(r.id);
+    try {
+      const res = await fetch(`/api/adonis/custom-routines?id=${encodeURIComponent(r.id)}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json()) as { ok: boolean; routines?: CustomRoutine[]; error?: string };
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || "Could not delete routine.");
+        return;
+      }
+      if (data.routines) setCustomRoutines(data.routines);
+      toast.success("Custom routine deleted");
+    } catch {
+      toast.error("Could not delete routine.");
+    } finally {
+      setCustomBusyId(null);
+    }
+  }
+
+  async function runCustomRoutineNow(r: CustomRoutine) {
+    if (!canEdit || runningId) return;
+    setRunningId(r.id);
+    try {
+      const res = await fetch(`/api/adonis/custom-routines/${encodeURIComponent(r.id)}/run`, {
+        method: "POST",
+      });
+      const data = (await res.json()) as {
+        ok: boolean;
+        conversationId?: string | null;
+        pendingCount?: number;
+        routines?: CustomRoutine[];
+        error?: string | null;
+      };
+      if (data.routines) setCustomRoutines(data.routines);
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || "Routine run failed.");
+        return;
+      }
+      const note =
+        data.pendingCount && data.pendingCount > 0
+          ? `Ready — ${data.pendingCount} ${data.pendingCount === 1 ? "action" : "actions"} waiting for approval`
+          : "Routine finished — opening chat thread";
+      toast.success(note);
+      if (data.conversationId && onOpenConversation) {
+        onOpenConversation(data.conversationId);
+      }
+    } catch {
+      toast.error("Could not run custom routine.");
+    } finally {
+      setRunningId(null);
     }
   }
 
@@ -232,6 +449,309 @@ export function RoutinesPanel({ isAdmin }: { isAdmin: boolean }) {
                 );
               })}
             </div>
+
+            <section className="adonis-custom-section" aria-label="Custom plain-English routines">
+              <div className="adonis-learn-head">
+                <div>
+                  <h2 className="adonis-learn-title">Custom routines</h2>
+                  <p className="adonis-panel-sub">
+                    Describe any recurring check, audit, or briefing in plain English. Adonis runs it on schedule
+                    and saves the result as a chat thread — any proposed sends or changes always wait for your approval.
+                  </p>
+                </div>
+                {canEdit && customRoutines.length < MAX_CUSTOM_ROUTINES && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => (showCustomForm ? setShowCustomForm(false) : openNewRoutineForm())}
+                  >
+                    <Plus size={14} aria-hidden />
+                    {showCustomForm ? "Close editor" : "New routine"}
+                  </Button>
+                )}
+              </div>
+
+              {canEdit && !showCustomForm && customRoutines.length < MAX_CUSTOM_ROUTINES && (
+                <div className="adonis-template-bar" aria-label="Starter templates">
+                  <span className="adonis-template-label">Starter templates:</span>
+                  {CUSTOM_ROUTINE_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.key}
+                      type="button"
+                      className="adonis-template-chip"
+                      onClick={() => openNewRoutineForm(tpl)}
+                    >
+                      + {tpl.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {canEdit && showCustomForm && (
+                <form className="adonis-cr-form" onSubmit={(e) => void saveCustomRoutine(e)}>
+                  <div className="adonis-field-group">
+                    <label className="adonis-field-label" htmlFor="cr-name">
+                      Routine name
+                    </label>
+                    <input
+                      id="cr-name"
+                      type="text"
+                      className="adonis-input"
+                      maxLength={MAX_ROUTINE_NAME_CHARS}
+                      placeholder="e.g. Monday revenue and pipeline brief"
+                      value={customForm.name}
+                      onChange={(e) => setCustomForm((prev) => ({ ...prev, name: e.target.value }))}
+                      required
+                    />
+                  </div>
+
+                  <div className="adonis-field-group">
+                    <label className="adonis-field-label" htmlFor="cr-prompt">
+                      What should Adonis do? (plain English)
+                    </label>
+                    <textarea
+                      id="cr-prompt"
+                      className="adonis-q-textarea"
+                      rows={4}
+                      maxLength={MAX_ROUTINE_PROMPT_CHARS}
+                      placeholder="Check last week's revenue, paid packages, and empty slots for the next 3 days, then summarize priorities and draft up to 3 fill messages for my approval."
+                      value={customForm.prompt}
+                      onChange={(e) => setCustomForm((prev) => ({ ...prev, prompt: e.target.value }))}
+                      required
+                    />
+                  </div>
+
+                  <div className="adonis-cr-sched-grid">
+                    <div className="adonis-field-group">
+                      <label className="adonis-field-label" htmlFor="cr-cadence">
+                        Schedule
+                      </label>
+                      <select
+                        id="cr-cadence"
+                        className="adonis-input"
+                        value={customForm.cadence}
+                        onChange={(e) =>
+                          setCustomForm((prev) => ({
+                            ...prev,
+                            cadence: e.target.value as CustomRoutineCadence,
+                          }))
+                        }
+                      >
+                        <option value="daily">Every day</option>
+                        <option value="weekdays">Weekdays (Mon-Fri)</option>
+                        <option value="weekly">Weekly</option>
+                        <option value="monthly">Monthly</option>
+                      </select>
+                    </div>
+
+                    {customForm.cadence === "weekly" && (
+                      <div className="adonis-field-group">
+                        <label className="adonis-field-label" htmlFor="cr-weekday">
+                          Day of week
+                        </label>
+                        <select
+                          id="cr-weekday"
+                          className="adonis-input"
+                          value={customForm.dayOfWeek}
+                          onChange={(e) =>
+                            setCustomForm((prev) => ({
+                              ...prev,
+                              dayOfWeek: e.target.value as WeekdayKey,
+                            }))
+                          }
+                        >
+                          {WEEKDAY_OPTIONS.map((w) => (
+                            <option key={w.key} value={w.key}>
+                              {w.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {customForm.cadence === "monthly" && (
+                      <div className="adonis-field-group">
+                        <label className="adonis-field-label" htmlFor="cr-dom">
+                          Day of month (1-28)
+                        </label>
+                        <input
+                          id="cr-dom"
+                          type="number"
+                          min={1}
+                          max={28}
+                          className="adonis-input"
+                          value={customForm.dayOfMonth}
+                          onChange={(e) =>
+                            setCustomForm((prev) => ({
+                              ...prev,
+                              dayOfMonth: Math.max(1, Math.min(28, Number(e.target.value) || 1)),
+                            }))
+                          }
+                        />
+                      </div>
+                    )}
+
+                    <div className="adonis-field-group">
+                      <label className="adonis-field-label" htmlFor="cr-time">
+                        Time (Irish local)
+                      </label>
+                      <input
+                        id="cr-time"
+                        type="time"
+                        className="adonis-input"
+                        value={customForm.timeHm}
+                        onChange={(e) =>
+                          setCustomForm((prev) => ({ ...prev, timeHm: e.target.value || "08:00" }))
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="adonis-cr-checks">
+                    <label className="adonis-cr-check">
+                      <input
+                        type="checkbox"
+                        checked={customForm.notifyAdmin}
+                        onChange={(e) =>
+                          setCustomForm((prev) => ({ ...prev, notifyAdmin: e.target.checked }))
+                        }
+                      />
+                      <span>Alert me in notifications and phone push when finished</span>
+                    </label>
+                    <label className="adonis-cr-check">
+                      <input
+                        type="checkbox"
+                        checked={customForm.deliverWhatsApp}
+                        onChange={(e) =>
+                          setCustomForm((prev) => ({ ...prev, deliverWhatsApp: e.target.checked }))
+                        }
+                      />
+                      <span>Also send a brief summary to my WhatsApp number below</span>
+                    </label>
+                  </div>
+
+                  <div className="adonis-q-btns">
+                    <Button type="submit" variant="secondary" size="sm" loading={customSaving}>
+                      <Check size={13} aria-hidden />
+                      {customForm.editingId ? "Save routine" : "Create routine"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setShowCustomForm(false);
+                        setCustomForm(EMPTY_CUSTOM_FORM);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </form>
+              )}
+
+              {customRoutines.length === 0 ? (
+                <div className="adonis-mem-empty" style={{ padding: "20px 0" }}>
+                  No custom routines yet. Pick a starter template above or write your own recurring check in plain English.
+                </div>
+              ) : (
+                <div className="adonis-routine-list" role="list">
+                  {customRoutines.map((r) => (
+                    <div
+                      key={r.id}
+                      className="adonis-cr-row"
+                      data-paused={r.enabled ? "false" : "true"}
+                      role="listitem"
+                    >
+                      <div>
+                        <div className="adonis-cr-head">
+                          <h3 className="adonis-routine-name" style={{ margin: 0 }}>
+                            {r.name}
+                          </h3>
+                          {!r.enabled && <span className="adonis-learn-pill">Paused</span>}
+                          {r.lastPendingCount > 0 && (
+                            <span className="adonis-learn-pill">
+                              {r.lastPendingCount} awaiting approval
+                            </span>
+                          )}
+                        </div>
+                        <p className="adonis-routine-sched" style={{ marginTop: 4 }}>
+                          {formatCustomRoutineSchedule(r)}
+                          {r.lastRunAt
+                            ? ` · Last run ${new Date(r.lastRunAt).toLocaleString("en-IE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`
+                            : " · Not run yet"}
+                        </p>
+                        <p className="adonis-cr-prompt">{r.prompt}</p>
+                        {r.lastRunSummary && r.lastRunStatus === "ok" && (
+                          <p className="adonis-cr-last">Last result: {r.lastRunSummary}</p>
+                        )}
+                        {r.lastError && r.lastRunStatus === "error" && (
+                          <p className="adonis-cr-err">Last error: {r.lastError}</p>
+                        )}
+                      </div>
+
+                      <div className="adonis-learn-acts">
+                        {r.lastConversationId && onOpenConversation && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => onOpenConversation(r.lastConversationId!)}
+                          >
+                            <ArrowUpRight size={13} aria-hidden />
+                            Open last run
+                          </Button>
+                        )}
+                        {canEdit && (
+                          <>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              loading={runningId === r.id}
+                              onClick={() => void runCustomRoutineNow(r)}
+                            >
+                              <Play size={12} aria-hidden />
+                              Run now
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              loading={customBusyId === r.id}
+                              onClick={() => void toggleCustomRoutineEnabled(r)}
+                            >
+                              {r.enabled ? <Pause size={12} aria-hidden /> : <Play size={12} aria-hidden />}
+                              {r.enabled ? "Pause" : "Resume"}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Edit custom routine"
+                              onClick={() => openEditRoutineForm(r)}
+                            >
+                              <Pencil size={13} aria-hidden />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Delete custom routine"
+                              loading={customBusyId === r.id}
+                              onClick={() => void removeCustomRoutine(r)}
+                            >
+                              <Trash2 size={13} aria-hidden />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
 
             <section className="adonis-limits-section" aria-label="Schedule and safety limits">
               <h2 className="adonis-limits-heading">Schedule &amp; safety ceilings</h2>

@@ -39,6 +39,7 @@ export default async function AdonisPage(
       new?: string;
       tab?: string;
       focus?: string;
+      c?: string;
       prompt?: string;
     }>;
   }
@@ -57,6 +58,10 @@ export default async function AdonisPage(
   const initialTab = parseWorkspaceTab(searchParams.tab);
   const parsedFocus = searchParams.focus ? Number(searchParams.focus) : NaN;
   const initialFocusId = Number.isInteger(parsedFocus) && parsedFocus > 0 ? parsedFocus : null;
+  const initialConversationId =
+    typeof searchParams.c === "string" && searchParams.c.trim()
+      ? searchParams.c.trim().slice(0, 80)
+      : null;
   const directPrompt =
     typeof searchParams.prompt === "string" && searchParams.prompt.trim()
       ? searchParams.prompt.trim().slice(0, 1200)
@@ -73,8 +78,9 @@ export default async function AdonisPage(
       isAdmin={isAdmin}
       voiceEnabled={voiceEnabled}
       initialInput={initialInput}
-      initialTab={initialInput ? "chat" : initialTab}
+      initialTab={initialInput || initialConversationId ? "chat" : initialTab}
       initialFocusId={initialFocusId}
+      initialConversationId={initialConversationId}
       firstName={firstName}
       businessName={businessName}
       toolLabels={TOOL_STEP_LABELS}

@@ -1103,3 +1103,122 @@
   line-height: 1.5;
   color: var(--text-secondary);
 }
+
+/* Custom plain-English routines inside Routines tab */
+.adonis-custom-section {
+  margin-top: 34px;
+  padding-top: 26px;
+  border-top: 1px solid var(--hairline);
+}
+
+.adonis-template-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.adonis-template-label {
+  font: 500 11.5px/1.3 var(--font-mono), ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+.adonis-template-chip {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  font: 500 12px/1 var(--font-body), sans-serif;
+  cursor: pointer;
+  transition: color 0.14s var(--ease), border-color 0.14s var(--ease), background 0.14s var(--ease);
+}
+
+.adonis-template-chip:hover {
+  color: var(--text-primary);
+  border-color: var(--hairline-strong);
+  background: var(--surface-2);
+}
+
+.adonis-cr-form {
+  margin-top: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 12px;
+  background: var(--surface-1);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.adonis-cr-sched-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.adonis-cr-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.adonis-cr-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.adonis-cr-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px 22px;
+  align-items: start;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.adonis-cr-row[data-paused="true"] {
+  opacity: 0.6;
+}
+
+@media (max-width: 760px) {
+  .adonis-cr-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.adonis-cr-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.adonis-cr-prompt {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.adonis-cr-last {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.adonis-cr-err {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--danger, #dc2626);
+}

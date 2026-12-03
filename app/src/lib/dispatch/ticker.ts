@@ -26,6 +26,7 @@ import { dispatchDueVoucherGifts } from "@/lib/vouchers/deliver";
 import { dispatchMorningBriefIfDue } from "@/lib/adonis/morningBriefDelivery";
 import { runProactiveScanIfDue } from "@/lib/adonis/proactiveEngine";
 import { runProactiveAttributionIfDue } from "@/lib/adonis/proactiveAttribution";
+import { dispatchDueCustomRoutines } from "@/lib/adonis/customRoutinesRunner";
 import { autoCompleteDueAppointments } from "@/lib/appointments/complete";
 import { runWithConcurrency } from "@/lib/jobs/queueModel";
 
@@ -190,6 +191,13 @@ async function runTenant(tenantId: number, baseUrl: string, summary: DispatchSum
       runProactiveAttributionIfDue(tenantId);
     } catch (err) {
       console.error(`[dispatch] tenant ${tenantId} proactive attribution failed:`, err);
+    }
+    // Phase D: Owner-defined custom plain-English scheduled routines (a fast
+    // no-op when none are configured or due).
+    try {
+      await dispatchDueCustomRoutines(tenantId, baseUrl);
+    } catch (err) {
+      console.error(`[dispatch] tenant ${tenantId} custom routines failed:`, err);
     }
   });
 }

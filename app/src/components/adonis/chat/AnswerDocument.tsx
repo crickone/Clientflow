@@ -4,6 +4,9 @@ import "./chat.css";
 import { Fragment, type ReactNode } from "react";
 
 import { parseBlocks, parseInline, type Inline } from "./markdown";
+import { InteractiveTable } from "./InteractiveTable";
+import { WorkspaceWidget, WorkspaceWidgetPending } from "./WorkspaceWidget";
+import { parseWidgetSpec } from "./widgetModel";
 import { useSmoothText } from "./useSmoothText";
 
 /** Second guard behind the parser: only http(s) or an in-app path starting with a single slash. */
@@ -82,33 +85,27 @@ export function AnswerDocument({ text, streaming = false }: { text: string; stre
           }
           case "table":
             return (
-              <div key={key} className="ax-table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      {b.header.map((h, j) => (
-                        <th key={`${key}h${j}`}>{inline(parseInline(h), `${key}h${j}`)}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {b.rows.map((row, r) => (
-                      <tr key={`${key}r${r}`}>
-                        {row.map((cell, j) => (
-                          <td key={`${key}r${r}c${j}`}>{inline(parseInline(cell), `${key}r${r}c${j}`)}</td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <InteractiveTable
+                key={key}
+                blockKey={key}
+                header={b.header}
+                rows={b.rows}
+                renderCell={(cell, cellKey) => inline(parseInline(cell), cellKey)}
+              />
             );
-          case "code":
+          case "code": {
+            if (b.lang === "adonis-widget") {
+              if (b.unclosed) return <WorkspaceWidgetPending key={key} />;
+              const spec = parseWidgetSpec(b.text);
+              if (spec) return <WorkspaceWidget key={key} spec={spec} />;
+              if (streaming) return <WorkspaceWidgetPending key={key} />;
+            }
             return (
               <pre key={key}>
                 <code>{b.text}</code>
               </pre>
             );
+          }
           case "rule":
             return <hr key={key} />;
         }

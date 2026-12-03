@@ -21,7 +21,7 @@ export type Block =
   | { kind: "paragraph"; lines: string[] }
   | { kind: "list"; ordered: boolean; start: number; items: string[] }
   | { kind: "table"; header: string[]; rows: string[][] }
-  | { kind: "code"; text: string }
+  | { kind: "code"; text: string; lang?: string; unclosed?: true }
   | { kind: "rule" };
 
 const HEADING = /^(#{1,6})\s+(.*)$/;
@@ -54,10 +54,17 @@ export function parseBlocks(text: string): Block[] {
     const t = lines[i].trim();
     if (FENCE.test(t)) {
       flush();
+      const lang = t.slice(3).trim().split(/\s+/)[0]?.toLowerCase() || "";
       const body: string[] = [];
       i++;
       while (i < lines.length && !FENCE.test(lines[i].trim())) body.push(lines[i++]);
-      out.push({ kind: "code", text: body.join("\n") });
+      const closed = i < lines.length && FENCE.test(lines[i].trim());
+      out.push({
+        kind: "code",
+        text: body.join("\n"),
+        ...(lang ? { lang } : {}),
+        ...(lang && !closed ? { unclosed: true as const } : {}),
+      });
       continue;
     }
     if (t === "") {

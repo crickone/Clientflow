@@ -59,6 +59,8 @@ export type AdonisChatProps = {
   voiceEnabled: boolean;
   /** A starter for the compose box (a "Build campaign" link): fills an empty box once, starts a fresh chat, never sends itself. */
   initialInput?: string;
+  /** Optional server conversation ID to open immediately (e.g. from a custom routine run). */
+  initialConversationId?: string | null;
   /** The model chip (ModelPicker) for the composer. */
   modelChip?: ReactNode;
   /** Extra controls at the right of the top bar (the settings gear). */
@@ -97,6 +99,7 @@ export function AdonisChat({
   suggestions,
   voiceEnabled,
   initialInput,
+  initialConversationId = null,
   modelChip,
   headerEnd,
   compact = false,
@@ -191,9 +194,15 @@ export function AdonisChat({
       } catch {
         /* storage blocked */
       }
-      const pick = initialInput ? undefined : (summaries.find((s) => s.id === last) ?? summaries[0]);
+      const pick = initialInput
+        ? undefined
+        : initialConversationId && summaries.some((s) => s.id === initialConversationId)
+          ? summaries.find((s) => s.id === initialConversationId)
+          : (summaries.find((s) => s.id === last) ?? summaries[0]);
       if (pick) {
         setActiveId(pick.id);
+      } else if (!initialInput && initialConversationId) {
+        setActiveId(initialConversationId);
       } else {
         const id = newId();
         setFreshId(id);

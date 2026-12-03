@@ -46,6 +46,7 @@ export function AdonisView({
   initialInput,
   initialTab = "chat",
   initialFocusId = null,
+  initialConversationId = null,
   firstName,
   businessName,
   toolLabels,
@@ -59,6 +60,8 @@ export function AdonisView({
   initialTab?: AdonisWorkspaceTab;
   /** Optional Action Queue card ID deep-linked from a mobile push alert. */
   initialFocusId?: number | null;
+  /** Optional conversation ID deep-linked from a custom routine run or notification. */
+  initialConversationId?: string | null;
   firstName: string | null;
   businessName: string;
   /** Each tool's step label, from the tool definitions (TOOL_STEP_LABELS). */
@@ -67,6 +70,7 @@ export function AdonisView({
   const [tab, setTab] = useState<AdonisWorkspaceTab>(initialTab);
   const [queueCount, setQueueCount] = useState(0);
   const [urgentActions, setUrgentActions] = useState<ProactiveActionRecord[]>([]);
+  const [targetConvId, setTargetConvId] = useState<string | null>(initialConversationId);
 
   const refreshQueuePreview = useCallback(async () => {
     try {
@@ -106,6 +110,19 @@ export function AdonisView({
     }
   }
 
+  function openConversation(convId: string) {
+    setTargetConvId(convId);
+    setTab("chat");
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("tab");
+      url.searchParams.set("c", convId);
+      window.history.replaceState(null, "", url.pathname + url.search);
+    } catch {
+      /* history unavailable */
+    }
+  }
+
   return (
     <div
       className="adonis-shell"
@@ -116,7 +133,20 @@ export function AdonisView({
           {WORKSPACE_TABS.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
-            return (
+            function openConversation(convId: string) {
+    setTargetConvId(convId);
+    setTab("chat");
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("tab");
+      url.searchParams.set("c", convId);
+      window.history.replaceState(null, "", url.pathname + url.search);
+    } catch {
+      /* history unavailable */
+    }
+  }
+
+  return (
               <button
                 key={item.id}
                 type="button"
@@ -158,6 +188,7 @@ export function AdonisView({
             suggestions={SUGGESTIONS}
             voiceEnabled={voiceEnabled}
             initialInput={initialInput}
+            initialConversationId={targetConvId}
             urgentActions={urgentActions}
             queueCount={queueCount}
             onOpenQueue={() => selectTab("queue")}
@@ -177,7 +208,9 @@ export function AdonisView({
         />
       )}
 
-      {tab === "routines" && <RoutinesPanel isAdmin={isAdmin} />}
+      {tab === "routines" && (
+        <RoutinesPanel isAdmin={isAdmin} onOpenConversation={openConversation} />
+      )}
 
       {tab === "memory" && <StudioMemoryPanel isAdmin={isAdmin} businessName={businessName} />}
     </div>

@@ -30,6 +30,16 @@ assert.deepEqual(
 );
 assert.deepEqual(parseBlocks("| Offer | Sold |"), [{ kind: "paragraph", lines: ["| Offer | Sold |"] }], "a header still waiting for its divider is a paragraph");
 assert.deepEqual(parseBlocks("```\nlet a = 1"), [{ kind: "code", text: "let a = 1" }], "an unclosed fence is code to the end");
+assert.deepEqual(
+  parseBlocks("```adonis-widget\n{\"kind\":\"metrics\"}\n```"),
+  [{ kind: "code", lang: "adonis-widget", text: "{\"kind\":\"metrics\"}" }],
+  "labelled fenced block preserves its language tag",
+);
+assert.deepEqual(
+  parseBlocks("```adonis-widget\n{\"kind\":\"met"),
+  [{ kind: "code", lang: "adonis-widget", text: "{\"kind\":\"met", unclosed: true }],
+  "streaming labelled fence marks unclosed so widgets can show a clean loading placeholder",
+);
 assert.deepEqual(parseBlocks("**Bold** start"), [{ kind: "paragraph", lines: ["**Bold** start"] }], "bold at the start of a line is not a bullet");
 assert.deepEqual(parseBlocks(""), []);
 assert.deepEqual(splitRow("| a | b |"), ["a", "b"]);
