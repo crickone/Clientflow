@@ -61,7 +61,9 @@ const SITE_NAME = "AdonisAgent";
 //   and bespoke 1200x630 OG card across /, /privacy and /data-deletion.
 // rev 13 (2026-12-02): canonical Mark 02 (Diagonal Switchback) + optically
 //   kerned Geist 535 ADONIS lockup across header, footer, OG card and favicon.
-const MARKETING_SITE_REV = 13;
+// rev 14 (2026-12-03): switch canonical wordmark lockup to 04 Title Case
+//   Product Lockup (Mark 02 + optically kerned Geist 545 Adonis).
+const MARKETING_SITE_REV = 14;
 const REV_KEY = "marketing_site_rev";
 
 /**

@@ -20,7 +20,7 @@ brand/
 ## The Mark & Wordmark
 
 - **Mark:** Geometric folded-A ribbon mark (**Mark 02 — Diagonal Switchback**, `viewBox="0 0 64 64"`). Pure closed vector outline (zero `<clipPath>`, no font dependency) with 60-degree legs, parallel diagonal internal channel, and flush horizontal feet — legible from 16px favicons up to hero surfaces.
-- **Wordmark Lockup:** Horizontal Mark 02 + custom-outlined **Geist 535** `ADONIS` lockup (`viewBox="0 0 272.92 46.97"`, aspect `5.8105`), baseline-locked at `90.2%` cap-to-mark proportion with hand-calibrated ink-to-ink optical pair kerning (`A–D`, `D–O`, `O–N`, `N–I`, `I–S`). Rendered via `currentColor` in `adonisLogoPath.ts`, `Logo.tsx`, `LogoLoader.tsx`, and `AdonisMark.tsx`.
+- **Wordmark Lockup:** Horizontal Mark 02 + custom-outlined **Geist 545** title-case `Adonis` lockup (`viewBox="0 0 242.76 46.73"`, aspect `5.1949`), baseline-locked at `90.2%` cap-to-mark proportion with hand-calibrated ink-to-ink optical pair kerning (`A–d`, `d–o`, `o–n`, `n–i`, `i–s`). Rendered via `currentColor` in `adonisLogoPath.ts`, `Logo.tsx`, `LogoLoader.tsx`, and `AdonisMark.tsx`.
 - **Retired:** The older Preon wide-arch `A` and Greek-key meander spiral are retired and must not be introduced on new surfaces.
 
 ## Colour Architecture
