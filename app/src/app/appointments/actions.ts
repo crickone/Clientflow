@@ -11,7 +11,7 @@ import { db } from "@/lib/db";
 import { appointments, payments } from "@/lib/db/schema";
 import { logActivity } from "@/lib/queries";
 import { appointmentStatusDates } from "@/lib/statusDates";
-import { completeAppointment, uncompleteAppointment } from "@/lib/appointments/complete";
+import { completeAppointment, revertCompletedAppointmentTo, uncompleteAppointment } from "@/lib/appointments/complete";
 import { reopenCheck } from "@/lib/appointments/reopen";
 import { onAppointmentStatus } from "@/lib/pipeline/stage";
 import { currentTenantIdOrNull, receiptsForCompletedAppointment } from "@/lib/receipts/email";
@@ -55,10 +55,17 @@ export async function updateStatusAction(
     return { ok: true as const };
   }
 
-  db.update(appointments)
-    .set({ status, updatedAt: new Date(), ...appointmentStatusDates(prev?.status ?? null, status, new Date()) })
-    .where(eq(appointments.id, id))
-    .run();
+  if (prev?.status === "completed" && (status === "no_show" || status === "cancelled")) {
+    // Reverting a completed (or auto-completed) session directly to No-show or
+    // Cancelled removes the logged session and refunds any package credit so
+    // the client can rebook.
+    revertCompletedAppointmentTo(id, status);
+  } else {
+    db.update(appointments)
+      .set({ status, updatedAt: new Date(), ...appointmentStatusDates(prev?.status ?? null, status, new Date()) })
+      .where(eq(appointments.id, id))
+      .run();
+  }
   // A cancelled booking no longer owes or used anything: drop the payment it
   // recorded when it was made (gift voucher balance given back).
   if (status === "cancelled" && prev?.status !== "cancelled") recordBookingCancelled(id);

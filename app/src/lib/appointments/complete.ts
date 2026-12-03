@@ -1,9 +1,13 @@
 import "server-only";
 
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { appointments, packages, payments, sessions, therapies, type Appointment } from "@/lib/db/schema";
+import { appointments, packages, payments, sessions, settings, therapies, type Appointment } from "@/lib/db/schema";
+import { localDateAndTime } from "@/lib/adonis/morningBriefModel";
+import { logActivity } from "@/lib/queries";
+import { onAppointmentStatus } from "@/lib/pipeline/stage";
+import { receiptsForCompletedAppointment } from "@/lib/receipts/email";
 import { appointmentStatusDates } from "@/lib/statusDates";
 
 export interface CompleteAppointmentInput {
@@ -18,6 +22,31 @@ export interface CompleteAppointmentResult {
   appointment: Appointment;
   alreadyCompleted: boolean;
   packageIdUsed: number | null;
+}
+
+const UNCOMPLETED_KEY = "manually_uncompleted_appointments";
+
+function readManuallyUncompleted(): Set<number> {
+  const row = db.select({ value: settings.value }).from(settings).where(eq(settings.key, UNCOMPLETED_KEY)).get();
+  if (!row) return new Set();
+  try {
+    const parsed = JSON.parse(row.value);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is number => typeof v === "number" && Number.isInteger(v)));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeManuallyUncompleted(ids: Set<number>): void {
+  const arr = [...ids].slice(-500);
+  db.insert(settings)
+    .values({ key: UNCOMPLETED_KEY, value: JSON.stringify(arr) })
+    .onConflictDoUpdate({
+      target: settings.key,
+      set: { value: JSON.stringify(arr) },
+    })
+    .run();
 }
 
 function minutesBetween(start: string, end: string): number {
@@ -153,6 +182,9 @@ export function completeAppointment(input: CompleteAppointmentInput): CompleteAp
       .where(eq(appointments.id, appt.id))
       .run();
 
+    const skipped = readManuallyUncompleted();
+    if (skipped.delete(appt.id)) writeManuallyUncompleted(skipped);
+
     return {
       appointment: appt,
       alreadyCompleted: false,
@@ -162,11 +194,15 @@ export function completeAppointment(input: CompleteAppointmentInput): CompleteAp
 }
 
 /**
- * Reverts a completed appointment back to scheduled, removes its logged
- * session rows, and refunds any package credit used — exactly ONCE per unique
- * package (even when the appointment had multiple therapies).
+ * Reverts a completed appointment back to `scheduled`, `no_show`, or
+ * `cancelled`, removes its logged session rows, and refunds any package credit
+ * used — exactly ONCE per unique package (even when the appointment had
+ * multiple therapies).
  */
-export function uncompleteAppointment(appointmentId: number): Appointment {
+export function revertCompletedAppointmentTo(
+  appointmentId: number,
+  targetStatus: "scheduled" | "no_show" | "cancelled",
+): Appointment {
   return db.transaction(() => {
     const appt = db
       .select()
@@ -214,13 +250,122 @@ export function uncompleteAppointment(appointmentId: number): Appointment {
     const now = new Date();
     db.update(appointments)
       .set({
-        status: "scheduled",
+        status: targetStatus,
         updatedAt: now,
-        ...appointmentStatusDates(appt.status, "scheduled", now),
+        ...appointmentStatusDates(appt.status, targetStatus, now),
       })
       .where(eq(appointments.id, appointmentId))
       .run();
 
+    // If staff manually reverted a completed appointment back to scheduled,
+    // remember it so the 1-minute auto-complete ticker does not immediately
+    // flip it back to completed while they are editing it.
+    if (targetStatus === "scheduled") {
+      const skipped = readManuallyUncompleted();
+      skipped.add(appointmentId);
+      writeManuallyUncompleted(skipped);
+    }
+
     return appt;
   });
+}
+
+export function uncompleteAppointment(appointmentId: number): Appointment {
+  return revertCompletedAppointmentTo(appointmentId, "scheduled");
+}
+
+function hmToMinutes(hm: string): number {
+  const [h, m] = hm.split(":").map(Number);
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+}
+
+function shiftIsoDate(dateIso: string, deltaDays: number): string {
+  const dt = new Date(`${dateIso}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Pure check: returns true once an appointment's scheduled `endTime` has passed
+ * by at least `graceMinutes` in the studio's local timezone.
+ */
+export function isAppointmentPastEndTime(
+  dateIso: string,
+  endTimeHm: string,
+  nowMs: number,
+  graceMinutes = 15,
+  timeZone = "Europe/Dublin",
+): boolean {
+  const { dateIso: todayIso, hm: nowHm } = localDateAndTime(nowMs, timeZone);
+  if (dateIso < todayIso) return true;
+  if (dateIso > todayIso) return false;
+  return hmToMinutes(nowHm) >= hmToMinutes(endTimeHm) + Math.max(0, graceMinutes);
+}
+
+/**
+ * Assumes attendance for past scheduled/confirmed appointments: once a session's
+ * end time has passed (plus a 15-minute grace window), automatically marks it
+ * completed, logs its session row(s), and deducts any linked package credit.
+ * Staff can still mark any auto-completed appointment as No-show or Cancelled
+ * in one click, which immediately refunds the package credit.
+ *
+ * Scoped to the last 30 days so enabling this never bulk-completes ancient
+ * imported diaries; receipt emails only send for sessions from today/yesterday.
+ */
+export async function autoCompleteDueAppointments(
+  tenantId: number,
+  nowMs = Date.now(),
+  graceMinutes = 15,
+  timeZone = "Europe/Dublin",
+): Promise<number> {
+  const { dateIso: todayIso } = localDateAndTime(nowMs, timeZone);
+  const oldestIso = shiftIsoDate(todayIso, -30);
+  const yesterdayIso = shiftIsoDate(todayIso, -1);
+
+  const dueCandidates = db
+    .select({
+      id: appointments.id,
+      date: appointments.date,
+      endTime: appointments.endTime,
+    })
+    .from(appointments)
+    .where(
+      and(
+        inArray(appointments.status, ["scheduled", "confirmed"]),
+        gte(appointments.date, oldestIso),
+        lte(appointments.date, todayIso),
+      ),
+    )
+    .all();
+
+  const manuallyUncompleted = readManuallyUncompleted();
+  let completed = 0;
+  for (const row of dueCandidates) {
+    if (manuallyUncompleted.has(row.id)) continue;
+    if (!isAppointmentPastEndTime(row.date, row.endTime, nowMs, graceMinutes, timeZone)) {
+      continue;
+    }
+    const res = completeAppointment({ appointmentId: row.id });
+    if (res.alreadyCompleted) continue;
+    completed++;
+
+    if (row.date >= yesterdayIso) {
+      void receiptsForCompletedAppointment(tenantId, row.id);
+    }
+    try {
+      await logActivity(
+        "appointment.auto_completed",
+        `Appointment #${row.id} auto-completed after session end`,
+        { appointmentId: row.id },
+      );
+    } catch {
+      // non-fatal
+    }
+    try {
+      onAppointmentStatus(row.id, "completed");
+    } catch (err) {
+      console.error("[pipeline] auto-complete status hook failed:", err);
+    }
+  }
+  return completed;
 }

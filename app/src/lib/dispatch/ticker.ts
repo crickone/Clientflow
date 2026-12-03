@@ -24,6 +24,7 @@ import { checkMetaCountsIfDue, processDueCapiEvents } from "@/lib/facebook/capi"
 import { resealAllSecrets } from "@/lib/security/resealSecrets";
 import { dispatchDueVoucherGifts } from "@/lib/vouchers/deliver";
 import { dispatchMorningBriefIfDue } from "@/lib/adonis/morningBriefDelivery";
+import { autoCompleteDueAppointments } from "@/lib/appointments/complete";
 import { runWithConcurrency } from "@/lib/jobs/queueModel";
 
 /**
@@ -159,6 +160,14 @@ async function runTenant(tenantId: number, baseUrl: string, summary: DispatchSum
       await scoreLeadsIfDue(tenantId);
     } catch (err) {
       console.error(`[dispatch] tenant ${tenantId} lead scores failed:`, err);
+    }
+    // Auto-complete past scheduled/confirmed appointments 15 minutes after
+    // their end time so package credits deduct automatically unless staff
+    // marks them No-show or Cancelled.
+    try {
+      await autoCompleteDueAppointments(tenantId);
+    } catch (err) {
+      console.error(`[dispatch] tenant ${tenantId} auto-complete appointments failed:`, err);
     }
     // Scheduled Morning Operations Brief to the owner's WhatsApp (a no-op unless
     // enabled in Autonomy Policy with morningBriefPhone configured).

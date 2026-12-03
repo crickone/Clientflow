@@ -25,8 +25,15 @@ const requireLocal = createRequire(import.meta.url);
   const { controlSqlite } = requireLocal("../db/control") as typeof import("@/lib/db/control");
   const { runWithTenant, getTenantDbById, openTenantDb } = requireLocal("../db/tenant") as typeof import("@/lib/db/tenant");
   const s = requireLocal("../db/schema") as typeof import("@/lib/db/schema");
-  const { completeAppointment, uncompleteAppointment, bookedPackageIdForAppointment } =
-    requireLocal("./complete") as typeof import("./complete");
+  const {
+    completeAppointment,
+    uncompleteAppointment,
+    revertCompletedAppointmentTo,
+    bookedPackageIdForAppointment,
+    isAppointmentPastEndTime,
+    autoCompleteDueAppointments,
+  } = requireLocal("./complete") as typeof import("./complete");
+  const { bookedByPackage } = requireLocal("../packageBalance") as typeof import("../packageBalance");
   const { bookAppointment } = requireLocal("./book") as typeof import("./book");
   const { reconcileCompletedPackageUsage } =
     requireLocal("../db/migrations") as typeof import("@/lib/db/migrations");
@@ -173,6 +180,43 @@ const requireLocal = createRequire(import.meta.url);
 
       // Re-running reconciliation is a safe no-op.
       assert.equal(reconcileCompletedPackageUsage(sqlite), 0, "second reconcile pass is a no-op");
+
+      // 7. Pure past-end-time check respects the 15-minute grace window in Dublin time.
+      const noonDublinUtc = Date.parse("2026-12-03T12:00:00Z"); // 12:00 GMT in Dec
+      assert.equal(isAppointmentPastEndTime("2026-12-03", "11:45", noonDublinUtc, 15), true, "exactly 15 min past end is due");
+      assert.equal(isAppointmentPastEndTime("2026-12-03", "11:46", noonDublinUtc, 15), false, "14 min past end waits for grace window");
+      assert.equal(isAppointmentPastEndTime("2026-12-02", "23:59", noonDublinUtc, 15), true, "yesterday is always past");
+      assert.equal(isAppointmentPastEndTime("2026-12-04", "09:00", noonDublinUtc, 15), false, "tomorrow is never past");
+
+      // 8. Auto-complete assumes attended once endTime + 15m passes, then No-show refunds the package credit.
+      const pkgAuto = tdb.insert(s.packages).values({
+        clientId: client.id, therapyId: tSports.id, packageName: "Auto Complete Pack",
+        totalSessions: 1, sessionsUsed: 0, pricePaidEur: 64, purchaseDate: "2026-12-01", expiryDate: "2027-03-01",
+      }).returning().get();
+      const aPast = tdb.insert(s.appointments).values({
+        clientId: client.id, date: "2026-12-03", startTime: "10:00", endTime: "11:00",
+        status: "confirmed", therapyIds: JSON.stringify([tSports.id]), totalPriceEur: 64,
+      }).returning().get();
+      tdb.insert(s.payments).values({
+        clientId: client.id, appointmentId: aPast.id, packageId: pkgAuto.id, amountEur: 0, paymentMethod: "package",
+      }).run();
+      const aFuture = tdb.insert(s.appointments).values({
+        clientId: client.id, date: "2026-12-03", startTime: "14:00", endTime: "15:00",
+        status: "scheduled", therapyIds: JSON.stringify([tSports.id]), totalPriceEur: 64,
+      }).returning().get();
+
+      const autoCount = await autoCompleteDueAppointments(tid, noonDublinUtc);
+      assert.equal(autoCount, 1, "auto-completes only the appointment past its end time");
+      assert.equal(tdb.select().from(s.appointments).where(eq(s.appointments.id, aPast.id)).get()!.status, "completed");
+      assert.equal(tdb.select().from(s.appointments).where(eq(s.appointments.id, aFuture.id)).get()!.status, "scheduled");
+      assert.equal(tdb.select().from(s.packages).where(eq(s.packages.id, pkgAuto.id)).get()!.sessionsUsed, 1);
+
+      // Now mark the auto-completed appointment as No-show -> removes session & refunds credit to 0 used / 0 booked.
+      revertCompletedAppointmentTo(aPast.id, "no_show");
+      assert.equal(tdb.select().from(s.appointments).where(eq(s.appointments.id, aPast.id)).get()!.status, "no_show");
+      assert.equal(tdb.select().from(s.sessions).where(eq(s.sessions.appointmentId, aPast.id)).all().length, 0);
+      assert.equal(tdb.select().from(s.packages).where(eq(s.packages.id, pkgAuto.id)).get()!.sessionsUsed, 0, "no-show refunds package credit");
+      assert.equal(bookedByPackage([pkgAuto.id]).get(pkgAuto.id) ?? 0, 0, "no-show does not hold package credit as booked");
     });
 
     console.log("appointments/complete.test.ts: all checks passed.");

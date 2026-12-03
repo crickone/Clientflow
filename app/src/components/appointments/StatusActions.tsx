@@ -121,24 +121,47 @@ export function StatusActions({
           </DialogContent>
         </Dialog>
       )}
-      {status !== "no_show" && status !== "completed" && (
+      {status !== "no_show" && (
         <Button
           variant="ghost"
           size="sm"
           disabled={pending}
-          onClick={() => update("no_show")}
+          onClick={async () => {
+            if (status === "completed") {
+              const ok = await confirm({
+                title: "Mark as no-show?",
+                body: `This will remove the logged session and refund any ${vocab.plan.toLowerCase()} credit used so the ${vocab.member.toLowerCase()} can rebook.`,
+                confirmLabel: "Mark no-show",
+                cancelLabel: "Keep completed",
+              });
+              if (!ok) return;
+            }
+            update("no_show");
+          }}
         >
           No-show
         </Button>
       )}
-      {status !== "cancelled" && status !== "completed" && (
+      {status !== "cancelled" && (
         <Button
           variant="outline"
           size="sm"
           disabled={pending}
           onClick={async () => {
-            if (await confirm({ title: `Cancel this ${vocab.booking.toLowerCase()}?`, confirmLabel: "Cancel booking", cancelLabel: "Keep" }))
+            const body =
+              status === "completed"
+                ? `This will remove the logged session and refund any ${vocab.plan.toLowerCase()} credit used.`
+                : undefined;
+            if (
+              await confirm({
+                title: `Cancel this ${vocab.booking.toLowerCase()}?`,
+                body,
+                confirmLabel: "Cancel booking",
+                cancelLabel: "Keep",
+              })
+            ) {
               update("cancelled");
+            }
           }}
         >
           <XCircle size={14} />
