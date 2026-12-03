@@ -6,6 +6,7 @@ import { getCurrentMembership, requireAdmin } from "@/lib/auth";
 import { logActivity } from "@/lib/queries";
 import {
   createCampaign,
+  getCampaign,
   updateCampaign,
   type CampaignAudience,
   type CampaignRecord,
@@ -14,7 +15,21 @@ import { markCampaignSending, precheckCampaign, runCampaignSend } from "@/lib/ma
 import { scheduleEmailCampaign, unscheduleEmailCampaign } from "@/lib/marketing/schedule";
 import { runWithTenant } from "@/lib/db/tenant";
 import { getAppBaseUrl } from "@/lib/appUrl";
+import { getBusinessProfile } from "@/lib/businessProfile";
 import { draftCampaignEmail } from "@/lib/ai/draftCampaign";
+import { designEmailWithAi } from "@/lib/ai/designEmail";
+import { isImageGenConfigured } from "@/lib/ai/image/falClient";
+import { generatePostImage } from "@/lib/ai/image/generatePostImage";
+import { defaultImageStyle } from "@/lib/ai/image/prompt";
+import { AiCapError } from "@/lib/ai/usage";
+import {
+  normalizeEmailDesign,
+  type EmailDesign,
+  type EmailLayoutId,
+} from "@/lib/marketing/emailDesignModel";
+import { setEmailDesign } from "@/lib/marketing/emailDesignStore";
+import { emailMediaUrl } from "@/lib/marketing/emailMediaToken";
+import { compileCampaignEmail } from "@/lib/marketing/emailRender";
 
 /**
  * Server actions for the campaign composer (Task 4). Mirrors
@@ -35,6 +50,8 @@ export interface CampaignFormInput {
   fromEmail: string;
   bodyHtml?: string;
   audience?: CampaignAudience;
+  /** Optional Editorial Email Studio design; omit to leave unchanged, pass null to clear. */
+  design?: EmailDesign | null;
 }
 
 export type CampaignActionResult =
@@ -95,6 +112,9 @@ export async function createCampaignAction(input: CampaignFormInput): Promise<Ca
 
   try {
     const campaign = createCampaign({ ...valid.value, createdBy: user.id });
+    if (input.design !== undefined) {
+      setEmailDesign(campaign.id, input.design ? normalizeEmailDesign(input.design) : null);
+    }
     await logActivity("campaigns.create", `Created campaign "${campaign.name}"`);
     revalidatePath("/campaigns");
     return { ok: true, campaign };
@@ -114,6 +134,9 @@ export async function updateCampaignAction(
 
   try {
     const campaign = updateCampaign(id, valid.value);
+    if (input.design !== undefined) {
+      setEmailDesign(id, input.design ? normalizeEmailDesign(input.design) : null);
+    }
     await logActivity("campaigns.update", `Updated campaign "${campaign.name}"`);
     revalidatePath(`/campaigns/${id}`);
     revalidatePath("/campaigns");
@@ -236,4 +259,193 @@ export async function unscheduleCampaignAction(id: number): Promise<SendCampaign
   revalidatePath("/campaigns");
   revalidatePath("/marketing/schedule");
   return { ok: true };
+}
+
+// ── Editorial Email Studio actions ───────────────────────────────────────────
+
+export type SaveEmailDesignResult =
+  | { ok: true; design: EmailDesign | null; previewHtml: string }
+  | { ok: false; error: string };
+
+/**
+ * Save or clear the Editorial Email Studio design on a campaign. Allowed on
+ * BOTH `draft` and `scheduled` campaigns so owners can upgrade scheduled emails
+ * without unscheduling them.
+ */
+export async function saveCampaignDesignAction(
+  id: number,
+  design: EmailDesign | null,
+): Promise<SaveEmailDesignResult> {
+  await requireAdmin();
+  const tid = tenantId();
+  const campaign = getCampaign(id);
+  if (!campaign) return { ok: false, error: "Campaign not found." };
+  if (campaign.status !== "draft" && campaign.status !== "scheduled") {
+    return { ok: false, error: `This campaign is ${campaign.status} and its design can no longer be changed.` };
+  }
+  const clean = design ? normalizeEmailDesign(design) : null;
+  if (design && !clean) {
+    return { ok: false, error: "Add a headline before saving this email design." };
+  }
+  setEmailDesign(id, clean);
+  await logActivity(
+    "campaigns.design",
+    clean ? `Saved ${clean.layout} email design on "${campaign.name}"` : `Switched "${campaign.name}" back to plain text`,
+  );
+  revalidatePath(`/campaigns/${id}`);
+  revalidatePath("/campaigns");
+  revalidatePath("/marketing/campaigns");
+  const compiled = compileCampaignEmail({
+    tenantId: tid,
+    baseUrl: null,
+    subject: campaign.subject,
+    preheader: campaign.preheader,
+    plainBody: campaign.bodyHtml,
+    design: clean,
+    unsubscribeUrl: "#unsubscribe",
+  });
+  return { ok: true, design: clean, previewHtml: compiled.html };
+}
+
+export async function previewCampaignDesignAction(input: {
+  subject: string;
+  preheader?: string | null;
+  plainBody: string;
+  design: EmailDesign | null;
+}): Promise<{ ok: true; html: string; isDesigned: boolean } | { ok: false; error: string }> {
+  await requireAdmin();
+  const tid = tenantId();
+  const clean = input.design ? normalizeEmailDesign(input.design) : null;
+  const compiled = compileCampaignEmail({
+    tenantId: tid,
+    baseUrl: null,
+    subject: String(input.subject ?? ""),
+    preheader: input.preheader ?? null,
+    plainBody: String(input.plainBody ?? ""),
+    design: clean,
+    unsubscribeUrl: "#unsubscribe",
+  });
+  return { ok: true, html: compiled.html, isDesigned: compiled.isDesigned };
+}
+
+export type DesignEmailActionResult =
+  | { ok: true; design: EmailDesign; previewHtml: string }
+  | { ok: false; error: string };
+
+/**
+ * One-click AI art-direction: turns the subject + copy into a full structured
+ * EmailDesign using the studio's real Photo Library and brand rules.
+ */
+export async function designCampaignEmailAction(input: {
+  subject: string;
+  preheader?: string | null;
+  bodyText: string;
+  preferredLayout?: EmailLayoutId | null;
+  goalHint?: string | null;
+  defaultCtaUrl?: string | null;
+}): Promise<DesignEmailActionResult> {
+  await requireAdmin();
+  const tid = tenantId();
+  const subject = String(input.subject ?? "").trim();
+  const bodyText = String(input.bodyText ?? "").trim();
+  if (!subject && !bodyText) {
+    return { ok: false, error: "Add a subject line or some copy first so Adonis knows what to design." };
+  }
+  try {
+    const { design } = await designEmailWithAi(
+      {
+        subject: subject || "Studio update",
+        bodyText,
+        preferredLayout: input.preferredLayout ?? null,
+        goalHint: input.goalHint ?? null,
+        defaultCtaUrl: input.defaultCtaUrl ?? null,
+      },
+      { tenantId: tid, agentKey: "email_design" },
+    );
+    const compiled = compileCampaignEmail({
+      tenantId: tid,
+      baseUrl: null,
+      subject: subject || design.headline,
+      preheader: input.preheader ?? null,
+      plainBody: bodyText || design.body,
+      design,
+      unsubscribeUrl: "#unsubscribe",
+    });
+    return { ok: true, design, previewHtml: compiled.html };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof AiCapError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Could not design this email right now.",
+    };
+  }
+}
+
+export interface EmailLibraryPhotoOption {
+  id: number;
+  label: string;
+  thumbUrl: string;
+}
+
+export type GenerateEmailHeroResult =
+  | { ok: true; photo: EmailLibraryPhotoOption }
+  | { ok: false; error: string };
+
+/**
+ * Generate a bespoke widescreen (16:9) editorial hero photograph via FLUX.2 Pro
+ * and save it directly into the studio's Photo Library so it can be reused.
+ */
+export async function generateEmailHeroImageAction(input: {
+  scene: string;
+  subject?: string;
+}): Promise<GenerateEmailHeroResult> {
+  await requireAdmin();
+  const tid = tenantId();
+  if (!isImageGenConfigured()) {
+    return { ok: false, error: "AI image generation is not enabled on this server." };
+  }
+  const scene = String(input.scene ?? "").trim();
+  if (!scene) {
+    return { ok: false, error: "Describe the hero photograph you want to generate." };
+  }
+  const profile = getBusinessProfile();
+  const houseStyle = defaultImageStyle(profile);
+  const fullPrompt = [
+    scene,
+    `Editorial widescreen horizontal photography for ${profile.businessName || "a luxury wellness clinic"}.`,
+    houseStyle,
+    "Shot on medium format film, natural daylight, serene luxury magazine aesthetic, crisp detail, shallow depth of field. Absolutely NO text, NO words, NO logos, NO watermarks, NO typography anywhere in the image.",
+  ].join(" ");
+
+  try {
+    const asset = await generatePostImage(
+      { prompt: fullPrompt, aspectRatio: "1:1", customDims: { width: 1280, height: 736 } },
+      { tenantId: tid, agentKey: "email_design" },
+    );
+    revalidatePath("/content-studio/library");
+    return {
+      ok: true,
+      photo: {
+        id: asset.id,
+        label: asset.label || asset.originalName || `Photo ${asset.id}`,
+        thumbUrl:
+          emailMediaUrl(null, { tenantId: tid, assetId: asset.id, width: 640, graded: false }) ??
+          `/api/content-studio/image-library/file/${encodeURIComponent(asset.filename)}`,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof AiCapError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Could not generate the hero photograph.",
+    };
+  }
 }

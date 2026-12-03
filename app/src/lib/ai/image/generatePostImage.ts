@@ -23,12 +23,12 @@ import { ASPECT_DIMS, type ImageAspect } from "./prompt";
  * decide (429 in the sync route, image_status='failed' in the detached queue).
  */
 export async function generatePostImage(
-  input: { prompt: string; aspectRatio: ImageAspect },
+  input: { prompt: string; aspectRatio: ImageAspect; customDims?: { width: number; height: number } },
   meter: { tenantId: number; agentKey: string },
 ): Promise<ImageLibraryAsset> {
   assertAiAllowed(meter.tenantId);
 
-  const dims = ASPECT_DIMS[input.aspectRatio] ?? ASPECT_DIMS["1:1"];
+  const dims = input.customDims ?? ASPECT_DIMS[input.aspectRatio] ?? ASPECT_DIMS["1:1"];
   const raw = await falGenerateImage({
     prompt: input.prompt,
     width: dims.width,

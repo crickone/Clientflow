@@ -34,10 +34,11 @@ process.env.SOCIAL_TOKEN_SECRET = process.env.SOCIAL_TOKEN_SECRET || "test-socia
   meta.on("POST", `${PAGE}/photos`, (c) => (c.params.published === "false" ? { id: `ph${++n}` } : { id: `ph${++n}`, post_id: `${PAGE}_post1` }));
   meta.on("POST", `${PAGE}/feed`, { id: `${PAGE}_feed1` });
   meta.on("POST", "ig1/media", (c) => ({ id: c.params.media_type === "CAROUSEL" ? "carousel1" : `child${++n}` }));
+  meta.on("GET", /^(child\d+|carousel1)$/, { status_code: "FINISHED" });
   meta.on("POST", "ig1/media_publish", { id: "igpost1" });
   try {
     controlSqlite.prepare("INSERT INTO facebook_pages (tenant_id, page_id, page_name, page_access_token) VALUES (?, ?, ?, ?)").run(tid, PAGE, "Test Page", pages.sealPageToken("EAAtokpub00000000000000000000000"));
-    const publisher = new MetaGraphPublisher({ pageId: PAGE, pageAccessToken: "page-token", igUserId: "ig1" });
+    const publisher = new MetaGraphPublisher({ pageId: PAGE, pageAccessToken: "page-token", igUserId: "ig1" }, { igPollDelayMs: 0 });
 
     const one = await publisher.publish({ channels: ["facebook"], caption: "Hello", imageUrls: ["https://x.test/1.png"] });
     assert.deepEqual(one, { ok: true, refs: { facebook: `${PAGE}_post1` } });
@@ -53,6 +54,34 @@ process.env.SOCIAL_TOKEN_SECRET = process.env.SOCIAL_TOKEN_SECRET || "test-socia
     const carousel = meta.calls.find((c) => c.params.media_type === "CAROUSEL")!;
     assert.equal(carousel.params.children.split(",").length, 2, "Instagram: a carousel of the two");
     assert.equal(meta.calls.at(-1)!.params.creation_id, "carousel1", "then published");
+
+    // Instagram readiness: polls IN_PROGRESS -> FINISHED and retries transient 9007 / 2207027.
+    let childPolls = 0;
+    let publishAttempts = 0;
+    meta.on("GET", /^child\d+$/, () => ({ status_code: ++childPolls < 3 ? "IN_PROGRESS" : "FINISHED" }));
+    meta.on("GET", "carousel1", { status_code: "FINISHED" });
+    meta.on("POST", "ig1/media_publish", () => {
+      publishAttempts += 1;
+      if (publishAttempts < 2) {
+        return metaError(9007, "Media ID is not available", {
+          subcode: 2207027,
+          userMessage: "The media is not ready for publishing, please wait for a moment",
+        });
+      }
+      return { id: "igpost2" };
+    });
+    const polled = await publisher.publish({ channels: ["instagram"], caption: "Ready after poll", imageUrls: ["https://x.test/1.png", "https://x.test/2.png"] });
+    assert.deepEqual(polled, { ok: true, refs: { instagram: "igpost2" } });
+    assert.ok(childPolls >= 3, "waits for IN_PROGRESS child containers before creating carousel");
+    assert.equal(publishAttempts, 2, "retries transient not-ready-for-publishing on media_publish");
+
+    // Instagram container processing ERROR fails fast without calling media_publish.
+    meta.on("GET", /^child\d+$/, { status_code: "ERROR", status: "Failed to fetch image URL" });
+    const badMedia = await publisher.publish({ channels: ["instagram"], caption: "Bad", imageUrls: ["https://x.test/bad.png"] });
+    assert.equal(badMedia.ok, false);
+    if (!badMedia.ok) assert.match(badMedia.error, /Failed to fetch image URL/);
+    meta.on("GET", /^(child\d+|carousel1)$/, { status_code: "FINISHED" });
+    meta.on("POST", "ig1/media_publish", { id: "igpost1" });
 
     meta.on("POST", `${PAGE}/photos`, metaError(190, "Error validating access token", { subcode: 460 }));
     meta.on("POST", "ig1/media", metaError(9004, "Only photo or video can be accepted as media type."));

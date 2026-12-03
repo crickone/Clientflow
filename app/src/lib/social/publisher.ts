@@ -2,7 +2,7 @@ import "server-only";
 
 import { readKeyForTenant, setKey } from "@/lib/settings";
 import { getPostingPage } from "@/lib/facebook/pages";
-import { graph as metaGraph } from "@/lib/facebook/graph";
+import { graph as metaGraph, isConnectionRefused, MetaApiError } from "@/lib/facebook/graph";
 import { isGoogleProfileConnected, postToGoogle } from "@/lib/google/business";
 
 /**
@@ -149,13 +149,46 @@ function graph<T = Record<string, unknown>>(pageId: string, path: string, token:
   return metaGraph.post<T>(path, token, params, { timeoutMs: POST_TIMEOUT_MS, connection: { pageId }, fallback: (status) => `Graph API ${path} failed (${status}).` });
 }
 
+/** GET a Graph node (e.g. an Instagram container's processing status). */
+function graphGet<T = Record<string, unknown>>(pageId: string, path: string, token: string, params: Record<string, string>): Promise<T> {
+  return metaGraph.get<T>(path, token, params, { timeoutMs: 30_000, connection: { pageId }, fallback: (status) => `Graph API ${path} failed (${status}).` });
+}
+
+function sleep(ms: number): Promise<void> {
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+}
+
+/** Meta's transient "container still processing" refusal (code 9007 / subcode 2207027). */
+function isInstagramNotReadyError(err: unknown): boolean {
+  if (err instanceof MetaApiError && (err.code === 9007 || err.subcode === 2207027)) return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /not ready for publishing|media id is not available/i.test(msg);
+}
+
+export interface MetaPublisherOptions {
+  /** Delay between Instagram container status polls in ms (default 2000; 0 in tests). */
+  igPollDelayMs?: number;
+  /** Maximum polls per Instagram container before proceeding to publish (default 20). */
+  igMaxPolls?: number;
+  /** Maximum retries when media_publish returns Meta's transient "not ready" error (default 4). */
+  igPublishRetries?: number;
+}
+
 /**
  * Posts a set of images to a Facebook Page and/or the Instagram account
  * linked to it. One image is a photo post; several are a multi-photo post
  * on Facebook and a carousel on Instagram.
  */
 export class MetaGraphPublisher implements SocialPublisher {
-  constructor(private readonly connection: MetaConnection) {}
+  private readonly igPollDelayMs: number;
+  private readonly igMaxPolls: number;
+  private readonly igPublishRetries: number;
+
+  constructor(private readonly connection: MetaConnection, opts: MetaPublisherOptions = {}) {
+    this.igPollDelayMs = opts.igPollDelayMs ?? 2000;
+    this.igMaxPolls = opts.igMaxPolls ?? 20;
+    this.igPublishRetries = opts.igPublishRetries ?? 4;
+  }
 
   async publish(input: PublishInput): Promise<PublishResult> {
     if (input.imageUrls.length === 0) return { ok: false, error: "Nothing to post: no images." };
@@ -209,6 +242,36 @@ export class MetaGraphPublisher implements SocialPublisher {
     return post.id;
   }
 
+  /**
+   * Instagram fetches image_url asynchronously after creating a media container.
+   * Calling CAROUSEL creation or media_publish before status_code hits FINISHED
+   * fails with "The media is not ready for publishing, please wait for a moment".
+   */
+  private async waitForInstagramContainer(containerId: string, token: string): Promise<void> {
+    for (let attempt = 0; attempt < this.igMaxPolls; attempt++) {
+      let res: { status_code?: string; status?: string };
+      try {
+        res = await graphGet<{ status_code?: string; status?: string }>(
+          this.connection.pageId,
+          containerId,
+          token,
+          { fields: "status_code,status" },
+        );
+      } catch (err) {
+        if (isConnectionRefused(err)) throw err;
+        // If Meta declines or omits container status inspection, fall through
+        // and let media_publish's retry loop handle readiness.
+        return;
+      }
+      const code = (res.status_code ?? "").toUpperCase();
+      if (!code || code === "FINISHED" || code === "PUBLISHED") return;
+      if (code === "ERROR" || code === "EXPIRED") {
+        throw new Error(res.status ? `Instagram media processing failed: ${res.status}` : `Instagram media processing failed (${code}).`);
+      }
+      await sleep(this.igPollDelayMs);
+    }
+  }
+
   private async publishInstagram(input: PublishInput, igUserId: string): Promise<string> {
     const token = this.connection.pageAccessToken;
     let creationId: string;
@@ -224,6 +287,7 @@ export class MetaGraphPublisher implements SocialPublisher {
         const r = await graph<{ id: string }>(this.connection.pageId, `${igUserId}/media`, token, { image_url: url, is_carousel_item: "true" });
         children.push(r.id);
       }
+      await Promise.all(children.map((id) => this.waitForInstagramContainer(id, token)));
       const r = await graph<{ id: string }>(this.connection.pageId, `${igUserId}/media`, token, {
         media_type: "CAROUSEL",
         children: children.join(","),
@@ -231,7 +295,18 @@ export class MetaGraphPublisher implements SocialPublisher {
       });
       creationId = r.id;
     }
-    const published = await graph<{ id: string }>(this.connection.pageId, `${igUserId}/media_publish`, token, { creation_id: creationId });
-    return published.id;
+    await this.waitForInstagramContainer(creationId, token);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const published = await graph<{ id: string }>(this.connection.pageId, `${igUserId}/media_publish`, token, { creation_id: creationId });
+        return published.id;
+      } catch (err) {
+        if (attempt < this.igPublishRetries && isInstagramNotReadyError(err)) {
+          await sleep(this.igPollDelayMs);
+          continue;
+        }
+        throw err;
+      }
+    }
   }
 }

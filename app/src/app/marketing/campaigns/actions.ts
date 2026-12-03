@@ -44,6 +44,12 @@ import {
 } from "@/lib/social/schedule";
 import { getBlogPost } from "@/lib/blog/posts";
 import { setPublishState } from "@/lib/cms/blog";
+import { getCampaign as getEmailCampaign } from "@/lib/marketing/campaigns";
+import { parseEmailBody } from "@/lib/campaigns/assetBody";
+import { getCampaignLandingUrl } from "@/lib/campaigns/store";
+import { voucherStoreUrlForAds } from "@/lib/ads/pageData";
+import { designEmailWithAi } from "@/lib/ai/designEmail";
+import { setEmailDesign } from "@/lib/marketing/emailDesignStore";
 
 /**
  * Campaign Engine Slice 4, Task 5 — admin action behind the "Campaign build
@@ -650,4 +656,72 @@ export async function unscheduleCampaignAssetAction(
   }
 
   return { ok: false, error: "Unsupported asset type." };
+}
+
+/**
+ * One-click Editorial Email Studio upgrade straight from a Campaign Kit email
+ * row (/marketing/campaigns/[id]) — designs the linked email_campaigns record
+ * with Adonis + studio photos and saves it immediately (works on draft AND
+ * scheduled campaign emails).
+ */
+export async function designCampaignKitEmailAction(
+  campaignId: number,
+  assetId: number,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireAdmin();
+  const cid = Number(campaignId);
+  const aid = Number(assetId);
+  const campaign = getCampaign(cid);
+  if (!campaign) return { ok: false, error: "Campaign not found." };
+  const asset = getAsset(aid);
+  if (!asset || asset.campaignId !== cid || asset.kind !== "email") {
+    return { ok: false, error: "Email asset not found on this campaign." };
+  }
+  if (asset.externalKind !== "email_campaign" || asset.externalId == null) {
+    return { ok: false, error: "Launch the campaign first to create the email in Broadcasts." };
+  }
+  const emailRow = getEmailCampaign(asset.externalId);
+  if (!emailRow) return { ok: false, error: "Linked broadcast email not found." };
+  if (emailRow.status !== "draft" && emailRow.status !== "scheduled") {
+    return { ok: false, error: `This email is already "${emailRow.status}" and cannot be redesigned.` };
+  }
+
+  const tenantId = getCurrentMembership()!.tenant.id;
+  const parsed = parseEmailBody(asset.body);
+  const subject = emailRow.subject.trim() || parsed?.subject || asset.title;
+  const bodyText = emailRow.bodyHtml.trim() || parsed?.content || asset.body;
+  const landingUrl = await getCampaignLandingUrl(campaign.slug).catch(() => null);
+  const voucherUrl = await voucherStoreUrlForAds(tenantId).catch(() => null);
+  const defaultCtaUrl =
+    /voucher/i.test(`${campaign.name} ${subject} ${bodyText}`) && voucherUrl
+      ? voucherUrl
+      : landingUrl && /^https:\/\//i.test(landingUrl)
+        ? landingUrl
+        : voucherUrl;
+
+  try {
+    const { design } = await designEmailWithAi(
+      {
+        subject,
+        bodyText,
+        goalHint: `Part of the "${campaign.name}" campaign (${campaign.offer || ""}).`,
+        defaultCtaUrl,
+      },
+      { tenantId, agentKey: "email_design" },
+    );
+    setEmailDesign(emailRow.id, design);
+    revalidatePath(`/marketing/campaigns/${cid}`);
+    revalidatePath(`/campaigns/${emailRow.id}`);
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof AiCapError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Could not design this email right now.",
+    };
+  }
 }

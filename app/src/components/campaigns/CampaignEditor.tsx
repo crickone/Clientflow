@@ -16,11 +16,14 @@ import {
   sendCampaignAction,
   updateCampaignAction,
   type CampaignFormInput,
+  type EmailLibraryPhotoOption,
 } from "@/app/campaigns/actions";
+import { EmailStudioPanel } from "@/components/campaigns/EmailStudioPanel";
 // Type-only — lib/marketing/campaigns.ts is `server-only`; importing just the
 // types keeps it out of this client bundle (mirrors DomainConnectCard's
 // SendingDomainRecord import).
 import type { CampaignAudience, CampaignRecord } from "@/lib/marketing/campaigns";
+import type { EmailDesign } from "@/lib/marketing/emailDesignModel";
 
 const STATUS_TONE: Record<CampaignRecord["status"], "neutral" | "amber" | "green" | "red"> = {
   draft: "neutral",
@@ -42,6 +45,16 @@ interface Props {
   defaultFromEmail?: string;
   /** The tenant's verified sending domain, if connected — shown as a hint near From. */
   sendingDomain?: string | null;
+  /** Optional saved Editorial Email Studio design for this campaign. */
+  initialDesign?: EmailDesign | null;
+  /** Server-rendered initial inbox HTML preview matching what gets sent. */
+  initialPreviewHtml?: string;
+  /** Studio Photo Library thumbnails for hero & feature card selection. */
+  libraryPhotos?: EmailLibraryPhotoOption[];
+  /** Whether AI hero image generation (FLUX.2 Pro) is configured. */
+  imageGenEnabled?: boolean;
+  /** Default CTA link suggested when starting a new editorial email design. */
+  defaultCtaUrl?: string | null;
 }
 
 /**
@@ -59,11 +72,17 @@ export function CampaignEditor({
   defaultFromName,
   defaultFromEmail,
   sendingDomain,
+  initialDesign = null,
+  initialPreviewHtml = "",
+  libraryPhotos = [],
+  imageGenEnabled = false,
+  defaultCtaUrl = null,
 }: Props) {
   const router = useRouter();
   const confirm = useConfirm();
   const isNew = campaign === null;
   const locked = campaign !== null && campaign.status !== "draft";
+  const canEditDesign = campaign === null || campaign.status === "draft" || campaign.status === "scheduled";
 
   const [name, setName] = useState(campaign?.name ?? "");
   const [subject, setSubject] = useState(campaign?.subject ?? "");
@@ -71,6 +90,7 @@ export function CampaignEditor({
   const [fromName, setFromName] = useState(campaign?.fromName ?? defaultFromName ?? "");
   const [fromEmail, setFromEmail] = useState(campaign?.fromEmail ?? defaultFromEmail ?? "");
   const [body, setBody] = useState(campaign?.bodyHtml ?? "");
+  const [design, setDesign] = useState<EmailDesign | null>(initialDesign);
 
   const initialTag = campaign && campaign.audience.kind === "tag" ? campaign.audience.tag : availableTags[0] ?? "";
   const [audienceKind, setAudienceKind] = useState<CampaignAudience["kind"]>(campaign?.audience.kind ?? "all_subscribed");
@@ -105,6 +125,7 @@ export function CampaignEditor({
       fromEmail,
       bodyHtml: body,
       audience: currentAudience(),
+      design,
     };
     startSave(async () => {
       const res = isNew ? await createCampaignAction(input) : await updateCampaignAction(campaign!.id, input);
@@ -185,245 +206,269 @@ export function CampaignEditor({
   }
 
   return (
-    <div className="campaign-editor-grid" style={{ display: "grid", gridTemplateColumns: "1fr 320px", gap: 24, alignItems: "start" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}>
-        <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
-          <div>
-            <Label htmlFor="c-name" srOnly>Campaign name</Label>
-            <Input
-              id="c-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Campaign name"
-              disabled={locked}
-            />
-          </div>
-          <div>
-            <Label htmlFor="c-subject" srOnly>Subject line</Label>
-            <Input
-              id="c-subject"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              placeholder="Subject line"
-              disabled={locked}
-            />
-          </div>
-          <div>
-            <Label htmlFor="c-preheader" srOnly>Preheader (optional)</Label>
-            <Input
-              id="c-preheader"
-              value={preheader}
-              onChange={(e) => setPreheader(e.target.value)}
-              placeholder="Preheader (optional)"
-              disabled={locked}
-            />
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+      <div className="campaign-editor-grid" style={{ display: "grid", gridTemplateColumns: "1fr 320px", gap: 24, alignItems: "start" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}>
+          <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
             <div>
-              <Label htmlFor="c-fromname" srOnly>From name</Label>
+              <Label htmlFor="c-name" srOnly>Campaign name</Label>
               <Input
-                id="c-fromname"
-                value={fromName}
-                onChange={(e) => setFromName(e.target.value)}
-                placeholder="From name"
+                id="c-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Campaign name"
                 disabled={locked}
               />
             </div>
             <div>
-              <Label htmlFor="c-fromemail" srOnly>From address</Label>
+              <Label htmlFor="c-subject" srOnly>Subject line</Label>
               <Input
-                id="c-fromemail"
-                value={fromEmail}
-                onChange={(e) => setFromEmail(e.target.value)}
-                placeholder="From address"
-                disabled={locked}
-              />
-            </div>
-          </div>
-          {sendingDomain && (
-            <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
-              Verified sending domain: <strong style={{ color: "var(--text-secondary)" }}>{sendingDomain}</strong>
-            </div>
-          )}
-        </Card>
-
-        <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Sparkles size={14} strokeWidth={1.75} />
-            <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>AI draft</strong>
-          </div>
-          <div>
-            <Label htmlFor="ai-topic" srOnly>What&apos;s this email about?</Label>
-            <Input
-              id="ai-topic"
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder="What's this email about?"
-              disabled={locked}
-            />
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 140px", gap: 14 }}>
-            <div>
-              <Label htmlFor="ai-tone" srOnly>Tone (optional)</Label>
-              <Input
-                id="ai-tone"
-                value={tone}
-                onChange={(e) => setTone(e.target.value)}
-                placeholder="Tone (optional)"
+                id="c-subject"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder="Subject line"
                 disabled={locked}
               />
             </div>
             <div>
-              <Label htmlFor="ai-words">Target words</Label>
+              <Label htmlFor="c-preheader" srOnly>Preheader (optional)</Label>
               <Input
-                id="ai-words"
-                type="number"
-                min={40}
-                max={600}
-                value={targetWords}
-                onChange={(e) => setTargetWords(Number(e.target.value) || 150)}
+                id="c-preheader"
+                value={preheader}
+                onChange={(e) => setPreheader(e.target.value)}
+                placeholder="Preheader (optional)"
                 disabled={locked}
               />
             </div>
-          </div>
-          <div>
-            <Label htmlFor="ai-audience" srOnly>Who&apos;s this for? (optional)</Label>
-            <Input
-              id="ai-audience"
-              value={aiAudience}
-              onChange={(e) => setAiAudience(e.target.value)}
-              placeholder="Who's this for? (optional)"
-              disabled={locked}
-            />
-          </div>
-          <div>
-            <Button type="button" variant="secondary" onClick={draft} disabled={busy || locked}>
-              <Sparkles size={14} /> {drafting ? "Drafting…" : "AI draft"}
-            </Button>
-          </div>
-
-          <div>
-            <Label htmlFor="c-body" srOnly>Body</Label>
-            <Textarea
-              id="c-body"
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              rows={16}
-              placeholder="Body"
-              disabled={locked}
-            />
-          </div>
-        </Card>
-
-        {error && (
-          <div
-            style={{
-              background: "rgba(248,113,113,0.08)",
-              border: "1px solid rgba(248,113,113,0.3)",
-              borderRadius: "var(--radius)",
-              padding: "10px 12px",
-              fontSize: 13,
-              color: "var(--text-secondary)",
-            }}
-          >
-            {error}
-          </div>
-        )}
-      </div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-        <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Mail size={16} strokeWidth={1.75} />
-            <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>Audience</strong>
-            {campaign && (
-              <span style={{ marginLeft: "auto" }}>
-                <Badge tone={STATUS_TONE[campaign.status]}>{campaign.status}</Badge>
-              </span>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+              <div>
+                <Label htmlFor="c-fromname" srOnly>From name</Label>
+                <Input
+                  id="c-fromname"
+                  value={fromName}
+                  onChange={(e) => setFromName(e.target.value)}
+                  placeholder="From name"
+                  disabled={locked}
+                />
+              </div>
+              <div>
+                <Label htmlFor="c-fromemail" srOnly>From address</Label>
+                <Input
+                  id="c-fromemail"
+                  value={fromEmail}
+                  onChange={(e) => setFromEmail(e.target.value)}
+                  placeholder="From address"
+                  disabled={locked}
+                />
+              </div>
+            </div>
+            {sendingDomain && (
+              <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                Verified sending domain: <strong style={{ color: "var(--text-secondary)" }}>{sendingDomain}</strong>
+              </div>
             )}
-          </div>
+          </Card>
 
-          {locked && (
-            <div style={{ fontSize: 12, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
-              This campaign is {campaign!.status} and can no longer be edited.
-            </div>
+          {!design && (
+            <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Sparkles size={14} strokeWidth={1.75} />
+                <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>Copy &amp; AI draft</strong>
+              </div>
+              <div>
+                <Label htmlFor="ai-topic" srOnly>What&apos;s this email about?</Label>
+                <Input
+                  id="ai-topic"
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  placeholder="What's this email about?"
+                  disabled={locked}
+                />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 140px", gap: 14 }}>
+                <div>
+                  <Label htmlFor="ai-tone" srOnly>Tone (optional)</Label>
+                  <Input
+                    id="ai-tone"
+                    value={tone}
+                    onChange={(e) => setTone(e.target.value)}
+                    placeholder="Tone (optional)"
+                    disabled={locked}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="ai-words">Target words</Label>
+                  <Input
+                    id="ai-words"
+                    type="number"
+                    min={40}
+                    max={600}
+                    value={targetWords}
+                    onChange={(e) => setTargetWords(Number(e.target.value) || 150)}
+                    disabled={locked}
+                  />
+                </div>
+              </div>
+              <div>
+                <Label htmlFor="ai-audience" srOnly>Who&apos;s this for? (optional)</Label>
+                <Input
+                  id="ai-audience"
+                  value={aiAudience}
+                  onChange={(e) => setAiAudience(e.target.value)}
+                  placeholder="Who's this for? (optional)"
+                  disabled={locked}
+                />
+              </div>
+              <div>
+                <Button type="button" variant="secondary" onClick={draft} disabled={busy || locked} loading={drafting}>
+                  <Sparkles size={14} /> {drafting ? "Drafting..." : "Write copy with AI"}
+                </Button>
+              </div>
+
+              <div>
+                <Label htmlFor="c-body" srOnly>Body</Label>
+                <Textarea
+                  id="c-body"
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  rows={10}
+                  placeholder="Plain-text body (or click Design with Adonis below to turn this into an editorial email)"
+                  disabled={locked}
+                />
+              </div>
+            </Card>
           )}
 
-          <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: "var(--text-secondary)" }}>
-            <input
-              type="radio"
-              name="audience"
-              checked={audienceKind === "all_subscribed"}
-              onChange={() => setAudienceKind("all_subscribed")}
-              disabled={locked}
-            />
-            All subscribed contacts
-          </label>
-          <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: "var(--text-secondary)" }}>
-            <input
-              type="radio"
-              name="audience"
-              checked={audienceKind === "tag"}
-              onChange={() => setAudienceKind("tag")}
-              disabled={locked || availableTags.length === 0}
-            />
-            Contacts tagged…
-          </label>
+          {error && (
+            <div
+              style={{
+                background: "rgba(248,113,113,0.08)",
+                border: "1px solid rgba(248,113,113,0.3)",
+                borderRadius: "var(--radius)",
+                padding: "10px 12px",
+                fontSize: 13,
+                color: "var(--text-secondary)",
+              }}
+            >
+              {error}
+            </div>
+          )}
+        </div>
 
-          {audienceKind === "tag" &&
-            (availableTags.length > 0 ? (
-              <select
-                className="field"
-                value={audienceTag}
-                onChange={(e) => setAudienceTag(e.target.value)}
+        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+          <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Mail size={16} strokeWidth={1.75} />
+              <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>Audience</strong>
+              {campaign && (
+                <span style={{ marginLeft: "auto" }}>
+                  <Badge tone={STATUS_TONE[campaign.status]}>{campaign.status}</Badge>
+                </span>
+              )}
+            </div>
+
+            {locked && (
+              <div style={{ fontSize: 12, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+                {campaign!.status === "scheduled"
+                  ? "Audience and subject are locked while scheduled, but you can still update the visual design below."
+                  : `This campaign is ${campaign!.status} and can no longer be edited.`}
+              </div>
+            )}
+
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: "var(--text-secondary)" }}>
+              <input
+                type="radio"
+                name="audience"
+                checked={audienceKind === "all_subscribed"}
+                onChange={() => setAudienceKind("all_subscribed")}
                 disabled={locked}
-                style={selectStyle}
-              >
-                {availableTags.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>No tags on any contact yet.</div>
-            ))}
+              />
+              All subscribed contacts
+            </label>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: "var(--text-secondary)" }}>
+              <input
+                type="radio"
+                name="audience"
+                checked={audienceKind === "tag"}
+                onChange={() => setAudienceKind("tag")}
+                disabled={locked || availableTags.length === 0}
+              />
+              Contacts tagged…
+            </label>
 
-          {campaign && recipientCount != null && (
-            <div style={{ fontSize: 12, color: "var(--text-tertiary)", borderTop: "1px solid var(--hairline)", paddingTop: 12 }}>
-              {recipientCount.toLocaleString()} recipient{recipientCount === 1 ? "" : "s"} as of last save.
-            </div>
-          )}
-        </Card>
+            {audienceKind === "tag" &&
+              (availableTags.length > 0 ? (
+                <select
+                  className="field"
+                  value={audienceTag}
+                  onChange={(e) => setAudienceTag(e.target.value)}
+                  disabled={locked}
+                  style={selectStyle}
+                >
+                  {availableTags.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>No tags on any contact yet.</div>
+              ))}
 
-        <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
-          <Button onClick={save} disabled={busy || !canSave || locked} loading={saving}>
-            <Save size={14} /> {isNew ? "Create campaign" : "Save draft"}
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={send}
-            disabled={isNew || locked || busy}
-            loading={sending}
-            title={
-              isNew
-                ? "Save the campaign as a draft first."
+            {campaign && recipientCount != null && (
+              <div style={{ fontSize: 12, color: "var(--text-tertiary)", borderTop: "1px solid var(--hairline)", paddingTop: 12 }}>
+                {recipientCount.toLocaleString()} recipient{recipientCount === 1 ? "" : "s"} as of last save.
+              </div>
+            )}
+          </Card>
+
+          <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
+            <Button onClick={save} disabled={busy || !canSave || locked} loading={saving}>
+              <Save size={14} /> {isNew ? "Create campaign" : "Save draft"}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={send}
+              disabled={isNew || locked || busy}
+              loading={sending}
+              title={
+                isNew
+                  ? "Save the campaign as a draft first."
+                  : locked
+                    ? `This campaign is already ${campaign!.status} and can't be sent again.`
+                    : undefined
+              }
+            >
+              <Send size={14} /> {sending ? "Sending…" : "Send campaign"}
+            </Button>
+            <div style={{ fontSize: 11, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+              {isNew
+                ? "Save this campaign as a draft first, then come back to send it."
                 : locked
-                  ? `This campaign is already ${campaign!.status} and can't be sent again.`
-                  : undefined
-            }
-          >
-            <Send size={14} /> {sending ? "Sending…" : "Send campaign"}
-          </Button>
-          <div style={{ fontSize: 11, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
-            {isNew
-              ? "Save this campaign as a draft first, then come back to send it."
-              : locked
-                ? `This campaign is ${campaign!.status} and can't be sent again.`
-                : "Sends immediately to every eligible, subscribed recipient — this can't be undone."}
-          </div>
-        </Card>
+                  ? `This campaign is ${campaign!.status} and can't be sent again.`
+                  : "Sends immediately to every eligible, subscribed recipient — this can't be undone."}
+            </div>
+          </Card>
+        </div>
       </div>
+
+      <EmailStudioPanel
+        campaignId={campaign?.id ?? null}
+        campaignStatus={campaign?.status ?? null}
+        subject={subject}
+        preheader={preheader}
+        plainBody={body}
+        fromName={fromName}
+        fromEmail={fromEmail}
+        design={design}
+        onChangeDesign={setDesign}
+        onSyncPlainBody={setBody}
+        initialPreviewHtml={initialPreviewHtml}
+        libraryPhotos={libraryPhotos}
+        imageGenEnabled={imageGenEnabled}
+        defaultCtaUrl={defaultCtaUrl}
+        canEditDesign={canEditDesign}
+      />
     </div>
   );
 }

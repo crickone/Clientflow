@@ -36,6 +36,7 @@ import {
 
 import {
   addProductStaticAdsAction,
+  designCampaignKitEmailAction,
   generateCampaignGooglePostAction,
   generateCampaignStaticAdsAction,
   pollCampaignStaticAdsAction,
@@ -145,6 +146,8 @@ export interface CampaignAssetPreviewItem {
     plainText: string;
     renderedHtml: string;
     emailStatus: string | null;
+    isDesigned?: boolean;
+    canDesign?: boolean;
   };
   /** Dedicated static ads (3 versions per product, separate from social posts) */
   ad?: {
@@ -434,7 +437,7 @@ export function CampaignAssetPreviewBody({
           googleLocationTitle={googleLocationTitle}
         />
       )}
-      {item.kind === "email" && <EmailAssetPreview item={item} />}
+      {item.kind === "email" && <EmailAssetPreview campaignId={campaignId} item={item} />}
       {item.kind === "ad_copy" && (
         <AdAssetPreview
           campaignId={campaignId}
@@ -1192,11 +1195,26 @@ function GooglePostAssetPreview({
 
 /* ── 4. Email Preview (Real Branded Email Shell) ──────────────────────────── */
 
-function EmailAssetPreview({ item }: { item: CampaignAssetPreviewItem }) {
+function EmailAssetPreview({ campaignId, item }: { campaignId: number; item: CampaignAssetPreviewItem }) {
+  const router = useRouter();
   const email = item.email;
   const [mode, setMode] = useState<"desktop" | "mobile" | "plain">("desktop");
+  const [designing, startDesign] = useTransition();
+  const [designError, setDesignError] = useState<string | null>(null);
 
   if (!email) return <div className="ch-asset-text">{item.rawBody}</div>;
+
+  function handleDesign() {
+    setDesignError(null);
+    startDesign(async () => {
+      const res = await designCampaignKitEmailAction(campaignId, item.id);
+      if (!res.ok) {
+        setDesignError(res.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
 
   return (
     <div className="cpv-wrap">
@@ -1214,16 +1232,36 @@ function EmailAssetPreview({ item }: { item: CampaignAssetPreviewItem }) {
         </div>
 
         <div className="cpv-actions">
+          {email.isDesigned && <Badge tone="green">Editorial design</Badge>}
+          {email.canDesign && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={designing}
+              disabled={designing}
+              onClick={handleDesign}
+            >
+              <Sparkles size={13} /> {email.isDesigned ? "Redesign with Adonis" : "Design with Adonis"}
+            </Button>
+          )}
           {item.editHref && (
             <Link href={item.editHref}>
               <Button variant="secondary" size="sm">
-                <ExternalLink size={13} /> {item.editLabel || "Open email campaign"}
+                <ExternalLink size={13} /> {item.editLabel || "Open in Email Studio"}
               </Button>
             </Link>
           )}
           <CopyAssetButton text={`Subject: ${email.subject}\n\n${email.plainText}`} />
         </div>
       </div>
+
+      {designError && (
+        <div className="cpv-ad-banner cpv-ad-banner--error">
+          <AlertCircle size={15} />
+          <span>{designError}</span>
+        </div>
+      )}
 
       {mode === "plain" ? (
         <div className="ch-asset-text">{`Subject: ${email.subject}\n\n${email.plainText}`}</div>

@@ -3,8 +3,14 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
 import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
+import { getBusinessProfile } from "@/lib/businessProfile";
+import { isImageGenConfigured } from "@/lib/ai/image/falClient";
+import { listLibraryAssets } from "@/lib/image/library";
 import { getCampaign, listContactTags, resolveAudience } from "@/lib/marketing/campaigns";
 import { getSendingDomain } from "@/lib/marketing/domains";
+import { getEmailDesign } from "@/lib/marketing/emailDesignStore";
+import { emailMediaUrl } from "@/lib/marketing/emailMediaToken";
+import { compileCampaignEmail } from "@/lib/marketing/emailRender";
 import { lastScheduleError } from "@/lib/marketing/schedule";
 import { ScheduleSendCard } from "@/components/campaigns/ScheduleSendCard";
 import { getSendStats } from "@/lib/marketing/sendStats";
@@ -46,6 +52,29 @@ export default async function CampaignDetailPage(
   const tenantId = getCurrentMembership()!.tenant.id;
   const domain = getSendingDomain(tenantId);
   const tags = listContactTags();
+  const profile = getBusinessProfile();
+  const initialDesign = getEmailDesign(id);
+  const initialPreview = compileCampaignEmail({
+    tenantId,
+    baseUrl: null,
+    subject: campaign.subject,
+    preheader: campaign.preheader,
+    plainBody: campaign.bodyHtml,
+    design: initialDesign,
+    unsubscribeUrl: "#unsubscribe",
+  });
+  const libraryPhotos = listLibraryAssets()
+    .filter((a: { kind?: string | null }) => a.kind !== "video" && a.kind !== "file")
+    .slice(0, 32)
+    .map((a) => ({
+      id: a.id,
+      label: a.label || a.originalName || `Photo ${a.id}`,
+      thumbUrl:
+        emailMediaUrl(null, { tenantId, assetId: a.id, width: 640, graded: false }) ??
+        `/api/content-studio/image-library/file/${encodeURIComponent(a.filename)}`,
+    }));
+  const imageGenEnabled = isImageGenConfigured();
+  const defaultCtaUrl = profile.website?.trim() || null;
   // As-of-last-save recipient count (not a live/unsaved preview) — cheap to
   // compute here since resolveAudience just needs the campaign's own
   // (already parsed) audience field.
@@ -58,7 +87,7 @@ export default async function CampaignDetailPage(
   const counts = showStats ? getSendStats(getTenantDbById(tenantId), [id]) : null;
 
   return (
-    <div className="app-page" style={{ maxWidth: 900 }}>
+    <div className="app-page" style={{ maxWidth: 1260 }}>
       <PageHeader
         eyebrow="Email marketing"
         title={campaign.name}
@@ -76,6 +105,11 @@ export default async function CampaignDetailPage(
         availableTags={tags}
         recipientCount={recipientCount}
         sendingDomain={domain?.domain ?? null}
+        initialDesign={initialDesign}
+        initialPreviewHtml={initialPreview.html}
+        libraryPhotos={libraryPhotos}
+        imageGenEnabled={imageGenEnabled}
+        defaultCtaUrl={defaultCtaUrl}
       />
       <ScheduleSendCard
         campaignId={campaign.id}

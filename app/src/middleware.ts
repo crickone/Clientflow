@@ -22,6 +22,7 @@ const PUBLIC_API_PREFIXES = [
   "/api/campaigns/signup", // public campaign-landing "Sign up" form → host-scoped lead (rate-limited, no key)
   "/api/site/enquiry", // public bespoke-site enquiry form → token-scoped lead (rate-limited, no key; see lib/cms/enquiryToken)
   "/api/branding/logo",
+  "/api/email-media/", // signed public clinic/brand photos embedded in delivered editorial emails (HMAC-verified inside handler)
   "/api/version", // which deployment is live (not sensitive): open pages notice an update
   "/api/whatsapp/webhook",
   "/api/mailgun/webhook", // Mailgun delivery/engagement webhook — server-to-server, HMAC-signature-verified inside the route handler

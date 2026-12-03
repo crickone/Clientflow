@@ -34,6 +34,8 @@ import { getDesignSystem } from "@/lib/design/system";
 import { getCarousel } from "@/lib/image/carousels";
 import { renderFileUrl } from "@/lib/image/renderStore";
 import { getCampaign as getEmailCampaign } from "@/lib/marketing/campaigns";
+import { getEmailDesign } from "@/lib/marketing/emailDesignStore";
+import { compileCampaignEmail } from "@/lib/marketing/emailRender";
 import { lastScheduleError } from "@/lib/marketing/schedule";
 import { listScheduledPosts } from "@/lib/social/schedule";
 import { listAdCampaigns } from "@/lib/ads/service";
@@ -45,8 +47,6 @@ import {
 } from "@/lib/campaigns/calendarModel";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getChromeLogoSrc } from "@/lib/branding";
-import { getThemeForTenant } from "@/lib/settings";
-import { escapeHtml, renderEmailShell, textToParagraphs } from "@/lib/email";
 import { pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
 import { formatDate } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -169,7 +169,6 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
   const landingPreviewUrl = repSite && hasAnyLandingBody ? `/site/${repSite.slug}/c/${campaign.slug}?preview=1` : null;
 
   const profile = getBusinessProfile();
-  const theme = getThemeForTenant(tenantId);
   const logoUrl = getChromeLogoSrc();
   const brandContext = {
     businessName: profile.businessName || "Your Business",
@@ -458,16 +457,17 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
         const plainText = linkedEmail?.bodyHtml?.trim() || parsed?.content || asset.body;
         const fromName = linkedEmail?.fromName?.trim() || brandContext.businessName;
         const fromEmail = linkedEmail?.fromEmail?.trim() || profile.email || "";
-        const bodyHtml =
-          textToParagraphs(plainText) +
-          `<p style="margin:20px 0 0;font-size:12px;color:#9ca3af;">Don&apos;t want to receive these emails? <a href="#" style="color:#9ca3af;">Unsubscribe</a>.</p>`;
-        const footer = `${escapeHtml(brandContext.businessName)}${profile.location ? ` &mdash; ${escapeHtml(profile.location)}` : ""}<br/><a href="#" style="color:#9ca3af;">Unsubscribe from these emails</a>`;
-        const renderedHtml = renderEmailShell({
-          businessName: brandContext.businessName,
-          accent: theme.accent,
-          bodyHtml,
-          footer,
+        const savedDesign = linkedEmail ? getEmailDesign(linkedEmail.id) : null;
+        const compiled = compileCampaignEmail({
+          tenantId,
+          baseUrl: null,
+          subject,
+          preheader: linkedEmail?.preheader ?? null,
+          plainBody: plainText,
+          design: savedDesign,
+          unsubscribeUrl: "#unsubscribe",
         });
+        const renderedHtml = compiled.html;
         const emailErr = linkedEmail ? lastScheduleError(linkedEmail) : null;
         const emailWhenMs =
           linkedEmail?.status === "sent"
@@ -523,6 +523,8 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
             plainText,
             renderedHtml,
             emailStatus: linkedEmail?.status ?? null,
+            isDesigned: compiled.isDesigned,
+            canDesign: Boolean(linkedEmail && (linkedEmail.status === "draft" || linkedEmail.status === "scheduled")),
           },
         };
       }

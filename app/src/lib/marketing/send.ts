@@ -17,6 +17,8 @@ import {
 } from "@/lib/email/credits";
 import { recordSent, splitBillable } from "@/lib/email/included";
 import { escapeHtml, renderEmailShell, textToParagraphs } from "@/lib/email";
+import { getEmailDesignForTenant } from "./emailDesignStore";
+import { compileCampaignEmail } from "./emailRender";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { getThemeForTenant } from "@/lib/settings";
 import { isStopped } from "@/lib/platform/killSwitch";
@@ -471,37 +473,47 @@ export async function runCampaignSend(
         return;
       }
 
+      const savedDesign = getEmailDesignForTenant(tenantId, campaignId);
       let sentInBatch = 0;
       for (const contact of batch) {
         const token = createUnsubscribeToken(tenantId, contact.contactId);
         const unsubUrl = `${baseUrl}/u/${token}`;
 
-        const bodyHtml =
-          textToParagraphs(campaign.bodyHtml) +
-          `<p style="margin:20px 0 0;font-size:12px;color:#9ca3af;">` +
-          `Don't want to receive these emails? <a href="${unsubUrl}" style="color:#9ca3af;">Unsubscribe</a>.` +
-          `</p>`;
-        const footer =
-          `${escapeHtml(businessName)}` +
-          `${profile.location ? ` — ${escapeHtml(profile.location)}` : ""}` +
-          `<br/><a href="${unsubUrl}" style="color:#9ca3af;">Unsubscribe from these emails</a>`;
-        const html = renderEmailShell({
-          businessName,
-          accent: theme.accent,
-          bodyHtml,
-          footer,
-        });
-        // Plain-text part (review fix — deliverability): campaign.bodyHtml
-        // actually stores the RAW plain-text/light-markup body (see its
-        // column comment in db/schema.ts — it's wrapped via
-        // textToParagraphs -> renderEmailShell above only for the html
-        // part), so it doubles as the text part's content as-is, no
-        // escaping needed. Includes its own plain-text unsubscribe line so
-        // the compliance-critical unsubscribe mechanism isn't html-only.
-        const text =
-          `${campaign.bodyHtml}\n\n` +
-          `${businessName}${profile.location ? ` — ${profile.location}` : ""}\n` +
-          `Unsubscribe: ${unsubUrl}`;
+        let html: string;
+        let text: string;
+        if (savedDesign) {
+          const compiled = compileCampaignEmail({
+            tenantId,
+            baseUrl,
+            subject: campaign.subject,
+            preheader: campaign.preheader,
+            plainBody: campaign.bodyHtml,
+            design: savedDesign,
+            unsubscribeUrl: unsubUrl,
+          });
+          html = compiled.html;
+          text = compiled.text;
+        } else {
+          const bodyHtml =
+            textToParagraphs(campaign.bodyHtml) +
+            `<p style="margin:20px 0 0;font-size:12px;color:#9ca3af;">` +
+            `Don't want to receive these emails? <a href="${unsubUrl}" style="color:#9ca3af;">Unsubscribe</a>.` +
+            `</p>`;
+          const footer =
+            `${escapeHtml(businessName)}` +
+            `${profile.location ? ` — ${escapeHtml(profile.location)}` : ""}` +
+            `<br/><a href="${unsubUrl}" style="color:#9ca3af;">Unsubscribe from these emails</a>`;
+          html = renderEmailShell({
+            businessName,
+            accent: theme.accent,
+            bodyHtml,
+            footer,
+          });
+          text =
+            `${campaign.bodyHtml}\n\n` +
+            `${businessName}${profile.location ? ` — ${profile.location}` : ""}\n` +
+            `Unsubscribe: ${unsubUrl}`;
+        }
 
         let res: CampaignSendResult;
         try {
