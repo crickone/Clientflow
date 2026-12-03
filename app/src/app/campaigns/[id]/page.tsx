@@ -6,6 +6,7 @@ import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { isImageGenConfigured } from "@/lib/ai/image/falClient";
 import { listLibraryAssets } from "@/lib/image/library";
+import { findCampaignForExternalAsset } from "@/lib/campaigns/store";
 import { getCampaign, listContactTags, resolveAudience } from "@/lib/marketing/campaigns";
 import { getSendingDomain } from "@/lib/marketing/domains";
 import { getEmailDesign } from "@/lib/marketing/emailDesignStore";
@@ -18,7 +19,6 @@ import type { SendStats } from "@/lib/marketing/sendStatsModel";
 import { getTenantDbById } from "@/lib/db/tenant";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { CampaignEditor } from "@/components/campaigns/CampaignEditor";
-import { Button } from "@/components/ui/Button";
 import { Card, CardLabel, CardValue } from "@/components/ui/Card";
 
 export const dynamic = "force-dynamic";
@@ -84,20 +84,30 @@ export default async function CampaignDetailPage(
   // once a campaign has left 'draft' (nothing has been sent yet before that).
   const showStats = campaign.status !== "draft";
   const counts = showStats ? getSendStats(getTenantDbById(tenantId), [id]) : null;
+  const linkedKit = findCampaignForExternalAsset("email_campaign", id);
 
   return (
     <div className="app-page" style={{ maxWidth: 1260 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+        {linkedKit ? (
+          <>
+            <Link href={`/marketing/campaigns/${linkedKit.id}`} className="cp-back">
+              <ArrowLeft size={14} /> {linkedKit.name}
+            </Link>
+            <Link href="/campaigns" className="cp-back">
+              All email blasts
+            </Link>
+          </>
+        ) : (
+          <Link href="/campaigns" className="cp-back">
+            <ArrowLeft size={14} /> Email blasts
+          </Link>
+        )}
+      </div>
       <PageHeader
         eyebrow="Email marketing"
         title={campaign.name}
         subtitle={`Status: ${campaign.status}`}
-        actions={
-          <Link href="/campaigns">
-            <Button variant="outline">
-              <ArrowLeft size={15} /> Campaigns
-            </Button>
-          </Link>
-        }
       />
       <CampaignEditor
         campaign={campaign}

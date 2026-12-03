@@ -1,6 +1,6 @@
 import "server-only";
 
-import { asc, desc, eq, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, like, or, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { createPipeline } from "@/lib/pipeline/pipelineRepo";
@@ -309,6 +309,20 @@ export function getAsset(id: number): CampaignAsset | null {
       .where(eq(schema.campaignAssets.id, id))
       .get() ?? null
   );
+}
+
+/** Find the parent marketing campaign kit that owns an external asset (e.g. an email_campaign). */
+export function findCampaignForExternalAsset(
+  externalKind: NonNullable<CampaignAsset["externalKind"]>,
+  externalId: number,
+): Campaign | null {
+  const asset = db
+    .select({ campaignId: schema.campaignAssets.campaignId })
+    .from(schema.campaignAssets)
+    .where(and(eq(schema.campaignAssets.externalKind, externalKind), eq(schema.campaignAssets.externalId, externalId)))
+    .get();
+  if (!asset) return null;
+  return getCampaign(asset.campaignId);
 }
 
 /** Every asset for a campaign, ordered by sort_order. */

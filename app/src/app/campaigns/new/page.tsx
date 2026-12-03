@@ -12,7 +12,6 @@ import { emailMediaUrl } from "@/lib/marketing/emailMediaToken";
 import { compileCampaignEmail } from "@/lib/marketing/emailRender";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { CampaignEditor } from "@/components/campaigns/CampaignEditor";
-import { Button } from "@/components/ui/Button";
 
 export const dynamic = "force-dynamic";
 
@@ -51,17 +50,13 @@ export default async function NewCampaignPage() {
 
   return (
     <div className="app-page" style={{ maxWidth: 1260 }}>
+      <Link href="/campaigns" className="cp-back">
+        <ArrowLeft size={14} /> Email blasts
+      </Link>
       <PageHeader
         eyebrow="Email marketing"
         title="New campaign"
         subtitle="Compose an editorial or plain-text email for your mailing list. Saved as a draft until you're ready."
-        actions={
-          <Link href="/campaigns">
-            <Button variant="outline">
-              <ArrowLeft size={15} /> Campaigns
-            </Button>
-          </Link>
-        }
       />
       <CampaignEditor
         campaign={null}
