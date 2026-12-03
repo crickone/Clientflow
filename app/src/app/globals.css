@@ -7565,6 +7565,20 @@ table.dt, .ib-table, .cy-phase-table {
   gap: 10px;
 }
 
+.ems-photo-scroll {
+  max-height: 276px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.ems-photo-scroll--compact {
+  max-height: 210px;
+}
+
 .ems-photo-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -7573,7 +7587,6 @@ table.dt, .ib-table, .cy-phase-table {
 
 .ems-photo-grid--compact {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin-bottom: 6px;
 }
 
 .ems-photo-tile {

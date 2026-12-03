@@ -93,7 +93,7 @@ export async function designEmailWithAi(
   const profile = getBusinessProfile();
   const photos = listLibraryAssets()
     .filter((a: { kind?: string | null }) => a.kind !== "video" && a.kind !== "file")
-    .slice(0, 32)
+    .slice(0, 60)
     .map((a) => ({
       id: a.id,
       name: a.label || a.originalName || `Photo ${a.id}`,
@@ -120,9 +120,14 @@ export async function designEmailWithAi(
 
   const response = await meteredCreate(meter, () => ({
     model: CONTENT_MODEL,
-    max_tokens: 1800,
-    temperature: 0.4,
-    system: `${getBusinessContext()}\n\n${SYSTEM_RULES}`,
+    max_tokens: 2000,
+    system: [
+      {
+        type: "text",
+        text: `${getBusinessContext()}\n\n${SYSTEM_RULES}`,
+        cache_control: { type: "ephemeral" },
+      },
+    ],
     messages: [{ role: "user", content: userParts }],
   }));
 

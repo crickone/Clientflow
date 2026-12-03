@@ -172,10 +172,12 @@ export function EmailStudioPanel({
   const [previewBusy, setPreviewBusy] = useState(false);
   const [dirtyDesign, setDirtyDesign] = useState(false);
 
-  // Bespoke AI hero photo generator drawer
+  // Bespoke AI hero photo generator drawer & library search
   const [showPhotoGen, setShowPhotoGen] = useState(false);
   const [photoScene, setPhotoScene] = useState("");
+  const [photoQuery, setPhotoQuery] = useState("");
   const [featurePickerIndex, setFeaturePickerIndex] = useState<number | null>(null);
+  const [featurePhotoQuery, setFeaturePhotoQuery] = useState("");
 
   const [aiDesigning, startAiDesign] = useTransition();
   const [savingDesign, startSaveDesign] = useTransition();
@@ -354,6 +356,17 @@ export function EmailStudioPanel({
   }
 
   const busy = aiDesigning || savingDesign || generatingPhoto;
+  const normalizedPhotoQuery = photoQuery.trim().toLowerCase();
+  const visibleHeroPhotos = normalizedPhotoQuery
+    ? photos.filter((p) => p.label.toLowerCase().includes(normalizedPhotoQuery))
+    : photos;
+  const selectedHeroPhoto = design?.heroAssetId
+    ? photos.find((p) => p.id === design.heroAssetId) ?? null
+    : null;
+  const normalizedFeatureQuery = featurePhotoQuery.trim().toLowerCase();
+  const visibleFeaturePhotos = normalizedFeatureQuery
+    ? photos.filter((p) => p.label.toLowerCase().includes(normalizedFeatureQuery))
+    : photos;
 
   return (
     <div className="ems-shell">
@@ -471,7 +484,9 @@ export function EmailStudioPanel({
               {/* 2. Hero Photography */}
               <section className="ems-section">
                 <div className="ems-section-head">
-                  <span className="ems-section-label">Hero photography</span>
+                  <span className="ems-section-label">
+                    Hero photography{photos.length > 0 ? ` (${photos.length})` : ""}
+                  </span>
                   {imageGenEnabled && canEditDesign && (
                     <Button
                       type="button"
@@ -510,45 +525,65 @@ export function EmailStudioPanel({
                   </div>
                 )}
 
-                <div className="ems-photo-grid">
-                  <button
-                    type="button"
-                    className="ems-photo-tile ems-photo-tile--none"
-                    data-selected={!design.heroAssetId && !design.heroImageUrl}
-                    disabled={!canEditDesign}
-                    onClick={() => updateDesign({ heroAssetId: null, heroImageUrl: null })}
-                  >
-                    <span>No image</span>
-                  </button>
-                  {photos.slice(0, 15).map((p) => {
-                    const selected = design.heroAssetId === p.id;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className="ems-photo-tile"
-                        data-selected={selected}
-                        disabled={!canEditDesign}
-                        onClick={() =>
-                          updateDesign({
-                            heroAssetId: p.id,
-                            heroImageUrl: null,
-                            heroAlt: design.heroAlt || p.label,
-                          })
-                        }
-                        title={p.label}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={p.thumbUrl} alt={p.label} loading="lazy" />
-                        {selected && (
-                          <span className="ems-photo-check" aria-hidden>
-                            <Check size={12} />
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                {photos.length > 8 && (
+                  <Input
+                    value={photoQuery}
+                    onChange={(e) => setPhotoQuery(e.target.value)}
+                    placeholder={`Search ${photos.length} photos in your library...`}
+                    aria-label="Search hero photos"
+                  />
+                )}
+
+                <div className="ems-photo-scroll">
+                  <div className="ems-photo-grid">
+                    <button
+                      type="button"
+                      className="ems-photo-tile ems-photo-tile--none"
+                      data-selected={!design.heroAssetId && !design.heroImageUrl}
+                      disabled={!canEditDesign}
+                      onClick={() => updateDesign({ heroAssetId: null, heroImageUrl: null })}
+                    >
+                      <span>No image</span>
+                    </button>
+                    {visibleHeroPhotos.map((p) => {
+                      const selected = design.heroAssetId === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className="ems-photo-tile"
+                          data-selected={selected}
+                          disabled={!canEditDesign}
+                          onClick={() =>
+                            updateDesign({
+                              heroAssetId: p.id,
+                              heroImageUrl: null,
+                              heroAlt: design.heroAlt || p.label,
+                            })
+                          }
+                          title={p.label}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={p.thumbUrl} alt={p.label} loading="lazy" />
+                          {selected && (
+                            <span className="ems-photo-check" aria-hidden>
+                              <Check size={12} />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {normalizedPhotoQuery && visibleHeroPhotos.length === 0 && (
+                    <p className="ems-hint" style={{ padding: "8px 4px" }}>
+                      No photos match &ldquo;{photoQuery}&rdquo;.
+                    </p>
+                  )}
                 </div>
+
+                {selectedHeroPhoto && (
+                  <p className="ems-hint">Selected: {selectedHeroPhoto.label}</p>
+                )}
 
                 {photos.length === 0 && (
                   <p className="ems-hint">
@@ -751,34 +786,46 @@ export function EmailStudioPanel({
                           </div>
 
                           {pickerOpen && (
-                            <div className="ems-photo-grid ems-photo-grid--compact">
-                              <button
-                                type="button"
-                                className="ems-photo-tile ems-photo-tile--none"
-                                data-selected={!feat.imageAssetId}
-                                onClick={() => {
-                                  updateFeature(idx, { imageAssetId: null, imageUrl: null });
-                                  setFeaturePickerIndex(null);
-                                }}
-                              >
-                                <span>None</span>
-                              </button>
-                              {photos.slice(0, 11).map((p) => (
-                                <button
-                                  key={p.id}
-                                  type="button"
-                                  className="ems-photo-tile"
-                                  data-selected={feat.imageAssetId === p.id}
-                                  onClick={() => {
-                                    updateFeature(idx, { imageAssetId: p.id, imageUrl: null });
-                                    setFeaturePickerIndex(null);
-                                  }}
-                                  title={p.label}
-                                >
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img src={p.thumbUrl} alt={p.label} loading="lazy" />
-                                </button>
-                              ))}
+                            <div className="ems-field-stack">
+                              {photos.length > 8 && (
+                                <Input
+                                  value={featurePhotoQuery}
+                                  onChange={(e) => setFeaturePhotoQuery(e.target.value)}
+                                  placeholder={`Search ${photos.length} photos...`}
+                                  aria-label={`Search photo for card ${idx + 1}`}
+                                />
+                              )}
+                              <div className="ems-photo-scroll ems-photo-scroll--compact">
+                                <div className="ems-photo-grid ems-photo-grid--compact">
+                                  <button
+                                    type="button"
+                                    className="ems-photo-tile ems-photo-tile--none"
+                                    data-selected={!feat.imageAssetId}
+                                    onClick={() => {
+                                      updateFeature(idx, { imageAssetId: null, imageUrl: null });
+                                      setFeaturePickerIndex(null);
+                                    }}
+                                  >
+                                    <span>None</span>
+                                  </button>
+                                  {visibleFeaturePhotos.map((p) => (
+                                    <button
+                                      key={p.id}
+                                      type="button"
+                                      className="ems-photo-tile"
+                                      data-selected={feat.imageAssetId === p.id}
+                                      onClick={() => {
+                                        updateFeature(idx, { imageAssetId: p.id, imageUrl: null });
+                                        setFeaturePickerIndex(null);
+                                      }}
+                                      title={p.label}
+                                    >
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img src={p.thumbUrl} alt={p.label} loading="lazy" />
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
                             </div>
                           )}
 

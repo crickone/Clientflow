@@ -65,7 +65,6 @@ export default async function CampaignDetailPage(
   });
   const libraryPhotos = listLibraryAssets()
     .filter((a: { kind?: string | null }) => a.kind !== "video" && a.kind !== "file")
-    .slice(0, 32)
     .map((a) => ({
       id: a.id,
       label: a.label || a.originalName || `Photo ${a.id}`,
