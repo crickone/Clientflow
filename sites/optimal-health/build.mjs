@@ -47,6 +47,7 @@ const NAV_LINKS = [
   ["recovery.html", "Recovery"],
   ["athletes.html", "Athletes"],
   ["pricing.html", "Pricing"],
+  ["blog.html", "Blog"],
   ["about.html", "About"],
   ["contact.html", "Contact"],
 ];
@@ -89,7 +90,7 @@ const footer = () => `<footer class="foot on-ink">
     </div>
     <div>
       <p class="foot__k">Therapies</p>
-      <p class="foot__v"><a href="hbot.html">Hyperbaric oxygen</a><a href="infrared.html">Infrared</a><a href="hifem.html">HIFEM</a><a href="massage.html">Massage</a><a href="collagen.html">Skin and collagen</a><a href="testimonials.html">What people say</a><a href="blog.html">The journal</a></p>
+      <p class="foot__v"><a href="hbot.html">Hyperbaric oxygen</a><a href="infrared.html">Infrared</a><a href="hifem.html">HIFEM</a><a href="massage.html">Massage</a><a href="collagen.html">Skin and collagen</a><a href="testimonials.html">What people say</a><a href="blog.html">Blog</a></p>
     </div>
   </div>
   <div class="foot__bar">

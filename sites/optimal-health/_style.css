@@ -210,9 +210,11 @@ h1,h2,h3,p,figure,blockquote{margin:0}
    the inline row already pushes Book off the right edge at 768px and at
    820px, and only clears it at 860px -- so the breakpoint sits at 900px, an
    existing line in this file, with margin above the measured failure rather
-   than exactly on it. Re-measured on 2026-09-29 with all eight shipping for
-   real, at 1440/768/414/390/360 and at both text sizes: unchanged. */
-@media (max-width:900px){
+   than exactly on it. Updated on 2026-12-03 when Blog joined the top nav
+   (nine items total): shifted the disclosure breakpoint from 900px to 980px
+   so the floating row stays on one line across desktop widths and collapses
+   cleanly behind Menu before Book can ever crowd the right edge. */
+@media (max-width:980px){
   /* top/left reset to 0: the base rule's clamp() values position the box
      inside the hero when .nav is `absolute`, and position:relative here
      would otherwise read those same values as an offset from its own

@@ -588,6 +588,15 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
   for (const sp of allScheduledSocial) {
     if (sp.campaignId !== campaign.id || matchedScheduledPostIds.has(sp.id)) continue;
     const whenMs = sp.status === "posted" ? (sp.postedAt ?? sp.scheduledFor) : sp.scheduledFor;
+    const extraCarousel = getCarousel(sp.carouselSetId);
+    const extraSlides = extraCarousel?.slides ?? [];
+    const firstSlot = extraSlides[0]?.slotKey;
+    const slotSlides = firstSlot ? extraSlides.filter((s) => s.slotKey === firstSlot) : extraSlides;
+    const extraImages = slotSlides
+      .map((s) => s.renderFilename || s.snapshotFilename)
+      .filter((f): f is string => Boolean(f))
+      .map((f) => renderFileUrl(f));
+    const extraCaption = slotSlides[0]?.caption?.trim() || "";
     calendarItems.push({
       key: `social-extra-${sp.id}`,
       assetId: null,
@@ -605,7 +614,8 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
       externalId: sp.carouselSetId,
       siteId: null,
       preview: {
-        bodyText: `${sp.slideCount} slide${sp.slideCount === 1 ? "" : "s"} scheduled for ${sp.channels.join(", ")}.`,
+        bodyText: extraCaption || `${sp.slideCount} slide${sp.slideCount === 1 ? "" : "s"} scheduled for ${sp.channels.join(", ")}.`,
+        slideImages: extraImages,
         editHref: `/content-studio/images/${sp.carouselSetId}`,
         editLabel: "Open in Content Studio",
       },
@@ -627,6 +637,20 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
         .map((s) => (s.endAt ? Date.parse(s.endAt) : NaN))
         .filter(Number.isFinite)
         .sort((a, b) => b - a)[0] ?? null;
+    const dailyEur =
+      adCamp.spec.campaignBudget && adCamp.spec.campaignBudget > 0
+        ? adCamp.spec.campaignBudget
+        : adCamp.spec.adSets.reduce((sum, s) => sum + (s.dailyBudget || 0), 0);
+    const totalAds = adCamp.spec.adSets.reduce((sum, s) => sum + s.ads.length, 0);
+    const adSetNames = adCamp.spec.adSets.map((s) => s.name).join(", ");
+    const adDetailText = [
+      `Objective: ${adCamp.objective} (${adCamp.status})`,
+      dailyEur > 0 ? `Daily budget: €${dailyEur}/day` : null,
+      `Ad sets (${adCamp.spec.adSets.length}): ${adSetNames}`,
+      `Ads: ${totalAds} creative${totalAds === 1 ? "" : "s"}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
     if (startMs != null) {
       calendarItems.push({
         key: `ads-start-${adCamp.id}`,
@@ -645,7 +669,7 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
         externalId: adCamp.id,
         siteId: null,
         preview: {
-          bodyText: `${adCamp.spec.adSets.length} ad set${adCamp.spec.adSets.length === 1 ? "" : "s"} (${adCamp.status}).`,
+          bodyText: adDetailText,
           editHref: `/marketing/ads/${adCamp.id}`,
           editLabel: "Open Meta ads campaign",
         },
@@ -669,7 +693,7 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
         externalId: adCamp.id,
         siteId: null,
         preview: {
-          bodyText: `Scheduled end date for "${adCamp.name}".`,
+          bodyText: `Scheduled stop date for "${adCamp.name}".\n\n${adDetailText}`,
           editHref: `/marketing/ads/${adCamp.id}`,
           editLabel: "Open Meta ads campaign",
         },

@@ -378,30 +378,15 @@ export function CampaignAssetList({
 
               {isOpen && (
                 <div className="ch-asset-body">
-                  {item.kind === "landing_page" && <LandingAssetPreview item={item} />}
-                  {item.kind === "blog" && <BlogAssetPreview item={item} />}
-                  {item.kind === "social" && <SocialAssetPreview item={item} brand={brand} />}
-                  {item.kind === "google_post" && (
-                    <GooglePostAssetPreview
-                      campaignId={campaignId}
-                      item={item}
-                      brand={brand}
-                      googleConnected={googleConnected}
-                      googleLocationTitle={googleLocationTitle}
-                    />
-                  )}
-                  {item.kind === "email" && <EmailAssetPreview item={item} />}
-                  {item.kind === "ad_copy" && (
-                    <AdAssetPreview
-                      campaignId={campaignId}
-                      item={item}
-                      brand={brand}
-                      hasDesignSystem={hasDesignSystem}
-                      livePoll={livePoll}
-                    />
-                  )}
-                  {item.kind === "video_script" && <VideoScriptPreview item={item} />}
-                  {item.kind === "offer" && <OfferAssetPreview item={item} />}
+                  <CampaignAssetPreviewBody
+                    campaignId={campaignId}
+                    item={item}
+                    brand={brand}
+                    hasDesignSystem={hasDesignSystem}
+                    googleConnected={googleConnected}
+                    googleLocationTitle={googleLocationTitle}
+                    livePoll={livePoll}
+                  />
                 </div>
               )}
             </div>
@@ -409,6 +394,59 @@ export function CampaignAssetList({
         })}
       </div>
     </div>
+  );
+}
+
+/**
+ * Full rich preview body for one campaign asset (rendered email frame,
+ * swipeable social carousel + caption, formatted blog post, Google Business
+ * card, landing page, ad gallery, or video script). Shared by List view and
+ * the Campaign Calendar detail modal.
+ */
+export function CampaignAssetPreviewBody({
+  campaignId,
+  item,
+  brand,
+  hasDesignSystem,
+  googleConnected,
+  googleLocationTitle,
+  livePoll,
+}: {
+  campaignId: number;
+  item: CampaignAssetPreviewItem;
+  brand: PreviewBrandContext;
+  hasDesignSystem: boolean;
+  googleConnected: boolean;
+  googleLocationTitle: string | null;
+  livePoll?: StaticAdPollState;
+}) {
+  return (
+    <>
+      {item.kind === "landing_page" && <LandingAssetPreview item={item} />}
+      {item.kind === "blog" && <BlogAssetPreview item={item} />}
+      {item.kind === "social" && <SocialAssetPreview item={item} brand={brand} />}
+      {item.kind === "google_post" && (
+        <GooglePostAssetPreview
+          campaignId={campaignId}
+          item={item}
+          brand={brand}
+          googleConnected={googleConnected}
+          googleLocationTitle={googleLocationTitle}
+        />
+      )}
+      {item.kind === "email" && <EmailAssetPreview item={item} />}
+      {item.kind === "ad_copy" && (
+        <AdAssetPreview
+          campaignId={campaignId}
+          item={item}
+          brand={brand}
+          hasDesignSystem={hasDesignSystem}
+          livePoll={livePoll}
+        />
+      )}
+      {item.kind === "video_script" && <VideoScriptPreview item={item} />}
+      {item.kind === "offer" && <OfferAssetPreview item={item} />}
+    </>
   );
 }
 

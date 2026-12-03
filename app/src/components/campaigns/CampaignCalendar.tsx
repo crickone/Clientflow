@@ -7,6 +7,7 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
+  Clapperboard,
   Clock,
   ExternalLink,
   FileText,
@@ -16,7 +17,6 @@ import {
   Mail,
   MapPin,
   Megaphone,
-  Clapperboard,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -25,6 +25,10 @@ import {
   scheduleCampaignAssetAction,
   unscheduleCampaignAssetAction,
 } from "@/app/marketing/campaigns/actions";
+import {
+  CampaignAssetPreviewBody,
+  type CampaignAssetPreviewItem,
+} from "@/components/campaigns/CampaignAssetList";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -112,19 +116,32 @@ export interface CampaignCalendarProps {
   startsOn: string | null;
   endsOn: string | null;
   items: CampaignCalendarItem[];
+  assetItems: CampaignAssetPreviewItem[];
+  brand: {
+    businessName: string;
+    instagramHandle: string | null;
+    logoUrl: string | null;
+  };
+  hasDesignSystem: boolean;
+  googleConnected: boolean;
+  googleLocationTitle: string | null;
 }
 
 /**
  * Interactive month calendar for a campaign kit (/marketing/campaigns/[id]).
- * Displays every scheduled/sent email, social post, blog post, Google post,
- * and linked ad milestone in Irish local time, plus inline preview and
- * schedule/reschedule controls.
+ * Clicking any dated chip or unscheduled item opens a centered detail modal
+ * showing the full asset preview plus Irish-time schedule/reschedule controls.
  */
 export function CampaignCalendar({
   campaignId,
   startsOn,
   endsOn,
   items,
+  assetItems,
+  brand,
+  hasDesignSystem,
+  googleConnected,
+  googleLocationTitle,
 }: CampaignCalendarProps) {
   const router = useRouter();
   const initial = useMemo(() => initialCalendarMonth({ startsOn }, items), [startsOn, items]);
@@ -143,9 +160,18 @@ export function CampaignCalendar({
   );
   const undated = useMemo(() => partitionUndatedItems(items), [items]);
 
+  const assetById = useMemo(
+    () => new Map(assetItems.map((a) => [a.id, a])),
+    [assetItems],
+  );
+
   const selected = useMemo(
     () => (selectedKey ? items.find((i) => i.key === selectedKey) ?? null : null),
     [items, selectedKey],
+  );
+  const selectedAsset = useMemo(
+    () => (selected?.assetId != null ? assetById.get(selected.assetId) ?? null : null),
+    [selected, assetById],
   );
 
   useEffect(() => {
@@ -157,6 +183,15 @@ export function CampaignCalendar({
     );
     setChannels(selected.channels.length > 0 ? selected.channels : ["facebook", "instagram"]);
   }, [selected, startsOn]);
+
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedKey(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected]);
 
   const scheduledCount = useMemo(
     () => items.filter((i) => i.dateIso !== null).length,
@@ -324,7 +359,7 @@ export function CampaignCalendar({
                       className="ccal-chip"
                       data-status={item.status}
                       data-selected={active ? "true" : "false"}
-                      onClick={() => setSelectedKey(active ? null : item.key)}
+                      onClick={() => setSelectedKey(item.key)}
                       title={`${item.timeLabel ? `${item.timeLabel} · ` : ""}${item.title}`}
                     >
                       <span className="ccal-chip-top">
@@ -342,144 +377,11 @@ export function CampaignCalendar({
         </div>
       </div>
 
-      {selected && (
-        <div className="ccal-detail" role="region" aria-label={`Details for ${selected.title}`}>
-          <div className="ccal-detail-head">
-            <div className="ccal-detail-title-wrap">
-              <div className="ccal-detail-eyebrow">
-                <span>{KIND_LABEL[selected.kind]}</span>
-                {selected.whenMs != null && (
-                  <>
-                    <span>·</span>
-                    <span className="ccal-detail-when">
-                      <Clock size={12} aria-hidden />
-                      {formatDublinShort(selected.whenMs)} (Irish time)
-                    </span>
-                  </>
-                )}
-              </div>
-              <h3 className="ccal-detail-title">{selected.title}</h3>
-            </div>
-            <div className="ccal-detail-head-right">
-              <Badge tone={statusTone(selected.status)}>{statusLabel(selected)}</Badge>
-              <button
-                type="button"
-                className="ccal-icon-btn"
-                onClick={() => setSelectedKey(null)}
-                aria-label="Close item details"
-              >
-                <X size={15} />
-              </button>
-            </div>
-          </div>
-
-          {selected.error && <p className="ccal-error">{selected.error}</p>}
-
-          {selected.schedulable && selected.status !== "live" && (
-            <div className="ccal-sched-box">
-              <div className="ccal-sched-row">
-                <label className="ccal-field">
-                  <span>{selected.status === "scheduled" ? "Reschedule (Irish time)" : "Schedule date & time (Irish time)"}</span>
-                  <input
-                    type="datetime-local"
-                    value={whenLocal}
-                    onChange={(e) => setWhenLocal(e.target.value)}
-                    disabled={busy}
-                  />
-                </label>
-
-                {selected.kind === "social" && (
-                  <div className="ccal-channels">
-                    <span className="ccal-channels-label">Channels</span>
-                    <div className="ccal-channel-pills">
-                      {ALL_SOCIAL_CHANNELS.map((ch) => {
-                        const on = channels.includes(ch);
-                        return (
-                          <button
-                            key={ch}
-                            type="button"
-                            className="ccal-ch-btn"
-                            data-on={on ? "true" : "false"}
-                            aria-pressed={on}
-                            disabled={busy}
-                            onClick={() => toggleChannel(ch)}
-                          >
-                            {CHANNEL_LABEL[ch]}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="ccal-sched-actions">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="primary"
-                  loading={saving}
-                  disabled={unscheduling}
-                  onClick={() => void handleSaveSchedule()}
-                >
-                  <Calendar size={14} />
-                  {selected.status === "scheduled" ? "Save new time" : "Schedule"}
-                </Button>
-                {selected.status === "scheduled" && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    loading={unscheduling}
-                    disabled={saving}
-                    onClick={() => void handleUnschedule()}
-                  >
-                    Unschedule
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {selected.preview.slideImages && selected.preview.slideImages.length > 0 && (
-            <div className="ccal-slides">
-              {selected.preview.slideImages.slice(0, 5).map((src, idx) => (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img key={src} src={src} alt={`Slide ${idx + 1}`} className="ccal-slide-img" />
-              ))}
-            </div>
-          )}
-
-          {selected.preview.subject && (
-            <div className="ccal-preview-subject">
-              <span>Subject:</span> <strong>{selected.preview.subject}</strong>
-            </div>
-          )}
-
-          {selected.preview.bodyText && (
-            <p className="ccal-preview-body">{selected.preview.bodyText}</p>
-          )}
-
-          <div className="ccal-detail-links">
-            {selected.preview.editHref && (
-              <Link href={selected.preview.editHref} className="ch-link">
-                {selected.preview.editLabel || "Open asset"}
-              </Link>
-            )}
-            {selected.preview.publicUrl && (
-              <a href={selected.preview.publicUrl} target="_blank" rel="noreferrer" className="ch-link ccal-ext">
-                View live <ExternalLink size={12} />
-              </a>
-            )}
-          </div>
-        </div>
-      )}
-
       {undated.schedulable.length > 0 && (
         <div className="ccal-unsched">
           <div className="ccal-unsched-head">
             <span>Not scheduled yet</span>
-            <span className="ccal-unsched-hint">Click any item to pick a date and time</span>
+            <span className="ccal-unsched-hint">Click any item to preview or pick a date and time</span>
           </div>
           <div className="ccal-unsched-list">
             {undated.schedulable.map((item) => {
@@ -491,7 +393,7 @@ export function CampaignCalendar({
                   type="button"
                   className="ccal-unsched-item"
                   data-selected={active ? "true" : "false"}
-                  onClick={() => setSelectedKey(active ? null : item.key)}
+                  onClick={() => setSelectedKey(item.key)}
                 >
                   <Icon size={14} strokeWidth={1.75} aria-hidden />
                   <span className="ccal-unsched-title">{item.title}</span>
@@ -499,6 +401,186 @@ export function CampaignCalendar({
                 </button>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {selected && (
+        <div
+          className="ccal-modal-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedKey(null);
+          }}
+        >
+          <div
+            className="ccal-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ccal-modal-title"
+          >
+            <div className="ccal-modal-head">
+              <div className="ccal-detail-title-wrap">
+                <div className="ccal-detail-eyebrow">
+                  <span>{KIND_LABEL[selected.kind]}</span>
+                  {selected.kind === "social" && selected.channels.length > 0 && (
+                    <>
+                      <span>·</span>
+                      <span>{selected.channels.map((c) => CHANNEL_LABEL[c]).join(", ")}</span>
+                    </>
+                  )}
+                  {selected.whenMs != null && (
+                    <>
+                      <span>·</span>
+                      <span className="ccal-detail-when">
+                        <Clock size={12} aria-hidden />
+                        {formatDublinShort(selected.whenMs)} (Irish time)
+                      </span>
+                    </>
+                  )}
+                </div>
+                <h3 id="ccal-modal-title" className="ccal-detail-title">
+                  {selected.title}
+                </h3>
+              </div>
+              <div className="ccal-detail-head-right">
+                <Badge tone={statusTone(selected.status)}>{statusLabel(selected)}</Badge>
+                <button
+                  type="button"
+                  className="ccal-icon-btn"
+                  onClick={() => setSelectedKey(null)}
+                  aria-label="Close item details"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+
+            <div className="ccal-modal-body">
+              {selected.error && <p className="ccal-error">{selected.error}</p>}
+
+              {selected.schedulable && selected.status !== "live" && (
+                <div className="ccal-sched-box">
+                  <div className="ccal-sched-row">
+                    <label className="ccal-field">
+                      <span>
+                        {selected.status === "scheduled"
+                          ? "Reschedule (Irish time)"
+                          : "Schedule date & time (Irish time)"}
+                      </span>
+                      <input
+                        type="datetime-local"
+                        value={whenLocal}
+                        onChange={(e) => setWhenLocal(e.target.value)}
+                        disabled={busy}
+                      />
+                    </label>
+
+                    {selected.kind === "social" && (
+                      <div className="ccal-channels">
+                        <span className="ccal-channels-label">Channels</span>
+                        <div className="ccal-channel-pills">
+                          {ALL_SOCIAL_CHANNELS.map((ch) => {
+                            const on = channels.includes(ch);
+                            return (
+                              <button
+                                key={ch}
+                                type="button"
+                                className="ccal-ch-btn"
+                                data-on={on ? "true" : "false"}
+                                aria-pressed={on}
+                                disabled={busy}
+                                onClick={() => toggleChannel(ch)}
+                              >
+                                {CHANNEL_LABEL[ch]}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="ccal-sched-actions">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="primary"
+                      loading={saving}
+                      disabled={unscheduling}
+                      onClick={() => void handleSaveSchedule()}
+                    >
+                      <Calendar size={14} />
+                      {selected.status === "scheduled" ? "Save new time" : "Schedule"}
+                    </Button>
+                    {selected.status === "scheduled" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        loading={unscheduling}
+                        disabled={saving}
+                        onClick={() => void handleUnschedule()}
+                      >
+                        Unschedule
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {selectedAsset ? (
+                <div className="ccal-rich-preview">
+                  <CampaignAssetPreviewBody
+                    campaignId={campaignId}
+                    item={selectedAsset}
+                    brand={brand}
+                    hasDesignSystem={hasDesignSystem}
+                    googleConnected={googleConnected}
+                    googleLocationTitle={googleLocationTitle}
+                  />
+                </div>
+              ) : (
+                <div className="ccal-fallback-preview">
+                  {selected.preview.slideImages && selected.preview.slideImages.length > 0 && (
+                    <div className="ccal-slides">
+                      {selected.preview.slideImages.map((src, idx) => (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img key={src} src={src} alt={`Slide ${idx + 1}`} className="ccal-slide-img" />
+                      ))}
+                    </div>
+                  )}
+                  {selected.preview.subject && (
+                    <div className="ccal-preview-subject">
+                      <span>Subject:</span> <strong>{selected.preview.subject}</strong>
+                    </div>
+                  )}
+                  {selected.preview.bodyText && (
+                    <p className="ccal-preview-body">{selected.preview.bodyText}</p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {(selected.preview.editHref || selected.preview.publicUrl) && (
+              <div className="ccal-modal-foot">
+                {selected.preview.editHref && (
+                  <Link href={selected.preview.editHref} className="ch-link">
+                    {selected.preview.editLabel || "Open asset"}
+                  </Link>
+                )}
+                {selected.preview.publicUrl && (
+                  <a
+                    href={selected.preview.publicUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="ch-link ccal-ext"
+                  >
+                    View live <ExternalLink size={12} />
+                  </a>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

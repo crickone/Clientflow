@@ -93,6 +93,11 @@ export function CampaignAssetsWorkspace({
           startsOn={startsOn}
           endsOn={endsOn}
           items={calendarItems}
+          assetItems={items}
+          brand={brand}
+          hasDesignSystem={hasDesignSystem}
+          googleConnected={googleConnected}
+          googleLocationTitle={googleLocationTitle}
         />
       ) : (
         <CampaignAssetList
