@@ -103,6 +103,14 @@ export default async function ClientWorkoutsPage() {
 
       <div>
         {!t.open && <StartWorkoutButton variant="row" label="Log your own workout" />}
+        {programsVisible && (
+          <QuietRow
+            href="/app/programs"
+            label="Program library"
+            value={diy ? "Browse or switch" : "Pick a program"}
+            icon="chevron"
+          />
+        )}
         <QuietRow href="/app/workouts/history" label="History" value={thisWeek > 0 ? `${thisWeek} this week` : undefined} icon="chevron" />
         <QuietRow href="/app/progress" label="Progress" icon="chevron" />
         {trainingDays && !diy && <QuietRow href="/app/workouts/plan" label="Training days" value={trainingDays} icon="chevron" />}

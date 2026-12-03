@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 
 import { requireUser } from "@/lib/auth";
 import { getTrigger } from "@/lib/automations";
 import { runTimeline } from "@/lib/leadFlows/activity";
 import { channelLabel, statusLabel, type RunStatus } from "@/lib/leadFlows/activityModel";
+import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { fmtWhen } from "@/components/automations/FlowActivity";
@@ -36,19 +36,22 @@ export default async function RunPage(props: { params: Promise<{ key: string; ru
   if (!trigger || !data) notFound();
   const { run, lead, steps } = data;
   return (
-    <div className="app-page" style={{ maxWidth: 820 }}>
-      <Link href={`/automations/${key}?tab=people`} style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 13, color: "var(--text-tertiary)", textDecoration: "none", marginBottom: 14 }}>
-        <ArrowLeft size={14} /> {trigger.label}
-      </Link>
-      <h1 style={{ margin: "0 0 6px", fontSize: 26 }}>
-        {lead ? (
-          <Link href={`/leads/${lead.id}`} style={{ color: "var(--text-primary)", textDecoration: "none" }}>
-            {lead.name}
-          </Link>
-        ) : (
-          "Lead removed"
-        )}
-      </h1>
+    <div className="app-page">
+      <PageHeader
+        back={{ href: `/automations/${key}?tab=people`, label: trigger.label }}
+        eyebrow="Automation run"
+        title={lead ? lead.name : "Lead removed"}
+        actions={
+          lead ? (
+            <Link
+              href={`/leads/${lead.id}`}
+              style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+            >
+              Open lead
+            </Link>
+          ) : undefined
+        }
+      />
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", color: "var(--text-secondary)", fontSize: 13.5, marginBottom: 20 }}>
         {lead?.contact && <span>{lead.contact}</span>}
         <span>Entered {fmtWhen(run.startedAt)}</span>

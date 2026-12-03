@@ -1,12 +1,8 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
-
 import { requireAdminPage } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { contacts, suppressions } from "@/lib/db/schema";
 import { normalizeEmail } from "@/lib/marketing/contactImport";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
 import { ContactImportWizard } from "@/components/campaigns/ContactImportWizard";
 
 export const dynamic = "force-dynamic";
@@ -27,16 +23,10 @@ export default async function ImportContactsPage() {
   return (
     <div className="app-page">
       <PageHeader
-        eyebrow="Email marketing"
-        title="Import contacts"
+        back={{ href: "/campaigns/contacts", label: "Email audience" }}
+        eyebrow="Broadcasts & email"
+        title="Import email audience"
         subtitle="Bring your leads and customers into your mailing list from a CSV export."
-        actions={
-          <Link href="/campaigns/contacts">
-            <Button variant="outline" size="sm">
-              <ArrowLeft size={14} /> Back to contacts
-            </Button>
-          </Link>
-        }
       />
       <ContactImportWizard existingEmails={existingEmails} suppressedEmails={suppressedEmails} />
     </div>

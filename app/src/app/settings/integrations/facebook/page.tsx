@@ -1,10 +1,8 @@
-import Link from "next/link";
-import { ArrowLeft, Info } from "lucide-react";
+import { Info } from "lucide-react";
 
 import { Card } from "@/components/ui/Card";
 
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
 import { requireAdminPage, getCurrentMembership } from "@/lib/auth";
 import { facebookConfigured } from "@/lib/facebook/oauth";
 import { listFacebookPages, listPageOffers } from "@/lib/facebook/pages";

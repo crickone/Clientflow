@@ -19,7 +19,7 @@ export default function NewImagePage() {
   return (
     <>
       <header className="nc-head">
-        <h1 className="nc-title">New post</h1>
+        <h1 className="nc-title">New image</h1>
       </header>
       <StartDesign
         library={library}

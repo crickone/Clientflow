@@ -25,6 +25,8 @@ import {
   Gauge,
   Bell,
   Clock,
+  Lock,
+  Smartphone,
   Upload,
   type LucideIcon,
 } from "lucide-react";
@@ -68,54 +70,68 @@ function buildGroups(vocab: ReturnType<typeof getVocab>, tenantId: number): { ti
       desc: "Who you are and how the account is set up.",
       items: [
         { href: "/setup", icon: Rocket, title: "Set-up guide", desc: "Everything you need to get the account fully up and running." },
-        { href: "/settings/business", icon: Store, title: "Business profile", desc: "Name, contact details and the brief Adonis writes from." },
+        { href: "/settings/business", icon: Store, title: "Business profile", desc: "Name, contact details, receipts and the brief Adonis writes from." },
         { href: "/settings/venue", icon: Building2, title: "Venue type", desc: "Clinic or gym wording across the app, and how you schedule." },
-        { href: "/settings/import", icon: Upload, title: "Import", desc: "Bring in leads and clients from GoHighLevel or a spreadsheet." },
+        { href: "/settings/import", icon: Upload, title: "Import", desc: "Bring in leads and clients from GoHighLevel, Mindbody, Glofox, Cliniko or a spreadsheet." },
       ],
     },
     {
       title: `${vocab.bookings} and ${vocab.services.toLowerCase()}`,
-      desc: "What you sell, when you're open, and how leads move.",
+      desc: "What you sell and when you're open.",
       items: [
         { href: "/settings/therapies", icon: Sparkles, title: vocab.services, desc: `Add or edit ${vocab.services.toLowerCase()}: durations, prices, colours.` },
-        { href: "/settings/schedule", icon: CalendarClock, title: "Opening hours", desc: "Hours per day, slot length, buffers and overlap." },
+        { href: "/settings/schedule", icon: CalendarClock, title: "Schedule", desc: "Opening hours per day, slot length, buffers and overlap." },
         { href: "/settings/blocks", icon: Ban, title: "Block-out times", desc: "Lunch breaks, holidays and other closures." },
         { href: "/settings/packages", icon: PackageIcon, title: `${vocab.plan} types`, desc: `Ready-made ${vocab.plan.toLowerCase()}s to sell in one click.` },
-        { href: "/settings/pipeline", icon: Workflow, title: "Lead pipeline", desc: "The stages leads move through on the leads board." },
+      ],
+    },
+    {
+      title: "Leads and follow-up",
+      desc: "How enquiries move through your pipeline and when automations send.",
+      items: [
+        { href: "/settings/pipeline", icon: Workflow, title: "Pipeline", desc: "The stages leads move through on the leads board." },
         { href: "/settings/lead-follow-ups", icon: Clock, title: "Lead follow-ups", desc: "Sending hours, who new leads go to, and WhatsApp alerts for staff." },
       ],
     },
     {
       title: "Brand and content",
-      desc: "How your posts, ads and dashboard look.",
+      desc: "How your posts, ads, and client mobile app look.",
       items: [
-        { href: "/settings/branding", icon: ImageIcon, title: "Branding", desc: "Your logo and Content Studio fonts." },
-        { href: "/settings/design", icon: LayoutTemplate, title: "Design direction", desc: "The look Adonis designs your posts and ads in." },
-        { href: "/settings/dashboard", icon: LayoutDashboard, title: "Dashboard widgets", desc: "Which numbers your staff can see on the dashboard." },
+        { href: "/settings/branding", icon: ImageIcon, title: "Branding", desc: "Your logo, Content Studio fonts, and AI image style." },
+        { href: "/settings/design", icon: LayoutTemplate, title: "Design direction", desc: "The palette, typography and photo grade Adonis designs posts and ads in." },
+        { href: "/my-app", icon: Smartphone, title: "Client app & accent", desc: "Preview your client mobile app and choose your brand accent colour." },
+      ],
+    },
+    {
+      title: "Adonis & AI",
+      desc: "Your AI assistant, voice agent, inbox replies, and monthly spend.",
+      items: [
+        { href: "/agents", icon: Bot, title: "Adonis model & credits", desc: "Model choice, instructions, skills, and AI credit balance." },
+        { href: "/settings/voice", icon: PhoneOutgoing, title: "Voice agent", desc: "Google Gemini Live phone agent for outbound lead calls and inbound reception." },
+        { href: "/settings/inbox-ai", icon: Bot, title: "Inbox AI", desc: "Automatic replies and how messages are sorted." },
+        { href: "/settings/usage", icon: Gauge, title: "AI usage", desc: "What the AI has cost each month, and which campaigns and chats it went on." },
       ],
     },
     {
       title: "Connections",
-      desc: "The other tools and accounts Adonis works with.",
+      desc: "The external accounts and tools connected to Adonis.",
       items: [
         { href: "/settings/integrations/google", icon: MapPin, title: "Google", desc: "Business Profile, reviews, Search Console and Analytics.", status: safe(() => getGoogleBusinessConnection(tenantId) !== null) },
-        { href: "/settings/integrations/facebook", icon: Megaphone, title: "Facebook and Instagram", desc: "Posting, messages, Lead Ads and the Ads manager.", status: safe(() => facebookConfigured() && isMetaConnected(tenantId)) },
+        { href: "/settings/integrations/facebook", icon: Megaphone, title: "Facebook & Instagram", desc: "Posting, messages, Lead Ads and the Ads manager.", status: safe(() => facebookConfigured() && isMetaConnected(tenantId)) },
         { href: "/settings/integrations/whatsapp", icon: MessageCircle, title: "WhatsApp", desc: "Message leads and clients from their conversation.", status: safe(() => isWhatsAppConfigured()) },
         { href: "/settings/email", icon: Mail, title: "Email", desc: "Send from your own Gmail or your own domain.", status: safe(() => isEmailConfiguredForTenant(tenantId)) },
-        { href: "/settings/integrations/stripe", icon: CreditCard, title: "Stripe", desc: "Sell offers from your campaign pages, paid into your own Stripe.", status: safe(() => getStripeConnection(tenantId) !== null) },
+        { href: "/settings/integrations/stripe", icon: CreditCard, title: "Stripe", desc: "Sell offers and gift vouchers online, paid straight into your Stripe.", status: safe(() => getStripeConnection(tenantId) !== null) },
         { href: "/settings/integrations/inbody", icon: Scale, title: "InBody", desc: "Body-composition scans saved to each client and shown in their app.", status: safe(() => isInBodyConnected(tenantId)) },
-        { href: "/settings/voice", icon: PhoneOutgoing, title: "Voice agent", desc: "The AI that phones your new leads." },
-        { href: "/settings/inbox-ai", icon: Bot, title: "Inbox AI", desc: "Automatic replies and how messages are sorted." },
         { href: "/settings/api-keys", icon: KeyRound, title: "API keys", desc: "Let other tools (Zapier, Make, lead forms) send leads in." },
       ],
     },
     {
       title: "Team and account",
-      desc: "Who can log in, and your plan.",
+      desc: "Who can log in, dashboard visibility, and your subscription.",
       items: [
-        { href: "/settings/users", icon: UserCog, title: "Users and permissions", desc: "Staff and admin accounts, invites and passwords." },
+        { href: "/settings/users", icon: UserCog, title: "Users & permissions", desc: "Staff and admin logins, invites and passwords." },
+        { href: "/settings/dashboard", icon: LayoutDashboard, title: "Dashboard widgets", desc: "Which numbers your staff can see on the dashboard." },
         { href: "/settings/billing", icon: CreditCard, title: "Billing", desc: "Your AdonisAgent plan, payment card and invoices." },
-        { href: "/settings/usage", icon: Gauge, title: "AI usage", desc: "What the AI has cost each month, and which campaigns and chats it went on." },
       ],
     },
   ];
@@ -125,7 +141,10 @@ function buildGroups(vocab: ReturnType<typeof getVocab>, tenantId: number): { ti
 const PERSONAL_GROUP = {
   title: "You",
   desc: "Settings for your own login.",
-  items: [{ href: "/settings/notifications", icon: Bell, title: "Notifications", desc: "Which alerts you get, in the app and on your phone or computer." }] as Item[],
+  items: [
+    { href: "/settings/notifications", icon: Bell, title: "Notifications", desc: "Which alerts you get, in the app and on your phone or computer." },
+    { href: "/change-password", icon: Lock, title: "Change password", desc: "Update the password for your own login." },
+  ] as Item[],
 };
 
 export default async function SettingsIndex() {

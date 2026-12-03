@@ -24,7 +24,7 @@ export default async function RequestsPage() {
 
   return (
     <div className="app-page">
-      <PageHeader eyebrow="CMS" title="Website requests" />
+      <PageHeader back={{ href: "/cms", label: "Website" }} eyebrow="Website" title="Website requests" />
 
       {requests.length === 0 ? (
         <EmptyState

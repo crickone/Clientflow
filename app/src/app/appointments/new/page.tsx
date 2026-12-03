@@ -55,8 +55,12 @@ export default async function NewAppointmentPage(props: Props) {
   });
 
   return (
-    <div className="app-page" style={{ maxWidth: 1240 }}>
+    <div className="app-page">
       <PageHeader
+        back={{
+          href: voucher ? `/vouchers/${voucher.code}` : "/appointments",
+          label: voucher ? `Voucher ${voucher.code}` : vocab.bookings,
+        }}
         eyebrow={voucher ? "Voucher redemption" : "Schedule"}
         title={voucher ? "Redeem voucher" : `New ${vocab.booking.toLowerCase()}`}
         subtitle={

@@ -12,11 +12,13 @@ export default async function EditClientPage(
   const id = Number(params.id);
   const client = await getClient(id);
   if (!client) notFound();
+  const fullName = `${client.firstName} ${client.lastName ?? ""}`.trim() || "Client";
   return (
-    <div className="app-page" style={{ maxWidth: 880 }}>
+    <div className="app-page">
       <PageHeader
+        back={{ href: `/clients/${client.id}`, label: fullName }}
         eyebrow="People"
-        title={`Edit ${client.firstName} ${client.lastName}`}
+        title={`Edit ${fullName}`}
       />
       <ClientForm client={client} />
     </div>

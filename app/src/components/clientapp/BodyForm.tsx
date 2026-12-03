@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { setBodyAction } from "@/app/app/actions";
 
@@ -27,7 +28,12 @@ export function BodyForm({ initial, onDone }: { initial: { weightKg: string; hei
         setError(r.error);
         return;
       }
-      onDone?.();
+      if (onDone) {
+        onDone();
+      } else {
+        router.replace("/app/goal");
+      }
+      toast.success("Numbers saved.");
       router.refresh();
     });
   }

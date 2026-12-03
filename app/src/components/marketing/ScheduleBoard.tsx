@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { CalendarClock, Loader2, Mail, Image as ImageIcon, X } from "lucide-react";
+import { CalendarClock, Loader2, Mail, MessageSquare, Newspaper, Image as ImageIcon, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -30,6 +30,19 @@ export interface ScheduledEmailRow {
   scheduledAt: number | null;
 }
 
+export interface ScheduledBlogRow {
+  id: number;
+  title: string;
+  href: string;
+  scheduledFor: number | null;
+}
+
+export interface ScheduledWhatsAppRow {
+  id: number;
+  name: string;
+  sendAt: number | null;
+}
+
 export interface DesignOption {
   id: number;
   name: string;
@@ -50,14 +63,20 @@ function when(ms: number): string {
 export function ScheduleBoard({
   posts,
   emails,
+  blogs = [],
+  whatsapp = [],
   designs,
   postingConnected,
+  googleConnected = false,
   nurtureQueued,
 }: {
   posts: ScheduledPostRow[];
   emails: ScheduledEmailRow[];
+  blogs?: ScheduledBlogRow[];
+  whatsapp?: ScheduledWhatsAppRow[];
   designs: DesignOption[];
   postingConnected: boolean;
+  googleConnected?: boolean;
   nurtureQueued: number;
 }) {
   const router = useRouter();
@@ -66,6 +85,7 @@ export function ScheduleBoard({
   const [at, setAt] = useState("");
   const [facebook, setFacebook] = useState(true);
   const [instagram, setInstagram] = useState(true);
+  const [google, setGoogle] = useState(false);
 
   function book() {
     const d = new Date(at);
@@ -77,7 +97,11 @@ export function ScheduleBoard({
       toast.error("Pick a date and time.");
       return;
     }
-    const channels = [facebook ? "facebook" : null, instagram ? "instagram" : null].filter((c): c is string => !!c);
+    const channels = [
+      facebook ? "facebook" : null,
+      instagram ? "instagram" : null,
+      google ? "google" : null,
+    ].filter((c): c is string => !!c);
     if (channels.length === 0) {
       toast.error("Pick at least one channel.");
       return;
@@ -152,13 +176,18 @@ export function ScheduleBoard({
               <Label htmlFor="sched-at">Date and time</Label>
               <Input id="sched-at" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
             </div>
-            <div style={{ display: "flex", gap: 12, paddingBottom: 10, fontSize: 13, color: "var(--text-secondary)" }}>
+            <div style={{ display: "flex", gap: 12, paddingBottom: 10, fontSize: 13, color: "var(--text-secondary)", flexWrap: "wrap" }}>
               <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <input type="checkbox" checked={facebook} onChange={(e) => setFacebook(e.target.checked)} /> Facebook
               </label>
               <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <input type="checkbox" checked={instagram} onChange={(e) => setInstagram(e.target.checked)} /> Instagram
               </label>
+              {googleConnected && (
+                <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <input type="checkbox" checked={google} onChange={(e) => setGoogle(e.target.checked)} /> Google
+                </label>
+              )}
             </div>
             <Button onClick={book} disabled={pending}>
               {pending ? <Loader2 size={14} className="spin" /> : <CalendarClock size={14} />} Schedule
@@ -208,9 +237,12 @@ export function ScheduleBoard({
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
           <Mail size={16} strokeWidth={1.75} />
           <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>Email sends</strong>
-          <span style={{ marginLeft: "auto", fontSize: 12.5, color: "var(--text-tertiary)" }}>
+          <Link
+            href="/automations"
+            style={{ marginLeft: "auto", fontSize: 12.5, color: "var(--text-secondary)", textDecoration: "underline" }}
+          >
             Nurture sequence: {nurtureQueued} message{nurtureQueued === 1 ? "" : "s"} queued
-          </span>
+          </Link>
         </div>
         {emails.length === 0 ? (
           <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
@@ -235,6 +267,60 @@ export function ScheduleBoard({
                 >
                   <X size={13} /> Cancel
                 </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card style={{ padding: 20 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+          <Newspaper size={16} strokeWidth={1.75} />
+          <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>Scheduled blog posts</strong>
+        </div>
+        {blogs.length === 0 ? (
+          <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
+            No website blog posts scheduled. Schedule a post from{" "}
+            <Link href="/cms" style={{ color: "var(--accent)" }}>Website</Link>.
+          </div>
+        ) : (
+          <div style={{ display: "grid", gap: 8 }}>
+            {blogs.map((b) => (
+              <div key={b.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", flexWrap: "wrap" }}>
+                <div style={{ minWidth: 180, fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>
+                  <Link href={b.href} style={{ color: "inherit", textDecoration: "none" }}>{b.title}</Link>
+                </div>
+                <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+                  {b.scheduledFor ? when(b.scheduledFor) : "no time"}
+                </div>
+                <Badge tone="amber">scheduled</Badge>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card style={{ padding: 20 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+          <MessageSquare size={16} strokeWidth={1.75} />
+          <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>Scheduled WhatsApp broadcasts</strong>
+        </div>
+        {whatsapp.length === 0 ? (
+          <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
+            No WhatsApp broadcasts scheduled. Schedule one under{" "}
+            <Link href="/campaigns/whatsapp" style={{ color: "var(--accent)" }}>WhatsApp broadcasts</Link>.
+          </div>
+        ) : (
+          <div style={{ display: "grid", gap: 8 }}>
+            {whatsapp.map((w) => (
+              <div key={w.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", flexWrap: "wrap" }}>
+                <div style={{ minWidth: 180, fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>
+                  <Link href={`/campaigns/whatsapp/${w.id}`} style={{ color: "inherit", textDecoration: "none" }}>{w.name}</Link>
+                </div>
+                <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+                  {w.sendAt ? when(w.sendAt) : "no time"}
+                </div>
+                <Badge tone="amber">scheduled</Badge>
               </div>
             ))}
           </div>

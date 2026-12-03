@@ -43,15 +43,22 @@ export default async function ContactsPage() {
   return (
     <div className="app-page">
       <PageHeader
-        eyebrow="Email marketing"
-        title="Contacts"
-        subtitle="Your mailing list — import leads and customers, then build campaigns to reach them."
+        eyebrow="Broadcasts & email"
+        title="Email audience"
+        subtitle="Your email mailing list — import subscribers, then send email blasts to them."
         actions={
-          <Link href="/campaigns/contacts/import">
-            <Button size="sm">
-              <Upload size={14} /> Import contacts
-            </Button>
-          </Link>
+          <>
+            <Link href="/contacts">
+              <Button variant="outline" size="sm">
+                All contacts directory
+              </Button>
+            </Link>
+            <Link href="/campaigns/contacts/import">
+              <Button size="sm">
+                <Upload size={14} /> Import subscribers
+              </Button>
+            </Link>
+          </>
         }
       />
 

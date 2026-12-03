@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 
-export function PastDueBanner() {
+export function PastDueBanner({ isAdmin = true }: { isAdmin?: boolean }) {
   return (
     <div
       style={{
@@ -19,10 +19,16 @@ export function PastDueBanner() {
       <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
       <span>
         Your last subscription payment failed — we&apos;ll retry automatically.{" "}
-        <Link href="/settings/billing" style={{ textDecoration: "underline" }}>
-          Check your card
-        </Link>{" "}
-        to avoid interruption.
+        {isAdmin ? (
+          <>
+            <Link href="/settings/billing" style={{ textDecoration: "underline" }}>
+              Check your card
+            </Link>{" "}
+            to avoid interruption.
+          </>
+        ) : (
+          "Ask your account owner to update the billing card to avoid interruption."
+        )}
       </span>
     </div>
   );

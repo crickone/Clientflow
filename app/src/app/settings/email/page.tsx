@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
 import { requireAdminPage, getCurrentMembership } from "@/lib/auth";
 import { getEmailSender, hasEmailApiKey, getEmailProvider } from "@/lib/email";
 import { getGmailConnection, isDriveConnected } from "@/lib/gmail";
@@ -36,11 +34,19 @@ export default async function EmailSettingsPage(
   const sendsAs = imap && routeDomain ? mailgunFromAddress(imap.email, routeDomain) : null;
 
   return (
-    <div className="app-page" style={{ maxWidth: 720 }}>
+    <div className="app-page">
       <PageHeader
         eyebrow="Settings"
         title="Email"
         subtitle="Send staff invites and email your clients — from your own Gmail or your own domain."
+        actions={
+          <Link
+            href="/campaigns/domains"
+            style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+          >
+            Broadcast sending domain
+          </Link>
+        }
       />
 
       <GmailConnectCard

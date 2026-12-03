@@ -30,9 +30,10 @@ export default async function VoucherStorePage() {
   const storeUrl = site ? (site.primaryHost ? `https://${site.primaryHost}/vouchers` : `/site/${site.slug}/vouchers`) : null;
 
   return (
-    <div className="app-page" style={{ maxWidth: 820 }}>
+    <div className="app-page">
       <PageHeader
-        eyebrow="Vouchers"
+        back={{ href: "/vouchers", label: "Gift vouchers" }}
+        eyebrow="Commerce"
         title="Online voucher store"
         subtitle="Sell gift vouchers on your own website. Payments go straight to your Stripe account."
       />

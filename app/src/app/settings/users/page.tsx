@@ -1,5 +1,3 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { desc, eq } from "drizzle-orm";
 
 import { PageHeader } from "@/components/layout/PageHeader";

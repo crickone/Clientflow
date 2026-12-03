@@ -80,8 +80,18 @@ export default async function ClientProfilePage(props: { searchParams: Promise<{
       <Link href="/app/membership">
         <Card style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{m ? m.name : "No active membership"}</div>
-            <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>{m ? `${euros(m.priceCents)} · ${m.status}` : "Ask your coach"}</div>
+            <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{m ? m.name : "Plan & credits"}</div>
+            <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>{m ? `${euros(m.priceCents)} · ${m.status}` : "Membership and session bundles"}</div>
+          </div>
+          <ChevronRight size={18} style={{ color: "var(--text-tertiary)" }} />
+        </Card>
+      </Link>
+
+      <Link href="/app/progress">
+        <Card style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>Progress</div>
+            <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Training consistency, strength trends, scans and recovery</div>
           </div>
           <ChevronRight size={18} style={{ color: "var(--text-tertiary)" }} />
         </Card>

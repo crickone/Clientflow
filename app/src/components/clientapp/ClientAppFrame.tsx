@@ -2,52 +2,114 @@
 
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { BookOpen, CalendarRange, ChevronLeft, Dumbbell, LayoutDashboard, Salad, User, type LucideIcon } from "lucide-react";
+import { BookOpen, CalendarRange, ChevronLeft, Dumbbell, LayoutDashboard, Salad, TrendingUp, User, type LucideIcon } from "lucide-react";
 
 import { Logo } from "@/components/ui/Logo";
 
 type Tab = { href: string; label: string; icon: LucideIcon; exact?: boolean };
-const BASE_TABS: Tab[] = [
-  { href: "/app", label: "Home", icon: LayoutDashboard, exact: true },
-  { href: "/app/timetable", label: "Classes", icon: CalendarRange },
-  { href: "/app/nutrition", label: "Nutrition", icon: Salad },
-  { href: "/app/workouts", label: "Workouts", icon: Dumbbell },
-  { href: "/app/profile", label: "Profile", icon: User },
-];
-/** DIY members of a business with the Programs module on (lib/programs/access.ts). */
-const PROGRAMS_TAB: Tab = { href: "/app/programs", label: "Programs", icon: BookOpen };
 
-function tabsFor(showPrograms: boolean): Tab[] {
-  return showPrograms ? [...BASE_TABS.slice(0, 4), PROGRAMS_TAB, BASE_TABS[4]] : BASE_TABS;
+function buildTabs(opts: {
+  showClasses: boolean;
+  showNutrition: boolean;
+  showWorkouts: boolean;
+  showPrograms: boolean;
+}): Tab[] {
+  const tabs: Tab[] = [{ href: "/app", label: "Home", icon: LayoutDashboard, exact: true }];
+  if (opts.showClasses) {
+    tabs.push({ href: "/app/timetable", label: "Classes", icon: CalendarRange });
+  } else {
+    tabs.push({ href: "/app/progress", label: "Progress", icon: TrendingUp });
+  }
+  if (opts.showNutrition) tabs.push({ href: "/app/nutrition", label: "Nutrition", icon: Salad });
+  if (opts.showWorkouts) tabs.push({ href: "/app/workouts", label: "Workouts", icon: Dumbbell });
+  // Cap bottom bar strictly at 5 tabs: only show Programs as its own tab when
+  // fewer than 4 tabs precede Profile; otherwise it stays accessible inside Workouts.
+  if (opts.showPrograms && tabs.length < 4) {
+    tabs.push({ href: "/app/programs", label: "Programs", icon: BookOpen });
+  }
+  tabs.push({ href: "/app/profile", label: "Profile", icon: User });
+  return tabs;
+}
+
+/** Deterministic parent tab + back destination for every Client App sub-page. */
+function parentHrefFor(pathname: string, hasProgressTab: boolean): string {
+  if (pathname.startsWith("/app/workouts/progress/")) return "/app/progress";
+  if (pathname.startsWith("/app/workouts/")) return "/app/workouts";
+  if (pathname.startsWith("/app/nutrition/")) return "/app/nutrition";
+  if (pathname.startsWith("/app/programs/built/")) return "/app/programs";
+  if (pathname.startsWith("/app/programs/")) return "/app/programs";
+  if (
+    pathname.startsWith("/app/membership") ||
+    pathname.startsWith("/app/receipts") ||
+    pathname.startsWith("/app/concierge") ||
+    pathname.startsWith("/app/cycle") ||
+    pathname.startsWith("/app/goal") ||
+    pathname.startsWith("/app/body")
+  ) {
+    return "/app/profile";
+  }
+  if (pathname.startsWith("/app/progress")) return hasProgressTab ? "/app/progress" : "/app";
+  return "/app";
+}
+
+function activeTabFor(pathname: string, tabs: Tab[]): string | null {
+  const has = (href: string) => tabs.some((t) => t.href === href);
+  if (pathname.startsWith("/app/workouts/progress/")) {
+    return has("/app/progress") ? "/app/progress" : has("/app/workouts") ? "/app/workouts" : null;
+  }
+  if (pathname.startsWith("/app/programs") && !has("/app/programs") && has("/app/workouts")) {
+    return "/app/workouts";
+  }
+  if (
+    pathname.startsWith("/app/membership") ||
+    pathname.startsWith("/app/receipts") ||
+    pathname.startsWith("/app/concierge") ||
+    pathname.startsWith("/app/cycle") ||
+    pathname.startsWith("/app/goal") ||
+    pathname.startsWith("/app/body")
+  ) {
+    return "/app/profile";
+  }
+  const matched = tabs.filter((t) =>
+    t.exact ? pathname === t.href : pathname === t.href || pathname.startsWith(`${t.href}/`),
+  );
+  return matched.sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null;
 }
 
 export function ClientAppFrame({
   logoSrc,
   businessName,
+  showClasses = true,
+  showNutrition = true,
+  showWorkouts = true,
   showPrograms = false,
   children,
 }: {
   logoSrc: string | null;
   businessName: string;
+  showClasses?: boolean;
+  showNutrition?: boolean;
+  showWorkouts?: boolean;
   showPrograms?: boolean;
   children: React.ReactNode;
 }) {
-  const pathname = usePathname();
-  const tabs = tabsFor(showPrograms);
+  const pathname = usePathname() ?? "/app";
+  const tabs = buildTabs({ showClasses, showNutrition, showWorkouts, showPrograms });
   const tabHrefs = new Set(tabs.map((t) => t.href));
+  const activeTabHref = activeTabFor(pathname, tabs);
   const router = useRouter();
-  const isLogin = pathname === "/app/login";
+  const isBareAuth = pathname === "/app/login" || pathname === "/app/reset";
   // The welcome steps (documents to agree to, Welcome Q&A) come before the
   // app: no tabs and no back button until they're done.
   const isWelcome = pathname === "/app/welcome";
   // Sub-page = any /app route that isn't one of the bottom-nav tabs → show a back button.
-  const isSubPage = !isLogin && !isWelcome && !tabHrefs.has(pathname);
+  const isSubPage = !isBareAuth && !isWelcome && !tabHrefs.has(pathname);
 
   // Sign-off can't wait for the next page load: if the gym switches it on or
   // edits a document while the app is open, check again whenever the app
   // comes back to the front or the page changes.
   useEffect(() => {
-    if (isLogin || isWelcome || pathname === "/app/reset") return;
+    if (isBareAuth || isWelcome) return;
     let stopped = false;
     const check = () => {
       if (document.visibilityState !== "visible") return;
@@ -66,11 +128,11 @@ export function ClientAppFrame({
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("focus", check);
     };
-  }, [pathname, isLogin, isWelcome, router]);
+  }, [pathname, isBareAuth, isWelcome, router]);
 
   const goBack = () => {
-    if (window.history.length > 1) router.back();
-    else router.push("/app");
+    const parent = parentHrefFor(pathname, !showClasses);
+    router.push(parent);
   };
 
   return (
@@ -88,7 +150,7 @@ export function ClientAppFrame({
           position: "relative",
         }}
       >
-        {!isLogin && (
+        {!isBareAuth && (
           <header
             style={{
               position: "sticky",
@@ -132,9 +194,9 @@ export function ClientAppFrame({
           </header>
         )}
 
-        <main style={{ flex: 1, padding: isLogin ? 0 : isWelcome ? "16px 16px 32px" : "16px 16px 88px" }}>{children}</main>
+        <main style={{ flex: 1, padding: isBareAuth ? 0 : isWelcome ? "16px 16px 32px" : "16px 16px 88px" }}>{children}</main>
 
-        {!isLogin && !isWelcome && (
+        {!isBareAuth && !isWelcome && (
           <nav
             aria-label="Primary"
             style={{
@@ -150,7 +212,7 @@ export function ClientAppFrame({
             }}
           >
             {tabs.map((t) => {
-              const active = t.exact ? pathname === t.href : pathname.startsWith(t.href);
+              const active = t.href === activeTabHref;
               const Icon = t.icon;
               return (
                 <button

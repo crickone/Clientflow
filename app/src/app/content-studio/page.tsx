@@ -1,4 +1,5 @@
-import { listRecentWork, countByKind } from "@/lib/content-studio/recentWork";
+import { getCurrentMembership } from "@/lib/auth";
+import { listRecentWork, countByKind, type ContentKind } from "@/lib/content-studio/recentWork";
 import { listLibraryAssets } from "@/lib/image/library";
 import { getBrandFontIds } from "@/lib/settings";
 import { getBusinessProfile } from "@/lib/businessProfile";
@@ -8,8 +9,18 @@ import { getDesignSystem } from "@/lib/design/system";
 
 export const dynamic = "force-dynamic";
 
-export default function ContentStudioIndex() {
-  const items = listRecentWork();
+const VALID_TYPES = new Set<ContentKind>(["video", "image", "blog", "ad"]);
+
+export default async function ContentStudioIndex(props: {
+  searchParams?: Promise<{ type?: string }>;
+}) {
+  const sp = await props.searchParams;
+  const isAdmin = getCurrentMembership()?.role === "admin";
+  const initialFilter =
+    sp?.type && VALID_TYPES.has(sp.type as ContentKind)
+      ? (sp.type as ContentKind)
+      : "all";
+  const items = listRecentWork({ isAdmin });
   const counts = countByKind(items);
   const library = listLibraryAssets();
   const brandFonts = getBrandFontIds();
@@ -19,6 +30,7 @@ export default function ContentStudioIndex() {
       items={items}
       counts={counts}
       library={library}
+      initialFilter={initialFilter}
       brand={{
         businessName: bp.businessName,
         website: bp.website,

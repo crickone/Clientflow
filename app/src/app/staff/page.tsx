@@ -1,5 +1,9 @@
+import Link from "next/link";
+
 import { PageHeader } from "@/components/layout/PageHeader";
+import { Button } from "@/components/ui/Button";
 import { requireAdminPage } from "@/lib/auth";
+import { getSchedulingMode } from "@/lib/settings";
 import { listStaff, payrollMetrics, performanceMetrics } from "@/lib/staff";
 import { addDaysIso, todayIso } from "@/lib/timetable";
 import { StaffView } from "@/components/staff/StaffView";
@@ -36,9 +40,31 @@ export default async function StaffPage(props: Props) {
     notes: s.notes,
   }));
 
+  const schedulingMode = getSchedulingMode();
+
   return (
     <div className="app-page">
-      <PageHeader eyebrow="Team" title="Staff" subtitle="Your instructors — roster, payroll and performance." />
+      <PageHeader
+        eyebrow="Team"
+        title="Staff"
+        subtitle="Your team — roster, payroll and performance."
+        actions={
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {schedulingMode === "appointments" && (
+              <Link href="/appointments/rota">
+                <Button variant="outline" size="sm">
+                  Shift rota
+                </Button>
+              </Link>
+            )}
+            <Link href="/settings/users">
+              <Button variant="outline" size="sm">
+                User logins
+              </Button>
+            </Link>
+          </div>
+        }
+      />
       <StaffView
         roster={roster}
         payroll={payrollMetrics(payFrom, payTo)}

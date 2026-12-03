@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useState } from "react";
 import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -173,7 +174,11 @@ export function NewBlogForm({ therapies, videoProjects }: Props) {
                 borderRadius: "var(--radius)",
               }}
             >
-              No video projects yet. Upload one in the Videos tab first.
+              No video projects yet.{" "}
+              <Link href="/content-studio/videos/new" style={{ color: "var(--accent-ink)", textDecoration: "underline" }}>
+                Upload a video
+              </Link>{" "}
+              first.
             </div>
           ) : (
             <select

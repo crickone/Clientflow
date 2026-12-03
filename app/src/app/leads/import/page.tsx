@@ -1,6 +1,4 @@
-import Link from "next/link";
 import { asc } from "drizzle-orm";
-import { ArrowLeft } from "lucide-react";
 
 import { requireAdminPage } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -8,7 +6,6 @@ import { clients, leads } from "@/lib/db/schema";
 import { defaultPipelineId, listPipelines } from "@/lib/pipeline/pipelineRepo";
 import { listStages, resolveEntryStageId } from "@/lib/pipeline/stageRepo";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
 import { LeadImportWizard, type BoardOption } from "@/components/leads/LeadImportWizard";
 
 export const dynamic = "force-dynamic";
@@ -43,16 +40,10 @@ export default async function ImportLeadsPage() {
   return (
     <div className="app-page">
       <PageHeader
+        back={{ href: "/leads", label: "Leads" }}
         eyebrow="Pipeline"
         title="Import leads"
         subtitle="Upload a lead list, match its columns, and pick where the leads go."
-        actions={
-          <Link href="/leads">
-            <Button variant="outline" size="sm">
-              <ArrowLeft size={14} /> Back to leads
-            </Button>
-          </Link>
-        }
       />
       <LeadImportWizard boards={boards} defaultBoardId={defaultPipelineId()} existingLeads={existingLeads} existingClients={existingClients} />
     </div>

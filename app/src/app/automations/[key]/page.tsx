@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { requireUser } from "@/lib/auth";
+import { getCurrentMembership, requireUser } from "@/lib/auth";
 import { getTrigger } from "@/lib/automations";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { LEAD_SEQUENCE_KEYS } from "@/lib/automationModel";
+import { PageHeader } from "@/components/layout/PageHeader";
 import { TriggerEditor } from "@/components/automations/TriggerEditor";
 import { FlowActivity } from "@/components/automations/FlowActivity";
 import type { RunStatus } from "@/lib/leadFlows/activityModel";
@@ -20,6 +21,7 @@ export default async function TriggerDetailPage(props: {
   const params = await props.params;
   const sp = await props.searchParams;
   await requireUser();
+  const isAdmin = getCurrentMembership()?.role === "admin";
   const trigger = getTrigger(params.key);
   if (!trigger) notFound();
   // Lead follow-ups keep a record of everyone who went through them.
@@ -43,7 +45,13 @@ export default async function TriggerDetailPage(props: {
     </Link>
   );
   return (
-    <div className="app-page" style={{ maxWidth: tab === "people" ? 1100 : 960 }}>
+    <div className="app-page">
+      <PageHeader
+        back={{ href: "/automations", label: "Automations" }}
+        eyebrow="Automations"
+        title={trigger.label}
+        subtitle={trigger.description}
+      />
       {hasPeople && (
         <nav aria-label="Automation sections" style={{ display: "flex", gap: 22, borderBottom: "1px solid var(--hairline)", marginBottom: 20 }}>
           {tabLink("messages", "Messages")}
@@ -51,12 +59,13 @@ export default async function TriggerDetailPage(props: {
         </nav>
       )}
       {tab === "people" ? (
-        <>
-          <h1 style={{ margin: "0 0 16px", fontSize: 24 }}>{trigger.label}</h1>
-          <FlowActivity triggerKey={params.key} status={status} />
-        </>
+        <FlowActivity triggerKey={params.key} status={status} />
       ) : (
-        <TriggerEditor initial={trigger} businessName={getBusinessProfile().businessName} />
+        <TriggerEditor
+          initial={trigger}
+          businessName={getBusinessProfile().businessName}
+          isAdmin={isAdmin}
+        />
       )}
     </div>
   );

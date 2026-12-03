@@ -271,7 +271,7 @@ export function BlogEditor({ initial }: { initial: BlogPost }) {
       if (!res.ok || !json.ok) {
         throw new Error(json.error || "Couldn't delete.");
       }
-      router.push("/content-studio/blogs");
+      router.push("/content-studio?type=blog");
       router.refresh();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Couldn't delete.");

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { WorkspaceTabs, type WorkspaceTabItem } from "@/components/layout/WorkspaceTabs";
 
 const NUTRITION_TABS: WorkspaceTabItem[] = [
-  { href: "/nutrition", label: "Plans", exact: true },
+  { href: "/nutrition", label: "Plans" },
   { href: "/nutrition/meals", label: "Meals" },
   { href: "/nutrition/foods", label: "Foods" },
 ];

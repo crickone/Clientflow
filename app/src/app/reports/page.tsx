@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardLabel } from "@/components/ui/Card";
 import { RangePicker } from "@/components/reports/RangePicker";
@@ -53,11 +54,17 @@ export default async function ReportsPage(props: Props) {
   return (
     <div className="app-page">
       <PageHeader
-        eyebrow="Insights"
+        eyebrow="Commerce"
         title="Reports"
         subtitle={range.label}
         actions={
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <Link
+              href="/payments"
+              style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline", marginRight: 4 }}
+            >
+              Payments & receipts
+            </Link>
             <ExportButton label={vocab.bookings} resource="appointments" start={range.start} end={range.end} />
             <ExportButton label={vocab.members} resource="clients" start={range.start} end={range.end} />
             <ExportButton label="Revenue" resource="revenue" start={range.start} end={range.end} />
@@ -191,7 +198,9 @@ export default async function ReportsPage(props: Props) {
                           fontSize: 13,
                         }}
                       >
-                        <span>{c.name}</span>
+                        <Link href={`/clients/${c.clientId}`} className="mdir-name">
+                          {c.name}
+                        </Link>
                         <span style={{ color: "var(--text-secondary)" }}>
                           {c.noShows} no-show{c.noShows === 1 ? "" : "s"} ·{" "}
                           {c.cancellations} cancelled · of {c.total}
@@ -294,7 +303,11 @@ export default async function ReportsPage(props: Props) {
                     <tbody>
                       {pkgUtil.stalled.map((p) => (
                         <tr key={p.packageId}>
-                          <td>{p.clientName}</td>
+                          <td>
+                            <Link href={`/clients/${p.clientId}`} className="mdir-name">
+                              {p.clientName}
+                            </Link>
+                          </td>
                           <td>{p.therapyName}</td>
                           <td>{p.packageName}</td>
                           <td className="dt-num">

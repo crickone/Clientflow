@@ -34,7 +34,7 @@ export function CheckinForm({ questions }: { questions: QuestionInput[] }) {
         setError(r.error);
         return;
       }
-      router.push("/app/checkin?sent=1");
+      router.replace("/app/checkin?sent=1");
       router.refresh();
     });
   }

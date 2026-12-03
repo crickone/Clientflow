@@ -123,8 +123,11 @@ const isGroup = (e: NavEntry): e is NavGroup => "children" in e;
 
 /** True if `item`'s href matches (or is the route family of) the current path. */
 function isActiveLink(item: NavLink, pathname: string | null): boolean {
-  if (item.href === "/dashboard") return pathname === "/dashboard" || pathname === "/";
-  return item.exact ? pathname === item.href : !!pathname?.startsWith(item.href);
+  if (!pathname) return false;
+  if (item.href === "/dashboard") return pathname === "/dashboard" || pathname === "/" || pathname.startsWith("/dashboard/");
+  if (item.href === "/marketing/calendar") return pathname.startsWith("/marketing/calendar") || pathname.startsWith("/marketing/schedule");
+  if (item.href === "/adonis") return pathname.startsWith("/adonis") || pathname.startsWith("/agents");
+  return item.exact ? pathname === item.href : pathname.startsWith(item.href);
 }
 
 /** True if any link anywhere under `group` — at any nesting depth — is the active route. */

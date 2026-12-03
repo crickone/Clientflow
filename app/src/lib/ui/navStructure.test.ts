@@ -57,8 +57,33 @@ for (const required of [
   "/workout/library",
   "/forms/checkin",
   "/forms/habits",
+  "/adonis?tab=queue",
+  "/agents",
+  "/marketing/schedule",
+  "/automations/sent",
+  "/appointments/rota",
+  "/change-password",
 ]) {
   assert.ok(cmdHrefs.has(required), `Cmd+K missing sub-route ${required}`);
 }
+
+// 5. Non-admin staff can reach Settings (for their own Notifications / Change password).
+const staffCmds = buildCommands(
+  [ADONIS_LINK_DEF, DASHBOARD_LINK_DEF, ...NAV_TOP_DEFS, ...NAV_GROUP_DEFS, ...PALETTE_SUB_GROUP_DEFS],
+  { isAdmin: false, mode: "appointments", tenantSlug: "optimal-health", pathAllowed: () => true },
+);
+const staffHrefs = new Set(staffCmds.map((c) => c.href));
+assert.ok(staffHrefs.has("/settings"), "Staff must be able to reach /settings");
+assert.ok(staffHrefs.has("/change-password"), "Staff must be able to reach /change-password");
+assert.ok(!staffHrefs.has("/agents"), "Non-admin staff must not see admin-only /agents");
+
+// 6. Mode-gating separates clinic bundles (/packages) from gym package plans (/session-packages).
+const gymCmds = buildCommands(
+  [ADONIS_LINK_DEF, DASHBOARD_LINK_DEF, ...NAV_TOP_DEFS, ...NAV_GROUP_DEFS, ...PALETTE_SUB_GROUP_DEFS],
+  { isAdmin: true, mode: "timetable", tenantSlug: "gym-test", pathAllowed: () => true },
+);
+const gymHrefs = new Set(gymCmds.map((c) => c.href));
+assert.ok(cmdHrefs.has("/packages") && !cmdHrefs.has("/session-packages"), "Clinic mode shows /packages only");
+assert.ok(gymHrefs.has("/session-packages") && !gymHrefs.has("/packages"), "Gym mode shows /session-packages only");
 
 console.log("navStructure.test.ts: all checks passed.");

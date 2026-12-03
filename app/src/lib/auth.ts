@@ -281,6 +281,7 @@ export async function requirePlatformAdmin(): Promise<User> {
 export async function requireAdminPage(): Promise<User> {
   const user = await getSessionUser();
   if (!user) redirect("/login");
+  if (user.mustChangePassword) redirect("/change-password");
   const m = getCurrentMembership();
   if (!m) redirect("/select-account");
   if (m.role !== "admin") redirect("/dashboard");

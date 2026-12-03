@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -142,6 +143,20 @@ export function ChangePasswordForm({ forced }: { forced: boolean }) {
           <Button type="submit" loading={busy} style={{ marginTop: 6 }}>
             {busy ? "Saving…" : "Update password"}
           </Button>
+          {!forced && (
+            <Link
+              href="/settings"
+              style={{
+                textAlign: "center",
+                fontSize: 13,
+                color: "var(--text-secondary)",
+                textDecoration: "none",
+                marginTop: 4,
+              }}
+            >
+              Cancel and return to Settings
+            </Link>
+          )}
         </form>
       </div>
     </div>

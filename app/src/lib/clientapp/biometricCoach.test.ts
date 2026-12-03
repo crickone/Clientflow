@@ -58,4 +58,25 @@ for (const c of [...lowWithPkg, ...peak]) {
   assert.equal(checkClinicalGuardrail(`${c.title} ${c.body}`).flagged, false);
 }
 
+// 5. Clinic (appointments) mode routes package cues to /app/membership, never class-only /app/timetable
+const clinicCues = buildBiometricRecommendations({
+  todayIso: "2026-12-02",
+  hasBookedToday: false,
+  schedulingMode: "appointments",
+  readiness: {
+    score: 48,
+    band: "recover",
+    label: "Prioritise recovery",
+    cue: "Lighter recovery signal today.",
+    source: "device",
+    day: "2026-12-02",
+    metrics: { sleep: "5h 40m", hrvMs: 39 },
+  },
+  packages: [
+    { id: 7, name: "Infrared Sauna 5-Pack", remainingSessions: 3, totalSessions: 5, expiryDate: "2026-12-10" },
+  ],
+});
+assert.equal(clinicCues.length, 2);
+assert.ok(clinicCues.every((c) => c.href === "/app/membership"), "Clinic package cues must not link to class-only /app/timetable");
+
 console.log("biometricCoach.test.ts: all checks passed.");

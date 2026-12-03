@@ -1,5 +1,3 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { BlockManager } from "@/components/settings/BlockEditor";
 import { db } from "@/lib/db";

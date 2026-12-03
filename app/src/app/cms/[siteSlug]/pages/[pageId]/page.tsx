@@ -78,7 +78,11 @@ export default async function EditPagePage(
 
   return (
     <div className="app-page">
-      <PageHeader eyebrow={`CMS · ${site.name} · Pages`} title={page.title || page.path} />
+      <PageHeader
+        back={{ href: `/cms/${site.slug}/pages`, label: "Pages" }}
+        eyebrow={`Website · ${site.name} · Pages`}
+        title={page.title || page.path}
+      />
       <PageEditor
         siteSlug={site.slug}
         page={{

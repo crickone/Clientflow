@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CircleCheck } from "lucide-react";
 
@@ -44,9 +45,9 @@ export default async function CheckinPage(props: { searchParams: Promise<{ sent?
           <div style={{ display: "grid", gap: 4 }}>
             <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{searchParams.sent ? "Check-in sent" : "Done for this week"}</div>
             <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>Your next check-in is due {longDay(c.next)}.</div>
-            <a href="/app/checkin?again=1" style={{ fontSize: 13, color: "var(--accent-ink)", fontWeight: 500, marginTop: 4 }}>
+            <Link href="/app/checkin?again=1" style={{ fontSize: 13, color: "var(--accent-ink)", fontWeight: 500, marginTop: 4 }}>
               Send another
-            </a>
+            </Link>
           </div>
         </Card>
       )}

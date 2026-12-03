@@ -26,6 +26,7 @@ import {
   type DirectoryPlan,
   type DirectoryVisit,
 } from "@/lib/clients/directoryModel";
+import { getCurrentMembership } from "@/lib/auth";
 import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
 
@@ -75,6 +76,7 @@ export default async function ClientsPage(props: Props) {
       ? [...filtered].sort((a, b) => (churnMap.get(b.id)?.score ?? 0) - (churnMap.get(a.id)?.score ?? 0))
       : filtered;
   const addLabel = `Add ${vocab.member.toLowerCase()}`;
+  const isAdmin = getCurrentMembership()?.role === "admin";
 
   return (
     <div className="app-page">
@@ -89,7 +91,7 @@ export default async function ClientsPage(props: Props) {
             </div>
           )}
         </div>
-        <ClientsToolbar addLabel={addLabel} />
+        <ClientsToolbar addLabel={addLabel} isAdmin={isAdmin} />
       </header>
 
       <div className="mdir-bar">

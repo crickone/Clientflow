@@ -20,7 +20,15 @@ const dateFmt = new Intl.DateTimeFormat("en-IE", { day: "numeric", month: "short
  * own page keeps it here under Saved. Each card shows the versions it holds,
  * so the three angles can be told apart without opening it.
  */
-export function AdLibrary({ ads: initial, isAdmin }: { ads: AdCreativeView[]; isAdmin: boolean }) {
+export function AdLibrary({
+  ads: initial,
+  isAdmin,
+  targetCampaignId = null,
+}: {
+  ads: AdCreativeView[];
+  isAdmin: boolean;
+  targetCampaignId?: number | null;
+}) {
   const [ads, setAds] = useState(initial);
   const saved = useMemo(() => ads.filter((a) => a.savedAt != null).sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0)), [ads]);
   const [tab, setTab] = useState<Tab>(saved.length > 0 ? "saved" : "all");
@@ -43,11 +51,20 @@ export function AdLibrary({ ads: initial, isAdmin }: { ads: AdCreativeView[]; is
           <h1 className="nc-title">Ad library</h1>
           <p className="adl-sub">Ads you saved to come back to, and every ad you have made.</p>
         </div>
-        <Link href="/content-studio/ads/new">
-          <Button>
-            <Plus size={15} /> New ad
-          </Button>
-        </Link>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          {isAdmin && (
+            <Link href={targetCampaignId ? `/marketing/ads/${targetCampaignId}` : "/marketing/ads"}>
+              <Button variant="outline">
+                {targetCampaignId ? "Back to ad campaign" : "Ad campaigns"}
+              </Button>
+            </Link>
+          )}
+          <Link href="/content-studio/ads/new">
+            <Button>
+              <Plus size={15} /> New ad
+            </Button>
+          </Link>
+        </div>
       </header>
 
       <div className="cs-filter" role="tablist" aria-label="Which ads">
@@ -87,7 +104,13 @@ export function AdLibrary({ ads: initial, isAdmin }: { ads: AdCreativeView[]; is
       ) : (
         <div className="adl-grid">
           {shown.map((ad) => (
-            <AdCard key={ad.id} ad={ad} isAdmin={isAdmin} onToggle={() => toggle(ad)} />
+            <AdCard
+              key={ad.id}
+              ad={ad}
+              isAdmin={isAdmin}
+              targetCampaignId={targetCampaignId}
+              onToggle={() => toggle(ad)}
+            />
           ))}
         </div>
       )}
@@ -95,7 +118,17 @@ export function AdLibrary({ ads: initial, isAdmin }: { ads: AdCreativeView[]; is
   );
 }
 
-function AdCard({ ad, isAdmin, onToggle }: { ad: AdCreativeView; isAdmin: boolean; onToggle: () => void }) {
+function AdCard({
+  ad,
+  isAdmin,
+  targetCampaignId,
+  onToggle,
+}: {
+  ad: AdCreativeView;
+  isAdmin: boolean;
+  targetCampaignId: number | null;
+  onToggle: () => void;
+}) {
   const feeds = ad.versions.map((v) => v.images["4:5"]?.renderFilename ?? null);
   const [shown, setShown] = useState(0);
   const lead = feeds[shown] ?? feeds.find(Boolean) ?? null;
@@ -153,8 +186,11 @@ function AdCard({ ad, isAdmin, onToggle }: { ad: AdCreativeView; isAdmin: boolea
           {AD_GOAL_LABEL[ad.brief.goal]} · {dateFmt.format(new Date(ad.updatedAt))}
         </div>
         {ready && isAdmin && (
-          <Link href={`/marketing/ads/use/${ad.id}`} className="adl-use">
-            <Megaphone size={14} /> Use in a campaign
+          <Link
+            href={`/marketing/ads/use/${ad.id}${targetCampaignId ? `?targetCampaignId=${targetCampaignId}` : ""}`}
+            className="adl-use"
+          >
+            <Megaphone size={14} /> {targetCampaignId ? "Add to campaign" : "Use in a campaign"}
           </Link>
         )}
       </div>

@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 
 import { requireAdminPage, getCurrentMembership } from "@/lib/auth";
 import { getBilling, listInvoices, type BillingStatus, type InvoiceRow } from "@/lib/billing/engine";
@@ -31,8 +30,18 @@ const STATUS_COLOR: Record<BillingStatus, string> = {
   cancelled: "var(--text-tertiary)",
 };
 
-export default async function BillingSettingsPage() {
+const RETURN_NOTICE: Record<string, string> = {
+  missing: "We could not find that payment session. Please try updating your card again.",
+  failed: "Card verification did not complete. Your previous billing settings were left unchanged — please try again.",
+  error: "Something went wrong confirming your card with Stripe. Please try again or contact support.",
+};
+
+export default async function BillingSettingsPage(props: {
+  searchParams: Promise<{ billing?: string }>;
+}) {
   await requireAdminPage();
+  const sp = await props.searchParams;
+  const returnError = sp.billing ? RETURN_NOTICE[sp.billing] ?? null : null;
   const tenantId = getCurrentMembership()!.tenant.id;
   const b = getBilling(tenantId);
   const invoices = b ? listInvoices(tenantId) : [];
@@ -53,12 +62,33 @@ export default async function BillingSettingsPage() {
   }
 
   return (
-    <div className="app-page" style={{ maxWidth: 900 }}>
+    <div className="app-page">
       <PageHeader
-        eyebrow="Configure"
+        eyebrow="Settings"
         title="Billing"
         subtitle="Your AdonisAgent subscription, payment card, and invoices."
       />
+
+      {returnError && (
+        <div
+          role="alert"
+          style={{
+            display: "flex",
+            gap: 10,
+            alignItems: "flex-start",
+            padding: "12px 16px",
+            marginBottom: 16,
+            borderRadius: "var(--radius)",
+            border: "1px solid rgba(220,38,38,.35)",
+            background: "rgba(220,38,38,.08)",
+            color: "var(--text-primary)",
+            fontSize: 13.5,
+          }}
+        >
+          <AlertTriangle size={16} style={{ color: "#dc2626", flexShrink: 0, marginTop: 2 }} />
+          <span>{returnError}</span>
+        </div>
+      )}
 
       {!b || b.billingExempt ? (
         <Card style={{ padding: 28 }}>

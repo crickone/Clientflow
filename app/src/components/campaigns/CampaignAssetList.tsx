@@ -1399,9 +1399,9 @@ function AdAssetPreview({
               </Button>
             </Link>
           )}
-          <Link href="/marketing/ads">
+          <Link href={creative ? `/marketing/ads/use/${creative.id}?campaignId=${campaignId}` : "/marketing/ads"}>
             <Button variant="ghost" size="sm">
-              <ExternalLink size={13} /> Open Ads
+              <ExternalLink size={13} /> {creative ? "Run these ads" : "Open Ads"}
             </Button>
           </Link>
           <CopyAssetButton text={copyPayload} label="Copy ad copy" />

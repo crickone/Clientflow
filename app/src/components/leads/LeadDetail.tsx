@@ -83,12 +83,31 @@ interface Props {
   activity: { events: ActivityEvent[]; purchases: LeadPurchase[]; paidEur: number | null };
   /** Extra cards for the side column (linked records, GoHighLevel). */
   extras?: ReactNode;
+  /** Venue scheduling mode — hides 1-to-1 /appointments/new CTA on timetable gyms. */
+  schedulingMode?: "appointments" | "timetable";
+  /** Trigger an AI draft on open (from Kanban quick action `?draft=1`). */
+  initialDraft?: boolean;
+  /** Preselect a reply channel and focus the box (from `?reply=whatsapp`). */
+  initialChannel?: "whatsapp" | "email" | "note";
 }
 
 type Channel = "whatsapp" | "email" | "note";
 type FeedEntry = { id: number; at: number; msg: LeadMessage | null; formNote?: string };
 
-export function LeadDetail({ lead: initialLead, messages: initialMessages, stages, voice, staff, flow, calls, activity, extras }: Props) {
+export function LeadDetail({
+  lead: initialLead,
+  messages: initialMessages,
+  stages,
+  voice,
+  staff,
+  flow,
+  calls,
+  activity,
+  extras,
+  schedulingMode = "appointments",
+  initialDraft = false,
+  initialChannel,
+}: Props) {
   const [lead, setLead] = useState(initialLead);
   // A router.refresh() (e.g. after a call moves the lead) hands in a new prop: adopt it.
   useEffect(() => {
@@ -331,12 +350,15 @@ export function LeadDetail({ lead: initialLead, messages: initialMessages, stage
 
   // ── the message box ──
   const channels: Channel[] = [...(lead.phone ? (["whatsapp"] as const) : []), ...(lead.email ? (["email"] as const) : []), "note"];
-  const [channel, setChannel] = useState<Channel>(channels[0]);
+  const [channel, setChannel] = useState<Channel>(() =>
+    initialChannel && channels.includes(initialChannel) ? initialChannel : channels[0],
+  );
   const [text, setText] = useState("");
   const [draftId, setDraftId] = useState<number | null>(null);
   const aiDraftRef = useRef<string | null>(null);
   const [filter, setFilter] = useState<ActivityFilter>("all");
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  const didInitialIntentRef = useRef(false);
   // Set the moment a send starts, before `pending` re-renders, so a second
   // Cmd+Enter can't send the text and files twice.
   const sendingRef = useRef(false);
@@ -364,6 +386,18 @@ export function LeadDetail({ lead: initialLead, messages: initialMessages, stage
       setDrafting(false);
     }
   }
+
+  // Honour Kanban quick actions (`?draft=1` / `?reply=whatsapp`) once on mount.
+  useEffect(() => {
+    if (didInitialIntentRef.current) return;
+    didInitialIntentRef.current = true;
+    if (initialDraft) {
+      void draftIntoBox();
+    } else if (initialChannel) {
+      boxRef.current?.focus();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function sendFromBox() {
     if (pending || sendingRef.current) return;
@@ -526,7 +560,10 @@ export function LeadDetail({ lead: initialLead, messages: initialMessages, stage
   }
 
   const sessionsToBook = activity.purchases.reduce((n, p) => n + Math.max(0, p.sessionsLeft), 0);
-  const bookHref = lead.clientId ? `/appointments/new?client=${lead.clientId}` : null;
+  const bookHref =
+    lead.clientId && schedulingMode === "appointments"
+      ? `/appointments/new?client=${lead.clientId}`
+      : null;
   const arrivalShort = arrival ? withoutAdNumber(arrival) : null;
   const originLine = [SOURCE_NAME[lead.source] ?? lead.source, lead.campaign, arrivalShort && arrivalShort !== "No record of how they arrived" ? `from ${arrivalShort}` : null]
     .filter(Boolean)

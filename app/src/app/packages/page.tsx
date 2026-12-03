@@ -53,13 +53,13 @@ export default async function PackagesPage(props: Props) {
   return (
     <div className="app-page">
       <PageHeader
-        eyebrow={vocab.plans}
+        eyebrow="Commerce"
         title="Session bundles"
         actions={
           <Link href="/packages/new">
             <Button>
               <Plus size={15} />
-              Sell {vocab.plan.toLowerCase()}
+              Sell bundle
             </Button>
           </Link>
         }
@@ -104,13 +104,13 @@ export default async function PackagesPage(props: Props) {
       {list.length === 0 ? (
         <EmptyState
           icon={<PackageIcon size={32} strokeWidth={1.4} />}
-          title={`No ${vocab.plans.toLowerCase()} here`}
-          message={`Switch tabs to see other states, or sell a new ${vocab.plan.toLowerCase()}.`}
+          title="No session bundles here"
+          message="Switch tabs to see other states, or sell a new session bundle."
           action={
             <Link href="/packages/new">
               <Button>
                 <Plus size={15} />
-                Sell {vocab.plan.toLowerCase()}
+                Sell bundle
               </Button>
             </Link>
           }

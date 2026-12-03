@@ -14,6 +14,7 @@ import type { LeadMessage } from "@/lib/db/schema";
 import { conversationThread } from "@/lib/conversation";
 import { leadActivity } from "@/lib/leadActivity";
 import { listStages } from "@/lib/pipeline/stageRepo";
+import { getSchedulingMode } from "@/lib/settings";
 import { voiceAvailability } from "@/lib/voice/dial";
 
 export const dynamic = "force-dynamic";
@@ -21,9 +22,11 @@ export const dynamic = "force-dynamic";
 export default async function LeadDetailPage(
   props: {
     params: Promise<{ id: string }>;
+    searchParams: Promise<{ draft?: string; reply?: string }>;
   }
 ) {
   const params = await props.params;
+  const sp = await props.searchParams;
   const id = Number(params.id);
   const lead = getLead(id);
   if (!lead) notFound();
@@ -63,6 +66,9 @@ export default async function LeadDetailPage(
         flow={flow}
         calls={calls}
         activity={activity}
+        schedulingMode={getSchedulingMode()}
+        initialDraft={sp.draft === "1"}
+        initialChannel={sp.reply === "whatsapp" ? "whatsapp" : undefined}
         extras={
           <>
             {showLinks && personLinks && <PersonLinksCard linked={personLinks.linked} reviews={personLinks.reviews} />}

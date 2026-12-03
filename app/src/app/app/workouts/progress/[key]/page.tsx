@@ -16,7 +16,13 @@ function when(ms: number) {
 export default async function LiftDetailPage(props: { params: Promise<{ key: string }> }) {
   const params = await props.params;
   const { clientId } = requireClientPage();
-  const lift = liftProgress(clientId, decodeURIComponent(params.key));
+  let decodedKey: string;
+  try {
+    decodedKey = decodeURIComponent(params.key);
+  } catch {
+    notFound();
+  }
+  const lift = liftProgress(clientId, decodedKey);
   if (!lift || lift.points.length === 0) notFound();
   const best = lift.points.reduce((a, b) => (b.e1rm > a.e1rm ? b : a));
   const latest = lift.points[lift.points.length - 1];

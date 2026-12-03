@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
 import { requireAdminPage } from "@/lib/auth";
 import { getCurrentTenantDb } from "@/lib/db/tenant";
 import { describeFlow, getCallFlow } from "@/lib/voice/flow";
@@ -32,17 +30,17 @@ export default async function CallFlowPage() {
   });
 
   return (
-    <div className="app-page" style={{ maxWidth: 780 }}>
+    <div className="app-page">
       <PageHeader
-        eyebrow="Voice agent"
+        eyebrow="Settings · Voice agent"
         title="Call flow"
         subtitle="What happens when a new lead arrives. Click any step to change it."
         actions={
-          <Link href="/settings/voice">
-            <Button variant="outline">
-              <ArrowLeft size={15} />
-              Voice agent
-            </Button>
+          <Link
+            href="/settings/lead-follow-ups"
+            style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+          >
+            Message sending hours
           </Link>
         }
       />

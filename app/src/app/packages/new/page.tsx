@@ -3,8 +3,6 @@ import { SellPackageForm } from "@/components/packages/SellPackageForm";
 import { db } from "@/lib/db";
 import { clients, packageTemplates, therapies } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { getVenueType } from "@/lib/settings";
-import { getVocab } from "@/lib/vocabulary";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +12,6 @@ export default async function NewPackagePage(
   }
 ) {
   const searchParams = await props.searchParams;
-  const vocab = getVocab(getVenueType());
   const therapyList = db
     .select()
     .from(therapies)
@@ -27,8 +24,12 @@ export default async function NewPackagePage(
     .where(eq(packageTemplates.isActive, true))
     .all();
   return (
-    <div className="app-page" style={{ maxWidth: 880 }}>
-      <PageHeader eyebrow={vocab.plans} title={`Sell ${vocab.plan.toLowerCase()}`} />
+    <div className="app-page">
+      <PageHeader
+        back={{ href: "/packages", label: "Session bundles" }}
+        eyebrow="Commerce"
+        title="Sell session bundle"
+      />
       <SellPackageForm
         clients={clientList}
         therapies={therapyList}

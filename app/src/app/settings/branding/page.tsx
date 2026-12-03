@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
 import { requireAdminPage } from "@/lib/auth";
 import { getBrandingLogoFilename, getBrandFontIds, getBrandImageStyle } from "@/lib/settings";
 import { resolveLogoPath } from "@/lib/branding";
@@ -21,11 +19,21 @@ export default async function BrandingSettingsPage() {
   const imageStyleDefault = defaultImageStyle(getBusinessProfile());
 
   return (
-    <div className="app-page" style={{ maxWidth: 720 }}>
+    <div className="app-page">
       <PageHeader
         eyebrow="Settings"
         title="Branding"
         subtitle="Your business logo, content fonts, and the AI image style used for AI-generated post imagery."
+        actions={
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
+            <Link href="/settings/design" style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}>
+              Design direction
+            </Link>
+            <Link href="/my-app" style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}>
+              Brand accent & Client app
+            </Link>
+          </div>
+        }
       />
       <BrandingForm
         hasLogo={hasLogo}

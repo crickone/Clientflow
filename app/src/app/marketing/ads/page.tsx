@@ -56,19 +56,24 @@ export default async function AdsPage(props: { searchParams?: Promise<{ range?: 
   const accountHasCampaigns = Boolean(overview?.accounts.some((a) => a.campaigns.length > 0 || a.quiet > 0 || a.error));
 
   return (
-    <div className="app-page" style={{ maxWidth: 1100 }}>
+    <div className="app-page">
       <PageHeader
         eyebrow="Marketing"
         title="Ads"
         subtitle="Facebook and Instagram ads on your own ad account. Meta bills your ad account directly; nothing goes live until you launch it."
         actions={
-          ready ? (
-            <Link href="/marketing/ads/new">
-              <Button>
-                <Plus size={15} /> New campaign
-              </Button>
+          <>
+            <Link href="/content-studio/ads">
+              <Button variant="outline">Ad creative library</Button>
             </Link>
-          ) : null
+            {ready ? (
+              <Link href="/marketing/ads/new">
+                <Button>
+                  <Plus size={15} /> New ad campaign
+                </Button>
+              </Link>
+            ) : null}
+          </>
         }
       />
       {!ready ? (

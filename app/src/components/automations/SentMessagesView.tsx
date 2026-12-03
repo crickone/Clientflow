@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 
 import { Input } from "@/components/ui/Input";
-import { AutomationsTabs } from "@/components/automations/TriggerListView";
 
 interface SentRow {
   id: number;
@@ -39,7 +38,6 @@ export function SentMessagesView({ sent }: { sent: SentRow[] }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <AutomationsTabs active="sent" />
       <div style={{ maxWidth: 280 }}>
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" />
       </div>

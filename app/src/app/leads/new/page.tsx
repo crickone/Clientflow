@@ -17,8 +17,9 @@ export default function NewLeadPage() {
     .all();
 
   return (
-    <div className="app-page" style={{ maxWidth: 720 }}>
+    <div className="app-page">
       <PageHeader
+        back={{ href: "/leads", label: "Leads" }}
         eyebrow="Pipeline"
         title="Add lead"
         subtitle="Use this for walk-up enquiries or to manually enter leads from elsewhere."

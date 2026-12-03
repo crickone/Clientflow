@@ -19,7 +19,15 @@ import { getClientSession, getCurrentClient } from "@/lib/clientAuth";
 import { memberSeesPrograms } from "@/lib/programs/access";
 import type { SidebarAccount } from "@/components/layout/Sidebar";
 import { resolveCurrentTenant } from "@/lib/db/tenant";
-import { getTheme, getThemeForTenant, getVenueType, getSchedulingMode, getFeatureFlags } from "@/lib/settings";
+import {
+  getTheme,
+  getThemeForTenant,
+  getVenueType,
+  getSchedulingMode,
+  getSchedulingModeForTenant,
+  getFeatureFlags,
+  getFeatureFlagsForTenant,
+} from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
 import {
   DEFAULT_HEADING_FONT,
@@ -44,7 +52,7 @@ import { FacebookProblemBanner } from "@/components/settings/FacebookProblemBann
 import { connectionProblems } from "@/lib/facebook/health";
 import { stuckLeadCounts } from "@/lib/facebook/leadQueue";
 import { noteModuleVisit } from "@/lib/analytics/moduleUsage";
-import { pathAllowed, type FeatureFlags } from "@/lib/features";
+import { isModuleOn, pathAllowed, type FeatureFlags } from "@/lib/features";
 import { ImpersonationBanner } from "@/components/layout/ImpersonationBanner";
 import { TenantTabGuard } from "@/components/layout/TenantTabGuard";
 import { UpdateWatcher } from "@/components/system/UpdateWatcher";
@@ -223,7 +231,8 @@ export default async function RootLayout({
     // activated, members see a friendly "paused" screen instead of the app.
     // /app/login stays reachable so login never loops; past_due keeps access
     // (only the owner is nudged, via the staff-side banner).
-    if (pathname !== "/app/login") {
+    const isBareClientAuth = pathname === "/app/login" || pathname === "/app/reset";
+    if (!isBareClientAuth) {
       const clientSession = getClientSession();
       if (clientSession) {
         const cBilling = getBilling(clientSession.tenantId);
@@ -268,9 +277,53 @@ export default async function RootLayout({
         }
       }
     }
-    // The Programs tab: DIY members of a business with the module on.
+    // The Programs tab + tenant module flags & scheduling mode for the Client App.
     let showPrograms = false;
-    if (pathname !== "/app/login") {
+    let showClasses = true;
+    let showNutrition = true;
+    let showWorkouts = true;
+    if (!isBareClientAuth) {
+      const clientSession = getClientSession();
+      if (clientSession) {
+        const cFlags = getFeatureFlagsForTenant(clientSession.tenantId);
+        if (!isModuleOn(cFlags, "client_app")) {
+          return (
+            <html lang="en" className={FONT_VARS}>
+              {appHead}
+              <body>
+                <style id="tenant-theme" dangerouslySetInnerHTML={{ __html: clientThemeStyle }} />
+                <div
+                  style={{
+                    minHeight: "100dvh",
+                    display: "grid",
+                    placeItems: "center",
+                    padding: "24px",
+                    textAlign: "center",
+                    fontFamily: "var(--font-body), system-ui, sans-serif",
+                  }}
+                >
+                  <div style={{ maxWidth: 340 }}>
+                    <h1 style={{ fontSize: 20, margin: "0 0 8px", fontFamily: "var(--font-heading), sans-serif" }}>
+                      {clientBusiness || "Client app"} is unavailable
+                    </h1>
+                    <p style={{ color: "var(--text-secondary)", fontSize: 14.5, lineHeight: 1.55, margin: 0 }}>
+                      The member app is currently switched off for this business. Please contact{" "}
+                      {clientBusiness || "the team"} directly if you need help.
+                    </p>
+                  </div>
+                </div>
+              </body>
+            </html>
+          );
+        }
+        const cMode = getSchedulingModeForTenant(clientSession.tenantId);
+        showClasses = isModuleOn(cFlags, "timetable") && cMode === "timetable";
+        showNutrition = isModuleOn(cFlags, "nutrition");
+        showWorkouts = isModuleOn(cFlags, "workout");
+        if (pathname.startsWith("/app/timetable") && !showClasses) redirect("/app");
+        if (pathname.startsWith("/app/nutrition") && !showNutrition) redirect("/app");
+        if (pathname.startsWith("/app/workouts") && !showWorkouts) redirect("/app");
+      }
       try {
         showPrograms = memberSeesPrograms(getCurrentClient());
       } catch (err) {
@@ -286,7 +339,14 @@ export default async function RootLayout({
           <MotionRoot>
             <SpotlightTracker />
             <ConfirmProvider>
-              <ClientAppFrame logoSrc={clientLogo} businessName={clientBusiness} showPrograms={showPrograms}>
+              <ClientAppFrame
+                logoSrc={clientLogo}
+                businessName={clientBusiness}
+                showClasses={showClasses}
+                showNutrition={showNutrition}
+                showWorkouts={showWorkouts}
+                showPrograms={showPrograms}
+              >
                 {children}
               </ClientAppFrame>
             </ConfirmProvider>
@@ -331,7 +391,7 @@ export default async function RootLayout({
         const onExempt =
           bare ||
           pathname.startsWith("/billing") ||
-          pathname.startsWith("/dev/pay") ||
+          (process.env.NODE_ENV !== "production" && pathname.startsWith("/dev/pay")) ||
           pathname.startsWith("/api/");
         if (!onExempt && billing.status === "pending_payment") redirect("/billing/activate");
         if (!onExempt && billing.status === "suspended") redirect("/billing/suspended");
@@ -480,7 +540,7 @@ export default async function RootLayout({
                     reason={current.impersonation.reason}
                   />
                 ) : null}
-                {showPastDue ? <PastDueBanner /> : null}
+                {showPastDue ? <PastDueBanner isAdmin={current?.role === "admin"} /> : null}
                 {facebookProblem ? <FacebookProblemBanner {...facebookProblem} /> : null}
                 {children}
               </AppShell>

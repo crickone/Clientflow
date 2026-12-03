@@ -1,5 +1,5 @@
 import { PageHeader } from "@/components/layout/PageHeader";
-import { getCurrentMembership } from "@/lib/auth";
+import { requireAdminPage } from "@/lib/auth";
 import { getSetupSummary } from "@/lib/setup/steps";
 import { getVenueType, getSchedulingMode } from "@/lib/settings";
 import { getBusinessProfile } from "@/lib/businessProfile";
@@ -7,9 +7,10 @@ import { SetupChecklist } from "@/components/setup/SetupChecklist";
 
 export const dynamic = "force-dynamic";
 
-export default function SetupPage() {
+export default async function SetupPage() {
+  await requireAdminPage();
   const summary = getSetupSummary();
-  const isAdmin = getCurrentMembership()?.role === "admin";
+  const isAdmin = true;
   const profile = getBusinessProfile();
 
   return (

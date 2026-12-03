@@ -9,7 +9,8 @@ export default async function AddSitePage() {
   return (
     <div className="app-page">
       <PageHeader
-        eyebrow="CMS"
+        back={{ href: "/cms", label: "Website" }}
+        eyebrow="Website"
         title="Add a site"
         subtitle="Provision a new client website. You can import its pages next."
       />

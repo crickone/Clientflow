@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { requireAdmin, getCurrentMembership } from "@/lib/auth";
+import { requireUser, getCurrentMembership } from "@/lib/auth";
 import {
   addLibraryAsset,
   listLibraryAssets,
@@ -42,7 +42,7 @@ const toJson = (a: LibraryAsset) => ({
  */
 export async function GET() {
   try {
-    await requireAdmin();
+    await requireUser();
   } catch {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 403 });
   }
@@ -59,7 +59,7 @@ export async function GET() {
 /** Upload one or more images; alt text is auto-generated from the image. */
 export async function POST(req: Request) {
   try {
-    await requireAdmin();
+    await requireUser();
   } catch {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 403 });
   }

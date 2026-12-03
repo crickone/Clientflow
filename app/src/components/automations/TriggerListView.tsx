@@ -21,7 +21,6 @@ interface TriggerRow {
 export function TriggerListView({ triggers }: { triggers: TriggerRow[] }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <AutomationsTabs active="triggers" />
       <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius)", overflow: "hidden" }}>
         <div style={{ ...row, ...headRow }}>
           <div>Name</div>

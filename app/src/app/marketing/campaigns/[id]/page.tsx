@@ -907,7 +907,13 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
                   {campaignOffers.length > 0 && <PriceVisibility campaignId={campaign.id} landingUrl={landingUrl} accessKey={accessKey} />}
                 </>
               ) : (
-                <p className="ch-note">Add a website under Sites to publish the landing page.</p>
+                <p className="ch-note">
+                  Add a website under{" "}
+                  <Link href="/cms" className="ch-link">
+                    Website
+                  </Link>{" "}
+                  to publish the landing page.
+                </p>
               )}
             </Card>
           )}

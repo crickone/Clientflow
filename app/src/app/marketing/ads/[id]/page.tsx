@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Rocket } from "lucide-react";
 
@@ -25,9 +26,28 @@ export default async function AdCampaignPage(
   const editable = campaign.status === "draft" || campaign.status === "error";
   const currency = adAccounts.find((a) => a.adAccountId === campaign.adAccountId)?.currency ?? "EUR";
 
+  const linkedKit = campaign.marketingCampaignId
+    ? marketingCampaigns.find((m) => m.id === campaign.marketingCampaignId) ?? null
+    : null;
+
   return (
-    <div className="app-page" style={{ maxWidth: 1280 }}>
-      <PageHeader eyebrow="Ads" title={campaign.name} subtitle={editable ? "Draft: nothing is live until you launch it." : undefined} />
+    <div className="app-page">
+      <PageHeader
+        back={{ href: "/marketing/ads", label: "Ads" }}
+        eyebrow="Marketing · Ads"
+        title={campaign.name}
+        subtitle={editable ? "Draft: nothing is live until you launch it." : undefined}
+        actions={
+          linkedKit ? (
+            <Link
+              href={`/marketing/campaigns/${linkedKit.id}`}
+              style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+            >
+              Open campaign kit: {linkedKit.name}
+            </Link>
+          ) : undefined
+        }
+      />
       {campaign.status === "error" && campaign.error && (
         <div style={{ marginBottom: 16, padding: 14, border: "1px solid var(--danger)", borderRadius: "var(--radius)", fontSize: 13.5, color: "var(--text-secondary)" }}>
           <strong style={{ color: "var(--text-primary)" }}>The last launch did not go through.</strong> Meta said: {campaign.error} Nothing was left running. Fix the plan below and launch again.

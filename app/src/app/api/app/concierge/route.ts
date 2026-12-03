@@ -8,6 +8,7 @@ import { answerMemberConcierge } from "@/lib/clientapp/conciergeModel";
 import { db } from "@/lib/db";
 import { packages } from "@/lib/db/schema";
 import { bodyScansEnabled, getScanProfile, listClientScans } from "@/lib/inbody/scans";
+import { getSchedulingMode } from "@/lib/settings";
 import { buildReadinessSnapshot } from "@/lib/wearables/readiness";
 import { connectionsFor, recentDays } from "@/lib/wearables/store";
 
@@ -42,8 +43,9 @@ export async function POST(req: NextRequest) {
   const devices = connectionsFor(tenantId, clientId);
   const readiness = devices.length > 0 ? buildReadinessSnapshot(recentDays(tenantId, clientId, 7)) : null;
 
+  const scansOn = bodyScansEnabled(tenantId);
   let latestScan: { dateLabel: string; weightKg?: number; smmKg?: number; pbfPct?: number } | null = null;
-  if (bodyScansEnabled(tenantId) && getScanProfile(clientId).consentAt) {
+  if (scansOn && getScanProfile(clientId).consentAt) {
     const scan = listClientScans(clientId).find((s) => Object.keys(s.metrics).length > 0);
     if (scan) {
       latestScan = {
@@ -84,6 +86,8 @@ export async function POST(req: NextRequest) {
     latestScan,
     weekAttended: dash.weekAttended,
     weekBooked: dash.weekBooked,
+    bodyScansEnabled: scansOn,
+    schedulingMode: getSchedulingMode(),
   });
 
   return NextResponse.json({ ok: true, reply });

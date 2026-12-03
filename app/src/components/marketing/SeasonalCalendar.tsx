@@ -171,7 +171,15 @@ function MonthCard({ m, showYear }: { m: MonthView; showYear: boolean }) {
       ))}
 
       <footer className="szn-month-foot">
-        {activity && <span className={posts + emails > 0 ? "szn-activity" : "szn-activity is-quiet"}>{activity}</span>}
+        {activity && (
+          <Link
+            href="/marketing/schedule"
+            className={posts + emails > 0 ? "szn-activity" : "szn-activity is-quiet"}
+            style={{ textDecoration: posts + emails > 0 ? "underline" : "none" }}
+          >
+            {activity}
+          </Link>
+        )}
         <MonthNote year={m.year} month={m.month} initialNote={m.note} />
       </footer>
     </section>

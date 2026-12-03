@@ -72,6 +72,8 @@ export function UseAdChooser({
   brand,
   campaigns,
   initialRun,
+  marketingCampaignId = null,
+  initialTargetAdCampaignId = null,
 }: {
   ad: { id: number; name: string; kind: "image" | "video"; goalObjective: Objective; finished: boolean };
   /** Versions to start ticked, from "Run only this version" on the ad page. All when empty. */
@@ -79,11 +81,18 @@ export function UseAdChooser({
   versions: ChooserVersion[];
   brand: { pageName: string; instagramHandle: string | null; logoUrl: string | null; linkHost: string | null };
   campaigns: ChooserCampaign[];
+  marketingCampaignId?: number | null;
+  initialTargetAdCampaignId?: number | null;
 }) {
   const router = useRouter();
   const confirm = useConfirm();
   const [v, setV] = useState(0);
-  const [campaignId, setCampaignId] = useState<number | null>(campaigns[0]?.id ?? null);
+  const [campaignId, setCampaignId] = useState<number | null>(() => {
+    if (initialTargetAdCampaignId && campaigns.some((c) => c.id === initialTargetAdCampaignId)) {
+      return initialTargetAdCampaignId;
+    }
+    return campaigns[0]?.id ?? null;
+  });
   const [setIndex, setSetIndex] = useState(0);
   const [pending, start] = useTransition();
   const version = versions[Math.min(v, versions.length - 1)];
@@ -228,7 +237,10 @@ export function UseAdChooser({
                   </p>
                 </div>
               </div>
-              <Link href={`/marketing/ads/new?fromAd=${ad.id}${variants ? `&versions=${variants.join(",")}` : ""}`} className="use-ad-path-cta">
+              <Link
+                href={`/marketing/ads/new?fromAd=${ad.id}${variants ? `&versions=${variants.join(",")}` : ""}${marketingCampaignId ? `&campaignId=${marketingCampaignId}` : ""}`}
+                className="use-ad-path-cta"
+              >
                 <Button>
                   Start a new campaign <ArrowRight size={15} />
                 </Button>

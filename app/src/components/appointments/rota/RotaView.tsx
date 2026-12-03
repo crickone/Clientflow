@@ -135,6 +135,7 @@ export function RotaView({ data, isAdmin, actions: raw, weekHref = defaultWeekHr
   return (
     <div className="rv">
       <PageHeader
+        back={{ href: "/appointments", label: "Appointments" }}
         eyebrow="Schedule"
         title="Rota"
         subtitle="Who is in each day. Bookings only allow what the people on shift can cover."
@@ -149,6 +150,13 @@ export function RotaView({ data, isAdmin, actions: raw, weekHref = defaultWeekHr
                 <ChevronRight size={16} />
               </Link>
             </div>
+            {isAdmin && (
+              <Link href="/staff">
+                <Button type="button" variant="outline">
+                  Staff & pay
+                </Button>
+              </Link>
+            )}
             <Button type="button" variant="secondary" onClick={copyLastWeek} loading={copying}>
               <Copy size={15} /> Copy last week
             </Button>

@@ -1,6 +1,4 @@
-import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
-import { ArrowLeft } from "lucide-react";
 
 import { requireAdminPage } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -9,7 +7,6 @@ import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
 import { isEmailConfigured } from "@/lib/email";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
 import { ImportWizard } from "@/components/clients/ImportWizard";
 
 export const dynamic = "force-dynamic";
@@ -37,16 +34,10 @@ export default async function ImportMembersPage() {
   return (
     <div className="app-page">
       <PageHeader
+        back={{ href: "/clients", label: vocab.members }}
         eyebrow="Migration"
         title={`Import ${vocab.members.toLowerCase()}`}
-        subtitle="Bring your members over from another system with a CSV export."
-        actions={
-          <Link href="/clients">
-            <Button variant="outline" size="sm">
-              <ArrowLeft size={14} /> Back to {vocab.members.toLowerCase()}
-            </Button>
-          </Link>
-        }
+        subtitle={`Bring your ${vocab.members.toLowerCase()} over from another system with a CSV export.`}
       />
       <ImportWizard
         availablePlans={availablePlans}

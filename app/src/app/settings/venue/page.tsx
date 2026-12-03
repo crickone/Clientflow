@@ -1,8 +1,4 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
-
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { requireAdminPage } from "@/lib/auth";
 import { CardLabel } from "@/components/ui/Card";

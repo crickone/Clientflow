@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Calendar, Check, ChevronRight, CreditCard, Laptop, Mail, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
@@ -311,7 +312,14 @@ function PurchasedRow({
     <div style={{ ...row, cursor: "pointer" }} onClick={() => onOpen(r.id)}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
         <Avatar initials={initials(r.clientName)} size={26} />
-        <span style={clip}>{r.clientName}</span>
+        <Link
+          href={`/clients/${r.clientId}`}
+          className="mdir-name"
+          style={clip}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {r.clientName}
+        </Link>
       </div>
       <div style={clip}>{r.membershipName}</div>
       <div>
@@ -368,7 +376,9 @@ function PurchasedDetailSheet({
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
               <Avatar initials={initials(d.clientName)} size={40} />
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 15, color: "var(--text-primary)" }}>{d.clientName}</div>
+                <Link href={`/clients/${d.clientId}`} className="mdir-name" style={{ fontSize: 15 }}>
+                  {d.clientName}
+                </Link>
                 {d.clientEmail && (
                   <div style={{ fontSize: 12, color: "var(--text-tertiary)", display: "flex", alignItems: "center", gap: 5 }}>
                     <Mail size={12} />

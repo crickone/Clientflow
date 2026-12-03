@@ -4,6 +4,7 @@ import { getCampaignRadar } from "@/lib/marketing/campaignRadar";
 import { monthsToShow } from "@/lib/marketing/calendarRules";
 import { buildCalendarView } from "@/lib/marketing/calendarView";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { MarketingPlanTabs } from "@/components/marketing/MarketingPlanTabs";
 import { SeasonalCalendar } from "@/components/marketing/SeasonalCalendar";
 
 export const dynamic = "force-dynamic";
@@ -43,13 +44,16 @@ export default async function MarketingCalendarPage(
   const [radar, view] = await Promise.all([getCampaignRadar(tenantId), buildCalendarView(months, campaigns, todayIso)]);
 
   return (
-    <div className="app-page">
-      <PageHeader
-        eyebrow="Marketing"
-        title="Seasonal calendar"
-        subtitle="Irish holidays, school dates and your own dates, with the campaigns you have for each."
-      />
-      <SeasonalCalendar year={year} todayIso={todayIso} view={view} radar={radar} />
+    <div className="workspace-tabs-wrap">
+      <MarketingPlanTabs />
+      <div className="app-page">
+        <PageHeader
+          eyebrow="Marketing"
+          title="Seasonal calendar"
+          subtitle="Irish holidays, school dates and your own dates, with the campaigns you have for each."
+        />
+        <SeasonalCalendar year={year} todayIso={todayIso} view={view} radar={radar} />
+      </div>
     </div>
   );
 }

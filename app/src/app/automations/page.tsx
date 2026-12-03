@@ -11,7 +11,7 @@ export default async function AutomationsPage() {
   return (
     <div className="app-page">
       <PageHeader
-        eyebrow="Marketing"
+        eyebrow="Automations"
         title="Automations"
         subtitle="Choose a trigger below and create a series of messages to be sent when that action takes place."
       />

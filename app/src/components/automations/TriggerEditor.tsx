@@ -3,7 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, FileText, Loader2, Plus, Trash2, X } from "lucide-react";
+import { FileText, Loader2, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -39,7 +39,15 @@ interface Detail {
   defaults: MessageInput[];
 }
 
-export function TriggerEditor({ initial, businessName }: { initial: Detail; businessName: string }) {
+export function TriggerEditor({
+  initial,
+  businessName,
+  isAdmin = true,
+}: {
+  initial: Detail;
+  businessName: string;
+  isAdmin?: boolean;
+}) {
   const router = useRouter();
   const comingSoon = initial.status === "coming_soon";
   const [enabled, setEnabled] = useState(initial.enabled);
@@ -77,12 +85,13 @@ export function TriggerEditor({ initial, businessName }: { initial: Detail; busi
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <Button variant="ghost" size="icon" onClick={() => router.push("/automations")} aria-label="Back">
-          <ArrowLeft size={16} />
-        </Button>
-        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 24, textTransform: "uppercase" }}>Trigger</h1>
-        {comingSoon && <ComingSoonBadge />}
+      <div style={{ ...card, flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
+            Trigger status
+          </span>
+          {comingSoon && <ComingSoonBadge />}
+        </div>
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
             {comingSoon ? "Not available yet" : enabled ? "Active" : "Inactive"}
@@ -163,7 +172,18 @@ export function TriggerEditor({ initial, businessName }: { initial: Detail; busi
             <div style={flowHint}>The first message goes when the call is booked. Every later message is counted back from the call: 1 hour means an hour before it.</div>
           )}
           <div style={flowHint}>
-            Messages only go out in your sending hours. Set them in <Link href="/settings/lead-follow-ups" style={{ color: "var(--text-secondary)", textDecoration: "underline" }}>Settings, Lead follow-ups</Link>.
+            Messages only go out in your sending hours.{" "}
+            {isAdmin ? (
+              <>
+                Set them in{" "}
+                <Link href="/settings/lead-follow-ups" style={{ color: "var(--text-secondary)", textDecoration: "underline" }}>
+                  Settings, Lead follow-ups
+                </Link>
+                .
+              </>
+            ) : (
+              "An account admin can adjust sending hours under Settings, Lead follow-ups."
+            )}
           </div>
         </div>
       )}
@@ -442,17 +462,16 @@ function MessageCard({
         )}
       </div>
 
-      {/* No sending engine exists yet (automations are a stub — see the
-          module-level note in lib/automations), so this stays visible but
-          honestly disabled rather than faking a queued test send. */}
-      <div>
-        <Button variant="ghost" size="sm" disabled title="Sending isn't wired up yet">
-          Send test
-        </Button>
-        <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 6 }}>
-          Sending isn&apos;t wired up yet — there&apos;s no dispatcher to queue a test message with.
+      {!delaysLive && (
+        <div>
+          <Button variant="ghost" size="sm" disabled title="Test sending is not available for this trigger yet">
+            Send test
+          </Button>
+          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 6 }}>
+            Test sends are not available for this trigger yet.
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

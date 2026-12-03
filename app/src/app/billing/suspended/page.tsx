@@ -42,13 +42,13 @@ export default async function SuspendedPage(
   }
 
   return (
-    <div className="app-page" style={{ maxWidth: 560 }}>
+    <div className="app-page">
       <PageHeader
         eyebrow="Billing"
         title="Your subscription needs attention"
         subtitle="After several failed payment attempts your AdonisAgent subscription is paused, and staff access is limited until payment is sorted."
       />
-      <Card style={{ padding: 28 }}>
+      <Card style={{ padding: 28, maxWidth: 560 }}>
         {failed && (
           <p
             style={{

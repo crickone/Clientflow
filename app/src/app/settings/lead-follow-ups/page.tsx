@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { LeadFollowUpsForm } from "@/components/settings/LeadFollowUpsForm";
 import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
@@ -26,8 +27,22 @@ export default async function LeadFollowUpsSettingsPage() {
     phone: phones.get((s.email ?? "").trim().toLowerCase()) ?? null,
   }));
   return (
-    <div className="app-page" style={{ maxWidth: 720 }}>
-      <PageHeader eyebrow="Settings" title="Lead follow-ups" subtitle="When follow-up messages go out, who new leads go to, and where staff alerts are sent." />
+    <div className="app-page">
+      <PageHeader
+        eyebrow="Settings"
+        title="Lead follow-ups"
+        subtitle="When follow-up messages go out, who new leads go to, and where staff alerts are sent."
+        actions={
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
+            <Link href="/automations" style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}>
+              Automations
+            </Link>
+            <Link href="/settings/voice/flow" style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}>
+              Voice calling hours
+            </Link>
+          </div>
+        }
+      />
       <LeadFollowUpsForm initial={getLeadFlowSettings()} staff={staff} />
     </div>
   );

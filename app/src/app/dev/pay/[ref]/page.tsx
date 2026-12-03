@@ -1,26 +1,41 @@
 import { notFound, redirect } from "next/navigation";
 
-import { requireUserPage } from "@/lib/auth";
+import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
 import { controlSqlite } from "@/lib/db/control";
 import { formatCents } from "@/lib/billing/money";
 import { completeCapture, DEV_TOKENS } from "@/lib/billing/capture";
+import { resolvePaymentProviderName } from "@/lib/payments/stripeProviderModel";
 import { Card, CardLabel } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 
 export const dynamic = "force-dynamic";
 
+function isDevPayAllowed(): boolean {
+  return process.env.NODE_ENV !== "production" && resolvePaymentProviderName(process.env) === "dev";
+}
+
 /** DEV-ONLY simulated hosted payment page (the DevProvider's "gateway"). */
 export default async function DevPayPage(props: { params: Promise<{ ref: string }> }) {
+  if (!isDevPayAllowed()) notFound();
   const params = await props.params;
-  await requireUserPage();
-  if ((process.env.PAYMENT_PROVIDER ?? "dev") !== "dev") notFound();
+  await requireAdminPage();
+  const membership = getCurrentMembership();
+  if (!membership) notFound();
   const s = controlSqlite
-    .prepare("SELECT ref, amount_cents, status FROM capture_sessions WHERE ref = ?")
-    .get(params.ref) as { ref: string; amount_cents: number | null; status: string } | undefined;
-  if (!s || s.status !== "pending") notFound();
+    .prepare("SELECT ref, tenant_id, amount_cents, status FROM capture_sessions WHERE ref = ?")
+    .get(params.ref) as { ref: string; tenant_id: number; amount_cents: number | null; status: string } | undefined;
+  if (!s || s.status !== "pending" || s.tenant_id !== membership.tenant.id) notFound();
 
   async function decide(formData: FormData) {
     "use server";
+    if (!isDevPayAllowed()) notFound();
+    await requireAdminPage();
+    const mm = getCurrentMembership();
+    if (!mm) notFound();
+    const row = controlSqlite
+      .prepare("SELECT tenant_id, status FROM capture_sessions WHERE ref = ?")
+      .get(params.ref) as { tenant_id: number; status: string } | undefined;
+    if (!row || row.status !== "pending" || row.tenant_id !== mm.tenant.id) notFound();
     const outcome = String(formData.get("outcome"));
     const { returnTo } = await completeCapture(params.ref, {
       ok: outcome !== "cancel",

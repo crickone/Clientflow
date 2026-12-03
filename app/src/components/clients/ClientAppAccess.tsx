@@ -90,6 +90,7 @@ export function ClientAppAccess({
       <LoginCard clientId={clientId} clientEmail={clientEmail} login={login} />
       <AssignCard
         title="Nutrition plans"
+        hrefPrefix="/nutrition"
         icon={<Salad size={18} />}
         clientId={clientId}
         assigned={assignedNutrition}
@@ -99,6 +100,7 @@ export function ClientAppAccess({
       />
       <AssignCard
         title="Workout programs"
+        hrefPrefix="/workout"
         icon={<Dumbbell size={18} />}
         clientId={clientId}
         assigned={assignedWorkouts}
@@ -245,6 +247,7 @@ function LoginCard({ clientId, clientEmail, login }: { clientId: number; clientE
 
 function AssignCard({
   title,
+  hrefPrefix,
   icon,
   clientId,
   assigned,
@@ -254,6 +257,7 @@ function AssignCard({
   footer = null,
 }: {
   title: string;
+  hrefPrefix: string;
   icon: React.ReactNode;
   clientId: number;
   assigned: Item[];
@@ -291,15 +295,25 @@ function AssignCard({
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {assigned.length === 0 && (
           <div style={{ fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
-            {available.length ? `Nothing assigned. Pick one below and it shows in their app.` : `None built yet. Build one under ${title} first.`}
+            {available.length ? (
+              "Nothing assigned. Pick one below and it shows in their app."
+            ) : (
+              <>
+                None built yet.{" "}
+                <Link href={hrefPrefix} style={{ color: "var(--text-secondary)", textDecoration: "underline" }}>
+                  Build one under {title}
+                </Link>{" "}
+                first.
+              </>
+            )}
           </div>
         )}
         {assigned.map((a) => (
           <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)" }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <Link href={`${hrefPrefix}/${a.id}`} style={{ flex: 1, minWidth: 0, textDecoration: "none" }}>
               <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>{a.title}</div>
               <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>{a.type}</div>
-            </div>
+            </Link>
             <button onClick={() => remove(a.id)} disabled={pending} aria-label="Unassign" style={{ background: "transparent", border: "none", color: "var(--text-tertiary)", cursor: "pointer" }}>
               <X size={16} />
             </button>

@@ -323,7 +323,7 @@ export function AdCampaignDetail({
               New ads come from Content Studio. Open one and choose Use in a campaign, then pick this campaign. It runs inside the ad set you choose, from that budget, once Meta approves it.
             </span>
           </div>
-          <Link href="/content-studio/ads">
+          <Link href={`/content-studio/ads?targetCampaignId=${id}`}>
             <Button variant="outline">
               <Plus size={14} /> Choose an ad
             </Button>

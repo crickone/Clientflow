@@ -1,6 +1,3 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
-
 import { VoiceSettingsView } from "@/components/settings/VoiceSettingsView";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { getAppBaseUrl } from "@/lib/appUrl";
@@ -31,10 +28,7 @@ export default async function VoiceSettingsPage() {
   const inboundWebhookUrl = `${getAppBaseUrl()}/api/voice/inbound`;
 
   return (
-    <div className="app-page" style={{ maxWidth: 900 }}>
-      <Link href="/settings" className="cp-back">
-        <ArrowLeft size={14} /> Settings
-      </Link>
+    <div className="app-page">
       <PageHeader
         eyebrow="Settings"
         title="Voice agent"

@@ -35,7 +35,7 @@ import {
   formatTime,
   initialsOf,
 } from "@/lib/utils";
-import { getVenueType } from "@/lib/settings";
+import { getSchedulingMode, getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
 import { conversationThread } from "@/lib/conversation";
 import { ClientConversation } from "@/components/messaging/ClientConversation";
@@ -101,6 +101,7 @@ export default async function ClientProfile(
   const searchParams = await props.searchParams;
   const params = await props.params;
   const vocab = getVocab(getVenueType());
+  const schedulingMode = getSchedulingMode();
   const id = Number(params.id);
   const client = await getClient(id);
   if (!client) notFound();
@@ -225,12 +226,21 @@ export default async function ClientProfile(
           </div>
         </div>
         <div className="cp-actions">
-          <Link href={`/appointments/new?client=${id}`}>
-            <Button>
-              <CalendarPlus size={14} />
-              Book
-            </Button>
-          </Link>
+          {schedulingMode === "appointments" ? (
+            <Link href={`/appointments/new?client=${id}`}>
+              <Button>
+                <CalendarPlus size={14} />
+                Book
+              </Button>
+            </Link>
+          ) : (
+            <Link href="/timetable">
+              <Button variant="outline">
+                <CalendarPlus size={14} />
+                Timetable
+              </Button>
+            </Link>
+          )}
           <Link href={`/clients/${id}/edit`}>
             <Button variant="outline">
               <Pencil size={14} />

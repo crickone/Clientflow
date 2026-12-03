@@ -38,6 +38,7 @@ interface Props {
   /** The tenant's design system, so AI-composed slides render in the grid
    *  too. Null for a tenant with none. */
   designSystem?: DesignSystem | null;
+  initialFilter?: Filter;
 }
 
 type Filter = "all" | ContentKind;
@@ -198,8 +199,9 @@ export function ContentStudioHome({
   defaultBodyFontId,
   logoUrl,
   designSystem = null,
+  initialFilter = "all",
 }: Props) {
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>(initialFilter);
   const fontsReady = useCanvasFonts();
   const logo = useLogoImage(logoUrl);
 
@@ -271,7 +273,7 @@ export function ContentStudioHome({
         <EmptyState
           icon={<ImageIcon size={32} strokeWidth={1.4} />}
           title="Nothing here yet"
-          message="Start with a video, an image, or a blog above — everything you make lands here."
+          message="Start with a video, an image, a blog or an ad above — everything you make lands here."
         />
       ) : (
         <div className="cs-grid">

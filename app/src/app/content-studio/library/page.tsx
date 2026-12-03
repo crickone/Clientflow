@@ -1,17 +1,33 @@
+import Link from "next/link";
+
 import { PageHeader } from "@/components/layout/PageHeader";
+import { getCurrentMembership } from "@/lib/auth";
+import { listSites } from "@/lib/cms/sites";
 import { listLibraryAssets } from "@/lib/image/library";
 import { LibraryManager } from "@/components/content-studio/LibraryManager";
 
 export const dynamic = "force-dynamic";
 
-export default function LibraryPage() {
+export default async function LibraryPage() {
   const assets = listLibraryAssets();
+  const isAdmin = getCurrentMembership()?.role === "admin";
+  const primarySite = isAdmin ? (await listSites())[0] ?? null : null;
   return (
     <>
       <PageHeader
         eyebrow="Media"
-        title="Library"
-        subtitle="Upload once, use anywhere. Images appear in the Images designer and are what Adonis offers when you ask it to change a picture on the website. Videos and documents are kept here for your projects."
+        title="Content Studio library"
+        subtitle="Photos, videos, and files for social posts, email blasts, ads, and reels."
+        actions={
+          primarySite ? (
+            <Link
+              href={`/cms/${primarySite.slug}/media`}
+              style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+            >
+              Website media library
+            </Link>
+          ) : undefined
+        }
       />
       <LibraryManager initialAssets={assets} />
     </>

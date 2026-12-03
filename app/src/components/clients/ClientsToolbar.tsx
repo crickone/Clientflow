@@ -15,7 +15,7 @@ import { bulkInviteMembersAction } from "@/app/clients/appAccessActions";
  * the member app. "Invite to app" targets all clients with an email and no
  * existing login (scoped to the current tenant by the server action).
  */
-export function ClientsToolbar({ addLabel }: { addLabel: string }) {
+export function ClientsToolbar({ addLabel, isAdmin = true }: { addLabel: string; isAdmin?: boolean }) {
   const router = useRouter();
   const confirm = useConfirm();
   const [pending, start] = useTransition();
@@ -45,11 +45,13 @@ export function ClientsToolbar({ addLabel }: { addLabel: string }) {
       <Button variant="outline" onClick={inviteAll} loading={pending} aria-label="Invite to app" title="Invite to app">
         <Send size={15} aria-hidden /> <span className="mdir-btn-label">Invite to app</span>
       </Button>
-      <Link href="/clients/import" aria-label="Import" title="Import">
-        <Button variant="outline">
-          <Upload size={15} aria-hidden /> <span className="mdir-btn-label">Import</span>
-        </Button>
-      </Link>
+      {isAdmin && (
+        <Link href="/clients/import" aria-label="Import" title="Import">
+          <Button variant="outline">
+            <Upload size={15} aria-hidden /> <span className="mdir-btn-label">Import</span>
+          </Button>
+        </Link>
+      )}
       <Link href="/clients/new">
         <Button>
           <Plus size={15} /> {addLabel}

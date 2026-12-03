@@ -1,5 +1,5 @@
 // app/src/app/app/programs/built/new/page.tsx
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 
 import { requireProgramsPage } from "@/lib/programs/access";
@@ -31,6 +31,8 @@ export default async function NewBuiltProgramPage(props: { searchParams: Promise
   const sp = await props.searchParams;
   const from = Array.isArray(sp.from) ? sp.from[0] : sp.from;
   const { clientId, client } = requireProgramsPage();
+  const live = liveEnrolment(clientId);
+  if (live?.assignedBy != null) redirect("/app/programs/mine");
   const unit = client.weightUnit === "lb" ? "lb" : "kg";
 
   if (from) {
@@ -45,7 +47,6 @@ export default async function NewBuiltProgramPage(props: { searchParams: Promise
     );
   }
 
-  const live = liveEnrolment(clientId);
   const library = memberPrograms();
   return (
     <div className="pk">

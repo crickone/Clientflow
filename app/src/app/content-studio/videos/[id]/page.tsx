@@ -1,8 +1,5 @@
 import { notFound } from "next/navigation";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
 import { getAssets, getProject } from "@/lib/video/projects";
 import { ProjectDetail } from "@/components/content-studio/ProjectDetail";
 import { VideoEditor } from "@/components/content-studio/editor/VideoEditor";
@@ -47,14 +44,6 @@ export default async function VideoProjectPage(props: { params: Promise<{ id: st
         eyebrow={`Video #${project.id}`}
         title={project.name}
         subtitle={`${project.aspectRatio} · ${project.targetSeconds}s target`}
-        actions={
-          <Link href="/content-studio/videos">
-            <Button variant="outline">
-              <ArrowLeft size={15} />
-              All videos
-            </Button>
-          </Link>
-        }
       />
       {body}
     </>

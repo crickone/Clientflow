@@ -26,6 +26,10 @@ export interface ConciergeContext {
   } | null;
   weekAttended: number;
   weekBooked: number;
+  /** Whether InBody body scans are enabled for this tenant (default true for backwards compat). */
+  bodyScansEnabled?: boolean;
+  /** Whether this venue runs 1-to-1 appointments or group timetable classes. */
+  schedulingMode?: "appointments" | "timetable";
 }
 
 export interface ConciergeReply {
@@ -64,16 +68,21 @@ export function answerMemberConcierge(
   // 2. Package credits & balances
   if (/\b(credit|credits|session|sessions|pack|package|bundle|left|remaining|balance|expire|expiry)\b/i.test(q)) {
     const active = ctx.packages.filter((p) => p.remainingSessions > 0);
+    const isClinic = ctx.schedulingMode === "appointments";
     if (active.length === 0) {
       return {
         intent: "credits",
         answer: ctx.membership
           ? `You do not have separate prepaid session packs right now, and your ${ctx.membership.name} membership is ${ctx.membership.status}.`
-          : `You have no active prepaid session packs on file right now. Speak with ${ctx.businessName} or check the timetable for available sessions.`,
-        links: [
-          { label: "Membership", href: "/app/membership" },
-          { label: "Book a session", href: "/app/timetable" },
-        ],
+          : isClinic
+            ? `You have no active prepaid session packs on file right now. Message ${ctx.businessName} to book a session or pick up a bundle.`
+            : `You have no active prepaid session packs on file right now. Speak with ${ctx.businessName} or check the timetable for available sessions.`,
+        links: isClinic
+          ? [{ label: "Plan & credits", href: "/app/membership" }]
+          : [
+              { label: "Membership", href: "/app/membership" },
+              { label: "Book a session", href: "/app/timetable" },
+            ],
       };
     }
     const list = active
@@ -84,8 +93,12 @@ export function answerMemberConcierge(
       .join("; ");
     return {
       intent: "credits",
-      answer: `Your active session credits — ${list}.`,
-      links: [{ label: "Book a session", href: "/app/timetable" }],
+      answer: isClinic
+        ? `Your active session credits — ${list}. Message ${ctx.businessName} to book your next appointment.`
+        : `Your active session credits — ${list}.`,
+      links: isClinic
+        ? [{ label: "Plan & credits", href: "/app/membership" }]
+        : [{ label: "Book a session", href: "/app/timetable" }],
     };
   }
 
@@ -151,16 +164,21 @@ export function answerMemberConcierge(
         parts.push(`Latest InBody (${ctx.latestScan.dateLabel}): ${scanBits.join(", ")}.`);
       }
     }
+    const scansOn = ctx.bodyScansEnabled !== false;
     return {
       intent: "biometrics",
       answer:
         parts.length > 0
           ? parts.join(" ")
-          : "No synced wearable or InBody scan data yet. Connect your wearable in Profile or step on the InBody scanner on your next visit.",
-      links: [
-        { label: "View progress", href: "/app/progress" },
-        { label: "Body scans", href: "/app/body" },
-      ],
+          : scansOn
+            ? "No synced wearable or InBody scan data yet. Connect your wearable in Profile or step on the InBody scanner on your next visit."
+            : "No synced wearable data yet. Connect your wearable in Profile to see your readiness and recovery trends.",
+      links: scansOn
+        ? [
+            { label: "View progress", href: "/app/progress" },
+            { label: "Body scans", href: "/app/body" },
+          ]
+        : [{ label: "View progress", href: "/app/progress" }],
     };
   }
 
@@ -171,15 +189,21 @@ export function answerMemberConcierge(
   const activeCount = ctx.packages.reduce((s, p) => s + Math.max(0, p.remainingSessions), 0);
   if (activeCount > 0) summaryBits.push(`${activeCount} prepaid session credit${activeCount === 1 ? "" : "s"} available`);
 
+  const isClinic = ctx.schedulingMode === "appointments";
   return {
     intent: "overview",
     answer:
       summaryBits.length > 0
         ? `Hi ${ctx.firstName || "there"} — ${summaryBits.join(", ")}. Ask me about your remaining credits, next booking, membership, receipts or recovery stats.`
         : `Hi ${ctx.firstName || "there"} — ask me about your bookings, session credits, membership, receipts, InBody scans or wearable recovery anytime.`,
-    links: [
-      { label: "Timetable", href: "/app/timetable" },
-      { label: "Progress", href: "/app/progress" },
-    ],
+    links: isClinic
+      ? [
+          { label: "Plan & credits", href: "/app/membership" },
+          { label: "Progress", href: "/app/progress" },
+        ]
+      : [
+          { label: "Timetable", href: "/app/timetable" },
+          { label: "Progress", href: "/app/progress" },
+        ],
   };
 }

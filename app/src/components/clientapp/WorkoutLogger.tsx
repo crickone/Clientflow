@@ -325,10 +325,10 @@ export function WorkoutLogger({
           </Card>
         )}
         <div style={{ display: "grid", gap: 8 }}>
-          <Button onClick={() => router.push("/app/workouts/history")} style={{ width: "100%" }}>
+          <Button onClick={() => router.replace("/app/workouts/history")} style={{ width: "100%" }}>
             See my workout history
           </Button>
-          <Button variant="secondary" onClick={() => router.push(session.enrolmentId ? "/app/programs/mine" : "/app/workouts")} style={{ width: "100%" }}>
+          <Button variant="secondary" onClick={() => router.replace(session.enrolmentId ? "/app/programs/mine" : "/app/workouts")} style={{ width: "100%" }}>
             {session.enrolmentId ? "Back to my program" : "Back to workouts"}
           </Button>
         </div>

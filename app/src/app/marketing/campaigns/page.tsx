@@ -160,12 +160,12 @@ export default async function MarketingCampaignsPage() {
     <div className="app-page">
       <PageHeader
         eyebrow="Marketing"
-        title="Campaigns"
+        title="Campaign kits"
         subtitle="Seasonal campaign kits — offer, blog, social posts, emails, ad copy and a video script, drafted by Adonis and approved one asset at a time."
         actions={
           <Link href="/adonis?new=campaign">
             <Button size="sm">
-              <Plus size={14} /> New campaign
+              <Plus size={14} /> New campaign kit
             </Button>
           </Link>
         }

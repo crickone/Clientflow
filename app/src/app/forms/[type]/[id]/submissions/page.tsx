@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -25,14 +24,10 @@ export default async function FormSubmissionsPage(props: { params: Promise<{ typ
   return (
     <div className="app-page">
       <PageHeader
+        back={{ href: `/forms/${type}/${id}`, label: form.title || "Back to form" }}
         eyebrow="Forms"
         title={`${form.title || "Untitled form"} — Submissions`}
         subtitle={`${submissions.length} submission${submissions.length === 1 ? "" : "s"}`}
-        actions={
-          <Link href={`/forms/${type}/${id}`} style={backLinkStyle}>
-            ← Back to form
-          </Link>
-        }
       />
 
       {submissions.length === 0 ? (
@@ -80,7 +75,6 @@ function fmtDate(ms: number) {
   });
 }
 
-const backLinkStyle: React.CSSProperties = { fontSize: 13, color: "var(--accent-ink)" };
 const emptyStyle: React.CSSProperties = {
   padding: "40px 16px",
   textAlign: "center",

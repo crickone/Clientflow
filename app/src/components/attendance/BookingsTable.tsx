@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Trash2, X } from "lucide-react";
@@ -49,7 +50,7 @@ export function BookingsTable({
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(q);
 
   const push = (next: Record<string, string>) => {
     const sp = new URLSearchParams({ from, to, status, ...next });
@@ -128,7 +129,11 @@ export function BookingsTable({
               const cancelled = r.status === "cancelled";
               return (
                 <div key={r.bookingId} style={{ ...gridRow, opacity: cancelled ? 0.55 : 1 }}>
-                  <div style={cellClip}>{r.clientName}</div>
+                  <div style={cellClip}>
+                    <Link href={`/clients/${r.clientId}`} className="mdir-name">
+                      {r.clientName}
+                    </Link>
+                  </div>
                   <div style={cellClip}>{r.sessionName}</div>
                   <div style={{ color: "var(--text-secondary)", fontSize: 12.5 }}>
                     {fmtDate(r.sessionDate)}{" "}

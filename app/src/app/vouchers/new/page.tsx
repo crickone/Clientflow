@@ -15,8 +15,12 @@ export default function NewVoucherPage() {
   const clientList = db.select().from(clients).all();
 
   return (
-    <div className="app-page" style={{ maxWidth: 720 }}>
-      <PageHeader eyebrow="Vouchers" title="New gift voucher" />
+    <div className="app-page">
+      <PageHeader
+        back={{ href: "/vouchers", label: "Gift vouchers" }}
+        eyebrow="Commerce"
+        title="New gift voucher"
+      />
       <NewVoucherForm clients={clientList} therapies={therapyList} />
     </div>
   );

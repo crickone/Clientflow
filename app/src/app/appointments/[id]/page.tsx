@@ -69,23 +69,9 @@ export default async function AppointmentDetail(
   );
 
   return (
-    <div className="app-page" style={{ maxWidth: 880 }}>
-      <Link
-        href="/appointments"
-        style={{
-          display: "inline-flex",
-          gap: 6,
-          alignItems: "center",
-          color: "var(--text-tertiary)",
-          fontSize: 13,
-          marginBottom: 24,
-        }}
-      >
-        <ArrowLeft size={14} />
-        Back to schedule
-      </Link>
-
+    <div className="app-page">
       <PageHeader
+        back={{ href: "/appointments", label: vocab.bookings }}
         eyebrow={`${vocab.booking} #${appt.id}`}
         title={`${formatDate(appt.date)}`}
         subtitle={`${formatTime(appt.startTime)} — ${formatTime(appt.endTime)}`}

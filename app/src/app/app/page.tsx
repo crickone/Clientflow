@@ -25,6 +25,7 @@ import { sessionCount, weekLabel } from "@/lib/programs/planner";
 import { kgToUnit } from "@/lib/programs/units";
 import { clientDashboard } from "@/lib/clientApp";
 import { dayLabel } from "@/components/clientapp/ui";
+import { getSchedulingModeForTenant } from "@/lib/settings";
 import { todayIso } from "@/lib/timetable";
 import { mealsForDay } from "@/lib/meals";
 import { dayTotals } from "@/lib/mealsModel";
@@ -116,6 +117,7 @@ export default async function ClientHome() {
     packages: activePkgs,
     hasBookedToday: Boolean(next && next.date === todayIso()),
     todayIso: todayIso(),
+    schedulingMode: getSchedulingModeForTenant(tenantId),
   });
   const dateLine = new Date(now).toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Dublin" });
 

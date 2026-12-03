@@ -1,5 +1,3 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { db } from "@/lib/db";
 import { therapies } from "@/lib/db/schema";
 import { PageHeader } from "@/components/layout/PageHeader";

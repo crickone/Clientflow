@@ -43,7 +43,21 @@ export default async function UsagePage(props: { searchParams: Promise<{ m?: str
 
   return (
     <div className="app-page">
-      <PageHeader eyebrow="Account" title="AI usage" subtitle="What the AI has cost this account each month, and what it was for." />
+      <PageHeader
+        eyebrow="Settings"
+        title="AI usage"
+        subtitle="What the AI has cost this account each month, and what it was for."
+        actions={
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
+            <Link href="/agents" style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}>
+              AI model & credits
+            </Link>
+            <Link href="/settings/billing" style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}>
+              Billing
+            </Link>
+          </div>
+        }
+      />
       <div className="use">
         {r.months.length > 1 && (
           <nav className="use-months" aria-label="Month">

@@ -24,13 +24,22 @@ export function WorkspaceTabs({
   const pathname = usePathname() ?? "";
   if (items.length <= 1) return null;
 
+  // Pick the single most specific matching tab (longest href prefix) so a
+  // parent tab like `/campaigns` stays highlighted on `/campaigns/new` and
+  // `/campaigns/42` without also lighting up on sibling tabs like `/campaigns/whatsapp`.
+  const matched = items.filter((item) =>
+    item.exact
+      ? pathname === item.href
+      : pathname === item.href || pathname.startsWith(`${item.href}/`),
+  );
+  const activeHref =
+    matched.sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null;
+
   return (
     <div className="workspace-tabs-bar">
       <nav className="workspace-tabs" aria-label={label}>
         {items.map((item) => {
-          const active = item.exact
-            ? pathname === item.href
-            : pathname === item.href || pathname.startsWith(`${item.href}/`);
+          const active = item.href === activeHref;
           return (
             <Link
               key={item.href}

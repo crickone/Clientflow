@@ -52,7 +52,7 @@ export async function createRequestAction(
   _prev: RequestState,
   formData: FormData,
 ): Promise<RequestState> {
-  await requireUserPage();
+  const user = await requireUserPage();
   const businessName = String(formData.get("businessName") ?? "").trim();
   if (!businessName) return { ok: false, error: "Business name is required." };
 
@@ -65,7 +65,7 @@ export async function createRequestAction(
 
   revalidatePath("/cms/requests");
   revalidatePath("/cms");
-  redirect("/cms?requested=1");
+  redirect(user.role === "admin" ? "/cms?requested=1" : "/cms/request?sent=1");
 }
 
 // ============ Delete site ============

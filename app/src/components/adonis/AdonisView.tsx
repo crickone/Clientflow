@@ -133,20 +133,7 @@ export function AdonisView({
           {WORKSPACE_TABS.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
-            function openConversation(convId: string) {
-    setTargetConvId(convId);
-    setTab("chat");
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("tab");
-      url.searchParams.set("c", convId);
-      window.history.replaceState(null, "", url.pathname + url.search);
-    } catch {
-      /* history unavailable */
-    }
-  }
-
-  return (
+            return (
               <button
                 key={item.id}
                 type="button"

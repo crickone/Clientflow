@@ -1,6 +1,3 @@
-import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
-
 import { PageHeader } from "@/components/layout/PageHeader";
 import { requireUser } from "@/lib/auth";
 import { listBookings } from "@/lib/attendance";
@@ -28,20 +25,12 @@ export default async function BookingsPage(props: Props) {
 
   return (
     <div className="app-page">
-      <Link
-        href="/attendance"
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 4,
-          fontSize: 12,
-          color: "var(--text-tertiary)",
-          marginBottom: 8,
-        }}
-      >
-        <ChevronLeft size={14} /> Attendance
-      </Link>
-      <PageHeader eyebrow="Programs" title="Bookings" subtitle="Every session booking, with check-in status." />
+      <PageHeader
+        back={{ href: "/attendance", label: "Attendance" }}
+        eyebrow="Programmes"
+        title="Bookings"
+        subtitle="Every session booking, with check-in status."
+      />
       <BookingsTable rows={rows} from={from} to={to} status={status} q={searchParams.q ?? ""} />
     </div>
   );

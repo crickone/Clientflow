@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
+import { BackLink } from "@/components/layout/BackLink";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { requireAdminPage, getCurrentMembership } from "@/lib/auth";
@@ -113,20 +114,7 @@ export default async function AgentDetailPage(
 
   return (
     <div className="app-page">
-      <Link
-        href="/agents"
-        style={{
-          color: "var(--text-tertiary)",
-          fontSize: 13,
-          marginBottom: 24,
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 6,
-          textDecoration: "none",
-        }}
-      >
-        <ArrowLeft size={14} /> Back to Agents
-      </Link>
+      <BackLink href="/agents" label="Agents" />
       {/* The agent's own hero, wearing the same hologram as its card on
           /agents (styles in globals.css, under "Agents: the AI staff card") —
           the signal that this page is where the agent lives, rather than one

@@ -52,4 +52,17 @@ const receipts = answerMemberConcierge("Where can I download receipts for VHI in
 assert.equal(receipts.intent, "receipts");
 assert.equal(receipts.links[0]!.href, "/app/receipts");
 
+// 6. When InBody is disabled, biometrics intent does not link to /app/body
+const bioNoScans = answerMemberConcierge("How is my recovery looking?", { ...ctx, bodyScansEnabled: false });
+assert.equal(bioNoScans.intent, "biometrics");
+assert.ok(bioNoScans.links.every((l) => l.href !== "/app/body"), "Should omit /app/body when body scans are off");
+
+// 7. Clinic (appointments) mode routes credit queries to /app/membership, not class-only /app/timetable
+const clinicCredits = answerMemberConcierge("How many sessions left on my bundle?", {
+  ...ctx,
+  schedulingMode: "appointments",
+});
+assert.equal(clinicCredits.intent, "credits");
+assert.equal(clinicCredits.links[0]!.href, "/app/membership");
+
 console.log("conciergeModel.test.ts: all checks passed.");

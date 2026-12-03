@@ -1,8 +1,4 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
-
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
 import { requireAdminPage } from "@/lib/auth";
 import { getInboxAiSettings } from "@/lib/inbox/settings";
 import { isBriefComplete } from "@/lib/businessProfile";
@@ -15,14 +11,14 @@ import { jevConfigured } from "@/lib/ai/jev";
 export const dynamic = "force-dynamic";
 
 export default async function InboxAiSettingsPage() {
-  await requireAdminPage();
+  const user = await requireAdminPage();
   const settings = getInboxAiSettings();
   const tags = listTags();
   const briefComplete = isBriefComplete();
-  const trial = jevConfigured() || jevTrialHasRows() ? jevTrialView() : null;
+  const trial = user.isPlatformAdmin && (jevConfigured() || jevTrialHasRows()) ? jevTrialView() : null;
 
   return (
-    <div className="app-page" style={{ maxWidth: 720 }}>
+    <div className="app-page">
       <PageHeader
         eyebrow="Settings"
         title="Inbox AI"

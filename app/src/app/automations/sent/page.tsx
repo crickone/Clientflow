@@ -11,8 +11,8 @@ export default async function SentMessagesPage() {
   return (
     <div className="app-page">
       <PageHeader
-        eyebrow="Automation"
-        title="Sent Messages"
+        eyebrow="Automations"
+        title="Sent messages"
         subtitle="Messages that have been sent via automation."
       />
       <SentMessagesView sent={sent} />

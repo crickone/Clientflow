@@ -1,7 +1,12 @@
+import { and, eq } from "drizzle-orm";
+
 import { requireClientPage } from "@/lib/clientAuth";
 import { clientMembership } from "@/lib/clientApp";
+import { db } from "@/lib/db";
+import { packages } from "@/lib/db/schema";
+import { listClientGymPackages } from "@/lib/sessionPackages";
 import { Badge } from "@/components/ui/Badge";
-import { Card, dayLabel, euros, PageTitle } from "@/components/clientapp/ui";
+import { Card, dayLabel, euros, PageTitle, SectionTitle } from "@/components/clientapp/ui";
 import { CancelMembership } from "@/components/clientapp/CancelMembership";
 import { businessContact } from "@/lib/agreements";
 import { pendingRequest } from "@/lib/cancellations";
@@ -12,10 +17,17 @@ export default async function ClientMembershipPage() {
   const { clientId } = requireClientPage();
   const m = clientMembership(clientId);
   const notice = pendingRequest(clientId);
+  const therapyBundles = db
+    .select()
+    .from(packages)
+    .where(and(eq(packages.clientId, clientId), eq(packages.isActive, true)))
+    .all();
+  const creditPackages = listClientGymPackages(clientId).filter((p) => p.status === "active");
+  const hasPackages = therapyBundles.length > 0 || creditPackages.length > 0;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <PageTitle>Membership</PageTitle>
+      <PageTitle>{hasPackages ? "Plan & credits" : "Membership"}</PageTitle>
 
       {m ? (
         <>
@@ -43,11 +55,48 @@ export default async function ClientMembershipPage() {
             pendingSince={notice ? new Date(notice.requestedAt).toLocaleDateString("en-IE", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Dublin" }) : null}
           />
         </>
-      ) : (
+      ) : !hasPackages ? (
         <Card>
-          <div style={{ fontSize: 14, color: "var(--text-primary)", fontWeight: 600 }}>No active membership</div>
-          <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 4 }}>Speak to your coach to set up a membership.</div>
+          <div style={{ fontSize: 14, color: "var(--text-primary)", fontWeight: 600 }}>No active plan</div>
+          <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 4 }}>
+            Speak with {businessContact().name} to set up a membership or session bundle.
+          </div>
         </Card>
+      ) : null}
+
+      {hasPackages && (
+        <div style={{ display: "grid", gap: 10 }}>
+          <SectionTitle>Session bundles & credits</SectionTitle>
+          {therapyBundles.map((p) => {
+            const left = Math.max(0, p.totalSessions - p.sessionsUsed);
+            return (
+              <Card key={`bundle-${p.id}`} style={{ display: "grid", gap: 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                  <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>{p.packageName}</span>
+                  <Badge tone={left > 0 ? "green" : "neutral"}>{left} left</Badge>
+                </div>
+                <Row label="Used" value={`${p.sessionsUsed} of ${p.totalSessions} sessions`} />
+                <Row label="Valid until" value={dayLabel(p.expiryDate, { day: "numeric", month: "short", year: "numeric" })} />
+              </Card>
+            );
+          })}
+          {creditPackages.map((p) => (
+            <Card key={`pack-${p.id}`} style={{ display: "grid", gap: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>{p.packageName}</span>
+                <Badge tone="green">
+                  {p.unlimitedSessions ? "Unlimited" : `${Math.max(0, p.sessionsTotal - p.sessionsUsed)} left`}
+                </Badge>
+              </div>
+              {!p.unlimitedSessions && (
+                <Row label="Used" value={`${p.sessionsUsed} of ${p.sessionsTotal} sessions`} />
+              )}
+              {p.endDate && (
+                <Row label="Valid until" value={dayLabel(p.endDate, { day: "numeric", month: "short", year: "numeric" })} />
+              )}
+            </Card>
+          ))}
+        </div>
       )}
     </div>
   );

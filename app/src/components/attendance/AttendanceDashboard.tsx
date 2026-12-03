@@ -205,7 +205,11 @@ export function AttendanceDashboard({
                 fontSize: 13,
               }}
             >
-              <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.name}</div>
+              <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                <Link href={`/clients/${r.clientId}`} className="mdir-name">
+                  {r.name}
+                </Link>
+              </div>
               <div>
                 <StatusPill status={r.status} />
               </div>

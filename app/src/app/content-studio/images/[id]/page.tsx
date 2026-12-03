@@ -10,6 +10,7 @@ import { isImageEditConfigured } from "@/lib/ai/image/openaiImageClient";
 import { ImageDesigner } from "@/components/content-studio/ImageDesigner";
 import { getDesignSystem } from "@/lib/design/system";
 import { getCurrentMembership } from "@/lib/auth";
+import { findCampaignForExternalAsset } from "@/lib/campaigns/store";
 import { listScheduledPosts } from "@/lib/social/schedule";
 import { isMetaConnected } from "@/lib/social/publisher";
 import { isGoogleProfileConnected } from "@/lib/google/business";
@@ -50,6 +51,7 @@ export default async function ImageDesignPage(
       : null;
 
   const slideCount = design.slides.length;
+  const linkedKit = findCampaignForExternalAsset("carousel_set", design.id);
   const subtitle =
     slideCount > 1
       ? `${slideCount} slides`
@@ -60,14 +62,10 @@ export default async function ImageDesignPage(
   return (
     <>
       <PageHeader
+        back={linkedKit ? { href: `/marketing/campaigns/${linkedKit.id}`, label: linkedKit.name } : undefined}
         eyebrow={`Design #${design.id}`}
         title={design.name}
         subtitle={subtitle}
-        // No "All designs" action. It was a THIRD route to /content-studio,
-        // beside the "back to Content Studio" link ContentStudioTabs puts on
-        // every route in this section and the sidebar's own entry -- and it
-        // was the only thing on the page competing with the design's name for
-        // the top-right corner.
       />
       <ImageDesigner
         designId={design.id}

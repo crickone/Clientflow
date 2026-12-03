@@ -10,11 +10,12 @@ export const dynamic = "force-dynamic";
 export default function NewClientPage() {
   const vocab = getVocab(getVenueType());
   return (
-    <div className="app-page" style={{ maxWidth: 880 }}>
+    <div className="app-page">
       <PageHeader
+        back={{ href: "/clients", label: vocab.members }}
         eyebrow="People"
         title={`New ${vocab.member.toLowerCase()}`}
-        subtitle={`Add a new ${vocab.member.toLowerCase()} to the practice.`}
+        subtitle={`Add a new ${vocab.member.toLowerCase()} to your account.`}
       />
       <ClientForm showTrainingMode={programsOn(getCurrentTenant().id)} />
     </div>

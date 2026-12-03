@@ -19,9 +19,10 @@ export default async function NewPostPage(
   return (
     <div className="app-page">
       <PageHeader
-        eyebrow={`CMS · ${site.name}`}
+        back={{ href: `/cms/${site.slug}/blog`, label: "Blog" }}
+        eyebrow={`Website · ${site.name}`}
         title="New post"
-        subtitle="Claude drafts a markdown post you can edit, optimise and publish."
+        subtitle="Draft a post you can edit, optimise and publish."
       />
       <NewPostForm siteSlug={site.slug} />
     </div>

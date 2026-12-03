@@ -7,15 +7,20 @@ import { WorkspaceTabs, type WorkspaceTabItem } from "@/components/layout/Worksp
 export const dynamic = "force-dynamic";
 
 export default function WorkoutLayout({ children }: { children: ReactNode }) {
-  const showLibrary = resolveCurrentTenant()
-    ? pathAllowed(getFeatureFlags(), "/workout/library")
-    : false;
+  const hasTenant = Boolean(resolveCurrentTenant());
+  const flags = hasTenant ? getFeatureFlags() : null;
+  const showWorkouts = flags ? pathAllowed(flags, "/workout") : true;
+  const showLibrary = flags ? pathAllowed(flags, "/workout/library") : false;
 
   const tabs: WorkspaceTabItem[] = [
-    { href: "/workout", label: "Programs", exact: true },
-    { href: "/workout/workouts", label: "Workouts" },
-    { href: "/workout/exercises", label: "Exercise library" },
-    { href: "/workout/circuits", label: "Circuits" },
+    ...(showWorkouts
+      ? [
+          { href: "/workout", label: "Programs" },
+          { href: "/workout/workouts", label: "Workouts" },
+          { href: "/workout/exercises", label: "Exercise library" },
+          { href: "/workout/circuits", label: "Circuits" },
+        ]
+      : []),
     ...(showLibrary ? [{ href: "/workout/library", label: "Program library" }] : []),
   ];
 

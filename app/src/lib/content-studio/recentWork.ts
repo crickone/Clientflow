@@ -1,4 +1,5 @@
 import type { CarouselSlide, VideoProject } from "@/lib/db/schema";
+import { db, schema } from "@/lib/db";
 import { listProjects } from "@/lib/video/projects";
 import { listCarousels, type CarouselSummary } from "@/lib/image/carousels";
 import { listBlogPosts } from "@/lib/blog/posts";
@@ -94,20 +95,30 @@ function carouselToItem(c: CarouselSummary): ContentItem {
 
 type BlogRow = ReturnType<typeof listBlogPosts>[number];
 
-function blogToItem(b: BlogRow): ContentItem {
+function blogToItem(
+  b: BlogRow,
+  siteSlugById: Map<number, string>,
+  isAdmin: boolean,
+): ContentItem {
   const status: ContentStatus =
     b.status === "generating"
       ? { label: "Generating", tone: "info" }
       : b.status === "failed"
         ? { label: "Failed", tone: "danger" }
-        : { label: "Draft", tone: "neutral" };
+        : b.publishState === "published"
+          ? { label: "Published", tone: "success" }
+          : b.publishState === "scheduled"
+            ? { label: "Scheduled", tone: "info" }
+            : { label: "Draft", tone: "neutral" };
   const words = b.content ? b.content.trim().split(/\s+/).filter(Boolean).length : 0;
   const readMin = words ? Math.max(1, Math.round(words / 200)) : 0;
+  const siteSlug = b.siteId != null ? siteSlugById.get(b.siteId) ?? null : null;
+  const href = isAdmin && siteSlug ? `/cms/${siteSlug}/blog/${b.id}` : `/content-studio/blogs/${b.id}`;
   return {
     kind: "blog",
     id: b.id,
     title: titleFrom(b.title),
-    href: `/content-studio/blogs/${b.id}`,
+    href,
     updatedAt: b.updatedAt,
     status,
     meta: readMin ? `${readMin} min read` : "Draft",
@@ -150,14 +161,23 @@ function adToItem(a: AdCreativeView): ContentItem {
 }
 
 /** Every piece of content across the tools, newest-updated first. */
-export function listRecentWork(): ContentItem[] {
+export function listRecentWork(opts?: { isAdmin?: boolean }): ContentItem[] {
+  const isAdmin = opts?.isAdmin ?? false;
   const ads = listAdCreatives();
+  const siteSlugById = new Map<number, string>();
+  try {
+    for (const s of db.select({ id: schema.sites.id, slug: schema.sites.slug }).from(schema.sites).all()) {
+      siteSlugById.set(s.id, s.slug);
+    }
+  } catch {
+    /* sites table unavailable in minimal test fixtures */
+  }
   // A video ad's clip lives in a video project; it shows as the ad, not twice.
   const adProjects = new Set(ads.map((a) => a.videoProjectId).filter((id): id is number => id != null));
   const items: ContentItem[] = [
     ...listProjects().filter((p) => !adProjects.has(p.id)).map(videoToItem),
     ...listCarousels().map(carouselToItem),
-    ...listBlogPosts().map(blogToItem),
+    ...listBlogPosts().map((b) => blogToItem(b, siteSlugById, isAdmin)),
     ...ads.map(adToItem),
   ];
   return items.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());

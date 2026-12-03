@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Mail, Plus, Users, Globe } from "lucide-react";
+import { Mail, Plus } from "lucide-react";
 
 import { requireAdminPage } from "@/lib/auth";
 import { listCampaigns, resolveAudience } from "@/lib/marketing/campaigns";
@@ -29,39 +29,27 @@ export default async function CampaignsPage() {
   return (
     <div className="app-page">
       <PageHeader
-        eyebrow="Marketing"
-        title="Email campaigns"
+        eyebrow="Broadcasts & email"
+        title="Email blasts"
         subtitle="Compose and send one-off emails to your mailing list."
         actions={
-          <>
-            <Link href="/campaigns/contacts">
-              <Button variant="ghost" size="sm">
-                <Users size={14} /> Contacts
-              </Button>
-            </Link>
-            <Link href="/campaigns/domains">
-              <Button variant="ghost" size="sm">
-                <Globe size={14} /> Sending domain
-              </Button>
-            </Link>
-            <Link href="/campaigns/new">
-              <Button size="sm">
-                <Plus size={14} /> New campaign
-              </Button>
-            </Link>
-          </>
+          <Link href="/campaigns/new">
+            <Button size="sm">
+              <Plus size={14} /> New email blast
+            </Button>
+          </Link>
         }
       />
 
       {campaigns.length === 0 ? (
         <EmptyState
           icon={<Mail size={32} strokeWidth={1.4} />}
-          title="No campaigns yet"
-          message="Create a campaign to send your mailing list an update, offer, or announcement."
+          title="No email blasts yet"
+          message="Create an email blast to send your mailing list an update, offer, or announcement."
           action={
             <Link href="/campaigns/new">
               <Button>
-                <Plus size={15} /> New campaign
+                <Plus size={15} /> New email blast
               </Button>
             </Link>
           }

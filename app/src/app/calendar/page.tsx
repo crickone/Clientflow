@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { requireUserPage } from "@/lib/auth";
 import { listEventsInRange } from "@/lib/calendar";
+import { getSchedulingMode, getVenueType } from "@/lib/settings";
+import { getVocab } from "@/lib/vocabulary";
 import { CalendarView } from "@/components/calendar/CalendarView";
 
 export const dynamic = "force-dynamic";
@@ -37,16 +39,21 @@ export default async function CalendarPage(
   const prevMonth = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
   const nextMonth = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
 
+  const mode = getSchedulingMode();
+  const vocab = getVocab(getVenueType());
+  const scheduleHref = mode === "appointments" ? "/appointments" : "/timetable";
+  const scheduleLabel = mode === "appointments" ? vocab.bookings : "Timetable";
+
   return (
     <div className="app-page">
       <PageHeader
         eyebrow="Schedule"
         title="Diary"
-        subtitle="Your own meetings, reminders and events. Client bookings are under Appointments."
+        subtitle={`Your own meetings, reminders and events. ${vocab.member} bookings are under ${scheduleLabel}.`}
         actions={
-          <Link href="/appointments">
+          <Link href={scheduleHref}>
             <Button variant="ghost">
-              <CalendarDays size={15} /> Appointments
+              <CalendarDays size={15} /> {scheduleLabel}
             </Button>
           </Link>
         }

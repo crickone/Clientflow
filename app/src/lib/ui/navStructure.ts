@@ -117,8 +117,8 @@ export const NAV_GROUP_DEFS: NavGroupDef[] = [
     children: [
       { href: "/payments", label: "Payments & receipts", iconKey: "receipts" },
       { href: "/memberships", label: "Memberships", iconKey: "memberships" },
-      { href: "/session-packages", label: "Package plans", iconKey: "packagePlans" },
-      { href: "/packages", label: "Client bundles", iconKey: "bundles" },
+      { href: "/session-packages", label: "Package plans", iconKey: "packagePlans", mode: "timetable" },
+      { href: "/packages", label: "Client bundles", iconKey: "bundles", mode: "appointments" },
       { href: "/vouchers", label: "Gift vouchers", iconKey: "vouchers" },
       { href: "/reports", label: "Reports", iconKey: "reports", adminOnly: true },
     ],
@@ -127,7 +127,7 @@ export const NAV_GROUP_DEFS: NavGroupDef[] = [
     label: "Settings",
     iconKey: "settings",
     children: [
-      { href: "/settings", label: "Settings", iconKey: "settings", adminOnly: true },
+      { href: "/settings", label: "Settings", iconKey: "settings" },
       { href: "/staff", label: "Staff", iconKey: "staff", adminOnly: true },
       { href: "/my-app", label: "Client app", iconKey: "clientApp" },
       { href: "/training", label: "Sales training", iconKey: "training", tenants: ["optimal-health", "renova"] },
@@ -146,8 +146,41 @@ export const PALETTE_SUB_GROUP_DEFS: NavGroupDef[] = [
     label: "Adonis",
     iconKey: "adonis",
     children: [
+      { href: "/adonis?tab=queue", label: "Adonis Action Queue", iconKey: "adonis" },
       { href: "/adonis?tab=routines", label: "Adonis Routines", iconKey: "automations" },
       { href: "/adonis?tab=memory", label: "Studio Memory", iconKey: "adonis" },
+      { href: "/agents", label: "Adonis model & credits", iconKey: "settings", adminOnly: true },
+    ],
+  },
+  {
+    label: "Schedule",
+    iconKey: "appointments",
+    children: [
+      { href: "/appointments/rota", label: "Shift rota", iconKey: "appointments", mode: "appointments" },
+    ],
+  },
+  {
+    label: "Marketing",
+    iconKey: "calendar",
+    children: [
+      { href: "/marketing/schedule", label: "Publishing schedule", iconKey: "calendar", adminOnly: true },
+      { href: "/content-studio/ads", label: "Ad creative library", iconKey: "ads" },
+      { href: "/content-studio/library", label: "Content Studio media", iconKey: "contentStudio" },
+    ],
+  },
+  {
+    label: "Automations",
+    iconKey: "automations",
+    children: [
+      { href: "/automations/sent", label: "Sent automation messages", iconKey: "automations" },
+    ],
+  },
+  {
+    label: "Account",
+    iconKey: "settings",
+    children: [
+      { href: "/settings/notifications", label: "Notification settings", iconKey: "settings" },
+      { href: "/change-password", label: "Change password", iconKey: "settings" },
     ],
   },
   {

@@ -16,6 +16,8 @@ export interface BiometricCoachInput {
   /** Latest minus previous InBody skeletal muscle (kg), if available. */
   muscleDeltaKg?: number | null;
   todayIso: string; // YYYY-MM-DD
+  /** Venue scheduling mode — avoids routing clinic therapy holders into class-only timetable. */
+  schedulingMode?: "appointments" | "timetable";
 }
 
 export interface MemberActionCue {
@@ -48,6 +50,9 @@ export function buildBiometricRecommendations(input: BiometricCoachInput): Membe
     /\b(sauna|recovery|massage|cold|contrast|mobility|hbot|red light|infrared|stretch|pilates)\b/i.test(p.name),
   );
 
+  const isClinic = input.schedulingMode === "appointments";
+  const bookingHref = isClinic ? "/app/membership" : "/app/timetable";
+
   // 1. Readiness-driven daily guidance
   if (input.readiness) {
     if (input.readiness.band === "recover") {
@@ -57,8 +62,8 @@ export function buildBiometricRecommendations(input: BiometricCoachInput): Membe
           eyebrow: "RECOVERY SUGGESTION",
           title: `Use a ${recoveryPkg.name} session`,
           body: `Your readiness is ${input.readiness.score} today. You have ${recoveryPkg.remainingSessions} session${recoveryPkg.remainingSessions === 1 ? "" : "s"} ready on your ${recoveryPkg.name} bundle.`,
-          ctaLabel: "Book recovery",
-          href: "/app/timetable",
+          ctaLabel: isClinic ? "View bundle credits" : "Book recovery",
+          href: bookingHref,
           tone: "warning",
         });
       } else {
@@ -66,9 +71,11 @@ export function buildBiometricRecommendations(input: BiometricCoachInput): Membe
           id: "recover-light-day",
           eyebrow: "RECOVERY SUGGESTION",
           title: "Keep today focused on recovery",
-          body: `Your readiness is ${input.readiness.score}. Swap heavy work for mobility, a lighter session or a restorative class.`,
-          ctaLabel: "Browse classes",
-          href: "/app/timetable",
+          body: isClinic
+            ? `Your readiness is ${input.readiness.score}. Swap heavy work for mobility, rest, or a lighter recovery session.`
+            : `Your readiness is ${input.readiness.score}. Swap heavy work for mobility, a lighter session or a restorative class.`,
+          ctaLabel: isClinic ? "View progress" : "Browse classes",
+          href: isClinic ? "/app/progress" : "/app/timetable",
           tone: "warning",
         });
       }
@@ -77,9 +84,11 @@ export function buildBiometricRecommendations(input: BiometricCoachInput): Membe
         id: "peak-train-window",
         eyebrow: "PEAK READINESS",
         title: "Strong window for training today",
-        body: `Readiness is ${input.readiness.score}. Great day to log your main session or book into a class.`,
-        ctaLabel: "Open timetable",
-        href: "/app/timetable",
+        body: isClinic
+          ? `Readiness is ${input.readiness.score}. Great day to log a session or keep your momentum going.`
+          : `Readiness is ${input.readiness.score}. Great day to log your main session or book into a class.`,
+        ctaLabel: isClinic ? "Open workouts" : "Open timetable",
+        href: isClinic ? "/app/workouts" : "/app/timetable",
         tone: "success",
       });
     }
@@ -101,8 +110,8 @@ export function buildBiometricRecommendations(input: BiometricCoachInput): Membe
       body: isExpiring
         ? `Expires in ${daysLeft === 0 ? "less than a day" : `${daysLeft} day${daysLeft === 1 ? "" : "s"}`} (${pkg.expiryDate}). Book now so your credits do not go unused.`
         : `You have ${pkg.remainingSessions} of ${pkg.totalSessions} sessions remaining before ${pkg.expiryDate}.`,
-      ctaLabel: "Reserve a slot",
-      href: "/app/timetable",
+      ctaLabel: isClinic ? "View plan & credits" : "Reserve a slot",
+      href: bookingHref,
       tone: isExpiring ? "warning" : "accent",
     });
   }

@@ -74,9 +74,10 @@ export default async function VoucherDetailPage(props: Props) {
   const key: React.CSSProperties = { color: "var(--text-tertiary)" };
 
   return (
-    <div className="app-page" style={{ maxWidth: 1000 }}>
+    <div className="app-page">
       <PageHeader
-        eyebrow="Vouchers"
+        back={{ href: "/vouchers", label: "Gift vouchers" }}
+        eyebrow="Commerce"
         title={v.code}
         subtitle={v.source === "online" ? `Bought online by ${order?.buyerName ?? v.purchaserName}` : "Made at the desk"}
         actions={

@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
-import { Menu } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { LogOut, Menu } from "lucide-react";
 
 import {
   Sidebar,
@@ -59,6 +60,7 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [navOpen, setNavOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [copilotMounted, setCopilotMounted] = useState(false);
@@ -160,9 +162,78 @@ export function AppShell({
   }, [navOpen]);
 
   const bare = isBarePath(pathname);
+  const isBillingGate =
+    pathname === "/billing/activate" || pathname === "/billing/suspended";
 
   if (bare || !user) {
     return <VocabProvider value={vocab}>{children}</VocabProvider>;
+  }
+
+  // Billing gate pages lock the tenant out of the rest of the app — render a
+  // clean minimal bar (logo + switch account + sign out) instead of a live
+  // Sidebar and Copilot FAB where every click bounces right back.
+  if (isBillingGate) {
+    async function handleGateSignOut() {
+      await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+      router.push("/login");
+      router.refresh();
+    }
+    return (
+      <VocabProvider value={vocab}>
+        <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+          <header
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 16,
+              padding: "14px clamp(20px, 3vw, 44px)",
+              borderBottom: "1px solid var(--hairline)",
+              background: "var(--surface-1)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <Logo src={logoSrc} alt={businessName} height={22} oneColour />
+              {businessName && (
+                <span style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-secondary)" }}>
+                  {businessName}
+                </span>
+              )}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+              {accounts.length > 1 && (
+                <Link
+                  href="/select-account"
+                  style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+                >
+                  Switch account
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={handleGateSignOut}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  background: "transparent",
+                  border: "1px solid var(--hairline)",
+                  borderRadius: "var(--radius)",
+                  padding: "6px 12px",
+                  fontSize: 13,
+                  color: "var(--text-secondary)",
+                  cursor: "pointer",
+                }}
+              >
+                <LogOut size={14} />
+                Sign out
+              </button>
+            </div>
+          </header>
+          <main style={{ flex: 1 }}>{children}</main>
+        </div>
+      </VocabProvider>
+    );
   }
 
   return (

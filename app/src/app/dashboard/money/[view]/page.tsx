@@ -488,7 +488,23 @@ export default async function MoneyBreakdownPage(props: {
         <ChevronLeft size={15} strokeWidth={2} />
         Dashboard
       </Link>
-      <PageHeader title={TITLES[view]} subtitle={ranged ? `${range.label}. ${SUBS[view]}` : SUBS[view]} actions={ranged ? <RangeLinks view={view} range={range} tab={tab} /> : undefined} />
+      <PageHeader
+        title={TITLES[view]}
+        subtitle={ranged ? `${range.label}. ${SUBS[view]}` : SUBS[view]}
+        actions={
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            {(view === "payments" || view === "cash") && (
+              <Link
+                href="/payments"
+                style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+              >
+                Payments & receipts ledger
+              </Link>
+            )}
+            {ranged ? <RangeLinks view={view} range={range} tab={tab} /> : null}
+          </div>
+        }
+      />
       {body}
     </div>
   );

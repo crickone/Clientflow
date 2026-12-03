@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { PageHeader } from "@/components/layout/PageHeader";
 import { UseAdChooser, type ChooserCampaign, type ChooserVersion } from "@/components/ads/UseAdChooser";
 import { AdsNotConnected } from "@/components/ads/AdsNotConnected";
 import { requireAdminPage, getCurrentMembership } from "@/lib/auth";
@@ -22,7 +23,10 @@ export const dynamic = "force-dynamic";
  * where it goes to work.
  */
 export default async function UseAdPage(
-  props: { params: Promise<{ adId: string }>; searchParams?: Promise<{ only?: string }> }
+  props: {
+    params: Promise<{ adId: string }>;
+    searchParams?: Promise<{ only?: string; campaignId?: string; targetCampaignId?: string }>;
+  }
 ) {
   const searchParams = await props.searchParams;
   const params = await props.params;
@@ -89,7 +93,7 @@ export default async function UseAdPage(
   const finished = ad.status == null && versions.length > 0;
 
   return (
-    <div className="app-page" style={{ maxWidth: 1180 }}>
+    <div className="app-page">
       {ready ? (
         <UseAdChooser
           ad={{ id: ad.id, name: ad.name, kind: ad.kind, goalObjective: GOAL_OBJECTIVE[ad.brief.goal], finished }}
@@ -97,9 +101,26 @@ export default async function UseAdPage(
           brand={{ ...brand, linkHost }}
           campaigns={campaigns}
           initialRun={parseVariants(searchParams?.only)}
+          marketingCampaignId={
+            searchParams?.campaignId && Number.isInteger(Number(searchParams.campaignId))
+              ? Number(searchParams.campaignId)
+              : null
+          }
+          initialTargetAdCampaignId={
+            searchParams?.targetCampaignId && Number.isInteger(Number(searchParams.targetCampaignId))
+              ? Number(searchParams.targetCampaignId)
+              : null
+          }
         />
       ) : (
-        <AdsNotConnected hasPage={isMetaConnected(tenantId)} hasAdAccount={adAccounts.length > 0} />
+        <>
+          <PageHeader
+            back={{ href: `/content-studio/ads/${ad.id}`, label: "Back to ad" }}
+            eyebrow="Marketing · Ads"
+            title="Run this ad"
+          />
+          <AdsNotConnected hasPage={isMetaConnected(tenantId)} hasAdAccount={adAccounts.length > 0} />
+        </>
       )}
     </div>
   );

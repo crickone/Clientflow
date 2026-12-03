@@ -29,6 +29,7 @@ export default async function AgentsPage() {
   return (
     <div className="app-page">
       <PageHeader
+        back={{ href: "/adonis", label: "Adonis" }}
         eyebrow="AI Staff"
         title="Agents"
         subtitle="Adonis handles the business directly — leads, marketing, operations and admin, no hand-offs."
