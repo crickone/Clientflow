@@ -110,6 +110,26 @@ export function cancelScheduledPost(id: number): { ok: true } | { ok: false; err
   return { ok: true };
 }
 
+export function rescheduleScheduledPost(
+  id: number,
+  scheduledFor: Date,
+  channels?: SocialChannel[],
+): ScheduleResult {
+  const row = db.select().from(schema.scheduledPosts).where(eq(schema.scheduledPosts.id, id)).get();
+  if (!row) return { ok: false, error: "No scheduled post with that id." };
+  if (row.status !== "scheduled") return { ok: false, error: `This post is "${row.status}" and cannot be rescheduled.` };
+  if (!Number.isFinite(scheduledFor.getTime())) return { ok: false, error: "That is not a valid date and time." };
+  if (scheduledFor.getTime() < Date.now() + MIN_LEAD_MS) return { ok: false, error: "Pick a time in the future." };
+  const nextChannels = channels?.length ? JSON.stringify(channels) : row.channels;
+  db.update(schema.scheduledPosts)
+    .set({ scheduledFor, channels: nextChannels, error: null })
+    .where(eq(schema.scheduledPosts.id, id))
+    .run();
+  const updated = db.select().from(schema.scheduledPosts).where(eq(schema.scheduledPosts.id, id)).get()!;
+  const carousel = getCarousel(updated.carouselSetId);
+  return { ok: true, post: toView(updated, carousel?.name ?? `Design #${updated.carouselSetId}`, carousel?.slides.length ?? 0) };
+}
+
 export function listScheduledPosts(opts: { includeDone?: boolean } = {}): ScheduledPostView[] {
   const rows = db
     .select()

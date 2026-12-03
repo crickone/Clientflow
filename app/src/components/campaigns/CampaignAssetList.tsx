@@ -99,6 +99,11 @@ export interface CampaignAssetPreviewItem {
   rawBody: string;
   editHref: string | null;
   editLabel: string | null;
+  /** Optional schedule/sent pill shown alongside status in List view. */
+  scheduleBadge?: {
+    label: string;
+    tone: "info" | "success" | "danger" | "neutral";
+  } | null;
   /** Landing page specific */
   landing?: {
     sitePreviewUrl: string | null;
@@ -341,6 +346,9 @@ export function CampaignAssetList({
                     <span className="ch-asset-title">{item.title}</span>
                     <span className="ch-asset-kind">{summaryHint(item, livePoll)}</span>
                   </span>
+                  {item.scheduleBadge && (
+                    <Badge tone={item.scheduleBadge.tone}>{item.scheduleBadge.label}</Badge>
+                  )}
                   <Badge tone={STATUS_TONE[item.status]}>
                     {item.status === "pending" ? "Not drafted" : item.status === "drafted" ? "Draft" : "Approved"}
                   </Badge>

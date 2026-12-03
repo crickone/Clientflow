@@ -34,6 +34,16 @@ import { publishGooglePostAsset } from "@/lib/campaigns/launch";
 import { enqueueImageAd, getAdCreative } from "@/lib/ads/creatives";
 import { AiCapError, assertAiAllowed } from "@/lib/ai/usage";
 import { getDesignSystem } from "@/lib/design/system";
+import { parseWhen } from "@/lib/agents/tools.schedule";
+import { scheduleEmailCampaign, unscheduleEmailCampaign } from "@/lib/marketing/schedule";
+import {
+  cancelScheduledPost,
+  normalizeChannels,
+  rescheduleScheduledPost,
+  schedulePost,
+} from "@/lib/social/schedule";
+import { getBlogPost } from "@/lib/blog/posts";
+import { setPublishState } from "@/lib/cms/blog";
 
 /**
  * Campaign Engine Slice 4, Task 5 — admin action behind the "Campaign build
@@ -496,4 +506,148 @@ export async function publishCampaignGooglePostAction(
   if (!res.ok) return res;
   revalidatePath(`/marketing/campaigns/${cid}`);
   return res;
+}
+
+// ---- Campaign calendar: schedule / reschedule / unschedule assets ----------
+
+export interface ScheduleCampaignAssetInput {
+  campaignId: number;
+  assetId: number | null;
+  kind: "email" | "social" | "blog";
+  externalId: number | null;
+  scheduledPostId?: number | null;
+  siteId?: number | null;
+  /** Irish local time "YYYY-MM-DDTHH:mm" (or ISO string). */
+  whenLocal: string;
+  channels?: string[];
+}
+
+export async function scheduleCampaignAssetAction(
+  input: ScheduleCampaignAssetInput,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireAdmin();
+  const cid = Number(input.campaignId);
+  const campaign = getCampaign(cid);
+  if (!campaign) return { ok: false, error: "Campaign not found." };
+
+  const when = parseWhen(input.whenLocal);
+  if (!when) return { ok: false, error: "Choose a valid date and time." };
+
+  if (input.assetId != null) {
+    const asset = getAsset(Number(input.assetId));
+    if (!asset || asset.campaignId !== cid) {
+      return { ok: false, error: "That asset does not belong to this campaign." };
+    }
+  }
+
+  if (input.kind === "email") {
+    const emailId = Number(input.externalId);
+    if (!Number.isInteger(emailId) || emailId <= 0) {
+      return { ok: false, error: "This email hasn't been created in Broadcasts yet. Launch the campaign first." };
+    }
+    const r = scheduleEmailCampaign(emailId, when);
+    if (!r.ok) return r;
+    revalidatePath(`/marketing/campaigns/${cid}`);
+    return { ok: true };
+  }
+
+  if (input.kind === "social") {
+    const channels = normalizeChannels(input.channels);
+    const schedId = input.scheduledPostId ? Number(input.scheduledPostId) : null;
+    if (schedId && Number.isInteger(schedId) && schedId > 0) {
+      const r = rescheduleScheduledPost(schedId, when, channels);
+      if (!r.ok) return r;
+      revalidatePath(`/marketing/campaigns/${cid}`);
+      return { ok: true };
+    }
+    const carouselId = Number(input.externalId);
+    if (!Number.isInteger(carouselId) || carouselId <= 0) {
+      return { ok: false, error: "This social post hasn't been designed in Content Studio yet." };
+    }
+    const r = schedulePost({ carouselSetId: carouselId, scheduledFor: when, channels, campaignId: cid });
+    if (!r.ok) return r;
+    revalidatePath(`/marketing/campaigns/${cid}`);
+    return { ok: true };
+  }
+
+  if (input.kind === "blog") {
+    const postId = Number(input.externalId);
+    if (!Number.isInteger(postId) || postId <= 0) {
+      return { ok: false, error: "This blog post hasn't been created on your website yet." };
+    }
+    const post = getBlogPost(postId);
+    if (!post || post.siteId == null) return { ok: false, error: "Blog post not found." };
+    if (input.siteId != null && post.siteId !== Number(input.siteId)) {
+      return { ok: false, error: "Blog post site mismatch." };
+    }
+    if (post.publishState === "published") {
+      return { ok: false, error: "This blog post is already published." };
+    }
+    if (when.getTime() < Date.now() + 60_000) {
+      return { ok: false, error: "Pick a time in the future." };
+    }
+    setPublishState(post.siteId, post.id, "scheduled", when);
+    revalidatePath(`/marketing/campaigns/${cid}`);
+    return { ok: true };
+  }
+
+  return { ok: false, error: "Unsupported asset type." };
+}
+
+export interface UnscheduleCampaignAssetInput {
+  campaignId: number;
+  assetId: number | null;
+  kind: "email" | "social" | "blog";
+  externalId: number | null;
+  scheduledPostId?: number | null;
+  siteId?: number | null;
+}
+
+export async function unscheduleCampaignAssetAction(
+  input: UnscheduleCampaignAssetInput,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireAdmin();
+  const cid = Number(input.campaignId);
+  const campaign = getCampaign(cid);
+  if (!campaign) return { ok: false, error: "Campaign not found." };
+
+  if (input.assetId != null) {
+    const asset = getAsset(Number(input.assetId));
+    if (!asset || asset.campaignId !== cid) {
+      return { ok: false, error: "That asset does not belong to this campaign." };
+    }
+  }
+
+  if (input.kind === "email") {
+    const emailId = Number(input.externalId);
+    if (!Number.isInteger(emailId) || emailId <= 0) return { ok: false, error: "Email not found." };
+    const r = unscheduleEmailCampaign(emailId);
+    if (!r.ok) return r;
+    revalidatePath(`/marketing/campaigns/${cid}`);
+    return { ok: true };
+  }
+
+  if (input.kind === "social") {
+    const schedId = Number(input.scheduledPostId);
+    if (!Number.isInteger(schedId) || schedId <= 0) return { ok: false, error: "Scheduled post not found." };
+    const r = cancelScheduledPost(schedId);
+    if (!r.ok) return r;
+    revalidatePath(`/marketing/campaigns/${cid}`);
+    return { ok: true };
+  }
+
+  if (input.kind === "blog") {
+    const postId = Number(input.externalId);
+    if (!Number.isInteger(postId) || postId <= 0) return { ok: false, error: "Blog post not found." };
+    const post = getBlogPost(postId);
+    if (!post || post.siteId == null) return { ok: false, error: "Blog post not found." };
+    if (post.publishState !== "scheduled") {
+      return { ok: false, error: "This blog post is not currently scheduled." };
+    }
+    setPublishState(post.siteId, post.id, "draft", null);
+    revalidatePath(`/marketing/campaigns/${cid}`);
+    return { ok: true };
+  }
+
+  return { ok: false, error: "Unsupported asset type." };
 }

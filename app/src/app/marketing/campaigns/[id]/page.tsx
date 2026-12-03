@@ -34,6 +34,15 @@ import { getDesignSystem } from "@/lib/design/system";
 import { getCarousel } from "@/lib/image/carousels";
 import { renderFileUrl } from "@/lib/image/renderStore";
 import { getCampaign as getEmailCampaign } from "@/lib/marketing/campaigns";
+import { lastScheduleError } from "@/lib/marketing/schedule";
+import { listScheduledPosts } from "@/lib/social/schedule";
+import { listAdCampaigns } from "@/lib/ads/service";
+import {
+  dublinDateIso,
+  dublinTimeHm,
+  formatDublinShort,
+  type CampaignCalendarItem,
+} from "@/lib/campaigns/calendarModel";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getChromeLogoSrc } from "@/lib/branding";
 import { getThemeForTenant } from "@/lib/settings";
@@ -47,12 +56,12 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { CopyAssetButton } from "@/components/campaigns/CopyAssetButton";
 import { LaunchCampaignButton } from "@/components/campaigns/LaunchCampaignButton";
 import {
-  CampaignAssetList,
   type CampaignAssetPreviewItem,
   type ProductSuggestion,
   type SocialSlidePreview,
   type StaticAdVersionPreview,
 } from "@/components/campaigns/CampaignAssetList";
+import { CampaignAssetsWorkspace } from "@/components/campaigns/CampaignAssetsWorkspace";
 import { setCampaignAdSpendAction } from "../actions";
 import { OfferPanel } from "@/components/campaigns/OfferPanel";
 import { PriceVisibility } from "@/components/campaigns/PriceVisibility";
@@ -198,6 +207,16 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
     }
   }
 
+  const allScheduledSocial = listScheduledPosts({ includeDone: true }).filter((p) => p.status !== "cancelled");
+  const socialScheduleByCarouselId = new Map<number, typeof allScheduledSocial>();
+  for (const sp of allScheduledSocial) {
+    const arr = socialScheduleByCarouselId.get(sp.carouselSetId) ?? [];
+    arr.push(sp);
+    socialScheduleByCarouselId.set(sp.carouselSetId, arr);
+  }
+  const matchedScheduledPostIds = new Set<number>();
+  const calendarItems: CampaignCalendarItem[] = [];
+
   const assetItems: CampaignAssetPreviewItem[] = await Promise.all(
     assets.map(async (asset, i): Promise<CampaignAssetPreviewItem> => {
       const editHref = hrefs[i];
@@ -245,9 +264,51 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
         ]
           .filter(Boolean)
           .join("\n\n");
+        const resolvedTitle = isGenericBlogTitle(base.title) ? displayTitle : base.title;
+        const blogWhenMs =
+          post?.publishState === "published"
+            ? (post.publishedAt?.getTime() ?? null)
+            : post?.publishState === "scheduled"
+              ? (post.scheduledFor?.getTime() ?? null)
+              : null;
+        const blogStatus: CampaignCalendarItem["status"] =
+          post?.publishState === "published"
+            ? "live"
+            : post?.publishState === "scheduled" && blogWhenMs != null
+              ? "scheduled"
+              : "unscheduled";
+        calendarItems.push({
+          key: `asset-${asset.id}`,
+          assetId: asset.id,
+          kind: "blog",
+          title: resolvedTitle,
+          subtitle: "Blog post",
+          status: blogStatus,
+          whenMs: blogWhenMs,
+          dateIso: blogWhenMs != null ? dublinDateIso(blogWhenMs) : null,
+          timeLabel: blogWhenMs != null ? dublinTimeHm(blogWhenMs) : null,
+          channels: [],
+          error: null,
+          schedulable: Boolean(post && post.siteId != null && post.publishState !== "published"),
+          scheduledPostId: null,
+          externalId: post?.id ?? null,
+          siteId: post?.siteId ?? null,
+          preview: {
+            bodyText: displayTagline || parsed.body.slice(0, 320),
+            editHref,
+            editLabel,
+            publicUrl,
+          },
+        });
         return {
           ...base,
-          title: isGenericBlogTitle(base.title) ? displayTitle : base.title,
+          title: resolvedTitle,
+          scheduleBadge:
+            blogStatus === "scheduled" && blogWhenMs != null
+              ? { label: formatDublinShort(blogWhenMs), tone: "info" }
+              : blogStatus === "live" && blogWhenMs != null
+                ? { label: `Live ${dublinDateIso(blogWhenMs)}`, tone: "success" }
+                : null,
           blog: {
             sitePreviewUrl,
             publicUrl,
@@ -259,17 +320,119 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
       }
 
       if (asset.kind === "social") {
+        const social = socialDataByAssetId.get(asset.id) ?? { caption: "", slides: [] };
+        const bookings = asset.externalKind === "carousel_set" && asset.externalId != null
+          ? (socialScheduleByCarouselId.get(asset.externalId) ?? [])
+          : [];
+        const slideImages = social.slides
+          .map((s) => s.imageUrl)
+          .filter((u): u is string => Boolean(u));
+        if (bookings.length > 0) {
+          for (const b of bookings) {
+            matchedScheduledPostIds.add(b.id);
+            const whenMs = b.status === "posted" ? (b.postedAt ?? b.scheduledFor) : b.scheduledFor;
+            const status: CampaignCalendarItem["status"] =
+              b.status === "posted"
+                ? "live"
+                : b.status === "failed"
+                  ? "failed"
+                  : "scheduled";
+            calendarItems.push({
+              key: `social-${asset.id}-${b.id}`,
+              assetId: asset.id,
+              kind: "social",
+              title: asset.title,
+              subtitle: `Social · ${b.channels.join(", ")}`,
+              status,
+              whenMs,
+              dateIso: dublinDateIso(whenMs),
+              timeLabel: dublinTimeHm(whenMs),
+              channels: b.channels,
+              error: b.error,
+              schedulable: b.status === "scheduled",
+              scheduledPostId: b.id,
+              externalId: asset.externalId,
+              siteId: null,
+              preview: {
+                bodyText: social.caption.slice(0, 420),
+                slideImages,
+                editHref,
+                editLabel,
+              },
+            });
+          }
+        } else {
+          calendarItems.push({
+            key: `asset-${asset.id}`,
+            assetId: asset.id,
+            kind: "social",
+            title: asset.title,
+            subtitle: "Social post",
+            status: "unscheduled",
+            whenMs: null,
+            dateIso: null,
+            timeLabel: null,
+            channels: ["facebook", "instagram"],
+            error: null,
+            schedulable: Boolean(asset.externalKind === "carousel_set" && asset.externalId != null),
+            scheduledPostId: null,
+            externalId: asset.externalId,
+            siteId: null,
+            preview: {
+              bodyText: social.caption.slice(0, 420),
+              slideImages,
+              editHref,
+              editLabel,
+            },
+          });
+        }
+        const primaryBooking = bookings.find((b) => b.status === "scheduled") ?? bookings[bookings.length - 1] ?? null;
         return {
           ...base,
-          social: socialDataByAssetId.get(asset.id) ?? { caption: "", slides: [] },
+          scheduleBadge: primaryBooking
+            ? primaryBooking.status === "posted"
+              ? { label: `Posted ${formatDublinShort(primaryBooking.postedAt ?? primaryBooking.scheduledFor)}`, tone: "success" }
+              : primaryBooking.status === "failed"
+                ? { label: "Post failed", tone: "danger" }
+                : { label: formatDublinShort(primaryBooking.scheduledFor), tone: "info" }
+            : null,
+          social,
         };
       }
 
       if (asset.kind === "google_post") {
         const parsed = parseGooglePostBody(asset.body);
         const ctaUrl = landingUrl && /^https:\/\//i.test(landingUrl) ? landingUrl : profile.website || null;
+        const pubMs = parsed?.publishedAt ? Date.parse(parsed.publishedAt) : NaN;
+        if (parsed && Number.isFinite(pubMs)) {
+          calendarItems.push({
+            key: `asset-${asset.id}`,
+            assetId: asset.id,
+            kind: "google_post",
+            title: parsed.title || asset.title,
+            subtitle: "Google Business Profile",
+            status: "live",
+            whenMs: pubMs,
+            dateIso: dublinDateIso(pubMs),
+            timeLabel: dublinTimeHm(pubMs),
+            channels: ["google"],
+            error: null,
+            schedulable: false,
+            scheduledPostId: null,
+            externalId: null,
+            siteId: null,
+            preview: {
+              bodyText: parsed.summary.slice(0, 420),
+              slideImages: parsed.imageUrl ? [parsed.imageUrl] : undefined,
+              editHref,
+              editLabel,
+              publicUrl: parsed.publishedUrl,
+            },
+          });
+        }
         return {
           ...base,
+          scheduleBadge: Number.isFinite(pubMs) ? { label: `Posted ${formatDublinShort(pubMs)}`, tone: "success" } : null,
           googlePost: parsed
             ? {
                 topicType: parsed.topicType,
@@ -305,8 +468,54 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
           bodyHtml,
           footer,
         });
+        const emailErr = linkedEmail ? lastScheduleError(linkedEmail) : null;
+        const emailWhenMs =
+          linkedEmail?.status === "sent"
+            ? (linkedEmail.sentAt ?? linkedEmail.scheduledAt)
+            : linkedEmail?.status === "scheduled"
+              ? linkedEmail.scheduledAt
+              : null;
+        const emailStatus: CampaignCalendarItem["status"] =
+          linkedEmail?.status === "sent"
+            ? "live"
+            : linkedEmail?.status === "scheduled" && emailWhenMs != null
+              ? "scheduled"
+              : emailErr
+                ? "failed"
+                : "unscheduled";
+        calendarItems.push({
+          key: `asset-${asset.id}`,
+          assetId: asset.id,
+          kind: "email",
+          title: asset.title,
+          subtitle: "Email broadcast",
+          status: emailStatus,
+          whenMs: emailWhenMs,
+          dateIso: emailWhenMs != null ? dublinDateIso(emailWhenMs) : null,
+          timeLabel: emailWhenMs != null ? dublinTimeHm(emailWhenMs) : null,
+          channels: [],
+          error: emailErr,
+          schedulable: Boolean(linkedEmail && (linkedEmail.status === "draft" || linkedEmail.status === "scheduled")),
+          scheduledPostId: null,
+          externalId: linkedEmail?.id ?? null,
+          siteId: null,
+          preview: {
+            subject,
+            bodyText: plainText.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 420),
+            editHref,
+            editLabel,
+          },
+        });
         return {
           ...base,
+          scheduleBadge:
+            emailStatus === "scheduled" && emailWhenMs != null
+              ? { label: formatDublinShort(emailWhenMs), tone: "info" }
+              : emailStatus === "live" && emailWhenMs != null
+                ? { label: `Sent ${formatDublinShort(emailWhenMs)}`, tone: "success" }
+                : emailStatus === "failed"
+                  ? { label: "Send paused", tone: "danger" }
+                  : null,
           email: {
             fromName,
             fromEmail,
@@ -373,6 +582,100 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
       return base;
     }),
   );
+
+  // Include any extra scheduled social posts tagged with this campaignId that
+  // were not already attached to a kit asset row.
+  for (const sp of allScheduledSocial) {
+    if (sp.campaignId !== campaign.id || matchedScheduledPostIds.has(sp.id)) continue;
+    const whenMs = sp.status === "posted" ? (sp.postedAt ?? sp.scheduledFor) : sp.scheduledFor;
+    calendarItems.push({
+      key: `social-extra-${sp.id}`,
+      assetId: null,
+      kind: "social",
+      title: sp.designName,
+      subtitle: `Social · ${sp.channels.join(", ")}`,
+      status: sp.status === "posted" ? "live" : sp.status === "failed" ? "failed" : "scheduled",
+      whenMs,
+      dateIso: dublinDateIso(whenMs),
+      timeLabel: dublinTimeHm(whenMs),
+      channels: sp.channels,
+      error: sp.error,
+      schedulable: sp.status === "scheduled",
+      scheduledPostId: sp.id,
+      externalId: sp.carouselSetId,
+      siteId: null,
+      preview: {
+        bodyText: `${sp.slideCount} slide${sp.slideCount === 1 ? "" : "s"} scheduled for ${sp.channels.join(", ")}.`,
+        editHref: `/content-studio/images/${sp.carouselSetId}`,
+        editLabel: "Open in Content Studio",
+      },
+    });
+  }
+
+  // Include linked Meta ad campaign start/end milestones on the calendar.
+  const linkedAds = listAdCampaigns().filter((a) => a.marketingCampaignId === campaign.id && a.status !== "archived");
+  for (const adCamp of linkedAds) {
+    const startMs =
+      adCamp.spec.adSets
+        .map((s) => (s.startAt ? Date.parse(s.startAt) : NaN))
+        .filter(Number.isFinite)
+        .sort((a, b) => a - b)[0] ??
+      adCamp.launchedAt ??
+      null;
+    const endMs =
+      adCamp.spec.adSets
+        .map((s) => (s.endAt ? Date.parse(s.endAt) : NaN))
+        .filter(Number.isFinite)
+        .sort((a, b) => b - a)[0] ?? null;
+    if (startMs != null) {
+      calendarItems.push({
+        key: `ads-start-${adCamp.id}`,
+        assetId: null,
+        kind: "ads",
+        title: `Ads start: ${adCamp.name}`,
+        subtitle: `Meta ads · ${adCamp.objective}`,
+        status: adCamp.status === "active" ? "live" : "scheduled",
+        whenMs: startMs,
+        dateIso: dublinDateIso(startMs),
+        timeLabel: dublinTimeHm(startMs),
+        channels: [],
+        error: adCamp.error,
+        schedulable: false,
+        scheduledPostId: null,
+        externalId: adCamp.id,
+        siteId: null,
+        preview: {
+          bodyText: `${adCamp.spec.adSets.length} ad set${adCamp.spec.adSets.length === 1 ? "" : "s"} (${adCamp.status}).`,
+          editHref: `/marketing/ads/${adCamp.id}`,
+          editLabel: "Open Meta ads campaign",
+        },
+      });
+    }
+    if (endMs != null) {
+      calendarItems.push({
+        key: `ads-end-${adCamp.id}`,
+        assetId: null,
+        kind: "ads",
+        title: `Ads stop: ${adCamp.name}`,
+        subtitle: `Meta ads · ${adCamp.objective}`,
+        status: adCamp.status === "active" ? "scheduled" : "draft",
+        whenMs: endMs,
+        dateIso: dublinDateIso(endMs),
+        timeLabel: dublinTimeHm(endMs),
+        channels: [],
+        error: null,
+        schedulable: false,
+        scheduledPostId: null,
+        externalId: adCamp.id,
+        siteId: null,
+        preview: {
+          bodyText: `Scheduled end date for "${adCamp.name}".`,
+          editHref: `/marketing/ads/${adCamp.id}`,
+          editLabel: "Open Meta ads campaign",
+        },
+      });
+    }
+  }
   // Same figure as the scoreboard's Leads (its own board, D4).
   const signupCount = scoreboard.leads;
   // The campaign's own board (one per campaign, created with it).
@@ -511,16 +814,16 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
             />
           </Card>
 
-          <section aria-labelledby="ch-assets-h">
-            <div className="ch-section-head">
-              <h2 id="ch-assets-h" className="ch-h">
-                What Adonis made
-              </h2>
-              <span className="ch-muted">
-                {approvedCount} of {assets.length} approved
-              </span>
-            </div>
-            {assets.length === 0 ? (
+          {assets.length === 0 ? (
+            <section aria-labelledby="ch-assets-h">
+              <div className="ch-section-head">
+                <h2 id="ch-assets-h" className="ch-h">
+                  What Adonis made
+                </h2>
+                <span className="ch-muted">
+                  {approvedCount} of {assets.length} approved
+                </span>
+              </div>
               <EmptyState
                 icon={<Megaphone size={32} strokeWidth={1.4} />}
                 title="No assets yet"
@@ -533,19 +836,24 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
                   </Link>
                 }
               />
-            ) : (
-              <CampaignAssetList
-                campaignId={campaign.id}
-                items={assetItems}
-                brand={brandContext}
-                hasDesignSystem={hasDesignSystem}
-                productSuggestions={productSuggestions}
-                googleConnected={googleConnected}
-                googleLocationTitle={googleLocationTitle}
-                hasGooglePost={hasGooglePost}
-              />
-            )}
-          </section>
+            </section>
+          ) : (
+            <CampaignAssetsWorkspace
+              campaignId={campaign.id}
+              startsOn={campaign.startsOn}
+              endsOn={campaign.endsOn}
+              approvedCount={approvedCount}
+              totalCount={assets.length}
+              items={assetItems}
+              calendarItems={calendarItems}
+              brand={brandContext}
+              hasDesignSystem={hasDesignSystem}
+              productSuggestions={productSuggestions}
+              googleConnected={googleConnected}
+              googleLocationTitle={googleLocationTitle}
+              hasGooglePost={hasGooglePost}
+            />
+          )}
         </div>
 
         <aside className="ch-side">
