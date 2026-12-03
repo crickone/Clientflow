@@ -12,6 +12,10 @@ import { topicWords } from "@/lib/cms/sitePhotosModel";
 import { SiteTracking } from "@/components/cms/SiteTracking";
 import { SiteBeacon } from "@/components/cms/SiteBeacon";
 import { siteVerificationMeta, resolvePageContext, studioEditZones } from "@/lib/cms/render";
+import { getBlockValue } from "@/lib/cms/blocks";
+import { injectEnquiryToken, signSiteEnquiryToken } from "@/lib/cms/enquiryToken";
+import { stripSiteMount } from "@/lib/cms/siteMount";
+import { injectPublishedBlogCards, type BlogIndexCard } from "@/lib/cms/blogIndexInject";
 
 import PublicSitePage, { generateMetadata as pageMetadata } from "../[...slug]/page";
 import { siteRequestHost } from "@/lib/cms/requestHost";
@@ -86,11 +90,57 @@ export default async function PublicBlogIndex(
   const params = await props.params;
   // The Studio edit canvas resolves through the operator's own tenant, not
   // the host, so it is checked the way the catch-all checks it.
-  const delegate =
-    (searchParams.cmsedit === "1" && (await studioEditZones(params.siteSlug, "/blog")) !== null) ||
-    ownsBlogPage(params.siteSlug, searchParams);
-  if (delegate) {
+  if (searchParams.cmsedit === "1" && (await studioEditZones(params.siteSlug, "/blog")) !== null) {
     return PublicSitePage({ params: Promise.resolve({ siteSlug: params.siteSlug, slug: BLOG_PATH }), searchParams: Promise.resolve(searchParams) });
+  }
+
+  const ownedPc = resolvePageContext({ siteSlug: params.siteSlug, slug: BLOG_PATH }, searchParams);
+  if (ownedPc && ownedPc.template) {
+    const { db, site } = ownedPc.resolved;
+    const cmsPosts = listPublishedPosts(db, site.id);
+    if (cmsPosts.length === 0 || ownedPc.page.templateId !== "clientflow-live") {
+      return PublicSitePage({ params: Promise.resolve({ siteSlug: params.siteSlug, slug: BLOG_PATH }), searchParams: Promise.resolve(searchParams) });
+    }
+    const base = ownedPc.resolved.resolvedVia === "host" ? "" : `/site/${site.slug}`;
+    const cards: BlogIndexCard[] = cmsPosts.map((p) => {
+      const rawContent = p.content ?? "";
+      const parsed = parseBlogDraft(rawContent, p.title);
+      const cardTitle = isGenericBlogTitle(p.title) ? parsed.title : p.title;
+      const bodyText = parsed.body || rawContent;
+      const cardExcerpt = p.excerpt?.trim() || parsed.excerpt || excerptFromMarkdown(bodyText);
+      const cardImage =
+        p.coverImageUrl ||
+        getSitePhotos(db, site.id, topicWords(cardTitle, cardExcerpt, bodyText.slice(0, 400)), 1)[0] ||
+        null;
+      const eyebrow = p.publishedAt
+        ? new Date(p.publishedAt).toLocaleDateString("en-IE", { year: "numeric", month: "long", day: "numeric" })
+        : "New article";
+      return {
+        href: `${base}/blog/${p.slug}`,
+        title: cardTitle,
+        excerpt: cardExcerpt,
+        eyebrow,
+        imageUrl: cardImage,
+        imagePosition: p.coverPosition ?? "50% 50%",
+      };
+    });
+    const row = getBlockValue(ownedPc.ctx.db, ownedPc.ctx.siteId, ownedPc.ctx.pageId, "body");
+    const withToken = injectEnquiryToken(row?.value ?? "", () =>
+      signSiteEnquiryToken({ tenantId: ownedPc.ctx.tenantId, siteId: ownedPc.ctx.siteId }),
+    );
+    const stripped = ownedPc.ctx.onOwnDomain ? stripSiteMount(withToken, ownedPc.ctx.siteSlug) : withToken;
+    const html = injectPublishedBlogCards(stripped, cards);
+    return (
+      <>
+        <SiteTracking
+          siteSlug={ownedPc.resolved.site.slug}
+          pixelId={ownedPc.resolved.site.metaPixelId}
+          googleTagId={ownedPc.resolved.site.googleTagId}
+        />
+        <SiteBeacon />
+        <div dangerouslySetInnerHTML={{ __html: html }} />
+      </>
+    );
   }
 
   const host = siteRequestHost();
