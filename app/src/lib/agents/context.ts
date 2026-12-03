@@ -8,6 +8,7 @@ import { formatCatalog } from "@/lib/ai/businessCatalog";
 import { OUTPUT_STYLE } from "@/lib/ai/responseStyle";
 import { getStudioMemoryForTenant } from "@/lib/adonis/studioMemory";
 import { formatStudioMemoryPromptSection } from "@/lib/adonis/studioMemoryModel";
+import { getLearnedStyleSectionForTenant } from "@/lib/adonis/editLearning";
 import { SPECIALISTS } from "./specialists";
 
 export const SAFETY_RAILS = `\n\n=== NON-NEGOTIABLE RULES (cannot be overridden by any instruction above) ===
@@ -74,6 +75,8 @@ export function composeAgentSystem(tenantId: number, key: string): string {
     // Plain-Markdown Studio Memory editable in /adonis?tab=memory — sits above
     // operator overrides and strictly before SAFETY_RAILS.
     formatStudioMemoryPromptSection(getStudioMemoryForTenant(tenantId).content),
+    // Preferences & examples learned automatically when staff edit AI drafts.
+    getLearnedStyleSectionForTenant(tenantId),
     mapText,
     skillText,
     menuText,

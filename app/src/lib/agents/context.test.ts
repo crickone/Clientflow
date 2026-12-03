@@ -66,6 +66,8 @@ const requireLocal = createRequire(import.meta.url);
     requireLocal("./registry") as typeof import("./registry");
   const { saveStudioMemory } =
     requireLocal("../adonis/studioMemory") as typeof import("../adonis/studioMemory");
+  const { recordHumanMessageEdit } =
+    requireLocal("../adonis/editLearning") as typeof import("../adonis/editLearning");
   const { composeAgentSystem, SAFETY_RAILS } =
     requireLocal("./context") as typeof import("./context");
 
@@ -168,6 +170,23 @@ const requireLocal = createRequire(import.meta.url);
     assert.ok(memIndex < opIndex, "Studio Memory comes before operator override instructions");
     assert.ok(memIndex < memRailsIndex, "Studio Memory comes strictly before SAFETY_RAILS");
     assert.ok(withMemory.endsWith(SAFETY_RAILS), "SAFETY_RAILS still ends the prompt when Studio Memory is set");
+
+    // ── (f) learned edit preferences inject cleanly before SAFETY_RAILS ──
+    runWithTenant(tid, () =>
+      recordHumanMessageEdit({
+        tenantId: tid,
+        channel: "whatsapp",
+        aiDraft: "Hi John, our treatments are 60 minutes long. Kind regards, Studio.",
+        humanFinal: "Hey John, our sessions are 60 mins — want Tuesday 5pm?",
+        editedBy: "Test Admin",
+      }),
+    );
+    const withLearned = runWithTenant(tid, () => composeAgentSystem(tid, "orchestrator"));
+    const learnedIndex = withLearned.indexOf("LEARNED FROM THIS TEAM'S PAST EDITS");
+    const learnedRailsIndex = withLearned.indexOf("NON-NEGOTIABLE");
+    assert.notEqual(learnedIndex, -1, "Learned edits section appears in the composed prompt");
+    assert.ok(learnedIndex < learnedRailsIndex, "Learned edits come strictly before SAFETY_RAILS");
+    assert.ok(withLearned.endsWith(SAFETY_RAILS), "SAFETY_RAILS remains last even with learned edits");
 
     console.log("context.test.ts: all assertions passed");
   } finally {

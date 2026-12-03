@@ -8,6 +8,8 @@ import { getBusinessName, getInboxBusinessFacts } from "@/lib/ai/businessContext
 import { MODELS } from "@/lib/ai/client";
 import { CUSTOMER_MESSAGE_RULES } from "@/lib/ai/messageStyle";
 import { meteredCreate } from "@/lib/ai/metered";
+import { getLearnedStyleSection } from "@/lib/adonis/editLearning";
+import { LEARNING_CHANNELS, type LearningChannel } from "@/lib/adonis/editLearningModel";
 
 export type TriageCategory =
   | "new_lead"
@@ -71,7 +73,11 @@ const CATEGORY_GUIDE = `- new_lead: a prospective customer making first contact 
 - spam: irrelevant, promotional, or junk.
 - other: anything that doesn't fit the above.`;
 
-function buildSystemPrompt(coreTags: string[]): string {
+function buildSystemPrompt(coreTags: string[], channel?: string): string {
+  const learningChannel: LearningChannel | undefined = LEARNING_CHANNELS.has(channel as LearningChannel)
+    ? (channel as LearningChannel)
+    : undefined;
+  const learnedBlock = getLearnedStyleSection(learningChannel);
   return [
     `You are the message-triage assistant for ${getBusinessName()}. You read each inbound customer message and classify it for a busy operator's inbox.`,
     "",
@@ -94,6 +100,7 @@ function buildSystemPrompt(coreTags: string[]): string {
     "=== SUGGESTED REPLY ===",
     "Draft a reply the operator can send. Plain text, Irish English (analyse, organise), under 90 words, no markdown or emojis. NEVER make medical or therapeutic claims or promise outcomes. State ONLY facts present in the BUSINESS FACTS above. If the answer is not in those facts, do not invent it — write a brief holding reply (e.g. 'let me check and come back to you') and lower your confidence. No sign-off line: it's a chat message.",
     CUSTOMER_MESSAGE_RULES,
+    ...(learnedBlock ? [learnedBlock] : []),
     "",
     "=== CONFIDENCE & AUTO-REPLY ===",
     "confidence (0-1) reflects BOTH your certainty of the category AND that the suggested reply is fully grounded and safe to send unedited.",
@@ -217,7 +224,7 @@ export async function triageMessage(
       system: [
         {
           type: "text",
-          text: buildSystemPrompt(coreTags),
+          text: buildSystemPrompt(coreTags, input.channel),
           cache_control: { type: "ephemeral" },
         },
       ],

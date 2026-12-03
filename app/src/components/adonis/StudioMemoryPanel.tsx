@@ -2,7 +2,19 @@
 
 import "./adonisWorkspace.css";
 import { useCallback, useEffect, useState } from "react";
-import { Check, Eye, FileText, Pencil, RotateCcw } from "lucide-react";
+import {
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  FileText,
+  Pause,
+  Pencil,
+  Play,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -11,12 +23,25 @@ import {
   STUDIO_MEMORY_MAX_CHARS,
   type StudioMemoryRecord,
 } from "@/lib/adonis/studioMemoryModel";
+import {
+  CHANNEL_DISPLAY,
+  EMPTY_EDIT_LEARNING_STORE,
+  type EditLearningStore,
+  type LearnedRule,
+} from "@/lib/adonis/editLearningModel";
 
 interface MemoryPayload {
   ok: boolean;
   memory: StudioMemoryRecord;
   canEdit: boolean;
   maxChars: number;
+  error?: string;
+}
+
+interface LearningPayload {
+  ok: boolean;
+  learning: EditLearningStore;
+  canEdit: boolean;
   error?: string;
 }
 
@@ -87,21 +112,32 @@ export function StudioMemoryPanel({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  const [learning, setLearning] = useState<EditLearningStore>(EMPTY_EDIT_LEARNING_STORE);
+  const [learningBusy, setLearningBusy] = useState(false);
+  const [showExamples, setShowExamples] = useState(false);
+
   useEffect(() => {
     let active = true;
     void (async () => {
       try {
-        const res = await fetch("/api/adonis/memory", { cache: "no-store" });
-        const data = (await res.json()) as MemoryPayload;
+        const [memRes, learnRes] = await Promise.all([
+          fetch("/api/adonis/memory", { cache: "no-store" }),
+          fetch("/api/adonis/learning", { cache: "no-store" }),
+        ]);
+        const memData = (await memRes.json()) as MemoryPayload;
+        const learnData = (await learnRes.json()) as LearningPayload;
         if (!active) return;
-        if (res.ok && data.ok) {
-          setSaved(data.memory);
-          setDraft(data.memory.content);
-          setCanEdit(data.canEdit);
-          setMaxChars(data.maxChars || STUDIO_MEMORY_MAX_CHARS);
-          if (!data.canEdit) setMode("preview");
+        if (memRes.ok && memData.ok) {
+          setSaved(memData.memory);
+          setDraft(memData.memory.content);
+          setCanEdit(memData.canEdit);
+          setMaxChars(memData.maxChars || STUDIO_MEMORY_MAX_CHARS);
+          if (!memData.canEdit) setMode("preview");
         } else {
-          toast.error(data.error || "Could not load Studio Memory.");
+          toast.error(memData.error || "Could not load Studio Memory.");
+        }
+        if (learnRes.ok && learnData.ok) {
+          setLearning(learnData.learning);
         }
       } catch {
         if (active) toast.error("Could not load Studio Memory.");
@@ -157,6 +193,106 @@ export function StudioMemoryPanel({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [canEdit, dirty, saveMemory]);
 
+  async function toggleMasterLearning() {
+    if (!canEdit || learningBusy) return;
+    setLearningBusy(true);
+    try {
+      const nextEnabled = !learning.enabled;
+      const res = await fetch("/api/adonis/learning", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+      const data = (await res.json()) as LearningPayload;
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || "Could not update learning setting.");
+        return;
+      }
+      setLearning(data.learning);
+      toast.success(nextEnabled ? "Learning from edits turned on" : "Learning from edits paused");
+    } catch {
+      toast.error("Could not update learning setting.");
+    } finally {
+      setLearningBusy(false);
+    }
+  }
+
+  async function toggleRule(rule: LearnedRule) {
+    if (!canEdit || learningBusy) return;
+    setLearningBusy(true);
+    try {
+      const res = await fetch("/api/adonis/learning", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ruleId: rule.id, ruleEnabled: !rule.enabled }),
+      });
+      const data = (await res.json()) as LearningPayload;
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || "Could not update rule.");
+        return;
+      }
+      setLearning(data.learning);
+    } catch {
+      toast.error("Could not update rule.");
+    } finally {
+      setLearningBusy(false);
+    }
+  }
+
+  async function deleteRule(ruleId: string) {
+    if (!canEdit || learningBusy) return;
+    setLearningBusy(true);
+    try {
+      const res = await fetch(`/api/adonis/learning?ruleId=${encodeURIComponent(ruleId)}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json()) as LearningPayload;
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || "Could not remove rule.");
+        return;
+      }
+      setLearning(data.learning);
+      toast.success("Rule removed");
+    } catch {
+      toast.error("Could not remove rule.");
+    } finally {
+      setLearningBusy(false);
+    }
+  }
+
+  async function deleteExample(exampleId: string) {
+    if (!canEdit || learningBusy) return;
+    setLearningBusy(true);
+    try {
+      const res = await fetch(`/api/adonis/learning?exampleId=${encodeURIComponent(exampleId)}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json()) as LearningPayload;
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || "Could not remove example.");
+        return;
+      }
+      setLearning(data.learning);
+    } catch {
+      toast.error("Could not remove example.");
+    } finally {
+      setLearningBusy(false);
+    }
+  }
+
+  function promoteRuleToMemory(rule: LearnedRule) {
+    if (!canEdit) return;
+    const prefix = rule.scope === "all" ? "" : `[${CHANNEL_DISPLAY[rule.scope]}] `;
+    const bullet = `- ${prefix}${rule.rule}`;
+    const trimmed = draft.trimEnd();
+    const next = trimmed
+      ? `${trimmed}\n${trimmed.includes("## Learned rules") ? "" : "\n## Learned rules\n"}${bullet}`
+      : `## Standing rules\n${bullet}`;
+    setDraft(next);
+    setMode("edit");
+    toast.success("Added to Studio Memory — click Save memory to lock it in");
+  }
+
   const updatedLabel = saved.updatedAt
     ? new Date(saved.updatedAt).toLocaleString("en-IE", {
         day: "numeric",
@@ -173,8 +309,8 @@ export function StudioMemoryPanel({
           <div>
             <h1 className="adonis-panel-title">Studio Memory</h1>
             <p className="adonis-panel-sub">
-              One plain-Markdown file that Adonis reads before every reply, brief, and campaign draft.
-              No hidden black-box profile — inspect, edit, or delete any standing rule here.
+              One plain note that Adonis reads before every reply, brief, and campaign draft.
+              Nothing hidden — inspect, edit, or delete any standing rule here.
             </p>
           </div>
           {canEdit && (
@@ -219,7 +355,7 @@ export function StudioMemoryPanel({
               >
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                   <Pencil size={12} aria-hidden />
-                  Write Markdown
+                  Write
                 </span>
               </button>
             )}
@@ -273,9 +409,9 @@ export function StudioMemoryPanel({
               className="adonis-mem-textarea"
               value={draft}
               maxLength={maxChars}
-              aria-label="Studio Memory Markdown"
+              aria-label="Studio Memory rules"
               placeholder={
-                "Write standing rules in plain Markdown...\n\n## Voice & tone\n- Direct, warm, and never pushy.\n\n## Booking rules\n- Offer two open slots when a lead asks about availability."
+                "Write standing rules for your business...\n\n## Voice & tone\n- Direct, warm, and never pushy.\n\n## Booking rules\n- Offer two open slots when a lead asks about availability."
               }
               onChange={(e) => setDraft(e.target.value)}
             />
@@ -304,6 +440,156 @@ export function StudioMemoryPanel({
             </div>
           )}
         </div>
+
+        {/* ── LEARNED FROM YOUR EDITS (AUTOMATIC FEEDBACK LOOP) ── */}
+        <section className="adonis-learn-section" aria-label="Learned from your edits">
+          <div className="adonis-learn-head">
+            <div>
+              <h2 className="adonis-learn-title">Learned from your edits</h2>
+              <p className="adonis-panel-sub">
+                Every time someone on your team edits an Adonis draft in Inbox, Leads, or Chat,
+                Adonis notes what you changed and adapts future replies automatically.
+              </p>
+            </div>
+            <div className="adonis-learn-controls">
+              <span className="adonis-mem-meta">
+                {learning.totalEditsLearned}{" "}
+                {learning.totalEditsLearned === 1 ? "edit learned" : "edits learned"}
+              </span>
+              <button
+                type="button"
+                className="adonis-learn-toggle"
+                data-on={learning.enabled ? "true" : "false"}
+                aria-pressed={learning.enabled}
+                disabled={!canEdit || learningBusy}
+                onClick={() => void toggleMasterLearning()}
+              >
+                <span className="adonis-learn-dot" aria-hidden />
+                {learning.enabled ? "Learning on" : "Learning paused"}
+              </button>
+            </div>
+          </div>
+
+          {learning.rules.length === 0 ? (
+            <div className="adonis-mem-empty" style={{ padding: "22px 0" }}>
+              No edit patterns learned yet. Edit any AI-drafted reply in Inbox, Leads, or Chat and
+              Adonis will start picking up your studio&apos;s voice and preferences here automatically.
+            </div>
+          ) : (
+            <div className="adonis-learn-list" role="list">
+              {learning.rules.map((rule) => (
+                <div
+                  key={rule.id}
+                  className="adonis-learn-row"
+                  data-paused={rule.enabled ? "false" : "true"}
+                  role="listitem"
+                >
+                  <div>
+                    <p className="adonis-learn-rule">{rule.rule}</p>
+                    <div className="adonis-learn-tags">
+                      <span className="adonis-learn-pill">{CHANNEL_DISPLAY[rule.scope]}</span>
+                      {rule.hits > 1 && <span>Confirmed {rule.hits}x</span>}
+                      {!rule.enabled && <span>Paused</span>}
+                    </div>
+                  </div>
+                  {canEdit && (
+                    <div className="adonis-learn-acts">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        title="Copy into permanent Studio Memory above"
+                        onClick={() => promoteRuleToMemory(rule)}
+                      >
+                        <ArrowUpRight size={13} aria-hidden />
+                        Promote
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={rule.enabled ? "Pause rule" : "Resume rule"}
+                        loading={learningBusy}
+                        onClick={() => void toggleRule(rule)}
+                      >
+                        {rule.enabled ? <Pause size={13} aria-hidden /> : <Play size={13} aria-hidden />}
+                        {rule.enabled ? "Pause" : "Resume"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Delete learned rule"
+                        loading={learningBusy}
+                        onClick={() => void deleteRule(rule.id)}
+                      >
+                        <Trash2 size={14} aria-hidden />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {learning.examples.length > 0 && (
+            <div className="adonis-learn-examples">
+              <button
+                type="button"
+                className="adonis-learn-ex-toggle"
+                aria-expanded={showExamples}
+                onClick={() => setShowExamples((v) => !v)}
+              >
+                {showExamples ? <ChevronDown size={15} aria-hidden /> : <ChevronRight size={15} aria-hidden />}
+                Recent edits Adonis learned from ({learning.examples.length})
+              </button>
+
+              {showExamples && (
+                <div>
+                  {learning.examples.map((ex) => (
+                    <div key={ex.id} className="adonis-ex-card">
+                      <div className="adonis-ex-head">
+                        <span>
+                          {CHANNEL_DISPLAY[ex.channel]}
+                          {ex.editedBy ? ` · ${ex.editedBy}` : ""}
+                        </span>
+                        {canEdit && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            loading={learningBusy}
+                            onClick={() => void deleteExample(ex.id)}
+                          >
+                            <Trash2 size={12} aria-hidden />
+                            Remove
+                          </Button>
+                        )}
+                      </div>
+                      {ex.note && !ex.humanFinal ? (
+                        <div className="adonis-ex-col">
+                          <span className="adonis-ex-col-k">Revision instruction</span>
+                          {ex.note}
+                        </div>
+                      ) : (
+                        <div className="adonis-ex-diff">
+                          <div className="adonis-ex-col">
+                            <span className="adonis-ex-col-k">AI draft</span>
+                            {ex.aiDraft}
+                          </div>
+                          <div className="adonis-ex-col">
+                            <span className="adonis-ex-col-k">What your team sent</span>
+                            {ex.humanFinal}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );

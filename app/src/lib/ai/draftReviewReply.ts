@@ -5,6 +5,7 @@ import { getBusinessContext } from "@/lib/ai/businessContext";
 import { CUSTOMER_MESSAGE_RULES } from "@/lib/ai/messageStyle";
 import { MODELS } from "@/lib/ai/client";
 import { meteredCreate } from "@/lib/ai/metered";
+import { getLearnedStyleSection } from "@/lib/adonis/editLearning";
 
 /**
  * A public reply to a Google review, in the business's voice, for the
@@ -38,7 +39,7 @@ export async function draftReviewReply(input: {
     max_tokens: 4096,
     thinking: { type: "adaptive" },
     output_config: { effort: "medium" },
-    system: [{ type: "text", text: `${getBusinessContext()}\n\n${RULES}\n\n${CUSTOMER_MESSAGE_RULES}`, cache_control: { type: "ephemeral" } }],
+    system: [{ type: "text", text: `${getBusinessContext()}\n\n${RULES}\n\n${CUSTOMER_MESSAGE_RULES}${getLearnedStyleSection("google_review")}`, cache_control: { type: "ephemeral" } }],
     messages: [
       {
         role: "user",

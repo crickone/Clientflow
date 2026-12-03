@@ -45,10 +45,12 @@ export function ReviewReader({
   const [editing, setEditing] = useState(!review.reply);
   const [posting, startPost] = useTransition();
   const [drafting, startDraft] = useTransition();
+  const aiDraftRef = useRef<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     setText("");
+    aiDraftRef.current = null;
     setEditing(!review.reply);
     onOpened();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -64,6 +66,7 @@ export function ReviewReader({
     startDraft(async () => {
       const res = await draftReviewReplyAction(review.id);
       if (!res.ok) return void toast.error(res.error);
+      aiDraftRef.current = res.text;
       setEditing(true);
       setText(res.text);
       requestAnimationFrame(() => box.current?.focus());
@@ -73,10 +76,12 @@ export function ReviewReader({
   function post() {
     const t = text.trim();
     if (!t) return;
+    const originalAiDraft = aiDraftRef.current ?? undefined;
     startPost(async () => {
-      const res = await replyToReviewAction(review.id, t);
+      const res = await replyToReviewAction(review.id, t, originalAiDraft);
       if (!res.ok) return void toast.error(res.error);
-      toast.success("Reply posted on Google");
+      aiDraftRef.current = null;
+      toast.success(res.learned ? "Reply posted on Google — Adonis learned from your edit" : "Reply posted on Google");
       onReplied(t);
       setEditing(false);
       setText("");

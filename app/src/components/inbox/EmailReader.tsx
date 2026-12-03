@@ -40,6 +40,7 @@ export function EmailReader({
   const [reply, setReply] = useState("");
   const [sending, startSend] = useTransition();
   const [drafting, startDraft] = useTransition();
+  const aiDraftRef = useRef<string | null>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const att = useAttachments({ disabled: !messages });
@@ -62,6 +63,7 @@ export function EmailReader({
   useEffect(() => {
     setMessages(null);
     setReply("");
+    aiDraftRef.current = null;
     att.clear();
     setComposing(expectReply);
     load();
@@ -90,14 +92,16 @@ export function EmailReader({
     if (!last || !att.readyWith(reply)) return;
     const tokens = att.tokens;
     const sentItems = att.ready;
+    const originalAiDraft = aiDraftRef.current ?? undefined;
     startSend(async () => {
-      const res = await replyEmailAction(last.id, reply, tokens.length ? tokens : undefined);
+      const res = await replyEmailAction(last.id, reply, tokens.length ? tokens : undefined, originalAiDraft);
       att.afterSend(sentItems, res);
       if (!res.ok) {
         toast.error(res.error);
         return;
       }
-      toast.success("Reply sent");
+      aiDraftRef.current = null;
+      toast.success(res.learned ? "Reply sent — Adonis learned from your edit" : "Reply sent");
       setReply("");
       await load();
     });
@@ -110,6 +114,7 @@ export function EmailReader({
         toast.error(res.error);
         return;
       }
+      aiDraftRef.current = res.text;
       setComposing(true);
       setReply(res.text);
       requestAnimationFrame(() => replyRef.current?.focus());

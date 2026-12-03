@@ -334,6 +334,7 @@ export function LeadDetail({ lead: initialLead, messages: initialMessages, stage
   const [channel, setChannel] = useState<Channel>(channels[0]);
   const [text, setText] = useState("");
   const [draftId, setDraftId] = useState<number | null>(null);
+  const aiDraftRef = useRef<string | null>(null);
   const [filter, setFilter] = useState<ActivityFilter>("all");
   const boxRef = useRef<HTMLTextAreaElement>(null);
   // Set the moment a send starts, before `pending` re-renders, so a second
@@ -353,6 +354,7 @@ export function LeadDetail({ lead: initialLead, messages: initialMessages, stage
         return;
       }
       if (channel === "note") setChannel(channels[0]);
+      aiDraftRef.current = data.content;
       setText(data.content);
       setDraftId(data.messageId);
       boxRef.current?.focus();
@@ -406,6 +408,21 @@ export function LeadDetail({ lead: initialLead, messages: initialMessages, stage
         { id: res.messageId, leadId: lead.id, direction: "outbound", channel, content: t, media: mediaJson, aiGenerated: draftId != null, status: "sent", sentAt: now, createdAt: now } as LeadMessage,
       ]);
       if (lead.status === "new") setLead({ ...lead, status: "contacted" });
+      const originalDraft = aiDraftRef.current;
+      aiDraftRef.current = null;
+      if (originalDraft && originalDraft.trim() && originalDraft.trim() !== t) {
+        void fetch("/api/adonis/learning", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            channel: "lead_followup",
+            aiDraft: originalDraft,
+            humanFinal: t,
+          }),
+        }).catch(() => {
+          /* non-fatal */
+        });
+      }
       setText("");
       setDraftId(null);
       // On WhatsApp each file is its own message; reload to show them as stored.

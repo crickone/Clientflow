@@ -36,6 +36,7 @@ export function ConversationReader({
   const [retriaging, startRetriage] = useTransition();
   const [draftDismissed, setDraftDismissed] = useState(false);
   const [seedText, setSeedText] = useState<string | undefined>(undefined);
+  const aiDraftRef = useRef<string | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const loadedRef = useRef(onLoaded);
   loadedRef.current = onLoaded;
@@ -45,10 +46,12 @@ export function ConversationReader({
     setDetail(null);
     setDraftDismissed(false);
     setSeedText(undefined);
+    aiDraftRef.current = null;
     loadThreadAction(kind, contactId).then((res) => {
       if (cancelled) return;
       if (res.ok) {
         setDetail(res.detail);
+        aiDraftRef.current = res.detail.draft?.text ?? null;
         loadedRef.current?.();
       } else toast.error(res.error);
     });
@@ -62,14 +65,22 @@ export function ConversationReader({
   }, [focusReplyToken]);
 
   function handleSend(text: string, attachments: string[] = [], fromDraft = false): Promise<SendOutcome> {
+    const originalAiDraft = fromDraft ? undefined : (aiDraftRef.current ?? undefined);
     return new Promise((resolve) => {
       startSend(async () => {
-        const res = await sendInboxMessageAction(kind, contactId, text, attachments.length ? attachments : undefined);
+        const res = await sendInboxMessageAction(
+          kind,
+          contactId,
+          text,
+          attachments.length ? attachments : undefined,
+          originalAiDraft,
+        );
         if (!res.ok) {
           toast.error(res.error);
           resolve(res);
           return;
         }
+        aiDraftRef.current = null;
         if (attachments.length) {
           // Each file is its own message (some may have been refused); show them as stored.
           const t = await loadThreadAction(kind, contactId);
@@ -83,6 +94,7 @@ export function ConversationReader({
         onSent(text || "Sent a file", res.channel);
         const note = failedFilesNote(res.failed);
         if (note) toast.error(note);
+        else if (res.learned) toast.success(`Sent on ${CHANNEL_LABELS[res.channel]} — Adonis learned from your edit.`);
         else toast.success(fromDraft ? "AI reply approved and sent." : `Sent on ${CHANNEL_LABELS[res.channel]}.`);
         resolve(res);
       });
@@ -97,7 +109,10 @@ export function ConversationReader({
         return;
       }
       const t = await loadThreadAction(kind, contactId);
-      if (t.ok) setDetail(t.detail);
+      if (t.ok) {
+        setDetail(t.detail);
+        aiDraftRef.current = t.detail.draft?.text ?? null;
+      }
       toast.success("Re-triaged.");
     });
   }

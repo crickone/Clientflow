@@ -6,6 +6,7 @@ import { getBusinessProfile } from "@/lib/businessProfile";
 import { CUSTOMER_MESSAGE_RULES, signOffRule } from "@/lib/ai/messageStyle";
 import { MODELS } from "@/lib/ai/client";
 import { meteredCreate } from "@/lib/ai/metered";
+import { getLearnedStyleSection } from "@/lib/adonis/editLearning";
 
 /**
  * Follow-up writing rules. The business identity, services and voice/marketing
@@ -32,7 +33,7 @@ Output:
  * repeat drafts. It changes only when the business profile/services change.
  */
 function buildSystemPrompt(): string {
-  return `${getCustomerReplyContext()}\n\n${FOLLOWUP_RULES}\n\n${CUSTOMER_MESSAGE_RULES}\n${signOffRule(getBusinessProfile().businessName)}`;
+  return `${getCustomerReplyContext()}\n\n${FOLLOWUP_RULES}\n\n${CUSTOMER_MESSAGE_RULES}\n${signOffRule(getBusinessProfile().businessName)}${getLearnedStyleSection("lead_followup")}`;
 }
 
 export interface DraftInput {

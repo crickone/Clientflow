@@ -399,6 +399,24 @@ export function AdonisChat({
   async function changeCard(index: number, tweak: string) {
     const words = tweak.trim();
     const pending = convRef.current?.messages[index]?.pending;
+    if (words.length >= 6 && pending) {
+      const draftSummary = pending.actions
+        .map((a) => a.summary || a.name)
+        .filter(Boolean)
+        .join("; ");
+      void fetch("/api/adonis/learning", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channel: "adonis_chat",
+          aiDraft: draftSummary,
+          humanFinal: "",
+          note: words,
+        }),
+      }).catch(() => {
+        /* non-fatal */
+      });
+    }
     if (pending && campaignAction(pending.actions)) {
       void post({ type: "goAgain", index, tweak: words }, (c) => ({ ...markCard(index, "cancelled")(c), running: true }));
       return;

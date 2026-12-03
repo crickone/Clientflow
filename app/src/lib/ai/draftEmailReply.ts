@@ -6,6 +6,7 @@ import { getBusinessProfile } from "@/lib/businessProfile";
 import { CUSTOMER_MESSAGE_RULES, signOffRule } from "@/lib/ai/messageStyle";
 import { MODELS } from "@/lib/ai/client";
 import { meteredCreate } from "@/lib/ai/metered";
+import { getLearnedStyleSection } from "@/lib/adonis/editLearning";
 
 /**
  * A reply to an email thread, in the business's voice, for the operator to
@@ -50,7 +51,7 @@ export async function draftEmailReply(input: {
     system: [
       {
         type: "text",
-        text: `${getCustomerReplyContext()}\n\n${RULES}\n\n${CUSTOMER_MESSAGE_RULES}\n${signOffRule(getBusinessProfile().businessName)}`,
+        text: `${getCustomerReplyContext()}\n\n${RULES}\n\n${CUSTOMER_MESSAGE_RULES}\n${signOffRule(getBusinessProfile().businessName)}${getLearnedStyleSection("email")}`,
         cache_control: { type: "ephemeral" },
       },
     ],

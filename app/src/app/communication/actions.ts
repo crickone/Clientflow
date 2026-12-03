@@ -43,6 +43,7 @@ import {
 } from "@/lib/google/business";
 import { googleReviews } from "@/lib/db/schema";
 import { displaySender, htmlToText } from "@/lib/inbox/emailDisplay";
+import { recordHumanMessageEdit } from "@/lib/adonis/editLearning";
 
 type Kind = "lead" | "client";
 
@@ -58,7 +59,9 @@ export async function replyEmailAction(
   body: string,
   /** Attachment tickets from POST /api/messages/attachments. */
   attachmentTokens?: string[],
-): Promise<{ ok: true } | { ok: false; error: string }> {
+  /** Original AI draft text (when the operator drafted with Adonis and edited before sending). */
+  aiDraft?: string,
+): Promise<{ ok: true; learned?: boolean } | { ok: false; error: string }> {
   await requireUser();
   let files;
   try {
@@ -121,8 +124,21 @@ export async function replyEmailAction(
   // Note the files on the thread's "out" row (written by smtpSend / the
   // Mailgun route, or by the Gmail re-sync just above).
   setSentEmailMedia(res.id, files.map((f) => f.media));
+  let learned = false;
+  if (aiDraft?.trim()) {
+    const m = getCurrentMembership();
+    if (m) {
+      learned = recordHumanMessageEdit({
+        tenantId: m.tenant.id,
+        channel: "email",
+        aiDraft,
+        humanFinal: parsed.data.body,
+        editedBy: m.user.name?.trim() || m.user.email,
+      }).learned;
+    }
+  }
   revalidatePath("/communication");
-  return { ok: true };
+  return { ok: true, learned };
 }
 
 /** Manual "refresh" of the inbox from the Communication page — provider-aware. */
@@ -191,8 +207,10 @@ export async function sendInboxMessageAction(
   text: string,
   /** Attachment tickets from the upload route; optional, text-only sends pass none. */
   attachmentTokens?: string[],
+  /** Original AI draft text when an AI suggestion was shown/edited before sending. */
+  aiDraft?: string,
 ): Promise<
-  | { ok: true; messageId: number; channel: ReplyChannel; failed: string[]; failedFiles: string[] }
+  | { ok: true; messageId: number; channel: ReplyChannel; failed: string[]; failedFiles: string[]; learned?: boolean }
   | { ok: false; error: string }
 > {
   try {
@@ -205,6 +223,19 @@ export async function sendInboxMessageAction(
       // Staff replied: read, the suggestion resolved, the open lead contacted and rescored (lib/chat).
       by: "staff",
     });
+    let learned = false;
+    if (aiDraft?.trim()) {
+      const m = getCurrentMembership();
+      if (m) {
+        learned = recordHumanMessageEdit({
+          tenantId: m.tenant.id,
+          channel,
+          aiDraft,
+          humanFinal: text,
+          editedBy: m.user.name?.trim() || m.user.email,
+        }).learned;
+      }
+    }
     if (kind === "lead") {
       revalidatePath(`/leads/${contactId}`);
       revalidatePath("/leads");
@@ -212,7 +243,7 @@ export async function sendInboxMessageAction(
       revalidatePath(`/clients/${contactId}`);
     }
     revalidatePath("/communication");
-    return { ok: true, messageId, channel, failed, failedFiles };
+    return { ok: true, messageId, channel, failed, failedFiles, learned };
   } catch (err) {
     return {
       ok: false,
@@ -443,12 +474,28 @@ export async function markReviewReadAction(reviewIds: number[]): Promise<{ ok: t
 }
 
 /** Post the business's public reply to a Google review. */
-export async function replyToReviewAction(reviewId: number, text: string): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function replyToReviewAction(
+  reviewId: number,
+  text: string,
+  aiDraft?: string,
+): Promise<{ ok: true; learned?: boolean } | { ok: false; error: string }> {
   await requireUser();
   try {
-    await replyToGoogleReview(currentTenantId(), reviewId, text);
+    const tenantId = currentTenantId();
+    await replyToGoogleReview(tenantId, reviewId, text);
+    let learned = false;
+    if (aiDraft?.trim()) {
+      const m = getCurrentMembership();
+      learned = recordHumanMessageEdit({
+        tenantId,
+        channel: "google_review",
+        aiDraft,
+        humanFinal: text,
+        editedBy: m?.user.name?.trim() || m?.user.email || null,
+      }).learned;
+    }
     revalidatePath("/communication");
-    return { ok: true };
+    return { ok: true, learned };
   } catch (err) {
     return { ok: false, error: err instanceof GoogleApiError ? err.message : "The reply did not post. Try again." };
   }
