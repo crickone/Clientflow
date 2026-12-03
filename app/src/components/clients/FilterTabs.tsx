@@ -7,16 +7,17 @@ import { parseDirectoryFilter, type DirectoryFilter } from "@/lib/clients/direct
 
 const CHIPS: { value: DirectoryFilter; label: string }[] = [
   { value: "active", label: "Active" },
+  { value: "at-risk", label: "At risk" },
   { value: "lapsed", label: "Lapsed" },
   { value: "all", label: "All" },
 ];
 
 /**
- * Active / Lapsed / All next to the search box. The filter lives in the link
- * (?filter=active|lapsed; the older ?filter=inactive still means Lapsed), and
- * the search text is kept when switching.
+ * Active / At risk / Lapsed / All next to the search box. The filter lives in
+ * the link (?filter=active|at-risk|lapsed; the older ?filter=inactive still
+ * means Lapsed), and the search text is kept when switching.
  */
-export function FilterTabs() {
+export function FilterTabs({ atRiskCount = 0 }: { atRiskCount?: number }) {
   const params = useSearchParams();
   const current = parseDirectoryFilter(params.get("filter"));
 
@@ -35,6 +36,9 @@ export function FilterTabs() {
             aria-current={on ? "page" : undefined}
           >
             {c.label}
+            {c.value === "at-risk" && atRiskCount > 0 ? (
+              <span className="mdir-chip-count">{atRiskCount}</span>
+            ) : null}
           </Link>
         );
       })}

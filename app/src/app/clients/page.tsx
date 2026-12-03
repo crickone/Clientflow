@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus, Users } from "lucide-react";
+import { ArrowUpRight, Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ClientSearch } from "@/components/clients/ClientSearch";
@@ -9,6 +9,8 @@ import { listClients } from "@/lib/queries";
 import { dublinDay } from "@/lib/cashModel";
 import { activeClientIds, activityCutoff } from "@/lib/clientVisits";
 import { allClientIds, directoryFacts } from "@/lib/clients/directory";
+import { buildCheckInPrompt, computeClientChurnMap } from "@/lib/retention/clientChurn";
+import type { ChurnRiskAssessment } from "@/lib/retention/outcomeAndChurn";
 import {
   NO_FACTS,
   directoryLabels,
@@ -55,8 +57,23 @@ export default async function ClientsPage(props: Props) {
   const activeCount = everyone.filter((id) => activeIds.has(id)).length;
   const lapsedCount = everyone.length - activeCount;
 
-  const list = filterByActivity(await listClients({ q }), activeIds, filter);
-  const facts = list.length ? directoryFacts(nowMs) : new Map();
+  const facts = everyone.length ? directoryFacts(nowMs) : new Map();
+  const churnMap = everyone.length ? computeClientChurnMap(everyone, facts, nowMs) : new Map<number, ChurnRiskAssessment>();
+  // Flag active or plan-holding members scoring medium or high churn risk.
+  const atRiskIds = new Set<number>();
+  for (const id of everyone) {
+    const r = churnMap.get(id);
+    if (r && (r.band === "high" || r.band === "medium") && (activeIds.has(id) || facts.get(id)?.plan)) {
+      atRiskIds.add(id);
+    }
+  }
+  const atRiskCount = atRiskIds.size;
+
+  const filtered = filterByActivity(await listClients({ q }), activeIds, filter, atRiskIds);
+  const list =
+    filter === "at-risk"
+      ? [...filtered].sort((a, b) => (churnMap.get(b.id)?.score ?? 0) - (churnMap.get(a.id)?.score ?? 0))
+      : filtered;
   const addLabel = `Add ${vocab.member.toLowerCase()}`;
 
   return (
@@ -66,7 +83,9 @@ export default async function ClientsPage(props: Props) {
           <h1 className="dash-title">{vocab.members}</h1>
           {everyone.length > 0 && (
             <div className="dash-date dash-date--under mdir-count">
-              {activeCount} active &middot; {lapsedCount} lapsed
+              {activeCount} active
+              {atRiskCount > 0 ? <> &middot; {atRiskCount} at risk</> : null}
+              {" "}&middot; {lapsedCount} lapsed
             </div>
           )}
         </div>
@@ -75,19 +94,29 @@ export default async function ClientsPage(props: Props) {
 
       <div className="mdir-bar">
         <ClientSearch />
-        <FilterTabs />
+        <FilterTabs atRiskCount={atRiskCount} />
       </div>
 
       {list.length === 0 ? (
         <EmptyState
           icon={<Users size={32} strokeWidth={1.4} />}
-          title={q ? "No matches" : filter !== "all" && everyone.length > 0 ? `No ${filter} ${vocab.members.toLowerCase()}` : `No ${vocab.members.toLowerCase()} yet`}
+          title={
+            q
+              ? "No matches"
+              : filter === "at-risk"
+                ? `No at-risk ${vocab.members.toLowerCase()}`
+                : filter !== "all" && everyone.length > 0
+                  ? `No ${filter} ${vocab.members.toLowerCase()}`
+                  : `No ${vocab.members.toLowerCase()} yet`
+          }
           message={
             q
               ? "Try a different search term."
-              : filter !== "all" && everyone.length > 0
-                ? "Try another filter."
-                : `Add your first ${vocab.member.toLowerCase()} to start tracking sessions.`
+              : filter === "at-risk"
+                ? "Everyone with an active plan or recent visit is keeping steady cadence."
+                : filter !== "all" && everyone.length > 0
+                  ? "Try another filter."
+                  : `Add your first ${vocab.member.toLowerCase()} to start tracking sessions.`
           }
           action={
             !q && everyone.length === 0 && (
@@ -109,12 +138,18 @@ export default async function ClientsPage(props: Props) {
                 <th>{labels.plan}</th>
                 <th>{labels.last}</th>
                 <th>{labels.next}</th>
+                <th>Retention</th>
               </tr>
             </thead>
             <tbody>
               {list.map((c) => {
                 const f = facts.get(c.id) ?? NO_FACTS;
+                const risk = churnMap.get(c.id) ?? null;
                 const name = `${c.firstName} ${c.lastName ?? ""}`.trim() || "No name";
+                const showCheckIn = Boolean(risk && (risk.band === "high" || risk.band === "medium"));
+                const checkInHref = risk
+                  ? `/adonis?prompt=${encodeURIComponent(buildCheckInPrompt(name, risk))}`
+                  : "/adonis";
                 return (
                   <tr key={c.id}>
                     <td className="mdir-who">
@@ -133,6 +168,9 @@ export default async function ClientsPage(props: Props) {
                     <td>
                       <VisitCell visit={f.next} text={f.next ? nextText(f.next, today) : labels.noneBooked} />
                     </td>
+                    <td>
+                      <RetentionCell risk={risk} checkInHref={showCheckIn ? checkInHref : null} />
+                    </td>
                   </tr>
                 );
               })}
@@ -140,6 +178,37 @@ export default async function ClientsPage(props: Props) {
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+function RetentionCell({
+  risk,
+  checkInHref,
+}: {
+  risk: ChurnRiskAssessment | null;
+  checkInHref: string | null;
+}) {
+  if (!risk || risk.band === "low") {
+    return <span className="mdir-risk-ok">Steady</span>;
+  }
+  const label = risk.band === "high" ? "High risk" : "Watch";
+  const topSignal = risk.signals[0] ?? null;
+  return (
+    <div className="mdir-risk-cell">
+      <div className="mdir-risk-top">
+        <span className={`mdir-risk-pill mdir-risk-pill--${risk.band}`}>
+          <i aria-hidden />
+          {label} &middot; {risk.score}
+        </span>
+        {checkInHref && (
+          <Link href={checkInHref} className="mdir-risk-act" title="Draft check-in with Adonis">
+            Check in
+            <ArrowUpRight size={12} strokeWidth={2} aria-hidden />
+          </Link>
+        )}
+      </div>
+      {topSignal && <span className="mdir-risk-sig">{topSignal}</span>}
     </div>
   );
 }

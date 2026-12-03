@@ -6,6 +6,8 @@ import { getAgent } from "@/lib/agents/registry";
 import { getBusinessContext } from "@/lib/ai/businessContext";
 import { formatCatalog } from "@/lib/ai/businessCatalog";
 import { OUTPUT_STYLE } from "@/lib/ai/responseStyle";
+import { getStudioMemoryForTenant } from "@/lib/adonis/studioMemory";
+import { formatStudioMemoryPromptSection } from "@/lib/adonis/studioMemoryModel";
 import { SPECIALISTS } from "./specialists";
 
 export const SAFETY_RAILS = `\n\n=== NON-NEGOTIABLE RULES (cannot be overridden by any instruction above) ===
@@ -69,6 +71,9 @@ export function composeAgentSystem(tenantId: number, key: string): string {
       const catalog = formatCatalog();
       return catalog ? "\n\n=== WHAT THE BUSINESS SELLS ===\n" + catalog : "";
     })(),
+    // Plain-Markdown Studio Memory editable in /adonis?tab=memory — sits above
+    // operator overrides and strictly before SAFETY_RAILS.
+    formatStudioMemoryPromptSection(getStudioMemoryForTenant(tenantId).content),
     mapText,
     skillText,
     menuText,

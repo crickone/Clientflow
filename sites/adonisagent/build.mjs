@@ -28,6 +28,16 @@ for (const assetName of [
   'studio-recovery.webp',
   'studio-gym.webp',
   'studio-clinic.webp',
+  'shot-adonis-dark.webp',
+  'shot-adonis-light.webp',
+  'shot-routines-dark.webp',
+  'shot-routines-light.webp',
+  'shot-memory-dark.webp',
+  'shot-memory-light.webp',
+  'shot-retention-dark.webp',
+  'shot-retention-light.webp',
+  'shot-myapp-dark.webp',
+  'shot-myapp-light.webp',
 ]) {
   try {
     copyFileSync(join(assets, assetName), join(output, 'assets', assetName));

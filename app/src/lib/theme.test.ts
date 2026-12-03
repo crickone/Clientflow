@@ -44,21 +44,22 @@ assert.equal(coerceThemeMode("invalid"), "dark");
 assert.equal(coerceThemeMode("light"), "light");
 
 // 2. THEME_MODES exposes explicit foreground ink separate from Clinical Cobalt accent.
-assert.equal(THEME_MODES.dark.bg.toLowerCase(), "#0b0c0e");
+assert.equal(THEME_MODES.dark.bg.toLowerCase(), "#000000");
 assert.equal(THEME_MODES.dark.accent.toLowerCase(), "#5b95ff");
-assert.equal(THEME_MODES.dark.ink.toLowerCase(), "#f5f6f7");
-assert.equal(THEME_MODES.light.bg.toLowerCase(), "#f6f5f2");
+assert.equal(THEME_MODES.dark.ink.toLowerCase(), "#f7f7f8");
+assert.equal(THEME_MODES.light.bg.toLowerCase(), "#f3efe8");
 assert.equal(THEME_MODES.light.accent.toLowerCase(), "#2563eb");
-assert.equal(THEME_MODES.light.ink.toLowerCase(), "#111315");
+assert.equal(THEME_MODES.light.ink.toLowerCase(), "#1d1c1a");
 
-// 3. Obsidian (dark) palette tokens & WCAG AA contrast (>= 4.5:1).
+// 3. Obsidian (OLED dark) palette tokens & WCAG AA contrast (>= 4.5:1).
 const darkVars = toMap(resolveThemeVars(themeForMode("dark")));
-assert.equal(darkVars.get("--bg")?.toLowerCase(), "#0b0c0e");
-assert.equal(darkVars.get("--surface-1")?.toLowerCase(), "#131519");
-assert.equal(darkVars.get("--surface-2")?.toLowerCase(), "#1a1d23");
-assert.equal(darkVars.get("--sidebar-bg")?.toLowerCase(), "#0e1013");
+assert.equal(darkVars.get("--bg")?.toLowerCase(), "#000000");
+assert.equal(darkVars.get("--surface-1")?.toLowerCase(), "#0e0e10");
+assert.equal(darkVars.get("--surface-2")?.toLowerCase(), "#161618");
+assert.equal(darkVars.get("--sidebar-bg")?.toLowerCase(), "#09090b");
 assert.equal(darkVars.get("--accent")?.toLowerCase(), "#5b95ff");
 assert.equal(darkVars.get("--accent-contrast")?.toLowerCase(), "#071226");
+assert.equal(darkVars.get("--fw-display"), "480");
 assert.equal(darkVars.get("color-scheme"), "dark");
 
 for (const inkKey of ["--text-primary", "--text-secondary", "--text-tertiary"] as const) {
@@ -74,14 +75,15 @@ assert.ok(
   "Obsidian primary button text must meet WCAG AA on Clinical Cobalt",
 );
 
-// 4. Daylight (light) palette: lifted pure white cards on Warm Alabaster + WCAG AA contrast.
+// 4. Cream (warm paper light) palette: lifted paper cards + espresso ink + WCAG AA contrast.
 const lightVars = toMap(resolveThemeVars(themeForMode("light")));
-assert.equal(lightVars.get("--bg")?.toLowerCase(), "#f6f5f2");
-assert.equal(lightVars.get("--surface-1")?.toLowerCase(), "#ffffff");
-assert.equal(lightVars.get("--surface-2")?.toLowerCase(), "#efece6");
-assert.equal(lightVars.get("--sidebar-bg")?.toLowerCase(), "#f1efea");
+assert.equal(lightVars.get("--bg")?.toLowerCase(), "#f3efe8");
+assert.equal(lightVars.get("--surface-1")?.toLowerCase(), "#faf8f5");
+assert.equal(lightVars.get("--surface-2")?.toLowerCase(), "#eae5dc");
+assert.equal(lightVars.get("--sidebar-bg")?.toLowerCase(), "#eee9e0");
 assert.equal(lightVars.get("--accent")?.toLowerCase(), "#2563eb");
 assert.equal(lightVars.get("--accent-contrast")?.toLowerCase(), "#ffffff");
+assert.equal(lightVars.get("--fw-display"), "540");
 assert.equal(lightVars.get("color-scheme"), "light");
 
 for (const inkKey of ["--text-primary", "--text-secondary", "--text-tertiary"] as const) {

@@ -60,12 +60,16 @@ assert.equal(leftText(pickPlan([membership], today)!), null);
 // Filters: Lapsed is also reached by the older "inactive" link.
 assert.equal(parseDirectoryFilter(undefined), "all");
 assert.equal(parseDirectoryFilter("active"), "active");
+assert.equal(parseDirectoryFilter("at-risk"), "at-risk");
+assert.equal(parseDirectoryFilter("at_risk"), "at-risk");
 assert.equal(parseDirectoryFilter("lapsed"), "lapsed");
 assert.equal(parseDirectoryFilter("inactive"), "lapsed");
 assert.equal(parseDirectoryFilter("nonsense"), "all");
 const rows = [{ id: 1 }, { id: 2 }, { id: 3 }];
 const active = new Set([2]);
+const atRisk = new Set([1, 2]);
 assert.deepEqual(filterByActivity(rows, active, "active").map((r) => r.id), [2]);
+assert.deepEqual(filterByActivity(rows, active, "at-risk", atRisk).map((r) => r.id), [1, 2]);
 assert.deepEqual(filterByActivity(rows, active, "lapsed").map((r) => r.id), [1, 3]);
 assert.deepEqual(filterByActivity(rows, active, "all").map((r) => r.id), [1, 2, 3]);
 

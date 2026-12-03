@@ -68,7 +68,7 @@ const SITE_NAME = "AdonisAgent";
 //   command center, bespoke architectural photography, 3-ad static creative
 //   showcases, live Google Business Offer preview, 3-iPhone branded client app
 //   stage, physical spaces triptych, and pointer-illuminated glass bento.
-const MARKETING_SITE_REV = 15;
+const MARKETING_SITE_REV = 16;
 const REV_KEY = "marketing_site_rev";
 
 /**

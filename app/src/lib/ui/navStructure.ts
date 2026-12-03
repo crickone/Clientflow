@@ -143,6 +143,14 @@ export const NAV_GROUP_DEFS: NavGroupDef[] = [
  */
 export const PALETTE_SUB_GROUP_DEFS: NavGroupDef[] = [
   {
+    label: "Adonis",
+    iconKey: "adonis",
+    children: [
+      { href: "/adonis?tab=routines", label: "Adonis Routines", iconKey: "automations" },
+      { href: "/adonis?tab=memory", label: "Studio Memory", iconKey: "adonis" },
+    ],
+  },
+  {
     label: "Broadcasts & email",
     iconKey: "broadcasts",
     children: [

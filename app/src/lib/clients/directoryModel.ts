@@ -80,10 +80,11 @@ export function pickPlan(candidates: readonly PlanCandidate[], todayIso: string)
 }
 
 /** The list's filter chips. "inactive" is the older word for Lapsed and still works in links. */
-export type DirectoryFilter = "active" | "lapsed" | "all";
+export type DirectoryFilter = "active" | "at-risk" | "lapsed" | "all";
 
 export function parseDirectoryFilter(v: string | undefined | null): DirectoryFilter {
   if (v === "active") return "active";
+  if (v === "at-risk" || v === "at_risk") return "at-risk";
   if (v === "lapsed" || v === "inactive") return "lapsed";
   return "all";
 }
@@ -91,10 +92,18 @@ export function parseDirectoryFilter(v: string | undefined | null): DirectoryFil
 /**
  * Active = the shared activity rule (lib/clientVisits activeClientIds: a
  * visit, booking, payment or live membership in the last 90 days). Lapsed is
- * everyone else.
+ * everyone else. At-risk filters by the supplied churn-risk id set.
  */
-export function filterByActivity<T extends { id: number }>(rows: readonly T[], activeIds: ReadonlySet<number>, filter: DirectoryFilter): T[] {
+export function filterByActivity<T extends { id: number }>(
+  rows: readonly T[],
+  activeIds: ReadonlySet<number>,
+  filter: DirectoryFilter,
+  atRiskIds?: ReadonlySet<number>,
+): T[] {
   if (filter === "all") return [...rows];
+  if (filter === "at-risk") {
+    return atRiskIds ? rows.filter((r) => atRiskIds.has(r.id)) : [];
+  }
   return rows.filter((r) => (filter === "active" ? activeIds.has(r.id) : !activeIds.has(r.id)));
 }
 

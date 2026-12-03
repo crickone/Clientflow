@@ -1,0 +1,441 @@
+/*
+ * Macro-inspired austere monochrome workspace styles for the /adonis cockpit
+ * switcher, Routines ledger, and Studio Memory plain-Markdown editor.
+ */
+
+.adonis-ws-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--hairline);
+  flex-shrink: 0;
+}
+
+.adonis-ws-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+}
+
+.adonis-ws-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 13px/1 var(--font-body), sans-serif;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.adonis-ws-tab:hover {
+  color: var(--text-primary);
+}
+
+.adonis-ws-tab[aria-selected="true"] {
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border-color: var(--hairline-strong);
+}
+
+.adonis-ws-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.adonis-ws-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 12.5px/1 var(--font-body), sans-serif;
+  text-decoration: none;
+  transition: color 0.15s var(--ease), border-color 0.15s var(--ease), background 0.15s var(--ease);
+}
+
+.adonis-ws-link:hover {
+  color: var(--text-primary);
+  border-color: var(--hairline-strong);
+  background: var(--surface-1);
+}
+
+/* Scrollable body for Routines & Studio Memory inside the locked 100dvh shell */
+.adonis-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.adonis-panel-inner {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 32px 16px 72px;
+}
+
+.adonis-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.adonis-panel-title {
+  margin: 0 0 6px;
+  font: var(--fw-display, 500) 26px/1.2 var(--font-heading), sans-serif;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+}
+
+.adonis-panel-sub {
+  margin: 0;
+  max-width: 560px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.adonis-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Summary ledger strip */
+.adonis-stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.adonis-stat-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
+.adonis-stat-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.adonis-stat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--text-tertiary);
+}
+
+.adonis-stat-dot--autopilot {
+  background: var(--accent);
+}
+
+.adonis-stat-dot--approve {
+  background: var(--success);
+}
+
+.adonis-guardrail-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Flat hairline routine rows */
+.adonis-routine-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.adonis-routine-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px 28px;
+  align-items: start;
+  padding: 22px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+@media (max-width: 720px) {
+  .adonis-routine-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.adonis-routine-name {
+  margin: 0 0 4px;
+  font-size: 15.5px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.adonis-routine-sched {
+  margin: 0 0 12px;
+  font: 500 12px/1.4 var(--font-mono), ui-monospace, monospace;
+  color: var(--text-tertiary);
+}
+
+.adonis-routine-flow {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.adonis-routine-flow-line {
+  display: flex;
+  gap: 8px;
+}
+
+.adonis-routine-flow-k {
+  flex: 0 0 70px;
+  font: 500 11px/1.7 var(--font-mono), ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+/* 3-way monochrome tier switcher */
+.adonis-tier-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+}
+
+.adonis-tier-btn {
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 12.5px/1 var(--font-body), sans-serif;
+  cursor: pointer;
+  transition: background 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
+}
+
+.adonis-tier-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.adonis-tier-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.adonis-tier-btn[data-active="true"] {
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border-color: var(--hairline-strong);
+}
+
+.adonis-tier-btn[data-active="true"][data-tier="autopilot"] {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: transparent;
+}
+
+/* Schedule & limits hairline grid */
+.adonis-limits-section {
+  padding-top: 28px;
+}
+
+.adonis-limits-heading {
+  margin: 0 0 16px;
+  font: 500 12px/1.3 var(--font-mono), ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+}
+
+.adonis-limits-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+  padding: 20px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--surface-1);
+}
+
+@media (max-width: 680px) {
+  .adonis-limits-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.adonis-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.adonis-field-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.adonis-field-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-tertiary);
+}
+
+.adonis-input {
+  height: 38px;
+  padding: 0 13px;
+  border-radius: 8px;
+  border: 1px solid var(--field-border);
+  background: var(--field-bg);
+  color: var(--text-primary);
+  font-size: 14px;
+  transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+}
+
+.adonis-input:focus {
+  outline: none;
+  background: var(--field-bg-focus);
+  border-color: var(--accent);
+}
+
+.adonis-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Studio Memory plain-Markdown editor */
+.adonis-mem-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.adonis-mem-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font: 500 12px/1.4 var(--font-mono), ui-monospace, monospace;
+  color: var(--text-tertiary);
+}
+
+.adonis-mem-editor-wrap {
+  margin-top: 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--surface-1);
+  overflow: hidden;
+}
+
+.adonis-mem-textarea {
+  display: block;
+  width: 100%;
+  min-height: 420px;
+  padding: 22px 24px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: 400 14px/1.75 var(--font-mono), ui-monospace, monospace;
+  resize: vertical;
+}
+
+.adonis-mem-textarea:focus {
+  outline: none;
+}
+
+.adonis-mem-preview {
+  min-height: 420px;
+  padding: 24px 28px;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: var(--text-secondary);
+}
+
+.adonis-mem-preview h1,
+.adonis-mem-preview h2,
+.adonis-mem-preview h3 {
+  color: var(--text-primary);
+  font-family: var(--font-heading), sans-serif;
+  font-weight: var(--fw-display, 500);
+  letter-spacing: -0.02em;
+  margin: 22px 0 8px;
+}
+
+.adonis-mem-preview h1:first-child,
+.adonis-mem-preview h2:first-child {
+  margin-top: 0;
+}
+
+.adonis-mem-preview h1 { font-size: 20px; }
+.adonis-mem-preview h2 { font-size: 16px; }
+.adonis-mem-preview h3 { font-size: 14.5px; }
+
+.adonis-mem-preview ul {
+  margin: 8px 0 14px;
+  padding-left: 20px;
+}
+
+.adonis-mem-preview li {
+  margin: 4px 0;
+}
+
+.adonis-mem-preview p {
+  margin: 0 0 12px;
+}
+
+.adonis-mem-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 28px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.6;
+}

@@ -64,6 +64,8 @@ const requireLocal = createRequire(import.meta.url);
     requireLocal("../db/tenant") as typeof import("../db/tenant");
   const { ensureAgents, updateAgentInstructions } =
     requireLocal("./registry") as typeof import("./registry");
+  const { saveStudioMemory } =
+    requireLocal("../adonis/studioMemory") as typeof import("../adonis/studioMemory");
   const { composeAgentSystem, SAFETY_RAILS } =
     requireLocal("./context") as typeof import("./context");
 
@@ -154,6 +156,18 @@ const requireLocal = createRequire(import.meta.url);
 
     // ── (d) a business-context section is present ──
     assert.ok(out.includes("BUSINESS CONTEXT"), "business-context section is present");
+
+    // ── (e) plain-Markdown Studio Memory is injected before operator instructions and SAFETY_RAILS ──
+    const memoryMarker = "STUDIO-MEM-7K4P-never-discount-intro-packs";
+    runWithTenant(tid, () => saveStudioMemory(`## Pricing\n- ${memoryMarker}`, "Test Admin"));
+    const withMemory = runWithTenant(tid, () => composeAgentSystem(tid, "orchestrator"));
+    const memIndex = withMemory.indexOf(memoryMarker);
+    const opIndex = withMemory.indexOf(marker);
+    const memRailsIndex = withMemory.indexOf("NON-NEGOTIABLE");
+    assert.notEqual(memIndex, -1, "Studio Memory marker appears in the composed prompt");
+    assert.ok(memIndex < opIndex, "Studio Memory comes before operator override instructions");
+    assert.ok(memIndex < memRailsIndex, "Studio Memory comes strictly before SAFETY_RAILS");
+    assert.ok(withMemory.endsWith(SAFETY_RAILS), "SAFETY_RAILS still ends the prompt when Studio Memory is set");
 
     console.log("context.test.ts: all assertions passed");
   } finally {

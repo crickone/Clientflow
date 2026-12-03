@@ -39,11 +39,13 @@ export function ThemeToggle({ initialMode }: { initialMode: ThemeMode }) {
     setMode(next);
   }
 
+  const nextLabel = next === "light" ? "Cream light mode" : "Obsidian dark mode";
+
   return (
-    <Tooltip label={`Switch to ${next} mode`}>
+    <Tooltip label={`Switch to ${nextLabel}`}>
       <button
         onClick={flip}
-        aria-label={`Switch to ${next} mode`}
+        aria-label={`Switch to ${nextLabel}`}
         className="nav-link"
         style={{
           border: "1px solid transparent",

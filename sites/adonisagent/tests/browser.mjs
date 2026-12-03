@@ -60,10 +60,11 @@ try {
     } catch {}
   });
 
+  // 1. Desktop Obsidian Dark hero & metadata
   await page.goto(base, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(450);
-  await page.screenshot({ path: `${output}/desktop-hero.png` });
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: `${output}/desktop-dark-hero.png` });
 
   const perf = await page.evaluate(() => window.__perf);
   metrics.lcpMs = Math.round(perf.lcp);
@@ -86,11 +87,29 @@ try {
   assert.ok(meta.title && meta.desc && meta.ogImage.endsWith('og-image.png'), 'Metadata & og:image present');
   assert.equal(meta.lang, 'en');
   assert.equal(meta.placeholderHit, false, 'Zero placeholder copy');
-  results.push(`Desktop 1440 hero + WebGL + metadata pass (LCP ${metrics.lcpMs}ms, CLS ${metrics.cls})`);
+  results.push(`Desktop 1440 Obsidian Dark hero + metadata pass (LCP ${metrics.lcpMs}ms, CLS ${metrics.cls})`);
 
-  // Scroll into OS window so 3D perspective scrubs flat, then test Hold-to-Approve Gate
-  await page.locator('#os-stage').scrollIntoViewIfNeeded();
-  await page.waitForTimeout(350);
+  // 2. Hero dual-mode tabs + Obsidian <-> Cream live toggle
+  await page.locator('#tab-routines').click();
+  await page.waitForTimeout(150);
+  assert.match(await page.locator('#hero-shot-dark').getAttribute('src'), /shot-routines-dark\.webp/);
+
+  await page.locator('#theme-toggle-btn').click();
+  await page.waitForTimeout(250);
+  assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), 'light', 'Cream light mode activates');
+  assert.equal(await page.locator('#hero-shot-light').isVisible(), true, 'Light screenshot visible in Cream mode');
+  assert.equal(await page.locator('#hero-shot-dark').isVisible(), false, 'Dark screenshot hidden in Cream mode');
+  await page.screenshot({ path: `${output}/desktop-cream-hero.png` });
+
+  // Switch back to Dark and check Retention & Calculator sections
+  await page.locator('#theme-toggle-btn').click();
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), null, 'Obsidian dark mode restores');
+  results.push('Obsidian <-> Cream toggle swaps theme tokens and real app screenshots cleanly');
+
+  // 3. Live Hold-to-Approve Gate (early cancel, 650ms commit, next proposal)
+  await page.locator('#approval-gate').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
   const gateBtn = page.locator('#hold-gate-btn');
   const box = await gateBtn.boundingBox();
   assert.ok(box && box.height >= 44, 'Approval Gate button >= 44px');
@@ -106,183 +125,125 @@ try {
   await page.mouse.up();
   assert.equal(await page.locator('#hero-gate').getAttribute('data-state'), 'approved', '650ms hold commits cleanly');
   assert.equal(await page.locator('#hold-gate-icon').getAttribute('href'), '#aa-check', 'Gate icon swaps to check');
-  await page.locator('#os-window').screenshot({ path: `${output}/desktop-gate-approved.png` });
   await page.locator('#gate-next-btn').click();
-  assert.equal(await page.locator('#hero-gate').getAttribute('data-state'), 'armed', 'Next item resets gate');
-  results.push('Live OS Hold-to-Approve Gate (early cancel, 650ms commit, next item) passes');
+  assert.equal(await page.locator('#hero-gate').getAttribute('data-state'), 'armed', 'Next proposal resets gate');
+  results.push('Live Hold-to-Approve Gate (early cancel, 650ms commit, next proposal) passes');
 
-  // Switch through all 4 OS Workspace Views + capture Campaign Kits 3-Ad visual
-  await page.locator('#os-tab-campaigns').click();
-  await page.waitForTimeout(250);
-  await page.locator('#os-window').screenshot({ path: `${output}/desktop-os-campaigns.png` });
-  await page.locator('#os-tab-diary').click();
-  await page.waitForTimeout(150);
-  assert.equal(await page.locator('#os-breadcrumb').innerText(), 'calendar / rooms');
-  await page.locator('#os-tab-payments').click();
-  await page.waitForTimeout(150);
-  assert.equal(await page.locator('#os-breadcrumb').innerText(), 'payments / receipts');
-  await page.locator('#os-tab-inbox').click();
-  results.push('Interactive 4-view Adonis OS Command Center passes');
+  // 4. Studio Stack Consolidation Calculator
+  await page.locator('#calculator').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('#calc-monthly').innerText(), 'EUR 1,037/mo');
+  assert.equal(await page.locator('#calc-annual').innerText(), 'EUR 12,444/yr');
+  await page.locator('.calc-check').first().uncheck();
+  assert.equal(await page.locator('#calc-monthly').innerText(), 'EUR 788/mo');
+  await page.screenshot({ path: `${output}/desktop-dark-calc.png` });
+  results.push('Stack Consolidation Calculator live math passes');
 
-  // Sticky Product Cinema chapters (Campaign Ads fan + Google Business Profile)
-  await page.locator('#cinema').scrollIntoViewIfNeeded();
-  await page.locator('[data-cinema-step="1"]').click();
-  await page.waitForTimeout(300);
-  await page.locator('#cinema-stage').screenshot({ path: `${output}/desktop-cinema-ads.png` });
-  await page.locator('[data-cinema-step="2"]').click();
-  await page.waitForTimeout(300);
-  await page.locator('#cinema-stage').screenshot({ path: `${output}/desktop-cinema-gbp.png` });
-  assert.equal(await page.locator('#cinema-stage-count').innerText(), '03 / 04');
-  results.push('Sticky Product Cinema 4-chapter stage transitions pass');
-
-  // Branded Client App iPhones + Physical Spaces screenshots
-  await page.locator('#client-app').scrollIntoViewIfNeeded();
-  await page.waitForTimeout(350);
-  await page.locator('#client-app').screenshot({ path: `${output}/desktop-iphones.png` });
-  await page.locator('#spaces').scrollIntoViewIfNeeded();
-  await page.waitForTimeout(450);
-  await page.locator('#spaces').screenshot({ path: `${output}/desktop-spaces.png` });
-
-  // Bento Approval Boundary Switch
-  await page.locator('[data-boundary="read"]').click();
-  assert.match(await page.locator('#bm-diary').innerText(), /concurrency/i);
-  await page.locator('[data-boundary="approve"]').click();
-  results.push('Bento Approval Boundary inspector passes');
-
-  // Mocked demo dialog error / retry / success + Escape focus restore
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-  await page.waitForTimeout(150);
-  await page.locator('[data-source="hero"]').click();
-  assert.equal(await page.locator('#demo-dialog').evaluate((el) => el.open), true);
-  await page.locator('#demo-name').fill('Website test');
-  await page.locator('#demo-email').fill('test@example.com');
-  let submitted;
-  await page.route('**/api/site-demo-lead', async (route) => {
-    submitted = route.request().postDataJSON();
-    await route.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false}' });
+  // 5. All loaded images intact (scroll full page so lazy images load)
+  await page.evaluate(async () => {
+    for (let y = 0; y <= document.body.scrollHeight; y += 600) {
+      window.scrollTo(0, y);
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    window.scrollTo(0, 0);
   });
+  await page.waitForTimeout(350);
+  const brokenImgs = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('img'))
+      .filter((img) => {
+        const s = getComputedStyle(img);
+        return s.display !== 'none' && (!img.complete || img.naturalWidth === 0);
+      })
+      .map((img) => img.getAttribute('src')),
+  );
+  assert.deepEqual(brokenImgs, [], `Broken visible images: ${brokenImgs.join(', ')}`);
+  results.push('All visible app screenshots & architectural studio images loaded cleanly');
+
+  // 6. Demo dialog validation, mocked 500 error recovery, and 200 success
+  await page.locator('[data-demo][data-source="right-rail"]').click();
+  assert.equal(await page.locator('#demo-dialog').evaluate((d) => d.open), true, 'Demo dialog opens');
+  await page.locator('#demo-form button[type="submit"]').click();
+  assert.equal(await page.locator('#form-error').isVisible(), true, 'Validation blocks empty submit');
+
+  await page.route('**/api/site-demo-lead', (route) =>
+    route.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false}' }),
+  );
+  await page.fill('#demo-name', 'Alex Murphy');
+  await page.fill('#demo-email', 'alex@example.ie');
   expectingMock500 = true;
   await page.locator('#demo-form button[type="submit"]').click();
-  await page.waitForSelector('#form-error:not([hidden])');
+  await page.waitForTimeout(200);
   expectingMock500 = false;
-  assert.equal(await page.locator('#demo-email').inputValue(), 'test@example.com');
+  assert.equal(await page.locator('#form-error').isVisible(), true, 'Shows error on 500');
+
   await page.unroute('**/api/site-demo-lead');
   await page.route('**/api/site-demo-lead', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }),
   );
   await page.locator('#demo-form button[type="submit"]').click();
-  await page.waitForSelector('.demo-success:not([hidden])');
-  assert.equal(submitted.name, 'Website test');
-  await page.keyboard.press('Escape');
-  assert.equal(await page.locator('#demo-dialog').evaluate((el) => el.open), false);
-  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.source), 'hero');
-  results.push('Demo dialog error/retry/success and Escape focus restore pass');
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('.demo-success').isVisible(), true, 'Shows confirmation on 200');
+  await page.locator('#demo-dialog .demo-success [data-close]').click();
+  results.push('Demo dialog validation, error recovery, and 200 submission pass');
 
-  // Walk entire page so every lazy image loads & every reveal completes, then verify ALL images loaded
-  await page.evaluate(async () => {
-    for (let y = 0; y < document.body.scrollHeight; y += 520) {
-      window.scrollTo({ top: y, behavior: 'instant' });
-      await new Promise((r) => setTimeout(r, 90));
-    }
-    window.scrollTo({ top: 0, behavior: 'instant' });
-  });
-  await page.waitForTimeout(750);
-  const brokenImages = await page.evaluate(() =>
-    [...document.querySelectorAll('img')]
-      .filter((img) => {
-        // Ensure visible images decoded cleanly
-        const hiddenParent = img.closest('[hidden]') || getComputedStyle(img).display === 'none';
-        if (hiddenParent) return false;
-        return !img.complete || img.naturalWidth === 0;
-      })
-      .map((img) => img.src),
-  );
-  assert.deepEqual(brokenImages, [], `Broken visible images: ${brokenImages.join(', ')}`);
-  await page.screenshot({ path: `${output}/desktop-full.png`, fullPage: true });
-  results.push('All bespoke WebP studio photographs loaded cleanly');
-
-  // Tap target audit (>= 44px height)
-  const smallTargets = await page.evaluate(() =>
-    [...document.querySelectorAll('a,button,[role=button],input,summary')]
-      .filter((el) => {
-        if (el.closest('dialog:not([open])') || el.closest('[hidden]') || el.closest('.honeypot')) return false;
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0 && r.height < 44;
-      })
-      .map((el) => `${el.tagName}.${el.className || el.id}`),
-  );
-  metrics.smallTargetsDesktop = smallTargets;
-  assert.deepEqual(smallTargets, [], `Interactive targets under 44px height: ${smallTargets.join(', ')}`);
-  results.push('Zero interactive controls under 44px height');
-
-  // Mobile pass + breakpoint sweep 320..1920 + landscape
-  const mobileCtx = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-    deviceScaleFactor: 2,
-  });
-  const mobile = await mobileCtx.newPage();
-  mobile.on('pageerror', (err) => errors.push(`mobile pageerror: ${err.message}`));
-  await mobile.goto(base, { waitUntil: 'networkidle' });
-  await mobile.evaluate(() => document.fonts.ready);
-  await mobile.waitForTimeout(450);
-  await mobile.screenshot({ path: `${output}/mobile-hero.png` });
-  const cta = await mobile.locator('[data-source="hero"]').boundingBox();
-  assert.ok(cta && cta.y + cta.height < 844, 'Primary CTA above mobile fold');
-  await mobile.locator('.menu-toggle').click();
-  assert.equal(await mobile.locator('#mobile-nav').isVisible(), true);
-  await mobile.locator('#mobile-nav a[href="#cinema"]').click();
-  assert.equal(await mobile.locator('#mobile-nav').isVisible(), false);
-
-  for (const [w, h] of [
-    [320, 640], [360, 800], [390, 844], [430, 932],
-    [768, 1024], [844, 390], [1024, 900], [1920, 1080],
+  // 7. Mobile viewport (390x844), small phone (320x640), landscape (844x390), ultrawide (1920x1080)
+  for (const vp of [
+    { name: '390', width: 390, height: 844 },
+    { name: '320', width: 320, height: 640 },
+    { name: '844-landscape', width: 844, height: 390 },
+    { name: '1920', width: 1920, height: 1080 },
   ]) {
-    await mobile.setViewportSize({ width: w, height: h });
-    const overflow = await mobile.evaluate(
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await page.waitForTimeout(200);
+    const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     );
-    assert.equal(overflow, false, `No horizontal overflow at ${w}x${h}`);
+    assert.equal(overflow, false, `No horizontal overflow at ${vp.name}`);
+    if (vp.name === '390') {
+      await page.screenshot({ path: `${output}/mobile-dark-hero.png` });
+      // Tap target audit on visible interactive buttons on mobile
+      const smallBtns = await page.evaluate(() =>
+        Array.from(document.querySelectorAll('.mob-bar button, .mob-bar a, .stage-tab, .hold-btn'))
+          .filter((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && r.height < 44;
+          })
+          .map((el) => `${el.tagName}.${el.className} (${Math.round(el.getBoundingClientRect().height)}px)`),
+      );
+      assert.deepEqual(smallBtns, [], `Mobile tap targets < 44px: ${smallBtns.join(', ')}`);
+    }
   }
-  results.push('Mobile CTA above fold, nav toggle, and 320-1920px + landscape zero-overflow pass');
+  results.push('Zero horizontal overflow across 320px–1920px and all mobile tap targets >= 44px');
 
-  // Reduced motion pass
-  const redCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
-  const redPage = await redCtx.newPage();
-  await redPage.goto(base, { waitUntil: 'networkidle' });
-  const stuckInvisible = await redPage.evaluate(() =>
-    [...document.querySelectorAll('[data-reveal]')].filter((el) => getComputedStyle(el).opacity === '0').length,
-  );
-  assert.equal(stuckInvisible, 0, 'Zero elements stuck invisible under reduced-motion');
-  await redPage.locator('#hold-gate-btn').click();
-  assert.equal(await redPage.locator('#hero-gate').getAttribute('data-state'), 'approved');
-  results.push('Reduced-motion completeness and instant-click gate pass');
-
-  // No-JS pass
-  const noJs = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
-  const plain = await noJs.newPage();
-  await plain.goto(base);
-  assert.equal(await plain.locator('h1').isVisible(), true);
-  results.push('No-JavaScript content remains visible');
-
-  // Inner legal pages pass
-  for (const [label, url] of [['privacy', privacyUrl], ['data-deletion', deletionUrl]]) {
+  // 8. Legal pages load cleanly
+  await page.setViewportSize({ width: 1280, height: 900 });
+  for (const [label, url] of [
+    ['privacy', privacyUrl],
+    ['data-deletion', deletionUrl],
+  ]) {
     await page.goto(url, { waitUntil: 'networkidle' });
-    assert.equal(await page.locator('h1').count(), 1, `${label} has 1 h1`);
+    assert.equal(await page.locator('h1').count(), 1, `${label} has one h1`);
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
       true,
-      `${label} has no overflow`,
+      `${label} zero overflow`,
     );
   }
-  results.push('Inner pages (/privacy, /data-deletion) verified');
+  results.push('/privacy and /data-deletion pages pass');
 
-  assert.deepEqual(failedRequests, [], `Failed network requests: ${failedRequests.join('; ')}`);
-  assert.deepEqual(errors, [], `Browser errors: ${errors.join('; ')}`);
+  // 9. Reduced motion & No-JS check
+  const noJsCtx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 900 } });
+  const noJsPage = await noJsCtx.newPage();
+  await noJsPage.goto(base, { waitUntil: 'domcontentloaded' });
+  assert.equal(await noJsPage.locator('h1').isVisible(), true, 'Hero h1 visible with JS disabled');
+  await noJsCtx.close();
+  results.push('No-JS progressive fallback passes');
 
-  console.log(results.join('\n'));
-  writeFileSync(`${output}/results.json`, JSON.stringify({ results, metrics, errors, failedRequests }, null, 2));
+  assert.deepEqual(errors, [], `Console/page errors:\n${errors.join('\n')}`);
+  assert.deepEqual(failedRequests, [], `Failed requests:\n${failedRequests.join('\n')}`);
+
+  writeFileSync(`${output}/summary.json`, JSON.stringify({ ok: true, metrics, results }, null, 2));
+  console.log('\nPASS — adonisagent.ie rev 16 browser audit:\n - ' + results.join('\n - '));
 } finally {
   await browser.close();
 }

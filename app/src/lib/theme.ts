@@ -208,15 +208,15 @@ function headingCssVar(id: string): string {
 }
 
 export const DEFAULT_THEME: ThemeConfig = {
-  bg: "#0B0C0E",
+  bg: "#000000",
   accent: "#5B95FF",
   headingFont: DEFAULT_HEADING_FONT,
 };
 
 /**
- * App Obsidian (dark, default) / Daylight (light) mode — persisted per browser
- * in the `ui-theme` cookie (read server-side in layout.tsx so SSR matches on
- * first paint) and mirrored onto `<html data-theme>`.
+ * App Obsidian (OLED dark, default) / Cream (warm paper light) mode — persisted
+ * per browser in the `ui-theme` cookie (read server-side in layout.tsx so SSR
+ * matches on first paint) and mirrored onto `<html data-theme>`.
  */
 export type ThemeMode = "dark" | "light";
 export const THEME_MODE_COOKIE = "ui-theme";
@@ -228,8 +228,8 @@ export interface ThemeModeSummary {
 }
 
 export const THEME_MODES: Record<ThemeMode, ThemeModeSummary> = {
-  dark: { bg: "#0B0C0E", ink: "#F5F6F7", accent: "#5B95FF" },
-  light: { bg: "#F6F5F2", ink: "#111315", accent: "#2563EB" },
+  dark: { bg: "#000000", ink: "#F7F7F8", accent: "#5B95FF" },
+  light: { bg: "#F3EFE8", ink: "#1D1C1A", accent: "#2563EB" },
 };
 
 /** Coerce an untrusted value (cookie / localStorage) to a mode; default Obsidian (dark). */
@@ -315,31 +315,31 @@ function headingFontStack(headingFont?: string): string {
   return `var(${headingCssVar(headingFont ?? DEFAULT_HEADING_FONT)}), var(--font-geist), sans-serif`;
 }
 
-/** Hand-tuned ADONIS chrome palettes (Obsidian dark + Daylight light). */
+/** Hand-tuned ADONIS chrome palettes (Obsidian OLED dark + Cream paper light). */
 function resolveModeVars(mode: ThemeMode, headingFont?: string): Array<[string, string]> {
   if (mode === "light") {
     return [
-      ["--bg", "#F6F5F2"],
-      ["--surface-1", "#FFFFFF"],
-      ["--surface-2", "#EFECE6"],
-      ["--surface-3", "#E6E2D9"],
-      ["--sidebar-bg", "#F1EFEA"],
-      ["--grid", "rgba(17, 19, 21, 0.04)"],
-      ["--hairline", "rgba(17, 19, 21, 0.09)"],
-      ["--hairline-strong", "rgba(17, 19, 21, 0.18)"],
-      ["--field-bg", "#FFFFFF"],
+      ["--bg", "#F3EFE8"],
+      ["--surface-1", "#FAF8F5"],
+      ["--surface-2", "#EAE5DC"],
+      ["--surface-3", "#E0D9CD"],
+      ["--sidebar-bg", "#EEE9E0"],
+      ["--grid", "rgba(29, 28, 26, 0.035)"],
+      ["--hairline", "rgba(29, 28, 26, 0.08)"],
+      ["--hairline-strong", "rgba(29, 28, 26, 0.17)"],
+      ["--field-bg", "#FCFBF9"],
       ["--field-bg-focus", "#FFFFFF"],
-      ["--field-border", "rgba(17, 19, 21, 0.18)"],
-      ["--text-primary", "#111315"],
-      ["--text-secondary", "#4D535B"],
-      ["--text-tertiary", "#646B75"],
+      ["--field-border", "rgba(29, 28, 26, 0.16)"],
+      ["--text-primary", "#1D1C1A"],
+      ["--text-secondary", "#514E49"],
+      ["--text-tertiary", "#5D5A54"],
       ["--accent", "#2563EB"],
       ["--accent-hover", "#1D4ED8"],
       ["--accent-ink", "#1D4ED8"],
       ["--accent-contrast", "#FFFFFF"],
-      ["--accent-soft", "rgba(37, 99, 235, 0.10)"],
-      ["--accent-ring", "rgba(37, 99, 235, 0.28)"],
-      ["--accent-glow", "0 0 0 1px rgba(37, 99, 235, 0.28), 0 6px 20px -6px rgba(37, 99, 235, 0.30)"],
+      ["--accent-soft", "rgba(37, 99, 235, 0.09)"],
+      ["--accent-ring", "rgba(37, 99, 235, 0.25)"],
+      ["--accent-glow", "0 0 0 1px rgba(37, 99, 235, 0.24)"],
       ["--success", "#15803D"],
       ["--success-soft", "rgba(21, 128, 61, 0.10)"],
       ["--info", "#1D4ED8"],
@@ -348,47 +348,51 @@ function resolveModeVars(mode: ThemeMode, headingFont?: string): Array<[string, 
       ["--warning-soft", "rgba(180, 83, 9, 0.10)"],
       ["--danger", "#DC2626"],
       ["--danger-soft", "rgba(220, 38, 38, 0.10)"],
-      ["--shadow-1", "0 1px 2px rgba(17, 19, 21, 0.05), 0 6px 20px -10px rgba(17, 19, 21, 0.08)"],
-      ["--shadow-2", "0 18px 48px -16px rgba(17, 19, 21, 0.16)"],
-      ["--glass", "rgba(255, 255, 255, 0.84)"],
+      ["--shadow-1", "0 1px 2px rgba(41, 36, 29, 0.05), 0 8px 20px -12px rgba(41, 36, 29, 0.10)"],
+      ["--shadow-2", "0 18px 44px -18px rgba(41, 36, 29, 0.18)"],
+      ["--glass", "rgba(250, 248, 245, 0.86)"],
+      ["--fw-display", "540"],
+      ["--fw-body", "420"],
       ["--font-heading", headingFontStack(headingFont)],
       ["color-scheme", "light"],
     ];
   }
 
   return [
-    ["--bg", "#0B0C0E"],
-    ["--surface-1", "#131519"],
-    ["--surface-2", "#1A1D23"],
-    ["--surface-3", "#232730"],
-    ["--sidebar-bg", "#0E1013"],
-    ["--grid", "rgba(245, 246, 247, 0.04)"],
-    ["--hairline", "rgba(245, 246, 247, 0.08)"],
-    ["--hairline-strong", "rgba(245, 246, 247, 0.18)"],
-    ["--field-bg", "#171A20"],
-    ["--field-bg-focus", "#1E222A"],
-    ["--field-border", "rgba(245, 246, 247, 0.14)"],
-    ["--text-primary", "#F5F6F7"],
-    ["--text-secondary", "#A4ABB5"],
-    ["--text-tertiary", "#7F8794"],
+    ["--bg", "#000000"],
+    ["--surface-1", "#0E0E10"],
+    ["--surface-2", "#161618"],
+    ["--surface-3", "#202024"],
+    ["--sidebar-bg", "#09090B"],
+    ["--grid", "rgba(255, 255, 255, 0.035)"],
+    ["--hairline", "rgba(255, 255, 255, 0.075)"],
+    ["--hairline-strong", "rgba(255, 255, 255, 0.16)"],
+    ["--field-bg", "#111113"],
+    ["--field-bg-focus", "#17171A"],
+    ["--field-border", "rgba(255, 255, 255, 0.13)"],
+    ["--text-primary", "#F7F7F8"],
+    ["--text-secondary", "#A6A6AE"],
+    ["--text-tertiary", "#84848E"],
     ["--accent", "#5B95FF"],
     ["--accent-hover", "#74A6FF"],
     ["--accent-ink", "#88B4FF"],
     ["--accent-contrast", "#071226"],
-    ["--accent-soft", "rgba(91, 149, 255, 0.15)"],
-    ["--accent-ring", "rgba(91, 149, 255, 0.35)"],
-    ["--accent-glow", "0 0 0 1px rgba(91, 149, 255, 0.35), 0 6px 24px -6px rgba(91, 149, 255, 0.40)"],
+    ["--accent-soft", "rgba(91, 149, 255, 0.14)"],
+    ["--accent-ring", "rgba(91, 149, 255, 0.30)"],
+    ["--accent-glow", "0 0 0 1px rgba(91, 149, 255, 0.28)"],
     ["--success", "#3FB950"],
-    ["--success-soft", "rgba(63, 185, 80, 0.14)"],
+    ["--success-soft", "rgba(63, 185, 80, 0.13)"],
     ["--info", "#60A5FA"],
-    ["--info-soft", "rgba(96, 165, 250, 0.14)"],
+    ["--info-soft", "rgba(96, 165, 250, 0.13)"],
     ["--warning", "#E5B449"],
-    ["--warning-soft", "rgba(229, 180, 73, 0.14)"],
+    ["--warning-soft", "rgba(229, 180, 73, 0.13)"],
     ["--danger", "#F85149"],
-    ["--danger-soft", "rgba(248, 81, 73, 0.14)"],
-    ["--shadow-1", "0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.60)"],
-    ["--shadow-2", "0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 60px -24px rgba(0, 0, 0, 0.78)"],
-    ["--glass", "rgba(19, 21, 25, 0.78)"],
+    ["--danger-soft", "rgba(248, 81, 73, 0.13)"],
+    ["--shadow-1", "0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.72)"],
+    ["--shadow-2", "0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 60px -24px rgba(0, 0, 0, 0.88)"],
+    ["--glass", "rgba(14, 14, 16, 0.82)"],
+    ["--fw-display", "480"],
+    ["--fw-body", "390"],
     ["--font-heading", headingFontStack(headingFont)],
     ["color-scheme", "dark"],
   ];
