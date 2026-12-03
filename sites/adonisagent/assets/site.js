@@ -64,36 +64,36 @@
       wall: 'shot-stage',
       dark: '/sites/adonisagent/assets/shot-adonis-dark.webp',
       light: '/sites/adonisagent/assets/shot-adonis-light.webp',
-      alt: 'Adonis daily operations cockpit with morning brief and composer',
-      caption: 'Live /adonis cockpit — Morning Operations Brief, workspace tabs, and single-agent composer.',
+      alt: 'Adonis daily home screen showing morning summary and message bar',
+      caption: 'Your morning summary, waiting enquiries, bookings and assistant in one place.',
     },
     routines: {
       wall: 'shot-stage shot-stage--2',
       dark: '/sites/adonisagent/assets/shot-routines-dark.webp',
       light: '/sites/adonisagent/assets/shot-routines-light.webp',
-      alt: 'Adonis Routines screen with Shadow, Approve, and Autopilot tiers',
-      caption: 'Live /adonis?tab=routines — Graduated Autonomy tiers with hard clinical & spend guardrails.',
+      alt: 'Adonis Routines screen showing approval and automatic settings',
+      caption: 'Choose which daily jobs wait for your OK and which can run on their own.',
     },
     memory: {
       wall: 'shot-stage shot-stage--3',
       dark: '/sites/adonisagent/assets/shot-memory-dark.webp',
       light: '/sites/adonisagent/assets/shot-memory-light.webp',
-      alt: 'Adonis Studio Memory plain-Markdown workspace rules editor',
-      caption: 'Live /adonis?tab=memory — One transparent plain-Markdown file read before every reply and brief.',
+      alt: 'Adonis Studio Rules note editor',
+      caption: 'Your tone, booking policies and prices in one simple editable note.',
     },
     retention: {
       wall: 'shot-stage shot-stage--4',
       dark: '/sites/adonisagent/assets/shot-retention-dark.webp',
       light: '/sites/adonisagent/assets/shot-retention-light.webp',
-      alt: 'Adonis Clients At-Risk retention screen with explainable churn scores',
-      caption: 'Live /clients?filter=at-risk — Explainable churn risk signals with 1-click Adonis check-in drafts.',
+      alt: 'Adonis At-Risk members list',
+      caption: 'See regulars who have gone quiet or have credits expiring, and check in with one click.',
     },
     myapp: {
       wall: 'shot-stage shot-stage--5',
       dark: '/sites/adonisagent/assets/shot-myapp-dark.webp',
       light: '/sites/adonisagent/assets/shot-myapp-light.webp',
-      alt: 'Adonis Client App Theme Studio with live mobile app preview',
-      caption: 'Live /my-app — Branded member mobile app presets, typography, and real-time preview.',
+      alt: 'Adonis Member App branding studio with live preview',
+      caption: 'Pick your studio colours and preview your own branded member app live.',
     },
   };
 
@@ -118,34 +118,34 @@
     });
   });
 
-  // ── 4. LIVE HOLD-TO-APPROVE GATE (650ms COMMIT) ────────────────────────────
+  // ── 4. LIVE HOLD-TO-APPROVE EXAMPLE ────────────────────────────────────────
   const PROPOSALS = [
     {
-      channel: 'WhatsApp · Inbound lead',
+      channel: 'WhatsApp · New enquiry',
       person: 'Eoin Brennan',
-      tier: 'Approve first',
-      title: 'Reply to marathon recovery enquiry with two open Friday slots',
+      tier: 'Ask me first',
+      title: 'Reply to marathon recovery enquiry with two open Friday times',
       draft:
         'Hi Eoin — thanks for getting in touch. For marathon recovery we recommend our 3-session Contrast & Recovery Intro Pack (EUR 95). We have space in Contrast Suite B this Friday at 17:30 or 18:45 — want me to hold one of those for you?',
-      doneNote: 'Approved — WhatsApp reply queued to Eoin Brennan and logged on his timeline.',
+      doneNote: 'Approved — WhatsApp reply sent to Eoin Brennan and saved on his profile.',
     },
     {
-      channel: 'Retention · Churn score 85',
+      channel: 'Check-in · Quiet member',
       person: 'Hannah Doyle',
-      tier: 'Approve first',
-      title: 'Personal check-in for member absent 24 days with 2 expiring credits',
+      tier: 'Ask me first',
+      title: 'Friendly check-in for Hannah (24 days since last visit, 2 credits left)',
       draft:
         'Hi Hannah — hope training has been going well. Just a quick note that you have 2 Contrast sessions left on your 10-pack before next Thursday. We have quiet slots Tuesday 18:00 or Thursday 17:30 if you want to drop in.',
-      doneNote: 'Approved — check-in dispatched to Hannah Doyle with direct 1-tap rebook link.',
+      doneNote: 'Approved — check-in sent to Hannah Doyle with a direct booking link.',
     },
     {
-      channel: 'Paid Ads · Daily guard',
-      person: 'Meta Ads · Dublin 2',
-      tier: 'Capped EUR 120/day',
-      title: 'Shift EUR 15/day from fatigued video set to winning Contrast static set',
+      channel: 'Ads · Daily budget check',
+      person: 'Facebook & Instagram Ads',
+      tier: 'Under daily limit',
+      title: 'Move EUR 15/day from a slow video ad to your best-performing intro offer ad',
       draft:
-        'Ad set "Contrast Intro — Static 02" converted 4 booked intro packs at EUR 18.40 CPL over 72h, while "Reel B" reached frequency 3.9 with 0 bookings. Shift EUR 15/day within your 15% daily cap.',
-      doneNote: 'Approved — EUR 15/day budget rebalance applied within safety ceiling.',
+        'Your Contrast Intro ad brought in 4 paid bookings over the last 3 days, while the older video ad has had zero bookings. Move EUR 15/day across while staying inside your daily spending cap.',
+      doneNote: 'Approved — EUR 15/day budget move applied inside your daily limit.',
     },
   ];
 
@@ -174,7 +174,7 @@
       const p = PROPOSALS[idx];
       gateEl.setAttribute('data-state', 'armed');
       if (gateStatus) {
-        gateStatus.textContent = 'Awaiting approval · 0 sent';
+        gateStatus.textContent = 'Waiting · nothing sent yet';
         gateStatus.classList.remove('is-approved');
       }
       if (gateChannel) gateChannel.textContent = p.channel;
@@ -186,7 +186,7 @@
       holdIcon.setAttribute('href', '#aa-lock');
       holdLabel.textContent = 'Hold to approve';
       if (gateFeedback) {
-        gateFeedback.textContent = 'Press and hold for 0.65s — releasing early cancels with zero action.';
+        gateFeedback.textContent = 'Press and hold for a moment — let go early and nothing is sent.';
       }
     }
 
@@ -231,7 +231,7 @@
       cancelAnimationFrame(rafId);
       holdFill.style.width = '0%';
       if (gateFeedback) {
-        gateFeedback.textContent = 'Released early — nothing sent or booked. Hold 0.65s to commit.';
+        gateFeedback.textContent = 'Released early — nothing was sent or booked. Press and hold to approve.';
       }
     }
 
@@ -280,8 +280,8 @@
     if (calcCountEl) {
       calcCountEl.textContent =
         count === 0
-          ? 'Select tools you currently pay for'
-          : `${count} disconnected ${count === 1 ? 'tool' : 'tools'} replaced by one workspace`;
+          ? 'Tick the tools you currently pay for'
+          : `${count} separate ${count === 1 ? 'tool' : 'tools'} replaced by one workspace`;
     }
   }
 

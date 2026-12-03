@@ -117,7 +117,7 @@ try {
   assert.equal(await page.locator('#right-feature-name').innerText(), 'Routines', 'Right panel switches to Routines feature');
   assert.equal(
     await page.locator('#right-toc-list .toc-link').first().innerText(),
-    'Shadow, Approve, Autopilot',
+    'Watch, Approve, or Auto',
     'Right panel renders Routines subheadings',
   );
 
@@ -129,12 +129,12 @@ try {
   await page.waitForTimeout(260);
   assert.equal(
     await page.locator('#right-toc-list .toc-link.is-active').innerText(),
-    'Clinical & Euro caps',
+    'Safety rules stay on',
     'Scrolling within feature moves active subheading in right panel',
   );
   assert.equal(
     await page.locator('#right-context-k').innerText().then((s) => s.toLowerCase()),
-    'deterministic guardrails',
+    'built-in limits',
     'Right panel context card updates to active subheading',
   );
   await page.screenshot({ path: `${output}/desktop-dark-routines-sub.png` });
