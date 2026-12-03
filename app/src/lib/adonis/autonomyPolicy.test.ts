@@ -6,6 +6,8 @@ import {
   DEFAULT_AUTONOMY_POLICY,
   evaluateAutonomy,
   HARD_MAX_AD_SHIFT_PCT,
+  HARD_MAX_PROACTIVE_OUTREACH_PER_DAY,
+  isWithinQuietHours,
   normalizeAutonomyPolicy,
 } from "./autonomyPolicy";
 
@@ -35,6 +37,9 @@ const autoPolicy = normalizeAutonomyPolicy({
   tiers: {
     inbox_replies: "autopilot",
     slot_fill_outreach: "autopilot",
+    churn_recovery: "autopilot",
+    lead_rescue: "autopilot",
+    review_replies: "autopilot",
     ad_budget_shift: "autopilot",
     voice_booking: "autopilot",
     morning_brief: "autopilot",
@@ -42,6 +47,7 @@ const autoPolicy = normalizeAutonomyPolicy({
   minConfidence: 0.85,
   dailyAdShiftCapPct: 20,
   dailyAdShiftCapCents: 10_000,
+  dailyProactiveOutreachCap: 15,
 });
 
 const held = evaluateAutonomy({
@@ -102,6 +108,60 @@ const shadowPolicy = normalizeAutonomyPolicy({
 assert.equal(
   evaluateAutonomy({ domain: "slot_fill_outreach", policy: shadowPolicy }).verdict,
   "log_shadow",
+);
+
+// 7. 1-3 star Google reviews ALWAYS hold for human review even in autopilot mode.
+const lowStar = evaluateAutonomy({
+  domain: "review_replies",
+  policy: autoPolicy,
+  confidence: 0.99,
+  reviewRating: 2,
+  outboundText: "Thank you for your feedback, please reach out to us directly.",
+});
+assert.equal(lowStar.verdict, "hold_for_human");
+assert.deepEqual(lowStar.guardrailReasons, ["low_star_review"]);
+
+const fiveStar = evaluateAutonomy({
+  domain: "review_replies",
+  policy: autoPolicy,
+  confidence: 0.95,
+  reviewRating: 5,
+  outboundText: "Thanks so much for visiting us, Mark!",
+});
+assert.equal(fiveStar.verdict, "execute_now");
+
+// 8. Quiet hours and daily proactive outreach cap downgrade autopilot to queue_approval.
+const lateNightUtc = Date.parse("2026-12-03T21:30:00Z"); // 21:30 Dublin GMT
+const middayUtc = Date.parse("2026-12-03T13:00:00Z"); // 13:00 Dublin GMT
+assert.equal(isWithinQuietHours(lateNightUtc, "20:00", "08:30"), true);
+assert.equal(isWithinQuietHours(middayUtc, "20:00", "08:30"), false);
+
+assert.equal(
+  evaluateAutonomy({
+    domain: "slot_fill_outreach",
+    policy: autoPolicy,
+    confidence: 0.95,
+    nowMs: lateNightUtc,
+    outboundText: "Hi, we have an open sauna slot tomorrow at 11:00.",
+  }).verdict,
+  "queue_approval",
+);
+
+assert.equal(
+  evaluateAutonomy({
+    domain: "churn_recovery",
+    policy: autoPolicy,
+    confidence: 0.95,
+    nowMs: middayUtc,
+    alreadySentProactiveToday: 15,
+    outboundText: "Hi John, we haven't seen you in a few weeks.",
+  }).verdict,
+  "queue_approval",
+);
+
+assert.equal(
+  normalizeAutonomyPolicy({ dailyProactiveOutreachCap: 999 }).dailyProactiveOutreachCap,
+  HARD_MAX_PROACTIVE_OUTREACH_PER_DAY,
 );
 
 console.log("autonomyPolicy.test.ts: all checks passed.");

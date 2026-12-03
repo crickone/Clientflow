@@ -4,22 +4,23 @@ import { readKey, readKeyForTenant, setKey } from "@/lib/settings";
 import {
   normalizeAutonomyPolicy,
   type AutonomyPolicy,
+  type PartialAutonomyPolicyInput,
 } from "./autonomyPolicy";
 
 const AUTONOMY_SETTINGS_KEY = "adonis_autonomy_policy";
 const BRIEF_LAST_SENT_KEY = "adonis_morning_brief_last_sent";
 
 export function getAutonomyPolicy(): AutonomyPolicy {
-  return normalizeAutonomyPolicy(readKey<Partial<AutonomyPolicy> | null>(AUTONOMY_SETTINGS_KEY, null));
+  return normalizeAutonomyPolicy(readKey<PartialAutonomyPolicyInput | null>(AUTONOMY_SETTINGS_KEY, null));
 }
 
 export function getAutonomyPolicyForTenant(tenantId: number): AutonomyPolicy {
   return normalizeAutonomyPolicy(
-    readKeyForTenant<Partial<AutonomyPolicy> | null>(tenantId, AUTONOMY_SETTINGS_KEY, null),
+    readKeyForTenant<PartialAutonomyPolicyInput | null>(tenantId, AUTONOMY_SETTINGS_KEY, null),
   );
 }
 
-export function saveAutonomyPolicy(policy: Partial<AutonomyPolicy>): AutonomyPolicy {
+export function saveAutonomyPolicy(policy: PartialAutonomyPolicyInput): AutonomyPolicy {
   const normalized = normalizeAutonomyPolicy(policy);
   setKey(AUTONOMY_SETTINGS_KEY, normalized);
   return normalized;

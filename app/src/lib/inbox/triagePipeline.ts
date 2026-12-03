@@ -30,6 +30,9 @@ import { logActivity } from "@/lib/queries";
 import { shadowJevTriage } from "@/lib/inbox/jevTrial";
 import { scoreLead } from "@/lib/leadScore";
 import { onLeadReplyTriaged } from "@/lib/pipeline/stage";
+import { evaluateAutonomy } from "@/lib/adonis/autonomyPolicy";
+import { getAutonomyPolicy } from "@/lib/adonis/autonomyStore";
+import { createProactiveAction, hasActiveOrRecentDedupe } from "@/lib/adonis/proactiveStore";
 
 export type OwnerType = "lead" | "client";
 export type { AutoReplyDecision };
@@ -236,11 +239,34 @@ async function runTriageBound(
     claude: triage,
   });
 
-  const decided = decideAutoReply(
+  const autonomyPolicy = getAutonomyPolicy();
+  const autonomyEval = evaluateAutonomy({
+    domain: "inbox_replies",
+    policy: autonomyPolicy,
+    confidence: triage.confidence,
+    outboundText: triage.suggestedReply,
+    sensitive: triage.sensitive,
+  });
+
+  const legacyDecided = decideAutoReply(
     triage,
     getInboxAiSettings(),
     isBriefComplete(),
   );
+  // Hard clinical & sensitive guardrails always win over legacy settings.
+  // When Routines sets inbox_replies = "autopilot" and confidence passes, allow
+  // auto-send (unless draftOnly or brief incomplete).
+  let decided: AutoReplyDecision = legacyDecided;
+  if (autonomyEval.verdict === "hold_for_human") {
+    decided = "held";
+  } else if (
+    autonomyEval.verdict === "execute_now" &&
+    isBriefComplete() &&
+    triage.suggestedReply &&
+    triage.autoReplyEligible
+  ) {
+    decided = "auto_send";
+  }
   const decision: AutoReplyDecision = args.draftOnly && decided === "auto_send" ? "draft" : decided;
 
   const triageFields = {
@@ -285,6 +311,7 @@ async function runTriageBound(
   // wrote on (lib/chat sendReply). It throws on any
   // failure (no phone, bridge down, provider reject) — in that case we leave the
   // message as a draft so nothing is lost and the operator can send manually.
+  let autoSentOk = false;
   if (decision === "auto_send" && triage.suggestedReply) {
     try {
       await sendReply({
@@ -295,6 +322,7 @@ async function runTriageBound(
         by: "automation",
       });
       setAutoReplyStatus(ownerType, messageId, "auto_sent");
+      autoSentOk = true;
       await logActivity(
         "inbox.auto_reply",
         `AI auto-replied to a ${triage.category.replace(/_/g, " ")}`,
@@ -302,6 +330,52 @@ async function runTriageBound(
       );
     } catch (err) {
       console.error("[triage] auto-reply send failed; kept as draft:", err);
+    }
+  }
+
+  // Record triaged inbox drafts/auto-replies/holds in the unified Adonis
+  // Action Queue ledger so operators see every autonomous decision in one place.
+  if (triage.suggestedReply && (channel === "whatsapp" || channel === "messenger" || channel === "instagram")) {
+    try {
+      const dedupeKey = `inbox:${ownerType}:${ownerId}:${messageId}`;
+      if (!hasActiveOrRecentDedupe(tenantId, "inbox_replies", dedupeKey, 24 * 3_600_000)) {
+        const ledgerStatus = autoSentOk
+          ? "auto_executed"
+          : decision === "held" || autonomyEval.verdict === "hold_for_human"
+            ? "held"
+            : autonomyEval.verdict === "log_shadow"
+              ? "shadow"
+              : "pending";
+        const nowMs = Date.now();
+        createProactiveAction(tenantId, {
+          domain: "inbox_replies",
+          dedupeKey,
+          status: ledgerStatus,
+          priority: decision === "held" ? 96 : triage.priority === "high" ? 94 : 84,
+          confidence: triage.confidence,
+          targetType: ownerType,
+          targetId: String(ownerId),
+          targetLabel: ctx.senderName || (ownerType === "lead" ? `Lead #${ownerId}` : `Client #${ownerId}`),
+          title: `Reply to ${ctx.senderName || "message"} (${triage.category.replace(/_/g, " ")})`,
+          rationale: triage.summary || `Inbound ${channel} message triaged with ${(triage.confidence * 100).toFixed(0)}% confidence.`,
+          previewText: triage.suggestedReply,
+          payload: {
+            kind: "inbox_reply",
+            ownerType,
+            ownerId,
+            messageId,
+            text: triage.suggestedReply,
+            channel,
+          },
+          expectedValueCents: ownerType === "lead" ? 6000 : 0,
+          minutesSaved: 3,
+          autonomyTier: autonomyPolicy.tiers.inbox_replies,
+          guardrailReasons: autonomyEval.guardrailReasons,
+          createdAt: nowMs,
+        });
+      }
+    } catch (err) {
+      console.error("[triage] proactive ledger log failed:", err);
     }
   }
 

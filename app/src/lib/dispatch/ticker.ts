@@ -24,6 +24,8 @@ import { checkMetaCountsIfDue, processDueCapiEvents } from "@/lib/facebook/capi"
 import { resealAllSecrets } from "@/lib/security/resealSecrets";
 import { dispatchDueVoucherGifts } from "@/lib/vouchers/deliver";
 import { dispatchMorningBriefIfDue } from "@/lib/adonis/morningBriefDelivery";
+import { runProactiveScanIfDue } from "@/lib/adonis/proactiveEngine";
+import { runProactiveAttributionIfDue } from "@/lib/adonis/proactiveAttribution";
 import { autoCompleteDueAppointments } from "@/lib/appointments/complete";
 import { runWithConcurrency } from "@/lib/jobs/queueModel";
 
@@ -175,6 +177,19 @@ async function runTenant(tenantId: number, baseUrl: string, summary: DispatchSum
       await dispatchMorningBriefIfDue(tenantId, baseUrl);
     } catch (err) {
       console.error(`[dispatch] tenant ${tenantId} morning brief failed:`, err);
+    }
+    // Phase A 24/7 Proactive Operator: 15-min deterministic-first scan across
+    // open slots, at-risk members, quiet leads, Google reviews, and Meta ads,
+    // plus hourly strict 7-day DB revenue attribution.
+    try {
+      await runProactiveScanIfDue(tenantId);
+    } catch (err) {
+      console.error(`[dispatch] tenant ${tenantId} proactive scan failed:`, err);
+    }
+    try {
+      runProactiveAttributionIfDue(tenantId);
+    } catch (err) {
+      console.error(`[dispatch] tenant ${tenantId} proactive attribution failed:`, err);
     }
   });
 }

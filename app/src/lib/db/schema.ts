@@ -4249,3 +4249,50 @@ export const leadSourceRefs = sqliteTable(
   },
   (t) => ({ pk: primaryKey({ columns: [t.source, t.sourceLeadId] }), lead: index("idx_lead_source_refs_lead").on(t.leadId) }),
 );
+
+/**
+ * Proactive operator ledger (Phase A): every opportunity detected by Adonis
+ * across slot fill, churn recovery, lead rescue, Google reviews, Meta ad guard,
+ * and unified inbox triage, with strict 7-day verified DB attribution and
+ * Earned Trust tracking.
+ */
+export const adonisActions = sqliteTable(
+  "adonis_actions",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    domain: text("domain").notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    status: text("status").notNull(),
+    priority: integer("priority").notNull().default(50),
+    confidence: real("confidence").notNull().default(0.9),
+    targetType: text("target_type").notNull(),
+    targetId: text("target_id").notNull(),
+    targetLabel: text("target_label").notNull(),
+    title: text("title").notNull(),
+    rationale: text("rationale").notNull(),
+    previewText: text("preview_text").notNull(),
+    editedText: text("edited_text"),
+    payloadJson: text("payload_json").notNull(),
+    expectedValueCents: integer("expected_value_cents").notNull().default(0),
+    verifiedValueCents: integer("verified_value_cents"),
+    verifiedReason: text("verified_reason"),
+    verifiedAt: integer("verified_at"),
+    minutesSaved: integer("minutes_saved").notNull().default(4),
+    autonomyTier: text("autonomy_tier").notNull(),
+    guardrailReasonsJson: text("guardrail_reasons_json").notNull().default("[]"),
+    outcomeError: text("outcome_error"),
+    decidedByUserId: integer("decided_by_user_id"),
+    createdAt: integer("created_at").notNull(),
+    decidedAt: integer("decided_at"),
+    executedAt: integer("executed_at"),
+    expiresAt: integer("expires_at"),
+  },
+  (t) => ({
+    statusPrio: index("idx_adonis_actions_status_prio").on(t.status, t.priority, t.createdAt),
+    domainDedupe: index("idx_adonis_actions_domain_dedupe").on(t.domain, t.dedupeKey),
+    targetExec: index("idx_adonis_actions_target_exec").on(t.targetType, t.targetId, t.executedAt),
+  }),
+);
+
+export type AdonisAction = typeof adonisActions.$inferSelect;
+export type NewAdonisAction = typeof adonisActions.$inferInsert;

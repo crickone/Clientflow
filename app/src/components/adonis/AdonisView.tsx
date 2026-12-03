@@ -1,18 +1,20 @@
 "use client";
 
 import "./adonisWorkspace.css";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { BookOpenText, MessageSquare, Repeat2, Settings } from "lucide-react";
+import { BookOpenText, Inbox, MessageSquare, Repeat2, Settings } from "lucide-react";
 
 import { Tooltip } from "@/components/ui/Tooltip";
+import type { ProactiveActionRecord } from "@/lib/adonis/proactiveModel";
 import { AdonisChat } from "./chat/AdonisChat";
 import { ToolLabelsProvider } from "./chat/ToolLabelsContext";
 import type { ToolLabels } from "./chat/toolLabels";
+import { ActionQueuePanel } from "./ActionQueuePanel";
 import { RoutinesPanel } from "./RoutinesPanel";
 import { StudioMemoryPanel } from "./StudioMemoryPanel";
 
-export type AdonisWorkspaceTab = "chat" | "routines" | "memory";
+export type AdonisWorkspaceTab = "chat" | "queue" | "routines" | "memory";
 
 const SUGGESTIONS = [
   "How are my ads doing this week?",
@@ -27,14 +29,15 @@ const WORKSPACE_TABS: ReadonlyArray<{
   icon: typeof MessageSquare;
 }> = [
   { id: "chat", label: "Chat", icon: MessageSquare },
+  { id: "queue", label: "Action Queue", icon: Inbox },
   { id: "routines", label: "Routines", icon: Repeat2 },
   { id: "memory", label: "Studio Memory", icon: BookOpenText },
 ];
 
 /**
- * The /adonis cockpit: full-height live workspace with three clean hairline
- * views — Chat, Routines (Graduated Autonomy), and Studio Memory (plain
- * Markdown). Model & spend-cap config stay under /agents for admins.
+ * The /adonis cockpit: full-height live workspace with four clean hairline
+ * views — Chat, Action Queue (24/7 Proactive Operator + Verified ROI),
+ * Routines (Graduated Autonomy), and Studio Memory.
  */
 export function AdonisView({
   tenantId,
@@ -59,10 +62,34 @@ export function AdonisView({
   toolLabels: ToolLabels;
 }) {
   const [tab, setTab] = useState<AdonisWorkspaceTab>(initialTab);
+  const [queueCount, setQueueCount] = useState(0);
+  const [urgentActions, setUrgentActions] = useState<ProactiveActionRecord[]>([]);
+
+  const refreshQueuePreview = useCallback(async () => {
+    try {
+      const res = await fetch("/api/adonis/actions?tab=needs_review&domain=all", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        ok?: boolean;
+        counts?: { needsReview: number };
+        actions?: ProactiveActionRecord[];
+      };
+      if (json.ok && json.counts) {
+        setQueueCount(json.counts.needsReview);
+        setUrgentActions((json.actions ?? []).slice(0, 3));
+      }
+    } catch {
+      /* non-fatal */
+    }
+  }, []);
 
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    void refreshQueuePreview();
+  }, [refreshQueuePreview]);
 
   function selectTab(next: AdonisWorkspaceTab) {
     setTab(next);
@@ -97,6 +124,9 @@ export function AdonisView({
               >
                 <Icon size={14} strokeWidth={1.75} aria-hidden />
                 {item.label}
+                {item.id === "queue" && queueCount > 0 && (
+                  <span className="adonis-ws-badge tabular">{queueCount}</span>
+                )}
               </button>
             );
           })}
@@ -125,8 +155,22 @@ export function AdonisView({
             suggestions={SUGGESTIONS}
             voiceEnabled={voiceEnabled}
             initialInput={initialInput}
+            urgentActions={urgentActions}
+            queueCount={queueCount}
+            onOpenQueue={() => selectTab("queue")}
+            onQueueChanged={() => void refreshQueuePreview()}
           />
         </ToolLabelsProvider>
+      )}
+
+      {tab === "queue" && (
+        <ActionQueuePanel
+          isAdmin={isAdmin}
+          onCountsChange={(needsReview, top) => {
+            setQueueCount(needsReview);
+            if (top.length > 0 || needsReview === 0) setUrgentActions(top);
+          }}
+        />
       )}
 
       {tab === "routines" && <RoutinesPanel isAdmin={isAdmin} />}

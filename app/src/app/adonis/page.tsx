@@ -22,6 +22,7 @@ const NEW_CAMPAIGN_STARTER =
   "Build a campaign for [what it's for, e.g. Black Friday massage], running from [start date] to [end date]. The offer is [what's included and the price].";
 
 function parseWorkspaceTab(v?: string): AdonisWorkspaceTab {
+  if (v === "queue") return "queue";
   if (v === "routines") return "routines";
   if (v === "memory") return "memory";
   return "chat";

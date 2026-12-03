@@ -1,11 +1,14 @@
 import { guard } from "@/lib/api/guard";
 import { getCurrentMembership } from "@/lib/auth";
+import { getCurrentTenant } from "@/lib/db/tenant";
 import {
   getAutonomyPolicy,
   getMorningBriefLastSentDate,
   saveAutonomyPolicy,
 } from "@/lib/adonis/autonomyStore";
-import type { AutonomyPolicy } from "@/lib/adonis/autonomyPolicy";
+import type { PartialAutonomyPolicyInput } from "@/lib/adonis/autonomyPolicy";
+import { computeEarnedTrust } from "@/lib/adonis/proactiveModel";
+import { getDismissedTrustDomains, listActionsForTrustAndKpis } from "@/lib/adonis/proactiveStore";
 import { isWhatsAppConfigured } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
@@ -17,9 +20,17 @@ export async function GET() {
   const membership = getCurrentMembership();
   if (!membership) return Response.json({ ok: false, error: "No active account" }, { status: 401 });
   try {
+    const tenantId = getCurrentTenant().id;
+    const policy = getAutonomyPolicy();
+    const trustScores = computeEarnedTrust(
+      listActionsForTrustAndKpis(tenantId),
+      policy,
+      getDismissedTrustDomains(tenantId),
+    );
     return Response.json({
       ok: true,
-      policy: getAutonomyPolicy(),
+      policy,
+      trustScores,
       lastBriefSentDate: getMorningBriefLastSentDate(),
       whatsappConfigured: isWhatsAppConfigured(),
       canEdit: membership.role === "admin",
@@ -37,9 +48,9 @@ export async function PUT(req: Request) {
   const membership = getCurrentMembership();
   if (!membership) return Response.json({ ok: false, error: "No active account" }, { status: 401 });
 
-  let body: Partial<AutonomyPolicy>;
+  let body: PartialAutonomyPolicyInput;
   try {
-    body = (await req.json()) as Partial<AutonomyPolicy>;
+    body = (await req.json()) as PartialAutonomyPolicyInput;
   } catch {
     return Response.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });
   }

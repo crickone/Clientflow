@@ -405,3 +405,92 @@ a.ax-ti:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 
 .ax-attachments .ax-chip > button { position: relative; width: 28px; height: 28px; }
 .ax-attachments .ax-chip > button::after { content: ""; position: absolute; inset: -4px; }
 @media (max-width: 640px) { .ax-input { font-size: 16px; } }
+
+/* Home screen top-3 urgent proactive proposals strip */
+.ax-urgent {
+  width: 100%;
+  margin: 0 0 18px;
+}
+.ax-urgent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.ax-urgent-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--text-secondary);
+  font: 500 12px/1 var(--font-body), sans-serif;
+  cursor: pointer;
+}
+.ax-urgent-all:hover { color: var(--text-primary); }
+.ax-urgent-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--surface-1);
+  overflow: hidden;
+}
+.ax-urgent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+.ax-urgent-row:last-child { border-bottom: 0; }
+.ax-urgent-info { min-width: 0; text-align: left; }
+.ax-urgent-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+  font: 500 11px/1.2 var(--font-mono), ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+.ax-urgent-held {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-primary);
+}
+.ax-urgent-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: 2px;
+}
+.ax-urgent-sub {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ax-urgent-actions { flex-shrink: 0; }
+.ax-urgent-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-2);
+  color: var(--text-primary);
+  font: 500 12px/1 var(--font-body), sans-serif;
+  cursor: pointer;
+}
+.ax-urgent-btn:hover:not(:disabled) { background: var(--bg); }
+.ax-urgent-btn:disabled { opacity: 0.55; cursor: wait; }

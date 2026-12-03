@@ -627,3 +627,411 @@
   letter-spacing: 0.05em;
   color: var(--text-tertiary);
 }
+
+/* Live queue count badge on workspace tab */
+.adonis-ws-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--text-primary);
+  color: var(--bg);
+  font: 600 11px/1 var(--font-mono), ui-monospace, monospace;
+}
+
+.adonis-routine-trust {
+  margin: 0 0 10px;
+  font: 500 12px/1.4 var(--font-mono), ui-monospace, monospace;
+  color: var(--text-secondary);
+}
+
+/* Action Queue KPI Strip */
+.adonis-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--hairline);
+}
+
+@media (max-width: 760px) {
+  .adonis-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.adonis-kpi-cell {
+  padding: 18px 14px 18px 0;
+}
+
+.adonis-kpi-label {
+  font: 500 11px/1.3 var(--font-mono), ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-tertiary);
+  margin-bottom: 6px;
+}
+
+.adonis-kpi-val {
+  font: var(--fw-display, 500) 24px/1.15 var(--font-heading), sans-serif;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+  margin-bottom: 5px;
+}
+
+.adonis-kpi-val--sm {
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.adonis-kpi-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.adonis-proof-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: 500 12px/1.4 var(--font-body), sans-serif;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.adonis-proof-box {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--surface-1);
+}
+
+.adonis-proof-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--hairline);
+  font: 500 11.5px/1.3 var(--font-mono), ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+.adonis-proof-list {
+  display: grid;
+  gap: 10px;
+}
+
+.adonis-proof-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.adonis-proof-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.adonis-proof-reason {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.adonis-proof-amt {
+  font: 600 13.5px/1 var(--font-mono), ui-monospace, monospace;
+  color: var(--text-primary);
+}
+
+/* Earned Trust promotion banner */
+.adonis-trust-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 10px;
+  background: var(--surface-1);
+}
+
+.adonis-trust-copy {
+  max-width: 560px;
+}
+
+.adonis-trust-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.adonis-trust-sub {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.adonis-trust-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.adonis-text-btn {
+  border: 0;
+  background: transparent;
+  padding: 6px 8px;
+  font: 500 12.5px/1 var(--font-body), sans-serif;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.adonis-text-btn:hover {
+  color: var(--text-primary);
+}
+
+/* Action Queue controls & cards */
+.adonis-q-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 20px 0 14px;
+}
+
+.adonis-q-select {
+  width: auto;
+  min-width: 170px;
+  height: 38px;
+}
+
+.adonis-q-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.adonis-q-card {
+  padding: 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 11px;
+  background: var(--surface-1);
+}
+
+.adonis-q-card[data-held="true"] {
+  border-color: var(--hairline-strong);
+}
+
+.adonis-q-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.adonis-q-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.adonis-q-domain {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-2);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.adonis-q-target {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.adonis-q-conf {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  color: var(--text-tertiary);
+}
+
+.adonis-q-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.adonis-q-opp,
+.adonis-q-status,
+.adonis-q-verified {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  font: 500 11.5px/1.2 var(--font-mono), ui-monospace, monospace;
+  color: var(--text-secondary);
+}
+
+.adonis-q-verified {
+  border-color: var(--hairline-strong);
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.adonis-q-title {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.adonis-q-rationale {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.adonis-q-guardrail {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 12px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.adonis-q-error {
+  margin-bottom: 12px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline-strong);
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.adonis-q-diff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+}
+
+.adonis-q-diff-k {
+  display: block;
+  font: 500 10.5px/1.2 var(--font-mono), ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-tertiary);
+  margin-bottom: 3px;
+}
+
+.adonis-q-diff-v {
+  font: 600 14px/1.3 var(--font-mono), ui-monospace, monospace;
+  color: var(--text-primary);
+}
+
+.adonis-q-diff-arrow {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  color: var(--text-tertiary);
+}
+
+.adonis-q-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.adonis-q-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+  color: var(--text-primary);
+  font: 400 13.5px/1.55 var(--font-body), sans-serif;
+  resize: vertical;
+}
+
+.adonis-q-textarea:focus {
+  outline: none;
+  border-color: var(--hairline-strong);
+}
+
+.adonis-q-edit-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.adonis-q-preview {
+  padding: 11px 13px;
+  border-radius: 9px;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+}
+
+.adonis-q-proof-line {
+  margin-top: 10px;
+  font: 500 12px/1.4 var(--font-mono), ui-monospace, monospace;
+  color: var(--text-primary);
+}
+
+.adonis-q-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.adonis-q-time {
+  font: 500 11.5px/1 var(--font-mono), ui-monospace, monospace;
+  color: var(--text-tertiary);
+}
+
+.adonis-q-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

@@ -10,6 +10,7 @@ import type { ConversationSummary, ConversationView } from "@/lib/agents/convers
 import { uploadVideoToLibrary } from "@/lib/image/videoUploadClient";
 import { videoTypeOf } from "@/lib/image/videoUploadModel";
 import { collectCockpitPanel } from "@/lib/adonis/briefModel";
+import type { ProactiveActionRecord } from "@/lib/adonis/proactiveModel";
 import type { TodayCounts } from "@/lib/adonis/todayModel";
 import { deriveCampaignProgress } from "@/components/messaging/campaignProgress";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -65,6 +66,14 @@ export type AdonisChatProps = {
   compact?: boolean;
   /** Active screen label displayed in compact mode (e.g. "Schedule", "Inbox"). */
   contextLabel?: string;
+  /** Top urgent proactive proposals shown on the /adonis home screen. */
+  urgentActions?: ProactiveActionRecord[];
+  /** Total count of waiting proactive proposals. */
+  queueCount?: number;
+  /** Switch workspace tab to the Action Queue. */
+  onOpenQueue?: () => void;
+  /** Refresh Action Queue badge & urgent list after a home-screen approval. */
+  onQueueChanged?: () => void;
 };
 
 /**
@@ -87,6 +96,10 @@ export function AdonisChat({
   headerEnd,
   compact = false,
   contextLabel,
+  urgentActions,
+  queueCount = 0,
+  onOpenQueue,
+  onQueueChanged,
 }: AdonisChatProps) {
   const base = `/api/agents/${agentKey}/conversations`;
   // Where an older build of this page kept chats in the browser; moved to the server once, below.
@@ -592,6 +605,11 @@ export function AdonisChat({
             today={today}
             compact={compact}
             contextLabel={contextLabel}
+            isAdmin={isAdmin}
+            urgentActions={urgentActions}
+            queueCount={queueCount}
+            onOpenQueue={onOpenQueue}
+            onQueueChanged={onQueueChanged}
           />
         </div>
       )}

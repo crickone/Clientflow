@@ -1,12 +1,19 @@
 "use client";
 
 import "./chat.css";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { ArrowUpRight } from "lucide-react";
+import { AlertTriangle, ArrowRight, ArrowUpRight, Check } from "lucide-react";
+import { toast } from "sonner";
 
 import { AdonisMark } from "@/components/ui/AdonisMark";
 import { buildMorningBrief } from "@/lib/adonis/briefModel";
+import {
+  formatEurWhole,
+  isSafeForBatchApprove,
+  proactiveDomainLabel,
+  type ProactiveActionRecord,
+} from "@/lib/adonis/proactiveModel";
 import type { TodayCounts } from "@/lib/adonis/todayModel";
 import { greetingFor } from "./history";
 
@@ -22,14 +29,67 @@ export type EmptyStateProps = {
   /** Compact drawer variant (hides full-page Morning Brief, shows route context badge). */
   compact?: boolean;
   contextLabel?: string;
+  /** Admin flag for 1-click quick approve on the urgent proactive strip. */
+  isAdmin?: boolean;
+  /** Up to 3 top-priority proactive proposals waiting in the Action Queue. */
+  urgentActions?: ProactiveActionRecord[];
+  /** Total count of waiting proactive proposals. */
+  queueCount?: number;
+  /** Switch directly to the Action Queue workspace tab. */
+  onOpenQueue?: () => void;
+  /** Notify parent after approving an item from the urgent strip. */
+  onQueueChanged?: () => void;
   /** For screenshots with fixed data; defaults to the current time. */
   now?: number;
 };
 
-/** Opening screen for the /adonis cockpit: canonical mark, composer, and clickable Morning Brief cards. */
-export function EmptyState({ firstName, businessName, suggestions, onPick, disabled, composer, today, compact, contextLabel, now }: EmptyStateProps) {
+/** Opening screen for the /adonis cockpit: canonical mark, composer, Morning Brief, and top urgent proposals. */
+export function EmptyState({
+  firstName,
+  businessName,
+  suggestions,
+  onPick,
+  disabled,
+  composer,
+  today,
+  compact,
+  contextLabel,
+  isAdmin = false,
+  urgentActions = [],
+  queueCount = 0,
+  onOpenQueue,
+  onQueueChanged,
+  now,
+}: EmptyStateProps) {
+  const [approvingId, setApprovingId] = useState<number | null>(null);
   const briefCards = !compact && today ? buildMorningBrief(today, businessName) : [];
-  const hasAttention = Boolean(today && (today.leadsWaiting > 0 || today.draftsToApprove > 0));
+  const visibleUrgent = !compact ? urgentActions.slice(0, 3) : [];
+  const hasAttention = Boolean(
+    queueCount > 0 || (today && (today.leadsWaiting > 0 || today.draftsToApprove > 0)),
+  );
+
+  async function quickApprove(item: ProactiveActionRecord) {
+    if (!isAdmin || approvingId !== null) return;
+    setApprovingId(item.id);
+    try {
+      const res = await fetch("/api/adonis/actions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ op: "approve", id: item.id }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        toast.error(json.error || "Could not approve action.");
+        return;
+      }
+      toast.success(`Approved: ${item.title}`);
+      onQueueChanged?.();
+    } catch {
+      toast.error("Could not approve action.");
+    } finally {
+      setApprovingId(null);
+    }
+  }
 
   return (
     <div className={compact ? "ax-hero ax-hero--compact" : "ax-hero"}>
@@ -73,6 +133,65 @@ export function EmptyState({ firstName, businessName, suggestions, onPick, disab
                 ) : null}
               </div>
             ))}
+          </div>
+        </section>
+      )}
+
+      {visibleUrgent.length > 0 && (
+        <section className="ax-urgent" aria-label="Proactive proposals waiting for approval">
+          <div className="ax-urgent-head">
+            <span className="ax-today-k">Spotted in the background — ready for your OK</span>
+            {onOpenQueue && (
+              <button type="button" className="ax-urgent-all" onClick={onOpenQueue}>
+                Open Action Queue ({queueCount})
+                <ArrowRight size={12} aria-hidden />
+              </button>
+            )}
+          </div>
+          <div className="ax-urgent-list">
+            {visibleUrgent.map((item) => {
+              const safe = isSafeForBatchApprove(item);
+              const busyOne = approvingId === item.id;
+              return (
+                <div key={item.id} className="ax-urgent-row">
+                  <div className="ax-urgent-info">
+                    <div className="ax-urgent-meta">
+                      <span>{proactiveDomainLabel(item.domain)}</span>
+                      {item.expectedValueCents > 0 && (
+                        <span className="tabular">Est. {formatEurWhole(item.expectedValueCents)}</span>
+                      )}
+                      {!safe && (
+                        <span className="ax-urgent-held">
+                          <AlertTriangle size={11} aria-hidden />
+                          Needs review
+                        </span>
+                      )}
+                    </div>
+                    <div className="ax-urgent-title">{item.title}</div>
+                    <div className="ax-urgent-sub">{item.rationale}</div>
+                  </div>
+                  <div className="ax-urgent-actions">
+                    {safe && isAdmin ? (
+                      <button
+                        type="button"
+                        className="ax-urgent-btn"
+                        disabled={approvingId !== null}
+                        onClick={() => void quickApprove(item)}
+                      >
+                        <Check size={12} aria-hidden />
+                        {busyOne ? "Sending..." : "Approve"}
+                      </button>
+                    ) : (
+                      onOpenQueue && (
+                        <button type="button" className="ax-urgent-btn" onClick={onOpenQueue}>
+                          Review
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
       )}

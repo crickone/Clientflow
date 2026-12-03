@@ -3736,5 +3736,38 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       PRIMARY KEY (source, source_lead_id)
     );
     CREATE INDEX IF NOT EXISTS idx_lead_source_refs_lead ON lead_source_refs(lead_id);
+
+    CREATE TABLE IF NOT EXISTS adonis_actions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      domain TEXT NOT NULL,
+      dedupe_key TEXT NOT NULL,
+      status TEXT NOT NULL,
+      priority INTEGER NOT NULL DEFAULT 50,
+      confidence REAL NOT NULL DEFAULT 0.9,
+      target_type TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      target_label TEXT NOT NULL,
+      title TEXT NOT NULL,
+      rationale TEXT NOT NULL,
+      preview_text TEXT NOT NULL,
+      edited_text TEXT,
+      payload_json TEXT NOT NULL,
+      expected_value_cents INTEGER NOT NULL DEFAULT 0,
+      verified_value_cents INTEGER,
+      verified_reason TEXT,
+      verified_at INTEGER,
+      minutes_saved INTEGER NOT NULL DEFAULT 4,
+      autonomy_tier TEXT NOT NULL,
+      guardrail_reasons_json TEXT NOT NULL DEFAULT '[]',
+      outcome_error TEXT,
+      decided_by_user_id INTEGER,
+      created_at INTEGER NOT NULL,
+      decided_at INTEGER,
+      executed_at INTEGER,
+      expires_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_adonis_actions_status_prio ON adonis_actions(status, priority, created_at);
+    CREATE INDEX IF NOT EXISTS idx_adonis_actions_domain_dedupe ON adonis_actions(domain, dedupe_key);
+    CREATE INDEX IF NOT EXISTS idx_adonis_actions_target_exec ON adonis_actions(target_type, target_id, executed_at);
   `);
 }

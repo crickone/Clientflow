@@ -10,10 +10,12 @@ import {
   DEFAULT_AUTONOMY_POLICY,
   HARD_MAX_AD_SHIFT_CENTS,
   HARD_MAX_AD_SHIFT_PCT,
+  HARD_MAX_PROACTIVE_OUTREACH_PER_DAY,
   type AutonomyDomain,
   type AutonomyPolicy,
   type AutonomyTier,
 } from "@/lib/adonis/autonomyPolicy";
+import type { EarnedTrustSummary } from "@/lib/adonis/proactiveModel";
 import {
   countRoutineTiers,
   ROUTINE_DEFINITIONS,
@@ -23,6 +25,7 @@ import {
 interface RoutinesPayload {
   ok: boolean;
   policy: AutonomyPolicy;
+  trustScores?: EarnedTrustSummary[];
   lastBriefSentDate: string | null;
   whatsappConfigured: boolean;
   canEdit: boolean;
@@ -32,6 +35,7 @@ interface RoutinesPayload {
 export function RoutinesPanel({ isAdmin }: { isAdmin: boolean }) {
   const [saved, setSaved] = useState<AutonomyPolicy>(DEFAULT_AUTONOMY_POLICY);
   const [draft, setDraft] = useState<AutonomyPolicy>(DEFAULT_AUTONOMY_POLICY);
+  const [trustScores, setTrustScores] = useState<EarnedTrustSummary[]>([]);
   const [lastBriefSentDate, setLastBriefSentDate] = useState<string | null>(null);
   const [whatsappConfigured, setWhatsappConfigured] = useState(false);
   const [canEdit, setCanEdit] = useState(isAdmin);
@@ -48,6 +52,7 @@ export function RoutinesPanel({ isAdmin }: { isAdmin: boolean }) {
         if (res.ok && data.ok) {
           setSaved(data.policy);
           setDraft(data.policy);
+          setTrustScores(data.trustScores ?? []);
           setLastBriefSentDate(data.lastBriefSentDate);
           setWhatsappConfigured(data.whatsappConfigured);
           setCanEdit(data.canEdit);
@@ -169,11 +174,19 @@ export function RoutinesPanel({ isAdmin }: { isAdmin: boolean }) {
               {ROUTINE_DEFINITIONS.map((def) => {
                 const currentTier = draft.tiers[def.domain];
                 const schedLine = def.scheduleSummary ? def.scheduleSummary(draft) : null;
+                const trust = trustScores.find((t) => t.domain === def.domain);
                 return (
                   <div key={def.domain} className="adonis-routine-row" role="listitem">
                     <div>
                       <h2 className="adonis-routine-name">{def.title}</h2>
                       {schedLine && <p className="adonis-routine-sched">{schedLine}</p>}
+                      {trust && trust.totalDecided > 0 && (
+                        <p className="adonis-routine-trust tabular">
+                          Earned trust: {Math.round(trust.unchangedRate * 100)}% unchanged across {trust.totalDecided}{" "}
+                          {trust.totalDecided === 1 ? "review" : "reviews"}
+                          {trust.readyForAutopilot ? " · Ready for Autopilot" : ""}
+                        </p>
+                      )}
                       <div className="adonis-routine-flow">
                         <div className="adonis-routine-flow-line">
                           <span className="adonis-routine-flow-k">Trigger</span>
@@ -345,6 +358,72 @@ export function RoutinesPanel({ isAdmin }: { isAdmin: boolean }) {
                   </div>
                   <span className="adonis-field-hint">
                     Hard platform ceiling: {HARD_MAX_AD_SHIFT_PCT}% and EUR {HARD_MAX_AD_SHIFT_CENTS / 100}/day.
+                  </span>
+                </div>
+
+                <div className="adonis-field-group">
+                  <label className="adonis-field-label" htmlFor="routine-outreach-cap">
+                    Daily proactive outreach cap (messages/day)
+                  </label>
+                  <input
+                    id="routine-outreach-cap"
+                    type="number"
+                    min={1}
+                    max={HARD_MAX_PROACTIVE_OUTREACH_PER_DAY}
+                    className="adonis-input"
+                    disabled={!canEdit}
+                    value={draft.dailyProactiveOutreachCap}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        dailyProactiveOutreachCap: Math.max(
+                          1,
+                          Math.min(HARD_MAX_PROACTIVE_OUTREACH_PER_DAY, Number(e.target.value) || 1),
+                        ),
+                      }))
+                    }
+                  />
+                  <span className="adonis-field-hint">
+                    Hard platform ceiling: {HARD_MAX_PROACTIVE_OUTREACH_PER_DAY}/day. Clients also have a 7-day cooldown.
+                  </span>
+                </div>
+
+                <div className="adonis-field-group">
+                  <label className="adonis-field-label" htmlFor="routine-quiet-end">
+                    Studio daytime hours (proactive messaging window)
+                  </label>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                    <input
+                      id="routine-quiet-end"
+                      type="time"
+                      className="adonis-input"
+                      aria-label="Proactive outreach earliest start time"
+                      disabled={!canEdit}
+                      value={draft.quietHoursEndHm}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          quietHoursEndHm: e.target.value || "08:30",
+                        }))
+                      }
+                    />
+                    <input
+                      id="routine-quiet-start"
+                      type="time"
+                      className="adonis-input"
+                      aria-label="Proactive outreach latest send time"
+                      disabled={!canEdit}
+                      value={draft.quietHoursStartHm}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          quietHoursStartHm: e.target.value || "20:00",
+                        }))
+                      }
+                    />
+                  </div>
+                  <span className="adonis-field-hint">
+                    Outside these hours, Autopilot queues messages for morning instead of texting late.
                   </span>
                 </div>
               </div>

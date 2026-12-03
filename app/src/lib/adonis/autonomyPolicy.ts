@@ -14,6 +14,9 @@ export type AutonomyTier = "shadow" | "approve" | "autopilot";
 export type AutonomyDomain =
   | "inbox_replies"
   | "slot_fill_outreach"
+  | "churn_recovery"
+  | "lead_rescue"
+  | "review_replies"
   | "ad_budget_shift"
   | "voice_booking"
   | "morning_brief";
@@ -26,6 +29,12 @@ export interface AutonomyPolicy {
   dailyAdShiftCapPct: number;
   /** Maximum single-day ad budget shift in minor currency units (cents). */
   dailyAdShiftCapCents: number;
+  /** Maximum proactive customer outreach messages auto-sent per day (1..40). */
+  dailyProactiveOutreachCap: number;
+  /** Local HH:MM time (24h) when proactive outreach quiet hours start. */
+  quietHoursStartHm: string;
+  /** Local HH:MM time (24h) when proactive outreach quiet hours end. */
+  quietHoursEndHm: string;
   /** Optional owner WhatsApp number (E.164 or local digits) for Morning Brief. */
   morningBriefPhone: string | null;
   /** Local HH:MM time (24h) for Morning Operations Brief delivery. */
@@ -33,19 +42,32 @@ export interface AutonomyPolicy {
 }
 
 export const HARD_MAX_AD_SHIFT_PCT = 30;
-export const HARD_MAX_AD_SHIFT_CENTS = 50_000; // €500/day absolute platform ceiling
+export const HARD_MAX_AD_SHIFT_CENTS = 50_000; // EUR 500/day absolute platform ceiling
+export const HARD_MAX_PROACTIVE_OUTREACH_PER_DAY = 40;
+
+export const PROACTIVE_OUTREACH_DOMAINS: ReadonlySet<AutonomyDomain> = new Set([
+  "slot_fill_outreach",
+  "churn_recovery",
+  "lead_rescue",
+]);
 
 export const DEFAULT_AUTONOMY_POLICY: AutonomyPolicy = {
   tiers: {
     inbox_replies: "approve",
     slot_fill_outreach: "approve",
+    churn_recovery: "approve",
+    lead_rescue: "approve",
+    review_replies: "approve",
     ad_budget_shift: "approve",
     voice_booking: "approve",
     morning_brief: "approve",
   },
   minConfidence: 0.88,
   dailyAdShiftCapPct: 20,
-  dailyAdShiftCapCents: 10_000, // €100/day default cap
+  dailyAdShiftCapCents: 10_000, // EUR 100/day default cap
+  dailyProactiveOutreachCap: 15,
+  quietHoursStartHm: "20:00",
+  quietHoursEndHm: "08:30",
   morningBriefPhone: null,
   morningBriefTimeHm: "07:30",
 };
@@ -53,8 +75,12 @@ export const DEFAULT_AUTONOMY_POLICY: AutonomyPolicy = {
 const VALID_TIERS = new Set<AutonomyTier>(["shadow", "approve", "autopilot"]);
 const HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+export type PartialAutonomyPolicyInput = Omit<Partial<AutonomyPolicy>, "tiers"> & {
+  tiers?: Partial<Record<AutonomyDomain, AutonomyTier>>;
+};
+
 /** Coerce untrusted/partial stored JSON into a safe, bounded AutonomyPolicy. */
-export function normalizeAutonomyPolicy(raw: Partial<AutonomyPolicy> | null | undefined): AutonomyPolicy {
+export function normalizeAutonomyPolicy(raw: PartialAutonomyPolicyInput | null | undefined): AutonomyPolicy {
   const tiers: Record<AutonomyDomain, AutonomyTier> = { ...DEFAULT_AUTONOMY_POLICY.tiers };
   if (raw?.tiers && typeof raw.tiers === "object") {
     for (const k of Object.keys(tiers) as AutonomyDomain[]) {
@@ -79,6 +105,21 @@ export function normalizeAutonomyPolicy(raw: Partial<AutonomyPolicy> | null | un
       ? Math.max(0, Math.min(HARD_MAX_AD_SHIFT_CENTS, Math.round(raw.dailyAdShiftCapCents)))
       : DEFAULT_AUTONOMY_POLICY.dailyAdShiftCapCents;
 
+  const dailyProactiveOutreachCap =
+    typeof raw?.dailyProactiveOutreachCap === "number" && Number.isFinite(raw.dailyProactiveOutreachCap)
+      ? Math.max(1, Math.min(HARD_MAX_PROACTIVE_OUTREACH_PER_DAY, Math.round(raw.dailyProactiveOutreachCap)))
+      : DEFAULT_AUTONOMY_POLICY.dailyProactiveOutreachCap;
+
+  const quietHoursStartHm =
+    typeof raw?.quietHoursStartHm === "string" && HM_RE.test(raw.quietHoursStartHm.trim())
+      ? raw.quietHoursStartHm.trim()
+      : DEFAULT_AUTONOMY_POLICY.quietHoursStartHm;
+
+  const quietHoursEndHm =
+    typeof raw?.quietHoursEndHm === "string" && HM_RE.test(raw.quietHoursEndHm.trim())
+      ? raw.quietHoursEndHm.trim()
+      : DEFAULT_AUTONOMY_POLICY.quietHoursEndHm;
+
   const phone = typeof raw?.morningBriefPhone === "string" && raw.morningBriefPhone.trim()
     ? raw.morningBriefPhone.trim()
     : null;
@@ -93,9 +134,37 @@ export function normalizeAutonomyPolicy(raw: Partial<AutonomyPolicy> | null | un
     minConfidence,
     dailyAdShiftCapPct,
     dailyAdShiftCapCents,
+    dailyProactiveOutreachCap,
+    quietHoursStartHm,
+    quietHoursEndHm,
     morningBriefPhone: phone,
     morningBriefTimeHm: hm,
   };
+}
+
+/** Pure check: returns true if `nowMs` falls within studio quiet hours (handles overnight wrap e.g. 20:00 -> 08:30). */
+export function isWithinQuietHours(
+  nowMs: number,
+  startHm: string,
+  endHm: string,
+  timeZone = "Europe/Dublin",
+): boolean {
+  if (!HM_RE.test(startHm) || !HM_RE.test(endHm) || startHm === endHm) return false;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(new Date(nowMs));
+  const rawHour = parts.find((p) => p.type === "hour")?.value ?? "12";
+  const hour = rawHour === "24" ? "00" : rawHour;
+  const minute = parts.find((p) => p.type === "minute")?.value ?? "00";
+  const nowHm = `${hour}:${minute}`;
+  if (startHm > endHm) {
+    // Overnight window, e.g. 20:00 to 08:30
+    return nowHm >= startHm || nowHm < endHm;
+  }
+  return nowHm >= startHm && nowHm < endHm;
 }
 
 export interface ClinicalGuardrailMatch {
@@ -150,6 +219,14 @@ export interface EvaluateAutonomyInput {
   outboundText?: string | null;
   /** Explicit upstream sensitive flag (e.g. from inbox triage). */
   sensitive?: boolean;
+  /** Star rating (1..5) for Google review replies; 1-3 star reviews always hold for humans. */
+  reviewRating?: number | null;
+  /** Current timestamp in ms for studio quiet-hours enforcement on proactive outreach. */
+  nowMs?: number;
+  /** Studio IANA timezone for quiet-hours check (defaults to Europe/Dublin). */
+  timeZone?: string;
+  /** Number of proactive outreach messages already auto-sent today. */
+  alreadySentProactiveToday?: number;
   /** Proposed ad spend delta for `ad_budget_shift` domain. */
   adSpendDelta?: {
     deltaPct: number;
@@ -170,7 +247,19 @@ export function evaluateAutonomy(input: EvaluateAutonomyInput): AutonomyEvaluati
       reason: guardrail.flagged
         ? `Held by clinical safety guardrail (${guardrail.reasons.join(", ")})`
         : "Held because conversation was marked sensitive",
-      guardrailReasons: guardrail.reasons,
+      guardrailReasons: guardrail.reasons.length ? guardrail.reasons : ["sensitive_conversation"],
+    };
+  }
+
+  if (
+    input.domain === "review_replies" &&
+    typeof input.reviewRating === "number" &&
+    input.reviewRating <= 3
+  ) {
+    return {
+      verdict: "hold_for_human",
+      reason: `Held for human review (${input.reviewRating}-star Google review)`,
+      guardrailReasons: ["low_star_review"],
     };
   }
 
@@ -191,7 +280,7 @@ export function evaluateAutonomy(input: EvaluateAutonomyInput): AutonomyEvaluati
     };
   }
 
-  // Autopilot tier: enforce confidence and spend-cap invariants before executing.
+  // Autopilot tier: enforce confidence, quiet hours, daily outreach cap, and spend-cap invariants before executing.
   const confidence = input.confidence ?? 1;
   if (confidence < input.policy.minConfidence) {
     return {
@@ -199,6 +288,32 @@ export function evaluateAutonomy(input: EvaluateAutonomyInput): AutonomyEvaluati
       reason: `Confidence ${(confidence * 100).toFixed(0)}% is below autopilot threshold ${(input.policy.minConfidence * 100).toFixed(0)}%`,
       guardrailReasons: [],
     };
+  }
+
+  if (PROACTIVE_OUTREACH_DOMAINS.has(input.domain)) {
+    if (
+      typeof input.nowMs === "number" &&
+      isWithinQuietHours(
+        input.nowMs,
+        input.policy.quietHoursStartHm,
+        input.policy.quietHoursEndHm,
+        input.timeZone,
+      )
+    ) {
+      return {
+        verdict: "queue_approval",
+        reason: `Queued outside studio daytime hours (${input.policy.quietHoursEndHm}–${input.policy.quietHoursStartHm})`,
+        guardrailReasons: [],
+      };
+    }
+    const sentToday = Math.max(0, input.alreadySentProactiveToday ?? 0);
+    if (sentToday >= input.policy.dailyProactiveOutreachCap) {
+      return {
+        verdict: "queue_approval",
+        reason: `Daily proactive message cap reached (${sentToday}/${input.policy.dailyProactiveOutreachCap})`,
+        guardrailReasons: [],
+      };
+    }
   }
 
   if (input.domain === "ad_budget_shift" && input.adSpendDelta) {
