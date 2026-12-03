@@ -2,7 +2,7 @@
 
 import "./chat.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, History, Plus } from "lucide-react";
+import { ArrowDown, History, Plus, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 
 import { attachmentLine } from "@/lib/agents/attachmentLine";
@@ -21,6 +21,7 @@ import { EmptyState } from "./EmptyState";
 import { Exchange, type ExchangeActions } from "./Exchange";
 import { HistoryDrawer } from "./HistoryDrawer";
 import { ProposalQueuePanel } from "./ProposalQueuePanel";
+import { cleanTextForSpeech } from "./speechModel";
 import { groupExchanges } from "./exchanges";
 import { keyboardInset } from "./scrollModel";
 import { useChatScroll } from "./useChatScroll";
@@ -64,8 +65,12 @@ export type AdonisChatProps = {
   headerEnd?: ReactNode;
   /** Compact layout for the ambient slide-over CopilotDrawer (disables split rail & full brief). */
   compact?: boolean;
-  /** Active screen label displayed in compact mode (e.g. "Schedule", "Inbox"). */
+  /** Active screen label displayed in compact mode (e.g. "Schedule", "Jacqui Dowling"). */
   contextLabel?: string;
+  /** Live entity summary subtitle displayed in compact mode (e.g. "2 active packages · Last visit 01 Dec"). */
+  contextSubtitle?: string | null;
+  /** Compact live entity record block injected invisibly into Adonis's prompt on send. */
+  screenContext?: string | null;
   /** Top urgent proactive proposals shown on the /adonis home screen. */
   urgentActions?: ProactiveActionRecord[];
   /** Total count of waiting proactive proposals. */
@@ -96,6 +101,8 @@ export function AdonisChat({
   headerEnd,
   compact = false,
   contextLabel,
+  contextSubtitle = null,
+  screenContext = null,
   urgentActions,
   queueCount = 0,
   onOpenQueue,
@@ -365,19 +372,79 @@ export function AdonisChat({
     }
   }
 
+  const [readAloud, setReadAloud] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [autoSendVoice, setAutoSendVoice] = useState(false);
+  const lastSpokenKeyRef = useRef<string | null>(null);
+  const wasRunningRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      setReadAloud(localStorage.getItem("adonis_voice_readaloud_v1") === "1");
+      setAutoSendVoice(localStorage.getItem("adonis_voice_autosend_v1") === "1");
+    } catch {
+      /* storage unavailable */
+    }
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  function stopSpeaking() {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeaking(false);
+  }
+
+  function toggleReadAloud() {
+    setReadAloud((prev) => {
+      const next = !prev;
+      if (!next) stopSpeaking();
+      try {
+        localStorage.setItem("adonis_voice_readaloud_v1", next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
+
+  function toggleAutoSendVoice() {
+    setAutoSendVoice((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("adonis_voice_autosend_v1", next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
+
   /** Send a question as the next message: it is shown at once and brought to the top of the view. */
   function ask(q: string): Promise<boolean> {
+    stopSpeaking();
     pinNext(`q${convRef.current?.messages.length ?? 0}`);
     openedAt.current = activeIdRef.current; // sending is not opening: keep the question at the top
-    return post({ type: "message", text: q }, (c) => ({
-      ...c,
-      running: true,
-      messages: [
-        ...c.messages,
-        { role: "user", content: q, tools: [], artifacts: [] },
-        { role: "assistant", content: "", tools: [], artifacts: [], startedAt: Date.now() },
-      ],
-    }));
+    return post(
+      {
+        type: "message",
+        text: q,
+        ...(screenContext ? { screenContext } : {}),
+      },
+      (c) => ({
+        ...c,
+        running: true,
+        messages: [
+          ...c.messages,
+          { role: "user", content: q, tools: [], artifacts: [] },
+          { role: "assistant", content: "", tools: [], artifacts: [], startedAt: Date.now() },
+        ],
+      }),
+    );
   }
 
   /** `fromComposer`: the words were typed in the box, so a failed send puts them back there (and only then). */
@@ -527,6 +594,38 @@ export function AdonisChat({
     onFollowUp: (text) => send(text),
   };
 
+  // Speak newly finished assistant replies when Read Aloud is switched on.
+  useEffect(() => {
+    const justFinished = wasRunningRef.current && !running;
+    wasRunningRef.current = running;
+    if (!justFinished || !readAloud) return;
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const msgs = conv?.messages ?? [];
+    const lastAssistantIdx = (() => {
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        if (msgs[i]?.role === "assistant" && msgs[i]!.content.trim()) return i;
+      }
+      return -1;
+    })();
+    if (lastAssistantIdx < 0) return;
+    const key = `${conv?.id ?? ""}:${lastAssistantIdx}`;
+    if (lastSpokenKeyRef.current === key) return;
+    lastSpokenKeyRef.current = key;
+    const spoken = cleanTextForSpeech(msgs[lastAssistantIdx]!.content);
+    if (!spoken) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(spoken);
+      utter.rate = 1.03;
+      utter.onstart = () => setSpeaking(true);
+      utter.onend = () => setSpeaking(false);
+      utter.onerror = () => setSpeaking(false);
+      window.speechSynthesis.speak(utter);
+    } catch {
+      setSpeaking(false);
+    }
+  }, [running, readAloud, conv]);
+
   const composer = (variant: "hero" | "dock") => (
     <Composer
       value={input}
@@ -541,6 +640,9 @@ export function AdonisChat({
       onAttach={(files) => void attachFiles(files)}
       onRemoveAttachment={(id) => setAttachments((prev) => prev.filter((a) => a.id !== id))}
       voiceEnabled={voiceEnabled}
+      autoSendVoice={autoSendVoice}
+      onToggleAutoSendVoice={toggleAutoSendVoice}
+      onVoiceAutoSend={(transcript) => send(transcript, false)}
       modelChip={modelChip}
       placeholder={variant === "hero" ? "Ask Adonis anything, or tell it what to do" : "Ask a follow-up"}
       variant={variant}
@@ -570,6 +672,22 @@ export function AdonisChat({
           New chat
         </button>
         <div className="ax-top-end">
+          <button
+            type="button"
+            className="ax-top-btn"
+            aria-pressed={readAloud}
+            title={
+              speaking
+                ? "Stop speaking"
+                : readAloud
+                  ? "Read replies aloud is on — click to mute"
+                  : "Read Adonis replies aloud"
+            }
+            onClick={() => (speaking ? stopSpeaking() : toggleReadAloud())}
+          >
+            {readAloud ? <Volume2 size={15} strokeWidth={1.9} aria-hidden /> : <VolumeX size={15} strokeWidth={1.9} aria-hidden />}
+            {speaking ? "Stop audio" : readAloud ? "Voice on" : "Voice off"}
+          </button>
           <button type="button" className="ax-top-btn" onClick={() => setHistoryOpen(true)} aria-haspopup="dialog">
             <History size={15} strokeWidth={1.9} aria-hidden />
             History
@@ -605,6 +723,7 @@ export function AdonisChat({
             today={today}
             compact={compact}
             contextLabel={contextLabel}
+            contextSubtitle={contextSubtitle}
             isAdmin={isAdmin}
             urgentActions={urgentActions}
             queueCount={queueCount}

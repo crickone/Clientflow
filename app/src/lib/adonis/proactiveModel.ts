@@ -374,3 +374,68 @@ export function formatHoursSaved(minutes: number): string {
   const hrs = minutes / 60;
   return `${hrs >= 10 ? Math.round(hrs) : hrs.toFixed(1)}h`;
 }
+
+export interface ProactivePushAlert {
+  title: string;
+  body: string;
+  href: string;
+  focusId: number;
+}
+
+/**
+ * Bundles newly created urgent proactive items into at most ONE calm admin
+ * push notification deep-linking straight to `/adonis?tab=queue&focus=<id>`.
+ * Returns null when nothing urgent needs human attention (zero spam).
+ */
+export function buildProactivePushAlert(
+  created: ReadonlyArray<{
+    id: number;
+    status: string;
+    priority: number;
+    title: string;
+    expectedValueCents: number;
+  }>,
+): ProactivePushAlert | null {
+  const held = created
+    .filter((a) => a.status === "held")
+    .sort((a, b) => b.priority - a.priority);
+  const urgentPending = created
+    .filter((a) => a.status === "pending" && a.priority >= 80)
+    .sort((a, b) => b.priority - a.priority);
+
+  if (held.length === 0 && urgentPending.length === 0) return null;
+
+  if (held.length > 0) {
+    const top = held[0]!;
+    const body =
+      held.length === 1 && urgentPending.length === 0
+        ? top.title
+        : `${held.length} held for personal review${
+            urgentPending.length > 0 ? ` + ${urgentPending.length} ready to approve` : ""
+          }`;
+    return {
+      title: "Adonis needs your review",
+      body,
+      href: `/adonis?tab=queue&focus=${top.id}`,
+      focusId: top.id,
+    };
+  }
+
+  const top = urgentPending[0]!;
+  const totalEst = urgentPending.reduce((sum, a) => sum + Math.max(0, a.expectedValueCents || 0), 0);
+  if (urgentPending.length === 1) {
+    return {
+      title: "Adonis proposal ready",
+      body: `${top.title}${totalEst > 0 ? ` (Est. ${formatEurWhole(totalEst)})` : ""}`,
+      href: `/adonis?tab=queue&focus=${top.id}`,
+      focusId: top.id,
+    };
+  }
+
+  return {
+    title: `Adonis: ${urgentPending.length} proposals ready`,
+    body: `${top.title}${totalEst > 0 ? ` · Est. ${formatEurWhole(totalEst)} total` : ""}`,
+    href: `/adonis?tab=queue&focus=${top.id}`,
+    focusId: top.id,
+  };
+}

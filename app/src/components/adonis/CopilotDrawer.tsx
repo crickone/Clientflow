@@ -1,12 +1,17 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Maximize2, X } from "lucide-react";
 
 import { AdonisMark } from "@/components/ui/AdonisMark";
-import { resolvePageContext } from "@/lib/adonis/pageContext";
+import {
+  parseEntityRoute,
+  resolvePageContext,
+  type ResolvedScreenContext,
+} from "@/lib/adonis/pageContext";
 import type { Vocab } from "@/lib/vocabulary";
 import { AdonisChat } from "./chat/AdonisChat";
 import { ToolLabelsProvider } from "./chat/ToolLabelsContext";
@@ -27,8 +32,9 @@ export interface CopilotDrawerProps {
 /**
  * Ambient slide-over Adonis Copilot (`Cmd+J`). Built on Radix Dialog so Esc,
  * backdrop click, focus trapping, and stacking with Cmd+K work cleanly.
- * Mounted lazily by AppShell on first open so closed sessions make zero extra
- * API calls or SSE subscriptions.
+ * When opened on a record screen (`/clients/:id`, `/leads/:id`,
+ * `/appointments/:id`, `/campaigns/:id`, `/marketing/ads/:id`), resolves live
+ * tenant-scoped entity context and injects it into Adonis automatically.
  */
 export function CopilotDrawer({
   open,
@@ -42,7 +48,35 @@ export function CopilotDrawer({
   vocab,
 }: CopilotDrawerProps) {
   const pathname = usePathname();
-  const ctx = resolvePageContext(pathname, vocab);
+  const baseCtx = resolvePageContext(pathname, vocab);
+  const [entityCtx, setEntityCtx] = useState<ResolvedScreenContext | null>(null);
+
+  useEffect(() => {
+    if (!open || !pathname || !parseEntityRoute(pathname)) {
+      setEntityCtx(null);
+      return;
+    }
+    let active = true;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/adonis/context?path=${encodeURIComponent(pathname)}`,
+          { cache: "no-store" },
+        );
+        if (!res.ok) return;
+        const json = (await res.json()) as { ok?: boolean; entity?: ResolvedScreenContext | null };
+        if (active && json.ok) setEntityCtx(json.entity ?? null);
+      } catch {
+        if (active) setEntityCtx(null);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [open, pathname]);
+
+  const activeLabel = entityCtx?.chipLabel ?? baseCtx.label;
+  const activeSuggestions = entityCtx?.suggestions ?? baseCtx.suggestions;
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -60,7 +94,9 @@ export function CopilotDrawer({
               <DialogPrimitive.Title className="copilot-title">
                 Adonis
               </DialogPrimitive.Title>
-              <span className="copilot-ctx-chip">{ctx.label}</span>
+              <span className="copilot-ctx-chip" title={entityCtx?.subtitle ?? activeLabel}>
+                {activeLabel}
+              </span>
             </div>
             <div className="copilot-head-actions">
               <Link
@@ -89,10 +125,12 @@ export function CopilotDrawer({
                 isAdmin={isAdmin}
                 firstName={firstName}
                 businessName={businessName}
-                suggestions={ctx.suggestions}
+                suggestions={activeSuggestions}
                 voiceEnabled={voiceEnabled}
                 compact
-                contextLabel={ctx.label}
+                contextLabel={activeLabel}
+                contextSubtitle={entityCtx?.subtitle ?? null}
+                screenContext={entityCtx?.promptContext ?? null}
               />
             </ToolLabelsProvider>
           </div>

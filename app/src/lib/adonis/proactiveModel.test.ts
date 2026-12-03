@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { DEFAULT_AUTONOMY_POLICY, normalizeAutonomyPolicy } from "./autonomyPolicy";
 import {
+  buildProactivePushAlert,
   computeEarnedTrust,
   computeProactiveKpis30d,
   formatEurWhole,
@@ -153,5 +154,32 @@ assert.equal(kpis.actionsShadowLogged, 1);
 assert.equal(kpis.verifiedProofs.length, 1);
 assert.equal(formatEurWhole(6400), "€64");
 assert.equal(formatHoursSaved(90), "1.5h");
+
+// 4. Bundled mobile push alert: zero spam on low-priority/shadow; held wins focus.
+assert.equal(
+  buildProactivePushAlert([
+    { id: 1, status: "shadow", priority: 95, title: "Shadow item", expectedValueCents: 5000 },
+    { id: 2, status: "pending", priority: 70, title: "Low prio review", expectedValueCents: 0 },
+  ]),
+  null,
+);
+
+const heldAlert = buildProactivePushAlert([
+  { id: 10, status: "pending", priority: 90, title: "Fill sauna slot", expectedValueCents: 6400 },
+  { id: 11, status: "held", priority: 95, title: "Reply to 2-star review", expectedValueCents: 0 },
+]);
+assert.ok(heldAlert);
+assert.equal(heldAlert.focusId, 11);
+assert.equal(heldAlert.href, "/adonis?tab=queue&focus=11");
+assert.ok(heldAlert.body.includes("1 held"));
+
+const batchAlert = buildProactivePushAlert([
+  { id: 20, status: "pending", priority: 92, title: "Fill tomorrow 11:00 massage", expectedValueCents: 6400 },
+  { id: 21, status: "pending", priority: 88, title: "Follow up quiet lead Niamh", expectedValueCents: 6400 },
+]);
+assert.ok(batchAlert);
+assert.equal(batchAlert.focusId, 20);
+assert.equal(batchAlert.title, "Adonis: 2 proposals ready");
+assert.ok(batchAlert.body.includes("€128"));
 
 console.log("proactiveModel.test.ts: all checks passed.");

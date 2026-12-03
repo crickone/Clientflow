@@ -38,6 +38,7 @@ export default async function AdonisPage(
       angle?: string;
       new?: string;
       tab?: string;
+      focus?: string;
       prompt?: string;
     }>;
   }
@@ -54,6 +55,8 @@ export default async function AdonisPage(
   // client components and must never read process.env themselves.
   const voiceEnabled = transcribeConfigured();
   const initialTab = parseWorkspaceTab(searchParams.tab);
+  const parsedFocus = searchParams.focus ? Number(searchParams.focus) : NaN;
+  const initialFocusId = Number.isInteger(parsedFocus) && parsedFocus > 0 ? parsedFocus : null;
   const directPrompt =
     typeof searchParams.prompt === "string" && searchParams.prompt.trim()
       ? searchParams.prompt.trim().slice(0, 1200)
@@ -71,6 +74,7 @@ export default async function AdonisPage(
       voiceEnabled={voiceEnabled}
       initialInput={initialInput}
       initialTab={initialInput ? "chat" : initialTab}
+      initialFocusId={initialFocusId}
       firstName={firstName}
       businessName={businessName}
       toolLabels={TOOL_STEP_LABELS}

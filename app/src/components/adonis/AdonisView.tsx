@@ -45,6 +45,7 @@ export function AdonisView({
   voiceEnabled,
   initialInput,
   initialTab = "chat",
+  initialFocusId = null,
   firstName,
   businessName,
   toolLabels,
@@ -56,6 +57,8 @@ export function AdonisView({
   /** A "Build campaign" or check-in seed for the compose box (see app/adonis/page.tsx). */
   initialInput?: string;
   initialTab?: AdonisWorkspaceTab;
+  /** Optional Action Queue card ID deep-linked from a mobile push alert. */
+  initialFocusId?: number | null;
   firstName: string | null;
   businessName: string;
   /** Each tool's step label, from the tool definitions (TOOL_STEP_LABELS). */
@@ -166,6 +169,7 @@ export function AdonisView({
       {tab === "queue" && (
         <ActionQueuePanel
           isAdmin={isAdmin}
+          focusActionId={initialFocusId}
           onCountsChange={(needsReview, top) => {
             setQueueCount(needsReview);
             if (top.length > 0 || needsReview === 0) setUrgentActions(top);

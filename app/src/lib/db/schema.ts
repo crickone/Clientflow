@@ -3784,7 +3784,7 @@ export const notifications = sqliteTable(
   "notifications",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    kind: text("kind", { enum: ["message", "lead", "sale", "booking"] }).notNull(),
+    kind: text("kind", { enum: ["message", "lead", "sale", "booking", "adonis"] }).notNull(),
     title: text("title").notNull(),
     body: text("body").notNull().default(""),
     href: text("href").notNull(),

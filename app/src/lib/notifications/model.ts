@@ -7,7 +7,7 @@
  * actions do not. A sale is for admins only.
  */
 
-export const NOTIFICATION_KINDS = ["message", "lead", "sale", "booking"] as const;
+export const NOTIFICATION_KINDS = ["message", "lead", "sale", "booking", "adonis"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 export type StaffRole = "admin" | "staff";
@@ -22,11 +22,12 @@ export const KIND_COPY: Record<NotificationKind, { label: string; desc: string }
   lead: { label: "New leads", desc: "A new lead from a form, an ad or another tool." },
   sale: { label: "Sales", desc: "An offer or a gift voucher paid for online." },
   booking: { label: "Class bookings", desc: "A member books a class in the app." },
+  adonis: { label: "Adonis Action Queue", desc: "Urgent approvals, held 1-3 star reviews, and open-slot alerts from Adonis." },
 };
 
-/** Sales are for admins. Everything else goes to every staff member. */
+/** Sales and Adonis Action Queue alerts are for admins. Everything else goes to every staff member. */
 export function isAdminOnlyKind(kind: NotificationKind): boolean {
-  return kind === "sale";
+  return kind === "sale" || kind === "adonis";
 }
 
 /** The kinds a person can get, in settings order. */
@@ -52,6 +53,7 @@ export function defaultPrefs(): Prefs {
     lead: { inApp: true, push: true },
     sale: { inApp: true, push: true },
     booking: { inApp: true, push: true },
+    adonis: { inApp: true, push: true },
   };
 }
 

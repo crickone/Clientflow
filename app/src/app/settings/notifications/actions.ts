@@ -10,7 +10,7 @@ export async function setNotificationPrefAction(kind: string, pref: { inApp: boo
   const m = getCurrentMembership();
   if (!m) return { ok: false, error: "Please sign in again." };
   if (!isNotificationKind(kind)) return { ok: false, error: "Unknown notification." };
-  if (isAdminOnlyKind(kind) && m.role !== "admin") return { ok: false, error: "Only admins get sales." };
+  if (isAdminOnlyKind(kind) && m.role !== "admin") return { ok: false, error: "Only admins can manage this alert." };
   setPref(m.user.id, kind, { inApp: pref?.inApp === true, push: pref?.push === true });
   return { ok: true };
 }

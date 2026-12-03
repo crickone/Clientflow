@@ -5,6 +5,65 @@ export interface PageContextInfo {
   suggestions: string[];
 }
 
+export type ScreenEntityType =
+  | "client"
+  | "lead"
+  | "appointment"
+  | "campaign"
+  | "ad_campaign";
+
+export interface EntityRouteRef {
+  entityType: ScreenEntityType;
+  entityId: number;
+}
+
+export interface ResolvedScreenContext {
+  entityType: ScreenEntityType;
+  entityId: number;
+  chipLabel: string;
+  subtitle: string;
+  suggestions: string[];
+  /** Compact structured context injected into Adonis's system prompt strictly before SAFETY_RAILS. */
+  promptContext: string;
+}
+
+const ENTITY_PATTERNS: ReadonlyArray<{ type: ScreenEntityType; re: RegExp }> = [
+  { type: "client", re: /^\/clients\/(\d+)(?:\/|$)/ },
+  { type: "lead", re: /^\/leads\/(\d+)(?:\/|$)/ },
+  { type: "appointment", re: /^\/appointments\/(\d+)(?:\/|$)/ },
+  { type: "campaign", re: /^\/campaigns\/(\d+)(?:\/|$)/ },
+  { type: "ad_campaign", re: /^\/marketing\/ads\/(\d+)(?:\/|$)/ },
+];
+
+/**
+ * Pure parser: extracts the active record type and numeric ID when the staff
+ * member is viewing a specific entity detail screen. Returns null on list or
+ * top-level pages.
+ */
+export function parseEntityRoute(pathname: string | null | undefined): EntityRouteRef | null {
+  if (!pathname) return null;
+  const clean = pathname.split("?")[0]?.split("#")[0]?.trim().toLowerCase() ?? "";
+  for (const { type, re } of ENTITY_PATTERNS) {
+    const m = clean.match(re);
+    if (m) {
+      const id = Number(m[1]);
+      if (Number.isInteger(id) && id > 0) return { entityType: type, entityId: id };
+    }
+  }
+  return null;
+}
+
+/** Bounded prompt block formatter for screen context (pure, testable). */
+export function formatScreenContextSection(screenContext: string | null | undefined): string {
+  const clean = (screenContext ?? "").trim().slice(0, 1800);
+  if (!clean) return "";
+  return (
+    "\n\n=== CURRENT SCREEN CONTEXT ===\n" +
+    "The operator currently has this exact record open on their screen. Resolve pronouns like 'her', 'him', 'this client', 'this booking', or 'this campaign' to this record without asking them to repeat the name or ID:\n" +
+    clean
+  );
+}
+
 /**
  * Maps the active staff route + venue vocabulary to a concise Copilot Drawer
  * context label and three tailored one-click starter actions. Pure, so the

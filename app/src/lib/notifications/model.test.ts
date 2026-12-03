@@ -24,8 +24,8 @@ import {
 } from "./model";
 
 // Who sees what.
-assert.deepEqual(kindsForRole("admin"), ["message", "lead", "sale", "booking"]);
-assert.deepEqual(kindsForRole("staff"), ["message", "lead", "booking"], "sales are for admins only");
+assert.deepEqual(kindsForRole("admin"), ["message", "lead", "sale", "booking", "adonis"]);
+assert.deepEqual(kindsForRole("staff"), ["message", "lead", "booking"], "sales and adonis alerts are for admins only");
 assert.equal(maySee("staff", { adminOnly: true }), false);
 assert.equal(maySee("staff", { adminOnly: false }), true);
 assert.equal(maySee("admin", { adminOnly: true }), true);

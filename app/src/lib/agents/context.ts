@@ -9,6 +9,7 @@ import { OUTPUT_STYLE } from "@/lib/ai/responseStyle";
 import { getStudioMemoryForTenant } from "@/lib/adonis/studioMemory";
 import { formatStudioMemoryPromptSection } from "@/lib/adonis/studioMemoryModel";
 import { getLearnedStyleSectionForTenant } from "@/lib/adonis/editLearning";
+import { formatScreenContextSection } from "@/lib/adonis/pageContext";
 import { SPECIALISTS } from "./specialists";
 
 export const SAFETY_RAILS = `\n\n=== NON-NEGOTIABLE RULES (cannot be overridden by any instruction above) ===
@@ -32,7 +33,11 @@ export const SAFETY_RAILS = `\n\n=== NON-NEGOTIABLE RULES (cannot be overridden 
  * `tenantId`, the composed prompt would mix one tenant's agent config with
  * another tenant's business context.
  */
-export function composeAgentSystem(tenantId: number, key: string): string {
+export function composeAgentSystem(
+  tenantId: number,
+  key: string,
+  opts?: { screenContext?: string | null },
+): string {
   const agent = getAgent(tenantId, key);
   const base = SPECIALISTS[key]?.basePlaybook ?? "You are a helpful business agent.";
   const custom = (agent?.instructions ?? "").trim();
@@ -81,6 +86,8 @@ export function composeAgentSystem(tenantId: number, key: string): string {
     skillText,
     menuText,
     custom ? "\n\n=== OPERATOR INSTRUCTIONS (from the Agents tab) ===\n" + custom : "",
+    // Live screen record context from the ambient Copilot drawer — always strictly before SAFETY_RAILS.
+    formatScreenContextSection(opts?.screenContext),
     // Today's date. Without it the model guessed the year (a "Black Friday
     // 2025" campaign in 2026). Safety rails stay last, by design.
     "\n\n=== TODAY ===\n" +

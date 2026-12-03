@@ -29,7 +29,13 @@ import type { CampaignSpec } from "@/lib/ads/spec";
 import { getAutonomyPolicyForTenant } from "./autonomyStore";
 import { evaluateAutonomy, type AutonomyEvaluation } from "./autonomyPolicy";
 import { localDateAndTime } from "./morningBriefModel";
-import type { ProactiveActionPayload, ProactiveActionRecord, ProactiveDomain } from "./proactiveModel";
+import {
+  buildProactivePushAlert,
+  type ProactiveActionPayload,
+  type ProactiveActionRecord,
+  type ProactiveDomain,
+} from "./proactiveModel";
+import { notify } from "@/lib/notifications/notify";
 import {
   countProactiveOutreachToday,
   createProactiveAction,
@@ -61,6 +67,8 @@ export interface RunProactiveScanOptions {
   skipAi?: boolean;
   /** Force the once-daily ad budget guard scan even if already run today. */
   forceAdScan?: boolean;
+  /** Skip emitting admin push notifications (e.g. during automated tests). */
+  skipPush?: boolean;
   /** Test seam passed to the gated executor when autopilot fires. */
   dispatchOverride?: ProviderDispatchFn;
 }
@@ -120,6 +128,7 @@ export async function runProactiveScan(
 
     const expired = expireStaleProactiveActions(tenantId, nowMs);
     let alreadySentToday = countProactiveOutreachToday(tenantId, nowMs);
+    const newlyCreated: ProactiveActionRecord[] = [];
 
     const summary: ProactiveScanSummary = {
       expired,
@@ -237,10 +246,12 @@ export async function runProactiveScan(
           }
         } else if (exec.heldByGuardrail) {
           summary.held++;
+          if (exec.action) newlyCreated.push(exec.action);
         }
         return exec.action ?? created;
       }
 
+      newlyCreated.push(created);
       return created;
     };
 
@@ -797,6 +808,19 @@ export async function runProactiveScan(
       }
     } catch (err) {
       console.error(`[proactive] tenant ${tenantId} ad_budget_shift detector failed:`, err);
+    }
+
+    if (!opts.skipPush && newlyCreated.length > 0) {
+      const alert = buildProactivePushAlert(newlyCreated);
+      if (alert) {
+        notify({
+          kind: "adonis",
+          title: alert.title,
+          body: alert.body,
+          href: alert.href,
+          key: `adonis-queue:${todayIso}:${alert.focusId}`,
+        });
+      }
     }
 
     setLastProactiveScanAt(tenantId, nowMs);

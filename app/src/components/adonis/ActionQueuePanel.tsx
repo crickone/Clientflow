@@ -2,8 +2,10 @@
 
 import "./adonisWorkspace.css";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
+  Bell,
   Check,
   CheckCheck,
   ChevronDown,
@@ -82,9 +84,11 @@ function statusLabel(status: ProactiveActionRecord["status"]): string {
 
 export function ActionQueuePanel({
   isAdmin,
+  focusActionId = null,
   onCountsChange,
 }: {
   isAdmin: boolean;
+  focusActionId?: number | null;
   onCountsChange?: (needsReview: number, topUrgent: ProactiveActionRecord[]) => void;
 }) {
   const [tab, setTab] = useState<QueueTab>("needs_review");
@@ -128,6 +132,12 @@ export function ActionQueuePanel({
   useEffect(() => {
     void load(tab, domainFilter);
   }, [tab, domainFilter, load]);
+
+  useEffect(() => {
+    if (!focusActionId || loading) return;
+    const el = document.getElementById(`adonis-action-${focusActionId}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [focusActionId, loading, data]);
 
   const canAct = data?.canAct ?? isAdmin;
   const actions = data?.actions ?? [];
@@ -336,6 +346,10 @@ export function ActionQueuePanel({
           </div>
           {canAct && (
             <div className="adonis-panel-actions">
+              <Link href="/settings/notifications" className="adonis-ws-link">
+                <Bell size={13} aria-hidden />
+                Phone alerts
+              </Link>
               <Button
                 type="button"
                 variant="outline"
@@ -541,8 +555,10 @@ export function ActionQueuePanel({
               return (
                 <article
                   key={item.id}
+                  id={`adonis-action-${item.id}`}
                   className="adonis-q-card"
                   data-held={isHeld ? "true" : "false"}
+                  data-focused={focusActionId === item.id ? "true" : "false"}
                   role="listitem"
                 >
                   <div className="adonis-q-top">

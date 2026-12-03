@@ -237,7 +237,7 @@ export function importConversations(tenantId: number, userId: number, agentKey: 
 }
 
 export type ConversationAction =
-  | { type: "message"; text: string }
+  | { type: "message"; text: string; screenContext?: string }
   | { type: "approve"; index: number; all?: boolean }
   | { type: "cancel"; index: number }
   | { type: "goAgain"; index: number; tweak: string }
@@ -299,7 +299,7 @@ export function act(c: Ctx, action: ConversationAction): ConversationView {
       if (!text) throw new ConversationError("Nothing to send.", 400);
       if (conv.messages.length === 0 || conv.title === "New chat") conv.title = text.slice(0, 48);
       conv.messages.push({ role: "user", content: text, tools: [], artifacts: [] });
-      kick = { kind: "turn" };
+      kick = { kind: "turn", screenContext: action.screenContext };
       break;
     }
     case "approve": {
@@ -348,7 +348,7 @@ export function act(c: Ctx, action: ConversationAction): ConversationView {
 }
 
 type Kick =
-  | { kind: "turn" }
+  | { kind: "turn"; screenContext?: string }
   | { kind: "approve"; index: number; all: boolean }
   | { kind: "resume"; campaign: { id: number; name: string } }
   /** Background work Adonis started has finished: carry on without the operator asking. */
@@ -466,7 +466,9 @@ async function drive(c: Ctx, kick: Kick): Promise<void> {
   try {
     const resolved = resolveChatAgent(c.tenantId, c.agentKey);
     if (!resolved) throw new Error("Adonis isn't available on this account.");
-    const system = composeAgentSystem(c.tenantId, c.agentKey);
+    const system = composeAgentSystem(c.tenantId, c.agentKey, {
+      screenContext: kick.kind === "turn" ? kick.screenContext : undefined,
+    });
 
     let next: string | null = null; // the hidden hand-back that opens the next turn
     if (kick.kind === "approve") {

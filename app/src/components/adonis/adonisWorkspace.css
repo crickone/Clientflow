@@ -841,6 +841,11 @@
   border-color: var(--hairline-strong);
 }
 
+.adonis-q-card[data-focused="true"] {
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--text-primary);
+}
+
 .adonis-q-top {
   display: flex;
   flex-wrap: wrap;

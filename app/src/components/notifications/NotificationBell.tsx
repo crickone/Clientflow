@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { Bell, CalendarCheck, CheckCheck, CreditCard, MessageCircle, Settings2, UserPlus, type LucideIcon } from "lucide-react";
+import { Bell, CalendarCheck, CheckCheck, CreditCard, MessageCircle, Settings2, Sparkles, UserPlus, type LucideIcon } from "lucide-react";
 
 import { badgeText, timeAgo, type NotificationKind } from "@/lib/notifications/model";
 import { useNotifications } from "./NotificationsProvider";
@@ -13,6 +13,7 @@ const KIND_ICON: Record<NotificationKind, LucideIcon> = {
   lead: UserPlus,
   sale: CreditCard,
   booking: CalendarCheck,
+  adonis: Sparkles,
 };
 
 /**

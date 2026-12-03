@@ -30,6 +30,10 @@ export type ComposerProps = {
   onRemoveAttachment: (id: number) => void;
   /** Server-computed (transcribeConfigured); the mic only shows when transcription can run. */
   voiceEnabled: boolean;
+  /** Optional hands-free auto-send: when enabled, finishing voice input sends immediately. */
+  autoSendVoice?: boolean;
+  onToggleAutoSendVoice?: () => void;
+  onVoiceAutoSend?: (transcript: string) => void;
   modelChip?: ReactNode;
   placeholder: string;
   variant?: "hero" | "dock";
@@ -54,6 +58,9 @@ export function Composer({
   onAttach,
   onRemoveAttachment,
   voiceEnabled,
+  autoSendVoice = false,
+  onToggleAutoSendVoice,
+  onVoiceAutoSend,
   modelChip,
   placeholder,
   variant = "dock",
@@ -63,10 +70,19 @@ export function Composer({
   const fileRef = useRef<HTMLInputElement>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
+  const autoSendRef = useRef(autoSendVoice);
+  autoSendRef.current = autoSendVoice;
+  const onVoiceAutoSendRef = useRef(onVoiceAutoSend);
+  onVoiceAutoSendRef.current = onVoiceAutoSend;
   // Set when a transcript lands; consumed once the new value is in the textarea, so the caret goes after it.
   const focusAfterVoice = useRef(false);
   const voice = useVoiceInput((text) => {
-    onChange(appendTranscript(valueRef.current, text));
+    const merged = appendTranscript(valueRef.current, text);
+    if (autoSendRef.current && onVoiceAutoSendRef.current && merged.trim()) {
+      onVoiceAutoSendRef.current(merged.trim());
+      return;
+    }
+    onChange(merged);
     focusAfterVoice.current = true;
   });
 
@@ -161,6 +177,19 @@ export function Composer({
                 ) : (
                   <Mic size={16} strokeWidth={1.9} />
                 )}
+              </button>
+            </Tooltip>
+          )}
+          {voiceEnabled && onToggleAutoSendVoice && (
+            <Tooltip label={autoSendVoice ? "Hands-free auto-send on (voice sends immediately)" : "Hands-free auto-send off (review voice text first)"}>
+              <button
+                type="button"
+                className="ax-voice-mode"
+                data-active={autoSendVoice ? "true" : "false"}
+                aria-pressed={autoSendVoice}
+                onClick={onToggleAutoSendVoice}
+              >
+                {autoSendVoice ? "Auto-send" : "Review"}
               </button>
             </Tooltip>
           )}

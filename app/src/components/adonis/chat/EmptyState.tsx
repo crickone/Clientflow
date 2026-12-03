@@ -29,6 +29,7 @@ export type EmptyStateProps = {
   /** Compact drawer variant (hides full-page Morning Brief, shows route context badge). */
   compact?: boolean;
   contextLabel?: string;
+  contextSubtitle?: string | null;
   /** Admin flag for 1-click quick approve on the urgent proactive strip. */
   isAdmin?: boolean;
   /** Up to 3 top-priority proactive proposals waiting in the Action Queue. */
@@ -54,6 +55,7 @@ export function EmptyState({
   today,
   compact,
   contextLabel,
+  contextSubtitle = null,
   isAdmin = false,
   urgentActions = [],
   queueCount = 0,
@@ -100,7 +102,9 @@ export function EmptyState({
       <h1 className="ax-hello">{compact ? "Ask Adonis" : greetingFor(now ?? Date.now(), firstName)}</h1>
       <p className="ax-sub">
         {compact
-          ? `Working from ${contextLabel ? contextLabel.toLowerCase() : "this page"}${businessName ? ` for ${businessName}` : ""}. Nothing runs until you approve.`
+          ? contextSubtitle
+            ? `${contextSubtitle} — Adonis sees this record automatically.`
+            : `Working from ${contextLabel ? contextLabel.toLowerCase() : "this page"}${businessName ? ` for ${businessName}` : ""}. Nothing runs until you approve.`
           : businessName
             ? `What should we get done for ${businessName}?`
             : "What should we get done today?"}

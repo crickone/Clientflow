@@ -72,7 +72,16 @@ export async function POST(req: NextRequest, p: Params) {
   let action: ConversationAction | null = null;
   switch (body.type) {
     case "message":
-      action = typeof body.text === "string" ? { type: "message", text: body.text.slice(0, 20000) } : null;
+      action =
+        typeof body.text === "string"
+          ? {
+              type: "message",
+              text: body.text.slice(0, 20000),
+              ...(typeof body.screenContext === "string" && body.screenContext.trim()
+                ? { screenContext: body.screenContext.trim().slice(0, 2000) }
+                : {}),
+            }
+          : null;
       break;
     case "approve":
       action = Number.isInteger(index) ? { type: "approve", index, all: body.all === true } : null;
