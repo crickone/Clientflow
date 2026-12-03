@@ -290,27 +290,155 @@
     updateCalc();
   }
 
-  // ── 6. SCROLL-SYNCED ACTIVE NAVIGATION & RIGHT TOC ─────────────────────────
-  const sections = Array.from(document.querySelectorAll('main section[id]'));
-  const navLinks = Array.from(document.querySelectorAll('.rail-link[href^="#"], .toc-link[href^="#"]'));
+  // ── 6. TWO-LEVEL SCROLL SPY: LEFT FEATURE RAIL -> RIGHT DYNAMIC SUBHEADINGS ─
+  const sections = Array.from(document.querySelectorAll('main section.chapter[id]'));
+  const leftLinks = Array.from(document.querySelectorAll('.rail--left .rail-link[href^="#"]'));
+  const rightDynamic = document.getElementById('right-dynamic');
+  const rightFeatureName = document.getElementById('right-feature-name');
+  const rightStepIdx = document.getElementById('right-step-idx');
+  const rightTocList = document.getElementById('right-toc-list');
+  const rightCtxK = document.getElementById('right-context-k');
+  const rightCtxBody = document.getElementById('right-context-body');
+  const rightPrevLink = document.getElementById('right-prev-link');
+  const rightNextLink = document.getElementById('right-next-link');
 
-  if (sections.length && navLinks.length && 'IntersectionObserver' in window) {
-    const setActive = (id) => {
-      navLinks.forEach((link) => {
-        link.classList.toggle('is-active', link.getAttribute('href') === `#${id}`);
+  if (sections.length) {
+    const featureMap = sections.map((sec, index) => {
+      const subs = Array.from(sec.querySelectorAll('[data-sub-label][id]')).map((el) => ({
+        id: el.id,
+        el,
+        label: el.getAttribute('data-sub-label') || '',
+        k: el.getAttribute('data-sub-k') || 'Detail',
+        note: el.getAttribute('data-sub-note') || '',
+      }));
+      return {
+        index,
+        id: sec.id,
+        el: sec,
+        label: sec.getAttribute('data-feature-label') || sec.id,
+        subs,
+      };
+    });
+
+    let activeFeatureId = '';
+    let activeSubId = '';
+    let swapTimer = 0;
+
+    function renderRightFeature(feat) {
+      if (!rightTocList) return;
+      if (rightFeatureName) rightFeatureName.textContent = feat.label;
+      if (rightStepIdx) {
+        const cur = String(feat.index + 1).padStart(2, '0');
+        const tot = String(featureMap.length).padStart(2, '0');
+        rightStepIdx.textContent = `${cur} / ${tot}`;
+      }
+
+      rightTocList.innerHTML = '';
+      feat.subs.forEach((sub) => {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.className = 'toc-link';
+        a.href = `#${sub.id}`;
+        a.textContent = sub.label;
+        a.setAttribute('data-sub-link', sub.id);
+        li.appendChild(a);
+        rightTocList.appendChild(li);
+      });
+
+      const prev = featureMap[feat.index - 1] || null;
+      const next = featureMap[feat.index + 1] || null;
+      if (rightPrevLink) {
+        if (prev) {
+          rightPrevLink.hidden = false;
+          rightPrevLink.href = `#${prev.id}`;
+          rightPrevLink.textContent = `\u2190 ${prev.label}`;
+        } else {
+          rightPrevLink.hidden = true;
+        }
+      }
+      if (rightNextLink) {
+        if (next) {
+          rightNextLink.hidden = false;
+          rightNextLink.href = `#${next.id}`;
+          rightNextLink.textContent = `${next.label} \u2192`;
+        } else {
+          rightNextLink.hidden = true;
+        }
+      }
+    }
+
+    function setActiveSub(feat, sub) {
+      if (!sub || sub.id === activeSubId) return;
+      activeSubId = sub.id;
+      if (rightTocList) {
+        rightTocList.querySelectorAll('.toc-link').forEach((link) => {
+          link.classList.toggle('is-active', link.getAttribute('data-sub-link') === sub.id);
+        });
+      }
+      if (rightCtxK) rightCtxK.textContent = sub.k;
+      if (rightCtxBody) rightCtxBody.textContent = sub.note;
+    }
+
+    function updateSpy() {
+      const vh = window.innerHeight || 900;
+      const anchorY = Math.round(vh * 0.28);
+      const nearBottom = window.scrollY + vh >= document.documentElement.scrollHeight - 40;
+
+      let chosenFeat = featureMap[0];
+      if (nearBottom) {
+        chosenFeat = featureMap[featureMap.length - 1];
+      } else {
+        for (const feat of featureMap) {
+          const rect = feat.el.getBoundingClientRect();
+          if (rect.top <= anchorY) chosenFeat = feat;
+          else break;
+        }
+      }
+
+      if (chosenFeat.id !== activeFeatureId) {
+        const firstLoad = activeFeatureId === '';
+        activeFeatureId = chosenFeat.id;
+        activeSubId = '';
+        leftLinks.forEach((link) => {
+          link.classList.toggle('is-active', link.getAttribute('href') === `#${chosenFeat.id}`);
+        });
+
+        if (rightDynamic && !firstLoad) {
+          rightDynamic.classList.add('is-swapping');
+          clearTimeout(swapTimer);
+          swapTimer = window.setTimeout(() => rightDynamic.classList.remove('is-swapping'), 160);
+        }
+        renderRightFeature(chosenFeat);
+      }
+
+      if (chosenFeat.subs.length) {
+        const subAnchorY = Math.round(vh * 0.42);
+        let chosenSub = chosenFeat.subs[0];
+        if (nearBottom) {
+          chosenSub = chosenFeat.subs[chosenFeat.subs.length - 1];
+        } else {
+          for (const sub of chosenFeat.subs) {
+            if (sub.el.getBoundingClientRect().top <= subAnchorY) chosenSub = sub;
+            else break;
+          }
+        }
+        setActiveSub(chosenFeat, chosenSub);
+      }
+    }
+
+    let spyScheduled = false;
+    const onScroll = () => {
+      if (spyScheduled) return;
+      spyScheduled = true;
+      requestAnimationFrame(() => {
+        spyScheduled = false;
+        updateSpy();
       });
     };
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible[0]) setActive(visible[0].target.id);
-      },
-      { rootMargin: '-18% 0px -65% 0px', threshold: 0 },
-    );
-    sections.forEach((sec) => observer.observe(sec));
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    updateSpy();
   }
 
   // ── 7. QUICK-JUMP PALETTE (CMD+K / CTRL+K / "/") ───────────────────────────

@@ -289,6 +289,7 @@ img { display: block; max-width: 100%; height: auto; }
 
 .rail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .rail-link {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -303,6 +304,16 @@ img { display: block; max-width: 100%; height: auto; }
 .rail-link svg { width: 15px; height: 15px; flex: none; opacity: 0.72; }
 .rail-link:hover { color: var(--ink); background: var(--surface); }
 .rail-link.is-active { color: var(--ink); background: var(--surface-2); font-weight: 500; }
+.rail-link.is-active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 99px;
+  background: var(--ink);
+}
 .rail-link.is-active svg { opacity: 1; }
 
 .rail-foot {
@@ -358,13 +369,38 @@ img { display: block; max-width: 100%; height: auto; }
 .btn--full { width: 100%; }
 
 .toc-box { margin-top: 22px; flex: 1; }
+.toc-feature-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
 .toc-label {
   display: block;
-  margin-bottom: 10px;
   font: 500 11px/1.2 var(--font-mono);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--ink-3);
+}
+.toc-feature-name {
+  display: block;
+  margin-bottom: 12px;
+  font-size: 14.5px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.toc-dynamic {
+  transition: opacity 0.16s var(--ease), transform 0.16s var(--ease);
+}
+.toc-dynamic.is-swapping {
+  opacity: 0.35;
+  transform: translateY(3px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .toc-dynamic { transition: none; }
+  .toc-dynamic.is-swapping { opacity: 1; transform: none; }
 }
 .toc-list {
   list-style: none;
@@ -378,15 +414,83 @@ img { display: block; max-width: 100%; height: auto; }
   display: flex;
   align-items: center;
   min-height: 36px;
-  padding: 4px 0 4px 14px;
+  padding: 6px 0 6px 14px;
   margin-left: -1px;
   border-left: 1.5px solid transparent;
-  font-size: 13px;
+  font-size: 13.5px;
+  line-height: 1.35;
   color: var(--ink-3);
   transition: color 0.14s var(--ease), border-color 0.14s var(--ease);
 }
 .toc-link:hover { color: var(--ink-2); }
 .toc-link.is-active { color: var(--ink); border-left-color: var(--ink); font-weight: 500; }
+
+.rail-context-card {
+  margin-top: 20px;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+}
+.rail-context-k {
+  display: block;
+  margin-bottom: 6px;
+  font: 500 10.5px/1.2 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
+.rail-context-body {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.rail-step-row {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rail-step-link {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  font: 500 12px/1.25 var(--font-mono);
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rail-step-link:hover { color: var(--ink); }
+.rail-step-link[hidden] { display: none; }
+
+/* Subheading editorial breakdowns inside each feature chapter */
+.sub-list {
+  margin-top: 28px;
+  border-top: 1px solid var(--hairline);
+}
+.sub-item {
+  padding: 22px 0;
+  border-bottom: 1px solid var(--hairline);
+  scroll-margin-top: 32px;
+}
+.sub-item h3 {
+  margin: 0 0 6px;
+  font-size: 16.5px;
+  font-weight: 500;
+  letter-spacing: -0.018em;
+  color: var(--ink);
+}
+.sub-item p {
+  margin: 0;
+  max-width: 630px;
+  font-size: 14.5px;
+  line-height: 1.68;
+  color: var(--ink-2);
+}
 
 .rail-specs {
   margin-top: 24px;
@@ -1192,7 +1296,7 @@ img { display: block; max-width: 100%; height: auto; }
       <div class="canvas-inner">
 
         <!-- CHAPTER 01: OVERVIEW & REAL DUAL-MODE APP STAGE -->
-        <section class="chapter chapter--hero" id="overview" aria-labelledby="hero-heading">
+        <section class="chapter chapter--hero" id="overview" data-feature-label="Overview" aria-labelledby="hero-heading">
           <div class="prose">
             <div class="eyebrow">
               <span class="eyebrow-dot" aria-hidden="true"></span>
@@ -1233,17 +1337,24 @@ img { display: block; max-width: 100%; height: auto; }
             <span>Real UI · Toggle Obsidian / Cream in the left rail</span>
           </div>
 
-          <div class="entity-row" aria-label="Included modules">
-            <span class="entity-pill"><svg aria-hidden="true"><use href="#aa-grid"/></svg>Diary &amp; Rooms</span>
-            <span class="entity-pill"><svg aria-hidden="true"><use href="#aa-repeat"/></svg>Routines &amp; Guardrails</span>
-            <span class="entity-pill"><svg aria-hidden="true"><use href="#aa-book"/></svg>Studio Memory</span>
-            <span class="entity-pill"><svg aria-hidden="true"><use href="#aa-pulse"/></svg>Churn Detection</span>
-            <span class="entity-pill"><svg aria-hidden="true"><use href="#aa-phone"/></svg>Branded Member App</span>
+          <div class="sub-list">
+            <div class="sub-item" id="overview-cockpit" data-sub-label="One daily cockpit" data-sub-k="Live workspace" data-sub-note="Every morning opens with real lead counts, pending drafts, bookings and weekly online revenue — click any brief card to act in one step.">
+              <h3>One daily cockpit across every room and channel</h3>
+              <p>Your diary, unified WhatsApp, email, Instagram and Google reviews inbox, lead pipeline, memberships and campaign studio all share one real-time workspace — no tab switching or broken Zapier links.</p>
+            </div>
+            <div class="sub-item" id="overview-single-agent" data-sub-label="One AI teammate" data-sub-k="Single-agent architecture" data-sub-note="No confusing bot personas or multi-agent handoffs. One Adonis workspace reads your live bookings, catalog, memberships and Studio Memory directly.">
+              <h3>One AI teammate, never a maze of disconnected bots</h3>
+              <p>Adonis operates directly on your live clients, class timetables, treatment rooms, offers and ad performance so every answer, reply and campaign draft reflects today's exact numbers.</p>
+            </div>
+            <div class="sub-item" id="overview-isolation" data-sub-label="Dedicated database" data-sub-k="Tenant isolation" data-sub-note="Every business gets its own dedicated database file on EU infrastructure in Ireland — member records and AI context are never pooled across venues.">
+              <h3>Dedicated database isolation per business</h3>
+              <p>Built from day one for GDPR-regulated studios and clinics. Your client records, intake notes, Stripe receipts and Studio Memory stay strictly walled inside your own tenant database.</p>
+            </div>
           </div>
         </section>
 
         <!-- CHAPTER 02: LIVE HOLD-TO-APPROVE GATE -->
-        <section class="chapter" id="approval-gate" aria-labelledby="gate-heading">
+        <section class="chapter" id="approval-gate" data-feature-label="Approval Gate" aria-labelledby="gate-heading">
           <div class="prose">
             <div class="eyebrow">01 / EXPLICIT HUMAN CONTROL</div>
             <h2 id="gate-heading" class="chapter-title">Adonis drafts the work. Nothing moves until you hold to approve.</h2>
@@ -1280,10 +1391,21 @@ img { display: block; max-width: 100%; height: auto; }
               </p>
             </div>
           </div>
+
+          <div class="sub-list">
+            <div class="sub-item" id="gate-hold" data-sub-label="Hold 650ms to commit" data-sub-k="Deliberate action" data-sub-note="Releasing early cancels immediately with zero outbound side effects. Every write action is explicitly previewed before execution.">
+              <h3>Intentional sign-off instead of accidental sends</h3>
+              <p>Outbound WhatsApp replies, email campaigns, ad budget shifts and schedule updates pause cleanly in the queue. Edit wording in place, ask Adonis to revise, or cancel without leaving the thread.</p>
+            </div>
+            <div class="sub-item" id="gate-scope" data-sub-label="Admin-scoped writes" data-sub-k="Role boundary" data-sub-note="Staff can inspect context and prepare drafts with Adonis, while committing outbound sends, ad changes and billing actions remains strictly admin-gated.">
+              <h3>Clear permissions between front desk and owners</h3>
+              <p>Give coaches and reception staff full visibility across bookings and inbox history while keeping final sign-off on public campaigns, pricing changes and paid ad budgets restricted to workspace admins.</p>
+            </div>
+          </div>
         </section>
 
         <!-- CHAPTER 03: GRADUATED AUTONOMY ROUTINES -->
-        <section class="chapter" id="routines" aria-labelledby="routines-heading">
+        <section class="chapter" id="routines" data-feature-label="Routines" aria-labelledby="routines-heading">
           <div class="prose">
             <div class="eyebrow">02 / GRADUATED AUTONOMY</div>
             <h2 id="routines-heading" class="chapter-title">Routines with Shadow, Approve, and Autopilot tiers.</h2>
@@ -1299,17 +1421,24 @@ img { display: block; max-width: 100%; height: auto; }
             </div>
           </div>
 
-          <div class="entity-row">
-            <span class="entity-pill">Daily WhatsApp Morning Brief</span>
-            <span class="entity-pill">Unified Inbox Triage</span>
-            <span class="entity-pill">24h Cancellation Slot Fill</span>
-            <span class="entity-pill">Daily Ad Budget Cap</span>
-            <span class="entity-pill">Hard Clinical Safety Hold</span>
+          <div class="sub-list">
+            <div class="sub-item" id="routines-tiers" data-sub-label="Shadow, Approve, Autopilot" data-sub-k="Per-domain trust" data-sub-note="Five independent routines — Morning Brief, Inbox Replies, Open Slot Fill, Paid Ad Guard and Voice Booking — each carry their own trust tier.">
+              <h3>Promote each routine at your own pace</h3>
+              <p>Keep inbox replies in Approve mode while running your daily Morning Operations Brief on Autopilot, or test a new workflow silently in Shadow mode to inspect what Adonis would have done first.</p>
+            </div>
+            <div class="sub-item" id="routines-brief" data-sub-label="07:30 Morning Brief" data-sub-k="Daily WhatsApp digest" data-sub-note="Dispatched once per day at your chosen local 24h time to the owner's WhatsApp with today's booked sessions, open slots and waiting inbox threads.">
+              <h3>Start every morning with one calm WhatsApp brief</h3>
+              <p>Before the first door unlocks, Adonis sends your booked count, unbooked room capacity and waiting leads straight to your phone with a direct link into the cockpit.</p>
+            </div>
+            <div class="sub-item" id="routines-ceilings" data-sub-label="Clinical & Euro caps" data-sub-k="Deterministic guardrails" data-sub-note="Confidence floors (50%–99%), hard daily ad shift % and EUR ceilings, and synchronous clinical red-flag scanners never turn off.">
+              <h3>Hard safety limits that never rely on prompt luck</h3>
+              <p>Any medical symptom, pregnancy query, injury red flag, low-confidence draft or ad shift above your daily Euro ceiling automatically drops out of Autopilot and holds for human review.</p>
+            </div>
           </div>
         </section>
 
         <!-- CHAPTER 04: PLAIN-MARKDOWN STUDIO MEMORY -->
-        <section class="chapter" id="memory" aria-labelledby="memory-heading">
+        <section class="chapter" id="memory" data-feature-label="Studio Memory" aria-labelledby="memory-heading">
           <div class="prose">
             <div class="eyebrow">03 / TRANSPARENT AI CONTEXT</div>
             <h2 id="memory-heading" class="chapter-title">Studio Memory stored as one plain-Markdown file.</h2>
@@ -1325,16 +1454,20 @@ img { display: block; max-width: 100%; height: auto; }
             </div>
           </div>
 
-          <div class="entity-row">
-            <span class="entity-pill">Live Service &amp; Offer Catalog</span>
-            <span class="entity-pill">Editable Markdown Rules</span>
-            <span class="entity-pill">Non-Overridable Safety Rails</span>
-            <span class="entity-pill">Full Edit Attribution</span>
+          <div class="sub-list">
+            <div class="sub-item" id="memory-markdown" data-sub-label="Editable plain Markdown" data-sub-k="Zero black box" data-sub-note="Write or edit standing rules in plain Markdown inside /adonis?tab=memory with live preview, character limits and last-edited attribution.">
+              <h3>Inspect, edit or clear any standing rule in seconds</h3>
+              <p>If your team changes cancellation hours, introduces a new recovery protocol or adjusts how reception speaks on WhatsApp, update one Markdown bullet and every future Adonis reply follows immediately.</p>
+            </div>
+            <div class="sub-item" id="memory-catalog" data-sub-label="Live catalog grounding" data-sub-k="Exact pricing" data-sub-note="Adonis pairs your Studio Memory with live active offers, packages, memberships and gift vouchers so it never guesses outdated pricing.">
+              <h3>Grounded in your live services, offers and safety rails</h3>
+              <p>Studio Memory sits cleanly alongside your live service catalog and strictly ahead of non-overridable platform safety rails — so custom studio rules can never bypass tenant isolation or approval rules.</p>
+            </div>
           </div>
         </section>
 
         <!-- CHAPTER 05: PREDICTIVE CHURN & RETENTION -->
-        <section class="chapter" id="retention" aria-labelledby="retention-heading">
+        <section class="chapter" id="retention" data-feature-label="Retention" aria-labelledby="retention-heading">
           <div class="prose">
             <div class="eyebrow">04 / EXPLAINABLE RETENTION</div>
             <h2 id="retention-heading" class="chapter-title">Catch quiet drop-offs before memberships cancel.</h2>
@@ -1350,16 +1483,20 @@ img { display: block; max-width: 100%; height: auto; }
             </div>
           </div>
 
-          <div class="entity-row">
-            <span class="entity-pill">Visit Frequency Drop Detection</span>
-            <span class="entity-pill">Expiring Pack Credit Alerts</span>
-            <span class="entity-pill">1-Click Check-in Draft</span>
-            <span class="entity-pill">Outcome Proof Summaries</span>
+          <div class="sub-list">
+            <div class="sub-item" id="retention-scoring" data-sub-label="Explainable churn scores" data-sub-k="Transparent signals" data-sub-note="Deterministic 0–100 scoring across days since last visit, 30-day cadence drop vs baseline, missed bookings in 14 days and expiring pack credits.">
+              <h3>Plain-English reasons, never a mystery risk score</h3>
+              <p>Switch your client directory to the At Risk view to sort active members and package holders by urgency, seeing the exact reason right beside their name — such as 24 days absent or 2 credits expiring in 11 days.</p>
+            </div>
+            <div class="sub-item" id="retention-checkin" data-sub-label="1-click personal check-in" data-sub-k="Fast intervention" data-sub-note="Click Check in on any at-risk row to open /adonis pre-filled with that member's exact signals — ready to review and approve.">
+              <h3>Turn silent drift into a booked session in two clicks</h3>
+              <p>Every High Risk or Watch row links straight into Adonis with the member's real history pre-loaded, drafting a warm personal check-in with two concrete open slots this week.</p>
+            </div>
           </div>
         </section>
 
         <!-- CHAPTER 06: BRANDED CLIENT APP + CAMPAIGNS -->
-        <section class="chapter" id="client-app" aria-labelledby="app-heading">
+        <section class="chapter" id="client-app" data-feature-label="Client App" aria-labelledby="app-heading">
           <div class="prose">
             <div class="eyebrow">05 / YOUR BRAND IN EVERY POCKET</div>
             <h2 id="app-heading" class="chapter-title">Branded member app, Theme Studio, and full campaign kits.</h2>
@@ -1375,17 +1512,24 @@ img { display: block; max-width: 100%; height: auto; }
             </div>
           </div>
 
-          <div class="entity-row">
-            <span class="entity-pill">6 WCAG-Verified App Presets</span>
-            <span class="entity-pill">Wearables Readiness Ring</span>
-            <span class="entity-pill">24/7 Member Concierge</span>
-            <span class="entity-pill">3 Static Ads per Offer</span>
-            <span class="entity-pill">Google Business Profile Posts</span>
+          <div class="sub-list">
+            <div class="sub-item" id="app-theme-studio" data-sub-label="Client App Theme Studio" data-sub-k="6 WCAG-verified presets" data-sub-note="Pick Obsidian Performance, Warm Clinical, Botanical Wellness, Editorial Light, Athletic Carbon or Monochrome Minimal with live phone preview.">
+              <h3>Your venue's visual identity without hiring an app agency</h3>
+              <p>Preview your branded login, home screen and accent colour live inside Settings before publishing — while your staff workspace stays calm in standard Obsidian or Cream mode.</p>
+            </div>
+            <div class="sub-item" id="app-concierge" data-sub-label="Readiness & 24/7 Concierge" data-sub-k="Member self-service" data-sub-note="Members view their wearable readiness ring, log workouts & nutrition, check remaining credits and get instant self-service answers with clinical guardrails.">
+              <h3>Wearable readiness, progress logs and 24/7 self-service</h3>
+              <p>Give members one place to check upcoming bookings, session credits, workout streaks, readiness trends and instant policy answers — with medical questions escalated straight to staff.</p>
+            </div>
+            <div class="sub-item" id="app-campaigns" data-sub-label="Campaign kits & GBP posts" data-sub-k="Built-in growth engine" data-sub-note="Generate full offer kits — landing page, emails, three dedicated static ads per product and native Google Business Profile posts — behind per-asset approval.">
+              <h3>Full campaign kits with three static ads per offer</h3>
+              <p>Launch seasonal promotions without waiting on external designers. Adonis builds the landing page in your site's own chrome, drafts emails and three static ad concepts, and schedules Google Business updates once you approve.</p>
+            </div>
           </div>
         </section>
 
         <!-- CHAPTER 07: BUILT FOR PHYSICAL SPACES -->
-        <section class="chapter" id="spaces" aria-labelledby="spaces-heading">
+        <section class="chapter" id="spaces" data-feature-label="Physical Spaces" aria-labelledby="spaces-heading">
           <div class="prose">
             <div class="eyebrow">06 / BUILT FOR REAL ROOMS</div>
             <h2 id="spaces-heading" class="chapter-title">Built for spaces with real doors, chambers and timetables.</h2>
@@ -1395,21 +1539,21 @@ img { display: block; max-width: 100%; height: auto; }
           </div>
 
           <div class="spaces-grid">
-            <article class="space-card">
+            <article class="space-card" id="spaces-recovery" data-sub-label="Contrast & Recovery" data-sub-k="Resource concurrency" data-sub-note="Map multiple chambers, saunas and plunge suites to setup-capable staff so one therapist can manage concurrent recovery rooms cleanly.">
               <div class="space-img-wrap">
                 <img src="/sites/adonisagent/assets/studio-recovery.webp" alt="Architectural contrast therapy and sauna recovery studio" width="800" height="1000" loading="lazy">
               </div>
               <h3>Contrast &amp; Recovery</h3>
               <p>Room and machine resource concurrency for HBOT chambers, saunas, cold plunges and PEMF beds.</p>
             </article>
-            <article class="space-card">
+            <article class="space-card" id="spaces-gyms" data-sub-label="Gyms & Strength Clubs" data-sub-k="Timetables & coaching" data-sub-note="Class schedules, waitlists, attendance rolls, structured workout programs, nutrition plans and automated Stripe memberships.">
               <div class="space-img-wrap">
                 <img src="/sites/adonisagent/assets/studio-gym.webp" alt="Minimalist strength and athletic performance gym interior" width="800" height="1000" loading="lazy">
               </div>
               <h3>Gyms &amp; Strength Clubs</h3>
               <p>Class timetables, waitlists, attendance tracking, workouts, nutrition plans and Stripe memberships.</p>
             </article>
-            <article class="space-card">
+            <article class="space-card" id="spaces-clinics" data-sub-label="Wellness & Health Clinics" data-sub-k="Clinical compliance" data-sub-note="Digital intake questionnaires, numbered tax receipts, gift vouchers, deterministic medical guardrails and isolated EU databases.">
               <div class="space-img-wrap">
                 <img src="/sites/adonisagent/assets/studio-clinic.webp" alt="Serene allied health and longevity wellness clinic room" width="800" height="1000" loading="lazy">
               </div>
@@ -1420,7 +1564,7 @@ img { display: block; max-width: 100%; height: auto; }
         </section>
 
         <!-- CHAPTER 08: STUDIO STACK CONSOLIDATION CALCULATOR -->
-        <section class="chapter" id="calculator" aria-labelledby="calc-heading">
+        <section class="chapter" id="calculator" data-feature-label="Stack Savings" aria-labelledby="calc-heading">
           <div class="prose">
             <div class="eyebrow">07 / CONSOLIDATE YOUR STACK</div>
             <h2 id="calc-heading" class="chapter-title">See what your patchwork of tools actually costs each year.</h2>
@@ -1429,7 +1573,7 @@ img { display: block; max-width: 100%; height: auto; }
             </p>
           </div>
 
-          <div class="calc-table" role="group" aria-label="Current studio software stack">
+          <div class="calc-table" id="calc-ledger" data-sub-label="Subscription ledger" data-sub-k="Stack consolidation" data-sub-note="Check off each monthly tool you currently pay for to compare your fragmented annual spend against one unified Adonis workspace." role="group" aria-label="Current studio software stack">
             <label class="calc-row">
               <input type="checkbox" class="calc-check" data-calc-price="249" checked>
               <span>
@@ -1488,7 +1632,7 @@ img { display: block; max-width: 100%; height: auto; }
             </label>
           </div>
 
-          <div class="calc-summary">
+          <div class="calc-summary" id="calc-migration" data-sub-label="Zero-downtime migration" data-sub-k="Guided onboarding" data-sub-note="We import your clients, active memberships, session balances and GoHighLevel pipelines directly with you — zero lost history.">
             <div class="calc-total-cell">
               <span class="calc-k">Estimated fragmented spend</span>
               <div class="calc-v" id="calc-monthly">EUR 1,037/mo</div>
@@ -1503,14 +1647,14 @@ img { display: block; max-width: 100%; height: auto; }
         </section>
 
         <!-- CHAPTER 09: QUESTIONS -->
-        <section class="chapter" id="questions" aria-labelledby="faq-heading">
+        <section class="chapter" id="questions" data-feature-label="Questions" aria-labelledby="faq-heading">
           <div class="prose">
             <div class="eyebrow">08 / BEFORE YOU BOOK</div>
             <h2 id="faq-heading" class="chapter-title">Questions owners ask first.</h2>
           </div>
 
           <div class="faq-list">
-            <details class="faq-item">
+            <details class="faq-item" id="faq-fit" data-sub-label="Fit & control" data-sub-k="Built for operators" data-sub-note="Designed specifically for gyms, recovery studios and allied health clinics with full human control over every AI action.">
               <summary><span>Is Adonis right for my business?</span><svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
               <p>If you run a gym, strength studio, recovery centre, sauna/contrast venue or allied health clinic and currently juggle separate booking, inbox, website and marketing tools, Adonis brings all of them under one roof with one AI teammate across the lot.</p>
             </details>
@@ -1518,7 +1662,7 @@ img { display: block; max-width: 100%; height: auto; }
               <summary><span>How much control do I have over Adonis?</span><svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
               <p>Complete control. Every routine can sit in Shadow, Approve, or Autopilot mode, clinical safety guardrails never turn off, and Studio Memory is plain Markdown you can edit directly. Nothing ever sends, publishes or shifts spend without your chosen policy.</p>
             </details>
-            <details class="faq-item">
+            <details class="faq-item" id="faq-migration" data-sub-label="Migration & pricing" data-sub-k="Clean transition" data-sub-note="Direct guided migration for clients, session credits and pipelines, plus transparent quoting matched to your rooms.">
               <summary><span>Can I bring my existing clients and pipelines?</span><svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
               <p>Yes. We import client records, memberships, session balances and GoHighLevel pipelines with you directly — keeping your existing history intact with zero downtime.</p>
             </details>
@@ -1534,8 +1678,8 @@ img { display: block; max-width: 100%; height: auto; }
         </section>
 
         <!-- CHAPTER 10: WALKTHROUGH -->
-        <section class="chapter" id="demo" aria-labelledby="closing-heading">
-          <div class="closing-box prose">
+        <section class="chapter" id="demo" data-feature-label="Walkthrough" aria-labelledby="closing-heading">
+          <div class="closing-box prose" id="demo-live" data-sub-label="20-minute walkthrough" data-sub-k="Next step" data-sub-note="A 20-minute live session inside Adonis mapped to your actual rooms, inbox, routines and branded member app. No slide deck.">
             <div class="eyebrow">09 / WALKTHROUGH</div>
             <h2 id="closing-heading" class="chapter-title">See Adonis on your real business.</h2>
             <p class="lede">
@@ -1566,8 +1710,8 @@ img { display: block; max-width: 100%; height: auto; }
       </div>
     </main>
 
-    <!-- RIGHT STICKY RAIL -->
-    <aside class="rail rail--right" aria-label="Actions and page outline">
+    <!-- RIGHT STICKY RAIL — DYNAMICALLY UPDATES TO ACTIVE FEATURE'S SUBHEADINGS -->
+    <aside class="rail rail--right" aria-label="Section subheadings and actions">
       <div class="rail-cta-stack">
         <a href="#demo" class="btn btn--primary btn--full" data-demo data-source="right-rail">
           <span>Request a demo</span>
@@ -1576,20 +1720,31 @@ img { display: block; max-width: 100%; height: auto; }
         <a href="https://app.adonisagent.ie/login" class="btn btn--secondary btn--full">Sign in to workspace</a>
       </div>
 
-      <nav class="toc-box" aria-label="On this page">
-        <span class="toc-label">On this page</span>
-        <ol class="toc-list">
-          <li><a class="toc-link is-active" href="#overview">Overview</a></li>
-          <li><a class="toc-link" href="#approval-gate">Approval Gate</a></li>
-          <li><a class="toc-link" href="#routines">Routines</a></li>
-          <li><a class="toc-link" href="#memory">Studio Memory</a></li>
-          <li><a class="toc-link" href="#retention">Retention &amp; Churn</a></li>
-          <li><a class="toc-link" href="#client-app">Client App Studio</a></li>
-          <li><a class="toc-link" href="#spaces">Physical Spaces</a></li>
-          <li><a class="toc-link" href="#calculator">Stack Calculator</a></li>
-          <li><a class="toc-link" href="#questions">Questions</a></li>
-          <li><a class="toc-link" href="#demo">Walkthrough</a></li>
-        </ol>
+      <nav class="toc-box" aria-label="In this section">
+        <div class="toc-dynamic" id="right-dynamic">
+          <div class="toc-feature-head">
+            <span class="toc-label">In this section</span>
+            <span class="toc-label" id="right-step-idx">01 / 09</span>
+          </div>
+          <span class="toc-feature-name" id="right-feature-name">Overview</span>
+          <ol class="toc-list" id="right-toc-list">
+            <li><a class="toc-link is-active" href="#overview-cockpit">One daily cockpit</a></li>
+            <li><a class="toc-link" href="#overview-single-agent">One AI teammate</a></li>
+            <li><a class="toc-link" href="#overview-isolation">Dedicated database</a></li>
+          </ol>
+
+          <div class="rail-context-card" id="right-context-card" aria-live="polite">
+            <span class="rail-context-k" id="right-context-k">Live workspace</span>
+            <p class="rail-context-body" id="right-context-body">
+              Every morning opens with real lead counts, pending drafts, bookings and weekly online revenue — click any brief card to act in one step.
+            </p>
+          </div>
+
+          <div class="rail-step-row">
+            <a class="rail-step-link" id="right-prev-link" href="#overview" hidden>&larr; Prev</a>
+            <a class="rail-step-link" id="right-next-link" href="#approval-gate">Approval Gate &rarr;</a>
+          </div>
+        </div>
       </nav>
 
       <div class="rail-specs">
@@ -1967,27 +2122,155 @@ img { display: block; max-width: 100%; height: auto; }
     updateCalc();
   }
 
-  // ── 6. SCROLL-SYNCED ACTIVE NAVIGATION & RIGHT TOC ─────────────────────────
-  const sections = Array.from(document.querySelectorAll('main section[id]'));
-  const navLinks = Array.from(document.querySelectorAll('.rail-link[href^="#"], .toc-link[href^="#"]'));
+  // ── 6. TWO-LEVEL SCROLL SPY: LEFT FEATURE RAIL -> RIGHT DYNAMIC SUBHEADINGS ─
+  const sections = Array.from(document.querySelectorAll('main section.chapter[id]'));
+  const leftLinks = Array.from(document.querySelectorAll('.rail--left .rail-link[href^="#"]'));
+  const rightDynamic = document.getElementById('right-dynamic');
+  const rightFeatureName = document.getElementById('right-feature-name');
+  const rightStepIdx = document.getElementById('right-step-idx');
+  const rightTocList = document.getElementById('right-toc-list');
+  const rightCtxK = document.getElementById('right-context-k');
+  const rightCtxBody = document.getElementById('right-context-body');
+  const rightPrevLink = document.getElementById('right-prev-link');
+  const rightNextLink = document.getElementById('right-next-link');
 
-  if (sections.length && navLinks.length && 'IntersectionObserver' in window) {
-    const setActive = (id) => {
-      navLinks.forEach((link) => {
-        link.classList.toggle('is-active', link.getAttribute('href') === `#${id}`);
+  if (sections.length) {
+    const featureMap = sections.map((sec, index) => {
+      const subs = Array.from(sec.querySelectorAll('[data-sub-label][id]')).map((el) => ({
+        id: el.id,
+        el,
+        label: el.getAttribute('data-sub-label') || '',
+        k: el.getAttribute('data-sub-k') || 'Detail',
+        note: el.getAttribute('data-sub-note') || '',
+      }));
+      return {
+        index,
+        id: sec.id,
+        el: sec,
+        label: sec.getAttribute('data-feature-label') || sec.id,
+        subs,
+      };
+    });
+
+    let activeFeatureId = '';
+    let activeSubId = '';
+    let swapTimer = 0;
+
+    function renderRightFeature(feat) {
+      if (!rightTocList) return;
+      if (rightFeatureName) rightFeatureName.textContent = feat.label;
+      if (rightStepIdx) {
+        const cur = String(feat.index + 1).padStart(2, '0');
+        const tot = String(featureMap.length).padStart(2, '0');
+        rightStepIdx.textContent = `${cur} / ${tot}`;
+      }
+
+      rightTocList.innerHTML = '';
+      feat.subs.forEach((sub) => {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.className = 'toc-link';
+        a.href = `#${sub.id}`;
+        a.textContent = sub.label;
+        a.setAttribute('data-sub-link', sub.id);
+        li.appendChild(a);
+        rightTocList.appendChild(li);
+      });
+
+      const prev = featureMap[feat.index - 1] || null;
+      const next = featureMap[feat.index + 1] || null;
+      if (rightPrevLink) {
+        if (prev) {
+          rightPrevLink.hidden = false;
+          rightPrevLink.href = `#${prev.id}`;
+          rightPrevLink.textContent = `\u2190 ${prev.label}`;
+        } else {
+          rightPrevLink.hidden = true;
+        }
+      }
+      if (rightNextLink) {
+        if (next) {
+          rightNextLink.hidden = false;
+          rightNextLink.href = `#${next.id}`;
+          rightNextLink.textContent = `${next.label} \u2192`;
+        } else {
+          rightNextLink.hidden = true;
+        }
+      }
+    }
+
+    function setActiveSub(feat, sub) {
+      if (!sub || sub.id === activeSubId) return;
+      activeSubId = sub.id;
+      if (rightTocList) {
+        rightTocList.querySelectorAll('.toc-link').forEach((link) => {
+          link.classList.toggle('is-active', link.getAttribute('data-sub-link') === sub.id);
+        });
+      }
+      if (rightCtxK) rightCtxK.textContent = sub.k;
+      if (rightCtxBody) rightCtxBody.textContent = sub.note;
+    }
+
+    function updateSpy() {
+      const vh = window.innerHeight || 900;
+      const anchorY = Math.round(vh * 0.28);
+      const nearBottom = window.scrollY + vh >= document.documentElement.scrollHeight - 40;
+
+      let chosenFeat = featureMap[0];
+      if (nearBottom) {
+        chosenFeat = featureMap[featureMap.length - 1];
+      } else {
+        for (const feat of featureMap) {
+          const rect = feat.el.getBoundingClientRect();
+          if (rect.top <= anchorY) chosenFeat = feat;
+          else break;
+        }
+      }
+
+      if (chosenFeat.id !== activeFeatureId) {
+        const firstLoad = activeFeatureId === '';
+        activeFeatureId = chosenFeat.id;
+        activeSubId = '';
+        leftLinks.forEach((link) => {
+          link.classList.toggle('is-active', link.getAttribute('href') === `#${chosenFeat.id}`);
+        });
+
+        if (rightDynamic && !firstLoad) {
+          rightDynamic.classList.add('is-swapping');
+          clearTimeout(swapTimer);
+          swapTimer = window.setTimeout(() => rightDynamic.classList.remove('is-swapping'), 160);
+        }
+        renderRightFeature(chosenFeat);
+      }
+
+      if (chosenFeat.subs.length) {
+        const subAnchorY = Math.round(vh * 0.42);
+        let chosenSub = chosenFeat.subs[0];
+        if (nearBottom) {
+          chosenSub = chosenFeat.subs[chosenFeat.subs.length - 1];
+        } else {
+          for (const sub of chosenFeat.subs) {
+            if (sub.el.getBoundingClientRect().top <= subAnchorY) chosenSub = sub;
+            else break;
+          }
+        }
+        setActiveSub(chosenFeat, chosenSub);
+      }
+    }
+
+    let spyScheduled = false;
+    const onScroll = () => {
+      if (spyScheduled) return;
+      spyScheduled = true;
+      requestAnimationFrame(() => {
+        spyScheduled = false;
+        updateSpy();
       });
     };
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible[0]) setActive(visible[0].target.id);
-      },
-      { rootMargin: '-18% 0px -65% 0px', threshold: 0 },
-    );
-    sections.forEach((sec) => observer.observe(sec));
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    updateSpy();
   }
 
   // ── 7. QUICK-JUMP PALETTE (CMD+K / CTRL+K / "/") ───────────────────────────

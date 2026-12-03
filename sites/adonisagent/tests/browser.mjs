@@ -107,7 +107,40 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), null, 'Obsidian dark mode restores');
   results.push('Obsidian <-> Cream toggle swaps theme tokens and real app screenshots cleanly');
 
-  // 3. Live Hold-to-Approve Gate (early cancel, 650ms commit, next proposal)
+  // 3. Two-level Macro scroll spy: left overall feature -> right panel swaps subheadings & detail card
+  assert.equal(await page.locator('#right-feature-name').innerText(), 'Overview', 'Right panel starts on Overview');
+  assert.equal(await page.locator('#right-toc-list .toc-link').count(), 3, 'Overview shows its 3 subheadings');
+
+  await page.locator('#routines').scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollBy(0, 120));
+  await page.waitForTimeout(250);
+  assert.equal(await page.locator('#right-feature-name').innerText(), 'Routines', 'Right panel switches to Routines feature');
+  assert.equal(
+    await page.locator('#right-toc-list .toc-link').first().innerText(),
+    'Shadow, Approve, Autopilot',
+    'Right panel renders Routines subheadings',
+  );
+
+  await page.locator('#routines-ceilings').scrollIntoViewIfNeeded();
+  await page.evaluate(() => {
+    const el = document.getElementById('routines-ceilings');
+    if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 200);
+  });
+  await page.waitForTimeout(260);
+  assert.equal(
+    await page.locator('#right-toc-list .toc-link.is-active').innerText(),
+    'Clinical & Euro caps',
+    'Scrolling within feature moves active subheading in right panel',
+  );
+  assert.equal(
+    await page.locator('#right-context-k').innerText().then((s) => s.toLowerCase()),
+    'deterministic guardrails',
+    'Right panel context card updates to active subheading',
+  );
+  await page.screenshot({ path: `${output}/desktop-dark-routines-sub.png` });
+  results.push('Two-level left feature -> dynamic right subheading panel + context card pass');
+
+  // 4. Live Hold-to-Approve Gate (early cancel, 650ms commit, next proposal)
   await page.locator('#approval-gate').scrollIntoViewIfNeeded();
   await page.waitForTimeout(200);
   const gateBtn = page.locator('#hold-gate-btn');
