@@ -4,8 +4,8 @@
   if (!root || root.dataset.initialized) return;
   root.dataset.initialized = 'true';
 
-  const $ = (selector) => root.querySelector(selector);
-  const $$ = (selector) => [...root.querySelectorAll(selector)];
+  const $ = (sel) => root.querySelector(sel);
+  const $$ = (sel) => [...root.querySelectorAll(sel)];
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
   let paused = reduced.matches;
@@ -14,113 +14,143 @@
     root.dispatchEvent(new CustomEvent('adonis:conversion', { bubbles: true, detail: { event, ...details } }));
   };
 
-  // ── Progressive Scroll Reveals (safe for no-JS & reduced motion) ──────────
+  // ── Progressive Scroll Reveals ────────────────────────────────────────────
   if ('IntersectionObserver' in window) {
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('revealed');
-          observer.unobserve(entry.target);
+    const revObs = new IntersectionObserver((entries) => {
+      entries.forEach((e) => {
+        if (e.isIntersecting) {
+          e.target.classList.add('revealed');
+          revObs.unobserve(e.target);
         }
       });
     }, { threshold: 0.08, rootMargin: '0px 0px -24px 0px' });
-    $$('[data-reveal]').forEach((el) => observer.observe(el));
+    $$('[data-reveal]').forEach((el) => revObs.observe(el));
     root.classList.add('motion-ready');
   }
 
   // ── Motion Control ────────────────────────────────────────────────────────
-  const motionButton = $('.motion-toggle');
-  function applyMotionPreference() {
+  const motionBtn = $('.motion-toggle');
+  function applyMotion() {
     root.classList.toggle('motion-paused', paused);
-    if (!motionButton) return;
-    motionButton.setAttribute('aria-pressed', String(paused));
-    motionButton.textContent = reduced.matches ? 'Reduced motion' : paused ? 'Resume motion' : 'Pause motion';
-    motionButton.disabled = reduced.matches;
+    if (!motionBtn) return;
+    motionBtn.setAttribute('aria-pressed', String(paused));
+    motionBtn.textContent = reduced.matches ? 'Reduced motion' : paused ? 'Resume motion' : 'Pause motion';
+    motionBtn.disabled = reduced.matches;
+    if (paused && osWindow) osWindow.style.transform = '';
+    if (paused) iphones.forEach((el) => { el.style.transform = ''; });
   }
-  applyMotionPreference();
-  motionButton?.addEventListener('click', () => {
-    paused = !paused;
-    applyMotionPreference();
-  });
-  reduced.addEventListener('change', () => {
-    paused = reduced.matches;
-    applyMotionPreference();
-  });
 
   // ── Mobile Navigation ─────────────────────────────────────────────────────
-  const menuButton = $('.menu-toggle');
+  const menuBtn = $('.menu-toggle');
   const mobileNav = $('#mobile-nav');
   function closeMenu(restoreFocus = false) {
-    if (!mobileNav || !menuButton) return;
+    if (!mobileNav || !menuBtn) return;
     mobileNav.hidden = true;
-    menuButton.setAttribute('aria-expanded', 'false');
-    menuButton.setAttribute('aria-label', 'Open navigation');
-    if (restoreFocus) menuButton.focus();
+    menuBtn.setAttribute('aria-expanded', 'false');
+    menuBtn.setAttribute('aria-label', 'Open navigation');
+    if (restoreFocus) menuBtn.focus();
   }
-  menuButton?.addEventListener('click', () => {
-    const opening = mobileNav.hidden;
-    mobileNav.hidden = !opening;
-    menuButton.setAttribute('aria-expanded', String(opening));
-    menuButton.setAttribute('aria-label', opening ? 'Close navigation' : 'Open navigation');
+  menuBtn?.addEventListener('click', () => {
+    const open = mobileNav.hidden;
+    mobileNav.hidden = !open;
+    menuBtn.setAttribute('aria-expanded', String(open));
+    menuBtn.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
   });
-  mobileNav?.addEventListener('click', (event) => { if (event.target.closest('a')) closeMenu(); });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && mobileNav && !mobileNav.hidden) closeMenu(true);
+  mobileNav?.addEventListener('click', (e) => { if (e.target.closest('a')) closeMenu(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && mobileNav && !mobileNav.hidden) closeMenu(true);
   });
-  document.addEventListener('click', (event) => { if (!event.target.closest('.site-header')) closeMenu(); });
-  window.matchMedia('(min-width: 821px)').addEventListener('change', (event) => { if (event.matches) closeMenu(); });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.site-header')) closeMenu(); });
+  window.matchMedia('(min-width: 901px)').addEventListener('change', (e) => { if (e.matches) closeMenu(); });
 
-  // ── SIGNATURE MOMENT: Live Hold-to-Approve Operating Gate ─────────────────
-  const GATE_DURATION_MS = 650;
+  // ── Interactive OS Workspace Tabs ─────────────────────────────────────────
+  const osTabs = $$('[data-os-view]');
+  const osBreadcrumb = $('#os-breadcrumb');
+  const osBreadcrumbs = {
+    inbox: 'inbox',
+    campaigns: 'marketing / campaigns / january-recovery',
+    diary: 'calendar / rooms',
+    payments: 'payments / receipts',
+  };
+
+  function selectOsView(view) {
+    osTabs.forEach((t) => {
+      const active = t.dataset.osView === view;
+      t.setAttribute('aria-selected', String(active));
+      const panel = $(`#os-panel-${t.dataset.osView}`);
+      if (panel) panel.hidden = !active;
+    });
+    if (osBreadcrumb) osBreadcrumb.textContent = osBreadcrumbs[view] || view;
+    track('os_view_switch', { view });
+  }
+  osTabs.forEach((tab, idx) => {
+    tab.addEventListener('click', () => selectOsView(tab.dataset.osView));
+    tab.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const next = osTabs[(idx + 1) % osTabs.length];
+        next.focus();
+        selectOsView(next.dataset.osView);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prev = osTabs[(idx - 1 + osTabs.length) % osTabs.length];
+        prev.focus();
+        selectOsView(prev.dataset.osView);
+      }
+    });
+  });
+
+  // ── Live Hold-to-Approve Gate inside the OS Window ────────────────────────
+  const GATE_MS = 650;
   const gateOrder = ['inbox', 'campaign', 'capacity', 'google'];
   const gateScenes = {
     inbox: {
-      channel: 'WHATSAPP',
-      contextMeta: 'INCOMING ENQUIRY · JAMIE D.',
-      contextLine: '“I’d love to book an intro session this week. What times do you have?”',
-      title: 'Proposed WhatsApp reply in your voice',
-      copy: '“Hi Jamie, we have a guided beginner slot open tomorrow at 18:00 or Friday at 09:30. Want me to hold either one for you?”',
-      armedArtifacts: ['Client history linked', 'Live diary checked', '0 messages sent yet'],
-      doneTitle: 'WhatsApp reply dispatched to Jamie D.',
-      doneArtifacts: ['Sent via WhatsApp', 'Client timeline updated', 'Pipeline: Replied'],
+      meta: 'INCOMING ENQUIRY · JAMIE DUNNE',
+      channel: 'WHATSAPP · PERSON-CENTRED THREAD',
+      context: '“I’d love to book a recovery block this week — do you have an infrared or hyperbaric slot Thursday evening?”',
+      title: 'Adonis prepared your WhatsApp reply',
+      copy: '“Hi Jamie, we have the Infrared Suite open Thursday at 18:00 and a Hyperbaric slot Friday at 09:30. You still have 3 credits on your block — want me to lock Thursday in?”',
+      armedTags: ['Bundle credits: 3 left', 'Live room diary checked', 'Nothing sent yet'],
+      doneTitle: 'WhatsApp reply dispatched to Jamie Dunne',
+      doneTags: ['Sent via WhatsApp', 'Client timeline updated', 'Pipeline: Replied'],
       cta: 'Hold to approve & send',
-      doneFeedback: 'Approved — WhatsApp sent and client record updated.',
+      doneMsg: 'Approved — WhatsApp dispatched and client record updated.',
     },
     campaign: {
-      channel: 'CAMPAIGN KIT',
-      contextMeta: 'SEASONAL BRIEF · JANUARY RECOVERY BLOCK',
-      contextLine: '“Build a campaign for our 5-for-4 block across massage, hyperbaric oxygen and infrared.”',
-      title: 'Proposed 14-asset campaign kit + 9 static ads',
-      copy: 'Offer landing page with Stripe checkout, editorial clinic blog post, 3 social posts, Google Business Offer, 3 emails, and 3 dedicated static ads per therapy.',
-      armedArtifacts: ['3 static ads / therapy', 'Landing page + Stripe', '0 posts live yet'],
-      doneTitle: 'Campaign kit approved & queued cleanly',
-      doneArtifacts: ['Landing page ready', '9 static ads queued', 'Blog & Google Offer ready'],
+      meta: 'CAMPAIGN KIT · JANUARY RECOVERY BLOCK',
+      channel: '14 ASSETS · 3 DEDICATED STATIC ADS PER PRODUCT',
+      context: '“Build our January 5-for-4 block campaign across infrared sauna, hyperbaric oxygen and deep tissue.”',
+      title: 'Adonis assembled your 14-asset campaign kit + 9 static ads',
+      copy: 'Stripe offer checkout page, clinic-illustrated blog post, 3 social posts, Google Business Offer, 3 emails, and 3 dedicated static ads per therapy in 4:5, 1:1 and 9:16.',
+      armedTags: ['3 static ads / therapy', 'Offer page + Stripe', '0 posts live yet'],
+      doneTitle: 'Campaign kit approved & materialised cleanly',
+      doneTags: ['Offer page ready', '9 static ads queued', 'Blog & Google Offer ready'],
       cta: 'Hold to approve kit',
-      doneFeedback: 'Approved — assets materialised to CMS, Content Studio & Email.',
+      doneMsg: 'Approved — assets pushed to CMS, Content Studio and Email.',
     },
     capacity: {
-      channel: 'MORNING BRIEF',
-      contextMeta: 'OPEN ROOM SLOTS · TOMORROW 14:00 & 16:00',
-      contextLine: 'Two unbooked afternoon slots matched against warm clients with unused prepaid bundle credits.',
-      title: 'Proposed fill-slot outreach (2 bundle holders)',
-      copy: 'Personalised nudges drafted for two regular clients who have 3+ sessions remaining and typically book mid-week afternoons.',
-      armedArtifacts: ['Bundle credits verified', 'Room concurrency checked', '0 nudges sent yet'],
-      doneTitle: 'Recovery nudges dispatched to 2 bundle holders',
-      doneArtifacts: ['2 tailored messages sent', 'Slots flagged pending', 'Zero overbooking risk'],
+      meta: 'OPEN ROOM SLOTS · THU 14:00 & 16:00',
+      channel: 'MORNING BRIEF · BUNDLE HOLDER MATCH',
+      context: 'Two unbooked afternoon rooms matched against regular clients holding unused prepaid block credits.',
+      title: 'Adonis drafted fill-slot invites for 2 bundle holders',
+      copy: 'Personalised check-in notes prepared for two warm clients with 3+ sessions remaining who usually book mid-week afternoons.',
+      armedTags: ['Bundle credits verified', 'Room concurrency clear', '0 nudges sent yet'],
+      doneTitle: 'Recovery invites dispatched to 2 bundle holders',
+      doneTags: ['2 tailored messages sent', 'Slots flagged pending', 'Zero overbooking risk'],
       cta: 'Hold to approve outreach',
-      doneFeedback: 'Approved — 2 warm bundle holders invited into open slots.',
+      doneMsg: 'Approved — 2 warm bundle holders invited into open slots.',
     },
     google: {
-      channel: 'GOOGLE BUSINESS',
-      contextMeta: 'SEARCH & MAPS · NATIVE OFFER POST',
-      contextLine: 'Local-intent Offer post with clinic hero photo, valid campaign dates and direct link to your offer page.',
-      title: 'Proposed Google Business Profile Offer post',
-      copy: '“January 5-Session Block — Pay for 4. Book five guided therapy sessions before 31 December and start January with your plan set.”',
-      armedArtifacts: ['4:3 clinic photo matched', 'Valid dates attached', 'Not published yet'],
+      meta: 'GOOGLE BUSINESS PROFILE · NATIVE OFFER',
+      channel: 'SEARCH & MAPS · CLINIC PHOTOGRAPH MATCHED',
+      context: 'Local-intent Offer post with architectural studio photo, valid campaign dates and direct link to your checkout offer page.',
+      title: 'Adonis prepared your Google Business Offer post',
+      copy: '“January 5-Session Recovery Block — Pay for 4. Book five guided sessions before 31 December and lock your January slots online.”',
+      armedTags: ['4:3 studio photo matched', 'Valid dates attached', 'Not published yet'],
       doneTitle: 'Published live to Google Search & Maps',
-      doneArtifacts: ['Live on Google Maps', 'Offer badge active', 'Linked to /c/ offer page'],
+      doneTags: ['Live on Google Maps', 'Offer badge active', 'Linked to /c/ offer page'],
       cta: 'Hold to publish to Google',
-      doneFeedback: 'Approved — Offer post published to Google Business Profile.',
+      doneMsg: 'Approved — native Offer post published to Google Business Profile.',
     },
   };
 
@@ -131,43 +161,48 @@
   const gateTimer = $('#hold-gate-timer');
   const gateFeedback = $('#gate-feedback');
   const gateNext = $('#gate-next-btn');
-  const gateSceneButtons = $$('[data-gate-scene]');
+  const gateThreadBtns = $$('[data-gate-scene]');
   let gateKey = 'inbox';
   let gateDone = false;
-  let holdRaf = 0;
-  let holdStart = 0;
   let holding = false;
+  let holdStart = 0;
 
-  const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
-
-  function renderArtifacts(container, items) {
-    if (!container) return;
-    container.replaceChildren(...items.map((label) => {
-      const span = document.createElement('span');
-      span.className = 'gate-artifact-tag';
-      span.textContent = label;
-      return span;
+  const setText = (sel, txt) => { const el = $(sel); if (el) el.textContent = txt; };
+  function setTags(items) {
+    const c = $('#gate-artifacts');
+    if (!c) return;
+    c.replaceChildren(...items.map((label) => {
+      const s = document.createElement('span');
+      s.className = 'os-chip';
+      s.textContent = label;
+      return s;
     }));
   }
 
-  function renderGateScene(key) {
-    if (!gateScenes[key] || !gateEl) return;
+  function renderGate(key) {
+    const sc = gateScenes[key];
+    if (!sc || !gateEl) return;
     cancelHold(false);
     gateKey = key;
     gateDone = false;
-    const sc = gateScenes[key];
     gateEl.dataset.state = 'armed';
-    gateSceneButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.gateScene === key)));
-
-    setText('#gate-status-text', 'WAITING FOR YOUR OK — NOTHING SENT');
+    gateThreadBtns.forEach((b) => {
+      const on = b.dataset.gateScene === key;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    setText('#gate-context-meta', sc.meta);
+    setText('#gate-channel', sc.channel);
+    setText('#gate-context-line', sc.context);
+    setText('#gate-proposal-title', sc.title);
+    setText('#gate-proposal-flag', '0 SENT YET');
+    setText('#gate-proposal-copy', sc.copy);
+    setText('#gate-status-text', 'WAITING FOR YOUR OK');
     $('#gate-status-dot')?.classList.remove('signal-dot--ok');
     $('#gate-status-dot')?.classList.add('signal-dot--pulse');
-    setText('#gate-channel', sc.channel);
-    setText('#gate-context-meta', sc.contextMeta);
-    setText('#gate-context-line', sc.contextLine);
-    setText('#gate-proposal-title', sc.title);
-    setText('#gate-proposal-copy', sc.copy);
-    renderArtifacts($('#gate-artifacts'), sc.armedArtifacts);
+    $('#os-top-status')?.classList.remove('is-ok');
+    setText('#os-top-status-text', 'Approval Gate: 3 ready');
+    setTags(sc.armedTags);
 
     if (gateBtn) {
       gateBtn.dataset.done = 'false';
@@ -188,16 +223,17 @@
 
   function commitGate() {
     holding = false;
-    cancelAnimationFrame(holdRaf);
     gateDone = true;
     const sc = gateScenes[gateKey];
     if (gateEl) gateEl.dataset.state = 'approved';
     setText('#gate-status-text', 'APPROVED & EXECUTED');
     $('#gate-status-dot')?.classList.remove('signal-dot--pulse');
     $('#gate-status-dot')?.classList.add('signal-dot--ok');
+    $('#os-top-status')?.classList.add('is-ok');
+    setText('#os-top-status-text', 'Approved · Executed');
     setText('#gate-proposal-title', sc.doneTitle);
-    renderArtifacts($('#gate-artifacts'), sc.doneArtifacts);
-
+    setText('#gate-proposal-flag', 'DISPATCHED');
+    setTags(sc.doneTags);
     if (gateBtn) {
       gateBtn.dataset.holding = 'false';
       gateBtn.dataset.done = 'true';
@@ -207,15 +243,14 @@
     $('#hold-gate-icon')?.setAttribute('href', '#aa-check');
     if (gateCta) gateCta.textContent = 'Approved & executed';
     if (gateTimer) gateTimer.textContent = '0.65s · DONE';
-    if (gateFeedback) gateFeedback.textContent = sc.doneFeedback;
+    if (gateFeedback) gateFeedback.textContent = sc.doneMsg;
     if (gateNext) gateNext.hidden = false;
     track('gate_approved', { scenario: gateKey });
   }
 
-  function cancelHold(showCancelledNotice = true) {
+  function cancelHold(notice = true) {
     if (!holding) return;
     holding = false;
-    cancelAnimationFrame(holdRaf);
     if (gateEl) gateEl.dataset.state = 'armed';
     if (gateBtn) {
       gateBtn.dataset.holding = 'false';
@@ -223,29 +258,14 @@
     }
     if (gateFill) gateFill.style.transform = 'scaleX(0)';
     if (gateTimer) gateTimer.textContent = '0.00s / 0.65s';
-    if (showCancelledNotice && gateFeedback) {
+    if (notice && gateFeedback) {
       gateFeedback.textContent = 'Released early — nothing executed. Hold to 0.65s to commit.';
     }
   }
 
-  function tickHold(now) {
-    if (!holding) return;
-    const elapsed = now - holdStart;
-    const ratio = Math.min(1, elapsed / GATE_DURATION_MS);
-    if (gateFill) gateFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
-    if (gateTimer) gateTimer.textContent = `${(ratio * 0.65).toFixed(2)}s / 0.65s`;
-    if (gateBtn) gateBtn.dataset.filled = ratio > 0.52 ? 'high' : 'low';
-    if (ratio >= 1) {
-      commitGate();
-      return;
-    }
-    holdRaf = requestAnimationFrame(tickHold);
-  }
-
   function startHold() {
     if (gateDone) {
-      const nextIdx = (gateOrder.indexOf(gateKey) + 1) % gateOrder.length;
-      renderGateScene(gateOrder[nextIdx]);
+      renderGate(gateOrder[(gateOrder.indexOf(gateKey) + 1) % gateOrder.length]);
       return;
     }
     if (reduced.matches || paused) {
@@ -258,7 +278,6 @@
     if (gateEl) gateEl.dataset.state = 'charging';
     if (gateBtn) gateBtn.dataset.holding = 'true';
     if (gateFeedback) gateFeedback.textContent = 'Holding Approval Gate… keep pressing to commit.';
-    holdRaf = requestAnimationFrame(tickHold);
   }
 
   if (gateBtn) {
@@ -271,367 +290,364 @@
     gateBtn.addEventListener('pointerup', () => cancelHold(true));
     gateBtn.addEventListener('pointercancel', () => cancelHold(true));
     gateBtn.addEventListener('keydown', (e) => {
-      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
-        e.preventDefault();
-        startHold();
-      }
+      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); startHold(); }
     });
     gateBtn.addEventListener('keyup', (e) => {
       if (e.key === ' ' || e.key === 'Enter') cancelHold(true);
     });
     gateBtn.addEventListener('blur', () => cancelHold(false));
   }
+  gateThreadBtns.forEach((b) => b.addEventListener('click', () => renderGate(b.dataset.gateScene)));
+  gateNext?.addEventListener('click', () => renderGate(gateOrder[(gateOrder.indexOf(gateKey) + 1) % gateOrder.length]));
 
-  gateSceneButtons.forEach((btn) => {
-    btn.addEventListener('click', () => renderGateScene(btn.dataset.gateScene));
-  });
-  gateNext?.addEventListener('click', () => {
-    const nextIdx = (gateOrder.indexOf(gateKey) + 1) % gateOrder.length;
-    renderGateScene(gateOrder[nextIdx]);
-  });
+  // ── Sticky Scroll-Driven Product Cinema ───────────────────────────────────
+  const cinemaSteps = $$('[data-cinema-step]');
+  const cinemaScenes = $$('[data-scene]');
+  const cinemaRailFill = $('#cinema-rail-fill');
+  const cinemaLabels = [
+    'CHAPTER 01 · OMNICHANNEL INBOX',
+    'CHAPTER 02 · CAMPAIGN KITS & 3 STATIC ADS',
+    'CHAPTER 03 · GOOGLE BUSINESS PROFILE',
+    'CHAPTER 04 · DIARY, BUNDLES & RECEIPTS',
+  ];
+  let activeChapter = 0;
 
-  // ── Beat 02: Operating Desk Workflow Tabs (View Transitions) ──────────────
-  const scenarios = {
-    sales: {
-      label: 'ENQUIRIES & INBOX',
-      title: ['A new enquiry.', 'A reply in your words.'],
-      description: 'Every WhatsApp, Instagram DM, Messenger and website enquiry lands in one person-centred inbox. Adonis drafts a tailored reply from their history and waits for your sign-off.',
-      steps: ['Enquiry arrives', 'Adonis drafts the reply', 'You approve in one click'],
-      heading: 'Priority enquiry',
-      status: 'Ready to approve',
-      avatar: 'JD',
-      person: 'Jamie D.',
-      meta: 'New enquiry · WhatsApp',
-      incoming: '“I’d love to try a session this week. What’s the best way to get started?”',
-      agent: 'Adonis · Enquiry response',
-      response: 'A plain, warm welcome in your business voice, a clear intro option, and one concrete next step to book.',
-      chips: ['Personalised reply', 'History included', 'Approve before send'],
+  function setChapter(idx) {
+    if (idx === activeChapter && cinemaScenes[idx]?.classList.contains('is-active')) return;
+    activeChapter = idx;
+    cinemaSteps.forEach((btn, i) => {
+      const on = i === idx;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    cinemaScenes.forEach((sc, i) => sc.classList.toggle('is-active', i === idx));
+    if (cinemaRailFill) cinemaRailFill.style.transform = `translateY(${idx * 100}%)`;
+    setText('#cinema-stage-label', cinemaLabels[idx] || '');
+    setText('#cinema-stage-count', `0${idx + 1} / 04`);
+  }
+  cinemaSteps.forEach((btn, i) => btn.addEventListener('click', () => setChapter(i)));
+
+  if ('IntersectionObserver' in window && cinemaSteps.length) {
+    const stepObs = new IntersectionObserver((entries) => {
+      entries.forEach((e) => {
+        if (e.isIntersecting) {
+          const idx = Number(e.target.dataset.cinemaStep);
+          if (!Number.isNaN(idx)) setChapter(idx);
+        }
+      });
+    }, { rootMargin: '-34% 0px -46% 0px', threshold: 0.1 });
+    cinemaSteps.forEach((s) => stepObs.observe(s));
+  }
+
+  // ── Interactive Approval Gate Boundary Switch (Bento) ─────────────────────
+  const boundaryBtns = $$('[data-boundary]');
+  const boundaryCopy = {
+    approve: {
+      inbox: 'Sending WhatsApp, Instagram DM, SMS, email or voice follow-ups',
+      campaigns: 'Publishing landing pages, blog posts, Google Offers or Meta ad spend',
+      diary: 'Moving client bookings, filling open slots or changing room rules',
+      payments: 'Putting offers on sale, emailing PDF receipts or issuing refunds',
     },
-    marketing: {
-      label: 'CAMPAIGNS & STATIC ADS',
-      title: ['One brief in.', 'A full campaign kit out.'],
-      description: 'Give Adonis a short brief and your products. It drafts the offer landing page with Stripe checkout, clinic blog post, social posts, Google Business Offer, 3 emails and 3 dedicated static ads per product.',
-      steps: ['Share the offer & products', 'Preview every asset', 'Approve to launch & schedule'],
-      heading: 'Seasonal campaign kit',
-      status: 'Assets drafted',
-      avatar: 'YOU',
-      person: 'Your campaign brief',
-      meta: 'Growth · 12+ assets + 3 static ads / product',
-      incoming: '“Build a campaign for our January 5-for-4 block across massage, hyperbaric oxygen and infrared.”',
-      agent: 'Adonis · Campaign kit',
-      response: 'Landing page with Stripe checkout, editorial clinic blog post, 3 social posts, Google Business Offer, 3 emails and 9 dedicated static ads (4:5, 1:1, 9:16) — ready for review.',
-      chips: ['Landing page + Stripe', '3 static ads / product', 'Google Offer post'],
-    },
-    operations: {
-      label: 'SCHEDULE & RETENTION',
-      title: ['What needs you today,', 'in one brief.'],
-      description: 'Open Adonis to see waiting enquiries, open room slots, recent no-shows and quiet clients — with concrete drafts ready to approve from one screen.',
-      steps: ['Open Morning Brief', 'Pick the priority card', 'Approve the recovery action'],
-      heading: 'Morning operations brief',
-      status: 'Overview ready',
-      avatar: 'YOU',
-      person: 'Daily check-in',
-      meta: 'Operations · Connected business map',
-      incoming: '“Show what needs attention today and who we should invite into open afternoon slots.”',
-      agent: 'Adonis · Morning brief',
-      response: 'Waiting enquiries ranked first, open slots paired with warm bundle holders, and personalised win-back drafts ready to approve.',
-      chips: ['Connected map', 'Open slots matched', 'One-click approve'],
-    },
-    google: {
-      label: 'GOOGLE BUSINESS & WEB',
-      title: ['Stay visible locally,', 'without extra admin.'],
-      description: 'Draft native Google Business Profile Offer posts with real clinic photography, publish blog articles to your website, and answer new Google reviews in your own voice.',
-      steps: ['Draft Offer or review reply', 'Preview on Search & Maps', 'Approve to publish live'],
-      heading: 'Google Business Profile',
-      status: 'Ready to publish',
-      avatar: 'GP',
-      person: 'Local Search & Maps',
-      meta: 'Google · Offer post + review replies',
-      incoming: '“Publish our January offer to Google Business Profile and draft replies to this week’s three new reviews.”',
-      agent: 'Adonis · Local visibility',
-      response: 'Native Google Offer post linked straight to your campaign landing page with a topic-matched clinic photo, plus three tailored review replies.',
-      chips: ['Native Google Offer', 'Clinic photo matched', 'Direct landing URL'],
+    read: {
+      inbox: 'Full person-centred thread history across WhatsApp, IG, Messenger and web',
+      campaigns: 'Active seasonal briefs, clinic photography, offer prices and ad specs',
+      diary: 'Real-time equipment concurrency, therapist rosters and open room gaps',
+      payments: 'Paid memberships, remaining session bundle credits and receipt history',
     },
   };
+  boundaryBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.boundary;
+      const data = boundaryCopy[mode];
+      if (!data) return;
+      boundaryBtns.forEach((b) => b.setAttribute('aria-selected', String(b === btn)));
+      setText('#bm-inbox', data.inbox);
+      setText('#bm-campaigns', data.campaigns);
+      setText('#bm-diary', data.diary);
+      setText('#bm-payments', data.payments);
+    });
+  });
 
-  const tabs = $$('[data-scenario]');
-  let selected = 'sales';
-  let activeTransition;
-
-  function selectScenario(key, focus = false) {
-    if (!scenarios[key]) return;
-    if (focus) tabs.find((tab) => tab.dataset.scenario === key)?.focus();
-    if (selected === key) return;
-    selected = key;
-
-    const render = () => {
-      const scene = scenarios[key];
-      tabs.forEach((tab) => {
-        const active = tab.dataset.scenario === key;
-        tab.setAttribute('aria-selected', String(active));
-        tab.tabIndex = active ? 0 : -1;
+  // ── Pointer-Illuminated Bento Spotlight ───────────────────────────────────
+  if (finePointer.matches) {
+    $$('[data-spotlight]').forEach((card) => {
+      card.addEventListener('pointermove', (e) => {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${(e.clientX - r.left).toFixed(1)}px`);
+        card.style.setProperty('--my', `${(e.clientY - r.top).toFixed(1)}px`);
       });
-      $('#workflow-panel')?.setAttribute('aria-labelledby', `tab-${key}`);
-      setText('#workflow-label', scene.label);
-      const titleEl = $('#workflow-title');
-      if (titleEl) {
-        titleEl.replaceChildren(
-          document.createTextNode(scene.title[0]),
-          document.createElement('br'),
-          document.createTextNode(scene.title[1]),
-        );
+    });
+  }
+
+  // ── Custom Raw WebGL Atmospheric Cobalt Light-Field Shader ────────────────
+  const canvas = $('#cinema-gl');
+  let gl = null;
+  let glUniforms = null;
+  let heroVisible = true;
+
+  function initWebGL() {
+    if (!canvas || reduced.matches) return;
+    try {
+      gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+    } catch { gl = null; }
+    if (!gl) return;
+
+    const vsSrc = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.0,1.0);}';
+    const fsSrc = `
+      precision mediump float;
+      uniform vec2 u_res;
+      uniform float u_time;
+      uniform vec2 u_mouse;
+      uniform float u_scroll;
+
+      float wave(vec2 uv, float freq, float speed, float shift) {
+        return sin(uv.x * freq + u_time * speed + shift) * 0.14;
       }
-      setText('#workflow-description', scene.description);
-      $('#workflow-steps')?.replaceChildren(...scene.steps.map((text, idx) => {
-        const span = document.createElement('span');
-        const marker = document.createElement('i');
-        marker.textContent = String(idx + 1);
-        span.append(marker, document.createTextNode(text));
-        return span;
-      }));
-      ['heading', 'status', 'avatar', 'person', 'meta', 'incoming', 'agent', 'response'].forEach((field) => {
-        setText(`#preview-${field}`, scene[field]);
-      });
-      $('#preview-chips')?.replaceChildren(...scene.chips.map((text) => {
-        const span = document.createElement('span');
-        span.textContent = text;
-        return span;
-      }));
+
+      void main() {
+        vec2 uv = gl_FragCoord.xy / u_res.xy;
+        vec2 p = uv - vec2(0.5 + (u_mouse.x - 0.5) * 0.12, 0.72 - u_scroll * 0.16);
+        p.x *= u_res.x / max(u_res.y, 1.0);
+
+        float r = length(p);
+        float beam1 = exp(-abs(uv.y - (0.76 + wave(uv, 3.2, 0.35, 0.0))) * 5.2);
+        float beam2 = exp(-abs(uv.y - (0.62 + wave(uv, 4.6, -0.26, 2.1))) * 6.5);
+        float halo  = exp(-r * 2.15);
+
+        vec3 base   = vec3(0.024, 0.028, 0.042);
+        vec3 cobalt = vec3(0.22, 0.45, 0.96);
+        vec3 silver = vec3(0.58, 0.74, 0.98);
+
+        vec3 col = base;
+        col += cobalt * halo * 0.34;
+        col += cobalt * beam1 * 0.15 * smoothstep(0.0, 0.65, 1.0 - abs(uv.x - 0.5) * 1.45);
+        col += silver * beam2 * 0.075 * smoothstep(0.0, 0.7, 1.0 - abs(uv.x - 0.52) * 1.5);
+
+        float vig = smoothstep(1.35, 0.2, length(uv - vec2(0.5, 0.65)));
+        col *= (0.62 + 0.38 * vig);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `;
+
+    const compile = (type, src) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null;
+    };
+    const vs = compile(gl.VERTEX_SHADER, vsSrc);
+    const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) { gl = null; return; }
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { gl = null; return; }
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, 'p');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+    glUniforms = {
+      res: gl.getUniformLocation(prog, 'u_res'),
+      time: gl.getUniformLocation(prog, 'u_time'),
+      mouse: gl.getUniformLocation(prog, 'u_mouse'),
+      scroll: gl.getUniformLocation(prog, 'u_scroll'),
+    };
+    resizeGL();
+  }
+
+  function resizeGL() {
+    if (!gl || !canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      gl.viewport(0, 0, w, h);
+    }
+  }
+
+  const heroEl = $('.hero');
+  if ('IntersectionObserver' in window && heroEl) {
+    new IntersectionObserver((entries) => {
+      heroVisible = entries[0]?.isIntersecting ?? true;
+    }, { threshold: 0.01 }).observe(heroEl);
+  }
+
+  // ── Unified Single RAF Loop (WebGL + Hold Gate + 3D Hero Scrub + iPhone Parallax) ─
+  const header = $('.site-header');
+  const progressBar = $('.reading-progress');
+  const osWindow = $('#os-window');
+  const iphoneStage = $('#iphone-stage');
+  const iphones = $$('[data-parallax]');
+
+  let mouseX = 0.5, mouseY = 0.5, smoothMX = 0.5, smoothMY = 0.5;
+  let scrollY = window.scrollY || 0;
+  let smoothScroll = scrollY;
+  let docHeight = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+  let iphoneTop = 0;
+
+  function cacheLayout() {
+    docHeight = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    if (iphoneStage) {
+      const r = iphoneStage.getBoundingClientRect();
+      iphoneTop = r.top + window.scrollY;
+    }
+    resizeGL();
+  }
+
+  window.addEventListener('scroll', () => { scrollY = window.scrollY || 0; }, { passive: true });
+  window.addEventListener('resize', cacheLayout, { passive: true });
+  if (finePointer.matches) {
+    window.addEventListener('pointermove', (e) => {
+      mouseX = e.clientX / Math.max(1, window.innerWidth);
+      mouseY = e.clientY / Math.max(1, window.innerHeight);
+    }, { passive: true });
+  }
+
+  initWebGL();
+  cacheLayout();
+  applyMotion();
+  motionBtn?.addEventListener('click', () => { paused = !paused; applyMotion(); });
+  reduced.addEventListener('change', () => { paused = reduced.matches; applyMotion(); });
+
+  function tick(now) {
+    smoothScroll += (scrollY - smoothScroll) * 0.14;
+    smoothMX += (mouseX - smoothMX) * 0.06;
+    smoothMY += (mouseY - smoothMY) * 0.06;
+
+    // Header chrome & reading progress
+    if (header) header.classList.toggle('is-scrolled', scrollY > 14);
+    if (progressBar) {
+      const pct = Math.max(0, Math.min(1, scrollY / docHeight));
+      progressBar.style.transform = `scaleX(${pct.toFixed(4)})`;
+    }
+
+    // Hold-to-Approve progress inside the same loop
+    if (holding) {
+      const ratio = Math.min(1, (now - holdStart) / GATE_MS);
+      if (gateFill) gateFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      if (gateTimer) gateTimer.textContent = `${(ratio * 0.65).toFixed(2)}s / 0.65s`;
+      if (gateBtn) gateBtn.dataset.filled = ratio > 0.52 ? 'high' : 'low';
+      if (ratio >= 1) commitGate();
+    }
+
+    if (!paused && !reduced.matches) {
+      // 3D perspective scrub on the Hero Adonis OS Window (10.5deg -> 0deg)
+      if (osWindow && window.innerWidth > 900) {
+        const p = Math.max(0, Math.min(1, smoothScroll / 380));
+        const rx = (1 - p) * 10.5;
+        const sc = 0.955 + p * 0.045;
+        osWindow.style.transform = `rotateX(${rx.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
+      } else if (osWindow) {
+        osWindow.style.transform = '';
+      }
+
+      // Subtle Z-depth scroll parallax on side iPhones
+      if (iphoneStage && window.innerWidth > 900) {
+        const rel = (smoothScroll + window.innerHeight * 0.5 - iphoneTop) / window.innerHeight;
+        const clamped = Math.max(-1, Math.min(1, rel));
+        iphones.forEach((phone) => {
+          const amt = Number(phone.dataset.parallax) || 0;
+          if (amt !== 0) phone.style.transform = `translate3d(0, ${(clamped * amt).toFixed(1)}px, 0)`;
+        });
+      }
+
+      // GPU WebGL light field (only when hero is visible)
+      if (gl && glUniforms && heroVisible) {
+        gl.uniform2f(glUniforms.res, canvas.width, canvas.height);
+        gl.uniform1f(glUniforms.time, now * 0.001);
+        gl.uniform2f(glUniforms.mouse, smoothMX, smoothMY);
+        gl.uniform1f(glUniforms.scroll, Math.min(1, smoothScroll / 700));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+    }
+
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  // ── Demo Dialog & /api/site-demo-lead Submission ──────────────────────────
+  const dialog = $('#demo-dialog');
+  const form = $('#demo-form');
+  const successEl = $('.demo-success');
+  const formError = $('#form-error');
+  const sourceInput = $('#demo-source');
+  let opener = null;
+
+  function openDialog(trigger) {
+    if (!dialog) return;
+    opener = trigger || document.activeElement;
+    if (sourceInput && trigger?.dataset?.source) sourceInput.value = trigger.dataset.source;
+    if (formError) { formError.hidden = true; formError.textContent = ''; }
+    if (form) form.hidden = false;
+    if (successEl) successEl.hidden = true;
+    document.documentElement.classList.add('adonis-dialog-open');
+    dialog.showModal();
+    $('#demo-name')?.focus();
+    track('demo_dialog_open', { source: sourceInput?.value || 'unknown' });
+  }
+
+  function closeDialog() {
+    if (!dialog?.open) return;
+    dialog.close();
+  }
+
+  dialog?.addEventListener('close', () => {
+    document.documentElement.classList.remove('adonis-dialog-open');
+    if (opener && typeof opener.focus === 'function') opener.focus();
+  });
+  dialog?.addEventListener('click', (e) => { if (e.target === dialog) closeDialog(); });
+  $$('[data-close]').forEach((b) => b.addEventListener('click', closeDialog));
+  $$('[data-demo]').forEach((el) => {
+    el.addEventListener('click', (e) => { e.preventDefault(); openDialog(el); });
+  });
+
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!formError) return;
+    formError.hidden = true;
+
+    const fd = new FormData(form);
+    const payload = {
+      name: String(fd.get('name') || '').trim(),
+      email: String(fd.get('email') || '').trim(),
+      business: String(fd.get('business') || '').trim(),
+      notes: String(fd.get('notes') || '').trim(),
+      source: String(fd.get('source') || 'hero'),
+      website: String(fd.get('website') || ''),
     };
 
-    if (document.startViewTransition && !paused) {
-      activeTransition?.skipTransition();
-      activeTransition = document.startViewTransition(render);
-      activeTransition.finished.catch(() => {});
-    } else {
-      render();
+    if (!payload.name || !payload.email || !payload.email.includes('@')) {
+      formError.textContent = 'Please enter your name and a valid work email.';
+      formError.hidden = false;
+      return;
     }
-    track('workflow_view', { workflow: key });
-  }
 
-  tabs.forEach((tab, index) => {
-    tab.addEventListener('click', () => selectScenario(tab.dataset.scenario));
-    tab.addEventListener('keydown', (event) => {
-      let next;
-      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % tabs.length;
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + tabs.length) % tabs.length;
-      if (event.key === 'Home') next = 0;
-      if (event.key === 'End') next = tabs.length - 1;
-      if (next !== undefined) {
-        event.preventDefault();
-        selectScenario(tabs[next].dataset.scenario, true);
-      }
-    });
-  });
+    const submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
 
-  // ── Beat 05: Interactive Context Map Boundary Inspector ───────────────────
-  const nodeData = {
-    inbox: {
-      code: 'NODE · 01',
-      name: 'Inbox & enquiries',
-      reads: 'Unread WhatsApp, Instagram DMs, Messenger threads, emails, lead pipeline stage and client visit history.',
-      writes: 'Sending any WhatsApp, DM or email reply, moving pipeline stages, or logging follow-up outcomes.',
-    },
-    campaigns: {
-      code: 'NODE · 02',
-      name: 'Campaign kits & static ads',
-      reads: 'Past campaign results, ROAS, page views, email open rates, Meta ad insights and active offers.',
-      writes: 'Approving campaign assets, generating 3 static ads per product, launching campaigns, or changing Meta budgets.',
-    },
-    calendar: {
-      code: 'NODE · 03',
-      name: 'Calendar & rooms',
-      reads: 'Today’s diary, group timetables, treatment room concurrency, staff rotas, open gaps and recent no-shows.',
-      writes: 'Creating or rescheduling bookings, inviting clients into open slots, or updating treatment availability.',
-    },
-    clients: {
-      code: 'NODE · 04',
-      name: 'Clients & programmes',
-      reads: 'Active memberships, prepaid session balances, workout and nutrition programmes, InBody scans and quiet members.',
-      writes: 'Assigning new programmes, sending win-back nudges, or updating client notes and tags.',
-    },
-    web: {
-      code: 'NODE · 05',
-      name: 'Website & Google Business',
-      reads: 'Published pages, clinic photo library, Google Search & Maps metrics, Search Console queries and customer reviews.',
-      writes: 'Publishing clinic blog articles, posting Google Business Offers, editing website copy, or posting review replies.',
-    },
-    payments: {
-      code: 'NODE · 06',
-      name: 'Payments & receipts',
-      reads: 'Collected revenue, Stripe checkouts, gift voucher balances, client payment history and receipt delivery status.',
-      writes: 'Emailing sequential PDF receipts, putting campaign offers on sale, or issuing desk sales and refunds.',
-    },
-  };
-
-  const nodeButtons = $$('[data-node]');
-  nodeButtons.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const info = nodeData[btn.dataset.node];
-      if (!info) return;
-      nodeButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-      setText('#boundary-code', info.code);
-      setText('#boundary-name', info.name);
-      setText('#boundary-reads', info.reads);
-      setText('#boundary-writes', info.writes);
-    });
-  });
-
-  // ── Subtle Clamped Magnetic Pull on Primary CTAs (Desktop Fine Pointer) ───
-  if (finePointer.matches) {
-    $$('[data-magnetic]').forEach((el) => {
-      el.addEventListener('pointermove', (e) => {
-        if (paused || reduced.matches) return;
-        const r = el.getBoundingClientRect();
-        const x = Math.max(-6, Math.min(6, (e.clientX - (r.left + r.width / 2)) * 0.14));
-        const y = Math.max(-4, Math.min(4, (e.clientY - (r.top + r.height / 2)) * 0.18));
-        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-      }, { passive: true });
-      el.addEventListener('pointerleave', () => {
-        el.style.transform = '';
-      });
-    });
-  }
-
-  // ── Native Dialogs + Real /api/site-demo-lead Submission ──────────────────
-  const demo = $('#demo-dialog');
-  const privacy = $('#privacy-dialog');
-  const form = $('#demo-form');
-  const heroForm = $('#hero-preview-form');
-  let submissionPending = false;
-  let entrySource = 'direct';
-  let lastTrigger = null;
-
-  function syncScrollLock() {
-    document.documentElement.classList.toggle('adonis-dialog-open', !!root.querySelector('dialog[open]'));
-  }
-
-  function openDemoDialog(source, prefillBusiness = '', triggerEl = null) {
-    if (!demo) return;
-    lastTrigger = triggerEl || document.activeElement;
-    entrySource = source || 'unknown';
-    const bizInput = $('#demo-business');
-    if (bizInput && prefillBusiness.trim()) bizInput.value = prefillBusiness.trim();
-    demo.showModal();
-    syncScrollLock();
-    track('demo_open', { source: entrySource });
-  }
-
-  heroForm?.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const val = $('#hero-business-input')?.value || '';
-    const submitBtn = heroForm.querySelector('[data-source="hero"]');
-    openDemoDialog('hero', val, submitBtn);
-  });
-
-  $$('[data-demo]').forEach((link) => {
-    link.addEventListener('click', (event) => {
-      event.preventDefault();
-      openDemoDialog(link.dataset.source || 'unknown', '', link);
-    });
-  });
-
-  $$('[data-privacy]').forEach((link) => {
-    link.addEventListener('click', (event) => {
-      event.preventDefault();
-      privacy?.showModal();
-      syncScrollLock();
-    });
-  });
-
-  $$('dialog').forEach((dialog) => {
-    dialog.querySelectorAll('[data-close]').forEach((button) => {
-      button.addEventListener('click', () => dialog.close());
-    });
-    dialog.addEventListener('close', () => {
-      syncScrollLock();
-      if (dialog === demo && lastTrigger && typeof lastTrigger.focus === 'function') {
-        lastTrigger.focus();
-      }
-    });
-    dialog.addEventListener('click', (event) => {
-      const box = dialog.getBoundingClientRect();
-      if (
-        event.target === dialog &&
-        (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)
-      ) {
-        dialog.close();
-      }
-    });
-  });
-
-  form?.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    if (submissionPending || !form.reportValidity()) return;
-    submissionPending = true;
-    const button = form.querySelector('button[type="submit"]');
-    const error = $('#form-error');
-    const status = $('.form-status');
-    error.hidden = true;
-    button.disabled = true;
-    button.querySelector('span').textContent = 'Sending your request…';
-    status.textContent = 'Sending your request…';
-    form.setAttribute('aria-busy', 'true');
-    const fields = Object.fromEntries(new FormData(form).entries());
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
     try {
-      const response = await fetch('/api/site-demo-lead', {
+      const res = await fetch('/api/site-demo-lead', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(fields),
-        signal: controller.signal,
+        body: JSON.stringify(payload),
       });
-      const data = await response.json().catch(() => null);
-      if (!response.ok || !data?.ok) {
-        throw new Error(
-          response.status === 429
-            ? 'You’ve made a few requests recently. Please wait 10 minutes, then try again.'
-            : 'We couldn’t save your request. Your details are still here — please try again in a moment.',
-        );
-      }
-      $('.demo-form-view').hidden = true;
-      const success = $('.demo-success');
-      success.hidden = false;
-      demo.setAttribute('aria-labelledby', 'demo-success-title');
-      success.querySelector('h2').id = 'demo-success-title';
-      if (demo.open) success.focus();
-      form.reset();
-      track('demo_request_success', { source: entrySource });
-    } catch (err) {
-      error.textContent = err.name === 'AbortError'
-        ? 'The connection took too long. Your request may have arrived; please wait a moment before trying again.'
-        : err.message || 'Unable to connect. Please check your connection and try again.';
-      error.hidden = false;
-      if (demo.open) error.focus();
-      track('demo_request_error', { source: entrySource });
+      if (!res.ok) throw new Error('Request failed');
+      form.hidden = true;
+      if (successEl) successEl.hidden = false;
+      track('demo_submitted', { source: payload.source });
+    } catch {
+      formError.textContent = 'Could not send right now — please try again or email hello@adonisagent.ie.';
+      formError.hidden = false;
     } finally {
-      clearTimeout(timeout);
-      submissionPending = false;
-      button.disabled = false;
-      button.querySelector('span').textContent = 'Request my demo';
-      status.textContent = '';
-      form.removeAttribute('aria-busy');
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
-
-  // ── Scroll Header & Reading Progress (Single Passive RAF) ─────────────────
-  const progress = $('.reading-progress');
-  const header = $('.site-header');
-  let scrollFrame = 0;
-  function updateScroll() {
-    scrollFrame = 0;
-    const max = document.documentElement.scrollHeight - window.innerHeight;
-    header?.classList.toggle('is-scrolled', window.scrollY > 36);
-    if (progress) {
-      progress.style.transform = `scaleX(${max > 0 ? Math.min(1, window.scrollY / max) : 0})`;
-    }
-  }
-  window.addEventListener('scroll', () => {
-    if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScroll);
-  }, { passive: true });
-  window.addEventListener('resize', () => {
-    if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScroll);
-  }, { passive: true });
-  updateScroll();
 })();

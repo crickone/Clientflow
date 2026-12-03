@@ -22,7 +22,13 @@ for (const [source, target] of [
 
 copyFileSync(resolve(here, '../../brand/favicon.svg'), join(assets, 'favicon.svg'));
 copyFileSync(join(assets, 'favicon.svg'), join(output, 'assets/favicon.svg'));
-for (const assetName of ['og-image.png', 'og-image.svg']) {
+for (const assetName of [
+  'og-image.png',
+  'og-image.svg',
+  'studio-recovery.webp',
+  'studio-gym.webp',
+  'studio-clinic.webp',
+]) {
   try {
     copyFileSync(join(assets, assetName), join(output, 'assets', assetName));
   } catch {

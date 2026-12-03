@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ADONIS — The operating system for gyms, studios and clinics</title>
-  <meta name="description" content="Bookings, memberships, omnichannel inbox, campaign kits, 3 static ads per product, Google Business posts, websites and your branded client app in one workspace — with Adonis preparing every action until you approve.">
-  <meta name="theme-color" content="#0B0C0E">
+  <title>Adonis — The operating system for gyms, studios and clinics</title>
+  <meta name="description" content="Bookings, memberships, omnichannel inbox, full campaign kits with 3 static ads per product, Google Business posts, websites and your branded client app in one workspace — with Adonis preparing every action until you approve.">
+  <meta name="theme-color" content="#06070A">
   <link rel="canonical" href="https://www.adonisagent.ie/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="ADONIS — Run the rooms. Approve the rest.">
+  <meta property="og:title" content="Adonis — Run the rooms. Approve the rest.">
   <meta property="og:description" content="The operating system for gyms, recovery studios and clinics. Adonis prepares every daily task — nothing sends, books or spends until you approve.">
   <meta property="og:url" content="https://www.adonisagent.ie/">
   <meta property="og:image" content="https://www.adonisagent.ie/sites/adonisagent/assets/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="ADONIS — Run the rooms. Approve the rest. Operating system for gyms, studios and clinics.">
+  <meta property="og:image:alt" content="Adonis — Run the rooms. Approve the rest. Operating system for gyms, studios and clinics.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="ADONIS — Run the rooms. Approve the rest.">
+  <meta name="twitter:title" content="Adonis — Run the rooms. Approve the rest.">
   <meta name="twitter:description" content="The operating system for gyms, recovery studios and clinics with an explicit human Approval Gate.">
   <meta name="twitter:image" content="https://www.adonisagent.ie/sites/adonisagent/assets/og-image.png">
   <link rel="icon" href="/sites/adonisagent/assets/favicon.svg" type="image/svg+xml">
@@ -40,16 +40,18 @@
 
   <header class="site-header">
     <div class="container header-inner">
-      <a class="wordmark" href="#home" aria-label="ADONIS home">
+      <a class="wordmark" href="#home" aria-label="Adonis home">
         <svg class="aa-logo" aria-hidden="true"><use href="#aa-logo"/></svg>
       </a>
       <nav class="desktop-nav" aria-label="Main navigation">
-        <a class="nav-link" href="#platform"><span class="nav-idx">01</span> Operating desk</a>
-        <a class="nav-link" href="#capabilities"><span class="nav-idx">02</span> System</a>
-        <a class="nav-link" href="#adonis"><span class="nav-idx">03</span> Context map</a>
-        <a class="nav-link" href="#questions"><span class="nav-idx">04</span> Questions</a>
+        <a class="nav-link" href="#os-stage">Product</a>
+        <a class="nav-link" href="#cinema">Campaigns</a>
+        <a class="nav-link" href="#client-app">Client app</a>
+        <a class="nav-link" href="#spaces">Spaces</a>
+        <a class="nav-link" href="#questions">FAQ</a>
       </nav>
       <div class="header-actions">
+        <button class="motion-toggle" type="button" aria-pressed="false" title="Toggle ambient motion">Pause motion</button>
         <a class="header-cta" href="#demo" data-demo data-source="navigation">
           Request a demo
           <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
@@ -59,578 +61,807 @@
         </button>
       </div>
     </div>
-    <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile navigation" hidden>
-      <a href="#platform">01 · Operating desk</a>
-      <a href="#capabilities">02 · System</a>
-      <a href="#adonis">03 · Context map</a>
-      <a href="#questions">04 · Questions</a>
+    <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile navigation" hidden>
+      <a href="#os-stage">Product</a>
+      <a href="#cinema">Campaigns &amp; Google</a>
+      <a href="#client-app">Client app</a>
+      <a href="#spaces">Built for physical spaces</a>
+      <a href="#questions">Questions</a>
       <a href="#demo" data-demo data-source="mobile-navigation">Request a demo</a>
     </nav>
   </header>
 
   <main id="main">
-    <!-- ── Beat 01: Opening Architectural Frame + Signature Approval Gate ── -->
+    <!-- ── ACT 01: MONUMENTAL HERO + WEBGL LIGHT FIELD + 3D PERSPECTIVE ADONIS OS ── -->
     <section class="hero" id="home" aria-labelledby="hero-heading">
-      <div class="telemetry-rail">
-        <div class="container telemetry-inner">
-          <div class="telemetry-group">
-            <span class="signal-dot signal-dot--pulse" aria-hidden="true"></span>
-            <span class="mono-label">ADONIS OS · GYMS · STUDIOS · CLINICS</span>
-          </div>
-          <span class="mono-label telemetry-mid">VANTAIGE LIMITED · IRELAND</span>
-          <div class="telemetry-group">
-            <span class="mono-label">APPROVAL GATE: ARMED</span>
-            <span class="telemetry-sep" aria-hidden="true">|</span>
-            <button class="motion-toggle" type="button" aria-pressed="false">Pause motion</button>
-          </div>
-        </div>
-      </div>
+      <canvas class="hero-gl" id="cinema-gl" aria-hidden="true"></canvas>
+      <div class="hero-scrim" aria-hidden="true"></div>
 
-      <div class="container hero-grid">
-        <div class="hero-copy">
-          <div>
-            <span class="mono-label">00 / OPERATING SYSTEM FOR PHYSICAL BUSINESSES</span>
-            <h1 id="hero-heading" class="hero-headline">
-              Run the rooms.<span class="dim">Approve the rest.</span>
-            </h1>
-            <p class="hero-lede">
-              Bookings, memberships, omnichannel inbox, full campaign kits, three dedicated static ads per product, Google Business posts, websites and your branded client app in one workspace. Adonis prepares every task — nothing sends, books or spends until you approve.
-            </p>
-          </div>
-
-          <div class="hero-form-wrap">
-            <form class="hero-preview-bar" id="hero-preview-form" novalidate>
-              <label class="sr-only" for="hero-business-input">Your gym, studio or clinic name</label>
-              <input
-                id="hero-business-input"
-                name="business_preview"
-                type="text"
-                maxlength="160"
-                placeholder="Your gym, recovery studio or clinic"
-                autocomplete="organization"
-              >
-              <button type="submit" class="button button-primary" data-magnetic data-source="hero">
-                <span>Request a demo</span>
-                <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-              </button>
-            </form>
-            <div class="hero-foot-meta">
-              <a class="text-link" href="#platform">
-                Inspect the operating desk
-                <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-              </a>
-              <span class="hero-note">20-minute live walkthrough · Zero automated sends without your OK</span>
-            </div>
-          </div>
+      <div class="container hero-center">
+        <div class="hero-pill">
+          <span class="signal-dot signal-dot--pulse" aria-hidden="true"></span>
+          <span>Operating system for gyms, recovery studios &amp; clinics</span>
         </div>
 
-        <!-- SIGNATURE MOMENT: Live Hold-to-Approve Operating Desk Instrument -->
-        <div class="hero-instrument" aria-label="Interactive ADONIS Approval Gate demonstration">
-          <div class="gate-console" id="hero-gate" data-state="armed">
-            <div class="gate-bar">
-              <div class="gate-bar-brand">
-                <span class="mark-chip"><svg aria-hidden="true"><use href="#aa-mark"/></svg></span>
-                <span class="mono-label" style="color: var(--ink);">APPROVAL GATE · LIVE</span>
-              </div>
-              <span class="mono-label">ILLUSTRATIVE</span>
-            </div>
+        <h1 id="hero-heading" class="hero-headline">
+          <span class="hl-solid">Run the rooms.</span>
+          <span class="hl-dim">Approve the rest.</span>
+        </h1>
 
-            <div class="gate-scenarios" role="group" aria-label="Choose a proposed Adonis action">
-              <button type="button" class="gate-scene-btn" data-gate-scene="inbox" aria-pressed="true">
-                <span class="sc-num">01</span>
-                <span class="sc-name">Inbox</span>
-              </button>
-              <button type="button" class="gate-scene-btn" data-gate-scene="campaign" aria-pressed="false">
-                <span class="sc-num">02</span>
-                <span class="sc-name">Campaign</span>
-              </button>
-              <button type="button" class="gate-scene-btn" data-gate-scene="capacity" aria-pressed="false">
-                <span class="sc-num">03</span>
-                <span class="sc-name">Slots</span>
-              </button>
-              <button type="button" class="gate-scene-btn" data-gate-scene="google" aria-pressed="false">
-                <span class="sc-num">04</span>
-                <span class="sc-name">Google</span>
-              </button>
-            </div>
+        <p class="hero-lede">
+          Bookings, memberships, omnichannel inbox, full campaign kits with three static ads per product, Google Business posts, websites and your branded client app — with Adonis preparing every task until you approve.
+        </p>
 
-            <div class="gate-body">
-              <div class="gate-status-row">
-                <span class="gate-status-badge" id="gate-status-badge">
-                  <span class="signal-dot signal-dot--pulse" id="gate-status-dot" aria-hidden="true"></span>
-                  <span id="gate-status-text">WAITING FOR YOUR OK — NOTHING SENT</span>
-                </span>
-                <span class="mono-label" id="gate-channel">WHATSAPP</span>
-              </div>
-
-              <div class="gate-context">
-                <span class="gate-context-meta" id="gate-context-meta">INCOMING ENQUIRY · JAMIE D.</span>
-                <p class="gate-context-line" id="gate-context-line">“I’d love to book an intro session this week. What times do you have?”</p>
-              </div>
-
-              <div class="gate-proposal">
-                <div class="gate-proposal-title" id="gate-proposal-title">Proposed WhatsApp reply in your voice</div>
-                <p class="gate-proposal-copy" id="gate-proposal-copy">“Hi Jamie, we have a guided beginner slot open tomorrow at 18:00 or Friday at 09:30. Want me to hold either one for you?”</p>
-                <div class="gate-artifacts" id="gate-artifacts">
-                  <span class="gate-artifact-tag">Client history linked</span>
-                  <span class="gate-artifact-tag">Live diary checked</span>
-                  <span class="gate-artifact-tag">0 messages sent yet</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="gate-control-zone">
-              <button
-                type="button"
-                class="hold-gate-btn"
-                id="hold-gate-btn"
-                data-holding="false"
-                data-done="false"
-                aria-describedby="gate-feedback"
-              >
-                <span class="hold-gate-fill" id="hold-gate-fill" aria-hidden="true"></span>
-                <span class="hold-gate-label" id="hold-gate-label">
-                  <svg aria-hidden="true"><use id="hold-gate-icon" href="#aa-lock"/></svg>
-                  <span id="hold-gate-cta">Hold to approve &amp; send</span>
-                </span>
-                <span class="hold-gate-timer" id="hold-gate-timer">0.00s / 0.65s</span>
-              </button>
-
-              <div class="gate-feedback-row">
-                <p class="gate-feedback" id="gate-feedback" role="status" aria-live="polite">
-                  Press and hold (or Space) — release early to cancel.
-                </p>
-                <button type="button" class="gate-next-btn" id="gate-next-btn" hidden>
-                  <span>Next action</span>
-                  <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── Beat 02: The Live Operating Desk (Sticky 4/8 Architectural Split) ── -->
-    <section class="platform-section section-pad" id="platform" aria-labelledby="platform-heading">
-      <div class="container">
-        <div class="section-bar">
-          <span class="mono-label">01 / OPERATING DESK</span>
-          <span class="mono-label">ONE TEAMMATE · FOUR DAILY WORKFLOWS</span>
-        </div>
-
-        <div class="desk-grid">
-          <div class="desk-rail" data-reveal>
-            <div>
-              <h2 id="platform-heading" class="section-title">
-                One teammate across<br><span class="muted">every daily workflow.</span>
-              </h2>
-              <p class="section-intro">
-                Adonis reads your real clients, diary, payments, campaigns and messages, prepares the finished artifact, and waits for your sign-off before anything touches a customer.
-              </p>
-            </div>
-
-            <div class="scenario-nav" role="tablist" aria-label="Explore a workflow">
-              <button type="button" role="tab" id="tab-sales" aria-selected="true" aria-controls="workflow-panel" data-scenario="sales">
-                <span class="tab-number">01</span>
-                <span class="tab-label">Answer an enquiry</span>
-                <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-              </button>
-              <button type="button" role="tab" id="tab-marketing" aria-selected="false" aria-controls="workflow-panel" tabindex="-1" data-scenario="marketing">
-                <span class="tab-number">02</span>
-                <span class="tab-label">Build a campaign kit</span>
-                <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-              </button>
-              <button type="button" role="tab" id="tab-operations" aria-selected="false" aria-controls="workflow-panel" tabindex="-1" data-scenario="operations">
-                <span class="tab-number">03</span>
-                <span class="tab-label">Run the morning brief</span>
-                <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-              </button>
-              <button type="button" role="tab" id="tab-google" aria-selected="false" aria-controls="workflow-panel" tabindex="-1" data-scenario="google">
-                <span class="tab-number">04</span>
-                <span class="tab-label">Publish to Google &amp; web</span>
-                <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-              </button>
-            </div>
-          </div>
-
-          <div id="workflow-panel" class="workflow-panel" role="tabpanel" aria-labelledby="tab-sales" tabindex="0" data-reveal>
-            <div class="workflow-panel-head">
-              <span class="mono-label" id="workflow-label">ENQUIRIES &amp; INBOX</span>
-              <h3 id="workflow-title">A new enquiry.<br>A reply in your words.</h3>
-              <p id="workflow-description">Every WhatsApp, Instagram DM, Messenger and website enquiry lands in one person-centred inbox. Adonis drafts a tailored reply from their history and waits for your approval.</p>
-            </div>
-
-            <div class="workflow-steps" id="workflow-steps">
-              <span><i>1</i> Enquiry arrives</span>
-              <span><i>2</i> Adonis drafts the reply</span>
-              <span><i>3</i> You approve in one click</span>
-            </div>
-
-            <div class="product-window" id="product-window">
-              <div class="window-bar">
-                <span class="mono-label">ADONIS WORKSPACE</span>
-                <span class="mono-label">ILLUSTRATIVE PREVIEW</span>
-              </div>
-
-              <div class="window-heading">
-                <strong id="preview-heading">Priority enquiry</strong>
-                <span class="status-pill"><span class="signal-dot" aria-hidden="true"></span> <span id="preview-status">Ready to approve</span></span>
-              </div>
-
-              <div class="preview-message">
-                <div class="avatar" id="preview-avatar">JD</div>
-                <div>
-                  <strong id="preview-person">Jamie D.</strong>
-                  <span id="preview-meta">New enquiry · WhatsApp</span>
-                </div>
-                <span class="message-time">Just now</span>
-              </div>
-
-              <p class="incoming-message" id="preview-incoming">“I’d love to try a session this week. What’s the best way to get started?”</p>
-
-              <div class="agent-response">
-                <div class="agent-response-label">
-                  <svg aria-hidden="true"><use href="#aa-mark"/></svg>
-                  <span id="preview-agent">Adonis · Enquiry response</span>
-                  <span class="badge-muted">PROPOSED ACTION</span>
-                </div>
-                <p id="preview-response">A plain, warm welcome in your business voice, a clear intro option, and one concrete next step to book.</p>
-                <div class="preview-chips" id="preview-chips">
-                  <span>Personalised reply</span>
-                  <span>History included</span>
-                  <span>Approve before send</span>
-                </div>
-              </div>
-
-              <div class="approval-line">
-                <span class="approval-line-check">
-                  <svg aria-hidden="true"><use href="#aa-check"/></svg>
-                  <span>Nothing sends, books or publishes until you approve it.</span>
-                </span>
-                <a href="#demo" class="text-link" data-demo data-source="workflow">
-                  See it on your workflows
-                  <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── Beat 03: Warm Alabaster Architectural Inversion (Manifesto) ────── -->
-    <section class="manifesto-band" aria-labelledby="manifesto-heading">
-      <div class="container">
-        <div class="section-bar">
-          <span class="mono-label">02 / WHY WE BUILT IT</span>
-          <span class="mono-label">DESIGNED FOR REAL OPERATORS</span>
-        </div>
-
-        <h2 id="manifesto-heading" class="manifesto-headline" data-reveal>
-          You didn’t start a business to spend your life <span class="soft">running software.</span>
-        </h2>
-
-        <div class="manifesto-sub-row" data-reveal>
-          <p class="manifesto-sub">
-            The admin still has to happen — replying fast, filling open rooms, launching seasonal offers, keeping Google fresh, collecting payments. It should not mean stitching five tabs together at nine at night.
-          </p>
-        </div>
-
-        <div class="truth-strip" data-reveal>
-          <article class="truth-cell">
-            <span class="mono-label">T.01 / ISOLATED BY DESIGN</span>
-            <h3>Dedicated database per business</h3>
-            <p>Every gym, recovery studio and clinic runs on its own separated database — clean client histories, clean receipts, zero cross-tenant bleed.</p>
-          </article>
-          <article class="truth-cell">
-            <span class="mono-label">T.02 / ONE AI TEAMMATE</span>
-            <h3>One context across every tool</h3>
-            <p>Adonis reads your real diary, client bundles, inbox, campaigns and website directly. No hand-offs between disconnected bots or third-party glue.</p>
-          </article>
-          <article class="truth-cell">
-            <span class="mono-label">T.03 / HUMAN APPROVAL GATE</span>
-            <h3>Zero silent outbound actions</h3>
-            <p>Every message, booking edit, campaign publish and Meta ad launch presents an explicit approval card first. Edit, pause or cancel in one click.</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── Beat 04: Exposed 1px System Matrix ─────────────────────────────── -->
-    <section class="capabilities-section section-pad" id="capabilities" aria-labelledby="capabilities-heading">
-      <div class="container">
-        <div class="section-bar">
-          <span class="mono-label">03 / ONE CONNECTED PLATFORM</span>
-          <span class="mono-label">SIX INTEGRATED MODULES</span>
-        </div>
-
-        <div class="section-heading" data-reveal>
-          <h2 id="capabilities-heading" class="section-title">
-            Everything your business runs on,<br><span class="muted">under one login.</span>
-          </h2>
-          <p>Built from the ground up for physical studios, gyms and clinics — not bolted together from generic templates.</p>
-        </div>
-
-        <div class="matrix-grid" data-reveal>
-          <article class="matrix-cell">
-            <div class="matrix-head">
-              <span class="mono-label">INBOX &amp; VOICE</span>
-              <span class="matrix-code">M.01</span>
-            </div>
-            <h3>Every message in one person-centred thread.</h3>
-            <p>WhatsApp, Instagram DMs, Facebook Messenger, email and automated outbound voice follow-up grouped per client — never scattered across staff phones.</p>
-          </article>
-
-          <article class="matrix-cell">
-            <div class="matrix-head">
-              <span class="mono-label">CAMPAIGN KITS &amp; ADS</span>
-              <span class="matrix-code">M.02</span>
-            </div>
-            <h3>Full kits plus 3 dedicated static ads per product.</h3>
-            <p>One brief builds your offer landing page with Stripe checkout, clinic blog post, social posts, 3 emails, video script, and 3 distinct static ads per product in 4:5, 1:1 and 9:16.</p>
-          </article>
-
-          <article class="matrix-cell">
-            <div class="matrix-head">
-              <span class="mono-label">GOOGLE &amp; LOCAL SEO</span>
-              <span class="matrix-code">M.03</span>
-            </div>
-            <h3>Google Business offers, reviews and live site pages.</h3>
-            <p>Publish native Google Business Profile Offer posts with real clinic photography linked straight to your campaign page, plus review replies and Search Console metrics.</p>
-          </article>
-
-          <article class="matrix-cell">
-            <div class="matrix-head">
-              <span class="mono-label">SCHEDULE &amp; ROTAS</span>
-              <span class="matrix-code">M.04</span>
-            </div>
-            <h3>Room rules, group timetables and staff staffing.</h3>
-            <p>Configure concurrency for chambers, saunas and treatment rooms, manage group classes and waitlists, and match open slots with warm bundle holders.</p>
-          </article>
-
-          <article class="matrix-cell">
-            <div class="matrix-head">
-              <span class="mono-label">COMMERCE &amp; LEDGER</span>
-              <span class="matrix-code">M.05</span>
-            </div>
-            <h3>Stripe checkout, bundles, vouchers and receipts.</h3>
-            <p>Sell session blocks, memberships and digital gift vouchers online or at the desk, with a full business payment history, CSV exports and sequential PDF receipts.</p>
-          </article>
-
-          <article class="matrix-cell">
-            <div class="matrix-head">
-              <span class="mono-label">BRANDED CLIENT APP</span>
-              <span class="matrix-code">M.06</span>
-            </div>
-            <h3>Your members’ own iOS and Android app.</h3>
-            <p>Installable under your brand for class and treatment bookings, coach workout programmes, nutrition plans, daily habits, InBody scans and wearable syncs.</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── Beat 05: One Teammate Interactive Context Map ──────────────────── -->
-    <section class="adonis-section section-pad" id="adonis" aria-labelledby="adonis-heading">
-      <div class="container">
-        <div class="section-bar">
-          <span class="mono-label">04 / ARCHITECTURE &amp; CONTROL</span>
-          <span class="mono-label">INSPECT READ VS. APPROVAL BOUNDARIES</span>
-        </div>
-
-        <div class="context-grid">
-          <div class="context-intro" data-reveal>
-            <h2 id="adonis-heading" class="section-title">
-              One AI teammate.<br><span class="muted">Full context. Explicit gate.</span>
-            </h2>
-            <p class="section-intro">
-              Select any operational area to see what Adonis reads freely from your live business map and which actions always stop at your Approval Gate.
-            </p>
-
-            <div class="boundary-card" id="boundary-card" aria-live="polite">
-              <div class="boundary-head">
-                <strong id="boundary-name">Inbox &amp; enquiries</strong>
-                <span class="mono-label" id="boundary-code">NODE · 01</span>
-              </div>
-              <div class="boundary-rows">
-                <div class="boundary-row">
-                  <span class="boundary-tag">READS FREELY (LIVE CONTEXT)</span>
-                  <p id="boundary-reads">Unread WhatsApp, Instagram DMs, Messenger threads, emails, lead pipeline stage and client visit history.</p>
-                </div>
-                <div class="boundary-row">
-                  <span class="boundary-tag boundary-tag--gated">REQUIRES YOUR APPROVAL GATE</span>
-                  <p id="boundary-writes">Sending any WhatsApp, DM or email reply, moving pipeline stages, or logging follow-up outcomes.</p>
-                </div>
-              </div>
-            </div>
-
-            <a class="text-link" href="#demo" data-demo data-source="agents">
-              Walk through Adonis on your real data
-              <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-            </a>
-          </div>
-
-          <div class="context-stage" data-reveal>
-            <div class="context-core-bar">
-              <div class="context-core-id">
-                <span class="mark-chip mark-chip--lg"><svg aria-hidden="true"><use href="#aa-mark"/></svg></span>
-                <div>
-                  <strong>Adonis Core</strong>
-                  <span>Connected to six live operational surfaces</span>
-                </div>
-              </div>
-              <span class="status-pill"><span class="signal-dot" aria-hidden="true"></span> Approval Gate On</span>
-            </div>
-
-            <div class="node-grid" role="group" aria-label="Select a connected business surface">
-              <button type="button" class="node-btn" data-node="inbox" aria-pressed="true">
-                <div class="node-btn-top">
-                  <strong>Inbox &amp; enquiries</strong>
-                  <span class="mono-label">01</span>
-                </div>
-                <p>WhatsApp, Instagram DMs, Messenger &amp; email grouped by person.</p>
-              </button>
-
-              <button type="button" class="node-btn" data-node="campaigns" aria-pressed="false">
-                <div class="node-btn-top">
-                  <strong>Campaign kits &amp; ads</strong>
-                  <span class="mono-label">02</span>
-                </div>
-                <p>Landing pages, 3 static ads per product, emails and Meta ad drafts.</p>
-              </button>
-
-              <button type="button" class="node-btn" data-node="calendar" aria-pressed="false">
-                <div class="node-btn-top">
-                  <strong>Calendar &amp; rooms</strong>
-                  <span class="mono-label">03</span>
-                </div>
-                <p>Appointments, classes, equipment concurrency, no-shows and gaps.</p>
-              </button>
-
-              <button type="button" class="node-btn" data-node="clients" aria-pressed="false">
-                <div class="node-btn-top">
-                  <strong>Clients &amp; programmes</strong>
-                  <span class="mono-label">04</span>
-                </div>
-                <p>Active bundles, quiet members, workouts, nutrition and InBody logs.</p>
-              </button>
-
-              <button type="button" class="node-btn" data-node="web" aria-pressed="false">
-                <div class="node-btn-top">
-                  <strong>Website &amp; Google</strong>
-                  <span class="mono-label">05</span>
-                </div>
-                <p>CMS pages, clinic blog posts, Google Business offers and review replies.</p>
-              </button>
-
-              <button type="button" class="node-btn" data-node="payments" aria-pressed="false">
-                <div class="node-btn-top">
-                  <strong>Payments &amp; receipts</strong>
-                  <span class="mono-label">06</span>
-                </div>
-                <p>Stripe checkouts, vouchers, memberships and sequential PDF receipts.</p>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── Beat 06: Walkthrough Spine + Questions ─────────────────────────── -->
-    <section class="onboarding-section section-pad" aria-labelledby="onboarding-heading">
-      <div class="container">
-        <div class="section-bar">
-          <span class="mono-label">05 / GETTING STARTED</span>
-          <span class="mono-label">TWENTY MINUTES · NO SLIDE DECK</span>
-        </div>
-
-        <div class="section-heading" data-reveal>
-          <h2 id="onboarding-heading" class="section-title">
-            A 20-minute walkthrough,<br><span class="muted">on your real workflows.</span>
-          </h2>
-          <p>We open the live workspace against the exact booking, inbox and marketing tasks your team handles every week.</p>
-        </div>
-
-        <div class="spine-rows" data-reveal>
-          <article class="spine-row">
-            <span class="spine-num">STEP 01</span>
-            <h3>Tell us how you run today.</h3>
-            <p>Where enquiries stall, which disconnected tools you want to retire, and what you want Adonis preparing first.</p>
-          </article>
-          <article class="spine-row">
-            <span class="spine-num">STEP 02</span>
-            <h3>Walk through the live product.</h3>
-            <p>Twenty minutes inside ADONIS across bookings, inbox, full campaign kits, static ads, receipts and your branded client app.</p>
-          </article>
-          <article class="spine-row">
-            <span class="spine-num">STEP 03</span>
-            <h3>Migrate cleanly with a real person.</h3>
-            <p>Guided client and GoHighLevel pipeline imports, Stripe connection, Google Business linking and launch support.</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="faq-section section-pad" id="questions" aria-labelledby="faq-heading">
-      <div class="container">
-        <div class="section-bar">
-          <span class="mono-label">06 / BEFORE YOU BOOK</span>
-          <span class="mono-label">PLAIN ANSWERS</span>
-        </div>
-
-        <div class="faq-grid">
-          <div data-reveal>
-            <h2 id="faq-heading" class="section-title">
-              Questions we<br><span class="muted">get asked.</span>
-            </h2>
-          </div>
-
-          <div class="faq-list" data-reveal>
-            <details>
-              <summary>Is ADONIS right for my business?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
-              <p>It is built specifically for gyms, fitness studios, recovery centres and wellness clinics. The 20-minute walkthrough tests it directly against your booking, inbox and marketing workflows.</p>
-            </details>
-            <details>
-              <summary>How much control do I have over Adonis?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
-              <p>Adonis drafts the work and presents an explicit approval card showing exactly what will send, book, publish or spend. Nothing executes until an admin approves it, and you can edit or cancel any proposal.</p>
-            </details>
-            <details>
-              <summary>Can I bring my existing clients and pipelines?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
-              <p>Yes. ADONIS includes client, contact and GoHighLevel importers plus hands-on onboarding so you migrate without losing active leads or visit history.</p>
-            </details>
-            <details>
-              <summary>What does it cost?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
-              <p>We walk through monthly plans, included modules and any optional usage-based channels (AI voice, bulk email) transparently during the walkthrough so you know the exact figure upfront.</p>
-            </details>
-            <details>
-              <summary>What happens when I request a demo?<svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
-              <p>Leave your name and email, and optionally your business name. We email you directly to arrange a 20-minute walkthrough. Submitting the form does not create an account or sign you up to a newsletter.</p>
-            </details>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── Beat 07: Monumental Closing Invitation ─────────────────────────── -->
-    <section class="closing-section" id="demo" aria-labelledby="closing-heading">
-      <svg class="closing-watermark" aria-hidden="true"><use href="#aa-logo"/></svg>
-      <div class="container closing-inner">
-        <div data-reveal>
-          <span class="mono-label">07 / REQUEST A WALKTHROUGH</span>
-          <h2 id="closing-heading" class="closing-headline">
-            See ADONIS on<br><span class="muted">your business.</span>
-          </h2>
-        </div>
-
-        <div class="closing-action-col" data-reveal>
-          <p class="closing-description">Twenty minutes in the live workspace, on your real workflows, with a real person.</p>
-          <a href="#demo" class="button button-primary" data-magnetic data-demo data-source="closing">
+        <div class="hero-cta-row">
+          <a href="#demo" class="btn btn-primary" data-demo data-source="hero">
             <span>Request a demo</span>
             <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
           </a>
-          <span class="closing-note">Requesting a demo does not create an account.</span>
-          <noscript><p class="noscript-note">Please enable JavaScript to submit the demo request form.</p></noscript>
+          <a href="#os-stage" class="btn btn-glass">
+            <span>Explore live workspace</span>
+          </a>
         </div>
+
+        <div class="hero-meta-strip">
+          <span>20-minute live walkthrough</span>
+          <span class="meta-dot" aria-hidden="true"></span>
+          <span>Dedicated database per business</span>
+          <span class="meta-dot" aria-hidden="true"></span>
+          <span>Zero outbound actions without your OK</span>
+        </div>
+      </div>
+
+      <!-- 3D Perspective-Lit Interactive Adonis OS Window (scroll-scrubs rotateX 11deg -> 0deg) -->
+      <div class="container os-perspective-wrap" id="os-stage">
+        <div class="os-ambient-glow" aria-hidden="true"></div>
+        <div class="os-window" id="os-window">
+          <div class="os-topbar">
+            <div class="os-dots" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <div class="os-address">
+              <svg class="os-mini-mark" aria-hidden="true"><use href="#aa-mark"/></svg>
+              <span>app.adonisagent.ie</span>
+              <span class="os-sep">/</span>
+              <span id="os-breadcrumb">inbox</span>
+            </div>
+            <div class="os-status-pill" id="os-top-status">
+              <span class="signal-dot signal-dot--pulse" id="os-top-dot" aria-hidden="true"></span>
+              <span id="os-top-status-text">Approval Gate: 3 ready</span>
+            </div>
+          </div>
+
+          <div class="os-shell">
+            <aside class="os-sidebar" aria-label="Workspace modules">
+              <div class="os-tenant-chip">
+                <div class="os-tenant-icon" aria-hidden="true">OR</div>
+                <div>
+                  <div class="os-tenant-name">Optimal Recovery</div>
+                  <div class="os-tenant-loc">Studio &amp; Clinic · Clonmel</div>
+                </div>
+              </div>
+
+              <div class="os-nav-group" role="tablist" aria-label="Interactive product preview views">
+                <button type="button" class="os-nav-btn" role="tab" id="os-tab-inbox" aria-selected="true" aria-controls="os-panel-inbox" data-os-view="inbox">
+                  <span class="os-nav-label">Inbox &amp; Approval Gate</span>
+                  <span class="os-badge os-badge--accent">3</span>
+                </button>
+                <button type="button" class="os-nav-btn" role="tab" id="os-tab-campaigns" aria-selected="false" aria-controls="os-panel-campaigns" data-os-view="campaigns">
+                  <span class="os-nav-label">Campaign kits &amp; ads</span>
+                  <span class="os-badge">9 ads</span>
+                </button>
+                <button type="button" class="os-nav-btn" role="tab" id="os-tab-diary" aria-selected="false" aria-controls="os-panel-diary" data-os-view="diary">
+                  <span class="os-nav-label">Room diary</span>
+                  <span class="os-badge">2 open</span>
+                </button>
+                <button type="button" class="os-nav-btn" role="tab" id="os-tab-payments" aria-selected="false" aria-controls="os-panel-payments" data-os-view="payments">
+                  <span class="os-nav-label">Payments &amp; receipts</span>
+                  <span class="os-badge">€4.8k</span>
+                </button>
+              </div>
+
+              <div class="os-sidebar-foot">
+                <span class="os-live-tag">Illustrative live OS preview</span>
+              </div>
+            </aside>
+
+            <div class="os-content">
+              <!-- VIEW 1: INBOX + LIVE HOLD-TO-APPROVE GATE -->
+              <div class="os-panel" id="os-panel-inbox" role="tabpanel" aria-labelledby="os-tab-inbox">
+                <div class="os-inbox-grid">
+                  <div class="os-thread-list" aria-label="Recent enquiries">
+                    <div class="os-pane-head">
+                      <span>Unified inbox</span>
+                      <span class="mono-dim">4 active</span>
+                    </div>
+                    <button type="button" class="os-thread-item is-active" data-gate-scene="inbox" aria-pressed="true">
+                      <div class="os-avatar">JD</div>
+                      <div class="os-thread-copy">
+                        <div class="os-thread-top"><strong>Jamie Dunne</strong><span>2m</span></div>
+                        <div class="os-thread-ch">WhatsApp · Intro session</div>
+                      </div>
+                    </button>
+                    <button type="button" class="os-thread-item" data-gate-scene="campaign" aria-pressed="false">
+                      <div class="os-avatar os-avatar--cobalt">AK</div>
+                      <div class="os-thread-copy">
+                        <div class="os-thread-top"><strong>Campaign kit ready</strong><span>8m</span></div>
+                        <div class="os-thread-ch">January 5-for-4 · 9 static ads</div>
+                      </div>
+                    </button>
+                    <button type="button" class="os-thread-item" data-gate-scene="capacity" aria-pressed="false">
+                      <div class="os-avatar">CM</div>
+                      <div class="os-thread-copy">
+                        <div class="os-thread-top"><strong>Open slot outreach</strong><span>19m</span></div>
+                        <div class="os-thread-ch">Thu 14:00 &amp; 16:00 · 2 matches</div>
+                      </div>
+                    </button>
+                    <button type="button" class="os-thread-item" data-gate-scene="google" aria-pressed="false">
+                      <div class="os-avatar os-avatar--emerald">GB</div>
+                      <div class="os-thread-copy">
+                        <div class="os-thread-top"><strong>Google Business Offer</strong><span>34m</span></div>
+                        <div class="os-thread-ch">Search &amp; Maps · Ready</div>
+                      </div>
+                    </button>
+                  </div>
+
+                  <div class="os-chat-stage" id="hero-gate" data-state="armed">
+                    <div class="os-chat-head">
+                      <div>
+                        <div class="os-chat-title" id="gate-context-meta">INCOMING ENQUIRY · JAMIE DUNNE</div>
+                        <div class="os-chat-sub" id="gate-channel">WHATSAPP · PERSON-CENTRED THREAD</div>
+                      </div>
+                      <span class="os-gate-pill" id="gate-status-badge">
+                        <span class="signal-dot signal-dot--pulse" id="gate-status-dot" aria-hidden="true"></span>
+                        <span id="gate-status-text">WAITING FOR YOUR OK</span>
+                      </span>
+                    </div>
+
+                    <div class="os-chat-feed">
+                      <div class="os-msg os-msg--in">
+                        <span class="os-msg-who">Client message</span>
+                        <p id="gate-context-line">“I’d love to book a recovery block this week — do you have an infrared or hyperbaric slot Thursday evening?”</p>
+                      </div>
+
+                      <div class="os-proposal-card">
+                        <div class="os-proposal-head">
+                          <span class="os-proposal-brand">
+                            <svg aria-hidden="true"><use href="#aa-mark"/></svg>
+                            <span id="gate-proposal-title">Adonis prepared your WhatsApp reply</span>
+                          </span>
+                          <span class="os-proposal-flag" id="gate-proposal-flag">0 SENT YET</span>
+                        </div>
+                        <p class="os-proposal-body" id="gate-proposal-copy">“Hi Jamie, we have the Infrared Suite open Thursday at 18:00 and a Hyperbaric slot Friday at 09:30. You still have 3 credits on your block — want me to lock Thursday in?”</p>
+                        <div class="os-tag-row" id="gate-artifacts">
+                          <span class="os-chip">Bundle credits: 3 left</span>
+                          <span class="os-chip">Live room diary checked</span>
+                          <span class="os-chip">Nothing sent yet</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="os-gate-footer">
+                      <button
+                        type="button"
+                        class="hold-gate-btn"
+                        id="hold-gate-btn"
+                        data-holding="false"
+                        data-done="false"
+                        aria-describedby="gate-feedback"
+                      >
+                        <span class="hold-gate-fill" id="hold-gate-fill" aria-hidden="true"></span>
+                        <span class="hold-gate-label">
+                          <svg aria-hidden="true"><use id="hold-gate-icon" href="#aa-lock"/></svg>
+                          <span id="hold-gate-cta">Hold to approve &amp; send</span>
+                        </span>
+                        <span class="hold-gate-timer" id="hold-gate-timer">0.00s / 0.65s</span>
+                      </button>
+
+                      <div class="gate-feedback-row">
+                        <p class="gate-feedback" id="gate-feedback" role="status" aria-live="polite">
+                          Press and hold (or Space) — release early to cancel.
+                        </p>
+                        <button type="button" class="gate-next-btn" id="gate-next-btn" hidden>
+                          <span>Next item</span>
+                          <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="os-context-rail">
+                    <div class="os-pane-head"><span>Live context</span></div>
+                    <div class="os-kv">
+                      <span>Active bundle</span>
+                      <strong>5-Session Recovery · 3 left</strong>
+                    </div>
+                    <div class="os-kv">
+                      <span>Room availability</span>
+                      <strong class="text-ok">Thu 18:00 · Infrared Open</strong>
+                    </div>
+                    <div class="os-kv">
+                      <span>Last visit</span>
+                      <strong>Contrast Suite · 11d ago</strong>
+                    </div>
+                    <div class="os-kv">
+                      <span>Receipts issued</span>
+                      <strong>R-00118 · Paid online</strong>
+                    </div>
+                    <div class="os-kv">
+                      <span>Approval boundary</span>
+                      <strong>Human sign-off required</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- VIEW 2: CAMPAIGN KIT + 3 BESPOKE PHOTOGRAPHIC STATIC ADS PER PRODUCT -->
+              <div class="os-panel" id="os-panel-campaigns" role="tabpanel" aria-labelledby="os-tab-campaigns" hidden>
+                <div class="os-camp-head">
+                  <div>
+                    <div class="os-chat-title">JANUARY RECOVERY BLOCK · 5 FOR 4 OFFER</div>
+                    <div class="os-chat-sub">14 campaign assets · 3 dedicated static ads per therapy · distinct from organic social</div>
+                  </div>
+                  <span class="os-status-tag os-status-tag--ok">Ready to approve</span>
+                </div>
+
+                <div class="os-ads-trio">
+                  <figure class="ad-card ad-card--45">
+                    <img src="/sites/adonisagent/assets/studio-recovery.webp" alt="Luxury cedar infrared sauna and basalt cold plunge recovery studio" width="880" height="1100" loading="lazy" decoding="async">
+                    <div class="ad-scrim"></div>
+                    <div class="ad-top"><span>4:5 FEED AD</span><span>V1 · CONTRAST</span></div>
+                    <figcaption class="ad-bottom">
+                      <span class="ad-pill">5 SESSIONS · PAY FOR 4</span>
+                      <strong>Reset in January. Book five guided recovery sessions before Dec 31.</strong>
+                    </figcaption>
+                  </figure>
+
+                  <figure class="ad-card ad-card--11">
+                    <img src="/sites/adonisagent/assets/studio-gym.webp" alt="Dark architectural strength and conditioning training studio" width="880" height="1100" loading="lazy" decoding="async">
+                    <div class="ad-scrim"></div>
+                    <div class="ad-top"><span>1:1 SQUARE AD</span><span>V2 · PERFORMANCE</span></div>
+                    <figcaption class="ad-bottom">
+                      <span class="ad-pill">STRENGTH + RECOVERY</span>
+                      <strong>Train harder. Recover faster. Lock your January block online.</strong>
+                    </figcaption>
+                  </figure>
+
+                  <figure class="ad-card ad-card--916">
+                    <img src="/sites/adonisagent/assets/studio-clinic.webp" alt="Contemporary wellness clinic treatment suite" width="880" height="1100" loading="lazy" decoding="async">
+                    <div class="ad-scrim"></div>
+                    <div class="ad-top"><span>9:16 STORY AD</span><span>V3 · CLINIC</span></div>
+                    <figcaption class="ad-bottom">
+                      <span class="ad-pill">LIMITED DECEMBER OFFER</span>
+                      <strong>Five guided clinic sessions in the diary before New Year.</strong>
+                    </figcaption>
+                  </figure>
+                </div>
+
+                <div class="os-camp-strip">
+                  <div class="os-mini-card">
+                    <span class="mono-dim">OFFER PAGE + STRIPE</span>
+                    <strong>/c/january-recovery-block · Checkout armed</strong>
+                  </div>
+                  <div class="os-mini-card">
+                    <span class="mono-dim">EDITORIAL BLOG POST</span>
+                    <strong>Headline, tagline &amp; clinic hero photography</strong>
+                  </div>
+                  <div class="os-mini-card">
+                    <span class="mono-dim">GOOGLE BUSINESS OFFER</span>
+                    <strong>Native Search &amp; Maps Offer card · 4:3 photo</strong>
+                  </div>
+                </div>
+              </div>
+
+              <!-- VIEW 3: MULTI-ROOM CONCURRENCY DIARY -->
+              <div class="os-panel" id="os-panel-diary" role="tabpanel" aria-labelledby="os-tab-diary" hidden>
+                <div class="os-camp-head">
+                  <div>
+                    <div class="os-chat-title">THURSDAY · LIVE ROOM &amp; EQUIPMENT CONCURRENCY</div>
+                    <div class="os-chat-sub">4 physical spaces · zero double-bookings · 2 warm bundle matches queued</div>
+                  </div>
+                  <span class="os-status-tag">91% room utilisation</span>
+                </div>
+
+                <div class="diary-board">
+                  <div class="diary-col">
+                    <div class="diary-col-head"><span>Infrared Suite</span><span class="mono-dim">1 room</span></div>
+                    <div class="diary-slot diary-slot--booked"><span>09:30</span><strong>Laura Guthrie</strong><em>Bundle 4/5</em></div>
+                    <div class="diary-slot diary-slot--booked"><span>11:30</span><strong>Daniel Fitzgibbon</strong><em>Paid online</em></div>
+                    <div class="diary-slot diary-slot--open"><span>14:00</span><strong>Open · 2 matches</strong><em>Approve nudge</em></div>
+                    <div class="diary-slot diary-slot--booked"><span>18:00</span><strong>Hold for Jamie D.</strong><em>Pending OK</em></div>
+                  </div>
+                  <div class="diary-col">
+                    <div class="diary-col-head"><span>Hyperbaric Chamber</span><span class="mono-dim">1 unit</span></div>
+                    <div class="diary-slot diary-slot--booked"><span>09:00</span><strong>Edward Hayes</strong><em>5-Block</em></div>
+                    <div class="diary-slot diary-slot--booked"><span>11:00</span><strong>Megan Raggett</strong><em>Member</em></div>
+                    <div class="diary-slot diary-slot--booked"><span>14:00</span><strong>Sean Murphy</strong><em>Paid online</em></div>
+                    <div class="diary-slot diary-slot--open"><span>16:00</span><strong>Open · 1 match</strong><em>Approve nudge</em></div>
+                  </div>
+                  <div class="diary-col">
+                    <div class="diary-col-head"><span>Treatment Room 1</span><span class="mono-dim">Therapist</span></div>
+                    <div class="diary-slot diary-slot--booked"><span>10:00</span><strong>Deep Tissue · Sarah</strong><em>Bundle 2/5</em></div>
+                    <div class="diary-slot diary-slot--booked"><span>12:00</span><strong>Lymphatic · Claire</strong><em>Paid online</em></div>
+                    <div class="diary-slot diary-slot--booked"><span>15:00</span><strong>Sports Rehab · Tom</strong><em>Voucher</em></div>
+                    <div class="diary-slot diary-slot--booked"><span>17:00</span><strong>Assessment · Aoife</strong><em>New client</em></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- VIEW 4: PAYMENTS & SEQUENTIAL RECEIPTS -->
+              <div class="os-panel" id="os-panel-payments" role="tabpanel" aria-labelledby="os-tab-payments" hidden>
+                <div class="pay-kpis">
+                  <div class="pay-kpi"><span>Net collected (30d)</span><strong>€4,820.00</strong><em>Stripe + Desk</em></div>
+                  <div class="pay-kpi"><span>Transactions</span><strong>42</strong><em>Zero unlinked sales</em></div>
+                  <div class="pay-kpi"><span>Receipts issued</span><strong>42 / 42</strong><em>Sequential PDF</em></div>
+                  <div class="pay-kpi"><span>Auto-email receipts</span><strong class="text-ok">Active</strong><em>Client portal synced</em></div>
+                </div>
+                <div class="pay-table">
+                  <div class="pay-row pay-row--head"><span>Client</span><span>Item</span><span>Amount</span><span>Receipt</span></div>
+                  <div class="pay-row"><strong>Laura Guthrie</strong><span>January Block: Infrared (5)</span><span>€240.00</span><span class="pay-pill">R-00146 · PDF</span></div>
+                  <div class="pay-row"><strong>Edward Hayes</strong><span>Hyperbaric Single Session</span><span>€64.00</span><span class="pay-pill">R-00145 · PDF</span></div>
+                  <div class="pay-row"><strong>Daniel Fitzgibbon</strong><span>Digital Gift Voucher</span><span>€150.00</span><span class="pay-pill">R-00144 · PDF</span></div>
+                  <div class="pay-row"><strong>Megan Raggett</strong><span>Deep Tissue + Contrast</span><span>€96.00</span><span class="pay-pill">R-00143 · PDF</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── ACT 02: STICKY SCROLL-DRIVEN PRODUCT CINEMA (4 LIVING CHAPTERS) ── -->
+    <section class="cinema-section" id="cinema" aria-labelledby="cinema-heading">
+      <div class="container">
+        <div class="section-intro" data-reveal>
+          <span class="eyebrow">01 / ONE OPERATING SYSTEM</span>
+          <h2 id="cinema-heading" class="section-h2">
+            Every channel your business runs on.<br>
+            <span class="muted">Choreographed in one glass workspace.</span>
+          </h2>
+        </div>
+
+        <div class="cinema-grid">
+          <div class="cinema-chapters">
+            <div class="cinema-rail" aria-hidden="true"><div class="cinema-rail-fill" id="cinema-rail-fill"></div></div>
+
+            <button type="button" class="cinema-step is-active" data-cinema-step="0" aria-pressed="true">
+              <span class="step-idx">01 / INBOX &amp; VOICE</span>
+              <h3>Every WhatsApp, DM and call in one person-centred thread.</h3>
+              <p>Adonis checks live room availability, active bundles and past notes, then drafts a tailored reply in your voice — waiting at your Approval Gate until you confirm.</p>
+            </button>
+
+            <button type="button" class="cinema-step" data-cinema-step="1" aria-pressed="false">
+              <span class="step-idx">02 / CAMPAIGN KITS &amp; STATIC ADS</span>
+              <h3>One brief builds your landing page, blog and 3 dedicated static ads per product.</h3>
+              <p>Static ads are built cleanly in 4:5, 1:1 and 9:16 with real photography — never recycled organic posts — alongside a Stripe offer page and clinic-illustrated blog post.</p>
+            </button>
+
+            <button type="button" class="cinema-step" data-cinema-step="2" aria-pressed="false">
+              <span class="step-idx">03 / GOOGLE BUSINESS &amp; LOCAL SEARCH</span>
+              <h3>Publish native Google Business Offer posts straight from your campaign.</h3>
+              <p>Keep Search and Maps fresh with topic-matched clinic photography, valid offer dates, direct links to your campaign checkout page, and drafted review replies.</p>
+            </button>
+
+            <button type="button" class="cinema-step" data-cinema-step="3" aria-pressed="false">
+              <span class="step-idx">04 / DIARY, BUNDLES &amp; RECEIPTS</span>
+              <h3>Room concurrency, prepaid session blocks and sequential PDF receipts.</h3>
+              <p>Sell online via Stripe or at the desk, match open slots with warm bundle holders, and issue sequential numbered receipts automatically to every client.</p>
+            </button>
+          </div>
+
+          <div class="cinema-sticky">
+            <div class="cinema-stage" id="cinema-stage" data-active="0">
+              <div class="cinema-stage-bar">
+                <span class="mono-dim" id="cinema-stage-label">CHAPTER 01 · OMNICHANNEL INBOX</span>
+                <span class="cinema-counter" id="cinema-stage-count">01 / 04</span>
+              </div>
+
+              <!-- SCENE 0: OMNICHANNEL STACK -->
+              <div class="cinema-scene is-active" data-scene="0">
+                <div class="scene-channels">
+                  <div class="chan-pill chan-pill--wa">WhatsApp · Live</div>
+                  <div class="chan-pill chan-pill--ig">Instagram DM</div>
+                  <div class="chan-pill chan-pill--web">Website Enquiry</div>
+                  <div class="chan-pill chan-pill--voice">Outbound Voice</div>
+                </div>
+                <div class="scene-thread-card">
+                  <div class="scene-card-head">
+                    <div class="os-avatar">JD</div>
+                    <div>
+                      <strong>Jamie Dunne</strong>
+                      <span>New enquiry · WhatsApp · 14s ago</span>
+                    </div>
+                    <span class="os-status-tag">Ready to approve</span>
+                  </div>
+                  <div class="scene-quote">“Hey, I saw your January 5-for-4 recovery offer. Can I mix infrared sauna and hyperbaric sessions?”</div>
+                  <div class="scene-draft">
+                    <div class="scene-draft-head">
+                      <svg aria-hidden="true"><use href="#aa-mark"/></svg>
+                      <span>Adonis draft · Grounded in live offer rules</span>
+                    </div>
+                    <p>“Hi Jamie — the January block is five sessions of one therapy so you build real consistency, and we can talk through whether infrared or hyperbaric fits best. Free for a quick call or want me to hold Thursday at 18:00?”</p>
+                    <div class="scene-draft-actions">
+                      <span class="scene-btn-mock scene-btn-mock--primary">Approve &amp; send</span>
+                      <span class="scene-btn-mock">Edit wording</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- SCENE 1: 3 BESPOKE PHOTOGRAPHIC STATIC ADS FAN-OUT -->
+              <div class="cinema-scene" data-scene="1">
+                <div class="ad-fan">
+                  <div class="fan-card fan-card--left">
+                    <img src="/sites/adonisagent/assets/studio-gym.webp" alt="Boutique performance gym ad creative" width="880" height="1100" loading="lazy" decoding="async">
+                    <div class="ad-scrim"></div>
+                    <span class="fan-badge">1:1 SQUARE · AD 2</span>
+                    <div class="fan-copy"><strong>Build your January base.</strong><span>5 guided sessions · Pay for 4</span></div>
+                  </div>
+                  <div class="fan-card fan-card--center">
+                    <img src="/sites/adonisagent/assets/studio-recovery.webp" alt="Luxury infrared sauna and cold plunge static ad creative" width="880" height="1100" loading="lazy" decoding="async">
+                    <div class="ad-scrim"></div>
+                    <span class="fan-badge fan-badge--cobalt">4:5 FEED · AD 1</span>
+                    <div class="fan-copy"><strong>Decide in December. Start January booked.</strong><span>Infrared · Hyperbaric · Deep Tissue</span></div>
+                  </div>
+                  <div class="fan-card fan-card--right">
+                    <img src="/sites/adonisagent/assets/studio-clinic.webp" alt="Modern clinic recovery suite story ad creative" width="880" height="1100" loading="lazy" decoding="async">
+                    <div class="ad-scrim"></div>
+                    <span class="fan-badge">9:16 STORY · AD 3</span>
+                    <div class="fan-copy"><strong>Claim your 5-for-4 block.</strong><span>Book online via Stripe</span></div>
+                  </div>
+                </div>
+                <div class="scene-blog-strip">
+                  <img src="/sites/adonisagent/assets/studio-clinic.webp" alt="Clinic editorial blog hero thumbnail" width="880" height="1100" loading="lazy" decoding="async">
+                  <div>
+                    <span class="mono-dim">EDITORIAL BLOG + OFFER PAGE INCLUDED</span>
+                    <strong>Hands-on or machine therapy: choosing your January recovery block</strong>
+                  </div>
+                </div>
+              </div>
+
+              <!-- SCENE 2: LIVE GOOGLE BUSINESS PROFILE CARD -->
+              <div class="cinema-scene" data-scene="2">
+                <div class="gbp-card">
+                  <div class="gbp-top">
+                    <div class="gbp-brand-dot">G</div>
+                    <div>
+                      <strong>Optimal Recovery Studio</strong>
+                      <span>4.9 (128 reviews) · Recovery &amp; Wellness Clinic · Open until 20:00</span>
+                    </div>
+                    <span class="gbp-badge">Google Offer</span>
+                  </div>
+                  <div class="gbp-media">
+                    <img src="/sites/adonisagent/assets/studio-recovery.webp" alt="Recovery studio Google Business Profile offer photo" width="880" height="1100" loading="lazy" decoding="async">
+                    <div class="gbp-media-scrim"></div>
+                    <span class="gbp-offer-pill">OFFER · VALID 2 DEC – 31 DEC</span>
+                  </div>
+                  <div class="gbp-body">
+                    <strong>January 5-Session Recovery Block — Pay for 4</strong>
+                    <p>Choose five guided sessions of infrared sauna, hyperbaric oxygen or deep tissue massage before 31 December and lock your January slots online.</p>
+                    <div class="gbp-foot">
+                      <span class="gbp-cta">View offer on studio site</span>
+                      <span class="mono-dim">Published directly from Adonis</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- SCENE 3: DIARY + SEQUENTIAL RECEIPT -->
+              <div class="cinema-scene" data-scene="3">
+                <div class="ledger-visual">
+                  <div class="receipt-card">
+                    <div class="receipt-head">
+                      <div>
+                        <span class="mono-dim">SEQUENTIAL RECEIPT · AUTO-EMAILED</span>
+                        <strong>Receipt R-00146</strong>
+                      </div>
+                      <span class="os-status-tag os-status-tag--ok">Paid via Stripe</span>
+                    </div>
+                    <div class="receipt-line"><span>Client</span><strong>Laura Guthrie</strong></div>
+                    <div class="receipt-line"><span>Purchase</span><strong>5-Session Infrared Recovery Block</strong></div>
+                    <div class="receipt-line"><span>Method</span><strong>Card (Online Checkout)</strong></div>
+                    <div class="receipt-total"><span>Total settled</span><strong>€240.00</strong></div>
+                  </div>
+                  <div class="bundle-card">
+                    <div class="bundle-head">
+                      <span>Prepaid session balance</span>
+                      <strong>4 of 5 remaining</strong>
+                    </div>
+                    <div class="bundle-bar"><span style="width:80%"></span></div>
+                    <div class="bundle-meta">
+                      <span>Auto-deducts on check-in</span>
+                      <span>Synced to member app</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── ACT 03: BRANDED CLIENT MOBILE APP (3D TITANIUM iPHONE STAGE) ── -->
+    <section class="mobile-showcase" id="client-app" aria-labelledby="client-app-heading">
+      <div class="mobile-glow" aria-hidden="true"></div>
+      <div class="container">
+        <div class="section-intro section-intro--center" data-reveal>
+          <span class="eyebrow">02 / YOUR BRANDED CLIENT APP</span>
+          <h2 id="client-app-heading" class="section-h2">
+            Your members' own iOS &amp; Android app.<br>
+            <span class="muted">Under your logo, colours and domain.</span>
+          </h2>
+          <p class="section-lede">
+            Members book classes and recovery rooms, track coach workouts and daily habits, view InBody progress, buy gift vouchers and download every receipt — without touching a generic third-party portal.
+          </p>
+        </div>
+
+        <div class="iphone-stage" id="iphone-stage">
+          <!-- LEFT PHONE: WORKOUTS & HABITS -->
+          <div class="iphone iphone--left" data-parallax="-24">
+            <div class="iphone-notch" aria-hidden="true"></div>
+            <div class="iphone-screen">
+              <div class="ip-status"><span>09:41</span><span>5G</span></div>
+              <div class="ip-kicker">TODAY'S PROGRAMME</div>
+              <div class="ip-hero-img">
+                <img src="/sites/adonisagent/assets/studio-gym.webp" alt="Strength training workout card inside branded member app" width="880" height="1100" loading="lazy" decoding="async">
+                <div class="ip-img-scrim"></div>
+                <div class="ip-img-text"><strong>Lower Body Power</strong><span>48 min · 6 exercises</span></div>
+              </div>
+              <div class="ip-list">
+                <div class="ip-row"><span>Back Squat</span><strong>4 × 5 · 105kg</strong></div>
+                <div class="ip-row"><span>Romanian Deadlift</span><strong>3 × 8 · 85kg</strong></div>
+                <div class="ip-row"><span>Cold Plunge Post-Lift</span><strong class="text-ok">Logged</strong></div>
+              </div>
+              <div class="ip-habit">
+                <div><span>Daily habits</span><strong>6 / 7 complete</strong></div>
+                <div class="ip-bar"><span style="width:86%"></span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- CENTER FLAGSHIP PHONE: MEMBER HOME & BOOKING -->
+          <div class="iphone iphone--center" data-parallax="0">
+            <div class="iphone-notch" aria-hidden="true"></div>
+            <div class="iphone-screen">
+              <div class="ip-status"><span>09:41</span><span>5G</span></div>
+              <div class="ip-brand-bar">
+                <span class="ip-brand-name">OPTIMAL RECOVERY</span>
+                <span class="ip-member-dot">LG</span>
+              </div>
+              <div class="ip-hero-img ip-hero-img--tall">
+                <img src="/sites/adonisagent/assets/studio-recovery.webp" alt="Booked infrared sauna session inside branded client mobile app" width="880" height="1100" loading="lazy" decoding="async">
+                <div class="ip-img-scrim"></div>
+                <div class="ip-img-badge">NEXT BOOKING</div>
+                <div class="ip-img-text">
+                  <strong>Infrared Contrast Suite</strong>
+                  <span>Thursday · 18:00 · Room 2</span>
+                </div>
+              </div>
+              <div class="ip-credit-box">
+                <div class="ip-credit-top"><span>5-Session Recovery Block</span><strong>3 left</strong></div>
+                <div class="ip-bar"><span style="width:60%"></span></div>
+              </div>
+              <div class="ip-inbody">
+                <div>
+                  <span class="ip-kicker">INBODY TREND · 90D</span>
+                  <strong>Muscle +1.4kg · Fat -1.8%</strong>
+                </div>
+                <svg class="ip-sparkline" viewBox="0 0 88 28" aria-hidden="true">
+                  <path d="M2 22 L18 19 L34 20 L50 13 L68 9 L86 5" fill="none" stroke="#5B95FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+              <div class="ip-cta">Book next session</div>
+            </div>
+          </div>
+
+          <!-- RIGHT PHONE: VOUCHERS & RECEIPTS -->
+          <div class="iphone iphone--right" data-parallax="24">
+            <div class="iphone-notch" aria-hidden="true"></div>
+            <div class="iphone-screen">
+              <div class="ip-status"><span>09:41</span><span>5G</span></div>
+              <div class="ip-kicker">VOUCHERS &amp; RECEIPTS</div>
+              <div class="ip-voucher">
+                <span class="ip-voucher-tag">DIGITAL GIFT VOUCHER</span>
+                <strong>€150.00</strong>
+                <span>Contrast &amp; Recovery Suite</span>
+                <div class="ip-voucher-foot"><span>CODE · OPT-8842</span><span>ACTIVE</span></div>
+              </div>
+              <div class="ip-list">
+                <div class="ip-row"><span>R-00146 · Infrared Block</span><strong>€240 PDF</strong></div>
+                <div class="ip-row"><span>R-00129 · Deep Tissue</span><strong>€64 PDF</strong></div>
+                <div class="ip-row"><span>R-00112 · Gift Voucher</span><strong>€150 PDF</strong></div>
+              </div>
+              <div class="ip-credit-box">
+                <div class="ip-credit-top"><span>Receipts synced</span><strong class="text-ok">100% auto-issued</strong></div>
+                <div class="ip-bar"><span style="width:100%"></span></div>
+              </div>
+              <div class="ip-cta">Send a gift voucher</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── ACT 04: FULL-BLEED PHOTOGRAPHIC TRIPTYCH (PHYSICAL SPACES) ── -->
+    <section class="spaces-section" id="spaces" aria-labelledby="spaces-heading">
+      <div class="container">
+        <div class="section-intro" data-reveal>
+          <span class="eyebrow">03 / BUILT FOR PHYSICAL BUSINESSES</span>
+          <h2 id="spaces-heading" class="section-h2">
+            Engineered for rooms, equipment and real teams.<br>
+            <span class="muted">Not generic software bolted together.</span>
+          </h2>
+        </div>
+
+        <div class="spaces-grid">
+          <article class="space-card" data-reveal>
+            <div class="space-media">
+              <img src="/sites/adonisagent/assets/studio-gym.webp" alt="Boutique strength and conditioning gym interior" width="880" height="1100" loading="lazy" decoding="async">
+              <div class="space-scrim"></div>
+            </div>
+            <div class="space-body">
+              <span class="space-tag">GYMS &amp; PERFORMANCE</span>
+              <h3>Strength halls &amp; coaching clubs</h3>
+              <p>Group timetables, waitlists, recurring memberships, coach workout &amp; nutrition programmes, InBody scans and member habit streaks.</p>
+            </div>
+          </article>
+
+          <article class="space-card" data-reveal>
+            <div class="space-media">
+              <img src="/sites/adonisagent/assets/studio-recovery.webp" alt="Luxury sauna and cold plunge recovery studio interior" width="880" height="1100" loading="lazy" decoding="async">
+              <div class="space-scrim"></div>
+            </div>
+            <div class="space-body">
+              <span class="space-tag">RECOVERY &amp; CONTRAST</span>
+              <h3>Saunas, cold plunge &amp; chambers</h3>
+              <p>Strict room and machine concurrency rules, prepaid multi-session blocks, automated open-slot matching and digital gift vouchers.</p>
+            </div>
+          </article>
+
+          <article class="space-card" data-reveal>
+            <div class="space-media">
+              <img src="/sites/adonisagent/assets/studio-clinic.webp" alt="Contemporary wellness and allied health clinic treatment suite" width="880" height="1100" loading="lazy" decoding="async">
+              <div class="space-scrim"></div>
+            </div>
+            <div class="space-body">
+              <span class="space-tag">CLINICS &amp; ALLIED HEALTH</span>
+              <h3>Treatment suites &amp; private clinics</h3>
+              <p>Therapist rosters, digital intake forms, sequential numbered PDF receipts for insurance claims, Google Business offers and local SEO.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── ACT 05: POINTER-ILLUMINATED GLASS BENTO (ARCHITECTURE & CONTROL) ── -->
+    <section class="bento-section" id="architecture" aria-labelledby="arch-heading">
+      <div class="container">
+        <div class="section-intro" data-reveal>
+          <span class="eyebrow">04 / ARCHITECTURE &amp; CONTROL</span>
+          <h2 id="arch-heading" class="section-h2">
+            One AI teammate. Full live context.<br>
+            <span class="muted">Zero silent outbound actions.</span>
+          </h2>
+        </div>
+
+        <div class="bento-grid" id="bento-grid">
+          <!-- LARGE INTERACTIVE TILE: READ VS APPROVAL GATE BOUNDARY -->
+          <article class="bento-card bento-card--wide" data-spotlight>
+            <div class="bento-head">
+              <div>
+                <span class="mono-accent">EXPLICIT APPROVAL GATE</span>
+                <h3>Inspect what Adonis reads freely vs. what always stops for your OK.</h3>
+              </div>
+              <div class="boundary-switch" role="tablist" aria-label="Approval boundary filter">
+                <button type="button" class="bsw-btn" role="tab" aria-selected="true" data-boundary="approve">Requires OK</button>
+                <button type="button" class="bsw-btn" role="tab" aria-selected="false" data-boundary="read">Reads freely</button>
+              </div>
+            </div>
+            <div class="boundary-matrix" id="boundary-matrix">
+              <div class="bm-item"><span>Inbox &amp; Voice</span><strong id="bm-inbox">Sending WhatsApp, Instagram DM, SMS, email or voice follow-ups</strong></div>
+              <div class="bm-item"><span>Campaigns &amp; Ads</span><strong id="bm-campaigns">Publishing landing pages, blog posts, Google Offers or Meta ad spend</strong></div>
+              <div class="bm-item"><span>Diary &amp; Rooms</span><strong id="bm-diary">Moving client bookings, filling open slots or changing room rules</strong></div>
+              <div class="bm-item"><span>Payments &amp; Ledger</span><strong id="bm-payments">Putting offers on sale, emailing PDF receipts or issuing refunds</strong></div>
+            </div>
+          </article>
+
+          <!-- TILE 2: ISOLATED DATABASE -->
+          <article class="bento-card" data-spotlight>
+            <span class="mono-accent">ISOLATED BY DESIGN</span>
+            <h3>Dedicated database per business.</h3>
+            <p>Every studio and clinic runs on its own isolated database — clean client histories, clean receipts, zero cross-tenant bleed.</p>
+            <div class="vault-visual" aria-hidden="true">
+              <div class="vault-node"><span>Tenant A</span><em>Isolated DB</em></div>
+              <div class="vault-sep"></div>
+              <div class="vault-node vault-node--active"><span>Your Studio</span><em>Dedicated</em></div>
+              <div class="vault-sep"></div>
+              <div class="vault-node"><span>Tenant C</span><em>Isolated DB</em></div>
+            </div>
+          </article>
+
+          <!-- TILE 3: WEBSITES, CMS & SEO -->
+          <article class="bento-card" data-spotlight>
+            <span class="mono-accent">WEBSITES &amp; LOCAL SEO</span>
+            <h3>Live studio website &amp; campaign pages built in.</h3>
+            <p>Publish offer checkout pages, clinic-illustrated blog posts, Google Business posts and Search Console tracking under your own domain.</p>
+            <div class="mini-browser" aria-hidden="true">
+              <div class="mb-bar"><span></span><span></span><span></span><em>yourstudio.ie/c/january</em></div>
+              <div class="mb-body">
+                <div class="mb-pill">STRIPE LIVE</div>
+                <div class="mb-line"></div>
+                <div class="mb-line mb-line--short"></div>
+              </div>
+            </div>
+          </article>
+
+          <!-- TILE 4: GUIDED MIGRATION -->
+          <article class="bento-card bento-card--wide" data-spotlight>
+            <span class="mono-accent">GETTING STARTED</span>
+            <h3>20-minute walkthrough. Clean migration with a real person.</h3>
+            <div class="migrate-steps">
+              <div class="mig-step"><span>01</span><strong>Map your rooms &amp; tools</strong><p>We review your current diary, inbox and disconnected apps.</p></div>
+              <div class="mig-step"><span>02</span><strong>Walk the live OS</strong><p>See bookings, campaign kits, static ads, receipts and the branded app live.</p></div>
+              <div class="mig-step"><span>03</span><strong>Migrate cleanly</strong><p>Guided GoHighLevel &amp; client imports, Stripe &amp; Google Business setup.</p></div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── ACT 06: FAQ ── -->
+    <section class="faq-section" id="questions" aria-labelledby="faq-heading">
+      <div class="container faq-layout">
+        <div class="faq-intro" data-reveal>
+          <span class="eyebrow">05 / BEFORE YOU BOOK</span>
+          <h2 id="faq-heading" class="section-h2">Questions we <span class="muted">get asked.</span></h2>
+        </div>
+
+        <div class="faq-list" data-reveal>
+          <details class="faq-item">
+            <summary><span>Is Adonis right for my business?</span><svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
+            <p>If you run a gym, strength studio, recovery centre, sauna/contrast venue or allied health clinic and currently juggle separate booking, inbox, website and marketing tools, Adonis brings all of them under one roof with one AI teammate across the lot.</p>
+          </details>
+          <details class="faq-item">
+            <summary><span>How much control do I have over Adonis?</span><svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
+            <p>Complete control. Adonis prepares replies, full campaign kits, three dedicated static ads per product, Google Business Offer posts and schedule suggestions — nothing ever sends to a client, goes live on Google or spends a cent until you approve it.</p>
+          </details>
+          <details class="faq-item">
+            <summary><span>Can I bring my existing clients and pipelines?</span><svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
+            <p>Yes. We import client records, memberships, session balances and GoHighLevel pipelines with you directly — keeping your existing history intact with zero downtime.</p>
+          </details>
+          <details class="faq-item">
+            <summary><span>What does it cost?</span><svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
+            <p>Pricing is quoted cleanly on your walkthrough based on your rooms, locations and whether you include the branded iOS &amp; Android member app — no surprise per-message markups or tiered add-on traps.</p>
+          </details>
+          <details class="faq-item">
+            <summary><span>What happens when I request a demo?</span><svg aria-hidden="true"><use href="#aa-plus"/></svg></summary>
+            <p>A real person in Ireland replies to schedule a 20-minute walkthrough inside the live product against your actual booking, campaign and client workflows. Requesting a demo does not create an account.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── ACT 07: CLOSING HORIZON + MONUMENTAL WATERMARK ── -->
+    <section class="closing-section" id="demo" aria-labelledby="closing-heading">
+      <div class="closing-horizon" aria-hidden="true"></div>
+      <svg class="closing-watermark" aria-hidden="true"><use href="#aa-logo"/></svg>
+      <div class="container closing-inner" data-reveal>
+        <span class="eyebrow">06 / REQUEST A WALKTHROUGH</span>
+        <h2 id="closing-heading" class="closing-headline">
+          See Adonis on<br><span class="muted">your real business.</span>
+        </h2>
+        <p class="closing-sub">Twenty minutes inside the live workspace — your rooms, your inbox, your campaigns and your branded member app.</p>
+        <div class="closing-actions">
+          <a href="#demo" class="btn btn-primary" data-demo data-source="closing">
+            <span>Request a demo</span>
+            <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
+          </a>
+          <span class="closing-note">No slide deck · No obligation · Vantaige Limited, Ireland</span>
+        </div>
+        <noscript>
+          <p class="noscript-note">JavaScript is off — email <a href="mailto:hello@adonisagent.ie">hello@adonisagent.ie</a> to arrange your walkthrough.</p>
+        </noscript>
       </div>
     </section>
   </main>
@@ -639,94 +870,84 @@
     <div class="container">
       <div class="footer-grid">
         <div class="footer-brand">
-          <a class="wordmark" href="#home" aria-label="ADONIS home">
+          <a class="wordmark" href="#home" aria-label="Adonis home">
             <svg class="aa-logo" aria-hidden="true"><use href="#aa-logo"/></svg>
           </a>
-          <p>One operating system for gyms, recovery studios and clinics — with Adonis preparing the work until you approve.</p>
+          <p>The operating system for gyms, recovery studios and clinics — with Adonis preparing every task until you approve.</p>
         </div>
-
         <div class="footer-col">
-          <span class="mono-label">NAVIGATION</span>
-          <a href="#platform">Operating desk</a>
-          <a href="#capabilities">System modules</a>
-          <a href="#adonis">Context map</a>
-          <a href="#questions">Questions</a>
+          <span class="mono-dim">PRODUCT</span>
+          <a href="#os-stage">Live workspace</a>
+          <a href="#cinema">Campaigns &amp; Google</a>
+          <a href="#client-app">Branded client app</a>
+          <a href="#spaces">Physical spaces</a>
         </div>
-
         <div class="footer-col">
-          <span class="mono-label">LEGAL</span>
+          <span class="mono-dim">LEGAL</span>
           <a href="/privacy">Privacy policy</a>
           <a href="/data-deletion">Data deletion</a>
         </div>
-
-        <div>
-          <a href="#home" class="back-top">Back to top</a>
+        <div class="footer-col">
+          <a class="back-top" href="#home">Back to top</a>
         </div>
       </div>
-
       <div class="footer-bottom">
-        <span>© 2026 VANTAIGE LIMITED · REGISTERED IN IRELAND</span>
-        <span>ADONISAGENT.IE</span>
+        <span>© 2026 Vantaige Limited · Registered in Ireland</span>
+        <span>adonisagent.ie</span>
       </div>
     </div>
   </footer>
 
-  <!-- ── Native Walkthrough Request Dialog ───────────────────────────────── -->
-  <dialog id="demo-dialog" class="site-dialog" aria-labelledby="demo-title">
-    <button class="dialog-close" type="button" data-close aria-label="Close demo request">×</button>
-    <div class="demo-form-view">
-      <span class="mono-label">REQUEST A WALKTHROUGH</span>
-      <h2 id="demo-title">Book a twenty-minute<br><span class="muted">live walkthrough.</span></h2>
-      <p class="dialog-description">Leave your details and we will email you directly to arrange a time.</p>
-      <form id="demo-form">
-        <div class="form-field">
-          <label for="demo-name">Your name</label>
-          <input id="demo-name" name="name" autocomplete="name" required maxlength="120" placeholder="Alex Murphy">
-        </div>
-        <div class="form-field">
-          <label for="demo-email">Email address</label>
-          <input id="demo-email" name="email" type="email" autocomplete="email" required maxlength="200" placeholder="alex@yourbusiness.ie">
-        </div>
-        <div class="form-field">
-          <label for="demo-business">Business name or website <span>(optional)</span></label>
-          <input id="demo-business" name="business" autocomplete="organization" maxlength="160" placeholder="Your gym, studio or clinic">
-        </div>
+  <!-- Native Accessible Demo Request Dialog -->
+  <dialog class="site-dialog" id="demo-dialog" aria-labelledby="demo-dialog-title">
+    <div class="dialog-panel">
+      <div class="dialog-top">
+        <span class="mono-accent">LIVE WALKTHROUGH</span>
+        <button type="button" class="dialog-close" data-close aria-label="Close dialog">×</button>
+      </div>
+      <h2 id="demo-dialog-title">Request a 20-minute walkthrough</h2>
+      <p class="dialog-lede">Tell us a little about your venue and we will arrange a live look inside Adonis on your real workflows.</p>
+
+      <form class="demo-form" id="demo-form" novalidate>
         <div class="honeypot" aria-hidden="true">
-          <label for="company-website">Company website</label>
-          <input id="company-website" name="company_website" tabindex="-1" autocomplete="off">
+          <label for="demo-website">Website</label>
+          <input id="demo-website" name="website" type="text" tabindex="-1" autocomplete="off">
         </div>
-        <p id="form-error" class="form-error" role="alert" tabindex="-1" hidden></p>
-        <button class="button button-primary" type="submit">
-          <span>Request my demo</span>
+        <input type="hidden" id="demo-source" name="source" value="hero">
+
+        <div class="field">
+          <label for="demo-name">Your name</label>
+          <input id="demo-name" name="name" type="text" required autocomplete="name" placeholder="Alex Murphy">
+        </div>
+        <div class="field">
+          <label for="demo-email">Work email</label>
+          <input id="demo-email" name="email" type="email" required autocomplete="email" placeholder="alex@yourstudio.ie">
+        </div>
+        <div class="field">
+          <label for="demo-business">Gym, studio or clinic <span class="opt">(optional)</span></label>
+          <input id="demo-business" name="business" type="text" autocomplete="organization" placeholder="Optimal Recovery Studio">
+        </div>
+        <div class="field">
+          <label for="demo-notes">What would you like to see first? <span class="opt">(optional)</span></label>
+          <input id="demo-notes" name="notes" type="text" placeholder="Bookings, inbox, campaign kits or branded app">
+        </div>
+
+        <p class="form-error" id="form-error" role="alert" hidden></p>
+
+        <button type="submit" class="btn btn-primary btn-full">
+          <span>Request walkthrough</span>
           <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
         </button>
-        <p class="form-privacy">We use these details only to respond to your enquiry. <a href="#privacy" data-privacy>How we handle your information</a>.</p>
-        <p class="form-status" role="status" aria-live="polite"></p>
+        <p class="dialog-privacy">Handled by Vantaige Limited under our <a href="/privacy">privacy policy</a>.</p>
       </form>
-    </div>
-    <div class="demo-success" hidden tabindex="-1">
-      <div class="success-mark"><svg aria-hidden="true"><use href="#aa-check"/></svg></div>
-      <span class="mono-label">REQUEST RECEIVED</span>
-      <h2>Thanks. We will be in touch.</h2>
-      <p>We will email you directly to arrange a time that suits you.</p>
-      <button class="button button-primary" type="button" data-close>
-        <span>Close</span>
-        <svg aria-hidden="true"><use href="#aa-arrow"/></svg>
-      </button>
-    </div>
-  </dialog>
 
-  <dialog id="privacy-dialog" class="site-dialog privacy-dialog" aria-labelledby="privacy-title">
-    <button class="dialog-close" type="button" data-close aria-label="Close privacy information">×</button>
-    <span class="mono-label">YOUR DEMO REQUEST</span>
-    <h2 id="privacy-title">A note on privacy.</h2>
-    <p>This form asks for your name, email address and, optionally, business name. AdonisAgent stores your request in its customer relationship system so the team can respond and arrange a walkthrough.</p>
-    <p>Your details are used solely to follow up on this enquiry. This form does not sign you up to a marketing newsletter. The site uses an IP-based rate limit to prevent spam.</p>
-    <p>You can ask the team to correct or remove your enquiry details at any time.</p>
-    <button class="button button-secondary" type="button" data-close>
-      <span>Got it</span>
-      <svg aria-hidden="true"><use href="#aa-check"/></svg>
-    </button>
+      <div class="demo-success" hidden>
+        <div class="success-mark" aria-hidden="true"><svg><use href="#aa-check"/></svg></div>
+        <h3>Walkthrough request received</h3>
+        <p>Thanks — we will follow up directly by email to book a 20-minute slot on your real workflows.</p>
+        <button type="button" class="btn btn-glass" data-close>Done</button>
+      </div>
+    </div>
   </dialog>
 </div>
 <script src="assets/site.js" data-adonis-script></script>

@@ -63,7 +63,12 @@ const SITE_NAME = "AdonisAgent";
 //   kerned Geist 535 ADONIS lockup across header, footer, OG card and favicon.
 // rev 14 (2026-12-03): switch canonical wordmark lockup to 04 Title Case
 //   Product Lockup (Mark 02 + optically kerned Geist 545 Adonis).
-const MARKETING_SITE_REV = 14;
+// rev 15 (2026-12-03): Linear/Stripe dark-mode Product Cinema rebuild — live
+//   WebGL atmospheric light shader, 3D perspective-scrubbed interactive Adonis OS
+//   command center, bespoke architectural photography, 3-ad static creative
+//   showcases, live Google Business Offer preview, 3-iPhone branded client app
+//   stage, physical spaces triptych, and pointer-illuminated glass bento.
+const MARKETING_SITE_REV = 15;
 const REV_KEY = "marketing_site_rev";
 
 /**
