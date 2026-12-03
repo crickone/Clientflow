@@ -251,6 +251,61 @@ export function queuePurchase(opts: { tenantId: number; orderId: number; valueCe
   });
 }
 
+/** Keep the voucher buyer's ad context until Stripe confirms payment (consented visitors only). */
+export function rememberVoucherCheckoutContext(tenantId: number, orderId: number, ctx: AdContext): void {
+  safely(`voucher checkout ${orderId} context`, () => {
+    if (!ctx.consent) return;
+    controlSqlite
+      .prepare("INSERT OR REPLACE INTO capi_context (key, tenant_id, data, created_at) VALUES (?, ?, ?, ?)")
+      .run(`voucher-order-${tenantId}-${orderId}`, tenantId, JSON.stringify(ctx), Date.now());
+  });
+}
+
+/**
+ * A paid online gift voucher. Server-side CAPI only: the /vouchers thank-you
+ * page deliberately omits third-party scripts so the spendable gift link is
+ * never exposed, while the checkout context carries the clean /vouchers URL.
+ */
+export function queueVoucherPurchase(opts: {
+  tenantId: number;
+  siteId?: number | null;
+  orderId: number;
+  valueCents: number;
+  currency: string;
+  person: Person;
+  contentName: string;
+}): void {
+  safely(`voucher purchase ${opts.orderId}`, () => {
+    const key = `voucher-order-${opts.tenantId}-${opts.orderId}`;
+    const row = controlSqlite.prepare("SELECT data FROM capi_context WHERE key = ?").get(key) as { data: string } | undefined;
+    if (!row) return void console.log(`[capi] tenant ${opts.tenantId} voucher order ${opts.orderId}: Purchase not sent, the buyer had not accepted advertising cookies`);
+    controlSqlite.prepare("DELETE FROM capi_context WHERE key = ?").run(key);
+    const ctx = JSON.parse(row.data) as AdContext;
+    const target = pixelFor(opts.tenantId, opts.siteId);
+    if (!target || !ctx.consent) return;
+    const eventId = `voucher-order-${opts.orderId}`;
+    enqueue(
+      opts.tenantId,
+      target,
+      `voucher-purchase-${opts.tenantId}-${opts.orderId}`,
+      websiteEvent({
+        name: "Purchase",
+        eventId,
+        person: opts.person,
+        ctx,
+        custom: {
+          value: Math.round(opts.valueCents) / 100,
+          currency: opts.currency.toUpperCase(),
+          content_name: opts.contentName.slice(0, 100),
+          content_ids: ["gift-voucher"],
+          content_type: "product",
+          num_items: 1,
+        },
+      }),
+    );
+  });
+}
+
 /** A pipeline column as a conversion-lead stage: its role (booked, won, ...) when it has one, and its name. */
 export interface CrmStage {
   role?: string | null;

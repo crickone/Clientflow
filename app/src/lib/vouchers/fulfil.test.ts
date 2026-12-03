@@ -236,6 +236,50 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
     const summary = await runDispatchForTenant(tid, "http://localhost:3000");
     assert.equal(summary.vouchersSent, 0);
     assert.match(getOrder(g.id).deliveryError ?? "", /Platform email isn't configured/, "the ticker tried to send the due gift");
+
+    // Server-side Meta Conversions API Purchase on voucher fulfilment (consented buyers only, clean /vouchers URL).
+    const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
+    const capi = requireLocal("../facebook/capi") as typeof import("../facebook/capi");
+    const { sha256 } = requireLocal("../facebook/capiModel") as typeof import("../facebook/capiModel");
+    tdb.insert(schema.sites).values({ slug: "glow-vouchers-capi", name: "Glow", status: "live", metaPixelId: "24444986015179618" } as typeof schema.sites.$inferInsert).run();
+    const consentedOrder = order({ deliverTo: "buyer", recipientEmail: null });
+    capi.rememberVoucherCheckoutContext(tid, consentedOrder.id, {
+      consent: true,
+      fbp: "fb.1.1700000000.123456",
+      fbc: null,
+      ip: "203.0.113.10",
+      userAgent: "TestAgent/1.0",
+      url: "https://www.glow.ie/vouchers",
+    });
+    await fulfil.fulfilVoucherCheckout(tid, accountId, session(consentedOrder), mailer, now);
+    const capiRow = controlSqlite
+      .prepare("SELECT event_name, payload FROM capi_events WHERE event_key = ?")
+      .get(`voucher-purchase-${tid}-${consentedOrder.id}`) as { event_name: string; payload: string } | undefined;
+    assert.ok(capiRow, "consented voucher purchase queues a CAPI Purchase event");
+    assert.equal(capiRow!.event_name, "Purchase");
+    const capiPayload = JSON.parse(capiRow!.payload);
+    assert.equal(capiPayload.event_source_url, "https://www.glow.ie/vouchers", "CAPI Purchase uses clean /vouchers URL without thank-you tokens");
+    assert.equal(capiPayload.custom_data.value, 50);
+    assert.equal(capiPayload.custom_data.currency, "EUR");
+    assert.deepEqual(capiPayload.custom_data.content_ids, ["gift-voucher"]);
+    assert.deepEqual(capiPayload.user_data.em, [sha256("sean@example.ie")]);
+
+    const unconsentedOrder = order({ deliverTo: "buyer", recipientEmail: null });
+    capi.rememberVoucherCheckoutContext(tid, unconsentedOrder.id, {
+      consent: false,
+      fbp: null,
+      fbc: null,
+      ip: null,
+      userAgent: null,
+      url: "https://www.glow.ie/vouchers",
+    });
+    await fulfil.fulfilVoucherCheckout(tid, accountId, session(unconsentedOrder), mailer, now);
+    const unconsentedRow = controlSqlite
+      .prepare("SELECT id FROM capi_events WHERE event_key = ?")
+      .get(`voucher-purchase-${tid}-${unconsentedOrder.id}`);
+    assert.equal(unconsentedRow, undefined, "unconsented voucher buyer queues no CAPI Purchase");
+    controlSqlite.prepare("DELETE FROM capi_events WHERE tenant_id = ?").run(tid);
+    controlSqlite.prepare("DELETE FROM capi_context WHERE tenant_id = ?").run(tid);
   });
 
   console.log("vouchers fulfil: one voucher per payment, delivery, refunds, webhook routing; all passed");

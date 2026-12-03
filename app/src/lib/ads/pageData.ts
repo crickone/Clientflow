@@ -17,6 +17,9 @@ import { findApprovedLandingAsset } from "@/lib/campaigns/plan";
 import { listOffersForCampaign } from "@/lib/offers/store";
 import { ACCESS_PARAM, getOfferAccessKey } from "@/lib/offers/access";
 import { adVersionImages, listAdCreatives } from "@/lib/ads/creatives";
+import { listSites } from "@/lib/cms/sites";
+import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
+import { getStoreSettings, storeFlagOn } from "@/lib/vouchers/store";
 
 /**
  * What the builder needs: the tenant's ad accounts, the Content Studio designs
@@ -135,4 +138,19 @@ export async function offerPagesForAds(): Promise<BuilderOfferPage[]> {
     out.push({ campaignId: c.id, name: c.name, url: key ? `${url}${url.includes("?") ? "&" : "?"}${ACCESS_PARAM}=${encodeURIComponent(key)}` : url });
   }
   return out;
+}
+
+/**
+ * The business's live online gift voucher store (/vouchers on its custom
+ * domain) when the store is enabled and connected to Stripe — a first-class
+ * destination for Sales ads measured by the Meta Pixel + Conversions API.
+ */
+export async function voucherStoreUrlForAds(tenantId: number): Promise<string | null> {
+  if (!storeFlagOn(tenantId)) return null;
+  if (!getStoreSettings().enabled) return null;
+  if (!canTakePayments(getStripeConnection(tenantId))) return null;
+  const allSites = await listSites();
+  const site = allSites.find((s) => s.status === "live" && s.primaryHost) ?? allSites.find((s) => s.primaryHost);
+  if (!site?.primaryHost) return null;
+  return `https://${site.primaryHost}/vouchers`;
 }

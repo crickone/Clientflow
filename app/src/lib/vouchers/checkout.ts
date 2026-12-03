@@ -5,6 +5,8 @@ import { createCheckoutSession } from "@/lib/stripe/api";
 import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
 import { computeApplicationFeeCents, withApplicationFee } from "@/lib/stripe/platformFee";
 import { getConnectFeeBps } from "@/lib/billing/settings";
+import { queueFunnelEvent, rememberVoucherCheckoutContext } from "@/lib/facebook/capi";
+import type { AdContext } from "@/lib/facebook/capiModel";
 import {
   colourways,
   dublinDate,
@@ -35,7 +37,13 @@ export type CheckoutStart = { ok: true; url: string } | { ok: false; error: stri
  * return turns it into a voucher (fulfil.ts). No application fee: the
  * business keeps everything except Stripe's own fee.
  */
-export async function startVoucherCheckout(claim: VoucherStoreClaim, draft: OrderDraft, now = Date.now()): Promise<CheckoutStart> {
+export async function startVoucherCheckout(
+  claim: VoucherStoreClaim,
+  draft: OrderDraft,
+  now = Date.now(),
+  adContext: AdContext | null = null,
+  checkoutEventId: string | null = null,
+): Promise<CheckoutStart> {
   const conn = getStripeConnection(claim.tenantId);
   if (!conn || !canTakePayments(conn)) return { ok: false, error: "This business isn't taking payments online yet." };
   if (!storeFlagOn(claim.tenantId)) return { ok: false, error: "Gift vouchers aren't on sale online yet." };
@@ -61,6 +69,33 @@ export async function startVoucherCheckout(claim: VoucherStoreClaim, draft: Orde
       siteUrl: claim.siteUrl,
     });
     const what = o.kind === "treatment" ? `${o.therapyName}` : formatEuro(o.valueCents / 100);
+    // Keep the buyer's consented ad context for server-side Purchase on Stripe
+    // confirmation, and send InitiateCheckout deduplicated with the browser Pixel.
+    if (adContext) {
+      rememberVoucherCheckoutContext(claim.tenantId, order.id, adContext);
+      const nameParts = o.buyerName.trim().split(/\s+/);
+      queueFunnelEvent({
+        tenantId: claim.tenantId,
+        siteId: claim.siteId,
+        name: "InitiateCheckout",
+        eventId: checkoutEventId ?? `voucher-checkout-${order.id}`,
+        ctx: adContext,
+        custom: {
+          value: o.valueCents / 100,
+          currency: "EUR",
+          content_name: `Gift voucher: ${what}`,
+          content_ids: ["gift-voucher"],
+          content_type: "product",
+          num_items: 1,
+        },
+        person: {
+          email: o.buyerEmail,
+          phone: o.buyerPhone,
+          firstName: nameParts[0] || null,
+          lastName: nameParts.length > 1 ? nameParts.slice(1).join(" ") : null,
+        },
+      });
+    }
     const meta = { kind: "voucher", tenant_id: String(claim.tenantId), voucher_order_id: String(order.id) };
     const feeCents = computeApplicationFeeCents(o.valueCents, getConnectFeeBps(claim.tenantId));
     const r = await createCheckoutSession(

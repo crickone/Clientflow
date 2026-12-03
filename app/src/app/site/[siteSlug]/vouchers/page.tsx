@@ -10,7 +10,9 @@
  * has its own published /vouchers page gets that page, exactly as the blog
  * route defers to a site's own /blog; a site with neither gets a 404.
  */
+import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 
 import { resolvePublicSite, siteUrl, type PublicSite } from "@/lib/cms/resolveHost";
@@ -23,6 +25,10 @@ import { getCheckoutSession } from "@/lib/stripe/api";
 import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
 import { SiteTracking } from "@/components/cms/SiteTracking";
 import { SiteBeacon } from "@/components/cms/SiteBeacon";
+import { PixelEvent } from "@/components/campaigns/PixelEvent";
+import { adContextFromHeaders, queueFunnelEvent } from "@/lib/facebook/capi";
+import { knownVisitorPerson } from "@/lib/facebook/knownVisitor";
+import { signViewContentToken } from "@/lib/facebook/viewContentToken";
 import { RevealCard } from "@/components/vouchers/RevealCard";
 import { AutoRefresh, VoucherBuilder } from "@/components/vouchers/VoucherBuilder";
 import { fulfilVoucherCheckout } from "@/lib/vouchers/fulfil";
@@ -56,7 +62,7 @@ export const dynamic = "force-dynamic";
 
 type Props = {
   params: Promise<{ siteSlug: string }>;
-  searchParams: Promise<{ site?: string; paid?: string; session_id?: string }>;
+  searchParams: Promise<{ site?: string; paid?: string; session_id?: string; fbclid?: string }>;
 };
 
 const PATH = ["vouchers"];
@@ -194,6 +200,48 @@ export default async function VoucherStorePage(props: Props) {
   const ready = canTakePayments(getStripeConnection(tid));
   const token = ready ? signVoucherStoreToken({ tenantId: tid, siteId: resolved.site.id, siteUrl: siteRootUrl(resolved, host) }) : null;
 
+  // Voucher store seen: Meta ViewContent, deduplicated between browser Pixel
+  // and server CAPI (form view only — never on the thank-you URL).
+  let viewEvent: { eventId: string; params: Record<string, unknown>; serverToken: string | null } | null = null;
+  if (!thankYou && ready) {
+    const startValue = store.settings.amounts[0] ?? store.settings.customMin;
+    const evParams = {
+      content_name: `${resolved.site.name} Gift Vouchers`,
+      content_ids: ["gift-voucher"],
+      content_type: "product",
+      value: startValue,
+      currency: "EUR",
+    };
+    const eventId = `vc-${randomUUID()}`;
+    const h = await headers();
+    const pageUrl = (() => {
+      const base = siteUrl(resolved, "/vouchers", host);
+      if (!searchParams.fbclid) return base;
+      try {
+        const u = new URL(base);
+        u.searchParams.set("fbclid", String(searchParams.fbclid));
+        return u.toString();
+      } catch {
+        return base;
+      }
+    })();
+    const ctx = adContextFromHeaders(h, null, pageUrl);
+    queueFunnelEvent({
+      tenantId: tid,
+      siteId: resolved.site.id,
+      name: "ViewContent",
+      eventId,
+      ctx,
+      custom: evParams,
+      person: knownVisitorPerson(h.get("cookie"), tid),
+    });
+    viewEvent = {
+      eventId,
+      params: evParams,
+      serverToken: ctx.consent ? null : signViewContentToken({ tenantId: tid, siteId: resolved.site.id, eventId, params: evParams }),
+    };
+  }
+
   return (
     <>
       {/* The thank-you view shows the spendable code and gift link, and its URL carries the
@@ -205,6 +253,7 @@ export default async function VoucherStorePage(props: Props) {
           <SiteBeacon />
         </>
       )}
+      {!thankYou && viewEvent && <PixelEvent name="ViewContent" eventId={viewEvent.eventId} params={viewEvent.params} serverToken={viewEvent.serverToken} />}
       <div dangerouslySetInnerHTML={{ __html: chrome.head }} />
       <style dangerouslySetInnerHTML={{ __html: CHROME_CONTENT_CSS + THANKS_CSS }} />
       {chrome.header && <div dangerouslySetInnerHTML={{ __html: chrome.header }} />}

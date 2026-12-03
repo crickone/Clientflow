@@ -27,6 +27,8 @@ import {
 import { sendVoucherEmail, type VoucherMailer } from "./email";
 import { deliverGift, sendReceipt, voucherWhatsApp, type VoucherWhatsApp } from "./deliver";
 import { recordMoney } from "@/lib/money/record";
+import { queueVoucherPurchase } from "@/lib/facebook/capi";
+import { externalIdFor } from "@/lib/facebook/capiModel";
 
 export type FulfilStatus = "fulfilled" | "already" | "unpaid" | "not_found" | "mismatch";
 
@@ -140,6 +142,24 @@ export async function fulfilVoucherCheckout(
       cents: order.valueCents,
       buyer: order.buyerName,
       code: voucher.code,
+    });
+
+    // Server-side Meta Conversions API Purchase (consented buyers only; never exposes the thank-you URL or gift link).
+    const buyerParts = order.buyerName.trim().split(/\s+/);
+    queueVoucherPurchase({
+      tenantId,
+      siteId: paid.siteId,
+      orderId: order.id,
+      valueCents: order.valueCents,
+      currency: "EUR",
+      contentName: voucherTitle({ kind: order.kind, valueEur: order.valueCents / 100, therapyName: therapyName(order.therapyId) }),
+      person: {
+        email: order.buyerEmail,
+        phone: order.buyerPhone,
+        firstName: buyerParts[0] || null,
+        lastName: buyerParts.length > 1 ? buyerParts.slice(1).join(" ") : null,
+        ...(voucher.purchaserClientId ? { externalId: externalIdFor(tenantId, "client", voucher.purchaserClientId) } : {}),
+      },
     });
 
     const receipt = await sendReceipt(tenantId, paid, voucher, send, whatsapp);

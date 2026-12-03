@@ -4,6 +4,7 @@ import { startVoucherCheckout } from "@/lib/vouchers/checkout";
 import { parseOrderDraft } from "@/lib/vouchers/model";
 import { verifyVoucherStoreToken } from "@/lib/vouchers/storeToken";
 import { clientIp, rateLimit } from "@/lib/rateLimit";
+import { adContextFromRequest } from "@/lib/facebook/capi";
 
 export const dynamic = "force-dynamic";
 
@@ -23,9 +24,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Bad request." }, { status: 400 });
   }
   if (typeof parsed !== "object" || parsed === null) return NextResponse.json({ ok: false, error: "Bad request." }, { status: 400 });
-  const body = parsed as { token?: unknown; order?: unknown };
+  const body = parsed as { token?: unknown; order?: unknown; eventId?: unknown };
   const claim = verifyVoucherStoreToken(String(body.token ?? ""));
   if (!claim) return NextResponse.json({ ok: false, error: "This page is out of date. Please refresh and try again." }, { status: 400 });
-  const r = await startVoucherCheckout(claim, parseOrderDraft(body.order));
+  const eventId = typeof body.eventId === "string" && /^[\w-]{8,80}$/.test(body.eventId) ? body.eventId : null;
+  const r = await startVoucherCheckout(claim, parseOrderDraft(body.order), Date.now(), adContextFromRequest(req), eventId);
   return NextResponse.json(r, { status: r.ok ? 200 : 409 });
 }

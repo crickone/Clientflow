@@ -27,7 +27,7 @@ import { OBJECTIVES, PLATFORM_LABEL, PLATFORMS, conversionDefaultNote, platforms
 import { metaUncountedEvents } from "@/lib/facebook/capi";
 import { listAdAccounts } from "@/lib/facebook/grants";
 import { getAdsOverview } from "@/lib/ads/accountInsights";
-import { offerPagesForAds } from "@/lib/ads/pageData";
+import { offerPagesForAds, voucherStoreUrlForAds } from "@/lib/ads/pageData";
 import { AD_GOALS, parseBrief, versionCount } from "@/lib/ads/adCopy";
 import { createAdCreative, listAdCreatives, queueImageAd } from "@/lib/ads/creatives";
 import { titleFrom } from "@/lib/content-studio/title";
@@ -104,7 +104,7 @@ const SPEC_SCHEMA = {
       type: "string",
       enum: ["PURCHASE", "INITIATED_CHECKOUT", "CONTENT_VIEW"],
       description:
-        "For objective 'sales' (ads to an offer page, measured by the Pixel): what Meta optimises for. PURCHASE once the offer sells a few a week; INITIATED_CHECKOUT or CONTENT_VIEW give Meta more to learn from while sales are few. Every ad's linkUrl must be the offer page (list_ad_campaigns 'offerPages'). 'website_leads' always optimises for Lead. Leave it out to get the business default: CONTENT_VIEW while Meta is not counting the business's checkout or purchase events (list_ad_campaigns 'metaNotCounting', with 'conversionNote' to tell the operator), else PURCHASE. Meta does not allow changing it once the ad sets are published, so agree it before launch.",
+        "For objective 'sales' (ads to an offer page OR the business's online gift voucher store at /vouchers, measured by the Pixel): what Meta optimises for. PURCHASE once the page sells a few a week; INITIATED_CHECKOUT or CONTENT_VIEW give Meta more to learn from while sales are few. Every ad's linkUrl must be an offer page (list_ad_campaigns 'offerPages') or the business's voucher store (list_ad_campaigns 'voucherStoreUrl'). 'website_leads' always optimises for Lead. Leave it out to get the business default: CONTENT_VIEW while Meta is not counting the business's checkout or purchase events (list_ad_campaigns 'metaNotCounting', with 'conversionNote' to tell the operator), else PURCHASE. Meta does not allow changing it once the ad sets are published, so agree it before launch.",
     },
     campaignBudget: {
       type: "number",
@@ -487,8 +487,9 @@ export async function listAdCampaignsTool(ctx: ToolContext): Promise<ToolResult>
     .filter((c) => c.generationStatus == null && c.slideCount > 0 && !adVersionIds.has(c.id))
     .slice(0, 30)
     .map((c) => ({ designId: c.id, name: c.name, images: c.slideCount }));
-  // Campaign pages with an offer: where a Sales ad leads (the ad link, with the ad-only key when set).
+  // Campaign pages with an offer and the online gift voucher store (/vouchers): where a Sales ad leads.
   const offerPages = await offerPagesForAds().catch(() => []);
+  const voucherStoreUrl = await voucherStoreUrlForAds(ctx.tenantId).catch(() => null);
   // The business's own photos (e.g. finished ad images they uploaded): usable as-is with creative.source "library".
   const libraryPhotos = listLibraryAssets()
     .filter((a: { kind?: string | null }) => a.kind !== "video" && a.kind !== "file")
@@ -501,7 +502,7 @@ export async function listAdCampaignsTool(ctx: ToolContext): Promise<ToolResult>
   // among them.
   const metaNotCounting = metaUncountedEvents(ctx.tenantId);
   const conversionNote = conversionDefaultNote("sales", metaNotCounting);
-  return { text: fenceUntrusted(JSON.stringify({ adAccounts, campaigns, ads, socialPosts, libraryPhotos, libraryVideos, offerPages, metaNotCounting, conversionNote })) };
+  return { text: fenceUntrusted(JSON.stringify({ adAccounts, campaigns, ads, socialPosts, libraryPhotos, libraryVideos, offerPages, voucherStoreUrl, metaNotCounting, conversionNote })) };
 }
 
 /** Newest first; duration (seconds) when the file can be read here. */

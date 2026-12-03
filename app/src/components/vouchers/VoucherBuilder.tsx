@@ -145,11 +145,32 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
     }
     setError(null);
     setBusy(true);
+    const eventId = `ic-${typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+    try {
+      const fbq = (window as unknown as { fbq?: (...args: unknown[]) => void }).fbq;
+      if (typeof fbq === "function") {
+        fbq(
+          "track",
+          "InitiateCheckout",
+          {
+            value: check.order.valueCents / 100,
+            currency: "EUR",
+            content_name: title,
+            content_ids: ["gift-voucher"],
+            content_type: "product",
+            num_items: 1,
+          },
+          { eventID: eventId },
+        );
+      }
+    } catch {
+      /* the Pixel is optional */
+    }
     try {
       const res = await fetch("/api/voucher-store/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: p.token, order: draft }),
+        body: JSON.stringify({ token: p.token, order: draft, eventId }),
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; url?: string; error?: string; field?: OrderDraftField } | null;
       if (data?.ok && data.url) {
