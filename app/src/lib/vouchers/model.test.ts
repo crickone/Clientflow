@@ -33,6 +33,7 @@ import {
   phoneForDisplay,
   phoneMatchesQuery,
   splitPayment,
+  townFromLocation,
   validateOrder,
   validateStoreSettings,
   voucherPhone,
@@ -320,5 +321,13 @@ assert.ok(!checkDeskContacts({ purchaserPhone: "087 000 0002", recipientPhone: "
 assert.equal(firstWord("  Mary  Byrne "), "Mary");
 assert.equal(ds({ status: "refunded", deliveredAt: 1 }).label, "Refunded in Stripe");
 assert.equal(ds({}).label, "Not sent yet");
+
+// ── townFromLocation (SEO title / description town extraction) ───────────
+assert.equal(townFromLocation("Unit 12m, Ard Gaoithe Business Park, Clonmel, Co. Tipperary, E91 E049"), "Clonmel");
+assert.equal(townFromLocation("Clonmel, Co. Tipperary"), "Clonmel");
+assert.equal(townFromLocation("14 Main Street, Cork, T12 AB34, Ireland"), "Cork");
+assert.equal(townFromLocation("Dublin"), "Dublin");
+assert.equal(townFromLocation("Unit 4, 22 High Rd, E91 E049"), "");
+assert.equal(townFromLocation(""), "");
 
 console.log("vouchers model: all assertions passed");

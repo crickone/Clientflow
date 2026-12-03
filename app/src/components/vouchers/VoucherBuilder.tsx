@@ -450,7 +450,7 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
               </label>
               {errorFor("buyerName")}
               <label className="vb__field">
-                <span>Your email (for the receipt)</span>
+                <span>{deliverTo === "buyer" ? "Your email (for the voucher and receipt)" : "Your email (for the receipt)"}</span>
                 <input
                   id="vb-buyerEmail"
                   type="email"

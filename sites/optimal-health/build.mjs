@@ -599,7 +599,7 @@ const scripts = () => `<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dis
 --------------------------------------------------------------------- */
 const BOOK = "https://optimalhealthatinspire.simplybook.it/v2";
 const LOGIN = "https://optimalhealthatinspire.simplybook.it/v2/#client/sign-in";
-const VOUCHERS = "https://optimalhealth.voucherconnect.com";
+const VOUCHERS = "vouchers.html";
 const CHAPTER_RE = /<section\b([^>]*?)\sdata-chapter="([^"]+)"([^>]*)>/g;
 
 // Deliberately looser than CHAPTER_RE: whatever this finds and CHAPTER_RE

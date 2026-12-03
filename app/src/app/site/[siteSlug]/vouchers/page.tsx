@@ -32,6 +32,7 @@ import {
   formatLongDate,
   giftChannel,
   parseColourway,
+  townFromLocation,
   voucherTitle,
   type Colourway,
   type DeliverTo,
@@ -87,14 +88,18 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
     return { title: "Not found" };
   }
   const p = getBusinessProfileForTenant(resolved.tenantId);
-  const town = p.location.split(",")[0]?.trim() ?? "";
-  const years = runWithTenant(resolved.tenantId, () => getStoreSettings().expiryYears);
+  const town = townFromLocation(p.location);
+  const { years, hasTreatments } = runWithTenant(resolved.tenantId, () => {
+    const s = getStoreSettings();
+    return { years: s.expiryYears, hasTreatments: storeTreatments(s.therapyIds).length > 0 };
+  });
   const title = `Gift Vouchers${town ? ` ${town}` : ""} | ${resolved.site.name}`;
   const name = resolved.site.name;
   const article = /^[aeiou]/i.test(name.trim()) ? "an" : "a";
   const phone = p.phone.trim();
+  const pickCopy = hasTreatments ? "Choose an amount or a treatment" : "Choose an amount";
   const description =
-    `Get ${article} ${name} gift voucher${town ? ` in ${town}` : ""}. Choose an amount or a treatment, add a message and email it. ` +
+    `Get ${article} ${name} gift voucher${town ? ` in ${town}` : ""}. ${pickCopy}, add a message and send it online. ` +
     `Valid for ${years} ${years === 1 ? "year" : "years"}. ${phone ? `Buy online or call ${phone}.` : "Buy online."}`;
   const canonical = siteUrl(resolved, "/vouchers", host);
   return {

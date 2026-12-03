@@ -3,6 +3,8 @@ import { resolvePublicSiteForCrawlers as resolvePublicSite, siteUrl } from "@/li
 import { listPublishedPagesForSitemap } from "@/lib/cms/pages";
 import { listPublishedPosts } from "@/lib/cms/blog";
 import { siteRequestHost } from "@/lib/cms/requestHost";
+import { runWithTenant } from "@/lib/db/tenant";
+import { getStoreSettings, storeFlagOn } from "@/lib/vouchers/store";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +40,16 @@ export async function GET(req: Request) {
       loc: siteUrl(resolved, `/blog/${post.slug}`, host),
       lastmod: new Date(post.updatedAt).toISOString(),
     });
+  }
+
+  // Include the built-in online voucher store when enabled (it is a static route,
+  // not a CMS page row, unless the site already publishes its own /vouchers page).
+  const hasCmsVouchersPage = pages.some((p) => p.path === "/vouchers");
+  if (!hasCmsVouchersPage && storeFlagOn(resolved.tenantId)) {
+    const enabled = runWithTenant(resolved.tenantId, () => getStoreSettings().enabled);
+    if (enabled) {
+      urls.push({ loc: siteUrl(resolved, "/vouchers", host) });
+    }
   }
 
   const xml =

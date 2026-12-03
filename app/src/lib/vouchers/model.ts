@@ -833,3 +833,33 @@ export function deliveryStatus(o: {
   if (o.deliverTo === "recipient" && o.deliverOn) return { label: `Sends ${formatLongDate(o.deliverOn)} at 9am`, tone: "amber" };
   return { label: "Not sent yet", tone: "amber" };
 }
+
+const POSTCODE_RE = /^(?:[A-Z]\d{2}\s?[A-Z0-9]{4}|[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}|\d{5}(?:-\d{4})?)$/i;
+const COUNTRY_RE = /^(?:ireland|republic of ireland|uk|united kingdom|northern ireland|england|scotland|wales)$/i;
+const COUNTY_RE = /^(?:co\.?\s+|county\s+)/i;
+const STREET_OR_UNIT_RE =
+  /\d|\b(?:unit|suite|floor|block|building|business\s+park|industrial\s+estate|retail\s+park|enterprise\s+centre|road|rd\.?|street|st\.?|avenue|ave\.?|lane|ln\.?|drive|dr\.?|park|square|sq\.?|quay|terrace|close|way|place|crescent|row)\b/i;
+
+/**
+ * Pick the town/city segment from a comma-separated business address for SEO
+ * titles and descriptions (e.g. "Unit 12m, Ard Gaoithe Business Park, Clonmel,
+ * Co. Tipperary, E91 E049" -> "Clonmel"). Returns "" when no clear town segment
+ * can be identified so callers omit the town rather than emitting a unit number.
+ */
+export function townFromLocation(location: string | null | undefined): string {
+  const parts = (location ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return "";
+  if (parts.length === 1) return STREET_OR_UNIT_RE.test(parts[0]!) || POSTCODE_RE.test(parts[0]!) ? "" : parts[0]!;
+
+  const candidates = parts.filter(
+    (part) =>
+      !POSTCODE_RE.test(part) &&
+      !COUNTRY_RE.test(part) &&
+      !COUNTY_RE.test(part) &&
+      !STREET_OR_UNIT_RE.test(part),
+  );
+  return candidates[candidates.length - 1] ?? "";
+}
