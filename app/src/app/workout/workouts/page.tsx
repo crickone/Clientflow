@@ -13,7 +13,7 @@ export default async function WorkoutsPage() {
       <PageHeader
         eyebrow="Workout"
         title="Workouts"
-        subtitle="Single reusable workouts — warm up, workout and cool down. Build once, drop into programs."
+        subtitle="Single reusable workout templates — warm up, workout and cool down, saved in your coaching library."
       />
       <WorkoutsView workouts={workouts} />
     </div>

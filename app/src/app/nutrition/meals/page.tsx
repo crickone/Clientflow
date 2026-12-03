@@ -14,7 +14,7 @@ export default async function MealsPage() {
       <PageHeader
         eyebrow="Nutrition"
         title="Meals"
-        subtitle="Reusable meals built from your foods — drop them into plans in one click."
+        subtitle="Reusable meal templates built from your food library with calculated macros."
       />
       <MealsView meals={meals} foods={foods} />
     </div>

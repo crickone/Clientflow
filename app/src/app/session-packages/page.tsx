@@ -1,5 +1,7 @@
 import { PageHeader } from "@/components/layout/PageHeader";
+import { ProductsTabs } from "@/components/layout/ProductsTabs";
 import { requireUser } from "@/lib/auth";
+import { getSchedulingMode } from "@/lib/settings";
 import {
   listAssignableClients,
   listPackagePlans,
@@ -20,14 +22,19 @@ export default async function SessionPackagesPage() {
     name: `${c.firstName} ${c.lastName ?? ""}`.trim(),
   }));
 
+  const mode = getSchedulingMode();
+
   return (
-    <div className="app-page">
-      <PageHeader
-        eyebrow="Products"
-        title="Packages"
-        subtitle="Prepaid session-credit bundles clients buy and draw down."
-      />
-      <PackagesView catalog={catalog} purchased={purchased} clients={clients} today={todayIso()} />
+    <div className="workspace-tabs-wrap">
+      <ProductsTabs mode={mode} />
+      <div className="app-page">
+        <PageHeader
+          eyebrow="Commerce"
+          title="Package plans"
+          subtitle="Prepaid session-credit bundles clients buy and draw down."
+        />
+        <PackagesView catalog={catalog} purchased={purchased} clients={clients} today={todayIso()} />
+      </div>
     </div>
   );
 }

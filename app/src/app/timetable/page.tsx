@@ -3,6 +3,9 @@ import { getWeekSessions, listBookableClients } from "@/lib/timetable";
 import { dublinToday } from "@/lib/billing/dates";
 import { resolveTimetableUrl } from "@/lib/classes/timetableUrl";
 import { TimetableView } from "@/components/timetable/TimetableView";
+import { ScheduleTabs } from "@/components/layout/ScheduleTabs";
+import { getSchedulingMode, getVenueType } from "@/lib/settings";
+import { getVocab } from "@/lib/vocabulary";
 
 export const dynamic = "force-dynamic";
 
@@ -27,18 +30,24 @@ export default async function TimetablePage(props: Props) {
     name: `${c.firstName} ${c.lastName ?? ""}`.trim(),
   }));
 
+  const modeSetting = getSchedulingMode();
+  const vocab = getVocab(getVenueType());
+
   // The title lives in TimetableView's one toolbar row (no PageHeader band).
   return (
-    <div className="app-page">
-      <TimetableView
-        weekStart={weekStart}
-        today={today}
-        mode={mode}
-        dayIso={dayIso}
-        sessions={sessions}
-        clients={clients}
-        initialSessionId={initialSessionId}
-      />
+    <div className="workspace-tabs-wrap">
+      <ScheduleTabs mode={modeSetting} bookingsLabel={vocab.bookings} />
+      <div className="app-page">
+        <TimetableView
+          weekStart={weekStart}
+          today={today}
+          mode={mode}
+          dayIso={dayIso}
+          sessions={sessions}
+          clients={clients}
+          initialSessionId={initialSessionId}
+        />
+      </div>
     </div>
   );
 }

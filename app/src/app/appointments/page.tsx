@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { CalendarClock, CalendarPlus, CalendarRange, UsersRound } from "lucide-react";
+import { CalendarPlus, CalendarRange } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { ScheduleTabs } from "@/components/layout/ScheduleTabs";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -15,7 +16,7 @@ import {
 import { db, schema } from "@/lib/db";
 import { eq, inArray } from "drizzle-orm";
 import { addDays, formatDate, formatTime, startOfWeek } from "@/lib/utils";
-import { getSettings, getVenueType } from "@/lib/settings";
+import { getSchedulingMode, getSettings, getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
 import { listBlockOuts, weekWindow } from "@/lib/schedule";
 import { weekUnfilled } from "@/lib/scheduling/rotaRepo";
@@ -52,32 +53,24 @@ export default async function AppointmentsPage(props: Props) {
       )
     : new Map();
 
+  const mode = getSchedulingMode();
+
   return (
-    <div className="app-page">
-      <PageHeader
-        eyebrow="Schedule"
-        title={vocab.bookings}
-        actions={
-          <>
-            <Link href={`/appointments/rota?week=${isoStart}`}>
-              <Button variant="ghost">
-                <UsersRound size={15} /> Rota
-              </Button>
-            </Link>
-            <Link href="/calendar">
-              <Button variant="ghost">
-                <CalendarClock size={15} /> Diary
-              </Button>
-            </Link>
+    <div className="workspace-tabs-wrap">
+      <ScheduleTabs mode={mode} bookingsLabel={vocab.bookings} />
+      <div className="app-page">
+        <PageHeader
+          eyebrow="Schedule"
+          title={vocab.bookings}
+          actions={
             <Link href="/appointments/new">
               <Button>
                 <CalendarPlus size={15} />
                 {vocab.bookVerb}
               </Button>
             </Link>
-          </>
-        }
-      />
+          }
+        />
 
       {weekUnfilled(isoStart) && <RotaUnfilledBanner week={isoStart} />}
 
@@ -195,6 +188,7 @@ export default async function AppointmentsPage(props: Props) {
           </table>
         </div>
       )}
+      </div>
     </div>
   );
 }

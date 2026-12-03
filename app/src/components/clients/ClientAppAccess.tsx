@@ -74,6 +74,8 @@ export function ClientAppAccess({
   assignedWorkouts,
   availableWorkouts,
   library = null,
+  showNutrition = true,
+  showWorkouts = true,
 }: {
   clientId: number;
   clientEmail: string | null;
@@ -84,31 +86,37 @@ export function ClientAppAccess({
   availableWorkouts: Item[];
   /** Set when Programs is on: the program library (5/3/1, GZCLP...) lives on its own page. */
   library?: { runningName: string | null; coachSet: boolean } | null;
+  showNutrition?: boolean;
+  showWorkouts?: boolean;
 }) {
   return (
     <div className="ca-grid">
       <LoginCard clientId={clientId} clientEmail={clientEmail} login={login} />
-      <AssignCard
-        title="Nutrition plans"
-        hrefPrefix="/nutrition"
-        icon={<Salad size={18} />}
-        clientId={clientId}
-        assigned={assignedNutrition}
-        available={availableNutrition}
-        onAssign={assignNutritionAction}
-        onUnassign={unassignNutritionAction}
-      />
-      <AssignCard
-        title="Workout programs"
-        hrefPrefix="/workout"
-        icon={<Dumbbell size={18} />}
-        clientId={clientId}
-        assigned={assignedWorkouts}
-        available={availableWorkouts}
-        onAssign={assignWorkoutAction}
-        onUnassign={unassignWorkoutAction}
-        footer={library ? <LibraryLink clientId={clientId} runningName={library.runningName} coachSet={library.coachSet} /> : null}
-      />
+      {showNutrition && (
+        <AssignCard
+          title="Nutrition plans"
+          hrefPrefix="/nutrition"
+          icon={<Salad size={18} />}
+          clientId={clientId}
+          assigned={assignedNutrition}
+          available={availableNutrition}
+          onAssign={assignNutritionAction}
+          onUnassign={unassignNutritionAction}
+        />
+      )}
+      {showWorkouts && (
+        <AssignCard
+          title="Workout programs"
+          hrefPrefix="/workout"
+          icon={<Dumbbell size={18} />}
+          clientId={clientId}
+          assigned={assignedWorkouts}
+          available={availableWorkouts}
+          onAssign={assignWorkoutAction}
+          onUnassign={unassignWorkoutAction}
+          footer={library ? <LibraryLink clientId={clientId} runningName={library.runningName} coachSet={library.coachSet} /> : null}
+        />
+      )}
     </div>
   );
 }

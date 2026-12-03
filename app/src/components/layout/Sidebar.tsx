@@ -122,18 +122,59 @@ type NavEntry = NavLink | NavGroup;
 const isGroup = (e: NavEntry): e is NavGroup => "children" in e;
 
 /** True if `item`'s href matches (or is the route family of) the current path. */
-function isActiveLink(item: NavLink, pathname: string | null): boolean {
+function isActiveLink(
+  item: NavLink,
+  pathname: string | null,
+  schedulingMode: "appointments" | "timetable",
+): boolean {
   if (!pathname) return false;
   if (item.href === "/dashboard") return pathname === "/dashboard" || pathname === "/" || pathname.startsWith("/dashboard/");
-  if (item.href === "/marketing/calendar") return pathname.startsWith("/marketing/calendar") || pathname.startsWith("/marketing/schedule");
   if (item.href === "/adonis") return pathname.startsWith("/adonis") || pathname.startsWith("/agents");
+  if (item.href === "/clients") return pathname.startsWith("/clients") || pathname.startsWith("/contacts");
+  if (item.href === "/appointments") {
+    return pathname.startsWith("/appointments") || (schedulingMode === "appointments" && pathname.startsWith("/calendar"));
+  }
+  if (item.href === "/timetable") {
+    return (
+      pathname.startsWith("/timetable") ||
+      pathname.startsWith("/attendance") ||
+      (schedulingMode === "timetable" && pathname.startsWith("/calendar"))
+    );
+  }
+  if (item.href === "/marketing/campaigns") {
+    return (
+      pathname.startsWith("/marketing/campaigns") ||
+      pathname.startsWith("/marketing/schedule") ||
+      pathname.startsWith("/marketing/calendar") ||
+      pathname.startsWith("/marketing/research")
+    );
+  }
+  if (item.href === "/packages") {
+    return (
+      pathname.startsWith("/packages") ||
+      (schedulingMode === "appointments" && (pathname.startsWith("/vouchers") || pathname.startsWith("/memberships")))
+    );
+  }
+  if (item.href === "/memberships") {
+    return (
+      pathname.startsWith("/memberships") ||
+      (schedulingMode === "timetable" && (pathname.startsWith("/session-packages") || pathname.startsWith("/vouchers")))
+    );
+  }
+  if (item.href === "/settings") {
+    return pathname.startsWith("/settings") || pathname.startsWith("/my-app") || pathname.startsWith("/change-password");
+  }
   return item.exact ? pathname === item.href : pathname.startsWith(item.href);
 }
 
 /** True if any link anywhere under `group` — at any nesting depth — is the active route. */
-function groupHasActiveDescendant(group: NavGroup, pathname: string | null): boolean {
+function groupHasActiveDescendant(
+  group: NavGroup,
+  pathname: string | null,
+  schedulingMode: "appointments" | "timetable",
+): boolean {
   return group.children.some((c) =>
-    isGroup(c) ? groupHasActiveDescendant(c, pathname) : isActiveLink(c, pathname)
+    isGroup(c) ? groupHasActiveDescendant(c, pathname, schedulingMode) : isActiveLink(c, pathname, schedulingMode)
   );
 }
 
@@ -361,7 +402,7 @@ export function Sidebar({
       : { paddingLeft: indentFor(depth) };
 
   function renderLink(item: NavLink, depth = 0) {
-    const active = isActiveLink(item, pathname);
+    const active = isActiveLink(item, pathname, schedulingMode);
     const Icon = item.icon;
     const badge = navBadges[item.href] ?? 0;
     return (
@@ -439,7 +480,7 @@ export function Sidebar({
    * on hover); the shared nav-active-bar still marks the active state.
    */
   function renderAdonisLink(item: NavLink) {
-    const active = isActiveLink(item, pathname);
+    const active = isActiveLink(item, pathname, schedulingMode);
     const attention = (navBadges["/leads"] ?? 0) + (navBadges["/communication"] ?? 0);
     return (
       <Link
@@ -500,7 +541,7 @@ export function Sidebar({
     if (!isGroup(entry)) return renderLink(entry, depth);
 
     const Icon = entry.icon;
-    const childActive = groupHasActiveDescendant(entry, pathname);
+    const childActive = groupHasActiveDescendant(entry, pathname, schedulingMode);
     // On the collapsed rail a group shows as a single icon+label tile; its
     // children would have no room to read, so groups never expand there.
     const expanded = collapsed ? false : (openGroups[entry.label] ?? childActive);

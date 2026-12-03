@@ -135,9 +135,8 @@ export function RotaView({ data, isAdmin, actions: raw, weekHref = defaultWeekHr
   return (
     <div className="rv">
       <PageHeader
-        back={{ href: "/appointments", label: "Appointments" }}
         eyebrow="Schedule"
-        title="Rota"
+        title="Shift rota"
         subtitle="Who is in each day. Bookings only allow what the people on shift can cover."
         actions={
           <>

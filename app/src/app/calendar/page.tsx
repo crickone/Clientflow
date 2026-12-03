@@ -1,8 +1,5 @@
-import Link from "next/link";
-import { CalendarDays } from "lucide-react";
-
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
+import { ScheduleTabs } from "@/components/layout/ScheduleTabs";
 import { requireUserPage } from "@/lib/auth";
 import { listEventsInRange } from "@/lib/calendar";
 import { getSchedulingMode, getVenueType } from "@/lib/settings";
@@ -41,32 +38,27 @@ export default async function CalendarPage(
 
   const mode = getSchedulingMode();
   const vocab = getVocab(getVenueType());
-  const scheduleHref = mode === "appointments" ? "/appointments" : "/timetable";
   const scheduleLabel = mode === "appointments" ? vocab.bookings : "Timetable";
 
   return (
-    <div className="app-page">
-      <PageHeader
-        eyebrow="Schedule"
-        title="Diary"
-        subtitle={`Your own meetings, reminders and events. ${vocab.member} bookings are under ${scheduleLabel}.`}
-        actions={
-          <Link href={scheduleHref}>
-            <Button variant="ghost">
-              <CalendarDays size={15} /> {scheduleLabel}
-            </Button>
-          </Link>
-        }
-      />
-      <CalendarView
-        label={`${MONTH_NAMES[m - 1]} ${y}`}
-        prevMonth={prevMonth}
-        nextMonth={nextMonth}
-        thisMonth={todayIso.slice(0, 7)}
-        today={todayIso}
-        cells={cells}
-        events={events}
-      />
+    <div className="workspace-tabs-wrap">
+      <ScheduleTabs mode={mode} bookingsLabel={vocab.bookings} />
+      <div className="app-page">
+        <PageHeader
+          eyebrow="Schedule"
+          title="Diary"
+          subtitle={`Your own meetings, reminders and events. ${vocab.member} bookings are under ${scheduleLabel}.`}
+        />
+        <CalendarView
+          label={`${MONTH_NAMES[m - 1]} ${y}`}
+          prevMonth={prevMonth}
+          nextMonth={nextMonth}
+          thisMonth={todayIso.slice(0, 7)}
+          today={todayIso}
+          cells={cells}
+          events={events}
+        />
+      </div>
     </div>
   );
 }

@@ -7,14 +7,30 @@ import { Button } from "@/components/ui/Button";
 import { Label } from "@/components/ui/Input";
 import { Logo } from "@/components/ui/Logo";
 import { FONT_OPTIONS } from "@/lib/image/fonts";
-import { THEME_MODES } from "@/lib/theme";
-import { saveBrandFontsAction, saveBrandImageStyleAction } from "@/app/settings/branding/actions";
+import { isHexColor, THEME_MODES } from "@/lib/theme";
+import {
+  saveBrandAccentAction,
+  saveBrandFontsAction,
+  saveBrandImageStyleAction,
+} from "@/app/settings/branding/actions";
 import { SaveStatus } from "./SaveStatus";
 import { useAutosave } from "./useAutosave";
+
+const ACCENT_SWATCHES = [
+  "#0F766E",
+  "#2563EB",
+  "#16A34A",
+  "#D97706",
+  "#DC2626",
+  "#7C3AED",
+  "#0EA5E9",
+  "#111827",
+];
 
 export function BrandingForm({
   hasLogo,
   filename,
+  accentColor,
   headingFontId,
   bodyFontId,
   imageStyle,
@@ -22,6 +38,7 @@ export function BrandingForm({
 }: {
   hasLogo: boolean;
   filename: string | null;
+  accentColor: string;
   headingFontId: string;
   bodyFontId: string;
   imageStyle: string;
@@ -31,11 +48,21 @@ export function BrandingForm({
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [accent, setAccent] = useState(accentColor);
   const [heading, setHeading] = useState(headingFontId);
   const [body, setBody] = useState(bodyFontId);
   const [style, setStyle] = useState(imageStyle);
   // True once the one-colour shape of the logo turns out not to exist.
   const [noShape, setNoShape] = useState(false);
+
+  const accentAutosave = useAutosave({
+    values: accent,
+    save: async (v) => {
+      if (!isHexColor(v.trim())) return;
+      const res = await saveBrandAccentAction({ accent: v.trim() });
+      if (!res.ok) throw new Error(res.error);
+    },
+  });
 
   // Fonts and the image-style prompt save independently — they are separate
   // settings with separate failure modes, so they get their own status.
@@ -258,6 +285,73 @@ export function BrandingForm({
             </div>
           </div>
           <SaveStatus autosave={fontsAutosave} sticky={false} />
+        </div>
+      </Section>
+
+      <Section title="Brand accent colour">
+        <div style={{ display: "grid", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <input
+              type="color"
+              aria-label="Pick brand accent colour"
+              value={isHexColor(accent) ? accent : "#0F766E"}
+              onChange={(e) => setAccent(e.target.value)}
+              style={{
+                width: 40,
+                height: 36,
+                padding: 2,
+                border: "1px solid var(--hairline)",
+                borderRadius: "var(--radius)",
+                background: "var(--surface-1)",
+                cursor: "pointer",
+              }}
+            />
+            <input
+              type="text"
+              aria-label="Brand accent hex"
+              value={accent}
+              onChange={(e) => setAccent(e.target.value)}
+              placeholder="#0F766E"
+              style={{
+                width: 112,
+                height: 36,
+                padding: "0 10px",
+                borderRadius: "var(--radius)",
+                border: "1px solid var(--hairline)",
+                background: "var(--bg)",
+                color: "var(--text-primary)",
+                fontFamily: "var(--font-mono), monospace",
+                fontSize: 13,
+              }}
+            />
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              {ACCENT_SWATCHES.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  onClick={() => setAccent(hex)}
+                  aria-label={`Use ${hex}`}
+                  style={{
+                    width: 24,
+                    height: 24,
+                    borderRadius: "50%",
+                    background: hex,
+                    border:
+                      accent.toLowerCase() === hex.toLowerCase()
+                        ? "2px solid var(--text-primary)"
+                        : "1px solid var(--hairline)",
+                    cursor: "pointer",
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span style={{ fontSize: 12, color: "var(--text-tertiary)", marginRight: "auto" }}>
+              Used for client emails, invites, Content Studio defaults, and your client mobile app.
+            </span>
+            <SaveStatus autosave={accentAutosave} sticky={false} />
+          </div>
         </div>
       </Section>
 

@@ -32,13 +32,19 @@ for (const link of sidebarLinks) {
   seenLabels.add(key);
 }
 
-// 3. Disambiguated labels for historically confusing pairs.
+// 3. Disambiguated labels for historically confusing pairs + slim sidebar budget.
 const byHref = new Map(sidebarLinks.map((l) => [l.href, l.label]));
 assert.equal(byHref.get("/dashboard"), "Home");
 assert.equal(byHref.get("/marketing/campaigns"), "Campaign kits");
 assert.equal(byHref.get("/campaigns"), "Broadcasts & email");
-assert.equal(byHref.get("/session-packages"), "Package plans");
-assert.equal(byHref.get("/packages"), "Client bundles");
+assert.equal(byHref.get("/packages"), "Bundles & vouchers");
+assert.equal(byHref.get("/memberships"), "Memberships & plans");
+
+// Keep the visible sidebar lean (<= 22 links for an admin in either mode).
+for (const mode of ["appointments", "timetable"] as const) {
+  const visible = sidebarLinks.filter((l) => !l.mode || l.mode === mode);
+  assert.ok(visible.length <= 22, `Sidebar too noisy in ${mode} mode (${visible.length} links)`);
+}
 
 // 4. Every sub-workspace route remains searchable in Cmd+K.
 const allCmds = buildCommands(
@@ -47,6 +53,13 @@ const allCmds = buildCommands(
 );
 const cmdHrefs = new Set(allCmds.map((c) => c.href));
 for (const required of [
+  "/contacts",
+  "/calendar",
+  "/vouchers",
+  "/memberships",
+  "/my-app",
+  "/marketing/calendar",
+  "/marketing/research",
   "/campaigns/whatsapp",
   "/campaigns/contacts",
   "/campaigns/domains",
@@ -77,7 +90,8 @@ assert.ok(staffHrefs.has("/settings"), "Staff must be able to reach /settings");
 assert.ok(staffHrefs.has("/change-password"), "Staff must be able to reach /change-password");
 assert.ok(!staffHrefs.has("/agents"), "Non-admin staff must not see admin-only /agents");
 
-// 6. Mode-gating separates clinic bundles (/packages) from gym package plans (/session-packages).
+// 6. Mode-gating separates clinic bundles (/packages) from gym package plans (/session-packages)
+//    and shows attendance + calendar cleanly in gym mode.
 const gymCmds = buildCommands(
   [ADONIS_LINK_DEF, DASHBOARD_LINK_DEF, ...NAV_TOP_DEFS, ...NAV_GROUP_DEFS, ...PALETTE_SUB_GROUP_DEFS],
   { isAdmin: true, mode: "timetable", tenantSlug: "gym-test", pathAllowed: () => true },
@@ -85,5 +99,6 @@ const gymCmds = buildCommands(
 const gymHrefs = new Set(gymCmds.map((c) => c.href));
 assert.ok(cmdHrefs.has("/packages") && !cmdHrefs.has("/session-packages"), "Clinic mode shows /packages only");
 assert.ok(gymHrefs.has("/session-packages") && !gymHrefs.has("/packages"), "Gym mode shows /session-packages only");
+assert.ok(gymHrefs.has("/attendance") && gymHrefs.has("/calendar") && gymHrefs.has("/vouchers"), "Gym mode keeps Attendance, Diary, and Vouchers in Cmd+K");
 
 console.log("navStructure.test.ts: all checks passed.");

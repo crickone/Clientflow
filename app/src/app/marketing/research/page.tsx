@@ -2,6 +2,7 @@ import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
 import { getCurrentTenant } from "@/lib/db/tenant";
 import { formatCentsEur } from "@/lib/campaigns/costEstimate";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { MarketingPlanTabs } from "@/components/marketing/MarketingPlanTabs";
 import { adLibraryConfigured } from "@/lib/research/adLibrary";
 import { getResearchCentre } from "@/lib/research/discovery";
 import { placesConfigured } from "@/lib/research/places";
@@ -135,27 +136,30 @@ export default async function MarketingResearchPage() {
   const adsConfigured = adLibraryConfigured();
 
   return (
-    <div className="app-page">
-      <PageHeader
-        eyebrow="Marketing"
-        title="Competitors"
-        subtitle="Nearby competitors — ratings, reviews and the ads they're running. Browsing is always free; only a scan spends."
-      />
-      <ResearchView
-        state={state}
-        competitors={hydratedCompetitors}
-        landscape={landscape}
-        spendLabel={spendLabel}
-        adLibraryConfigured={adsConfigured}
-        self={self}
-        selfMetric={selfMetric}
-        isAdmin={isAdmin}
-        onRescan={rescanNowAction}
-        onSetFlags={setCompetitorFlagsAction}
-        onBuildCampaign={buildCampaignFromCompetitorAction}
-        onLinkPage={linkCompetitorPageAction}
-        onUnlinkPage={unlinkCompetitorPageAction}
-      />
+    <div className="workspace-tabs-wrap">
+      <MarketingPlanTabs />
+      <div className="app-page">
+        <PageHeader
+          eyebrow="Marketing"
+          title="Competitors"
+          subtitle="Nearby competitors — ratings, reviews and the ads they're running. Browsing is always free; only a scan spends."
+        />
+        <ResearchView
+          state={state}
+          competitors={hydratedCompetitors}
+          landscape={landscape}
+          spendLabel={spendLabel}
+          adLibraryConfigured={adsConfigured}
+          self={self}
+          selfMetric={selfMetric}
+          isAdmin={isAdmin}
+          onRescan={rescanNowAction}
+          onSetFlags={setCompetitorFlagsAction}
+          onBuildCampaign={buildCampaignFromCompetitorAction}
+          onLinkPage={linkCompetitorPageAction}
+          onUnlinkPage={unlinkCompetitorPageAction}
+        />
+      </div>
     </div>
   );
 }

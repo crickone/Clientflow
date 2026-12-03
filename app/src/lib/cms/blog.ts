@@ -86,6 +86,31 @@ export function getSiteBlogPost(siteId: number, id: number): BlogPost | null {
   );
 }
 
+/**
+ * Attach a standalone Content Studio blog draft (`siteId = null`) to a CMS
+ * website so the owner can configure SEO, schedule it, and publish it live.
+ */
+export function attachBlogPostToSite(postId: number, siteId: number): BlogPost | null {
+  const existing = db.select().from(blogPosts).where(eq(blogPosts.id, postId)).get();
+  if (!existing) return null;
+  const slug = existing.slug?.trim()
+    ? uniqueSlug(siteId, existing.slug, postId)
+    : uniqueSlug(siteId, existing.title || "post", postId);
+  return (
+    db
+      .update(blogPosts)
+      .set({
+        siteId,
+        slug,
+        publishState: existing.publishState ?? "draft",
+        updatedAt: new Date(),
+      })
+      .where(eq(blogPosts.id, postId))
+      .returning()
+      .get() ?? null
+  );
+}
+
 export interface BlogMetaPatch {
   title?: string;
   slug?: string;

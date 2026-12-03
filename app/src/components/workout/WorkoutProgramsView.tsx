@@ -95,12 +95,13 @@ export function WorkoutProgramsView({ programs }: { programs: ProgramRow[] }) {
       ) : (
         <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius)", overflow: "hidden" }}>
           <div style={{ overflowX: "auto" }}>
-            <div style={{ minWidth: 900 }}>
+            <div style={{ minWidth: 960 }}>
               <div style={{ ...row, ...headRow }}>
                 <div>Program name</div>
                 <div>Created</div>
                 <div>Type</div>
                 <div>Length</div>
+                <div>Status</div>
                 <div>Tags</div>
                 <div>Last edit</div>
                 <div style={{ textAlign: "right" }}>Actions</div>
@@ -170,6 +171,17 @@ function ProgramRowItem({ program, onGo }: { program: ProgramRow; onGo: () => vo
       </div>
       <div style={{ fontFamily: "var(--font-mono), monospace", fontSize: 12.5, color: "var(--text-secondary)" }}>
         {isUpload ? "—" : lengthLabel(program.weekCount, program.dayCount)}
+      </div>
+      <div>
+        <span
+          style={
+            program.status === "active"
+              ? pill("var(--accent-soft)", "var(--accent-ink)")
+              : pill("var(--surface-2)", "var(--text-tertiary)")
+          }
+        >
+          {program.status}
+        </span>
       </div>
       <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
         {program.tags.length === 0 ? (
@@ -373,7 +385,7 @@ function pill(bg: string, fg: string): React.CSSProperties {
 
 const row: React.CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "1.9fr 1fr 0.8fr 1.1fr 1.1fr 1fr 0.7fr",
+  gridTemplateColumns: "1.8fr 0.9fr 0.8fr 1fr 0.8fr 1fr 0.9fr 0.6fr",
   gap: 12,
   padding: "12px 16px",
   borderBottom: "1px solid var(--hairline)",

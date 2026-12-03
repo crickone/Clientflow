@@ -2,9 +2,10 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
 
+import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
 import { Switch } from "@/components/forms/FormsListView";
@@ -95,12 +96,11 @@ export function FormWizard({ initial, meta }: { initial: FormInput; meta: FormTy
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <Button variant="ghost" size="icon" onClick={() => router.push(`/forms/${meta.key}`)} aria-label="Back">
-          <ArrowLeft size={16} />
-        </Button>
-        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 22, textTransform: "uppercase" }}>{meta.builderTitle}</h1>
-      </div>
+      <PageHeader
+        back={{ href: `/forms/${meta.key}`, label: meta.label }}
+        eyebrow="Forms"
+        title={meta.builderTitle}
+      />
 
       {/* stepper */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>

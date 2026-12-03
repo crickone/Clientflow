@@ -2,9 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 
+import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Input, Label, Textarea } from "@/components/ui/Input";
 import { saveFormAction } from "@/app/forms/actions";
@@ -30,12 +30,11 @@ export function TermsBuilder({ initial, meta }: { initial: FormInput; meta: Form
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <Button variant="ghost" size="icon" onClick={() => router.push("/forms/terms")} aria-label="Back">
-          <ArrowLeft size={16} />
-        </Button>
-        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 22, textTransform: "uppercase" }}>{meta.builderTitle}</h1>
-      </div>
+      <PageHeader
+        back={{ href: "/forms/terms", label: "Terms & conditions" }}
+        eyebrow="Forms"
+        title={meta.builderTitle}
+      />
 
       <div style={{ display: "flex", flexDirection: "column", gap: 16, border: "1px solid var(--hairline)", borderRadius: "var(--radius)", background: "var(--surface-1)", padding: 24 }}>
         <div>

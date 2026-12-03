@@ -1,7 +1,10 @@
 import { PageHeader } from "@/components/layout/PageHeader";
+import { ScheduleTabs } from "@/components/layout/ScheduleTabs";
 import { requireUser } from "@/lib/auth";
 import { attendanceStats, clientActivity } from "@/lib/attendance";
 import { addDaysIso, todayIso } from "@/lib/timetable";
+import { getSchedulingMode, getVenueType } from "@/lib/settings";
+import { getVocab } from "@/lib/vocabulary";
 import { AttendanceDashboard } from "@/components/attendance/AttendanceDashboard";
 
 export const dynamic = "force-dynamic";
@@ -31,22 +34,27 @@ export default async function AttendancePage(props: Props) {
 
   const stats = attendanceStats(from, to);
   const activity = clientActivity({ from, today });
+  const mode = getSchedulingMode();
+  const vocab = getVocab(getVenueType());
 
   return (
-    <div className="app-page">
-      <PageHeader
-        eyebrow="Programs"
-        title="Attendance"
-        subtitle="Bookings, check-ins and client engagement across your sessions."
-      />
-      <AttendanceDashboard
-        range={range}
-        from={from}
-        to={to}
-        today={today}
-        stats={stats}
-        activity={activity}
-      />
+    <div className="workspace-tabs-wrap">
+      <ScheduleTabs mode={mode} bookingsLabel={vocab.bookings} />
+      <div className="app-page">
+        <PageHeader
+          eyebrow="Schedule"
+          title="Attendance"
+          subtitle="Bookings, check-ins and client engagement across your sessions."
+        />
+        <AttendanceDashboard
+          range={range}
+          from={from}
+          to={to}
+          today={today}
+          stats={stats}
+          activity={activity}
+        />
+      </div>
     </div>
   );
 }

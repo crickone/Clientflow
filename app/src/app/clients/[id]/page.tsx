@@ -35,7 +35,8 @@ import {
   formatTime,
   initialsOf,
 } from "@/lib/utils";
-import { getSchedulingMode, getVenueType } from "@/lib/settings";
+import { getFeatureFlags, getSchedulingMode, getVenueType } from "@/lib/settings";
+import { isModuleOn } from "@/lib/features";
 import { getVocab } from "@/lib/vocabulary";
 import { conversationThread } from "@/lib/conversation";
 import { ClientConversation } from "@/components/messaging/ClientConversation";
@@ -156,6 +157,10 @@ export default async function ClientProfile(
   const assignedWk = assignedWorkouts(id);
   const availWk = availableWorkouts();
   const membership = getCurrentMembership();
+  const flags = getFeatureFlags();
+  const clientAppOn = isModuleOn(flags, "client_app");
+  const nutritionOn = isModuleOn(flags, "nutrition");
+  const workoutOn = isModuleOn(flags, "workout");
   const programsEnabled = membership ? programsOn(membership.tenant.id) : false;
   const personLinks = membership && mapEnabled(membership.tenant.id) ? personLinksForClient(membership.tenant.id, id) : null;
   const activeMembership = clientMembership(id);
@@ -286,7 +291,7 @@ export default async function ClientProfile(
           {habitView && <TabsTrigger value="habits">Habits</TabsTrigger>}
           {cycleView && <TabsTrigger value="cycle">Cycle</TabsTrigger>}
           {devices.length > 0 && <TabsTrigger value="devices">Wearables</TabsTrigger>}
-          <TabsTrigger value="app">Client app</TabsTrigger>
+          {clientAppOn && <TabsTrigger value="app">Client app</TabsTrigger>}
           {checkins.length > 0 && (
             <TabsTrigger value="checkins">
               Check-ins <Count n={checkins.length} />
@@ -300,7 +305,38 @@ export default async function ClientProfile(
         {showNutrition && (
           <TabsContent value="nutrition">
             {mealsLogged === 0 ? (
-              <Empty message="Nothing logged yet. Members log meals from the Nutrition tab in their app, by photo or by hand." />
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                {assignedNut.length > 0 && (
+                  <Card style={{ padding: 16 }}>
+                    <CardLabel>Assigned nutrition plan{assignedNut.length === 1 ? "" : "s"}</CardLabel>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
+                      {assignedNut.map((p) => (
+                        <Link
+                          key={p.id}
+                          href={`/nutrition/${p.id}`}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            padding: "8px 10px",
+                            borderRadius: "var(--radius)",
+                            border: "1px solid var(--hairline)",
+                            background: "var(--surface-2)",
+                            color: "var(--text-primary)",
+                            fontSize: 13.5,
+                            fontWeight: 500,
+                            textDecoration: "none",
+                          }}
+                        >
+                          <span>{p.title}</span>
+                          <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Open plan →</span>
+                        </Link>
+                      ))}
+                    </div>
+                  </Card>
+                )}
+                <Empty message="No meals logged yet. Members log meals from the Nutrition tab in their app, by photo or by hand." />
+              </div>
             ) : (
               <ClientNutrition
                 clientId={id}
@@ -798,18 +834,22 @@ export default async function ClientProfile(
           </TabsContent>
         )}
 
-        <TabsContent value="app">
-          <ClientAppAccess
-            clientId={id}
-            clientEmail={client.email}
-            login={clientLogin}
-            assignedNutrition={assignedNut}
-            availableNutrition={availNut}
-            assignedWorkouts={assignedWk}
-            availableWorkouts={availWk}
-            library={programsEnabled ? { runningName: programPanel?.live?.name ?? null, coachSet: programPanel?.live?.coachSet ?? false } : null}
-          />
-        </TabsContent>
+        {clientAppOn && (
+          <TabsContent value="app">
+            <ClientAppAccess
+              clientId={id}
+              clientEmail={client.email}
+              login={clientLogin}
+              assignedNutrition={assignedNut}
+              availableNutrition={availNut}
+              assignedWorkouts={assignedWk}
+              availableWorkouts={availWk}
+              showNutrition={nutritionOn}
+              showWorkouts={workoutOn}
+              library={programsEnabled ? { runningName: programPanel?.live?.name ?? null, coachSet: programPanel?.live?.coachSet ?? false } : null}
+            />
+          </TabsContent>
+        )}
       </Tabs>
 
       <aside className="cp-side">

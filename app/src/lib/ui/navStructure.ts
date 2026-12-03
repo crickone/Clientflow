@@ -74,16 +74,15 @@ export const NAV_TOP_DEFS: NavLinkDef[] = [
   { href: "/communication", label: "Inbox", iconKey: "inbox" },
   { href: "/leads", label: "Leads", iconKey: "leads" },
   { href: "/clients", label: "Clients", iconKey: "people", labelKey: "members" },
-  { href: "/contacts", label: "Contacts", iconKey: "contacts" },
   { href: "/appointments", label: "Appointments", iconKey: "appointments", labelKey: "bookings", mode: "appointments" },
   { href: "/timetable", label: "Timetable", iconKey: "timetable", mode: "timetable" },
-  { href: "/calendar", label: "Diary", iconKey: "diary" },
 ];
 
 /**
  * Four clean single-level sections (zero 2-level nested accordions). Sub-pages
- * for Broadcasts & email, Nutrition, Workouts, and Forms live in workspace tab
- * bars and remain individually indexed in Cmd+K via PALETTE_SUB_LINK_DEFS.
+ * for People, Schedule, Marketing, Broadcasts & email, Products, Nutrition,
+ * Workouts, and Forms live in workspace tab bars and remain individually
+ * indexed in Cmd+K via PALETTE_SUB_GROUP_DEFS.
  */
 export const NAV_GROUP_DEFS: NavGroupDef[] = [
   {
@@ -95,9 +94,7 @@ export const NAV_GROUP_DEFS: NavGroupDef[] = [
       { href: "/marketing/ads", label: "Ads", iconKey: "ads", adminOnly: true },
       { href: "/content-studio", label: "Content Studio", iconKey: "contentStudio" },
       { href: "/cms", label: "Website", iconKey: "website", adminOnly: true },
-      { href: "/marketing/research", label: "Competitors", iconKey: "competitors", adminOnly: true },
       { href: "/automations", label: "Automations", iconKey: "automations" },
-      { href: "/marketing/calendar", label: "Seasonal calendar", iconKey: "calendar", adminOnly: true },
     ],
   },
   {
@@ -108,18 +105,15 @@ export const NAV_GROUP_DEFS: NavGroupDef[] = [
       { href: "/nutrition", label: "Nutrition", iconKey: "nutrition" },
       { href: "/workout", label: "Workouts", iconKey: "workouts" },
       { href: "/forms", label: "Forms", iconKey: "forms" },
-      { href: "/attendance", label: "Attendance", iconKey: "attendance", mode: "timetable" },
     ],
   },
   {
     label: "Commerce",
     iconKey: "commerce",
     children: [
+      { href: "/packages", label: "Bundles & vouchers", iconKey: "bundles", mode: "appointments" },
+      { href: "/memberships", label: "Memberships & plans", iconKey: "memberships", mode: "timetable" },
       { href: "/payments", label: "Payments & receipts", iconKey: "receipts" },
-      { href: "/memberships", label: "Memberships", iconKey: "memberships" },
-      { href: "/session-packages", label: "Package plans", iconKey: "packagePlans", mode: "timetable" },
-      { href: "/packages", label: "Client bundles", iconKey: "bundles", mode: "appointments" },
-      { href: "/vouchers", label: "Gift vouchers", iconKey: "vouchers" },
       { href: "/reports", label: "Reports", iconKey: "reports", adminOnly: true },
     ],
   },
@@ -129,7 +123,6 @@ export const NAV_GROUP_DEFS: NavGroupDef[] = [
     children: [
       { href: "/settings", label: "Settings", iconKey: "settings" },
       { href: "/staff", label: "Staff", iconKey: "staff", adminOnly: true },
-      { href: "/my-app", label: "Client app", iconKey: "clientApp" },
       { href: "/training", label: "Sales training", iconKey: "training", tenants: ["optimal-health", "renova"] },
       { href: "/setup", label: "Set-up guide", iconKey: "setup", adminOnly: true, dot: true },
     ],
@@ -153,10 +146,19 @@ export const PALETTE_SUB_GROUP_DEFS: NavGroupDef[] = [
     ],
   },
   {
+    label: "People",
+    iconKey: "contacts",
+    children: [
+      { href: "/contacts", label: "All contacts", iconKey: "contacts" },
+    ],
+  },
+  {
     label: "Schedule",
     iconKey: "appointments",
     children: [
       { href: "/appointments/rota", label: "Shift rota", iconKey: "appointments", mode: "appointments" },
+      { href: "/attendance", label: "Attendance", iconKey: "attendance", mode: "timetable" },
+      { href: "/calendar", label: "Diary", iconKey: "diary" },
     ],
   },
   {
@@ -164,8 +166,19 @@ export const PALETTE_SUB_GROUP_DEFS: NavGroupDef[] = [
     iconKey: "calendar",
     children: [
       { href: "/marketing/schedule", label: "Publishing schedule", iconKey: "calendar", adminOnly: true },
+      { href: "/marketing/calendar", label: "Seasonal calendar", iconKey: "calendar", adminOnly: true },
+      { href: "/marketing/research", label: "Competitors", iconKey: "competitors", adminOnly: true },
       { href: "/content-studio/ads", label: "Ad creative library", iconKey: "ads" },
       { href: "/content-studio/library", label: "Content Studio media", iconKey: "contentStudio" },
+    ],
+  },
+  {
+    label: "Products",
+    iconKey: "commerce",
+    children: [
+      { href: "/vouchers", label: "Gift vouchers", iconKey: "vouchers" },
+      { href: "/memberships", label: "Memberships", iconKey: "memberships", mode: "appointments" },
+      { href: "/session-packages", label: "Package plans", iconKey: "packagePlans", mode: "timetable" },
     ],
   },
   {
@@ -179,6 +192,7 @@ export const PALETTE_SUB_GROUP_DEFS: NavGroupDef[] = [
     label: "Account",
     iconKey: "settings",
     children: [
+      { href: "/my-app", label: "Client app & accent", iconKey: "clientApp" },
       { href: "/settings/notifications", label: "Notification settings", iconKey: "settings" },
       { href: "/change-password", label: "Change password", iconKey: "settings" },
     ],

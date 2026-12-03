@@ -12,6 +12,7 @@ import { campaignFollowUpEmailsSent, getCampaignEmailMetrics } from "@/lib/campa
 import { campaignPageViews, computePanelMetrics, type CampaignMetrics } from "@/lib/campaigns/panelMetrics";
 import { landingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { MarketingPlanTabs } from "@/components/marketing/MarketingPlanTabs";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -157,7 +158,9 @@ export default async function MarketingCampaignsPage() {
   );
 
   return (
-    <div className="app-page">
+    <div className="workspace-tabs-wrap">
+      <MarketingPlanTabs />
+      <div className="app-page">
       <PageHeader
         eyebrow="Marketing"
         title="Campaign kits"
@@ -251,6 +254,7 @@ export default async function MarketingCampaignsPage() {
           </table>
         </div>
       )}
+      </div>
     </div>
   );
 }

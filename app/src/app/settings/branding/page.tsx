@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { PageHeader } from "@/components/layout/PageHeader";
 import { requireAdminPage } from "@/lib/auth";
-import { getBrandingLogoFilename, getBrandFontIds, getBrandImageStyle } from "@/lib/settings";
+import { getBrandingLogoFilename, getBrandFontIds, getBrandImageStyle, getTheme } from "@/lib/settings";
 import { resolveLogoPath } from "@/lib/branding";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { defaultImageStyle } from "@/lib/ai/image/prompt";
@@ -15,6 +15,7 @@ export default async function BrandingSettingsPage() {
   const filename = getBrandingLogoFilename();
   const hasLogo = filename !== null && resolveLogoPath() !== null;
   const brandFonts = getBrandFontIds();
+  const accentColor = getTheme().accent;
   const imageStyle = getBrandImageStyle() ?? "";
   const imageStyleDefault = defaultImageStyle(getBusinessProfile());
 
@@ -38,6 +39,7 @@ export default async function BrandingSettingsPage() {
       <BrandingForm
         hasLogo={hasLogo}
         filename={filename ?? null}
+        accentColor={accentColor}
         headingFontId={brandFonts.heading}
         bodyFontId={brandFonts.body}
         imageStyle={imageStyle}

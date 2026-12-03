@@ -2,7 +2,10 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/PageHeader";
+import { PeopleTabs } from "@/components/clients/PeopleTabs";
 import { ContactsTable, RefreshWhatsApp } from "@/components/contacts/ContactsTable";
+import { getVenueType } from "@/lib/settings";
+import { getVocab } from "@/lib/vocabulary";
 import { loadDirectory } from "@/lib/contacts/directory";
 import { DIRECTORY_FILTERS, filterDirectory, parseFilter } from "@/lib/contacts/directoryModel";
 import { isWhatsAppConfigured } from "@/lib/whatsapp";
@@ -42,14 +45,18 @@ export default async function ContactsPage(props: Props) {
     return `/contacts${next.size ? `?${next}` : ""}`;
   };
 
+  const vocab = getVocab(getVenueType());
+
   return (
-    <div className="app-page">
-      <PageHeader
-        eyebrow="People"
-        title="Contacts"
-        subtitle="Everyone in the system in one list: clients, leads, Inbox conversations, your mailing list and your WhatsApp contacts."
-        actions={<RefreshWhatsApp connected={whatsapp} sync={sync} />}
-      />
+    <div className="workspace-tabs-wrap">
+      <PeopleTabs membersLabel={vocab.members} />
+      <div className="app-page">
+        <PageHeader
+          eyebrow="People"
+          title="All contacts"
+          subtitle="Everyone in the system in one list: clients, leads, Inbox conversations, your mailing list and your WhatsApp contacts."
+          actions={<RefreshWhatsApp connected={whatsapp} sync={sync} />}
+        />
 
       <div className="ct-tools">
         <form action="/contacts" className="ct-search" role="search">
@@ -84,6 +91,7 @@ export default async function ContactsPage(props: Props) {
           ) : null}
         </nav>
       )}
+      </div>
     </div>
   );
 }

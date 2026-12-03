@@ -3,12 +3,13 @@ import { Gift, Plus, Store } from "lucide-react";
 import { gte, sql } from "drizzle-orm";
 
 import { PageHeader } from "@/components/layout/PageHeader";
+import { ProductsTabs } from "@/components/layout/ProductsTabs";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { VoucherList, type VoucherListRow } from "@/components/vouchers/VoucherList";
 import { db, schema } from "@/lib/db";
 import { getTherapyMap } from "@/lib/queries";
-import { getFeatureFlags, getVenueType } from "@/lib/settings";
+import { getFeatureFlags, getSchedulingMode, getVenueType } from "@/lib/settings";
 import { getCurrentMembership } from "@/lib/auth";
 import { isModuleOn } from "@/lib/features";
 import { dublinToday } from "@/lib/billing/dates";
@@ -67,10 +68,14 @@ export default async function VouchersPage() {
     usedThisMonthEur,
   });
 
+  const mode = getSchedulingMode();
+
   return (
-    <div className="app-page">
+    <div className="workspace-tabs-wrap">
+      <ProductsTabs mode={mode} />
+      <div className="app-page">
       <PageHeader
-        eyebrow="Sales"
+        eyebrow="Commerce"
         title="Gift vouchers"
         actions={
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -117,6 +122,7 @@ export default async function VouchersPage() {
           help={<HowVouchersWork member={vocab.member.toLowerCase()} plan={vocab.plan.toLowerCase()} />}
         />
       )}
+      </div>
     </div>
   );
 }

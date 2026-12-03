@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ClientSearch } from "@/components/clients/ClientSearch";
 import { ClientsToolbar } from "@/components/clients/ClientsToolbar";
 import { FilterTabs } from "@/components/clients/FilterTabs";
+import { PeopleTabs } from "@/components/clients/PeopleTabs";
 import { listClients } from "@/lib/queries";
 import { dublinDay } from "@/lib/cashModel";
 import { activeClientIds, activityCutoff } from "@/lib/clientVisits";
@@ -79,7 +80,9 @@ export default async function ClientsPage(props: Props) {
   const isAdmin = getCurrentMembership()?.role === "admin";
 
   return (
-    <div className="app-page">
+    <div className="workspace-tabs-wrap">
+      <PeopleTabs membersLabel={vocab.members} />
+      <div className="app-page">
       <header className="dash-head">
         <div style={{ minWidth: 0 }}>
           <h1 className="dash-title">{vocab.members}</h1>
@@ -180,6 +183,7 @@ export default async function ClientsPage(props: Props) {
           </table>
         </div>
       )}
+      </div>
     </div>
   );
 }

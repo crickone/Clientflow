@@ -13,7 +13,7 @@ export default async function FoodsPage() {
       <PageHeader
         eyebrow="Nutrition"
         title="Foods"
-        subtitle="Your food library — individual foods with per-serving macros, reused across meals and plans."
+        subtitle="Your food library — individual foods with per-serving macros, reused across your saved meals."
       />
       <FoodsView foods={foods} />
     </div>

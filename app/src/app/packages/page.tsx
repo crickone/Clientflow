@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Package as PackageIcon, Plus } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { ProductsTabs } from "@/components/layout/ProductsTabs";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -12,7 +13,7 @@ import {
 import { db, schema } from "@/lib/db";
 import { inArray } from "drizzle-orm";
 import { formatDate, formatEur } from "@/lib/utils";
-import { getVenueType } from "@/lib/settings";
+import { getSchedulingMode, getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
 
 export const dynamic = "force-dynamic";
@@ -50,8 +51,12 @@ export default async function PackagesPage(props: Props) {
       )
     : new Map();
 
+  const mode = getSchedulingMode();
+
   return (
-    <div className="app-page">
+    <div className="workspace-tabs-wrap">
+      <ProductsTabs mode={mode} />
+      <div className="app-page">
       <PageHeader
         eyebrow="Commerce"
         title="Session bundles"
@@ -208,6 +213,7 @@ export default async function PackagesPage(props: Props) {
           })}
         </div>
       )}
+      </div>
     </div>
   );
 }

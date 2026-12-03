@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireAdmin } from "@/lib/auth";
-import { setBrandFontIds, setKey, deleteKey } from "@/lib/settings";
+import { getTheme, setBrandFontIds, setKey, deleteKey, setTheme } from "@/lib/settings";
+import { isHexColor } from "@/lib/theme";
 import { FONT_OPTIONS } from "@/lib/image/fonts";
 
 const VALID_IDS = new Set(FONT_OPTIONS.map((f) => f.id));
@@ -45,5 +46,26 @@ export async function saveBrandImageStyleAction(input: {
   }
   if (style) setKey("brand_image_style", style);
   else deleteKey("brand_image_style");
+  return { ok: true };
+}
+
+/**
+ * Brand accent colour stored on the tenant theme (`getTheme().accent`). Used
+ * across emails, invites, Content Studio defaults, and the client mobile app.
+ */
+export async function saveBrandAccentAction(input: {
+  accent: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireAdmin();
+  const accent = String(input?.accent ?? "").trim();
+  if (!isHexColor(accent)) {
+    return { ok: false, error: "Choose a valid hex colour like #2563EB." };
+  }
+  const current = getTheme();
+  setTheme({ ...current, accent });
+  revalidatePath("/settings/branding");
+  revalidatePath("/settings/design");
+  revalidatePath("/my-app");
+  revalidatePath("/app", "layout");
   return { ok: true };
 }
