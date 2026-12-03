@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertCircle } from "lucide-react";
 
 import { RevealCard } from "@/components/vouchers/RevealCard";
+import { PaymentTrustBadges } from "@/components/vouchers/PaymentTrustBadges";
 import {
   expiryDate,
   formatEuro,
@@ -493,9 +494,7 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
             <button type="submit" className="vb__pay" disabled={busy} aria-busy={busy} style={{ background: colourway.base, color: colourway.ink, ["--vb-base" as string]: colourway.base, ["--vb-ink" as string]: colourway.ink }}>
               {busy ? "Opening secure payment" : priceEur > 0 ? `Pay ${formatEuro(priceEur)}` : "Pay"}
             </button>
-            <p className="vb__hint">
-              Paid securely with Stripe to {p.businessName}. {expiryLabel}.
-            </p>
+            <PaymentTrustBadges businessName={p.businessName} expiryLabel={expiryLabel} />
           </form>
         )}
       </div>
@@ -534,6 +533,12 @@ const VB_CSS = `
 .vb__errorIcon{flex:none;margin-top:1px}
 .vb__pay{display:block;width:100%;min-height:54px;padding:0 24px;border:0;border-radius:999px;font:inherit;font-size:17px;font-weight:600;cursor:pointer;margin-top:4px}
 .vb__pay[disabled]{opacity:.65;cursor:progress}
+.vb__trust{margin-top:14px;display:flex;flex-direction:column;gap:10px}
+.vb__badges{list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;padding:0}
+.vb__badge{display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 10px;border-radius:6px;background:#fff;border:1px solid rgba(127,127,127,.28);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.vb__badge svg{display:block}
+.vb__secure{display:flex;align-items:flex-start;gap:6px;margin:0}
+.vb__lock{flex:none;margin-top:3px;opacity:.85}
 .vb__closed{padding:clamp(20px,4vw,32px);border:1px solid rgba(127,127,127,.4);border-radius:14px}
 .vb__closed h2{margin:0 0 .4em;font-size:clamp(22px,3vw,28px)}
 .vb__closed p{margin:0;line-height:1.6;opacity:.85}
