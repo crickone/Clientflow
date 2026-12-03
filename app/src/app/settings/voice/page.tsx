@@ -1,23 +1,23 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
+import { VoiceSettingsView } from "@/components/settings/VoiceSettingsView";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
+import { getAppBaseUrl } from "@/lib/appUrl";
 import { requireAdminPage } from "@/lib/auth";
-import { getCurrentTenant } from "@/lib/db/tenant";
 import { getTenantAddon } from "@/lib/billing/addons";
+import { getCurrentTenant } from "@/lib/db/tenant";
+import { listRecentCalls } from "@/lib/voice/calls";
 import { buildFirstMessage, defaultPersona, getVoiceAgentConfig } from "@/lib/voice/config";
-import { voiceConfigured } from "@/lib/voice/elevenlabs";
+import { getVoiceBalanceCents } from "@/lib/voice/credits";
+import { getVoicePricePerMinuteCents } from "@/lib/voice/pricing";
+import { getGeminiLiveModel, getVoiceEnvStatus } from "@/lib/voice/twilio";
 import {
   getMonthUsage,
   getVoiceCapCents,
   includedMinutesRemaining,
   trialSecondsRemaining,
 } from "@/lib/voice/usage";
-import { getVoicePricePerMinuteCents } from "@/lib/voice/pricing";
-import { getVoiceBalanceCents } from "@/lib/voice/credits";
-import { listRecentCalls } from "@/lib/voice/calls";
-import { VoiceSettingsView } from "@/components/settings/VoiceSettingsView";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Voice agent — AdonisAgent" };
@@ -27,19 +27,27 @@ export default async function VoiceSettingsPage() {
   const tenant = getCurrentTenant();
   const addon = getTenantAddon(tenant.id, "voice");
   const config = getVoiceAgentConfig();
+  const envStatus = getVoiceEnvStatus();
+  const inboundWebhookUrl = `${getAppBaseUrl()}/api/voice/inbound`;
 
   return (
-    <div className="app-page" style={{ maxWidth: 860 }}>
+    <div className="app-page" style={{ maxWidth: 900 }}>
+      <Link href="/settings" className="cp-back">
+        <ArrowLeft size={14} /> Settings
+      </Link>
       <PageHeader
         eyebrow="Settings"
         title="Voice agent"
-        subtitle="The AI that phones your leads — what it says, which number it calls from, and what it has cost this month."
+        subtitle="Powered by Google Gemini 4 Live + Twilio — handles outbound lead follow-ups, inbound clinic calls, live bookings, and reception transfers."
       />
       <VoiceSettingsView
         config={config}
         defaultPersona={defaultPersona()}
-        firstMessage={buildFirstMessage()}
-        providerConfigured={voiceConfigured()}
+        outboundFirstMessage={buildFirstMessage("outbound")}
+        inboundFirstMessage={buildFirstMessage("inbound")}
+        envStatus={envStatus}
+        liveModel={getGeminiLiveModel()}
+        inboundWebhookUrl={inboundWebhookUrl}
         addonStatus={addon?.status ?? null}
         money={{
           balanceCents: getVoiceBalanceCents(tenant.id),
@@ -51,6 +59,7 @@ export default async function VoiceSettingsPage() {
         }}
         recentCalls={listRecentCalls(20).map((c) => ({
           id: c.id,
+          direction: c.direction,
           status: c.status,
           toNumber: c.toNumber,
           durationSeconds: c.durationSeconds,

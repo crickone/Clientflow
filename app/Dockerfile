@@ -66,9 +66,14 @@ COPY --from=builder /app/node_modules/dom-serializer ./node_modules/dom-serializ
 COPY --from=builder /app/node_modules/domelementtype ./node_modules/domelementtype
 COPY --from=builder /app/node_modules/process-warning ./node_modules/process-warning
 
+# Gemini 4 Live <-> Twilio Media Streams single-container WebSocket gateway.
+COPY --from=builder /app/node_modules/ws ./node_modules/ws
+COPY --from=builder /app/voice-gateway.mjs ./voice-gateway.mjs
+COPY --from=builder /app/voice-bridge ./voice-bridge
+
 # The persistent volume mounts here at runtime (DBs + uploads + media). Creating
 # it keeps a no-volume run from crashing on first write.
 RUN mkdir -p /app/data
 
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["node", "voice-gateway.mjs"]

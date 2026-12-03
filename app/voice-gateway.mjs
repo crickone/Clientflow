@@ -1,0 +1,152 @@
+/**
+ * Production single-container HTTP + WebSocket entrypoint for Railway.
+ *
+ * - Spawns Next.js standalone (`server.js`) on 127.0.0.1:(PORT+1) with a
+ *   boot-random `INTERNAL_VOICE_BRIDGE_SECRET` so SQLite stays strictly single-process.
+ * - Streams all HTTP / SSE / upload requests straight through to Next.js.
+ * - Handles Twilio Media Streams WebSocket upgrades on `/api/voice/stream`
+ *   directly in Node and bridges them to Google Gemini 4 Live.
+ */
+import { spawn } from "node:child_process";
+import crypto from "node:crypto";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { WebSocketServer } from "ws";
+
+import { handleTwilioMediaStream } from "./voice-bridge/session.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_PORT = parseInt(process.env.PORT || "3000", 10) || 3000;
+const PUBLIC_HOST = process.env.HOSTNAME || "0.0.0.0";
+const INTERNAL_PORT = parseInt(process.env.NEXT_INTERNAL_PORT || String(PUBLIC_PORT + 1), 10);
+const INTERNAL_HOST = "127.0.0.1";
+const INTERNAL_BASE_URL = `http://${INTERNAL_HOST}:${INTERNAL_PORT}`;
+const INTERNAL_SECRET =
+  process.env.INTERNAL_VOICE_BRIDGE_SECRET?.trim() || crypto.randomBytes(32).toString("hex");
+
+// Spawn the untouched Next.js standalone server on loopback.
+const nextChild = spawn(process.execPath, [path.join(__dirname, "server.js")], {
+  env: {
+    ...process.env,
+    NODE_ENV: "production",
+    PORT: String(INTERNAL_PORT),
+    HOSTNAME: INTERNAL_HOST,
+    INTERNAL_VOICE_BRIDGE_SECRET: INTERNAL_SECRET,
+  },
+  stdio: "inherit",
+});
+
+let shuttingDown = false;
+
+nextChild.on("exit", (code, signal) => {
+  if (!shuttingDown) {
+    console.error(`[voice-gateway] Next.js server exited unexpectedly (code=${code}, signal=${signal})`);
+    process.exit(code ?? 1);
+  }
+});
+
+// Track active live voice sessions for graceful shutdown.
+const activeSessions = new Set();
+
+const wss = new WebSocketServer({ noServer: true });
+
+const server = http.createServer((req, res) => {
+  const proxyReq = http.request(
+    {
+      hostname: INTERNAL_HOST,
+      port: INTERNAL_PORT,
+      path: req.url,
+      method: req.method,
+      headers: req.headers,
+    },
+    (proxyRes) => {
+      res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
+      proxyRes.pipe(res);
+    },
+  );
+
+  proxyReq.on("error", (err) => {
+    if (!res.headersSent) {
+      const starting = err && "code" in err && err.code === "ECONNREFUSED";
+      res.writeHead(starting ? 503 : 502, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end(starting ? "Starting server..." : "Upstream unavailable");
+    } else {
+      res.end();
+    }
+  });
+
+  req.on("aborted", () => {
+    proxyReq.destroy();
+  });
+
+  req.pipe(proxyReq);
+});
+
+server.on("upgrade", (req, socket, head) => {
+  let pathname = "";
+  try {
+    pathname = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`).pathname;
+  } catch {
+    socket.destroy();
+    return;
+  }
+
+  if (pathname === "/api/voice/stream") {
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const handle = handleTwilioMediaStream(ws, {
+        internalBaseUrl: INTERNAL_BASE_URL,
+        internalSecret: INTERNAL_SECRET,
+        geminiApiKey: process.env.GEMINI_API_KEY,
+        onClose: () => {
+          activeSessions.delete(handle);
+        },
+      });
+      activeSessions.add(handle);
+    });
+    return;
+  }
+
+  socket.destroy();
+});
+
+server.listen(PUBLIC_PORT, PUBLIC_HOST, () => {
+  console.log(
+    `[voice-gateway] listening on http://${PUBLIC_HOST}:${PUBLIC_PORT} -> Next.js on ${INTERNAL_BASE_URL} (WS /api/voice/stream ready)`,
+  );
+});
+
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[voice-gateway] received ${signal}; shutting down cleanly (${activeSessions.size} active voice call(s))`);
+
+  for (const s of activeSessions) {
+    try {
+      s.shutdown();
+    } catch {
+      // ignore
+    }
+  }
+
+  server.close(() => {
+    try {
+      nextChild.kill(signal);
+    } catch {
+      // ignore
+    }
+    setTimeout(() => process.exit(0), 1500).unref();
+  });
+
+  setTimeout(() => {
+    try {
+      nextChild.kill("SIGKILL");
+    } catch {
+      // ignore
+    }
+    process.exit(0);
+  }, 8000).unref();
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));

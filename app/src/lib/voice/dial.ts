@@ -1,45 +1,22 @@
 import "server-only";
 
+import { getAppBaseUrl } from "@/lib/appUrl";
 import { getCurrentTenant, getCurrentTenantDb } from "@/lib/db/tenant";
 import { getLead } from "@/lib/leads";
 import { toE164 } from "@/lib/whatsapp/phone";
-import { getVoiceAgentConfig, isVoiceProvisioned } from "./config";
 import { createCall, linkProviderCall, markCallFailed, type VoiceCallRow } from "./calls";
-import { outboundCall, voiceConfigured } from "./elevenlabs";
-import { assertVoiceAllowed, MAX_CALL_MINUTES } from "./usage";
+import { getVoiceAgentConfig, isVoiceProvisioned } from "./config";
 import { getCallFlow, isWithinWindow } from "./flow";
+import { createVoiceStreamToken } from "./streamToken";
+import { placeOutboundCall, voiceConfigured } from "./twilio";
+import { assertVoiceAllowed, MAX_CALL_MINUTES } from "./usage";
 
 /**
  * The ONE place in this application that can cause a phone to ring.
  *
- * Everything that must be true before a real person is dialled is checked
- * here, in order, and every one of them is a refusal rather than a warning:
- *
- *   1. the provider is configured at all       (voiceConfigured)
- *   2. THIS tenant has an agent and a number   (isVoiceProvisioned)
- *   3. the tenant is entitled, not suspended, under its spend cap, and has
- *      an allowance or credits left            (assertVoiceAllowed)
- *   4. we hold a dialable E.164 number           (toE164)
- *   5. the person has not opted out            (see the note below)
- *
- * Concentrating them here is the point: a future autonomous dialler, a batch
- * campaign and the operator's "Call" button all go through this function, so
- * none of them can acquire its own subtly-different idea of who may be called.
- *
- * Returns a typed result and NEVER throws — a dialler loop that throws is a
- * retry storm aimed at a real person's phone.
- *
- * The calling WINDOW applies to automated calls only (`startedBy === 'system'`)
- * and is checked here as well as in the dialler loop — belt and braces, since
- * this is the function that can actually make the phone ring. An operator
- * pressing Call at 20:30 to return a missed call is exercising judgement about
- * one person in front of them, which is a different thing from a machine
- * working a list unattended; blocking that would just push them to their own
- * mobile, where nothing is recorded.
- *
- * Still NOT enforced here, and named so it can't be forgotten: National
- * Directory Database opt-out screening for numbers not sourced from an inbound
- * enquiry. When that arrives it belongs in THIS function, not beside it.
+ * Every outbound call — whether from the Lead "Call" button, the automatic
+ * Call Flow dialler (runner.ts), or a Settings test call — passes through
+ * these fail-closed gates in order before Twilio dials a real person.
  */
 
 export type DialResult =
@@ -52,29 +29,29 @@ export interface DialLeadInput {
   startedBy: string;
 }
 
-/** Human-readable reason a dial was refused, from any of the gates above. */
 function refuse(error: string): DialResult {
   return { ok: false, error };
 }
 
-/**
- * Everything in the gate that does NOT depend on which lead is being called:
- * provider configured, tenant provisioned, entitled, not suspended, under cap,
- * with something left to spend.
- *
- * Split out so the UI can ask "can this account call at all?" — to hide or
- * explain a disabled Call button — WITHOUT reimplementing the checks and
- * drifting from what `dialLead` actually enforces. `dialLead` calls it too, so
- * there is exactly one copy of these rules.
- */
+function resolvePublicBaseUrl(): string {
+  const fromHelper = getAppBaseUrl();
+  if (!/^http:\/\/localhost/i.test(fromHelper)) return fromHelper;
+  const railwayDomain = process.env.RAILWAY_PUBLIC_DOMAIN?.trim();
+  if (railwayDomain) return `https://${railwayDomain.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`;
+  return fromHelper;
+}
+
 export function voiceAvailability(): { available: boolean; reason: string | null } {
   if (!voiceConfigured()) {
-    return { available: false, reason: "Voice calling isn't configured on this deployment yet." };
+    return {
+      available: false,
+      reason: "Voice calling is not configured yet (set GEMINI_API_KEY, TWILIO_ACCOUNT_SID, and TWILIO_AUTH_TOKEN).",
+    };
   }
   if (!isVoiceProvisioned()) {
     return {
       available: false,
-      reason: "This account has no voice agent set up yet — connect an agent and a phone number first.",
+      reason: "Add your Twilio phone number in Settings > Voice before placing calls.",
     };
   }
   try {
@@ -89,9 +66,6 @@ export function voiceAvailability(): { available: boolean; reason: string | null
 }
 
 export async function dialLead(input: DialLeadInput): Promise<DialResult> {
-  // The money/entitlement gates. `assertVoiceAllowed` inside throws typed
-  // errors carrying operator-facing copy; voiceAvailability turns them into a
-  // refusal, so a caller can never dial past them by forgetting a try/catch.
   const availability = voiceAvailability();
   if (!availability.available) return refuse(availability.reason!);
 
@@ -99,8 +73,6 @@ export async function dialLead(input: DialLeadInput): Promise<DialResult> {
   const lead = getLead(input.leadId);
   if (!lead) return refuse("That lead no longer exists.");
 
-  // E.164 WITH the '+' — what Twilio and the provider require. The bare-digit
-  // `normalizePhone` used everywhere else in the app is rejected by them.
   const toNumber = toE164(lead.phone);
   if (!toNumber) {
     return refuse("This lead has no usable phone number.");
@@ -116,21 +88,39 @@ export async function dialLead(input: DialLeadInput): Promise<DialResult> {
 
   const tdb = getCurrentTenantDb();
   const config = getVoiceAgentConfig();
+  const fromNumber = toE164(config.fromNumber);
+  if (!fromNumber) return refuse("Your clinic's Twilio phone number is not a valid E.164 number.");
 
-  // The row is written BEFORE the dial, so a call that fails to place — or
-  // succeeds and then loses its webhook — is still visible instead of vanishing.
-  const call = createCall(tdb, { leadId: lead.id, toNumber, startedBy: input.startedBy });
+  const baseUrl = resolvePublicBaseUrl();
+  if (process.env.NODE_ENV === "production" && /^http:\/\/localhost/i.test(baseUrl)) {
+    return refuse("APP_URL is not configured for live Twilio callbacks.");
+  }
 
-  const res = await outboundCall({
-    agentId: config.agentId,
-    phoneNumberId: config.phoneNumberId,
+  const call = createCall(tdb, { leadId: lead.id, toNumber, startedBy: input.startedBy, direction: "outbound" });
+
+  let token: string;
+  try {
+    token = createVoiceStreamToken({
+      tenantId: tenant.id,
+      callId: call.id,
+      direction: "outbound",
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Could not sign voice stream token.";
+    markCallFailed(tdb, call.id, msg);
+    return { ok: false, error: msg, call };
+  }
+
+  const twimlUrl = `${baseUrl}/api/voice/twiml?token=${encodeURIComponent(token)}`;
+  const statusCallbackUrl = `${baseUrl}/api/voice/status`;
+
+  const res = await placeOutboundCall({
+    fromNumber,
     toNumber,
-    variables: {
-      lead_name: [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || "there",
-      lead_interest: lead.therapyInterest ?? "",
-      lead_source: lead.source ?? "",
-      max_minutes: String(MAX_CALL_MINUTES),
-    },
+    twimlUrl,
+    statusCallbackUrl,
+    recordCalls: config.recordCalls,
+    maxDurationSeconds: MAX_CALL_MINUTES * 60,
   });
 
   if (!res.ok) {
@@ -138,12 +128,9 @@ export async function dialLead(input: DialLeadInput): Promise<DialResult> {
     return { ok: false, error: friendlyProviderError(res.error), call };
   }
 
-  const providerCallId = res.data.conversation_id ?? "";
+  const providerCallId = res.data.sid ?? "";
   if (!providerCallId) {
-    // The provider accepted the request but told us nothing we can key the
-    // post-call webhook by. The call may well happen, but we could never
-    // attribute, meter or record its outcome — so it's a failure, loudly.
-    markCallFailed(tdb, call.id, "Provider returned no conversation id");
+    markCallFailed(tdb, call.id, "Twilio returned no CallSid");
     return { ok: false, error: "The call couldn't be tracked, so it wasn't started. Nothing was charged.", call };
   }
 
@@ -151,9 +138,70 @@ export async function dialLead(input: DialLeadInput): Promise<DialResult> {
   return { ok: true, call: { ...call, providerCallId }, providerCallId };
 }
 
-/** Provider error text is for the log; an operator gets something they can act on. */
+/**
+ * Place a live test call to an admin's own phone from Settings > Voice so the
+ * owner can hear Gemini 4 Live, test barge-in, and verify live diary tools.
+ */
+export async function dialTestCall(rawToNumber: string, startedBy: string): Promise<DialResult> {
+  const availability = voiceAvailability();
+  if (!availability.available) return refuse(availability.reason!);
+
+  const toNumber = toE164(rawToNumber);
+  if (!toNumber) return refuse("Enter a valid phone number including country code (e.g. +353 87 ...).");
+
+  const tenant = getCurrentTenant();
+  const tdb = getCurrentTenantDb();
+  const config = getVoiceAgentConfig();
+  const fromNumber = toE164(config.fromNumber);
+  if (!fromNumber) return refuse("Save your Twilio phone number first.");
+
+  const baseUrl = resolvePublicBaseUrl();
+  if (process.env.NODE_ENV === "production" && /^http:\/\/localhost/i.test(baseUrl)) {
+    return refuse("APP_URL is not configured for live Twilio callbacks.");
+  }
+
+  const call = createCall(tdb, { leadId: null, toNumber, startedBy, direction: "outbound" });
+
+  let token: string;
+  try {
+    token = createVoiceStreamToken({
+      tenantId: tenant.id,
+      callId: call.id,
+      direction: "outbound",
+      isTest: true,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Could not sign voice stream token.";
+    markCallFailed(tdb, call.id, msg);
+    return { ok: false, error: msg, call };
+  }
+
+  const res = await placeOutboundCall({
+    fromNumber,
+    toNumber,
+    twimlUrl: `${baseUrl}/api/voice/twiml?token=${encodeURIComponent(token)}`,
+    statusCallbackUrl: `${baseUrl}/api/voice/status`,
+    recordCalls: config.recordCalls,
+    maxDurationSeconds: Math.min(5, MAX_CALL_MINUTES) * 60,
+  });
+
+  if (!res.ok) {
+    markCallFailed(tdb, call.id, res.error);
+    return { ok: false, error: friendlyProviderError(res.error), call };
+  }
+
+  const providerCallId = res.data.sid ?? "";
+  if (!providerCallId) {
+    markCallFailed(tdb, call.id, "Twilio returned no CallSid");
+    return { ok: false, error: "Twilio did not return a CallSid for the test call.", call };
+  }
+
+  linkProviderCall(tdb, tenant.id, call.id, providerCallId);
+  return { ok: true, call: { ...call, providerCallId }, providerCallId };
+}
+
 function friendlyProviderError(raw: string): string {
   if (raw === "not_configured") return "Voice calling isn't configured on this deployment yet.";
-  if (/timeout|aborted/i.test(raw)) return "The call provider didn't respond in time. Nothing was charged.";
+  if (/timeout|aborted/i.test(raw)) return "Twilio didn't respond in time. Nothing was charged.";
   return `The call couldn't be placed: ${raw.slice(0, 200)}`;
 }

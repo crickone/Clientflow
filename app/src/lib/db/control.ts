@@ -875,6 +875,15 @@ export function ensureControlTables() {
       call_id    INTEGER NOT NULL,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
+
+    -- Maps each clinic's E.164 Twilio phone number to its owning tenant so
+    -- inbound calls to /api/voice/inbound fail CLOSED (never scanning tenant
+    -- DBs or guessing a default tenant).
+    CREATE TABLE IF NOT EXISTS voice_phone_routes (
+      phone_number TEXT PRIMARY KEY,
+      tenant_id    INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      updated_at   INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
   `);
 
   // Existing control DBs predate site_domains.verify_token/verified_at. The
