@@ -1040,3 +1040,66 @@
   align-items: center;
   gap: 8px;
 }
+
+/* Closed-loop outcome memory ("What converts at your studio") */
+.adonis-outcome-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.adonis-outcome-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.adonis-outcome-val {
+  font: 600 15px/1 var(--font-mono), ui-monospace, monospace;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.adonis-outcome-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.adonis-outcome-cards {
+  display: grid;
+  gap: 10px;
+}
+
+.adonis-outcome-card {
+  padding: 13px 15px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-1);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.adonis-outcome-amt {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.adonis-outcome-quote {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.adonis-outcome-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}

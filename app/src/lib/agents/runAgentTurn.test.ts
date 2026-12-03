@@ -451,6 +451,96 @@ const requireLocal = createRequire(import.meta.url);
     assert.equal(longDeltas.join(""), longResult.text, "what streamed equals what is returned, so nothing vanishes at the end");
 
     // ════════════════════════════════════════════════════════════════════
+    // 3d. Parallel READ execution: multiple read tools in one turn launch
+    //     concurrently and still feed results back in original call order,
+    //     and default maxTurns supports > 8 turns (14).
+    // ════════════════════════════════════════════════════════════════════
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const execOrder: string[] = [];
+    const { provider: parProvider, calls: parCalls } = makeFakeProvider([
+      {
+        toolCalls: [
+          { id: "tu_par_1", name: "business_overview", input: {} },
+          { id: "tu_par_2", name: "list_leads", input: {} },
+        ],
+        stopReason: "tool_use",
+        usage: { inputTokens: 10, outputTokens: 5 },
+      },
+      {
+        textDeltas: ["Both reads done in parallel."],
+        stopReason: "end",
+        usage: { inputTokens: 10, outputTokens: 5 },
+      },
+    ]);
+    const parResult = await runWithTenant(tid, () =>
+      runAgentTurn({
+        provider: parProvider,
+        tenantId: tid,
+        agentKey: "sales",
+        model: MODELS.sonnet,
+        system: "You are a test sales agent.",
+        tools: [],
+        messages: [{ role: "user", content: "Check overview and leads." }],
+        toolExecutor: async (name) => {
+          execOrder.push(`start:${name}`);
+          if (name === "business_overview") {
+            // Only unblocks once list_leads has ALSO started — proves true overlap.
+            await firstGate;
+            execOrder.push(`end:${name}`);
+            return { text: "first-result" };
+          }
+          releaseFirst();
+          execOrder.push(`end:${name}`);
+          return { text: "second-result" };
+        },
+      }),
+    );
+    assert.equal(parResult.text, "Both reads done in parallel.");
+    assert.equal(execOrder[0], "start:business_overview");
+    assert.equal(execOrder[1], "start:list_leads", "second read tool started before first read tool finished");
+    const parSecondMsgs = parCalls[1].messages as { toolResults?: { toolCallId: string; content: string }[] }[];
+    const parResults = parSecondMsgs[parSecondMsgs.length - 1].toolResults ?? [];
+    assert.deepEqual(
+      parResults,
+      [
+        { toolCallId: "tu_par_1", content: "first-result" },
+        { toolCallId: "tu_par_2", content: "second-result" },
+      ],
+      "toolResults preserve original toolCalls order even when the second tool finished first",
+    );
+
+    // Default maxTurns headroom: 10 turns succeeds without stopping at the old limit of 8.
+    const tenTurns: FakeTurn[] = [];
+    for (let k = 0; k < 9; k++) {
+      tenTurns.push({
+        toolCalls: [{ id: `tu_step_${k}`, name: "business_overview", input: {} }],
+        stopReason: "tool_use",
+        usage: { inputTokens: 2, outputTokens: 2 },
+      });
+    }
+    tenTurns.push({
+      textDeltas: ["Finished turn 10."],
+      stopReason: "end",
+      usage: { inputTokens: 2, outputTokens: 2 },
+    });
+    const { provider: deepProvider, calls: deepCalls } = makeFakeProvider(tenTurns);
+    const deepResult = await runWithTenant(tid, () =>
+      runAgentTurn({
+        provider: deepProvider,
+        tenantId: tid,
+        agentKey: "sales",
+        model: MODELS.sonnet,
+        system: "You are a test sales agent.",
+        tools: [],
+        messages: [{ role: "user", content: "Deep research." }],
+        toolExecutor: async () => ({ text: "ok" }),
+      }),
+    );
+    assert.equal(deepCalls.length, 10, "default maxTurns allows > 8 turns (14)");
+    assert.equal(deepResult.text, "Finished turn 10.");
+
+    // ════════════════════════════════════════════════════════════════════
     // 4. assertUnderCap gates BEFORE the first model call; AiCapError
     //    propagates to the caller (run LAST — it pushes this scratch tenant
     //    over its cap, which would otherwise fail tests 1-3 above)

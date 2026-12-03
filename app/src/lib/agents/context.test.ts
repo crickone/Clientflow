@@ -60,8 +60,10 @@ const requireLocal = createRequire(import.meta.url);
 (async () => {
   const { controlSqlite } =
     requireLocal("../db/control") as typeof import("../db/control");
-  const { runWithTenant } =
+  const { runWithTenant, getTenantDbById } =
     requireLocal("../db/tenant") as typeof import("../db/tenant");
+  const { adonisActions } =
+    requireLocal("../db/schema") as typeof import("../db/schema");
   const { ensureAgents, updateAgentInstructions } =
     requireLocal("./registry") as typeof import("./registry");
   const { saveStudioMemory } =
@@ -187,6 +189,43 @@ const requireLocal = createRequire(import.meta.url);
     assert.notEqual(learnedIndex, -1, "Learned edits section appears in the composed prompt");
     assert.ok(learnedIndex < learnedRailsIndex, "Learned edits come strictly before SAFETY_RAILS");
     assert.ok(withLearned.endsWith(SAFETY_RAILS), "SAFETY_RAILS remains last even with learned edits");
+
+    // ── (g) closed-loop verified outcome memory injects cleanly before SAFETY_RAILS ──
+    const now = Date.now();
+    getTenantDbById(tid)
+      .insert(adonisActions)
+      .values({
+        domain: "slot_fill_outreach",
+        dedupeKey: "slot-outcome-test-1",
+        status: "approved",
+        priority: 80,
+        confidence: 0.92,
+        targetType: "client",
+        targetId: "1",
+        targetLabel: "Sarah",
+        title: "Offer tomorrow 4pm slot",
+        rationale: "Empty slot in 18h",
+        previewText: "OUTCOME-WIN-4Q8M Hey Sarah, a 4pm massage spot opened tomorrow — want it?",
+        payloadJson: JSON.stringify({ kind: "client_message", clientId: 1, text: "hi", channel: "whatsapp" }),
+        expectedValueCents: 7500,
+        verifiedValueCents: 7500,
+        verifiedReason: "Booked Sports Massage [ref:appt:44]",
+        verifiedAt: now - 3_600_000,
+        minutesSaved: 4,
+        autonomyTier: "approve",
+        guardrailReasonsJson: "[]",
+        createdAt: now - 7_200_000,
+        executedAt: now - 7_200_000,
+      })
+      .run();
+    const withOutcomes = runWithTenant(tid, () => composeAgentSystem(tid, "orchestrator"));
+    const outcomeIndex = withOutcomes.indexOf("WHAT CONVERTS AT THIS STUDIO");
+    const outcomeWinSnippetIndex = withOutcomes.indexOf("OUTCOME-WIN-4Q8M");
+    const outcomeRailsIndex = withOutcomes.indexOf("NON-NEGOTIABLE");
+    assert.notEqual(outcomeIndex, -1, "Outcome memory heading appears in composed prompt");
+    assert.notEqual(outcomeWinSnippetIndex, -1, "Verified winning snippet appears in composed prompt");
+    assert.ok(outcomeIndex < outcomeRailsIndex, "Outcome memory comes strictly before SAFETY_RAILS");
+    assert.ok(withOutcomes.endsWith(SAFETY_RAILS), "SAFETY_RAILS remains strictly last with outcome memory");
 
     console.log("context.test.ts: all assertions passed");
   } finally {

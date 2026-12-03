@@ -30,13 +30,16 @@ export interface RunAgentTurnArgs {
   onText?: (delta: string) => void;
   onTool?: (name: string) => void;
   onArtifact?: (artifact: Record<string, unknown>) => void;
-  maxTurns?: number; // default 8
+  maxTurns?: number; // default 14
   maxTokens?: number; // default 16000
   // MP1 testing hook — defaults to the real provider for `model`
   // (@/lib/ai/providers). Injecting a fake ModelProvider is what makes this
   // loop testable without an actual Anthropic API call or any SDK at all —
   // see runAgentTurn.test.ts.
   provider?: ModelProvider;
+  // Testing hook for deterministic concurrency proofs in runAgentTurn.test.ts;
+  // defaults to the real `executeTool`.
+  toolExecutor?: typeof executeTool;
 }
 
 /**
@@ -109,9 +112,10 @@ export async function runAgentTurn(
     onText,
     onTool,
     onArtifact,
-    maxTurns = 8,
+    maxTurns = 14,
     maxTokens = 16000,
     provider = getProvider(model),
+    toolExecutor = executeTool,
   } = args;
 
   // Gate the tenant (free monthly tranche, or prepaid AI credits) before
@@ -153,7 +157,35 @@ export async function runAgentTurn(
 
     if (r.stopReason === "tool_use") {
       const toolResults: { toolCallId: string; content: string }[] = [];
-      for (const call of r.toolCalls) {
+      const readTasks = new Map<number, Promise<Awaited<ReturnType<typeof executeTool>>>>();
+
+      // Launch all READ tool calls concurrently so multi-tool turns complete in
+      // parallel wall-clock time. Write tools are NEVER executed here and never
+      // fire `onTool`.
+      for (let idx = 0; idx < r.toolCalls.length; idx++) {
+        const call = r.toolCalls[idx];
+        if (!isWriteTool(call.name)) {
+          onTool?.(call.name);
+          // Pass this loop's `model` as `callerModel` so a tool that runs a
+          // nested loop without its own agent record could inherit THIS agent's
+          // configured model instead of a hardcoded one. (No current tool does;
+          // the field is harmless — see ToolContext in @/lib/assistant/tools.)
+          readTasks.set(idx, toolExecutor(call.name, call.input, { tenantId, userId, callerModel: model, agentKey }));
+        }
+      }
+
+      const settledReads = readTasks.size > 0
+        ? new Map(
+            await Promise.all(
+              Array.from(readTasks.entries(), async ([idx, promise]) => [idx, await promise] as const),
+            ),
+          )
+        : null;
+
+      // Fold writes and read results strictly in original `r.toolCalls` order
+      // so `toolResults`, `artifacts`, and `pendingWrites` stay deterministic.
+      for (let idx = 0; idx < r.toolCalls.length; idx++) {
+        const call = r.toolCalls[idx];
         if (isWriteTool(call.name)) {
           // NEVER execute a write in the loop. Collect it and hand it back
           // to the caller for an explicit Approve click. The stored input is
@@ -162,12 +194,7 @@ export async function runAgentTurn(
           const input = freezeToolInput(call.name, call.input);
           pendingWrites.push({ name: call.name, input, summary: summarizeToolAction(call.name, input) });
         } else {
-          onTool?.(call.name);
-          // Pass this loop's `model` as `callerModel` so a tool that runs a
-          // nested loop without its own agent record could inherit THIS agent's
-          // configured model instead of a hardcoded one. (No current tool does;
-          // the field is harmless — see ToolContext in @/lib/assistant/tools.)
-          const tr = await executeTool(call.name, call.input, { tenantId, userId, callerModel: model, agentKey });
+          const tr = settledReads!.get(idx)!;
           if (tr.artifact) { artifacts.push(tr.artifact); onArtifact?.(tr.artifact); }
           // A nested runAgentTurn's result can carry MULTIPLE artifacts (its own
           // whole `artifacts` list) rather than the single `tr.artifact` a

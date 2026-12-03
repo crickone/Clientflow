@@ -19,19 +19,19 @@ export const FILES_TOOLS: ToolDefinition[] = [
   defineTool({
     name: "read_attached_file",
     description:
-      "Read a spreadsheet (.xlsx, .csv) or text file (.txt, .md, .json) that the operator attached in the chat or that is in the library, and return its cells as text. A chat message that carries a file ends with a line like [Attached to the library: \"name\" \u2014 file #12]; pass that number as fileId before you answer about the file. Large spreadsheets come back cut off at a size limit with a note saying where; call again with sheet, fromRow and toRow to read the rest. It cannot read PDF, Word or PowerPoint files, and it does not change anything.",
+      "Read a file or image that the operator attached in the chat or stored in the library — spreadsheets (.xlsx, .csv), PDFs (.pdf), Word documents (.docx), PowerPoint decks (.pptx), text files (.txt, .md, .json), and photos or screenshots (.jpg, .png, .webp, .gif). A chat message that carries an attachment ends with a line like [Attached to the library: \"name\" \u2014 file #12] or [Attached to the library: \"name\" \u2014 image #12]; pass that number as fileId before you answer about it. Large spreadsheets come back cut off at a size limit with a note saying where; call again with sheet, fromRow and toRow to read the rest. Does not read videos and does not change anything.",
     inputSchema: {
       type: "object",
       properties: {
         fileId: { type: "integer", description: "The number after # in the attachment line." },
-        sheet: { type: "string", description: "Optional: read only the sheet with this name." },
-        fromRow: { type: "integer", description: "Optional: first row to read (1 is the top row)." },
-        toRow: { type: "integer", description: "Optional: last row to read." },
+        sheet: { type: "string", description: "Optional: read only the sheet with this name (spreadsheets only)." },
+        fromRow: { type: "integer", description: "Optional: first row to read (1 is the top row, spreadsheets only)." },
+        toRow: { type: "integer", description: "Optional: last row to read (spreadsheets only)." },
       },
       required: ["fileId"],
     },
     category: "general",
-    stepLabel: "Reading the file",
+    stepLabel: "Reading the attachment",
     run: (ctx, input) => readAttachedFileTool(ctx, input),
   }),
   defineTool({
@@ -57,7 +57,7 @@ function optionalRow(v: unknown): number | undefined {
   return v !== undefined && v !== null && v !== "" && Number.isFinite(n) && n >= 1 ? Math.floor(n) : undefined;
 }
 
-export async function readAttachedFileTool(_ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
+export async function readAttachedFileTool(ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
   const fileId = Number(input.fileId);
   if (!Number.isInteger(fileId) || fileId <= 0) {
     return { text: "Give the file's number, the one after # in the attachment line." };
@@ -66,7 +66,7 @@ export async function readAttachedFileTool(_ctx: ToolContext, input: Record<stri
   const fromRow = optionalRow(input.fromRow);
   const toRow = optionalRow(input.toRow);
 
-  const read = await readLibraryFile(fileId, { sheet, fromRow, toRow });
+  const read = await readLibraryFile(fileId, { sheet, fromRow, toRow }, { tenantId: ctx.tenantId });
   if (!read.ok) return { text: read.error };
 
   if (sheet && read.sheets) {
@@ -77,8 +77,12 @@ export async function readAttachedFileTool(_ctx: ToolContext, input: Record<stri
     }
   }
 
-  const header = `File "${read.name}"`;
-  const note = read.kind === "text" && read.truncated ? "\nCut off after the first 60,000 characters." : "";
+  const label = read.kind === "image" ? "Image" : "File";
+  const header = `${label} "${read.name}"`;
+  const note =
+    (read.kind === "text" || read.kind === "document") && read.truncated
+      ? "\nCut off at the reading limit."
+      : "";
   return { text: `${header}\n${fenceUntrusted(read.text || "(The file is empty.)")}${note}` };
 }
 

@@ -29,6 +29,10 @@ import {
   type EditLearningStore,
   type LearnedRule,
 } from "@/lib/adonis/editLearningModel";
+import {
+  EMPTY_OUTCOME_MEMORY,
+  type OutcomeMemorySummary,
+} from "@/lib/adonis/outcomeMemoryModel";
 
 interface MemoryPayload {
   ok: boolean;
@@ -41,8 +45,13 @@ interface MemoryPayload {
 interface LearningPayload {
   ok: boolean;
   learning: EditLearningStore;
+  outcomeMemory?: OutcomeMemorySummary;
   canEdit: boolean;
   error?: string;
+}
+
+function formatEurWhole(cents: number): string {
+  return `€${Math.round(cents / 100).toLocaleString("en-IE")}`;
 }
 
 /** Minimal safe Markdown renderer for Studio Memory preview (headings, bullets, paragraphs). */
@@ -113,6 +122,7 @@ export function StudioMemoryPanel({
   const [saving, setSaving] = useState(false);
 
   const [learning, setLearning] = useState<EditLearningStore>(EMPTY_EDIT_LEARNING_STORE);
+  const [outcomeMemory, setOutcomeMemory] = useState<OutcomeMemorySummary>(EMPTY_OUTCOME_MEMORY);
   const [learningBusy, setLearningBusy] = useState(false);
   const [showExamples, setShowExamples] = useState(false);
 
@@ -138,6 +148,7 @@ export function StudioMemoryPanel({
         }
         if (learnRes.ok && learnData.ok) {
           setLearning(learnData.learning);
+          if (learnData.outcomeMemory) setOutcomeMemory(learnData.outcomeMemory);
         }
       } catch {
         if (active) toast.error("Could not load Studio Memory.");
@@ -585,6 +596,107 @@ export function StudioMemoryPanel({
                       )}
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* ── CLOSED-LOOP OUTCOME MEMORY (WHAT ACTUALLY CONVERTS) ── */}
+        <section className="adonis-learn-section" aria-label="What converts at your studio">
+          <div className="adonis-learn-head">
+            <div>
+              <h2 className="adonis-learn-title">What converts at your studio</h2>
+              <p className="adonis-panel-sub">
+                Tracked automatically over the last {outcomeMemory.windowDays} days from Action Queue
+                messages that led to verified bookings or payments. Adonis uses these wins to sharpen
+                future drafts.
+              </p>
+            </div>
+            <div className="adonis-learn-controls">
+              <span className="adonis-mem-meta">
+                {outcomeMemory.totalVerifiedCount}{" "}
+                {outcomeMemory.totalVerifiedCount === 1 ? "verified booking" : "verified bookings"}
+                {outcomeMemory.totalVerifiedValueCents > 0
+                  ? ` · ${formatEurWhole(outcomeMemory.totalVerifiedValueCents)} verified`
+                  : ""}
+              </span>
+            </div>
+          </div>
+
+          {outcomeMemory.routineStats.length === 0 ? (
+            <div className="adonis-mem-empty" style={{ padding: "22px 0" }}>
+              No verified outcome history yet. As approved Action Queue messages turn into real
+              bookings or payments over the next 7 days, Adonis will highlight what converts best and
+              which proposals your team dismisses.
+            </div>
+          ) : (
+            <div className="adonis-outcome-grid">
+              <div className="adonis-learn-list" role="list">
+                {outcomeMemory.routineStats.map((stat) => {
+                  const convPct = Math.round(stat.conversionRate * 100);
+                  const dismPct = Math.round(stat.dismissRate * 100);
+                  return (
+                    <div key={stat.domain} className="adonis-outcome-row" role="listitem">
+                      <div>
+                        <p className="adonis-learn-rule">{stat.label}</p>
+                        <div className="adonis-learn-tags">
+                          <span>{stat.executed} sent</span>
+                          {stat.verifiedCount > 0 && (
+                            <span className="adonis-learn-pill">
+                              {stat.verifiedCount} verified ({convPct}%)
+                            </span>
+                          )}
+                          {stat.dismissedCount > 0 && (
+                            <span>
+                              {stat.dismissedCount} dismissed ({dismPct}%)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="adonis-outcome-val">
+                        {stat.verifiedValueCents > 0 ? formatEurWhole(stat.verifiedValueCents) : "—"}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {outcomeMemory.winningExamples.length > 0 && (
+                <div className="adonis-outcome-sub">
+                  <h3 className="adonis-limits-heading">Winning messages Adonis learns from</h3>
+                  <div className="adonis-outcome-cards">
+                    {outcomeMemory.winningExamples.map((ex) => (
+                      <div key={ex.id} className="adonis-outcome-card">
+                        <div className="adonis-ex-head">
+                          <span>
+                            {ex.label} · {ex.verifiedReason}
+                          </span>
+                          <span className="adonis-outcome-amt">
+                            {formatEurWhole(ex.verifiedValueCents)}
+                          </span>
+                        </div>
+                        <p className="adonis-outcome-quote">&ldquo;{ex.messageSnippet}&rdquo;</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {outcomeMemory.avoidPatterns.length > 0 && (
+                <div className="adonis-outcome-sub">
+                  <h3 className="adonis-limits-heading">Being tightened automatically</h3>
+                  <div className="adonis-outcome-cards">
+                    {outcomeMemory.avoidPatterns.map((item) => (
+                      <div key={item.domain} className="adonis-outcome-card">
+                        <div className="adonis-ex-head">
+                          <span>{item.label}</span>
+                          <span>{Math.round(item.dismissRate * 100)}% dismissed</span>
+                        </div>
+                        <p className="adonis-outcome-note">{item.note}</p>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

@@ -12,9 +12,17 @@ import {
   sheetsToText,
   type Sheet,
 } from "@/lib/files/sheetReader";
+import { OfficeReadError, readDocx, readPptx } from "@/lib/files/officeReader";
+import {
+  MAX_IMAGE_RAW_BYTES,
+  MAX_PDF_BYTES,
+  readImageWithAi,
+  readPdfWithAi,
+  type MultimodalReadResult,
+} from "@/lib/files/multimodalReader";
 
 /**
- * A file in the current business's library, read as text.
+ * A file or image in the current business's library, read as model-ready text.
  *
  * The asset is looked up through the current tenant's DB (`getLibraryAsset`),
  * never by a filename the caller supplies, so one business cannot read
@@ -26,17 +34,17 @@ import {
  * converter.
  */
 
-/** Plain text files are cut at this many characters. */
+/** Plain text and office documents are cut at this many characters. */
 export const MAX_TEXT_CHARS = 60_000;
 
 export type LibraryFileRead =
   | {
       ok: true;
       name: string;
-      kind: "spreadsheet" | "text";
-      /** The parsed grids for a spreadsheet, null for a text file. */
+      kind: "spreadsheet" | "text" | "document" | "image";
+      /** The parsed grids for a spreadsheet, null for other file types. */
       sheets: Sheet[] | null;
-      /** The model-readable view: the grid as text, or the file's own text. */
+      /** The model-readable view: the grid as text, document text, or vision reading. */
       text: string;
       truncated: boolean;
     }
@@ -44,25 +52,32 @@ export type LibraryFileRead =
 
 export type LibraryFileView = { sheet?: string; fromRow?: number; toRow?: number };
 
-const REFUSE_KINDS: Record<string, string> = {
-  ".pdf": "PDF",
-  ".docx": "Word",
-  ".pptx": "PowerPoint",
+export type ReadLibraryFileOpts = {
+  /** Required to meter PDF and image AI reading against the tenant's allowance. */
+  tenantId?: number;
+  /** Test seams; default to the metered Claude Haiku 4.5 readers. */
+  readPdf?: typeof readPdfWithAi;
+  readImage?: typeof readImageWithAi;
 };
-const REFUSE_MIME: Record<string, string> = {
-  "application/pdf": "PDF",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PowerPoint",
-};
+
 const TEXT_EXT = new Set([".txt", ".md", ".json"]);
 const TEXT_MIME = new Set(["text/plain", "text/markdown", "application/json"]);
+const IMAGE_EXT = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif"]);
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
 const NOT_FOUND = "I can't find that file in this business's library.";
 const OLD_EXCEL = "That is an old Excel file (.xls). Save it as .xlsx from Excel and attach it again.";
-const refusal = (kind: string) => `I can read spreadsheets (.xlsx, .csv) and text files, not ${kind} files yet.`;
+const VIDEO_REFUSAL = "That is a video, not a document or image I can read. Videos can still be used directly in Meta video ads.";
+const UNSUPPORTED_FILE =
+  "I can read spreadsheets (.xlsx, .csv), PDFs, Word (.docx), PowerPoint (.pptx), text files, and images, not that kind of file.";
 
-export async function readLibraryFile(id: number, view: LibraryFileView = {}): Promise<LibraryFileRead> {
+export async function readLibraryFile(
+  id: number,
+  view: LibraryFileView = {},
+  opts: ReadLibraryFileOpts = {},
+): Promise<LibraryFileRead> {
   if (!Number.isInteger(id) || id <= 0) return { ok: false, error: NOT_FOUND };
   const row = getLibraryAsset(id);
   if (!row) return { ok: false, error: NOT_FOUND };
@@ -71,19 +86,21 @@ export async function readLibraryFile(id: number, view: LibraryFileView = {}): P
   const ext = path.extname(row.filename).toLowerCase();
   const mime = (row.mimeType || "").toLowerCase();
 
-  if (row.kind === "image" || row.kind === "video") {
-    return { ok: false, error: "That is a photo or video, not a file I can read." };
+  if (row.kind === "video") {
+    return { ok: false, error: VIDEO_REFUSAL };
   }
-
-  const refused = REFUSE_KINDS[ext] ?? REFUSE_MIME[mime];
-  if (refused) return { ok: false, error: refusal(refused) };
   if (ext === ".xls" || mime === "application/vnd.ms-excel") return { ok: false, error: OLD_EXCEL };
 
+  const isImage = row.kind === "image" || IMAGE_EXT.has(ext) || mime.startsWith("image/");
+  const isPdf = ext === ".pdf" || (!ext && mime === "application/pdf");
+  const isDocx = ext === ".docx" || (!ext && mime === DOCX_MIME);
+  const isPptx = ext === ".pptx" || (!ext && mime === PPTX_MIME);
   const isXlsx = ext === ".xlsx" || (!ext && mime === XLSX_MIME);
   const isCsv = ext === ".csv" || (!ext && mime === "text/csv");
   const isText = TEXT_EXT.has(ext) || (!ext && TEXT_MIME.has(mime));
-  if (!isXlsx && !isCsv && !isText) {
-    return { ok: false, error: "I can read spreadsheets (.xlsx, .csv) and text files, not that kind of file." };
+
+  if (!isImage && !isPdf && !isDocx && !isPptx && !isXlsx && !isCsv && !isText) {
+    return { ok: false, error: UNSUPPORTED_FILE };
   }
 
   const file = libraryFilePath(row.filename);
@@ -96,17 +113,72 @@ export async function readLibraryFile(id: number, view: LibraryFileView = {}): P
 
   try {
     if (isXlsx) {
-      if (size > MAX_UNCOMPRESSED_BYTES) throw new SheetReadError("That spreadsheet is too large to read. Split it into smaller files and attach them again.");
+      if (size > MAX_UNCOMPRESSED_BYTES) {
+        throw new SheetReadError("That spreadsheet is too large to read. Split it into smaller files and attach them again.");
+      }
       const sheets = await readXlsx(fs.readFileSync(file));
       const { text, truncated } = sheetsToText(sheets, view);
       return { ok: true, name, kind: "spreadsheet", sheets, text, truncated };
     }
     if (isCsv) {
-      if (size > MAX_UNCOMPRESSED_BYTES) throw new SheetReadError("That file is too large to read. Split it into smaller files and attach them again.");
+      if (size > MAX_UNCOMPRESSED_BYTES) {
+        throw new SheetReadError("That file is too large to read. Split it into smaller files and attach them again.");
+      }
       const sheets = readCsv(fs.readFileSync(file, "utf8"));
       const { text, truncated } = sheetsToText(sheets, view);
       return { ok: true, name, kind: "spreadsheet", sheets, text, truncated };
     }
+    if (isDocx) {
+      if (size > MAX_UNCOMPRESSED_BYTES) {
+        throw new OfficeReadError("That document is too large to read. Split it into smaller files and attach them again.");
+      }
+      const { text, truncated } = await readDocx(fs.readFileSync(file), { maxChars: MAX_TEXT_CHARS });
+      return { ok: true, name, kind: "document", sheets: null, text, truncated };
+    }
+    if (isPptx) {
+      if (size > MAX_UNCOMPRESSED_BYTES) {
+        throw new OfficeReadError("That presentation is too large to read. Split it into smaller files and attach them again.");
+      }
+      const { text, truncated } = await readPptx(fs.readFileSync(file), { maxChars: MAX_TEXT_CHARS });
+      return { ok: true, name, kind: "document", sheets: null, text, truncated };
+    }
+    if (isPdf) {
+      if (size > MAX_PDF_BYTES) {
+        return { ok: false, error: "That PDF is larger than 10 MB. Split it into a smaller file and attach it again." };
+      }
+      if (!opts.tenantId) {
+        return { ok: false, error: "Reading PDFs requires an active business account context." };
+      }
+      const reader = opts.readPdf ?? readPdfWithAi;
+      const res: MultimodalReadResult = await reader({
+        tenantId: opts.tenantId,
+        bytes: fs.readFileSync(file),
+        name,
+      });
+      if (!res.ok) return res;
+      return { ok: true, name, kind: "document", sheets: null, text: res.text, truncated: res.truncated };
+    }
+    if (isImage) {
+      if (mime === "image/svg+xml" || ext === ".svg") {
+        return { ok: false, error: "SVG vector files cannot be inspected visually. Upload a PNG or JPG copy instead." };
+      }
+      if (size > MAX_IMAGE_RAW_BYTES) {
+        return { ok: false, error: "That image is larger than 15 MB. Upload a smaller copy and attach it again." };
+      }
+      if (!opts.tenantId) {
+        return { ok: false, error: "Reading images requires an active business account context." };
+      }
+      const reader = opts.readImage ?? readImageWithAi;
+      const res: MultimodalReadResult = await reader({
+        tenantId: opts.tenantId,
+        bytes: fs.readFileSync(file),
+        mime: mime || (ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : "image/jpeg"),
+        name,
+      });
+      if (!res.ok) return res;
+      return { ok: true, name, kind: "image", sheets: null, text: res.text, truncated: res.truncated };
+    }
+
     // Plain text: read only as much as could fit under the cap (4 bytes per
     // character at most), so a huge text file is never pulled into memory.
     const fd = fs.openSync(file, "r");
@@ -122,7 +194,7 @@ export async function readLibraryFile(id: number, view: LibraryFileView = {}): P
     const truncated = raw.length > MAX_TEXT_CHARS || size > MAX_TEXT_CHARS * 4 + 4;
     return { ok: true, name, kind: "text", sheets: null, text: raw.slice(0, MAX_TEXT_CHARS), truncated };
   } catch (err) {
-    if (err instanceof SheetReadError) return { ok: false, error: err.message };
+    if (err instanceof SheetReadError || err instanceof OfficeReadError) return { ok: false, error: err.message };
     throw err;
   }
 }

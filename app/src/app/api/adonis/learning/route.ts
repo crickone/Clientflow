@@ -9,6 +9,7 @@ import {
   LEARNING_CHANNELS,
   type LearningChannel,
 } from "@/lib/adonis/editLearningModel";
+import { getOutcomeMemoryForTenant } from "@/lib/adonis/outcomeMemory";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,7 @@ export async function GET() {
     return Response.json({
       ok: true,
       learning: getEditLearningStore(),
+      outcomeMemory: getOutcomeMemoryForTenant(membership.tenant.id),
       canEdit: membership.role === "admin",
     });
   } catch (err) {

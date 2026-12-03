@@ -26,6 +26,7 @@ import { GOOGLE_TOOLS } from "@/lib/agents/tools.google";
 import { SOCIAL_METRICS_TOOLS } from "@/lib/agents/tools.social";
 import { OPERATIONS_TOOLS } from "@/lib/agents/tools.operations";
 import { SKILL_TOOLS } from "@/lib/agents/tools.skills";
+import { RESEARCH_TOOLS } from "@/lib/agents/tools.research";
 import { MAP_TOOLS } from "@/lib/adonisMap/tools";
 
 // `ToolArtifact`/`ToolResult`/`ToolContext` are defined once, in
@@ -119,6 +120,10 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   // ── Skills: read one the operator switched on for this agent. Read-only,
   // so no approval gate; see lib/agents/tools.skills.ts. ──
   ...SKILL_TOOLS,
+
+  // ── Live web research and local competitor intelligence. Read-only; all
+  // external content is fenced via fenceUntrusted. ──
+  ...RESEARCH_TOOLS,
 
   // ── Business map: four read tools over people, bookings, classes, memberships,
   // packages, orders and messages. Offered only where adonis_map is on

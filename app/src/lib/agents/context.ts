@@ -9,6 +9,7 @@ import { OUTPUT_STYLE } from "@/lib/ai/responseStyle";
 import { getStudioMemoryForTenant } from "@/lib/adonis/studioMemory";
 import { formatStudioMemoryPromptSection } from "@/lib/adonis/studioMemoryModel";
 import { getLearnedStyleSectionForTenant } from "@/lib/adonis/editLearning";
+import { getOutcomeMemoryPromptSectionForTenant } from "@/lib/adonis/outcomeMemory";
 import { formatScreenContextSection } from "@/lib/adonis/pageContext";
 import { SPECIALISTS } from "./specialists";
 
@@ -82,6 +83,8 @@ export function composeAgentSystem(
     formatStudioMemoryPromptSection(getStudioMemoryForTenant(tenantId).content),
     // Preferences & examples learned automatically when staff edit AI drafts.
     getLearnedStyleSectionForTenant(tenantId),
+    // Verified 60-day conversion outcomes & winning messages from this studio.
+    getOutcomeMemoryPromptSectionForTenant(tenantId),
     mapText,
     skillText,
     menuText,

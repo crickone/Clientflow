@@ -393,11 +393,13 @@
     "list_schedule",
     "read_attached_file",
     "draft_program_from_file",
-    "get_campaign_results"
+    "get_campaign_results",
+    "research_web",
+    "list_competitor_intelligence"
   ],
   "modelTools": {
     "_note": "The tools the model is offered, captured before the tool definition refactor (2026-12-01): sha256 of JSON.stringify(TOOLS), and the names in order. Names, descriptions, schemas and order must not change by accident.",
-    "sha256": "07538c25ba963e66c83465a275309164133cc733d070d786196931fef259f0f5",
+    "sha256": "5e4df4e28672d5ed2550587c863a9ab8cca7d875a3207f7270b7dddf2d3db441",
     "names": [
       "business_overview",
       "list_recent_messages",
@@ -504,6 +506,8 @@
       "list_lapsed_members",
       "send_client_whatsapp",
       "load_skill",
+      "research_web",
+      "list_competitor_intelligence",
       "map_find",
       "map_get",
       "map_follow",
