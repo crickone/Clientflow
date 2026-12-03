@@ -128,6 +128,7 @@ export default async function PackagesPage(props: Props) {
             const c = clients.get(p.clientId);
             const today = new Date().toISOString().slice(0, 10);
             const expired = p.expiryDate < today;
+            const usedUp = p.sessionsUsed >= p.totalSessions;
             const pct = Math.min(100, (p.sessionsUsed / p.totalSessions) * 100);
             return (
               <Card key={p.id}>
@@ -140,7 +141,9 @@ export default async function PackagesPage(props: Props) {
                   }}
                 >
                   {t && <Badge colour={t.colourHex}>{t.name}</Badge>}
-                  {expired ? (
+                  {usedUp ? (
+                    <Badge>Used</Badge>
+                  ) : expired ? (
                     <Badge tone="red">Expired</Badge>
                   ) : p.isActive ? (
                     <Badge tone="green">Active</Badge>

@@ -26,6 +26,8 @@ interface Props {
   status: string;
   activePackages: Package[];
   packageNames: Map<number, string>;
+  /** Package already attached to this booking's payment row, if booked on a package. */
+  linkedPackageId?: number | null;
 }
 
 export function StatusActions({
@@ -33,6 +35,7 @@ export function StatusActions({
   status,
   activePackages,
   packageNames,
+  linkedPackageId = null,
 }: Props) {
   const [pending, start] = useTransition();
   const confirm = useConfirm();
@@ -109,6 +112,7 @@ export function StatusActions({
               appointmentId={appointmentId}
               activePackages={activePackages}
               packageNames={packageNames}
+              linkedPackageId={linkedPackageId}
               onDone={() => {
                 setOpenComplete(false);
                 toast.success("Session logged.");
@@ -169,11 +173,13 @@ function CompleteForm({
   appointmentId,
   activePackages,
   packageNames,
+  linkedPackageId,
   onDone,
 }: {
   appointmentId: number;
   activePackages: Package[];
   packageNames: Map<number, string>;
+  linkedPackageId: number | null;
   onDone: () => void;
 }) {
   const [pending, start] = useTransition();
@@ -252,7 +258,11 @@ function CompleteForm({
       </div>
       {activePackages.length > 0 && (
         <div>
-          <Label htmlFor="packageId">Use {vocab.plan.toLowerCase()} credit (optional)</Label>
+          <Label htmlFor="packageId">
+            {linkedPackageId != null
+              ? `${vocab.plan} credit (linked to booking)`
+              : `Use ${vocab.plan.toLowerCase()} credit (optional)`}
+          </Label>
           <select
             id="packageId"
             name="packageId"
@@ -266,15 +276,22 @@ function CompleteForm({
               fontSize: 14,
               fontFamily: "inherit",
             }}
-            defaultValue=""
+            defaultValue={linkedPackageId != null ? String(linkedPackageId) : ""}
           >
-            <option value="">No {vocab.plan.toLowerCase()}</option>
+            {linkedPackageId == null && (
+              <option value="">No {vocab.plan.toLowerCase()}</option>
+            )}
             {activePackages.map((p) => (
               <option key={p.id} value={p.id}>
                 {packageNames.get(p.id) ?? p.packageName}
               </option>
             ))}
           </select>
+          {linkedPackageId != null && (
+            <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--text-tertiary)" }}>
+              Booked with this {vocab.plan.toLowerCase()} — 1 session credit will be marked used when you log this session.
+            </p>
+          )}
         </div>
       )}
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

@@ -51,11 +51,15 @@ export default async function AppointmentDetail(
     .all()
     .map((p) => ({ ...p, redemption: describeRedemption(getCurrentTenantDb(), p) }));
 
+  const linkedPackageId =
+    apptPayments.find((p) => p.paymentMethod === "package" && p.packageId != null)?.packageId ?? null;
+
   const today = new Date().toISOString().slice(0, 10);
-  const activePackages = (
-    await listPackagesForClient(appt.clientId)
-  ).filter(
-    (p) => p.expiryDate >= today && p.sessionsUsed < p.totalSessions,
+  const clientPackages = await listPackagesForClient(appt.clientId);
+  const activePackages = clientPackages.filter(
+    (p) =>
+      p.id === linkedPackageId ||
+      (p.expiryDate >= today && p.sessionsUsed < p.totalSessions),
   );
   const packageNames = new Map(
     activePackages.map((p) => [
@@ -181,6 +185,7 @@ export default async function AppointmentDetail(
             status={appt.status}
             activePackages={activePackages}
             packageNames={packageNames}
+            linkedPackageId={linkedPackageId}
           />
         </Card>
       </div>

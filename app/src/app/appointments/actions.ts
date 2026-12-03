@@ -4,19 +4,14 @@ import { revalidatePath } from "next/cache";
 import { recordBookingCancelled } from "@/lib/money/record";
 import { requireUser } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import {
-  appointments,
-  packages,
-  payments,
-  sessions,
-  therapies,
-} from "@/lib/db/schema";
+import { appointments, payments } from "@/lib/db/schema";
 import { logActivity } from "@/lib/queries";
 import { appointmentStatusDates } from "@/lib/statusDates";
+import { completeAppointment, uncompleteAppointment } from "@/lib/appointments/complete";
 import { reopenCheck } from "@/lib/appointments/reopen";
 import { onAppointmentStatus } from "@/lib/pipeline/stage";
 import { currentTenantIdOrNull, receiptsForCompletedAppointment } from "@/lib/receipts/email";
@@ -35,6 +30,31 @@ export async function updateStatusAction(
     const fits = reopenCheck(prev, override === true);
     if (!fits.ok) return fits;
   }
+  if (status === "completed") {
+    // Route direct completion through the same helper as CompleteForm so
+    // session logs and booked package credits are always deducted cleanly.
+    const { appointment, alreadyCompleted } = completeAppointment({ appointmentId: id });
+    if (!alreadyCompleted) {
+      void receiptsForCompletedAppointment(currentTenantIdOrNull(), id);
+    }
+    await logActivity(
+      `appointment.${status}`,
+      `Appointment #${id} marked ${status}`,
+      { appointmentId: id },
+    );
+    try {
+      onAppointmentStatus(id, status);
+    } catch (err) {
+      console.error("[pipeline] status hook failed:", err);
+    }
+    revalidatePath(`/appointments/${id}`);
+    revalidatePath("/appointments");
+    revalidatePath(`/clients/${appointment.clientId}`);
+    revalidatePath("/packages");
+    revalidatePath("/dashboard");
+    return { ok: true as const };
+  }
+
   db.update(appointments)
     .set({ status, updatedAt: new Date(), ...appointmentStatusDates(prev?.status ?? null, status, new Date()) })
     .where(eq(appointments.id, id))
@@ -42,8 +62,6 @@ export async function updateStatusAction(
   // A cancelled booking no longer owes or used anything: drop the payment it
   // recorded when it was made (gift voucher balance given back).
   if (status === "cancelled" && prev?.status !== "cancelled") recordBookingCancelled(id);
-  // Completed: the booking's receipts go out now (lib/receipts), when the business has that on.
-  if (status === "completed" && prev?.status !== "completed") void receiptsForCompletedAppointment(currentTenantIdOrNull(), id);
   await logActivity(
     `appointment.${status}`,
     `Appointment #${id} marked ${status}`,
@@ -56,6 +74,8 @@ export async function updateStatusAction(
   }
   revalidatePath(`/appointments/${id}`);
   revalidatePath("/appointments");
+  if (prev) revalidatePath(`/clients/${prev.clientId}`);
+  revalidatePath("/packages");
   revalidatePath("/dashboard");
   return { ok: true as const };
 }
@@ -76,65 +96,17 @@ export async function completeAppointmentAction(formData: FormData) {
     packageId: formData.get("packageId") || undefined,
   });
 
-  const appt = db
-    .select()
-    .from(appointments)
-    .where(eq(appointments.id, parsed.appointmentId))
-    .get();
-  if (!appt) throw new Error("Appointment not found");
-
-  const therapyIds: number[] = JSON.parse(appt.therapyIds || "[]");
-  // An empty list (e.g. an appointment booked via the AI assistant, which sets no
-  // therapies) would build `IN ()` — a SQLite syntax error that 500s the whole
-  // "Complete" action. Skip the lookup and just record the completion.
-  const ts = therapyIds.length
-    ? db
-        .select()
-        .from(therapies)
-        .where(sql`${therapies.id} IN (${sql.join(
-          therapyIds.map((id) => sql`${id}`),
-          sql`,`,
-        )})`)
-        .all()
-    : [];
-  // Per-therapy duration distribution: divide total appointment minutes evenly
-  const totalMins =
-    minutesBetween(appt.startTime, appt.endTime) || (ts[0]?.defaultDurationMinutes ?? 30);
-  const perTherapy = Math.max(
-    1,
-    Math.round(totalMins / Math.max(1, therapyIds.length)),
-  );
-
-  for (const tid of therapyIds) {
-    db.insert(sessions)
-      .values({
-        appointmentId: appt.id,
-        clientId: appt.clientId,
-        therapyId: tid,
-        date: appt.date,
-        durationMinutes: perTherapy,
-        therapistNotes: parsed.therapistNotes ?? null,
-        outcomeRating: parsed.outcomeRating ?? null,
-        packageId: parsed.packageId ?? null,
-      })
-      .run();
-  }
-
-  // Decrement package credit if attached
-  if (parsed.packageId) {
-    db.update(packages)
-      .set({ sessionsUsed: sql`${packages.sessionsUsed} + 1` })
-      .where(eq(packages.id, parsed.packageId))
-      .run();
-  }
-
-  db.update(appointments)
-    .set({ status: "completed", updatedAt: new Date(), ...appointmentStatusDates(appt.status, "completed", new Date()) })
-    .where(eq(appointments.id, appt.id))
-    .run();
+  const { appointment: appt, alreadyCompleted } = completeAppointment({
+    appointmentId: parsed.appointmentId,
+    outcomeRating: parsed.outcomeRating ?? null,
+    therapistNotes: parsed.therapistNotes ?? null,
+    packageId: parsed.packageId ?? null,
+  });
 
   // The booking's receipts go out now (lib/receipts), when the business has that on.
-  if (appt.status !== "completed") void receiptsForCompletedAppointment(currentTenantIdOrNull(), appt.id);
+  if (!alreadyCompleted) {
+    void receiptsForCompletedAppointment(currentTenantIdOrNull(), appt.id);
+  }
 
   await logActivity(
     "session.complete",
@@ -150,46 +122,13 @@ export async function completeAppointmentAction(formData: FormData) {
   revalidatePath(`/appointments/${appt.id}`);
   revalidatePath("/appointments");
   revalidatePath(`/clients/${appt.clientId}`);
+  revalidatePath("/packages");
   revalidatePath("/dashboard");
 }
 
 export async function uncompleteAppointmentAction(id: number) {
   await requireUser();
-  const appt = db
-    .select()
-    .from(appointments)
-    .where(eq(appointments.id, id))
-    .get();
-  if (!appt) throw new Error("Appointment not found");
-  if (appt.status !== "completed") {
-    throw new Error("Appointment is not marked completed.");
-  }
-
-  // Refund any package credits used at completion, then remove the session
-  // rows the completion created, then drop the appointment back to scheduled.
-  const apptSessions = db
-    .select()
-    .from(sessions)
-    .where(eq(sessions.appointmentId, id))
-    .all();
-
-  for (const s of apptSessions) {
-    if (s.packageId != null) {
-      db.update(packages)
-        .set({
-          sessionsUsed: sql`MAX(0, ${packages.sessionsUsed} - 1)`,
-        })
-        .where(eq(packages.id, s.packageId))
-        .run();
-    }
-  }
-
-  db.delete(sessions).where(eq(sessions.appointmentId, id)).run();
-
-  db.update(appointments)
-    .set({ status: "scheduled", updatedAt: new Date(), ...appointmentStatusDates(appt.status, "scheduled", new Date()) })
-    .where(eq(appointments.id, id))
-    .run();
+  const appt = uncompleteAppointment(id);
 
   await logActivity(
     "appointment.uncompleted",
@@ -200,6 +139,7 @@ export async function uncompleteAppointmentAction(id: number) {
   revalidatePath(`/appointments/${id}`);
   revalidatePath("/appointments");
   revalidatePath(`/clients/${appt.clientId}`);
+  revalidatePath("/packages");
   revalidatePath("/dashboard");
 }
 
@@ -215,11 +155,6 @@ export async function deleteAppointmentAction(id: number) {
     .run();
   db.delete(appointments).where(eq(appointments.id, id)).run();
   revalidatePath("/appointments");
+  revalidatePath("/packages");
   redirect("/appointments");
-}
-
-function minutesBetween(start: string, end: string): number {
-  const [sh, sm] = start.split(":").map(Number);
-  const [eh, em] = end.split(":").map(Number);
-  return eh * 60 + em - (sh * 60 + sm);
 }

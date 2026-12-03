@@ -430,7 +430,57 @@ export const TENANT_MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    id: "0016-reconcile-completed-package-usage",
+    description:
+      "Package completion fix: backfill sessions.package_id and packages.sessions_used for appointments booked with payment_method = 'package' that were marked completed before the Complete dialog auto-linked the booking's package. Only touches completed package-paid appointments with no package-linked session yet, and never increments sessions_used above total_sessions.",
+    up: (sqlite) => {
+      reconcileCompletedPackageUsage(sqlite);
+    },
+  },
 ];
+
+/**
+ * 0016's work: reconcile completed appointments that were booked on a package
+ * (payments.payment_method = 'package' AND package_id IS NOT NULL) but never
+ * had their credit deducted when marked completed. Exported for direct testing.
+ */
+export function reconcileCompletedPackageUsage(sqlite: BetterSqlite3): number {
+  const missed = sqlite
+    .prepare(
+      `SELECT DISTINCT a.id AS appointment_id, p.package_id AS package_id
+         FROM appointments a
+         JOIN payments p
+           ON p.appointment_id = a.id
+          AND p.payment_method = 'package'
+          AND p.package_id IS NOT NULL
+         JOIN packages pkg
+           ON pkg.id = p.package_id
+          AND pkg.client_id = a.client_id
+        WHERE a.status = 'completed'
+          AND NOT EXISTS (
+            SELECT 1 FROM sessions s
+             WHERE s.appointment_id = a.id
+               AND s.package_id IS NOT NULL
+          )`,
+    )
+    .all() as Array<{ appointment_id: number; package_id: number }>;
+
+  const tagSessions = sqlite.prepare(
+    "UPDATE sessions SET package_id = ? WHERE appointment_id = ? AND package_id IS NULL",
+  );
+  const bumpPackage = sqlite.prepare(
+    "UPDATE packages SET sessions_used = sessions_used + 1 WHERE id = ? AND sessions_used < total_sessions",
+  );
+
+  let reconciled = 0;
+  for (const row of missed) {
+    tagSessions.run(row.package_id, row.appointment_id);
+    const res = bumpPackage.run(row.package_id);
+    if (res.changes > 0) reconciled++;
+  }
+  return reconciled;
+}
 
 /** 0015's work: rewrite each saved Overview tab of an appointments-mode business onto the new clinic layout. */
 function resetClinicOverviewTabs(sqlite: BetterSqlite3): void {

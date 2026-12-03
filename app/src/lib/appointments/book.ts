@@ -17,6 +17,7 @@ import { fireTrigger } from "@/lib/automations";
 import { createPackage, expiryFromMonths } from "@/lib/packages";
 import { formatDate } from "@/lib/utils";
 import { findOrCreateClient } from "@/lib/people/clients";
+import { recordCompletedSessionRows } from "@/lib/appointments/complete";
 
 /**
  * Booking a 1:1 appointment: the one function the booking screen
@@ -290,6 +291,25 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
     },
   );
   if (!recorded.ok) return rollback(apptId, recorded.error);
+
+  // If the booking was created already marked completed (e.g. logging a past
+  // or walk-in session), write its session logs and deduct any package credit
+  // immediately so the package balance stays accurate.
+  if (status === "completed") {
+    recordCompletedSessionRows(
+      {
+        id: apptId,
+        clientId: resolvedClientId,
+        date: input.date,
+        startTime: input.startTime,
+        endTime,
+        therapyIds: JSON.stringify(therapyIds),
+      },
+      {
+        packageId: input.paymentMethod === "package" ? packageId : null,
+      },
+    );
+  }
 
   return {
     ok: true,

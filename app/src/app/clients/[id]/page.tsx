@@ -557,6 +557,7 @@ export default async function ClientProfile(
                 const t = therapyMap.get(p.therapyId);
                 const pct = Math.min(100, (p.sessionsUsed / p.totalSessions) * 100);
                 const expired = p.expiryDate < new Date().toISOString().slice(0, 10);
+                const usedUp = p.sessionsUsed >= p.totalSessions;
                 return (
                   <Card key={p.id}>
                     <div
@@ -567,7 +568,9 @@ export default async function ClientProfile(
                       }}
                     >
                       {t && <Badge colour={t.colourHex}>{t.name}</Badge>}
-                      {expired ? (
+                      {usedUp ? (
+                        <Badge>Used</Badge>
+                      ) : expired ? (
                         <Badge tone="red">Expired</Badge>
                       ) : p.isActive ? (
                         <Badge tone="green">Active</Badge>
