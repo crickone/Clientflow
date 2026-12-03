@@ -36,7 +36,7 @@ export function ProposalQueuePanel({
       <div className="ax-rail-head">
         <div className="ax-rail-brand">
           <AdonisMark size={16} pulse={waitingCount > 0} />
-          <span>Action &amp; preview queue</span>
+          <span>{waitingCount > 0 ? "Action & preview queue" : "Created & ready"}</span>
         </div>
         <span className="ax-rail-pill tabular" data-waiting={waitingCount > 0 ? "true" : "false"}>
           {waitingCount > 0
@@ -63,7 +63,7 @@ export function ProposalQueuePanel({
 
         {(panel.latestArtifacts.length > 0 || campaign) && (
           <div className="ax-rail-block">
-            <div className="ax-rail-k">Created &amp; ready</div>
+            {waitingCount > 0 && <div className="ax-rail-k">Created &amp; ready</div>}
             <ResultCards artifacts={panel.latestArtifacts} campaign={campaign} />
           </div>
         )}

@@ -495,6 +495,19 @@ export function buildCampaignParams(spec: CampaignSpec): Record<string, unknown>
   return params;
 }
 
+export type AdTrackingSpec = { "action.type": ["offsite_conversion"]; fb_pixel: [string] };
+
+/**
+ * Ad-level `tracking_specs` for Meta Website events (the "Website events"
+ * checkbox in Ads Manager). Passed on POST /act_<id>/ads so Meta attributes
+ * website conversions to the ad regardless of objective or account defaults.
+ */
+export function buildAdTrackingSpecs(pixelId: string | null | undefined): AdTrackingSpec[] | undefined {
+  const id = (pixelId ?? "").trim();
+  if (!id) return undefined;
+  return [{ "action.type": ["offsite_conversion"], fb_pixel: [id] }];
+}
+
 export interface CreativeContext {
   pageId: string;
   instagramUserId: string | null;

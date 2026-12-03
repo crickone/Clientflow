@@ -219,6 +219,33 @@ function waitFor(events: LiveEvent[], pred: (e: LiveEvent) => boolean, ms = 8000
     assert.ok(final4.type === "state" && final4.conversation.messages[1]?.content === "One two three", "the final state holds the whole reply");
     assert.equal(midRead4, "One two three", "a client connecting mid-run gets the words so far from the snapshot");
 
+    // 5. Sending a new message retires any earlier unanswered approval card so
+    // superseded proposals never stick around in the right-hand rail.
+    const ctx5 = { ...ctx, convId: crypto.randomUUID() };
+    const events5: LiveEvent[] = [];
+    const off5 = bus.subscribe(bus.liveKey(tid, ctx5.convId), (e) => events5.push(JSON.parse(JSON.stringify(e)) as LiveEvent));
+    convo.setTurnRunnerForTests((async (): Promise<{ text: string; pendingWrites: { name: string; input: Record<string, unknown>; summary: string }[]; artifacts: never[] }> => ({
+      text: "Ready to pause campaign #1.",
+      pendingWrites: [{ name: "set_ad_campaign_status", input: { id: 1, status: "paused" }, summary: "Pause ad campaign #1" }],
+      artifacts: [],
+    })) as unknown as Parameters<typeof convo.setTurnRunnerForTests>[0]);
+    convo.act(ctx5, { type: "message", text: "Pause it" });
+    await waitFor(events5, (e) => e.type === "end");
+    assert.equal(convo.getConversation(ctx5)?.messages[1]?.pending?.status, "awaiting", "first turn leaves an awaiting card");
+
+    events5.length = 0;
+    convo.setTurnRunnerForTests((async (): Promise<TurnResult> => ({
+      text: "Got it — sending people to /vouchers instead.",
+      pendingWrites: [],
+      artifacts: [],
+    })) as unknown as Parameters<typeof convo.setTurnRunnerForTests>[0]);
+    convo.act(ctx5, { type: "message", text: "Actually send people to /vouchers instead" });
+    await waitFor(events5, (e) => e.type === "end");
+    off5();
+    const after5 = convo.getConversation(ctx5);
+    assert.equal(after5?.messages[1]?.pending?.status, "cancelled", "sending a follow-up message retires the earlier awaiting card");
+    assert.ok(after5?.messages[1]?.content.includes("Skipped"), "retired card records a quiet skipped note");
+
     console.log("conversation live: all checks passed");
   } finally {
     convo.setTurnRunnerForTests(undefined);

@@ -448,7 +448,11 @@ export function AdonisChat({
         ...c,
         running: true,
         messages: [
-          ...c.messages,
+          ...c.messages.map((m) =>
+            m.role === "assistant" && m.pending?.status === "awaiting"
+              ? { ...m, pending: { ...m.pending, status: "cancelled" as const } }
+              : m,
+          ),
           { role: "user", content: q, tools: [], artifacts: [] },
           { role: "assistant", content: "", tools: [], artifacts: [], startedAt: Date.now() },
         ],
@@ -749,8 +753,13 @@ export function AdonisChat({
               <div className="ax-col" ref={scroll.contentRef}>
                 {exchanges.map((x, i) => {
                   const isLast = i === exchanges.length - 1;
-                  // An Approve card still open keeps its exchange unfolded (plan decision 8).
-                  const waiting = x.replies.some((r) => r.message.pending?.status === "awaiting" || r.message.pending?.status === "approving");
+                  // Only the latest exchange (or a card actively executing) holds an exchange open;
+                  // unanswered cards from earlier turns are superseded once the chat moves on.
+                  const waiting = x.replies.some(
+                    (r) =>
+                      r.message.pending?.status === "approving" ||
+                      (isLast && r.message.pending?.status === "awaiting"),
+                  );
                   return (
                     <Exchange
                       // Keyed by chat too: two chats both have a "q0", and a tab picked in one must not carry to the other.

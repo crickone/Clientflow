@@ -38,9 +38,9 @@ export type ExchangeProps = {
 
 type Tab = "answer" | "steps" | "results";
 
-function openCard(r: ExchangeReply): boolean {
+function openCard(r: ExchangeReply, isLast: boolean): boolean {
   const s = r.message.pending?.status;
-  return s === "awaiting" || s === "approving";
+  return s === "approving" || (isLast && s === "awaiting");
 }
 
 /**
@@ -53,7 +53,7 @@ export function Exchange({ exchange: x, live, phases, isLast, folded, onToggleFo
   const [tab, setTab] = useState<Tab>("answer");
   const lastReply = x.replies[x.replies.length - 1];
   const phase: LivePhase | null = live && lastReply ? (phases[lastReply.index] ?? null) : null;
-  const cards = x.replies.filter(openCard);
+  const cards = x.replies.filter((r) => openCard(r, isLast));
   const resultCount = x.artifacts.length + cards.length + (campaign ? 1 : 0);
   const shownTab: Tab = tab === "results" && resultCount === 0 ? "answer" : tab;
 
@@ -135,7 +135,7 @@ export function Exchange({ exchange: x, live, phases, isLast, folded, onToggleFo
             {x.replies.map((r) => (
               <Fragment key={r.index}>
                 {r.body && <AnswerDocument text={r.body} streaming={live && r === lastReply} />}
-                {openCard(r) && <div className="ax-inline-appr">{card(r)}</div>}
+                {openCard(r, isLast) && <div className="ax-inline-appr">{card(r)}</div>}
               </Fragment>
             ))}
             <div className={isLast ? "ax-inline-results" : undefined}>

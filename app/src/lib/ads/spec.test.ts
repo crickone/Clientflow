@@ -12,6 +12,7 @@ import {
   validateSpec,
   buildCampaignParams,
   buildAdSetParams,
+  buildAdTrackingSpecs,
   buildCreativeParams,
   buildTargeting,
   buildLeadFormParams,
@@ -184,6 +185,11 @@ check("lead form asks the chosen fields with the privacy link", form.questions.l
   noLink.adSets[0].ads[0].creative.linkUrl = "";
   check("a sales ad needs the page it leads to", validateSpec(noLink).some((e) => e.includes("website link")));
   check("every ad link says which campaign and ad", AD_URL_TAGS.includes("utm_campaign={{campaign.id}}") && AD_URL_TAGS.includes("utm_content={{ad.id}}"));
+  check(
+    "website tracking_specs attaches the business Pixel for Ads Manager Website events",
+    JSON.stringify(buildAdTrackingSpecs("24444986015179618")) === JSON.stringify([{ "action.type": ["offsite_conversion"], fb_pixel: ["24444986015179618"] }]),
+  );
+  check("no Pixel means no tracking_specs", buildAdTrackingSpecs(null) === undefined && buildAdTrackingSpecs("  ") === undefined);
 }
 // Retargeting and exclusions.
 {

@@ -92,7 +92,47 @@ assert.equal(panel.latestArtifacts.length, 1);
 assert.equal(panel.latestArtifacts[0].label, "Winter HBOT");
 assert.equal(panel.hasContent, true);
 
-// 4. Empty exchanges produce empty panel.
+// 4. Stale awaiting cards from earlier exchanges are ignored once a newer exchange exists.
+const staleExchanges: ChatExchange[] = [
+  makeExchange({
+    key: "q0",
+    question: "Old turn",
+    replies: [
+      {
+        index: 1,
+        body: "Old proposal",
+        message: {
+          role: "assistant",
+          content: "Old proposal",
+          tools: [],
+          artifacts: [],
+          pending: { status: "awaiting", actions: [{ name: "launch_campaign", input: {}, summary: "Old launch" }] },
+        },
+      },
+    ],
+  }),
+  makeExchange({
+    key: "q2",
+    question: "Already launched",
+    replies: [
+      {
+        index: 3,
+        body: "Campaign is live and scheduled.",
+        message: {
+          role: "assistant",
+          content: "Campaign is live and scheduled.",
+          tools: [],
+          artifacts: [],
+        },
+      },
+    ],
+  }),
+];
+const settledPanel = collectCockpitPanel(staleExchanges, true);
+assert.equal(settledPanel.openApprovals.length, 0, "earlier awaiting proposals do not leak into the rail");
+assert.equal(settledPanel.hasContent, true, "campaign checklist still shows in the rail");
+
+// 5. Empty exchanges produce empty panel.
 const emptyPanel = collectCockpitPanel([]);
 assert.equal(emptyPanel.openApprovals.length, 0);
 assert.equal(emptyPanel.latestArtifacts.length, 0);

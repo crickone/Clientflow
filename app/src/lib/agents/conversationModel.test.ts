@@ -5,7 +5,7 @@
 // Adonis is given.
 import assert from "node:assert/strict";
 
-import { agentErrorText, modelHistory, normalizeImported, type ConvMessage } from "./conversationModel";
+import { agentErrorText, modelHistory, normalizeImported, retireStaleApprovals, type ConvMessage } from "./conversationModel";
 
 let passed = 0;
 function check(name: string, cond: boolean) {
@@ -70,5 +70,30 @@ check("out of credit says so", agentErrorText(credit).includes("out of credit"))
 check("overloaded says busy", agentErrorText(Object.assign(new Error("Overloaded"), { status: 529 })).includes("busy"));
 check("rate limited says wait", agentErrorText(Object.assign(new Error("rate_limit_error"), { status: 429 })).includes("Wait a minute"));
 check("anything else stays generic", agentErrorText(new Error("ENOENT /app/secret/path")) === 'Something went wrong. Say "carry on" to try again.');
+
+// Stale awaiting approvals are retired once the operator moves the chat forward.
+const staleThread: ConvMessage[] = [
+  { role: "user", content: "Launch it", tools: [], artifacts: [] },
+  {
+    role: "assistant",
+    content: "Ready to launch.",
+    tools: [],
+    artifacts: [],
+    pending: { status: "awaiting", actions: [{ name: "launch_campaign", input: { id: 1 }, summary: "Launch" }] },
+  },
+  { role: "user", content: "Actually change the ads first", tools: [], artifacts: [] },
+  {
+    role: "assistant",
+    content: "Updated launch.",
+    tools: [],
+    artifacts: [],
+    pending: { status: "awaiting", actions: [{ name: "launch_campaign", input: { id: 1 }, summary: "Launch v2" }] },
+  },
+];
+const keptCount = retireStaleApprovals(staleThread, { keepIndex: 3 });
+check("retireStaleApprovals retires earlier awaiting cards only", keptCount === 1);
+check("earlier awaiting card becomes cancelled with note", staleThread[1].pending?.status === "cancelled" && staleThread[1].content.includes("Skipped"));
+check("kept card remains awaiting", staleThread[3].pending?.status === "awaiting");
+check("retireStaleApprovals with no keepIndex retires all awaiting cards", retireStaleApprovals(staleThread) === 1 && staleThread[3].pending?.status === "cancelled");
 
 console.log(`conversationModel: ${passed} checks passed`);

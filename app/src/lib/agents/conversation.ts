@@ -33,6 +33,7 @@ import {
   agentErrorText,
   modelHistory,
   normalizeImported,
+  retireStaleApprovals,
   type ConvAction,
   type ConversationSummary,
   type ConversationView,
@@ -297,6 +298,7 @@ export function act(c: Ctx, action: ConversationAction): ConversationView {
     case "message": {
       const text = action.text.trim();
       if (!text) throw new ConversationError("Nothing to send.", 400);
+      retireStaleApprovals(conv.messages);
       if (conv.messages.length === 0 || conv.title === "New chat") conv.title = text.slice(0, 48);
       conv.messages.push({ role: "user", content: text, tools: [], artifacts: [] });
       kick = { kind: "turn", screenContext: action.screenContext };
@@ -304,6 +306,7 @@ export function act(c: Ctx, action: ConversationAction): ConversationView {
     }
     case "approve": {
       const m = pendingAt(action.index);
+      retireStaleApprovals(conv.messages, { keepIndex: action.index });
       const all = action.all === true && m.pending!.actions.some((a) => a.name === "create_campaign");
       m.pending!.status = "approving";
       kick = { kind: "approve", index: action.index, all };
@@ -322,6 +325,7 @@ export function act(c: Ctx, action: ConversationAction): ConversationView {
       if (!target) throw new ConversationError("Nothing to redo.", 400);
       m.pending!.status = "cancelled";
       m.content = [m.content, "_Asked for another draft…_"].filter(Boolean).join("\n\n");
+      retireStaleApprovals(conv.messages);
       conv.messages.push({ role: "user", content: campaignGoAgainMessage(target, action.tweak), tools: [], artifacts: [] });
       kick = { kind: "turn" };
       break;
@@ -334,6 +338,7 @@ export function act(c: Ctx, action: ConversationAction): ConversationView {
         .get();
       if (!camp) throw new ConversationError("Campaign not found.", 404);
       if (camp.status !== "building" && camp.status !== "ready") throw new ConversationError("That campaign is already launched.", 400);
+      retireStaleApprovals(conv.messages);
       kick = { kind: "resume", campaign: { id: camp.id, name: camp.name } };
       break;
     }

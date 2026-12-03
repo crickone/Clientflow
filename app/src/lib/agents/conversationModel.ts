@@ -36,6 +36,32 @@ export type ConversationView = ConversationSummary & {
 };
 
 /**
+ * Retires any earlier unanswered approval cards (`status === "awaiting"`)
+ * once the operator moves the conversation forward (sends a new message,
+ * approves a later step, or starts Build the rest). Mutates `messages` in
+ * place and returns how many cards were retired.
+ */
+export function retireStaleApprovals(
+  messages: ConvMessage[],
+  opts: { keepIndex?: number; note?: string } = {},
+): number {
+  const note = opts.note ?? "_Skipped — conversation moved on._";
+  let retired = 0;
+  for (let i = 0; i < messages.length; i++) {
+    if (i === opts.keepIndex) continue;
+    const m = messages[i];
+    if (m.role === "assistant" && m.pending?.status === "awaiting") {
+      m.pending = { ...m.pending, status: "cancelled" };
+      if (note && !m.content.includes(note)) {
+        m.content = [m.content, note].filter(Boolean).join("\n\n");
+      }
+      retired++;
+    }
+  }
+  return retired;
+}
+
+/**
  * The messages Adonis is given for its next turn: the last 24 with something
  * in them. Its old follow-up suggestions are left out: they were for the
  * operator, and feeding them back only invites repeats.

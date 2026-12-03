@@ -123,22 +123,23 @@ export interface CockpitPanelState {
 }
 
 /**
- * Collects open approval proposals across the conversation plus the latest
- * exchange's artifacts to populate the desktop Split-Pane Proposal & Preview
- * rail beside the `/adonis` conversation thread.
+ * Collects open approval proposals from the latest exchange only (earlier
+ * turns were superseded once the operator moved the chat forward) plus the
+ * latest exchange's artifacts for the desktop Split-Pane rail beside `/adonis`.
  */
 export function collectCockpitPanel(
   exchanges: ChatExchange[],
   hasCampaignChecklist = false,
 ): CockpitPanelState {
+  const latest = exchanges[exchanges.length - 1];
   const openApprovals: CockpitApprovalItem[] = [];
-  for (const ex of exchanges) {
-    for (const r of ex.replies) {
+  if (latest) {
+    for (const r of latest.replies) {
       const status = r.message.pending?.status;
       if (r.message.pending && (status === "awaiting" || status === "approving")) {
         openApprovals.push({
-          exchangeKey: ex.key,
-          question: ex.question,
+          exchangeKey: latest.key,
+          question: latest.question,
           messageIndex: r.index,
           pending: r.message.pending,
         });
@@ -146,7 +147,6 @@ export function collectCockpitPanel(
     }
   }
 
-  const latest = exchanges[exchanges.length - 1];
   const latestArtifacts = latest ? latest.artifacts : [];
   const hasContent = openApprovals.length > 0 || latestArtifacts.length > 0 || hasCampaignChecklist;
 

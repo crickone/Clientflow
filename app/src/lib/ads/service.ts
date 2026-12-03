@@ -50,6 +50,7 @@ import {
   websiteAudienceRule,
   type Retarget,
   buildAdSetParams,
+  buildAdTrackingSpecs,
   buildCampaignParams,
   buildCreativeParams,
   buildLeadFormParams,
@@ -664,12 +665,25 @@ async function createAdsInAdSet(
     spec: CampaignSpec;
     adSetId: string;
     leadFormId: string | null;
+    pixelId: string | null;
     entry: { adSetId: string; adIds: string[] };
     caches: LaunchCaches;
   },
   ads: AdSpec[],
 ): Promise<void> {
-  const { acct, token, page, spec, adSetId, leadFormId, entry, caches } = c;
+  const { acct, token, page, spec, adSetId, leadFormId, pixelId, entry, caches } = c;
+  const trackingSpecs = buildAdTrackingSpecs(pixelId);
+  const postAd = async (name: string, creativeId: string): Promise<string> => {
+    const base: Record<string, unknown> = { name, adset_id: adSetId, creative: { creative_id: creativeId }, status: "ACTIVE" };
+    if (!trackingSpecs) return (await graph<{ id: string }>("POST", `${acct}/ads`, token, base)).id;
+    try {
+      return (await graph<{ id: string }>("POST", `${acct}/ads`, token, { ...base, tracking_specs: trackingSpecs })).id;
+    } catch (err) {
+      if (!(err instanceof AdsError) || PIXEL_OBJECTIVES.has(spec.objective)) throw err;
+      console.warn(`[ads] website tracking_specs refused for "${name}", creating ad without pixel tracking: ${err.message}`);
+      return (await graph<{ id: string }>("POST", `${acct}/ads`, token, base)).id;
+    }
+  };
   for (const ad of ads) {
     // A Content Studio video ad: the square video in feeds, the 9:16 one
     // in Stories and Reels, text options carried along. If Meta will not
@@ -679,7 +693,7 @@ async function createAdsInAdSet(
       const vctx = { pageId: page.pageId, instagramUserId: page.igUserId, imageHashes: [], leadFormId };
       const createVideoAd = async (params: Record<string, unknown>) => {
         const creativeId = (await graph<{ id: string }>("POST", `${acct}/adcreatives`, token, { ...params, url_tags: AD_URL_TAGS })).id;
-        entry.adIds.push((await graph<{ id: string }>("POST", `${acct}/ads`, token, { name: ad.name, adset_id: adSetId, creative: { creative_id: creativeId }, status: "ACTIVE" })).id);
+        entry.adIds.push(await postAd(ad.name, creativeId));
       };
       try {
         await createVideoAd(buildPlacementVideoParams(spec, ad, vctx, vids));
@@ -696,7 +710,7 @@ async function createAdsInAdSet(
       const vid = await uploadLibraryVideo(acct, token, Number(ad.creative.videoAssetId));
       const vctx = { pageId: page.pageId, instagramUserId: page.igUserId, imageHashes: [], leadFormId };
       const creativeId = (await graph<{ id: string }>("POST", `${acct}/adcreatives`, token, { ...buildSingleVideoParams(spec, ad, vctx, vid), url_tags: AD_URL_TAGS })).id;
-      entry.adIds.push((await graph<{ id: string }>("POST", `${acct}/ads`, token, { name: ad.name, adset_id: adSetId, creative: { creative_id: creativeId }, status: "ACTIVE" })).id);
+      entry.adIds.push(await postAd(ad.name, creativeId));
       continue;
     }
     const hashes =
@@ -714,7 +728,7 @@ async function createAdsInAdSet(
       // Every ad link carries the campaign and ad ids (AD_URL_TAGS), so a lead
       // or a sale it brings is matched back to it.
       const creativeId = (await graph<{ id: string }>("POST", `${acct}/adcreatives`, token, { ...params, url_tags: AD_URL_TAGS })).id;
-      entry.adIds.push((await graph<{ id: string }>("POST", `${acct}/ads`, token, { name, adset_id: adSetId, creative: { creative_id: creativeId }, status: "ACTIVE" })).id);
+      entry.adIds.push(await postAd(name, creativeId));
     };
 
     // A version of a Content Studio ad: its feed image in feeds and its
@@ -843,13 +857,14 @@ export async function launchAdCampaign(id: number): Promise<AdCampaignRow> {
   let spec = withBusinessConversionDefault(current.spec);
   const acct = current.adAccountId;
   requirePlacementPossible(spec, page);
+  const tenantPixelId = pixelFor(getCurrentTenant().id)?.pixelId ?? null;
   // Sales and website-lead ads are measured by the business's Pixel.
-  const pixelId = PIXEL_OBJECTIVES.has(spec.objective) ? pixelFor(getCurrentTenant().id)?.pixelId ?? null : null;
+  const pixelId = PIXEL_OBJECTIVES.has(spec.objective) ? tenantPixelId : null;
   if (PIXEL_OBJECTIVES.has(spec.objective) && !pixelId) {
     throw new AdsError("Sales and website-lead ads are measured by your Meta Pixel. Add it to your website first: Website, Domains, Tracking.");
   }
   // Retargeting / exclusion audiences, resolved to ids and kept on the plan.
-  spec = await resolveAudiences(spec, acct, token, pixelId ?? pixelFor(getCurrentTenant().id)?.pixelId ?? null);
+  spec = await resolveAudiences(spec, acct, token, tenantPixelId);
   update(id, { spec: JSON.stringify(spec) });
 
   update(id, { status: "launching", error: null, pageId: page.pageId });
@@ -873,7 +888,7 @@ export async function launchAdCampaign(id: number): Promise<AdCampaignRow> {
       const adSetId = (await graph<{ id: string }>("POST", `${acct}/adsets`, token, buildAdSetParams(spec, set, { campaignId: ids.campaignId, pageId: page.pageId, advertiser: dsa.beneficiary, payor: dsa.payor, pixelId }))).id;
       const entry = { adSetId, adIds: [] as string[] };
       ids.adSets!.push(entry);
-      await createAdsInAdSet({ acct, token, page, spec, adSetId, leadFormId: ids.leadFormId ?? null, entry, caches }, set.ads);
+      await createAdsInAdSet({ acct, token, page, spec, adSetId, leadFormId: ids.leadFormId ?? null, pixelId: tenantPixelId, entry, caches }, set.ads);
       update(id, { metaIds: JSON.stringify(ids) });
     }
 
@@ -935,8 +950,9 @@ export async function addAdsToCampaign(id: number, adSetIndex: number, ads: AdSp
   requireAdAccount(current.adAccountId);
   const page = adsPage();
   requirePlacementPossible(spec, page);
+  const tenantPixelId = pixelFor(getCurrentTenant().id)?.pixelId ?? null;
   await createAdsInAdSet(
-    { acct: current.adAccountId, token, page, spec, adSetId: entry.adSetId, leadFormId: ids.leadFormId ?? null, entry, caches: newCaches() },
+    { acct: current.adAccountId, token, page, spec, adSetId: entry.adSetId, leadFormId: ids.leadFormId ?? null, pixelId: tenantPixelId, entry, caches: newCaches() },
     fresh,
   );
   update(id, { spec: JSON.stringify(spec), metaIds: JSON.stringify(ids) });
@@ -1415,6 +1431,8 @@ async function addVideoAdOnce(input: AddVideoToAdSetInput): Promise<AddVideoToAd
     // Only the Pixel / dataset entries: the post and Page ones name the old ad's own post.
     trackingSpecs = pixelTrackingSpecs(adRead.tracking_specs);
     copiedFrom = { id: src.id, name: src.name };
+  } else {
+    trackingSpecs = buildAdTrackingSpecs(pixelFor(getCurrentTenant().id)?.pixelId) ?? null;
   }
 
   const message = input.primaryText?.trim() || copied.message;
