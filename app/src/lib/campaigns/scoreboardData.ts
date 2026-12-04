@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, gte, inArray, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { clientMemberships, clients, leads, offerOrders, payments, pipelineStages, type Campaign } from "@/lib/db/schema";
+import { adCampaigns, clientMemberships, clients, leads, offerOrders, payments, pipelineStages, voucherOrders, type Campaign } from "@/lib/db/schema";
 import { rangeBoundsMs } from "@/lib/cashModel";
 import { findClientByPhone } from "@/lib/clientMessages";
 import { listCampaignOrders } from "@/lib/offers/store";
@@ -12,6 +12,12 @@ import { normalizePhone } from "@/lib/whatsapp/phone";
 import { campaignLeadCount, campaignMoney, campaignWindow, convertMrrCents, offlineConvertIds, type ConvertPayment } from "./campaignMoney";
 import { computeCampaignScoreboard, type Scoreboard } from "./scoreboard";
 import { campaignAdSpend } from "./metaSpend";
+import {
+  adSpecsTargetVouchers,
+  countAnonymousVoucherBuyers,
+  filterVoucherOrdersInWindow,
+  voucherAttributionWindow,
+} from "./voucherAttribution";
 
 // ── DB gatherer ──────────────────────────────────────────────────────────
 //
@@ -65,6 +71,16 @@ function resolveClientId(row: { clientId: number | null; email: string | null; p
   return null;
 }
 
+/** True when any Meta ad campaign linked to `campaignId` sends traffic to `/vouchers`. */
+export function campaignUsesVoucherStore(campaignId: number): boolean {
+  const linked = db
+    .select({ spec: adCampaigns.spec })
+    .from(adCampaigns)
+    .where(eq(adCampaigns.campaignId, campaignId))
+    .all();
+  return adSpecsTargetVouchers(linked.map((r) => r.spec));
+}
+
 /**
  * Where a campaign's leads live (D4): its own board (`pipelineForCampaign`),
  * else, for a campaign made before boards existed, leads whose `campaign`
@@ -116,9 +132,50 @@ export async function gatherCampaignRevenue(campaign: CampaignRef, nowMs = Date.
       paymentId: o.paymentId,
     }));
 
+    // Campaigns whose linked Meta ads drive straight to the online voucher
+    // store (`/vouchers`) sell through `voucher_orders`, not `offer_orders`.
+    let anonymousVoucherBuyerCount = 0;
+    if (campaignUsesVoucherStore(campaign.id)) {
+      const vWindow = voucherAttributionWindow(campaign, nowMs);
+      const paidVoucherRows = filterVoucherOrdersInWindow(
+        db
+          .select({
+            id: voucherOrders.id,
+            status: voucherOrders.status,
+            valueCents: voucherOrders.valueCents,
+            buyerEmail: voucherOrders.buyerEmail,
+            buyerPhone: voucherOrders.buyerPhone,
+            createdAt: voucherOrders.createdAt,
+            paidAt: voucherOrders.paidAt,
+          })
+          .from(voucherOrders)
+          .where(eq(voucherOrders.status, "paid"))
+          .all(),
+        vWindow,
+      );
+      const resolvedVoucherRows = paidVoucherRows.map((vo) => ({
+        ...vo,
+        clientId: resolveClientId({ clientId: null, email: vo.buyerEmail, phone: vo.buyerPhone }),
+      }));
+      for (const vo of resolvedVoucherRows) {
+        orders.push({
+          clientId: vo.clientId,
+          amountCents: vo.valueCents,
+          refundedCents: 0,
+          status: "paid",
+          paymentId: null,
+        });
+      }
+      anonymousVoucherBuyerCount = countAnonymousVoucherBuyers(resolvedVoucherRows);
+    }
+
     const window = campaignWindow(campaign, nowMs);
     // Buyers come from the orders alone, so leads are known before any payment is read.
-    leadCount = campaignLeadCount(leadRows, campaignMoney({ orders, offlineConverts: [], offlinePayments: [], window }).buyerClientIds);
+    leadCount =
+      campaignLeadCount(
+        leadRows,
+        campaignMoney({ orders, offlineConverts: [], offlinePayments: [], window }).buyerClientIds,
+      ) + anonymousVoucherBuyerCount;
 
     const wonClientIds = new Set<number>();
     for (const row of leadRows) {

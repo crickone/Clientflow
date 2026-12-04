@@ -4,7 +4,8 @@ import { and, eq, gte, isNotNull, lt, lte, notInArray, or, sql, type SQL } from 
 
 import { campaignLeadCount, isSale, type CampaignLeadRow } from "@/lib/campaigns/campaignMoney";
 import { listCampaigns } from "@/lib/campaigns/store";
-import { campaignLeadScope, getCampaignScoreboard } from "@/lib/campaigns/scoreboardData";
+import { campaignLeadScope, campaignUsesVoucherStore, getCampaignScoreboard, type CampaignRef } from "@/lib/campaigns/scoreboardData";
+import { voucherAttributionWindow } from "@/lib/campaigns/voucherAttribution";
 import type { Scoreboard } from "@/lib/campaigns/scoreboard";
 import { db, schema } from "@/lib/db";
 import type { Campaign } from "@/lib/db/schema";
@@ -164,6 +165,32 @@ export function landingViewsIn(slug: string, fromMs: number, toMs: number): numb
 /** Every landing-page view the bot-filtered site tracker has counted for a campaign slug. */
 export function landingViewsAllTime(slug: string): number {
   return sumViews(landingPath(slug));
+}
+
+const voucherStorePath = () =>
+  or(eq(schema.sitePageViewsDaily.path, "/vouchers"), sql`${schema.sitePageViewsDaily.path} LIKE '/site/%/vouchers'`);
+
+/**
+ * All tracked page views for a campaign: its `/c/<slug>` landing page, plus
+ * `/vouchers` store views during its flight window whenever its linked Meta
+ * ads send traffic straight to `/vouchers`.
+ */
+export function campaignLandingViewsAllTime(
+  campaign: CampaignRef & { slug: string },
+  nowMs = Date.now(),
+): number {
+  let views = landingViewsAllTime(campaign.slug);
+  if (campaignUsesVoucherStore(campaign.id)) {
+    const { startIso, endIso } = voucherAttributionWindow(campaign, nowMs);
+    views += sumViews(
+      and(
+        gte(schema.sitePageViewsDaily.day, startIso),
+        lte(schema.sitePageViewsDaily.day, endIso),
+        voucherStorePath(),
+      ),
+    );
+  }
+  return views;
 }
 
 /** Unique visitors summed across the tenant's sites, per series bucket. */

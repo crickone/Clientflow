@@ -8,9 +8,9 @@ import { gatherCampaignRevenue } from "@/lib/campaigns/scoreboardData";
 import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { computeCampaignScoreboard } from "@/lib/campaigns/scoreboard";
 import { estimateCampaignTotalCents } from "@/lib/campaigns/costEstimate";
-import { campaignFollowUpEmailsSent, getCampaignEmailMetrics } from "@/lib/campaigns/emailMetrics";
+import { campaignFollowUpEmailsSent, getCampaignEmailMetrics, getCampaignEmailQueueStatus } from "@/lib/campaigns/emailMetrics";
 import { campaignPageViews, computePanelMetrics, type CampaignMetrics } from "@/lib/campaigns/panelMetrics";
-import { landingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
+import { campaignLandingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { MarketingPlanTabs } from "@/components/marketing/MarketingPlanTabs";
 import { Button } from "@/components/ui/Button";
@@ -107,6 +107,7 @@ export default async function MarketingCampaignsPage() {
 
       const aiBuildCents = estimateCampaignTotalCents(assets, buildModel);
       const email = getCampaignEmailMetrics(assets);
+      const emailQueue = getCampaignEmailQueueStatus(assets);
 
       // Landing URL (best-effort): reuses the exact gate + lookup the
       // campaign hub's own landing-link block uses (findApprovedLandingAsset
@@ -117,7 +118,8 @@ export default async function MarketingCampaignsPage() {
       const landingUrl = landingAsset ? await getCampaignLandingUrl(c.slug) : null;
 
       // Bot-filtered site tracker; the old render counter only for a campaign from before it.
-      const landingViews = campaignPageViews({ tracked: landingViewsAllTime(c.slug), legacy: c.landingViews });
+      // Includes /vouchers views during the campaign window when its ads link directly to /vouchers.
+      const landingViews = campaignPageViews({ tracked: campaignLandingViewsAllTime(c), legacy: c.landingViews });
 
       const derived = computePanelMetrics({
         leads: sb.leads,
@@ -150,6 +152,7 @@ export default async function MarketingCampaignsPage() {
         assets: { approved, total: assets.length },
         aiBuildCents,
         email,
+        emailQueue,
         followUpEmailsSent: campaignFollowUpEmailsSent(c),
         landingUrl,
         ...derived,

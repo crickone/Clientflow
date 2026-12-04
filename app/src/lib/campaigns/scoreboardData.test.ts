@@ -135,6 +135,80 @@ const requireLocal = createRequire(import.meta.url);
       db.insert(schema.payments).values({ clientId: legacyClient, amountEur: 25, paymentMethod: "bank_transfer", createdAt: new Date(NOW - 60_000) }).run();
       const revL = await gatherCampaignRevenue(legacy, NOW);
       assert.deepEqual(revL, { leads: 1, sales: 1, converts: 1, upfrontCashCents: 2500, mrrCents: 0 });
+
+      // Voucher-store campaign: linked Meta ads point to /vouchers -> paid voucher_orders in window count as sales/cash/leads.
+      const vCamp = createCampaign({
+        name: "Christmas Gift Vouchers 2026",
+        slug: "christmas-gift-vouchers-2026",
+        startsOn: "2026-12-04",
+        endsOn: "2026-12-24",
+        offer: "Gift voucher",
+        skipCalendarNote: true,
+      });
+      // Backdate createdAt to Dec 3 so the launch-evening window starts Dec 3.
+      db.update(schema.campaigns)
+        .set({ createdAt: new Date("2026-12-03T15:00:00Z") })
+        .where(requireLocal("drizzle-orm").eq(schema.campaigns.id, vCamp.id))
+        .run();
+      const vCampFresh = { ...vCamp, createdAt: new Date("2026-12-03T15:00:00Z") };
+      db.insert(schema.adCampaigns)
+        .values({
+          adAccountId: "act_1",
+          pageId: "p_1",
+          name: "Christmas Gift Vouchers 2026 - Sales",
+          objective: "sales",
+          status: "active",
+          campaignId: vCamp.id,
+          spec: JSON.stringify({
+            adSets: [{ ads: [{ creative: { linkUrl: "https://example.ie/vouchers" } }] }],
+          }),
+          createdAt: new Date("2026-12-03T16:00:00Z"),
+          updatedAt: new Date("2026-12-03T16:00:00Z"),
+        })
+        .run();
+      db.insert(schema.voucherOrders)
+        .values([
+          {
+            kind: "amount",
+            valueCents: 20000,
+            buyerName: "John Cubitt",
+            buyerEmail: "john@example.com",
+            recipientName: "Maura",
+            fromName: "John",
+            colourway: "{}",
+            deliverTo: "recipient",
+            status: "paid",
+            stripeAccountId: "acct_test",
+            siteUrl: "https://example.ie",
+            createdAt: Date.parse("2026-12-04T10:01:00Z"),
+            paidAt: Date.parse("2026-12-04T10:02:00Z"),
+          },
+          {
+            kind: "amount",
+            valueCents: 5000,
+            buyerName: "Expired Buyer",
+            buyerEmail: "expired@example.com",
+            recipientName: "Someone",
+            fromName: "Expired",
+            colourway: "{}",
+            deliverTo: "buyer",
+            status: "expired",
+            stripeAccountId: "acct_test",
+            siteUrl: "https://example.ie",
+            createdAt: Date.parse("2026-12-03T17:00:00Z"),
+            paidAt: null,
+          },
+        ])
+        .run();
+      const revV = await gatherCampaignRevenue(vCampFresh, Date.parse("2026-12-04T11:00:00Z"));
+      assert.deepEqual(
+        revV,
+        { leads: 1, sales: 1, converts: 1, upfrontCashCents: 20000, mrrCents: 0 },
+        "voucher-store campaign attributes paid voucher orders in its flight window",
+      );
+      // Unrelated campaign B must NOT pick up the voucher store order.
+      const revBAfter = await gatherCampaignRevenue(b, Date.parse("2026-12-04T11:00:00Z"));
+      assert.equal(revBAfter.sales, 0, "non-voucher campaign ignores voucher_orders");
     });
     console.log("scoreboardData.test.ts: ok");
   } finally {

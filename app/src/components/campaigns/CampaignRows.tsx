@@ -6,7 +6,7 @@ import { ChevronRight } from "lucide-react";
 
 import { formatCentsEur, formatDate } from "@/lib/utils";
 import type { CampaignMetrics } from "@/lib/campaigns/panelMetrics";
-import type { CampaignEmailMetrics } from "@/lib/campaigns/emailMetrics";
+import type { CampaignEmailMetrics, CampaignEmailQueueStatus } from "@/lib/campaigns/emailMetrics";
 import { Badge } from "@/components/ui/Badge";
 import { CardLabel, CardValue } from "@/components/ui/Card";
 
@@ -195,7 +195,7 @@ function CampaignPanel({ m }: { m: CampaignMetrics }) {
 
       <div style={{ marginTop: 24 }}>
         <CardLabel style={{ marginBottom: 10 }}>Email</CardLabel>
-        <EmailRow email={m.email} />
+        <EmailRow email={m.email} queue={m.emailQueue} />
         <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: "10px 0 0" }}>Follow-up emails: {m.followUpEmailsSent.toLocaleString()} sent</p>
       </div>
 
@@ -226,11 +226,26 @@ function BentoTile({ span, label, value, subNote }: { span: number; label: strin
   );
 }
 
-function EmailRow({ email }: { email: CampaignEmailMetrics | null }) {
+function EmailRow({
+  email,
+  queue,
+}: {
+  email: CampaignEmailMetrics | null;
+  queue?: CampaignEmailQueueStatus;
+}) {
   if (!email) {
+    const parts: string[] = [];
+    if (queue && queue.scheduled > 0) {
+      parts.push(`${queue.scheduled} email${queue.scheduled === 1 ? "" : "s"} scheduled`);
+    }
+    if (queue && queue.draft > 0) {
+      parts.push(`${queue.draft} draft${queue.draft === 1 ? "" : "s"}`);
+    }
     return (
       <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", fontStyle: "italic", margin: 0 }}>
-        No campaign email sent yet — send it from Email campaigns to see opens/clicks here.
+        {parts.length > 0
+          ? `${parts.join(", ")} — opens and clicks appear here once sent.`
+          : "No campaign email sent yet — send it from Broadcasts & email to see opens/clicks here."}
       </p>
     );
   }

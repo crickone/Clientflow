@@ -20,7 +20,7 @@ import { getCampaignBuildModel, campaignModelLabel } from "@/lib/campaigns/build
 import { estimateCampaignTotalCents, formatCentsEur } from "@/lib/campaigns/costEstimate";
 import { getCampaignScoreboard } from "@/lib/campaigns/scoreboardData";
 import { campaignPageViews } from "@/lib/campaigns/panelMetrics";
-import { landingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
+import { campaignLandingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
 import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { getBlogPost } from "@/lib/blog/posts";
 import { isGenericBlogTitle, parseBlogDraft } from "@/lib/blog/blogModel";
@@ -794,7 +794,7 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
         </Card>
         <Card className="ch-kpi">
           <CardLabel>Page views</CardLabel>
-          <CardValue>{campaignPageViews({ tracked: landingViewsAllTime(campaign.slug), legacy: campaign.landingViews })}</CardValue>
+          <CardValue>{campaignPageViews({ tracked: campaignLandingViewsAllTime(campaign), legacy: campaign.landingViews })}</CardValue>
         </Card>
         <Card className="ch-kpi">
           <CardLabel>Enquiries</CardLabel>

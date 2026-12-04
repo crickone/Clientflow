@@ -74,6 +74,29 @@ export function getCampaignEmailMetrics(campaignAssets: CampaignAsset[]): Campai
   }
 }
 
+export interface CampaignEmailQueueStatus {
+  scheduled: number;
+  draft: number;
+}
+
+/** Counts of materialised campaign emails still queued (scheduled) or in draft. */
+export function getCampaignEmailQueueStatus(campaignAssets: CampaignAsset[]): CampaignEmailQueueStatus {
+  let scheduled = 0;
+  let draft = 0;
+  try {
+    for (const a of campaignAssets) {
+      if (a.kind !== "email" || a.externalKind !== "email_campaign" || a.externalId == null) continue;
+      const ec = getEmailCampaign(a.externalId);
+      if (!ec) continue;
+      if (ec.status === "scheduled") scheduled += 1;
+      else if (ec.status === "draft") draft += 1;
+    }
+  } catch {
+    // non-fatal
+  }
+  return { scheduled, draft };
+}
+
 /**
  * Sign-up follow-up emails sent for a campaign: automation_queue email rows
  * of the campaign sign-up sequence marked sent, for leads on the campaign's

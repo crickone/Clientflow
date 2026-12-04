@@ -1,5 +1,5 @@
 import type { CampaignStatus } from "./plan";
-import type { CampaignEmailMetrics } from "./emailMetrics";
+import type { CampaignEmailMetrics, CampaignEmailQueueStatus } from "./emailMetrics";
 
 /**
  * Pure derived-metrics math for the campaign metrics panel (this task). Zero
@@ -103,6 +103,8 @@ export interface CampaignMetrics extends PanelMetricsDerived {
 
   /** Null when no campaign email has been sent yet for this campaign. */
   email: CampaignEmailMetrics | null;
+  /** Counts of materialised emails still scheduled or in draft (shown before first send). */
+  emailQueue?: CampaignEmailQueueStatus;
   /** Sign-up follow-up emails sent to this campaign's leads (campaignFollowUpEmailsSent). */
   followUpEmailsSent: number;
 

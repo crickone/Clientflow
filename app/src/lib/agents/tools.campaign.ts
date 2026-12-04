@@ -32,7 +32,7 @@ import { getCampaignScoreboard } from "@/lib/campaigns/scoreboardData";
 import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { campaignPageViews, computePanelMetrics } from "@/lib/campaigns/panelMetrics";
 import { campaignFollowUpEmailsSent, getCampaignEmailMetrics } from "@/lib/campaigns/emailMetrics";
-import { landingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
+import { campaignLandingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
@@ -371,7 +371,7 @@ export async function getCampaignResultsTool(_ctx: ToolContext, input: Record<st
   const assets = listAssets(campaign.id);
   const buildCents = estimateCampaignTotalCents(assets, await getCampaignBuildModel());
   const [score, spend] = await Promise.all([getCampaignScoreboard(campaign, buildCents), campaignAdSpend(campaign)]);
-  const pageViews = campaignPageViews({ tracked: landingViewsAllTime(campaign.slug), legacy: campaign.landingViews });
+  const pageViews = campaignPageViews({ tracked: campaignLandingViewsAllTime(campaign), legacy: campaign.landingViews });
   const derived = computePanelMetrics({
     leads: score.leads,
     sales: score.sales,
