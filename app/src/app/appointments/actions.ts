@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { appointments, payments } from "@/lib/db/schema";
+import { appointments, payments, sessions } from "@/lib/db/schema";
 import { logActivity } from "@/lib/queries";
 import { appointmentStatusDates } from "@/lib/statusDates";
 import { completeAppointment, revertCompletedAppointmentTo, uncompleteAppointment } from "@/lib/appointments/complete";
@@ -148,6 +148,69 @@ export async function uncompleteAppointmentAction(id: number) {
   revalidatePath(`/clients/${appt.clientId}`);
   revalidatePath("/packages");
   revalidatePath("/dashboard");
+}
+
+const notesSchema = z.object({
+  appointmentId: z.coerce.number().int().positive(),
+  notes: z.string().max(10_000),
+});
+
+export async function saveAppointmentNotesAction(input: {
+  appointmentId: number;
+  notes: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireUser();
+  const parsed = notesSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Notes are too long." };
+
+  const prev = db
+    .select()
+    .from(appointments)
+    .where(eq(appointments.id, parsed.data.appointmentId))
+    .get();
+  if (!prev) return { ok: false, error: "Appointment not found." };
+
+  const cleaned = parsed.data.notes.trim() || null;
+  db.update(appointments)
+    .set({ notes: cleaned, updatedAt: new Date() })
+    .where(eq(appointments.id, prev.id))
+    .run();
+
+  revalidatePath(`/appointments/${prev.id}`);
+  revalidatePath("/appointments");
+  revalidatePath(`/clients/${prev.clientId}`);
+  return { ok: true };
+}
+
+export async function saveSessionNotesAction(input: {
+  appointmentId: number;
+  therapistNotes: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireUser();
+  const parsed = z
+    .object({
+      appointmentId: z.coerce.number().int().positive(),
+      therapistNotes: z.string().max(10_000),
+    })
+    .safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Therapist notes are too long." };
+
+  const appt = db
+    .select()
+    .from(appointments)
+    .where(eq(appointments.id, parsed.data.appointmentId))
+    .get();
+  if (!appt) return { ok: false, error: "Appointment not found." };
+
+  const cleaned = parsed.data.therapistNotes.trim() || null;
+  db.update(sessions)
+    .set({ therapistNotes: cleaned })
+    .where(eq(sessions.appointmentId, appt.id))
+    .run();
+
+  revalidatePath(`/appointments/${appt.id}`);
+  revalidatePath(`/clients/${appt.clientId}`);
+  return { ok: true };
 }
 
 export async function deleteAppointmentAction(id: number) {

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { CalendarPlus, ChevronLeft, ChevronRight, Maximize2, Minimize2, Plus } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, FileText, Maximize2, Minimize2, Plus } from "lucide-react";
 import type {
   Appointment,
   BlockOut,
@@ -562,12 +562,13 @@ export function DayCalendar({
                     : vocab.member;
                   const label = t ? shortTherapyLabel(t.name) : "";
                   const tall = box.heightPx >= 72;
+                  const notePreview = a.notes?.trim() || "";
 
                   return (
                     <Link
                       key={a.id}
                       href={`/appointments/${a.id}`}
-                      title={`${fullName} · ${label || vocab.service} · ${a.startTime}–${a.endTime}`}
+                      title={`${fullName} · ${label || vocab.service} · ${a.startTime}–${a.endTime}${notePreview ? `\nNotes: ${notePreview}` : ""}`}
                       className={`appt-card${box.compact ? " is-compact" : ""}`}
                       style={
                         {
@@ -585,20 +586,26 @@ export function DayCalendar({
                           <span className="appt-card-meta">
                             {fmtTime(a.startTime)}–{fmtTime(a.endTime)}
                           </span>
+                          {notePreview && <FileText size={10} style={{ flexShrink: 0, opacity: 0.75 }} aria-label="Has notes" />}
                         </>
                       ) : tall ? (
                         <>
-                          <span className="appt-card-name">{fullName}</span>
+                          <span className="appt-card-name" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{fullName}</span>
+                            {notePreview && <FileText size={11} style={{ flexShrink: 0, opacity: 0.75 }} aria-label="Has notes" />}
+                          </span>
                           <span className="appt-card-meta">
                             {fmtTime(a.startTime)}–{fmtTime(a.endTime)}
+                            {label && label !== lane.label ? ` · ${label}` : ""}
                           </span>
-                          {label && label !== lane.label && (
-                            <span className="appt-card-sub">{label}</span>
-                          )}
+                          {notePreview && <span className="appt-card-sub">{notePreview}</span>}
                         </>
                       ) : (
                         <>
-                          <span className="appt-card-name">{fullName}</span>
+                          <span className="appt-card-name" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{fullName}</span>
+                            {notePreview && <FileText size={10} style={{ flexShrink: 0, opacity: 0.75 }} aria-label="Has notes" />}
+                          </span>
                           <span className="appt-card-meta">
                             {fmtTime(a.startTime)}–{fmtTime(a.endTime)}
                             {label && label !== lane.label ? ` · ${label}` : ""}

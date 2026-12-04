@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { FileText } from "lucide-react";
 import type {
   Appointment,
   BlockOut,
@@ -530,12 +531,13 @@ export function WeekCalendar({
                     (primaryTid == null || !activeTherapyIdSet.has(primaryTid));
                   const narrow = box.cols >= 3 && box.colSpan === 1;
                   const tall = box.heightPx >= 72;
+                  const notePreview = a.notes?.trim() || "";
 
                   return (
                     <Link
                       key={a.id}
                       href={`/appointments/${a.id}`}
-                      title={`${fullName} · ${label || vocab.service} · ${a.startTime}–${a.endTime}`}
+                      title={`${fullName} · ${label || vocab.service} · ${a.startTime}–${a.endTime}${notePreview ? `\nNotes: ${notePreview}` : ""}`}
                       className={`appt-card${box.compact ? " is-compact" : ""}${narrow ? " is-narrow" : ""}${dimmed ? " is-dimmed" : ""}`}
                       style={
                         {
@@ -551,10 +553,14 @@ export function WeekCalendar({
                         <>
                           <span className="appt-card-name">{fullName}</span>
                           <span className="appt-card-meta">{fmtTime(a.startTime)}</span>
+                          {notePreview && <FileText size={10} style={{ flexShrink: 0, opacity: 0.75 }} aria-label="Has notes" />}
                         </>
                       ) : tall ? (
                         <>
-                          <span className="appt-card-name">{fullName}</span>
+                          <span className="appt-card-name" style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{fullName}</span>
+                            {notePreview && <FileText size={10} style={{ flexShrink: 0, opacity: 0.75 }} aria-label="Has notes" />}
+                          </span>
                           <span className="appt-card-meta">
                             {fmtTime(a.startTime)}–{fmtTime(a.endTime)}
                           </span>
@@ -562,7 +568,10 @@ export function WeekCalendar({
                         </>
                       ) : (
                         <>
-                          <span className="appt-card-name">{fullName}</span>
+                          <span className="appt-card-name" style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{fullName}</span>
+                            {notePreview && <FileText size={10} style={{ flexShrink: 0, opacity: 0.75 }} aria-label="Has notes" />}
+                          </span>
                           <span className="appt-card-meta">
                             {fmtTime(a.startTime)}
                             {label ? ` · ${label}` : ""}
