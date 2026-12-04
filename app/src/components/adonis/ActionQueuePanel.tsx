@@ -1,7 +1,7 @@
 "use client";
 
 import "./adonisWorkspace.css";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -102,6 +102,8 @@ export function ActionQueuePanel({
   const [promotingDomain, setPromotingDomain] = useState<ProactiveDomain | null>(null);
   const [draftEdits, setDraftEdits] = useState<Record<number, string>>({});
   const [showProofs, setShowProofs] = useState(false);
+  const onCountsChangeRef = useRef(onCountsChange);
+  onCountsChangeRef.current = onCountsChange;
 
   const load = useCallback(
     async (nextTab: QueueTab, nextDomain: "all" | ProactiveDomain, silent = false) => {
@@ -116,9 +118,9 @@ export function ActionQueuePanel({
         }
         setData(json);
         if (nextTab === "needs_review" && nextDomain === "all") {
-          onCountsChange?.(json.counts.needsReview, json.actions.slice(0, 3));
+          onCountsChangeRef.current?.(json.counts.needsReview, json.actions.slice(0, 3));
         } else {
-          onCountsChange?.(json.counts.needsReview, []);
+          onCountsChangeRef.current?.(json.counts.needsReview, []);
         }
       } catch {
         toast.error("Could not load Action Queue.");
@@ -126,7 +128,7 @@ export function ActionQueuePanel({
         setLoading(false);
       }
     },
-    [onCountsChange],
+    [],
   );
 
   useEffect(() => {

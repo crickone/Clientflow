@@ -98,6 +98,11 @@ export function AdonisView({
     void refreshQueuePreview();
   }, [refreshQueuePreview]);
 
+  const handleCountsChange = useCallback((needsReview: number, top: ProactiveActionRecord[]) => {
+    setQueueCount(needsReview);
+    if (top.length > 0 || needsReview === 0) setUrgentActions(top);
+  }, []);
+
   function selectTab(next: AdonisWorkspaceTab) {
     setTab(next);
     try {
@@ -188,10 +193,7 @@ export function AdonisView({
         <ActionQueuePanel
           isAdmin={isAdmin}
           focusActionId={initialFocusId}
-          onCountsChange={(needsReview, top) => {
-            setQueueCount(needsReview);
-            if (top.length > 0 || needsReview === 0) setUrgentActions(top);
-          }}
+          onCountsChange={handleCountsChange}
         />
       )}
 
