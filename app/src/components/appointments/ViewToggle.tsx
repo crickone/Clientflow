@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CalendarRange, List } from "lucide-react";
+import { CalendarDays, CalendarRange, List } from "lucide-react";
 
-export function ViewToggle() {
+export function ViewToggle({ dayIso }: { dayIso: string }) {
   const params = useSearchParams();
-  const view = params.get("view") ?? "week";
+  const raw = params.get("view");
+  const view = raw === "day" ? "day" : raw === "list" ? "list" : "week";
   return (
     <div
       style={{
@@ -19,13 +20,22 @@ export function ViewToggle() {
       }}
     >
       {[
+        { v: "day", label: "Day", Icon: CalendarDays },
         { v: "week", label: "Week", Icon: CalendarRange },
         { v: "list", label: "List", Icon: List },
       ].map(({ v, label, Icon }) => {
         const active = view === v;
         const next = new URLSearchParams(Array.from(params.entries()));
-        if (v === "week") next.delete("view");
-        else next.set("view", v);
+        if (v === "week") {
+          next.delete("view");
+          next.delete("day");
+        } else if (v === "day") {
+          next.set("view", "day");
+          if (!next.get("day")) next.set("day", dayIso);
+        } else {
+          next.set("view", "list");
+          next.delete("day");
+        }
         return (
           <Link
             key={v}

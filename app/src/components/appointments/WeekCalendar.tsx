@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type {
   Appointment,
   BlockOut,
@@ -10,6 +10,13 @@ import type {
 } from "@/lib/db/schema";
 import type { OpeningHour } from "@/lib/settings";
 import { useVocab } from "@/components/providers/VocabProvider";
+import {
+  CALENDAR_HOUR_PX,
+  buildLegendGroups,
+  hmToMin,
+  packDaySlots,
+  shortTherapyLabel,
+} from "@/lib/scheduling/calendarLayout";
 
 interface Props {
   weekStart: Date;
@@ -25,130 +32,40 @@ interface Props {
 }
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const HOUR_PX = 60; // 1px per minute — roomy, simple math
 const TIME_COL = 52;
-const CARD_GAP = 2;
-// A block is never drawn shorter than this, so a 12-minute session still
-// shows who and what. Layout packs by this drawn size, so short sessions
-// that follow each other sit side by side rather than on top of each other.
-const MIN_CARD_PX = 40;
-
-function hmToMin(hm: string) {
-  const [h, m] = hm.split(":").map(Number);
-  return h * 60 + m;
-}
 
 function isoOf(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function shortTherapyLabel(name: string) {
-  return name.replace(/\s*Therapy$/i, "").trim();
-}
-
-/** Dark text on a light therapy colour (mint, sand), white on a dark one. */
-function inkOn(hex: string): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return "#fff";
-  const n = parseInt(m[1], 16);
-  const lin = (c: number) => {
-    const v = c / 255;
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  };
-  const L = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
-  return L > 0.4 ? "#111214" : "#fff";
-}
-
 function fmtTime(hm: string) {
-  // "09:00" -> "9:00"; keep minutes
   const [h, m] = hm.split(":");
   return `${Number(h)}:${m}`;
 }
 
-/** A single appointment's computed box within its day column. */
-interface Positioned {
-  appt: Appointment;
-  top: number;
-  height: number;
-  leftPct: number;
-  widthPct: number;
+function parseTherapyIds(raw: string | null | undefined): number[] {
+  try {
+    const parsed = JSON.parse(raw || "[]");
+    return Array.isArray(parsed) ? parsed.filter((n): n is number => typeof n === "number") : [];
+  } catch {
+    return [];
+  }
 }
 
-/**
- * Lay out a day's appointments. Appointments that overlap in time are packed
- * into side-by-side sub-columns (max width when alone, splitting evenly when
- * concurrent). Handles staggered overlaps, not just identical start slots.
- */
-function packDay(
-  appts: Appointment[],
-  windowStart: number,
-  pxPerMin: number,
-): Positioned[] {
-  const items = appts
-    .map((a) => {
-      const s = hmToMin(a.startTime);
-      return { a, s, e: Math.max(hmToMin(a.endTime), s + Math.ceil(MIN_CARD_PX / pxPerMin)) };
-    })
-    .sort((x, y) => x.s - y.s || x.e - y.e);
-
-  const colEnds: number[] = []; // end-min of the last appt in each open sub-column
-  const colOf: number[] = [];
-  const clusterOf: number[] = [];
-  let cluster = -1;
-  let clusterEnd = -1;
-
-  items.forEach((it, i) => {
-    if (it.s >= clusterEnd) {
-      cluster += 1; // no overlap with the running cluster → start a fresh one
-      colEnds.length = 0;
-    }
-    let c = colEnds.findIndex((end) => end <= it.s);
-    if (c === -1) {
-      c = colEnds.length;
-      colEnds.push(it.e);
-    } else {
-      colEnds[c] = it.e;
-    }
-    colOf[i] = c;
-    clusterOf[i] = cluster;
-    clusterEnd = Math.max(clusterEnd, it.e);
-  });
-
-  const clusterCols: Record<number, number> = {};
-  items.forEach((_, i) => {
-    clusterCols[clusterOf[i]] = Math.max(
-      clusterCols[clusterOf[i]] ?? 0,
-      colOf[i] + 1,
-    );
-  });
-
-  return items.map((it, i) => {
-    const n = clusterCols[clusterOf[i]];
-    const widthPct = 100 / n;
-    return {
-      appt: it.a,
-      top: (it.s - windowStart) * pxPerMin,
-      height: Math.max(MIN_CARD_PX - CARD_GAP, (it.e - it.s) * pxPerMin - CARD_GAP),
-      leftPct: colOf[i] * widthPct,
-      widthPct,
-    };
-  });
-}
-
-interface Block {
+export interface DayBlockInterval {
   s: number;
   e: number;
   reason: string;
 }
 
 /** Closed/outside-hours/blockout intervals for a day, clamped to the window. */
-function dayBlocks(
+export function computeDayBlocks(
   d: Date,
   openingHours: OpeningHour[],
   blockOuts: BlockOut[],
   startMin: number,
   endMin: number,
-): { closed: boolean; intervals: Block[] } {
+): { closed: boolean; intervals: DayBlockInterval[] } {
   const dow = d.getDay();
   const dateIso = isoOf(d);
   const oh = openingHours.find((o) => o.dow === dow);
@@ -156,7 +73,7 @@ function dayBlocks(
 
   const openMin = oh.open ? hmToMin(oh.open) : startMin;
   const closeMin = oh.close ? hmToMin(oh.close) : endMin;
-  const intervals: Block[] = [];
+  const intervals: DayBlockInterval[] = [];
   if (openMin > startMin) intervals.push({ s: startMin, e: openMin, reason: "" });
   if (closeMin < endMin) intervals.push({ s: closeMin, e: endMin, reason: "" });
 
@@ -186,8 +103,8 @@ function dayBlocks(
   return { closed: false, intervals };
 }
 
-const HATCH =
-  "repeating-linear-gradient(135deg, rgba(0,0,0,0.05) 0 6px, transparent 6px 12px)";
+export const CALENDAR_HATCH =
+  "repeating-linear-gradient(135deg, rgba(255,255,255,0.035) 0 6px, transparent 6px 12px)";
 
 export function WeekCalendar({
   weekStart,
@@ -203,9 +120,14 @@ export function WeekCalendar({
   const vocab = useVocab();
   const startMin = hmToMin(windowOpen);
   const endMin = hmToMin(windowClose);
-  const pxPerMin = HOUR_PX / 60;
+  const pxPerMin = CALENDAR_HOUR_PX / 60;
   const bodyHeight = (endMin - startMin) * pxPerMin;
   const todayIso = isoOf(new Date());
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const todayColRef = useRef<HTMLAnchorElement>(null);
+
+  // Optional legend filter: clicking a treatment chip highlights matching slots.
+  const [activeGroupKey, setActiveGroupKey] = useState<string | null>(null);
 
   // Now-line: client-only so SSR/CSR stay in sync; ticks each minute.
   const [nowMin, setNowMin] = useState<number | null>(null);
@@ -218,6 +140,18 @@ export function WeekCalendar({
     const id = setInterval(tick, 60_000);
     return () => clearInterval(id);
   }, []);
+
+  // If the current week includes today and it sits off-screen on a narrow
+  // viewport, bring today's column into view once on initial mount.
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    const todayEl = todayColRef.current;
+    if (!scroller || !todayEl) return;
+    const targetLeft = Math.max(0, todayEl.offsetLeft - TIME_COL - 120);
+    if (targetLeft > scroller.clientWidth * 0.45) {
+      scroller.scrollLeft = targetLeft;
+    }
+  }, [weekStart]);
 
   const hours = useMemo(() => {
     const out: number[] = [];
@@ -235,56 +169,71 @@ export function WeekCalendar({
     [weekStart],
   );
 
+  const bookedCountsByTherapy = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const a of appointments) {
+      const tids = parseTherapyIds(a.therapyIds);
+      const primary = tids[0];
+      if (primary != null) map.set(primary, (map.get(primary) ?? 0) + 1);
+    }
+    return map;
+  }, [appointments]);
+
+  const legendGroups = useMemo(
+    () => buildLegendGroups(therapyList, bookedCountsByTherapy),
+    [therapyList, bookedCountsByTherapy],
+  );
+
+  const activeTherapyIdSet = useMemo(() => {
+    if (!activeGroupKey) return null;
+    const found = legendGroups.find((g) => g.key === activeGroupKey);
+    return found ? new Set(found.therapyIds) : null;
+  }, [activeGroupKey, legendGroups]);
+
   const gridCols = `${TIME_COL}px repeat(6, minmax(var(--day-col-min), 1fr))`;
 
   return (
-    <div
-      style={{
-        background: "var(--surface-1)",
-        border: "1px solid var(--hairline)",
-        borderRadius: "var(--radius)",
-        overflow: "hidden",
-      }}
-    >
-      {/* Legend */}
-      <div
-        style={{
-          display: "flex",
-          gap: 18,
-          alignItems: "center",
-          padding: "10px 14px",
-          borderBottom: "1px solid var(--hairline)",
-          flexWrap: "wrap",
-        }}
-      >
-        {therapyList.map((t) => (
-          <span
-            key={t.id}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              fontSize: 11,
-              color: "var(--text-secondary)",
-            }}
-          >
-            <span
-              style={{
-                width: 10,
-                height: 10,
-                borderRadius: 2,
-                background: t.colourHex,
-              }}
-            />
-            {shortTherapyLabel(t.name)}
-          </span>
-        ))}
-        <span style={{ fontSize: 11, color: "var(--text-tertiary)", marginLeft: "auto" }}>
-          dots under each date = therapies booked that day
-        </span>
+    <div className="appt-cal-shell">
+      {/* Compact filterable legend */}
+      <div className="appt-cal-bar">
+        <button
+          type="button"
+          className={`appt-cal-chip${activeGroupKey === null ? " is-active" : ""}`}
+          onClick={() => setActiveGroupKey(null)}
+        >
+          <span>All</span>
+          <span className="appt-cal-chip-count">{appointments.length}</span>
+        </button>
+        {legendGroups.map((g) => {
+          const active = activeGroupKey === g.key;
+          return (
+            <button
+              key={g.key}
+              type="button"
+              title={g.therapyNames.length > 1 ? g.therapyNames.join(", ") : g.label}
+              className={`appt-cal-chip${active ? " is-active" : ""}`}
+              onClick={() => setActiveGroupKey(active ? null : g.key)}
+            >
+              <span
+                style={{
+                  width: 9,
+                  height: 9,
+                  borderRadius: 2,
+                  background: g.colourHex,
+                  flexShrink: 0,
+                }}
+              />
+              <span>{g.label}</span>
+              {g.bookedCount > 0 && (
+                <span className="appt-cal-chip-count">{g.bookedCount}</span>
+              )}
+            </button>
+          );
+        })}
+        <span className="appt-cal-hint">Click any day header to open full-width treatment lanes</span>
       </div>
 
-      <div style={{ overflow: "auto" }}>
+      <div ref={scrollRef} style={{ overflow: "auto" }}>
         <div
           style={{
             display: "grid",
@@ -304,26 +253,34 @@ export function WeekCalendar({
             }}
           />
           {days.map((d, i) => {
-            const isToday = isoOf(d) === todayIso;
             const dateIso = isoOf(d);
+            const isToday = dateIso === todayIso;
+            const dayAppts = appointments.filter((a) => a.date === dateIso);
+            const bookedColours = Array.from(
+              new Set(
+                dayAppts
+                  .map((a) => {
+                    const tid = parseTherapyIds(a.therapyIds)[0];
+                    return tid != null ? therapies.get(tid)?.colourHex : undefined;
+                  })
+                  .filter((c): c is string => Boolean(c)),
+              ),
+            );
             return (
-              <div
+              <Link
                 key={`h-${i}`}
-                style={{
-                  borderLeft: "1px solid var(--hairline)",
-                  borderBottom: "1px solid var(--hairline)",
-                  background: isToday ? "var(--accent-soft)" : "transparent",
-                  padding: "10px 4px 8px",
-                  textAlign: "center",
-                }}
+                ref={isToday ? todayColRef : undefined}
+                href={`/appointments?view=day&day=${dateIso}`}
+                className={`appt-cal-dayhead${isToday ? " is-today" : ""}`}
+                title={`Open ${DAY_NAMES[i]} ${d.getDate()} in Day lane view`}
               >
                 <div
                   style={{
                     fontSize: 10,
                     letterSpacing: "0.12em",
                     textTransform: "uppercase",
-                    color: "var(--text-tertiary)",
-                    fontWeight: 500,
+                    color: isToday ? "var(--accent-ink)" : "var(--text-tertiary)",
+                    fontWeight: 600,
                   }}
                 >
                   {DAY_NAMES[i]}
@@ -332,41 +289,39 @@ export function WeekCalendar({
                   style={{
                     fontFamily: "var(--font-heading)",
                     fontSize: 20,
-                    marginTop: 1,
-                    color: isToday ? "var(--accent)" : "var(--text-secondary)",
+                    lineHeight: 1.15,
+                    color: isToday ? "var(--accent)" : "var(--text-primary)",
                   }}
                 >
                   {d.getDate()}
                 </div>
-                <div
-                  style={{
-                    display: "flex",
-                    gap: 4,
-                    justifyContent: "center",
-                    marginTop: 5,
-                  }}
-                >
-                  {therapyList.map((t) => {
-                    const booked = appointments.some((a) => {
-                      if (a.date !== dateIso) return false;
-                      const tids: number[] = JSON.parse(a.therapyIds || "[]");
-                      return tids.includes(t.id);
-                    });
-                    return (
-                      <span
-                        key={t.id}
-                        title={`${shortTherapyLabel(t.name)}: ${booked ? "booked" : "free"}`}
-                        style={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: 2,
-                          background: booked ? t.colourHex : "var(--hairline)",
-                        }}
-                      />
-                    );
-                  })}
+                <div className="appt-cal-daymeta">
+                  {dayAppts.length === 0 ? (
+                    <span>Open</span>
+                  ) : (
+                    <>
+                      <span>
+                        {dayAppts.length} {dayAppts.length === 1 ? "booking" : "bookings"}
+                      </span>
+                      {bookedColours.length > 0 && (
+                        <span style={{ display: "inline-flex", gap: 3, alignItems: "center" }}>
+                          {bookedColours.map((hex) => (
+                            <span
+                              key={hex}
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: 999,
+                                background: hex,
+                              }}
+                            />
+                          ))}
+                        </span>
+                      )}
+                    </>
+                  )}
                 </div>
-              </div>
+              </Link>
             );
           })}
 
@@ -393,8 +348,9 @@ export function WeekCalendar({
                     top: top - 6,
                     right: 6,
                     fontSize: 10,
+                    fontFamily: "var(--font-mono), ui-monospace, monospace",
                     color: "var(--text-tertiary)",
-                    letterSpacing: "0.03em",
+                    letterSpacing: "0.02em",
                   }}
                 >
                   {String(h).padStart(2, "0")}:00
@@ -407,7 +363,7 @@ export function WeekCalendar({
           {days.map((d, di) => {
             const dateIso = isoOf(d);
             const isToday = dateIso === todayIso;
-            const { closed, intervals } = dayBlocks(
+            const { closed, intervals } = computeDayBlocks(
               d,
               openingHours,
               blockOuts,
@@ -415,7 +371,20 @@ export function WeekCalendar({
               endMin,
             );
             const dayAppts = appointments.filter((a) => a.date === dateIso);
-            const boxes = packDay(dayAppts, startMin, pxPerMin);
+            const apptById = new Map(dayAppts.map((a) => [a.id, a]));
+            const boxes = packDaySlots(
+              dayAppts.map((a) => {
+                const tids = parseTherapyIds(a.therapyIds);
+                return {
+                  id: a.id,
+                  startMin: hmToMin(a.startTime),
+                  endMin: hmToMin(a.endTime),
+                  therapyId: tids[0] ?? null,
+                };
+              }),
+              startMin,
+              pxPerMin,
+            );
 
             return (
               <div
@@ -424,13 +393,15 @@ export function WeekCalendar({
                   position: "relative",
                   height: bodyHeight,
                   borderLeft: "1px solid var(--hairline)",
-                  background: isToday ? "rgba(239,90,36,0.03)" : undefined,
+                  background: isToday ? "color-mix(in srgb, var(--accent) 4%, transparent)" : undefined,
                 }}
               >
-                {/* hour bands (zebra + gridlines) */}
+                {/* hour bands + subtle half-hour divider */}
                 {hours.map((h, hi) => {
                   const bt = Math.max(h * 60, startMin);
                   const bb = Math.min((h + 1) * 60, endMin);
+                  const mid = h * 60 + 30;
+                  const showHalf = mid > bt && mid < bb;
                   return (
                     <div
                       key={`b-${hi}`}
@@ -440,14 +411,23 @@ export function WeekCalendar({
                         right: 0,
                         top: (bt - startMin) * pxPerMin,
                         height: (bb - bt) * pxPerMin,
-                        background:
-                          hi % 2 === 1 ? "rgba(0,0,0,0.02)" : "transparent",
-                        borderTop:
-                          h * 60 >= startMin
-                            ? "1px solid var(--hairline)"
-                            : "none",
+                        background: hi % 2 === 1 ? "rgba(255,255,255,0.012)" : "transparent",
+                        borderTop: h * 60 >= startMin ? "1px solid var(--hairline)" : "none",
                       }}
-                    />
+                    >
+                      {showHalf && (
+                        <div
+                          style={{
+                            position: "absolute",
+                            left: 0,
+                            right: 0,
+                            top: (mid - bt) * pxPerMin,
+                            borderTop: "1px dashed var(--grid)",
+                            pointerEvents: "none",
+                          }}
+                        />
+                      )}
+                    </div>
                   );
                 })}
 
@@ -458,7 +438,7 @@ export function WeekCalendar({
                     style={{
                       position: "absolute",
                       inset: 0,
-                      background: HATCH,
+                      background: CALENDAR_HATCH,
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -484,13 +464,13 @@ export function WeekCalendar({
                         right: 0,
                         top: (b.s - startMin) * pxPerMin,
                         height: (b.e - b.s) * pxPerMin,
-                        background: HATCH,
+                        background: CALENDAR_HATCH,
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
-                        fontSize: 9,
+                        fontSize: 9.5,
                         textTransform: "uppercase",
-                        letterSpacing: "0.06em",
+                        letterSpacing: "0.08em",
                         color: "var(--text-tertiary)",
                         textAlign: "center",
                         pointerEvents: "none",
@@ -515,6 +495,7 @@ export function WeekCalendar({
                         height: 2,
                         background: "var(--accent)",
                         zIndex: 6,
+                        pointerEvents: "none",
                       }}
                     >
                       <span
@@ -533,64 +514,61 @@ export function WeekCalendar({
 
                 {/* appointments */}
                 {boxes.map((box) => {
-                  const a = box.appt;
-                  const tids: number[] = JSON.parse(a.therapyIds || "[]");
-                  const t = tids.length ? therapies.get(tids[0]) : undefined;
+                  const a = apptById.get(box.id);
+                  if (!a) return null;
+                  const tids = parseTherapyIds(a.therapyIds);
+                  const primaryTid = tids[0];
+                  const t = primaryTid != null ? therapies.get(primaryTid) : undefined;
                   const colour = t?.colourHex ?? "#6b7280";
                   const client = clients.get(a.clientId);
                   const fullName = client
                     ? `${client.firstName} ${client.lastName}`.trim()
                     : vocab.member;
                   const label = t ? shortTherapyLabel(t.name) : "";
+                  const dimmed =
+                    activeTherapyIdSet != null &&
+                    (primaryTid == null || !activeTherapyIdSet.has(primaryTid));
+                  const narrow = box.cols >= 3 && box.colSpan === 1;
+                  const tall = box.heightPx >= 72;
+
                   return (
                     <Link
                       key={a.id}
                       href={`/appointments/${a.id}`}
-                      title={`${fullName} · ${label} · ${a.startTime}–${a.endTime}`}
-                      style={{
-                        position: "absolute",
-                        top: box.top + 1,
-                        height: box.height,
-                        left: `calc(${box.leftPct}% + 2px)`,
-                        width: `calc(${box.widthPct}% - 4px)`,
-                        background: colour,
-                        borderRadius: "var(--radius)",
-                        padding: "5px 8px",
-                        color: inkOn(colour),
-                        overflow: "hidden",
-                        zIndex: 3,
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 1,
-                        textDecoration: "none",
-                        boxShadow: "0 1px 2px rgba(0,0,0,0.12)",
-                      }}
+                      title={`${fullName} · ${label || vocab.service} · ${a.startTime}–${a.endTime}`}
+                      className={`appt-card${box.compact ? " is-compact" : ""}${narrow ? " is-narrow" : ""}${dimmed ? " is-dimmed" : ""}`}
+                      style={
+                        {
+                          "--appt-colour": colour,
+                          top: box.topPx + 1,
+                          height: box.heightPx,
+                          left: `calc(${box.leftPct}% + 2px)`,
+                          width: `calc(${box.widthPct}% - 4px)`,
+                        } as CSSProperties
+                      }
                     >
-                      <span
-                        style={{
-                          fontWeight: 600,
-                          fontSize: 12,
-                          lineHeight: 1.2,
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {fullName}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: 10.5,
-                          lineHeight: 1.2,
-                          opacity: 0.85,
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {fmtTime(a.startTime)}
-                        {label ? ` · ${label}` : ""}
-                      </span>
+                      {box.compact ? (
+                        <>
+                          <span className="appt-card-name">{fullName}</span>
+                          <span className="appt-card-meta">{fmtTime(a.startTime)}</span>
+                        </>
+                      ) : tall ? (
+                        <>
+                          <span className="appt-card-name">{fullName}</span>
+                          <span className="appt-card-meta">
+                            {fmtTime(a.startTime)}–{fmtTime(a.endTime)}
+                          </span>
+                          {label && <span className="appt-card-sub">{label}</span>}
+                        </>
+                      ) : (
+                        <>
+                          <span className="appt-card-name">{fullName}</span>
+                          <span className="appt-card-meta">
+                            {fmtTime(a.startTime)}
+                            {label ? ` · ${label}` : ""}
+                          </span>
+                        </>
+                      )}
                     </Link>
                   );
                 })}

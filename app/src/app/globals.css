@@ -7798,3 +7798,295 @@ table.dt, .ib-table, .cy-phase-table {
   }
 }
 
+/* ----------------------------------------------------------------------- */
+/*  Appointments calendar (Week + Day resource lanes)                      */
+/* ----------------------------------------------------------------------- */
+.appt-cal-shell {
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.appt-cal-shell.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  border-radius: 0;
+  border: none;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+}
+
+.appt-cal-shell.is-fullscreen .appt-cal-scroll {
+  flex: 1;
+  min-height: 0;
+}
+
+.appt-cal-fsbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-1);
+  flex-wrap: wrap;
+}
+
+.appt-cal-seg {
+  display: inline-flex;
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 2px;
+  gap: 2px;
+}
+
+.appt-cal-segbtn {
+  padding: 4px 10px;
+  border-radius: calc(var(--radius) - 2px);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+}
+
+.appt-cal-segbtn:hover {
+  color: var(--text-primary);
+}
+
+.appt-cal-segbtn.is-active {
+  background: var(--surface-3);
+  color: var(--text-primary);
+}
+
+.appt-cal-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--hairline);
+  flex-wrap: wrap;
+}
+
+.appt-cal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s var(--ease), border-color 0.14s var(--ease), color 0.14s var(--ease);
+}
+
+.appt-cal-chip:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.appt-cal-chip.is-active {
+  background: var(--surface-3);
+  border-color: var(--hairline-strong);
+  color: var(--text-primary);
+}
+
+.appt-cal-chip-count {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+.appt-cal-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.appt-cal-dayhead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 8px 9px;
+  border-left: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  text-decoration: none;
+  color: inherit;
+  transition: background 0.14s var(--ease);
+}
+
+.appt-cal-dayhead:hover {
+  background: var(--surface-2);
+}
+
+.appt-cal-dayhead.is-today {
+  background: var(--accent-soft);
+}
+
+.appt-cal-dayhead.is-today:hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.appt-cal-daymeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+}
+
+.appt-cal-daypills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--hairline);
+  overflow-x: auto;
+}
+
+.appt-cal-daypill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: var(--radius);
+  border: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.14s var(--ease), border-color 0.14s var(--ease), color 0.14s var(--ease);
+}
+
+.appt-cal-daypill:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.appt-cal-daypill.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-ring);
+  color: var(--text-primary);
+}
+
+.appt-cal-lanehead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 12px;
+  border-left: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-1);
+  min-width: 0;
+}
+
+.appt-cal-laneadd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius);
+  border: 1px solid var(--hairline);
+  color: var(--text-tertiary);
+  text-decoration: none;
+  flex-shrink: 0;
+  transition: background 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
+}
+
+.appt-cal-laneadd:hover {
+  background: var(--surface-2);
+  border-color: var(--hairline-strong);
+  color: var(--text-primary);
+}
+
+.appt-card {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--appt-colour) 15%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--appt-colour) 30%, transparent);
+  border-left: 3px solid var(--appt-colour);
+  color: var(--text-primary);
+  text-decoration: none;
+  overflow: hidden;
+  z-index: 3;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  transition: background 0.14s var(--ease), border-color 0.14s var(--ease), box-shadow 0.14s var(--ease), opacity 0.14s var(--ease);
+}
+
+.appt-card:hover,
+.appt-card:focus-visible {
+  z-index: 12;
+  background: color-mix(in srgb, var(--appt-colour) 24%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--appt-colour) 58%, transparent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  outline: none;
+}
+
+.appt-card.is-narrow {
+  padding: 4px 6px;
+}
+
+.appt-card.is-compact {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+}
+
+.appt-card.is-dimmed {
+  opacity: 0.2;
+}
+
+.appt-card-name {
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.appt-card.is-narrow .appt-card-name {
+  font-size: 11.5px;
+}
+
+.appt-card-meta {
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.appt-card-sub {
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+

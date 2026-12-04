@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ViewToggle } from "@/components/appointments/ViewToggle";
 import { WeekNav } from "@/components/appointments/WeekNav";
 import { WeekCalendar } from "@/components/appointments/WeekCalendar";
+import { DayCalendar } from "@/components/appointments/DayCalendar";
 import {
   getTherapyMap,
   listAppointmentsBetween,
@@ -25,21 +26,39 @@ import { RotaUnfilledBanner } from "@/components/appointments/rota/RotaUnfilledB
 export const dynamic = "force-dynamic";
 
 interface Props {
-  searchParams: Promise<{ view?: string; week?: string }>;
+  searchParams: Promise<{ view?: string; week?: string; day?: string }>;
 }
 
 export default async function AppointmentsPage(props: Props) {
   const searchParams = await props.searchParams;
   const vocab = getVocab(getVenueType());
-  const view = searchParams.view === "list" ? "list" : "week";
-  const weekStart = searchParams.week
-    ? startOfWeek(new Date(searchParams.week))
-    : startOfWeek(new Date());
+  const view: "day" | "week" | "list" =
+    searchParams.view === "day" ? "day" : searchParams.view === "list" ? "list" : "week";
+  const todayIso = isoOf(new Date());
+  const validDayParam =
+    searchParams.day && /^\d{4}-\d{2}-\d{2}$/.test(searchParams.day)
+      ? searchParams.day
+      : null;
+  const validWeekParam =
+    searchParams.week && /^\d{4}-\d{2}-\d{2}$/.test(searchParams.week)
+      ? searchParams.week
+      : null;
+
+  const anchorDate = validDayParam
+    ? new Date(`${validDayParam}T12:00:00`)
+    : validWeekParam
+      ? new Date(`${validWeekParam}T12:00:00`)
+      : new Date();
+  const weekStart = startOfWeek(anchorDate);
   const weekEnd = addDays(weekStart, 5);
   const isoStart = isoOf(weekStart);
   const isoEnd = isoOf(weekEnd);
+  const isoQueryEnd = isoOf(addDays(weekStart, 6));
+  const dayIso =
+    validDayParam ??
+    (todayIso >= isoStart && todayIso <= isoEnd ? todayIso : isoStart);
 
-  const appointments = await listAppointmentsBetween(isoStart, isoEnd);
+  const appointments = await listAppointmentsBetween(isoStart, isoQueryEnd);
   const therapyMap = await getTherapyMap();
   const clientIds = [...new Set(appointments.map((a) => a.clientId))];
   const clients = clientIds.length
@@ -83,13 +102,13 @@ export default async function AppointmentsPage(props: Props) {
           flexWrap: "wrap",
         }}
       >
-        <WeekNav weekStart={weekStart} />
+        <WeekNav weekStart={weekStart} view={view} dayIso={dayIso} />
         <div style={{ marginLeft: "auto" }}>
-          <ViewToggle />
+          <ViewToggle dayIso={dayIso} />
         </div>
       </div>
 
-      {view === "week" ? (
+      {view === "week" || view === "day" ? (
         (() => {
           const settings = getSettings();
           const window = weekWindow();
@@ -100,6 +119,22 @@ export default async function AppointmentsPage(props: Props) {
             .where(eq(schema.therapies.isActive, true))
             .orderBy(schema.therapies.id)
             .all();
+          if (view === "day") {
+            return (
+              <DayCalendar
+                weekStart={weekStart}
+                dayIso={dayIso}
+                weekAppointments={appointments}
+                clients={clients}
+                therapies={therapyMap}
+                therapyList={therapyList}
+                openingHours={settings.openingHours}
+                blockOuts={blocks}
+                windowOpen={window.open}
+                windowClose={window.close}
+              />
+            );
+          }
           return (
             <WeekCalendar
               weekStart={weekStart}
