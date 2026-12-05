@@ -1,6 +1,5 @@
 "use client";
 
-import { useId } from "react";
 import {
   Bar,
   BarChart,
@@ -12,6 +11,7 @@ import {
 } from "recharts";
 import { Trophy } from "lucide-react";
 
+import { ArchitecturalHorizontalBar } from "./ArchitecturalBarShape";
 import { ChartEmpty } from "./ChartEmpty";
 import { ChartTooltip } from "./ChartTooltip";
 import { formatCompactCurrency } from "@/lib/charts/chartModel";
@@ -22,8 +22,6 @@ interface Row {
 }
 
 export function TopClients({ data }: { data: Row[] }) {
-  const gradId = `top-cli-${useId().replace(/:/g, "")}`;
-
   if (data.length === 0) {
     return (
       <ChartEmpty
@@ -34,16 +32,12 @@ export function TopClients({ data }: { data: Row[] }) {
       />
     );
   }
+  const maxVal = Math.max(...data.map((r) => r.total), 0);
+
   return (
     <div style={{ width: "100%", height: Math.max(260, data.length * 32), minWidth: 0 }}>
       <ResponsiveContainer width="99%" height="100%">
         <BarChart layout="vertical" data={data} margin={{ top: 6, right: 16, left: 0, bottom: 2 }}>
-          <defs>
-            <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.75} />
-              <stop offset="100%" stopColor="var(--accent)" stopOpacity={1} />
-            </linearGradient>
-          </defs>
           <CartesianGrid horizontal={false} stroke="var(--hairline)" />
           <XAxis
             type="number"
@@ -61,7 +55,7 @@ export function TopClients({ data }: { data: Row[] }) {
             tickLine={false}
           />
           <Tooltip
-            cursor={{ fill: "var(--accent-soft)", radius: 6 }}
+            cursor={{ fill: "color-mix(in srgb, var(--accent) 7%, transparent)", radius: 4 }}
             content={
               <ChartTooltip
                 valueFormatter={(v) => `€${v.toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
@@ -71,11 +65,30 @@ export function TopClients({ data }: { data: Row[] }) {
           <Bar
             dataKey="total"
             name="Spend"
-            fill={`url(#${gradId})`}
-            background={{ fill: "var(--surface-2)", radius: 6 }}
-            radius={[0, 6, 6, 0]}
-            barSize={12}
+            fill="var(--accent)"
+            background={{ fill: "var(--surface-2)", radius: 3 }}
+            barSize={14}
             isAnimationActive={false}
+            shape={(props: unknown) => {
+              const p = props as {
+                x?: number;
+                y?: number;
+                width?: number;
+                height?: number;
+                payload?: { total?: number };
+              };
+              const isLead = maxVal > 0 && p.payload?.total === maxVal;
+              return (
+                <ArchitecturalHorizontalBar
+                  x={p.x}
+                  y={p.y}
+                  width={p.width}
+                  height={p.height}
+                  color="var(--accent)"
+                  muted={!isLead}
+                />
+              );
+            }}
           />
         </BarChart>
       </ResponsiveContainer>

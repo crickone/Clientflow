@@ -739,20 +739,23 @@ a.ax-ti:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 
 }
 .ax-wid-bar-track {
   height: 10px;
-  border-radius: 999px;
-  background: var(--bg);
-  border: 1px solid var(--hairline);
+  border-radius: 3px;
+  background: var(--surface-2);
   overflow: hidden;
 }
 .ax-wid-bar-fill {
   height: 100%;
-  border-radius: 999px;
-  background: var(--text-primary);
-  opacity: 0.85;
-  transition: width 0.25s var(--ease);
+  border-radius: 2px 0 0 2px;
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-right: 2.5px solid var(--accent);
+  box-sizing: border-box;
+  transition: width 0.25s var(--ease), background 0.15s var(--ease);
 }
 .ax-wid-bar-row[data-active="true"] .ax-wid-bar-fill {
-  opacity: 1;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .ax-wid-bar-val {
   font: 500 12px/1 var(--font-mono), ui-monospace, monospace;

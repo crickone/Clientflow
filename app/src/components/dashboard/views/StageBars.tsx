@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 
 import { computeBarWidths } from "@/lib/charts/chartModel";
+import { ARCHITECTURAL_BAR_TRACK, architecturalHorizontalFillStyle } from "@/lib/charts/barStyle";
 import { WidgetEmpty } from "./WidgetEmpty";
 
 export function StageBars({
@@ -21,6 +22,7 @@ export function StageBars({
   const active = stages.filter((s) => s.count > 0);
   const zeroStages = stages.filter((s) => s.count === 0);
   const total = active.reduce((sum, s) => sum + s.count, 0);
+  const maxCount = Math.max(...active.map((s) => s.count), 0);
   const { widths, scaledPerceptually } = computeBarWidths(active.map((s) => s.count), { minVisiblePct: 5 });
 
   return (
@@ -50,22 +52,13 @@ export function StageBars({
               >
                 {s.name}
               </div>
-              <div
-                style={{
-                  height: 7,
-                  background: "var(--surface-2)",
-                  borderRadius: 999,
-                  overflow: "hidden",
-                }}
-              >
+              <div style={ARCHITECTURAL_BAR_TRACK}>
                 <div
                   className="bar-grow"
-                  style={{
-                    width: `${widths[i]}%`,
-                    height: "100%",
-                    borderRadius: 999,
-                    background: "linear-gradient(90deg, var(--accent) 0%, var(--accent-hover) 100%)",
-                  }}
+                  style={architecturalHorizontalFillStyle({
+                    widthPct: widths[i],
+                    emphasized: maxCount > 0 && s.count === maxCount,
+                  })}
                 />
               </div>
               <div

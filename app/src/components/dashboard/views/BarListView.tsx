@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { computeBarWidths } from "@/lib/charts/chartModel";
+import { ARCHITECTURAL_BAR_TRACK, architecturalHorizontalFillStyle } from "@/lib/charts/barStyle";
 import { WidgetEmpty } from "./WidgetEmpty";
 
 export type BarRow = { label: string; value: number; display?: string; sub?: string; href?: string };
@@ -13,6 +14,7 @@ export function BarListView({ rows, empty, max }: { rows: BarRow[]; empty: strin
     max !== undefined
       ? { widths: rows.map((r) => Math.min(100, Math.max(0, (r.value / Math.max(1, max)) * 100))) }
       : computeBarWidths(rows.map((r) => r.value), { minVisiblePct: 4 });
+  const peakVal = Math.max(...rows.map((r) => r.value), 0);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -63,15 +65,13 @@ export function BarListView({ rows, empty, max }: { rows: BarRow[]; empty: strin
             ) : (
               label
             )}
-            <div style={{ height: 7, background: "var(--surface-2)", borderRadius: 999, overflow: "hidden" }}>
+            <div style={ARCHITECTURAL_BAR_TRACK}>
               <div
                 className="bar-grow"
-                style={{
-                  width: `${widths[i]}%`,
-                  height: "100%",
-                  borderRadius: 999,
-                  background: "linear-gradient(90deg, var(--accent) 0%, var(--accent-hover) 100%)",
-                }}
+                style={architecturalHorizontalFillStyle({
+                  widthPct: widths[i],
+                  emphasized: peakVal > 0 && r.value === peakVal,
+                })}
               />
             </div>
             <div

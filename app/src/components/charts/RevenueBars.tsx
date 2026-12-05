@@ -1,17 +1,17 @@
 "use client";
 
-import { useId } from "react";
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
 
+import { ArchitecturalVerticalBar } from "./ArchitecturalBarShape";
 import { ChartTooltip } from "./ChartTooltip";
 import { formatCompactCurrency, formatShortDateLabel } from "@/lib/charts/chartModel";
 
@@ -23,24 +23,15 @@ interface Props {
 }
 
 export function RevenueBars({ data, height = 220, highlightDay }: Props) {
-  const uid = useId().replace(/:/g, "");
-  const gradId = `rev-bar-${uid}`;
-  const mutedGradId = `rev-bar-muted-${uid}`;
+  const avg =
+    data.length >= 2
+      ? data.reduce((sum, row) => sum + (Number(row.total) || 0), 0) / data.length
+      : 0;
 
   return (
     <div style={{ width: "100%", height, minWidth: 0 }}>
       <ResponsiveContainer width="99%" height="100%">
-        <BarChart data={data} margin={{ top: 12, left: 0, right: 8, bottom: 2 }} barCategoryGap="24%">
-          <defs>
-            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--accent)" stopOpacity={1} />
-              <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.68} />
-            </linearGradient>
-            <linearGradient id={mutedGradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.38} />
-              <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.18} />
-            </linearGradient>
-          </defs>
+        <BarChart data={data} margin={{ top: 14, left: 0, right: 8, bottom: 2 }} barCategoryGap="28%">
           <CartesianGrid vertical={false} stroke="var(--hairline)" />
           <XAxis
             dataKey="day"
@@ -58,8 +49,21 @@ export function RevenueBars({ data, height = 220, highlightDay }: Props) {
             width={52}
             tickFormatter={(v: number) => formatCompactCurrency(v)}
           />
+          {avg > 0 && (
+            <ReferenceLine
+              y={avg}
+              stroke="var(--hairline-strong)"
+              strokeDasharray="3 4"
+              label={{
+                value: `Avg ${formatCompactCurrency(Math.round(avg))}`,
+                position: "insideTopRight",
+                fill: "var(--text-tertiary)",
+                fontSize: 10.5,
+              }}
+            />
+          )}
           <Tooltip
-            cursor={{ fill: "var(--accent-soft)", radius: 8 }}
+            cursor={{ fill: "color-mix(in srgb, var(--accent) 7%, transparent)", radius: 4 }}
             content={
               <ChartTooltip
                 labelFormatter={(l) =>
@@ -74,19 +78,31 @@ export function RevenueBars({ data, height = 220, highlightDay }: Props) {
           <Bar
             dataKey="total"
             name="Revenue"
-            fill={`url(#${gradId})`}
-            radius={[6, 6, 0, 0]}
-            maxBarSize={42}
+            fill="var(--accent)"
+            maxBarSize={36}
             isAnimationActive={false}
-          >
-            {highlightDay &&
-              data.map((entry) => (
-                <Cell
-                  key={entry.day}
-                  fill={entry.day === highlightDay ? `url(#${gradId})` : `url(#${mutedGradId})`}
+            shape={(props: unknown) => {
+              const p = props as {
+                x?: number;
+                y?: number;
+                width?: number;
+                height?: number;
+                payload?: { day?: string };
+              };
+              const isMuted = Boolean(highlightDay && p.payload?.day !== highlightDay);
+              return (
+                <ArchitecturalVerticalBar
+                  x={p.x}
+                  y={p.y}
+                  width={p.width}
+                  height={p.height}
+                  color="var(--accent)"
+                  muted={isMuted}
+                  showZeroTick
                 />
-              ))}
-          </Bar>
+              );
+            }}
+          />
         </BarChart>
       </ResponsiveContainer>
     </div>

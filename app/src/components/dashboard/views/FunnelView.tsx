@@ -1,3 +1,5 @@
+import { ARCHITECTURAL_BAR_TRACK, architecturalHorizontalFillStyle } from "@/lib/charts/barStyle";
+
 export function FunnelView({ steps, empty }: { steps: { label: string; value: number }[]; empty: string }) {
   const first = steps[0]?.value ?? 0;
   if (steps.length === 0 || first === 0) {
@@ -43,16 +45,14 @@ export function FunnelView({ steps, empty }: { steps: { label: string; value: nu
                 )}
               </span>
             </div>
-            <div style={{ height: 9, background: "var(--surface-2)", borderRadius: 999, overflow: "hidden" }}>
+            <div style={ARCHITECTURAL_BAR_TRACK}>
               <div
                 className="bar-grow"
-                style={{
-                  width: `${widthPct}%`,
-                  height: "100%",
-                  borderRadius: 999,
-                  background: "linear-gradient(90deg, var(--accent) 0%, var(--accent-hover) 100%)",
-                  opacity: Math.max(0.55, 1 - i * 0.1),
-                }}
+                style={architecturalHorizontalFillStyle({
+                  widthPct,
+                  emphasized: i === 0,
+                  opacity: Math.max(0.68, 1 - i * 0.08),
+                })}
               />
             </div>
           </div>
