@@ -27,6 +27,7 @@ export type CampaignRow = {
   slug: string;
   status: string;
   adSpendCents: number;
+  landingViews: number;
   startsOn: string | null;
   endsOn: string | null;
   createdAt: Date;

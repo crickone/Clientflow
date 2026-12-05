@@ -4,7 +4,16 @@ import { asc, eq, isNull } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { MAX_TABS_PER_USER, validateLayout } from "./catalog";
-import { LEGACY_EMAIL_KEYS, LEGACY_OVERVIEW_KEYS, LEGACY_SOCIAL_KEYS, OVERVIEW_PRESET_KEY, PRESET_BY_KEY, presetAppliesTo, presetWidgets } from "./presets";
+import {
+  LEGACY_EMAIL_KEYS,
+  LEGACY_MARKETING_KEYS,
+  LEGACY_OVERVIEW_KEYS,
+  LEGACY_SOCIAL_KEYS,
+  OVERVIEW_PRESET_KEY,
+  PRESET_BY_KEY,
+  presetAppliesTo,
+  presetWidgets,
+} from "./presets";
 import { STORED_RANGE_KEYS, type StoredRangeKey } from "./range";
 import type { Venue, WidgetRef } from "./types";
 
@@ -81,7 +90,9 @@ function upgradeLegacyOverview(rows: schema.DashboardRow[], venue: Venue): schem
           ? LEGACY_SOCIAL_KEYS
           : r.presetKey === "email"
             ? LEGACY_EMAIL_KEYS
-            : null;
+            : r.presetKey === "marketing"
+              ? LEGACY_MARKETING_KEYS
+              : null;
     if (!sets || !r.presetKey) return r;
     const keys = [...new Set(parseWidgets(r.widgets).map((w) => w.key).filter((k) => !RETIRED_KEYS.has(k)))].sort();
     const legacy = sets.some((set) => {

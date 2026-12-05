@@ -512,7 +512,7 @@ export const CATALOG = [
   {
     key: "marketing.scoreboard",
     title: "Campaign scoreboard",
-    description: "Leads, customers, conversion, cost per customer and return for each active or completed campaign.",
+    description: "Page views, leads, customers, view-to-customer conversion, cost per customer and return for each active or completed campaign.",
     domain: "marketing",
     sizes: ["L", "XL"],
     defaultSize: "XL",

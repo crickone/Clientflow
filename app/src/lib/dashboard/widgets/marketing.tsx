@@ -5,9 +5,11 @@ import { kpi } from "@/components/dashboard/views/kpi";
 import { RowList } from "@/components/dashboard/views/RowList";
 import { SeriesChart } from "@/components/dashboard/views/SeriesChart";
 import { TableView } from "@/components/dashboard/views/TableView";
+import { campaignPageViews } from "@/lib/campaigns/panelMetrics";
 import { formatEur } from "@/lib/utils";
 import { blendedTotals, cacCents, roasRatio, sourceLabel } from "../metrics/marketing";
 import {
+  campaignLandingViewsAllTime,
   campaignLandingViewsIn,
   campaignLeadCountsIn,
   campaignsByStatus,
@@ -74,16 +76,21 @@ export const MARKETING_WIDGETS = {
   "marketing.scoreboard": {
     href: "/marketing/campaigns",
     async load(ctx) {
-      return (await scores(ctx)).map(({ campaign: c, score: s }) => ({
-        id: c.id,
-        Campaign: c.name,
-        Status: c.status === "active" ? "Active" : "Complete",
-        Leads: s.leads,
-        Customers: s.converts,
-        Conversion: s.conversionRatePct === null ? null : `${Math.round(s.conversionRatePct * 10) / 10}%`,
-        "Cost per customer": s.cacCents === null ? null : eur(s.cacCents),
-        ROAS: (r => (r === null ? null : `${r}x`))(roasRatio(s.upfrontCashCents, s.adSpendCents)),
-      }));
+      return (await scores(ctx)).map(({ campaign: c, score: s }) => {
+        const views = campaignPageViews({ tracked: campaignLandingViewsAllTime(c), legacy: c.landingViews });
+        const conv = pct(s.converts, views);
+        return {
+          id: c.id,
+          Campaign: c.name,
+          Status: c.status === "active" ? "Active" : "Complete",
+          Views: views,
+          Leads: s.leads,
+          Customers: s.converts,
+          Conversion: conv === null ? null : `${conv}%`,
+          "Cost per customer": s.cacCents === null ? null : eur(s.cacCents),
+          ROAS: (r => (r === null ? null : `${r}x`))(roasRatio(s.upfrontCashCents, s.adSpendCents)),
+        };
+      });
     },
     render: (rows: Record<string, string | number | null>[]) => (
       <div>
@@ -92,6 +99,7 @@ export const MARKETING_WIDGETS = {
           columns={[
             { key: "Campaign", label: "Campaign" },
             { key: "Status", label: "Status" },
+            { key: "Views", label: "Views", align: "right" },
             { key: "Leads", label: "Leads", align: "right" },
             { key: "Customers", label: "Customers", align: "right" },
             { key: "Conversion", label: "Conversion", align: "right" },

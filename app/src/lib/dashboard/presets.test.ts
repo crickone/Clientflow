@@ -45,7 +45,10 @@ for (const venue of ["clinic", "gym"] as const) {
 }
 assert.ok(keys.has("marketing"), "marketing preset exists");
 for (const venue of ["clinic", "gym"] as const) {
-  assert.equal(presetWidgets("marketing", venue)!.length, 12, `marketing/${venue} has 12 widgets`);
+  const mktWidgets = presetWidgets("marketing", venue)!;
+  assert.equal(mktWidgets.length, 11, `marketing/${venue} has 11 widgets`);
+  assert.ok(!mktWidgets.some((r) => r.key === "marketing.landingFunnel"), `marketing/${venue} merged landingFunnel into scoreboard`);
+  assert.equal(mktWidgets.reduce((n, r) => n + SIZE_SPAN[r.size], 0) % 4, 0, `marketing/${venue} rows are full`);
 }
 assert.ok(keys.has("email"), "email preset exists");
 for (const venue of ["clinic", "gym"] as const) {

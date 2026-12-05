@@ -129,6 +129,21 @@ const requireLocal = createRequire(import.meta.url);
         .values({ userId: 906, name: "Email", presetKey: "email", position: 0, range: "30d", widgets: JSON.stringify(emailLegacy.slice(0, 4)) })
         .run();
       assert.equal(tabs.resolveTabs(906, "clinic").tabs[0].widgets.length, 4, "customised Email tab is left untouched");
+
+      // An untouched Marketing tab from before landingFunnel merged into scoreboard moves onto the current preset.
+      const mktLegacy = [
+        "marketing.activeCampaigns", "marketing.campaignLeads", "marketing.blendedCac", "marketing.roas",
+        "marketing.scoreboard", "marketing.landingFunnel", "marketing.formSubmissions",
+        "marketing.visitorsTrend", "marketing.ratingGap", "marketing.trafficSources",
+        "marketing.upcomingSends", "marketing.seasonalDates",
+      ].map((key) => ({ key, size: "S" }));
+      getTenantDbById(tid)
+        .insert(schema.dashboards)
+        .values({ userId: 907, name: "Marketing", presetKey: "marketing", position: 0, range: "30d", widgets: JSON.stringify(mktLegacy) })
+        .run();
+      const upgradedMkt = tabs.resolveTabs(907, "clinic").tabs[0].widgets.map((w) => w.key);
+      assert.ok(!upgradedMkt.includes("marketing.landingFunnel"), "untouched Marketing tab drops redundant landingFunnel");
+      assert.equal(upgradedMkt.length, 11, "untouched Marketing tab gets the 11-widget merged preset");
       getTenantDbById(tid).delete(schema.dashboards).run();
 
       // 3: first edit materialises the user's own rows.

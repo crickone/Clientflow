@@ -69,6 +69,20 @@ export const LEGACY_EMAIL_KEYS: readonly (readonly string[])[] = [
   ],
 ];
 
+/**
+ * The Marketing preset's widgets before landing-page views were merged into
+ * Campaign scoreboard (2026-12-05). An untouched Marketing tab holding this
+ * exact set upgrades cleanly without losing anyone's customisations.
+ */
+export const LEGACY_MARKETING_KEYS: readonly (readonly string[])[] = [
+  [
+    "marketing.activeCampaigns", "marketing.campaignLeads", "marketing.blendedCac", "marketing.roas",
+    "marketing.scoreboard", "marketing.landingFunnel", "marketing.formSubmissions",
+    "marketing.visitorsTrend", "marketing.ratingGap", "marketing.trafficSources",
+    "marketing.upcomingSends", "marketing.seasonalDates",
+  ],
+];
+
 export const LEGACY_OVERVIEW_KEYS: Record<Venue, readonly (readonly string[])[]> = {
   clinic: [
     [
@@ -193,13 +207,12 @@ export const PRESETS: Preset[] = [
         { key: "marketing.blendedCac", size: "S" },
         { key: "marketing.roas", size: "S" },
         { key: "marketing.scoreboard", size: "XL" },
-        { key: "marketing.landingFunnel", size: "L" },
-        { key: "marketing.formSubmissions", size: "S" },
         { key: "marketing.visitorsTrend", size: "L" },
-        { key: "marketing.ratingGap", size: "S" },
+        { key: "marketing.formSubmissions", size: "S" },
         { key: "marketing.trafficSources", size: "M" },
         { key: "marketing.upcomingSends", size: "M" },
         { key: "marketing.seasonalDates", size: "M" },
+        { key: "marketing.ratingGap", size: "M" },
       ],
       gym: [
         { key: "marketing.activeCampaigns", size: "S" },
@@ -207,13 +220,12 @@ export const PRESETS: Preset[] = [
         { key: "marketing.blendedCac", size: "S" },
         { key: "marketing.roas", size: "S" },
         { key: "marketing.scoreboard", size: "XL" },
-        { key: "marketing.landingFunnel", size: "L" },
-        { key: "marketing.formSubmissions", size: "S" },
         { key: "marketing.visitorsTrend", size: "L" },
-        { key: "marketing.ratingGap", size: "S" },
+        { key: "marketing.formSubmissions", size: "S" },
         { key: "marketing.trafficSources", size: "M" },
         { key: "marketing.upcomingSends", size: "M" },
         { key: "marketing.seasonalDates", size: "M" },
+        { key: "marketing.ratingGap", size: "M" },
       ],
     },
   },
