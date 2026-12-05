@@ -21,7 +21,16 @@ const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 /** Inclusive UTC day strings covering [fromMs, toMs). */
 export const dayRange = (fromMs: number, toMs: number) => ({ from: dayOf(fromMs), to: dayOf(Math.max(fromMs, toMs - 1)) });
 
-export type CampaignRow = { id: number; name: string; slug: string; status: string; adSpendCents: number };
+export type CampaignRow = {
+  id: number;
+  name: string;
+  slug: string;
+  status: string;
+  adSpendCents: number;
+  startsOn: string | null;
+  endsOn: string | null;
+  createdAt: Date;
+};
 
 export function campaignsByStatus(): { active: number; ready: number } {
   const all = listCampaigns();
@@ -169,6 +178,35 @@ export function landingViewsAllTime(slug: string): number {
 
 const voucherStorePath = () =>
   or(eq(schema.sitePageViewsDaily.path, "/vouchers"), sql`${schema.sitePageViewsDaily.path} LIKE '/site/%/vouchers'`);
+
+/**
+ * Tracked page views for a campaign in [fromMs, toMs): its `/c/<slug>` landing
+ * page, plus `/vouchers` store views inside the intersection of [fromMs, toMs)
+ * and the campaign's flight window whenever its linked Meta ads target `/vouchers`.
+ */
+export function campaignLandingViewsIn(
+  campaign: CampaignRef & { slug: string },
+  fromMs: number,
+  toMs: number,
+): number {
+  let views = landingViewsIn(campaign.slug, fromMs, toMs);
+  if (campaignUsesVoucherStore(campaign.id)) {
+    const { from, to } = dayRange(fromMs, toMs);
+    const { startIso, endIso } = voucherAttributionWindow(campaign, toMs);
+    const winFrom = from > startIso ? from : startIso;
+    const winTo = to < endIso ? to : endIso;
+    if (winFrom <= winTo) {
+      views += sumViews(
+        and(
+          gte(schema.sitePageViewsDaily.day, winFrom),
+          lte(schema.sitePageViewsDaily.day, winTo),
+          voucherStorePath(),
+        ),
+      );
+    }
+  }
+  return views;
+}
 
 /**
  * All tracked page views for a campaign: its `/c/<slug>` landing page, plus

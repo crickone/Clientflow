@@ -8,11 +8,11 @@ import { TableView } from "@/components/dashboard/views/TableView";
 import { formatEur } from "@/lib/utils";
 import { blendedTotals, cacCents, roasRatio, sourceLabel } from "../metrics/marketing";
 import {
+  campaignLandingViewsIn,
   campaignLeadCountsIn,
   campaignsByStatus,
   countCampaignLeadsIn,
   formSubmissionsIn,
-  landingViewsIn,
   ratingGap,
   scoredCampaigns,
   seasonalDates,
@@ -110,7 +110,7 @@ export const MARKETING_WIDGETS = {
       const set = await scores(ctx);
       const leads = campaignLeadCountsIn(ctx.range.fromMs, ctx.range.toMs);
       return set.map(({ campaign: c }) => {
-        const views = landingViewsIn(c.slug, ctx.range.fromMs, ctx.range.toMs);
+        const views = campaignLandingViewsIn(c, ctx.range.fromMs, ctx.range.toMs);
         const l = leads.get(c.id) ?? 0;
         const rate = pct(l, views);
         return { id: c.id, Campaign: c.name, Views: views, Leads: l, "View to lead": rate === null ? null : `${rate}%` };

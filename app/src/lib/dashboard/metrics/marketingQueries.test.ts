@@ -118,6 +118,36 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(q.landingViewsAllTime("spring"), 9, "every day, both path forms, not a longer slug");
       assert.equal(q.landingViewsAllTime("summer"), 0);
 
+      // Voucher-store campaign includes /vouchers views inside the intersection of [from, to) and its flight window.
+      const vDay = new Date(now - 2 * DAY).toISOString().slice(0, 10);
+      const vBefore = new Date(now - 20 * DAY).toISOString().slice(0, 10);
+      db.insert(schema.adCampaigns).values({
+        adAccountId: "act_1",
+        pageId: "p_1",
+        name: "Spring Vouchers",
+        objective: "sales",
+        status: "active",
+        campaignId: springId,
+        spec: JSON.stringify({ adSets: [{ ads: [{ creative: { linkUrl: "https://example.ie/vouchers" } }] }] }),
+        createdAt: new Date(now - 5 * DAY),
+        updatedAt: new Date(now - 5 * DAY),
+      }).run();
+      db.insert(schema.sitePageViewsDaily).values([
+        { siteId: 1, day: vDay, path: "/vouchers", utmSource: "facebook", referrerDomain: "", views: 40 },
+        { siteId: 1, day: vBefore, path: "/vouchers", utmSource: "", referrerDomain: "", views: 99 },
+      ]).run();
+      const springCamp = {
+        id: springId,
+        name: "Spring",
+        slug: "spring",
+        startsOn: new Date(now - 5 * DAY).toISOString().slice(0, 10),
+        endsOn: new Date(now + 5 * DAY).toISOString().slice(0, 10),
+        createdAt: new Date(now - 5 * DAY),
+      };
+      assert.equal(q.campaignLandingViewsIn(springCamp, from, to), 45, "includes /vouchers views inside range & flight window (excludes out-of-window views)");
+      assert.equal(q.campaignLandingViewsIn(springCamp, from - 30 * DAY, from - 10 * DAY), 0, "out-of-range period sees 0");
+      db.delete(schema.sitePageViewsDaily).where(requireLocal("drizzle-orm").eq(schema.sitePageViewsDaily.path, "/vouchers")).run();
+
       const vs = q.visitorsSeries(from, to);
       assert.equal(vs.labels.length, vs.values.length);
       assert.equal(vs.total, 7);
