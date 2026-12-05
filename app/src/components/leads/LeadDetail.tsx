@@ -498,7 +498,7 @@ export function LeadDetail({
   const arrival = lead.arrival ? describeArrival(parseArrival(lead.arrival)) : null;
   const origin = [SOURCE_NAME[lead.source] ?? lead.source, lead.campaign].filter(Boolean).join(" · ");
   // An online purchase's note is written by the system; it reads as an event, not a message from them.
-  const systemNote = lead.source === "offer";
+  const systemNote = lead.source === "offer" || lead.source === "voucher";
 
   function draftActions(m: LeadMessage, text: string) {
     return (
@@ -1045,6 +1045,8 @@ const CHANNEL_NAME: Record<string, string> = {
 
 const SOURCE_NAME: Record<string, string> = {
   offer: "Bought online",
+  voucher: "Bought gift voucher online",
+  checkout: "Unfinished checkout",
   landing: "Campaign page sign-up",
   website: "Website enquiry",
   facebook: "Facebook Lead Ad",

@@ -1,10 +1,11 @@
 import "server-only";
-import { and, eq, gte, inArray, isNotNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { adCampaigns, clientMemberships, clients, leads, offerOrders, payments, pipelineStages, voucherOrders, type Campaign } from "@/lib/db/schema";
+import { adCampaigns, campaigns, clientMemberships, clients, leads, offerOrders, payments, pipelineStages, voucherOrders, type Campaign } from "@/lib/db/schema";
 import { rangeBoundsMs } from "@/lib/cashModel";
 import { findClientByPhone } from "@/lib/clientMessages";
+import { inDublinDays } from "@/lib/money/receivedModel";
 import { listCampaignOrders } from "@/lib/offers/store";
 import { WON_ROLES, type StageRole } from "@/lib/pipeline/roles";
 import { pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
@@ -79,6 +80,36 @@ export function campaignUsesVoucherStore(campaignId: number): boolean {
     .where(eq(adCampaigns.campaignId, campaignId))
     .all();
   return adSpecsTargetVouchers(linked.map((r) => r.spec));
+}
+
+/**
+ * Find the currently active voucher-store marketing campaign covering `atMs`
+ * (its linked Meta ads point to `/vouchers`, `atMs` falls within its Irish-day
+ * flight window, and it has a campaign board). Returns null off-season.
+ */
+export function activeVoucherCampaign(atMs = Date.now()): { id: number; name: string; pipelineId: number } | null {
+  const active = db
+    .select({
+      id: campaigns.id,
+      name: campaigns.name,
+      startsOn: campaigns.startsOn,
+      endsOn: campaigns.endsOn,
+      createdAt: campaigns.createdAt,
+    })
+    .from(campaigns)
+    .where(eq(campaigns.status, "active"))
+    .orderBy(desc(campaigns.startsOn), desc(campaigns.id))
+    .all();
+
+  for (const c of active) {
+    if (!campaignUsesVoucherStore(c.id)) continue;
+    const w = voucherAttributionWindow(c, atMs);
+    if (!inDublinDays(atMs, w.startIso, w.endIso)) continue;
+    const pipeline = pipelineForCampaign(c.id);
+    if (!pipeline) continue;
+    return { id: c.id, name: c.name, pipelineId: pipeline.id };
+  }
+  return null;
 }
 
 /**
@@ -166,7 +197,10 @@ export async function gatherCampaignRevenue(campaign: CampaignRef, nowMs = Date.
           paymentId: null,
         });
       }
-      anonymousVoucherBuyerCount = countAnonymousVoucherBuyers(resolvedVoucherRows);
+      const boardEmails = leadRows
+        .filter((r) => !r.inboxOnly && r.source !== "checkout" && r.email)
+        .map((r) => r.email as string);
+      anonymousVoucherBuyerCount = countAnonymousVoucherBuyers(resolvedVoucherRows, boardEmails);
     }
 
     const window = campaignWindow(campaign, nowMs);

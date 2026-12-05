@@ -132,8 +132,8 @@ export function messageTitle(channel: string, name: string | null | undefined): 
  * their own action.
  */
 const MESSAGE_SOURCES = new Set(["whatsapp", "messenger", "instagram"]);
-/** A buyer of an offer: the sale notification already says so. */
-const SALE_SOURCES = new Set(["offer"]);
+/** A buyer of an offer or gift voucher: the sale notification already says so. */
+const SALE_SOURCES = new Set(["offer", "voucher"]);
 
 export function leadNotifies(source: string | null | undefined, actor?: string | null): boolean {
   if (actor === "user" || actor === "agent") return false;
@@ -152,6 +152,7 @@ const LEAD_SOURCE: Record<string, string> = {
   landing: "From a campaign page",
   form: "From a form",
   offer: "Bought online from a campaign page",
+  voucher: "Bought a gift voucher online",
   checkout: "Started a checkout and did not finish",
   email: "From an email",
   voice: "From a phone call",

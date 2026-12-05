@@ -103,15 +103,25 @@ export function filterVoucherOrdersInWindow<T extends VoucherOrderLike>(
 
 /**
  * Count distinct buyers among paid voucher orders that didn't match an
- * existing clinic client row (deduped by lowercased email).
+ * existing clinic client row and don't already have a card on the campaign's
+ * Leads board (deduped by lowercased email).
  */
 export function countAnonymousVoucherBuyers(
   orders: Array<{ id: number; buyerEmail: string; clientId: number | null }>,
+  existingBoardEmails?: Iterable<string>,
 ): number {
+  const onBoard = new Set<string>();
+  if (existingBoardEmails) {
+    for (const raw of existingBoardEmails) {
+      const e = raw.trim().toLowerCase();
+      if (e) onBoard.add(e);
+    }
+  }
   const keys = new Set<string>();
   for (const o of orders) {
     if (o.clientId != null) continue;
     const email = o.buyerEmail.trim().toLowerCase();
+    if (email && onBoard.has(email)) continue;
     keys.add(email ? `e:${email}` : `o:${o.id}`);
   }
   return keys.size;

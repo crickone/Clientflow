@@ -280,6 +280,103 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
     assert.equal(unconsentedRow, undefined, "unconsented voucher buyer queues no CAPI Purchase");
     controlSqlite.prepare("DELETE FROM capi_events WHERE tenant_id = ?").run(tid);
     controlSqlite.prepare("DELETE FROM capi_context WHERE tenant_id = ?").run(tid);
+
+    // Campaign board integration:
+    //  1) Off-season voucher purchases (like orders a..h above) did not clutter the Main pipeline with `source="voucher"` cards.
+    assert.equal(
+      tdb.select().from(schema.leads).where(eq(schema.leads.source, "voucher")).all().length,
+      0,
+      "without an active voucher campaign, voucher sales do not create board cards",
+    );
+
+    //  2) Active voucher-store campaign: paid voucher lands quietly in Sale on the campaign board,
+    //     abandoned voucher checkout lands in New lead and upgrades to Sale once paid,
+    //     full refund moves the Sale card to Lost, and an open clinical enquiry on Main pipeline stays untouched.
+    const { createCampaign } = requireLocal("../campaigns/store") as typeof import("../campaigns/store");
+    const { pipelineForCampaign, defaultPipelineId } = requireLocal("../pipeline/pipelineRepo") as typeof import("../pipeline/pipelineRepo");
+    const { resolveEntryStageId, resolveStageIdByRole } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
+    const { enquiryArrived } = requireLocal("../leads/intake") as typeof import("../leads/intake");
+    const christmas = runWithTenant(tid, () => {
+      const c = createCampaign({
+        name: "Christmas Gift Vouchers 2026",
+        slug: "christmas-gift-vouchers-test",
+        startsOn: "2026-11-20",
+        endsOn: "2026-12-24",
+        offer: "Gift voucher",
+        skipCalendarNote: true,
+      });
+      tdb.update(schema.campaigns).set({ status: "active", createdAt: new Date(Date.UTC(2026, 10, 20, 10)) }).where(eq(schema.campaigns.id, c.id)).run();
+      tdb
+        .insert(schema.adCampaigns)
+        .values({
+          adAccountId: "act_1",
+          pageId: "p_1",
+          name: "Christmas Vouchers - Sales",
+          objective: "sales",
+          status: "active",
+          campaignId: c.id,
+          spec: JSON.stringify({ adSets: [{ ads: [{ creative: { linkUrl: "https://www.glow.ie/vouchers" } }] }] }),
+          createdAt: new Date(now),
+          updatedAt: new Date(now),
+        })
+        .run();
+      return c;
+    });
+    const xmasBoard = runWithTenant(tid, () => pipelineForCampaign(christmas.id)!.id);
+    const xmasEntry = runWithTenant(tid, () => resolveEntryStageId(xmasBoard)!);
+    const xmasWon = runWithTenant(tid, () => resolveStageIdByRole("won", xmasBoard)!);
+    const xmasLost = runWithTenant(tid, () => resolveStageIdByRole("lost", xmasBoard)!);
+
+    // Direct paid voucher during active campaign -> straight to Sale, quiet.
+    const xmasDirect = order({ buyerName: "John Cubitt", buyerEmail: "john.cubitt@example.ie", toName: "Maura", deliverTo: "buyer", recipientEmail: null });
+    await fulfil.fulfilVoucherCheckout(tid, accountId, session(xmasDirect), mailer, now);
+    const johnLead = tdb.select().from(schema.leads).where(eq(schema.leads.email, "john.cubitt@example.ie")).get();
+    assert.ok(johnLead, "paid voucher buyer lands on the active voucher campaign board");
+    assert.equal(johnLead!.pipelineId, xmasBoard);
+    assert.equal(johnLead!.stageId, xmasWon);
+    assert.equal(johnLead!.source, "voucher");
+    assert.equal(johnLead!.importQuiet, true, "voucher buyer card is marked quiet so it never appears as uncontacted");
+
+    // Full refund of John's unused voucher -> card moves from Sale to Lost.
+    assert.equal(fulfil.refundVoucherOrder(tid, xmasDirect.pi, now), true);
+    const johnAfterRefund = tdb.select().from(schema.leads).where(eq(schema.leads.id, johnLead!.id)).get()!;
+    assert.equal(johnAfterRefund.stageId, xmasLost, "full refund moves voucher buyer card from Sale to Lost");
+
+    // Abandoned voucher checkout during active campaign -> New lead on campaign board, idempotent on replay,
+    // then upgraded to Sale + source="voucher" when the buyer completes a purchase.
+    const abandoned = order({ buyerName: "Niamh Kelly", buyerEmail: "niamh.kelly@example.ie", toName: "Ciaran", deliverTo: "buyer", recipientEmail: null });
+    tdb.update(schema.voucherOrders).set({ createdAt: now }).where(eq(schema.voucherOrders.id, abandoned.id)).run();
+    res = await post({ type: "checkout.session.expired", account: accountId, data: { object: { id: abandoned.session, metadata: { kind: "voucher" } } } });
+    assert.equal(res.status, 200);
+    // Replay same expired webhook -> still one card, one activity entry.
+    res = await post({ type: "checkout.session.expired", account: accountId, data: { object: { id: abandoned.session, metadata: { kind: "voucher" } } } });
+    assert.equal(res.status, 200);
+    const niamhLead = tdb.select().from(schema.leads).where(eq(schema.leads.email, "niamh.kelly@example.ie")).all();
+    assert.equal(niamhLead.length, 1);
+    assert.equal(niamhLead[0]!.pipelineId, xmasBoard);
+    assert.equal(niamhLead[0]!.stageId, xmasEntry);
+    assert.equal(niamhLead[0]!.source, "checkout");
+    const niamhPaid = order({ buyerName: "Niamh Kelly", buyerEmail: "niamh.kelly@example.ie", toName: "Ciaran", deliverTo: "buyer", recipientEmail: null });
+    await fulfil.fulfilVoucherCheckout(tid, accountId, session(niamhPaid), mailer, now + 60_000);
+    const niamhAfterPay = tdb.select().from(schema.leads).where(eq(schema.leads.email, "niamh.kelly@example.ie")).all();
+    assert.equal(niamhAfterPay.length, 1, "paying reuses the abandoned-checkout card rather than duplicating");
+    assert.equal(niamhAfterPay[0]!.stageId, xmasWon, "abandoned-checkout card moves to Sale once paid");
+    assert.equal(niamhAfterPay[0]!.source, "voucher", "source upgrades from checkout to voucher once paid");
+
+    // Existing open clinical enquiry on Main pipeline who buys a voucher: stays on Main pipeline with a note.
+    const mainBoard = runWithTenant(tid, () => defaultPipelineId());
+    const mainBooked = runWithTenant(tid, () => resolveStageIdByRole("booked", mainBoard)!);
+    const sarah = await runWithTenant(tid, async () => {
+      const r = await enquiryArrived({ channel: "manual", person: { fullName: "Sarah Byrne", email: "sarah.byrne@example.ie" } });
+      tdb.update(schema.leads).set({ stageId: mainBooked }).where(eq(schema.leads.id, r.lead.id)).run();
+      return r.lead;
+    });
+    const sarahOrder = order({ buyerName: "Sarah Byrne", buyerEmail: "sarah.byrne@example.ie", toName: "Mark", deliverTo: "buyer", recipientEmail: null });
+    await fulfil.fulfilVoucherCheckout(tid, accountId, session(sarahOrder), mailer, now);
+    const sarahAfter = tdb.select().from(schema.leads).where(eq(schema.leads.id, sarah.id)).get()!;
+    assert.equal(sarahAfter.pipelineId, mainBoard, "active clinical enquiry stays on Main pipeline");
+    assert.equal(sarahAfter.stageId, mainBooked, "active clinical consultation stage is preserved");
+    assert.match(sarahAfter.notes ?? "", /gift voucher online/i, "voucher purchase is noted on their card");
   });
 
   console.log("vouchers fulfil: one voucher per payment, delivery, refunds, webhook routing; all passed");

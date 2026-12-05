@@ -98,7 +98,7 @@ import {
   assert.deepEqual(kept.map((o) => o.id), [2]);
 }
 
-// 4. Deduplicates distinct anonymous voucher buyers by email.
+// 4. Deduplicates distinct anonymous voucher buyers by email, skipping anyone already on the campaign board.
 {
   const n = countAnonymousVoucherBuyers([
     { id: 1, buyerEmail: "John@Example.com", clientId: null },
@@ -106,6 +106,15 @@ import {
     { id: 3, buyerEmail: "jane@example.com", clientId: 42 },
   ]);
   assert.equal(n, 1);
+
+  const dedupedWithBoard = countAnonymousVoucherBuyers(
+    [
+      { id: 1, buyerEmail: "John@Example.com", clientId: null },
+      { id: 2, buyerEmail: "other@example.com", clientId: null },
+    ],
+    ["john@example.com"],
+  );
+  assert.equal(dedupedWithBoard, 1);
 }
 
 console.log("voucherAttribution.test.ts: all checks passed.");

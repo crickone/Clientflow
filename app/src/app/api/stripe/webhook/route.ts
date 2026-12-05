@@ -5,7 +5,7 @@ import { tenantForStripeAccount, updateStripeAccountStatus, removeStripeConnecti
 import { stripeEnv, type CheckoutSession, type StripeAccount } from "@/lib/stripe/api";
 import { expireOrder, fulfilCheckout, recoverAbandonedCheckout, refundOrder } from "@/lib/offers/fulfil";
 import { stripeRefundedCents } from "@/lib/offers/refundModel";
-import { expireVoucherOrder, fulfilVoucherCheckout, refundVoucherOrder } from "@/lib/vouchers/fulfil";
+import { expireVoucherOrder, fulfilVoucherCheckout, recoverAbandonedVoucherCheckout, refundVoucherOrder } from "@/lib/vouchers/fulfil";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +49,7 @@ export async function POST(req: NextRequest) {
       case "checkout.session.expired":
         if (isVoucher) {
           expireVoucherOrder(tenantId, String(obj.id ?? ""));
+          await recoverAbandonedVoucherCheckout(tenantId, obj as unknown as CheckoutSession);
           break;
         }
         expireOrder(tenantId, String(obj.id ?? ""));

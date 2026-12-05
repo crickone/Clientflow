@@ -1,10 +1,16 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { runWithTenant } from "@/lib/db/tenant";
-import { giftVouchers, voucherOrders, type Voucher } from "@/lib/db/schema";
+import { activityLog, giftVouchers, leads, leadSourceRefs, voucherOrders, type Voucher, type VoucherOrder } from "@/lib/db/schema";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
+import { cancelSequences, enrolLeadInSequence } from "@/lib/automations/nurture";
+import { activeVoucherCampaign } from "@/lib/campaigns/scoreboardData";
+import { enquiryArrived } from "@/lib/leads/intake";
+import { WON_ROLES } from "@/lib/pipeline/roles";
+import { currentStageRecord, writeStageId } from "@/lib/pipeline/stage";
+import { resolveStageIdByRole } from "@/lib/pipeline/stageRepo";
 import { logActivity } from "@/lib/queries";
 import { notifyVoucherSale } from "@/lib/notifications/notify";
 import type { CheckoutSession } from "@/lib/stripe/api";
@@ -135,6 +141,11 @@ export async function fulfilVoucherCheckout(
     });
 
     const paid = getVoucherOrder(order.id)!;
+    // If an active voucher-store campaign is running (e.g. Christmas Gift Vouchers),
+    // quietly place the buyer into that campaign board's Sale column and cancel any
+    // unfinished-checkout chase sequence. Fail-soft: never delays receipt or gift emails.
+    await recordVoucherSaleOnCampaignBoard(paid, voucher, now);
+
     // Only this caller won the claim above, so the admins hear about it once.
     notifyVoucherSale({
       orderId: order.id,
@@ -181,6 +192,162 @@ export function expireVoucherOrder(tenantId: number, sessionId: string): void {
   });
 }
 
+const RECENT_PAID_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Place a paid online voucher buyer quietly into the active voucher campaign
+ * board's Sale column (if a voucher-store campaign is currently active), and
+ * cancel any checkout-abandoned follow-up sequence for their email. Fail-soft.
+ */
+export async function recordVoucherSaleOnCampaignBoard(
+  order: VoucherOrder,
+  voucher: Pick<Voucher, "id" | "code" | "purchaserClientId">,
+  now = Date.now(),
+): Promise<{ leadId: number | null }> {
+  try {
+    const email = order.buyerEmail.trim().toLowerCase() || null;
+    const paidAt = order.paidAt ?? now;
+    const title = voucherTitle({ kind: order.kind, valueEur: order.valueCents / 100, therapyName: therapyName(order.therapyId) });
+    const campaign = activeVoucherCampaign(paidAt);
+    let leadId: number | null = null;
+    if (campaign) {
+      const { lead } = await enquiryArrived({
+        channel: "voucher_sale",
+        orderId: order.id,
+        campaignId: campaign.id,
+        campaign: campaign.name,
+        clientId: voucher.purchaserClientId ?? null,
+        person: {
+          fullName: order.buyerName,
+          email,
+          phone: order.buyerPhone,
+        },
+        notes: `Bought a ${title} gift voucher online for ${order.recipientName} (${voucher.code}).`,
+        at: paidAt,
+      });
+      leadId = lead.id;
+    }
+    if (email) {
+      for (const a of db
+        .select({ id: leads.id })
+        .from(leads)
+        .where(sql`${leads.source} = 'checkout' and lower(${leads.email}) = ${email}`)
+        .all()) {
+        cancelSequences(a.id, ["checkout_abandoned"]);
+      }
+      if (leadId != null) cancelSequences(leadId, ["checkout_abandoned"]);
+    }
+    return { leadId };
+  } catch (err) {
+    console.error(`[vouchers] campaign board update for order #${order.id} failed:`, err);
+    return { leadId: null };
+  }
+}
+
+/**
+ * Someone who filled out their details on `/vouchers` and opened Stripe but
+ * never paid (Stripe expired the session): add them to the active voucher
+ * campaign board (else the default board) as a checkout lead and enrol in the
+ * "Checkout not finished" sequence pointing back to `/vouchers` if enabled.
+ * Skips anyone who already finished buying a voucher around the same time.
+ * Fail-soft.
+ */
+export async function recoverAbandonedVoucherCheckout(tenantId: number, session: CheckoutSession): Promise<void> {
+  try {
+    await runWithTenant(tenantId, async () => {
+      const order =
+        voucherOrderForSession(session.id) ?? (session.client_reference_id ? getVoucherOrder(Number(session.client_reference_id)) : null);
+      if (!order || order.status === "paid") return;
+      const email = order.buyerEmail.trim().toLowerCase() || null;
+      const phone = order.buyerPhone?.trim() || null;
+      if (!email && !phone) return;
+      // If they came back and paid for a voucher around this checkout, don't chase them.
+      if (
+        email &&
+        db
+          .select({ id: voucherOrders.id })
+          .from(voucherOrders)
+          .where(
+            sql`${voucherOrders.status} = 'paid' and lower(${voucherOrders.buyerEmail}) = ${email} and coalesce(${voucherOrders.paidAt}, ${voucherOrders.createdAt}) >= ${order.createdAt - RECENT_PAID_WINDOW_MS}`,
+          )
+          .get()
+      ) {
+        return;
+      }
+      if (abandonedVoucherCheckoutLogged(order.id)) return;
+      const title = voucherTitle({ kind: order.kind, valueEur: order.valueCents / 100, therapyName: therapyName(order.therapyId) });
+      const campaign = activeVoucherCampaign(order.createdAt);
+      const { lead } = await enquiryArrived({
+        channel: "voucher_checkout",
+        orderId: order.id,
+        campaignId: campaign?.id ?? null,
+        campaign: campaign?.name ?? "Online gift voucher",
+        person: { fullName: order.buyerName, email, phone },
+        notes: `Started buying a ${title} gift voucher online for ${order.recipientName} but did not pay.`,
+      });
+      const voucherLink = `${order.siteUrl.replace(/\/+$/, "")}/vouchers`;
+      enrolLeadInSequence(lead, "checkout_abandoned", { offerName: `${title} gift voucher`, offerLink: voucherLink });
+      await logActivity(
+        "voucher_checkout_abandoned",
+        `${lead.firstName || email || phone} started buying a ${title} gift voucher but did not pay`,
+        { leadId: lead.id, orderId: order.id },
+      );
+    });
+  } catch (err) {
+    console.error(`[vouchers] abandoned checkout follow-up for tenant ${tenantId} failed:`, err);
+  }
+}
+
+function abandonedVoucherCheckoutLogged(orderId: number): boolean {
+  return (
+    db
+      .select({ id: activityLog.id })
+      .from(activityLog)
+      .where(and(eq(activityLog.type, "voucher_checkout_abandoned"), sql`json_extract(${activityLog.meta}, '$.orderId') = ${orderId}`))
+      .get() != null
+  );
+}
+
+/** Move a refunded voucher buyer's card out of Sale -> Lost when they have no other paid voucher. */
+function moveRefundedVoucherBuyerOutOfWon(order: VoucherOrder): void {
+  try {
+    const email = order.buyerEmail.trim().toLowerCase();
+    if (
+      email &&
+      db
+        .select({ id: voucherOrders.id })
+        .from(voucherOrders)
+        .where(sql`${voucherOrders.id} <> ${order.id} and ${voucherOrders.status} = 'paid' and lower(${voucherOrders.buyerEmail}) = ${email}`)
+        .get()
+    ) {
+      return;
+    }
+    const sourceId = `voucher:${order.id}`;
+    const direct = db
+      .select({ id: leads.id, pipelineId: leads.pipelineId })
+      .from(leads)
+      .where(and(eq(leads.source, "voucher"), eq(leads.sourceLeadId, sourceId)))
+      .get();
+    const refLeadId =
+      direct?.id ??
+      db
+        .select({ leadId: leadSourceRefs.leadId })
+        .from(leadSourceRefs)
+        .where(and(eq(leadSourceRefs.source, "voucher"), eq(leadSourceRefs.sourceLeadId, sourceId)))
+        .get()?.leadId;
+    if (refLeadId == null) return;
+    const lead = direct ?? db.select({ id: leads.id, pipelineId: leads.pipelineId }).from(leads).where(eq(leads.id, refLeadId)).get();
+    if (!lead) return;
+    const cur = currentStageRecord(lead.id);
+    if (!cur?.role || !WON_ROLES.has(cur.role)) return;
+    const lostId = resolveStageIdByRole("lost", lead.pipelineId);
+    if (lostId == null) return;
+    writeStageId(lead.id, lostId, "Lead moved to Lost: the gift voucher order was refunded", "system", { startFlow: false });
+  } catch (err) {
+    console.error(`[vouchers] lead move after refund for order #${order.id} failed:`, err);
+  }
+}
+
 /**
  * Stripe refunded a payment. False when it wasn't a voucher order (the
  * caller then tries the offer orders). An unused voucher is cancelled; a
@@ -196,6 +363,7 @@ export function refundVoucherOrder(tenantId: number, paymentIntentId: string, no
     if (!v) return true;
     if (Math.round(v.balanceEur * 100) >= Math.round(v.valueEur * 100)) {
       cancelVoucher(v.id, now);
+      moveRefundedVoucherBuyerOutOfWon(order);
       void logActivity("voucher_refund", `Voucher ${v.code} was refunded in Stripe and has been cancelled.`, { orderId: order.id, voucherId: v.id }).catch((err) => console.error("[vouchers] refund log failed", err));
     } else {
       void logActivity("voucher_refund_part_used", `Voucher ${v.code} was refunded in Stripe after part of it was used. Check it with the buyer.`, {

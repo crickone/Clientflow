@@ -20,6 +20,7 @@ import {
   isInboxOnly,
   upsertImportedLead,
   upsertLead,
+  upsertVoucherSaleLead,
   type ImportPlacement,
   type NormalizedLeadInput,
   type UpsertLeadResult,
@@ -63,6 +64,8 @@ export type EnquiryChannel =
   | "campaign_signup"
   | "checkout"
   | "online_order"
+  | "voucher_checkout"
+  | "voucher_sale"
   | "dm"
   | "inbound_integration"
   | "manual"
@@ -118,6 +121,8 @@ export type Enquiry = EnquiryCommon &
     | { channel: "campaign_signup"; campaignId: number; adContext: AdContext }
     | { channel: "checkout"; offerId: number }
     | { channel: "online_order"; orderId: number; client: { id: number; firstName: string | null } }
+    | { channel: "voucher_checkout"; orderId: number }
+    | { channel: "voucher_sale"; orderId: number; campaignId: number; clientId?: number | null }
     | {
         channel: "dm";
         platform: "messenger" | "instagram" | "whatsapp";
@@ -157,6 +162,21 @@ export async function enquiryArrived(e: Enquiry): Promise<EnquiryResult> {
   if (e.channel === "online_order") {
     const known = buyerCardOnBoard(e);
     if (known) return known;
+  }
+  if (e.channel === "voucher_sale") {
+    const pipelineId = campaignBoard(e.campaignId) ?? defaultPipelineId();
+    const res = upsertVoucherSaleLead({
+      orderId: e.orderId,
+      pipelineId,
+      campaign: e.campaign ?? "Online gift voucher",
+      fullName: e.person.fullName ?? ([e.person.firstName, e.person.lastName].filter(Boolean).join(" ") || null),
+      email: e.person.email ?? null,
+      phone: e.person.phone ?? null,
+      clientId: e.clientId ?? null,
+      notes: e.notes ?? null,
+      createdAt: e.at != null ? new Date(e.at) : null,
+    });
+    return { lead: res.lead, outcome: outcomeOf(res, false) };
   }
 
   const input = leadInputFor(e, now);
@@ -251,8 +271,16 @@ function leadInputFor(e: Enquiry, now: number): NormalizedLeadInput {
       return { ...base, source: "landing", sourceLeadId: `landing:${e.campaignId}:${(p.email || p.phone || "").toLowerCase()}`, pipelineId: campaignBoard(e.campaignId) };
     case "checkout":
       return { ...base, source: "checkout", sourceLeadId: `checkout:${e.offerId}:${p.email ?? p.phone}` };
+    case "voucher_checkout":
+      return {
+        ...base,
+        source: "checkout",
+        sourceLeadId: `voucher-checkout:${(p.email || p.phone || String(e.orderId)).toLowerCase()}`,
+      };
     case "online_order":
       return { ...base, source: "offer", sourceLeadId: `offer:${e.orderId}` };
+    case "voucher_sale":
+      return { ...base, source: "voucher", sourceLeadId: `voucher:${e.orderId}` };
     case "dm":
       // A direct message is a conversation, not a lead: it stays in the Inbox until someone adds them.
       return { ...base, source: e.platform, sourceLeadId: e.providerRef ?? null, inboxOnly: true };

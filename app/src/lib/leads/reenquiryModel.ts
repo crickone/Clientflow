@@ -59,6 +59,7 @@ const SOURCE_LABEL: Record<string, string> = {
   landing: "a campaign page",
   form: "a form",
   offer: "an online purchase",
+  voucher: "an online gift voucher",
   checkout: "an unfinished checkout",
   manual: "staff",
   email: "email",
@@ -84,7 +85,7 @@ export function enquirySourceLabel(source: string | null | undefined): string {
  * Meta leadgen id, a Messenger "<page>:<psid>", an order id, a GoHighLevel
  * contact id) name one person and are kept.
  */
-const CONTACT_REF_PREFIXES = ["website:", "landing:", "checkout:", "wa:", "email:"] as const;
+const CONTACT_REF_PREFIXES = ["website:", "landing:", "checkout:", "voucher-checkout:", "wa:", "email:"] as const;
 
 export function isContactDerivedRef(sourceLeadId: string | null | undefined): boolean {
   const id = (sourceLeadId ?? "").trim().toLowerCase();

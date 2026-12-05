@@ -206,6 +206,29 @@ const requireLocal = createRequire(import.meta.url);
         { leads: 1, sales: 1, converts: 1, upfrontCashCents: 20000, mrrCents: 0 },
         "voucher-store campaign attributes paid voucher orders in its flight window",
       );
+      // When that same voucher buyer ALSO has a card on the campaign's board (source: "voucher"),
+      // they must still count ONCE across leads, sales, converts, and cash.
+      const vPipe = pipelineForCampaign(vCamp.id)!.id;
+      const vWon = resolveStageIdByRole("won", vPipe)!;
+      db.insert(schema.leads)
+        .values({
+          source: "voucher",
+          sourceLeadId: "voucher:999",
+          campaign: vCamp.name,
+          firstName: "John",
+          lastName: "Cubitt",
+          email: "john@example.com",
+          pipelineId: vPipe,
+          stageId: vWon,
+          importQuiet: true,
+        })
+        .run();
+      const revVWithCard = await gatherCampaignRevenue(vCampFresh, Date.parse("2026-12-04T11:00:00Z"));
+      assert.deepEqual(
+        revVWithCard,
+        { leads: 1, sales: 1, converts: 1, upfrontCashCents: 20000, mrrCents: 0 },
+        "voucher buyer card on campaign board is never double-counted on scoreboard",
+      );
       // Unrelated campaign B must NOT pick up the voucher store order.
       const revBAfter = await gatherCampaignRevenue(b, Date.parse("2026-12-04T11:00:00Z"));
       assert.equal(revBAfter.sales, 0, "non-voucher campaign ignores voucher_orders");
