@@ -11,7 +11,7 @@
 // untestable-without-a-DB pass-through around this function + listSites()).
 import assert from "node:assert/strict";
 
-import { buildCampaignLandingUrl, type LandingSiteLike } from "./landingUrl";
+import { buildCampaignLandingUrl, buildVoucherStoreUrl, type LandingSiteLike } from "./landingUrl";
 
 let passed = 0;
 function check(name: string, cond: boolean) {
@@ -77,6 +77,16 @@ check(
   "campaign slug is threaded straight into the /c/<slug> path",
   buildCampaignLandingUrl([liveWithHost], "black-friday-2026") ===
     "https://optimalhealthatinspire.ie/c/black-friday-2026",
+);
+
+check("voucher store URL with no sites -> null", buildVoucherStoreUrl([]) === null);
+check(
+  "voucher store URL with live primaryHost -> https://<primaryHost>/vouchers",
+  buildVoucherStoreUrl([draftWithHost, liveWithHost]) === "https://optimalhealthatinspire.ie/vouchers",
+);
+check(
+  "voucher store URL without primaryHost -> /site/<slug>/vouchers",
+  buildVoucherStoreUrl([liveNoHost]) === "/site/inspire-preview/vouchers",
 );
 
 console.log(`\nAll ${passed} checks passed ✓`);

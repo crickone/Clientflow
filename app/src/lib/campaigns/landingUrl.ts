@@ -49,3 +49,9 @@ export function buildCampaignLandingUrl(sites: LandingSiteLike[], campaignSlug: 
   const path = `/c/${campaignSlug}`;
   return site.primaryHost ? `https://${site.primaryHost}${path}` : `/site/${site.slug}${path}`;
 }
+
+export function buildVoucherStoreUrl(sites: LandingSiteLike[]): string | null {
+  if (sites.length === 0) return null;
+  const site = sites.find((s) => s.status === "live") ?? sites[0];
+  return site.primaryHost ? `https://${site.primaryHost}/vouchers` : `/site/${site.slug}/vouchers`;
+}

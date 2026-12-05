@@ -2,9 +2,9 @@ import { Megaphone, Plus } from "lucide-react";
 import Link from "next/link";
 
 import { requireAdminPage } from "@/lib/auth";
-import { findApprovedLandingAsset, getCampaignLandingUrl, listAssets, listCampaigns } from "@/lib/campaigns/store";
+import { findApprovedLandingAsset, getCampaignLandingUrl, getVoucherStoreUrl, listAssets, listCampaigns } from "@/lib/campaigns/store";
 import { getCampaignBuildModel, CAMPAIGN_MODEL_CHOICES } from "@/lib/campaigns/buildModel";
-import { gatherCampaignRevenue } from "@/lib/campaigns/scoreboardData";
+import { campaignUsesVoucherStore, gatherCampaignRevenue } from "@/lib/campaigns/scoreboardData";
 import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
 import { computeCampaignScoreboard } from "@/lib/campaigns/scoreboard";
 import { estimateCampaignTotalCents } from "@/lib/campaigns/costEstimate";
@@ -114,8 +114,13 @@ export default async function MarketingCampaignsPage() {
       // + getCampaignLandingUrl) — a link is only ever offered once there's
       // an APPROVED landing_page asset AND the campaign is ready/active;
       // null (never throws) when the tenant has no CMS site yet.
+      const usesVoucherStore = campaignUsesVoucherStore(c.id);
       const landingAsset = findApprovedLandingAsset(c.status, assets);
-      const landingUrl = landingAsset ? await getCampaignLandingUrl(c.slug) : null;
+      const landingUrl = usesVoucherStore
+        ? await getVoucherStoreUrl()
+        : landingAsset
+          ? await getCampaignLandingUrl(c.slug)
+          : null;
 
       // Bot-filtered site tracker; the old render counter only for a campaign from before it.
       // Includes /vouchers views during the campaign window when its ads link directly to /vouchers.

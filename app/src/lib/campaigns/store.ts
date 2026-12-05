@@ -30,7 +30,7 @@ import {
   type LandingAssetLike,
   type SiteAvailability,
 } from "./plan";
-import { buildCampaignLandingUrl } from "./landingUrl";
+import { buildCampaignLandingUrl, buildVoucherStoreUrl } from "./landingUrl";
 import { pickFreeSlug } from "./campaignSlug";
 
 /**
@@ -70,6 +70,7 @@ export {
   nextPendingAsset,
   staticAdAssetTitle,
   buildCampaignLandingUrl,
+  buildVoucherStoreUrl,
 };
 export type {
   AssetDef,
@@ -271,6 +272,11 @@ export async function getSiteAvailability(): Promise<SiteAvailability> {
 export async function getCampaignLandingUrl(campaignSlug: string): Promise<string | null> {
   const sites = await listSites();
   return buildCampaignLandingUrl(sites, campaignSlug);
+}
+
+export async function getVoucherStoreUrl(): Promise<string | null> {
+  const sites = await listSites();
+  return buildVoucherStoreUrl(sites);
 }
 
 // ── campaign assets ─────────────────────────────────────────────────────

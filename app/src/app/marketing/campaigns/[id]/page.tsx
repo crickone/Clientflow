@@ -10,6 +10,7 @@ import {
 import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
 import {
   adProductFromTitle,
+  buildVoucherStoreUrl,
   findApprovedLandingAsset,
   getCampaign,
   getCampaignLandingUrl,
@@ -18,7 +19,7 @@ import {
 import type { CampaignAsset } from "@/lib/campaigns/store";
 import { getCampaignBuildModel, campaignModelLabel } from "@/lib/campaigns/buildModel";
 import { estimateCampaignTotalCents, formatCentsEur } from "@/lib/campaigns/costEstimate";
-import { getCampaignScoreboard } from "@/lib/campaigns/scoreboardData";
+import { campaignUsesVoucherStore, getCampaignScoreboard } from "@/lib/campaigns/scoreboardData";
 import { campaignPageViews } from "@/lib/campaigns/panelMetrics";
 import { campaignLandingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
 import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
@@ -165,8 +166,15 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
   const tenantId = getCurrentMembership()!.tenant.id;
   const sites = await listSites();
   const repSite = sites.find((s) => s.status === "live") ?? sites[0] ?? null;
+  const usesVoucherStore = campaignUsesVoucherStore(campaign.id);
+  const voucherStoreUrl = usesVoucherStore ? buildVoucherStoreUrl(sites) : null;
   const hasAnyLandingBody = assets.some((a) => a.kind === "landing_page" && a.body.trim().length > 0);
   const landingPreviewUrl = repSite && hasAnyLandingBody ? `/site/${repSite.slug}/c/${campaign.slug}?preview=1` : null;
+  const headerLiveUrl = usesVoucherStore
+    ? voucherStoreUrl || landingUrl || landingPreviewUrl
+    : campaign.status === "active" && landingUrl
+      ? landingUrl
+      : landingPreviewUrl || landingUrl;
 
   const profile = getBusinessProfile();
   const logoUrl = getChromeLogoSrc();
@@ -765,10 +773,11 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
         subtitle={niceRange(campaign.startsOn, campaign.endsOn) ?? undefined}
         actions={
           <>
-            {(landingPreviewUrl || landingUrl) && (
-              <a href={landingPreviewUrl || landingUrl!} target="_blank" rel="noreferrer">
+            {headerLiveUrl && (
+              <a href={headerLiveUrl} target="_blank" rel="noreferrer">
                 <Button variant="secondary">
-                  <ExternalLink size={15} /> {campaign.status === "active" ? "View live page" : "Preview page"}
+                  <ExternalLink size={15} />{" "}
+                  {usesVoucherStore ? "View voucher store" : campaign.status === "active" ? "View live page" : "Preview page"}
                 </Button>
               </a>
             )}
@@ -812,32 +821,53 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
       <div className="ch-grid">
         <div className="ch-main">
           <Card className="ch-card">
-            <OfferPanel
-              campaignId={campaign.id}
-              offers={campaignOffers.map((offer) => ({
-                id: offer.id,
-                title: offer.title,
-                description: offer.description,
-                priceCents: offer.priceCents,
-                compareAtCents: offer.compareAtCents,
-                items: offer.items.map((i) => ({ therapyId: i.therapyId, sessions: i.sessions })),
-                quantityLimit: offer.quantityLimit,
-                saleStartsAt: offer.saleStartsAt,
-                saleEndsAt: offer.saleEndsAt,
-                useByDate: offer.useByDate,
-                useWithinDays: offer.useWithinDays,
-                terms: offer.terms,
-                isActive: offer.isActive,
-                state: offer.state,
-                sold: offer.sold,
-                left: offer.left,
-                revenueCents: offerTotals(offer.id).revenueCents,
-              }))}
-              orders={campaignOrders.map((o) => ({ id: o.id, createdAt: o.paidAt ?? o.createdAt, name: o.name, email: o.email, phone: o.phone, amountCents: o.amountCents, refundedCents: o.refundedCents, status: o.status, clientId: o.clientId, offerTitle: o.offerTitle }))}
-              services={services}
-              stripeConnected={stripeConnected}
-              landingUrl={landingUrl}
-            />
+            {usesVoucherStore && campaignOffers.length === 0 ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <span className="ch-label">Sell online</span>
+                <p className="ch-note" style={{ margin: 0 }}>
+                  This campaign sends buyers directly to your online gift voucher store.
+                </p>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 2 }}>
+                  <Link href="/vouchers">
+                    <Button variant="secondary" size="sm">
+                      View gift vouchers
+                    </Button>
+                  </Link>
+                  <Link href="/vouchers/store">
+                    <Button variant="secondary" size="sm">
+                      Voucher store settings
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <OfferPanel
+                campaignId={campaign.id}
+                offers={campaignOffers.map((offer) => ({
+                  id: offer.id,
+                  title: offer.title,
+                  description: offer.description,
+                  priceCents: offer.priceCents,
+                  compareAtCents: offer.compareAtCents,
+                  items: offer.items.map((i) => ({ therapyId: i.therapyId, sessions: i.sessions })),
+                  quantityLimit: offer.quantityLimit,
+                  saleStartsAt: offer.saleStartsAt,
+                  saleEndsAt: offer.saleEndsAt,
+                  useByDate: offer.useByDate,
+                  useWithinDays: offer.useWithinDays,
+                  terms: offer.terms,
+                  isActive: offer.isActive,
+                  state: offer.state,
+                  sold: offer.sold,
+                  left: offer.left,
+                  revenueCents: offerTotals(offer.id).revenueCents,
+                }))}
+                orders={campaignOrders.map((o) => ({ id: o.id, createdAt: o.paidAt ?? o.createdAt, name: o.name, email: o.email, phone: o.phone, amountCents: o.amountCents, refundedCents: o.refundedCents, status: o.status, clientId: o.clientId, offerTitle: o.offerTitle }))}
+                services={services}
+                stripeConnected={stripeConnected}
+                landingUrl={landingUrl}
+              />
+            )}
           </Card>
 
           {assets.length === 0 ? (
@@ -883,10 +913,35 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
         </div>
 
         <aside className="ch-side">
-          {landingAsset && (
+          {(usesVoucherStore || landingAsset) && (
             <Card className="ch-card">
-              <span className="ch-label">Landing page</span>
-              {landingUrl ? (
+              <span className="ch-label">{usesVoucherStore ? "Sales page" : "Landing page"}</span>
+              {usesVoucherStore && voucherStoreUrl ? (
+                <>
+                  <a className="ch-url" href={voucherStoreUrl} target="_blank" rel="noreferrer">
+                    {voucherStoreUrl.replace(/^https?:\/\//, "")}
+                  </a>
+                  <div className="ch-row">
+                    <Link href="/vouchers/store" className="ch-link">
+                      Store settings
+                    </Link>
+                    <CopyAssetButton text={voucherStoreUrl} />
+                    {pipeline && (
+                      <Link href={`/leads?pipeline=${pipeline.id}`} className="ch-link">
+                        Enquiries pipeline
+                      </Link>
+                    )}
+                  </div>
+                  {landingUrl && (
+                    <p className="ch-note" style={{ marginTop: 10, marginBottom: 0 }}>
+                      Campaign overview page:{" "}
+                      <a href={landingUrl} target="_blank" rel="noreferrer" className="ch-link">
+                        /c/{campaign.slug}
+                      </a>
+                    </p>
+                  )}
+                </>
+              ) : landingUrl ? (
                 <>
                   <a className="ch-url" href={landingUrl} target="_blank" rel="noreferrer">
                     {landingUrl.replace(/^https?:\/\//, "")}
