@@ -191,6 +191,35 @@ export function isTerminalStatus(status: CampaignStatus): boolean {
   return status === "complete" || status === "archived";
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}/;
+
+/**
+ * True when an `"active"` campaign has a valid `endsOn` calendar date strictly
+ * before `todayIso` (`YYYY-MM-DD`, Europe/Dublin). Campaigns stay active through
+ * their `endsOn` date inclusive; open-ended (`endsOn === null`) and non-active
+ * campaigns never auto-complete.
+ */
+export function isCampaignPastEnd(
+  campaign: { status: CampaignStatus; endsOn: string | null },
+  todayIso: string,
+): boolean {
+  if (campaign.status !== "active") return false;
+  if (!campaign.endsOn || !ISO_DATE_RE.test(campaign.endsOn)) return false;
+  return campaign.endsOn.slice(0, 10) < todayIso;
+}
+
+/**
+ * Effective campaign status on `todayIso` (`YYYY-MM-DD`, Europe/Dublin): flips
+ * an `"active"` campaign past its `endsOn` date to `"complete"` so reads stay
+ * accurate immediately after midnight before the background ticker persists it.
+ */
+export function effectiveCampaignStatus(
+  campaign: { status: CampaignStatus; endsOn: string | null },
+  todayIso: string,
+): CampaignStatus {
+  return isCampaignPastEnd(campaign, todayIso) ? "complete" : campaign.status;
+}
+
 /** The minimal asset shape findApprovedLandingAsset needs — matches both a real CampaignAsset row and a bare test fixture. */
 export interface LandingAssetLike {
   kind: AssetKind;

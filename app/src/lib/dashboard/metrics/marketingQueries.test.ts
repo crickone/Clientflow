@@ -169,6 +169,26 @@ const requireLocal = createRequire(import.meta.url);
 
       const rg = q.ratingGap();
       assert.deepEqual(rg, { hasSelf: false, self: null, others: null, competitors: 0 });
+
+      // Active campaigns whose ends_on date has passed auto-complete cleanly:
+      // excluded from Active campaigns immediately, retained in Campaign scoreboard as "complete",
+      // and persisted to status="complete" by completeExpiredCampaigns().
+      const campaignStore = requireLocal("../../campaigns/store") as typeof import("../../campaigns/store");
+      const pastEnd = new Date(now - 3 * DAY).toISOString().slice(0, 10);
+      const ended = db
+        .insert(schema.campaigns)
+        .values({ name: "Ended BF", slug: "ended-bf", status: "active", endsOn: pastEnd })
+        .returning()
+        .get();
+      assert.deepEqual(q.campaignsByStatus(), { active: 2, ready: 1 }, "past-end active campaign does not inflate active count");
+      const scoredAfter = await q.scoredCampaigns();
+      const endedScored = scoredAfter.find((s) => s.campaign.id === ended.id);
+      assert.equal(endedScored?.campaign.status, "complete", "past-end campaign still appears on scoreboard as complete");
+      const persistedCount = campaignStore.completeExpiredCampaigns(now);
+      assert.equal(persistedCount, 1, "completeExpiredCampaigns persists only the past-end active campaign");
+      const rawEnded = db.select().from(schema.campaigns).all().find((c) => c.id === ended.id)!;
+      assert.equal(rawEnded.status, "complete", "DB row updated to complete");
+      assert.equal(campaignStore.completeExpiredCampaigns(now), 0, "idempotent second pass");
     });
     console.log("marketingQueries.test.ts: ok");
   } finally {

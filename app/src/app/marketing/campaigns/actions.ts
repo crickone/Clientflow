@@ -26,6 +26,7 @@ import {
   listAssets,
   setAssetDraft,
   setCampaignAdSpend,
+  setCampaignStatus,
   staticAdAssetTitle,
 } from "@/lib/campaigns/store";
 import { startStaticAdsForAsset } from "@/lib/campaigns/materialise";
@@ -294,6 +295,22 @@ export async function deleteCampaignAction(campaignId: number): Promise<{ ok: tr
     revalidatePath("/leads");
   }
   return r;
+}
+
+export async function completeCampaignAction(campaignId: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireAdmin();
+  const cid = Number(campaignId);
+  if (!Number.isInteger(cid) || cid <= 0) return { ok: false, error: "Invalid campaign." };
+  const campaign = getCampaign(cid);
+  if (!campaign) return { ok: false, error: "Campaign not found." };
+  if (campaign.status !== "active") {
+    return { ok: false, error: `Only active campaigns can be marked complete (currently "${campaign.status}").` };
+  }
+  setCampaignStatus(cid, "complete");
+  revalidatePath(`/marketing/campaigns/${cid}`);
+  revalidatePath("/marketing/campaigns");
+  revalidatePath("/dashboard");
+  return { ok: true };
 }
 
 // ---- Dedicated static ads (3 versions per product, separate from social) ---

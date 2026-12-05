@@ -18,7 +18,9 @@ import {
   STATIC_ADS_PER_PRODUCT,
   adProductFromTitle,
   buildCampaignAssetPlan,
+  effectiveCampaignStatus,
   findApprovedLandingAsset,
+  isCampaignPastEnd,
   staticAdAssetTitle,
   type LandingAssetLike,
 } from "./plan";
@@ -141,5 +143,34 @@ check(
     multi.filter((a) => a.kind === "social").length === 3,
   );
 }
+
+// ── automatic end-date completion (isCampaignPastEnd / effectiveCampaignStatus) ──
+check(
+  "active campaign before endsOn stays active",
+  !isCampaignPastEnd({ status: "active", endsOn: "2026-12-24" }, "2026-12-05") &&
+    effectiveCampaignStatus({ status: "active", endsOn: "2026-12-24" }, "2026-12-05") === "active",
+);
+check(
+  "active campaign on its endsOn date stays active (inclusive)",
+  !isCampaignPastEnd({ status: "active", endsOn: "2026-12-01" }, "2026-12-01") &&
+    effectiveCampaignStatus({ status: "active", endsOn: "2026-12-01" }, "2026-12-01") === "active",
+);
+check(
+  "active campaign the day after endsOn is past end -> effective status 'complete'",
+  isCampaignPastEnd({ status: "active", endsOn: "2026-12-01" }, "2026-12-02") &&
+    effectiveCampaignStatus({ status: "active", endsOn: "2026-12-01" }, "2026-12-02") === "complete",
+);
+check(
+  "open-ended active campaign (endsOn null or blank) never auto-completes",
+  !isCampaignPastEnd({ status: "active", endsOn: null }, "2026-12-05") &&
+    !isCampaignPastEnd({ status: "active", endsOn: "" }, "2026-12-05") &&
+    !isCampaignPastEnd({ status: "active", endsOn: "not-a-date" }, "2026-12-05"),
+);
+check(
+  "ready / building / archived campaigns past endsOn keep their status",
+  effectiveCampaignStatus({ status: "ready", endsOn: "2026-11-01" }, "2026-12-05") === "ready" &&
+    effectiveCampaignStatus({ status: "building", endsOn: "2026-11-01" }, "2026-12-05") === "building" &&
+    effectiveCampaignStatus({ status: "archived", endsOn: "2026-11-01" }, "2026-12-05") === "archived",
+);
 
 console.log(`\nplan.test.ts: ${passed} checks passed.`);

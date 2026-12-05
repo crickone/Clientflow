@@ -1,8 +1,9 @@
 import "server-only";
 
-import { and, asc, desc, eq, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, like, or, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
+import { dublinDay } from "@/lib/cashModel";
 import { createPipeline } from "@/lib/pipeline/pipelineRepo";
 import { addCampaignNote } from "@/lib/marketing/calendarNotes";
 import type { Campaign, CampaignAsset } from "@/lib/db/schema";
@@ -16,8 +17,10 @@ import {
   adProductFromTitle,
   assetBlockedReason,
   buildCampaignAssetPlan,
+  effectiveCampaignStatus,
   filterPlanForSites,
   findApprovedLandingAsset,
+  isCampaignPastEnd,
   isTerminalStatus,
   nextPendingAsset,
   staticAdAssetTitle,
@@ -64,8 +67,10 @@ export {
   adProductFromTitle,
   assetBlockedReason,
   buildCampaignAssetPlan,
+  effectiveCampaignStatus,
   filterPlanForSites,
   findApprovedLandingAsset,
+  isCampaignPastEnd,
   isTerminalStatus,
   nextPendingAsset,
   staticAdAssetTitle,
@@ -171,10 +176,14 @@ function logCampaignToCalendar(campaign: Campaign): void {
   addCampaignNote(year, month, line);
 }
 
+function withEffectiveStatus(campaign: Campaign, todayIso: string): Campaign {
+  const status = effectiveCampaignStatus(campaign, todayIso);
+  return status === campaign.status ? campaign : { ...campaign, status };
+}
+
 export function getCampaign(id: number): Campaign | null {
-  return (
-    db.select().from(schema.campaigns).where(eq(schema.campaigns.id, id)).get() ?? null
-  );
+  const row = db.select().from(schema.campaigns).where(eq(schema.campaigns.id, id)).get();
+  return row ? withEffectiveStatus(row, dublinDay(Date.now())) : null;
 }
 
 /**
@@ -192,14 +201,19 @@ export function getCampaign(id: number): Campaign | null {
  * impossible: a slug from tenant B simply doesn't exist in tenant A's DB.
  */
 export function getCampaignBySlug(slug: string): Campaign | null {
-  return (
-    db.select().from(schema.campaigns).where(eq(schema.campaigns.slug, slug)).get() ?? null
-  );
+  const row = db.select().from(schema.campaigns).where(eq(schema.campaigns.slug, slug)).get();
+  return row ? withEffectiveStatus(row, dublinDay(Date.now())) : null;
 }
 
 /** All campaigns, newest first. */
 export function listCampaigns(): Campaign[] {
-  return db.select().from(schema.campaigns).orderBy(desc(schema.campaigns.createdAt)).all();
+  const todayIso = dublinDay(Date.now());
+  return db
+    .select()
+    .from(schema.campaigns)
+    .orderBy(desc(schema.campaigns.createdAt))
+    .all()
+    .map((c) => withEffectiveStatus(c, todayIso));
 }
 
 export function setCampaignStatus(id: number, status: CampaignStatus): void {
@@ -207,6 +221,34 @@ export function setCampaignStatus(id: number, status: CampaignStatus): void {
     .set({ status, updatedAt: new Date() })
     .where(eq(schema.campaigns.id, id))
     .run();
+}
+
+/**
+ * Persist `"complete"` for every `"active"` campaign whose `endsOn` calendar
+ * date has passed in Europe/Dublin time. Called on the 1-minute dispatch ticker
+ * so the database stays in sync with `effectiveCampaignStatus`; safe to run
+ * repeatedly (no-ops when nothing is past end).
+ */
+export function completeExpiredCampaigns(nowMs = Date.now()): number {
+  const todayIso = dublinDay(nowMs);
+  const candidates = db
+    .select({
+      id: schema.campaigns.id,
+      status: schema.campaigns.status,
+      endsOn: schema.campaigns.endsOn,
+    })
+    .from(schema.campaigns)
+    .where(and(eq(schema.campaigns.status, "active"), isNotNull(schema.campaigns.endsOn)))
+    .all();
+
+  const expiredIds = candidates.filter((c) => isCampaignPastEnd(c, todayIso)).map((c) => c.id);
+  if (expiredIds.length === 0) return 0;
+
+  db.update(schema.campaigns)
+    .set({ status: "complete", updatedAt: new Date(nowMs) })
+    .where(inArray(schema.campaigns.id, expiredIds))
+    .run();
+  return expiredIds.length;
 }
 
 /**

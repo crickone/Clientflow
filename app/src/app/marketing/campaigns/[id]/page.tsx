@@ -56,6 +56,7 @@ import { Card, CardLabel, CardValue } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { CopyAssetButton } from "@/components/campaigns/CopyAssetButton";
 import { LaunchCampaignButton } from "@/components/campaigns/LaunchCampaignButton";
+import { CompleteCampaignButton } from "@/components/campaigns/CompleteCampaignButton";
 import {
   type CampaignAssetPreviewItem,
   type ProductSuggestion,
@@ -789,6 +790,7 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
               </Link>
             )}
             {campaign.status === "ready" && <LaunchCampaignButton campaignId={campaign.id} campaignName={campaign.name} />}
+            {campaign.status === "active" && <CompleteCampaignButton campaignId={campaign.id} campaignName={campaign.name} />}
           </>
         }
       />

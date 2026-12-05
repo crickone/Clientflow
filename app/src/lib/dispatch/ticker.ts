@@ -28,6 +28,7 @@ import { runProactiveScanIfDue } from "@/lib/adonis/proactiveEngine";
 import { runProactiveAttributionIfDue } from "@/lib/adonis/proactiveAttribution";
 import { dispatchDueCustomRoutines } from "@/lib/adonis/customRoutinesRunner";
 import { autoCompleteDueAppointments } from "@/lib/appointments/complete";
+import { completeExpiredCampaigns } from "@/lib/campaigns/store";
 import { runWithConcurrency } from "@/lib/jobs/queueModel";
 
 /**
@@ -171,6 +172,13 @@ async function runTenant(tenantId: number, baseUrl: string, summary: DispatchSum
       await autoCompleteDueAppointments(tenantId);
     } catch (err) {
       console.error(`[dispatch] tenant ${tenantId} auto-complete appointments failed:`, err);
+    }
+    // Auto-complete active marketing campaigns once their ends_on date has
+    // passed in Europe/Dublin time (a fast no-op when none have ended).
+    try {
+      completeExpiredCampaigns();
+    } catch (err) {
+      console.error(`[dispatch] tenant ${tenantId} auto-complete campaigns failed:`, err);
     }
     // Scheduled Morning Operations Brief to the owner's WhatsApp (a no-op unless
     // enabled in Autonomy Policy with morningBriefPhone configured).

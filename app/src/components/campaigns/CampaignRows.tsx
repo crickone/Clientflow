@@ -28,7 +28,7 @@ const STATUS_TONE: Record<string, "neutral" | "amber" | "green" | "red"> = {
   building: "neutral",
   ready: "amber",
   active: "green",
-  complete: "green",
+  complete: "neutral",
   archived: "neutral",
 };
 
