@@ -6,7 +6,6 @@ import { ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 
 import type { MembershipOption } from "@/lib/auth";
-import { chooseAccount } from "./actions";
 import { LogoLoader, finishSwitchLoader } from "@/components/ui/LogoLoader";
 
 export function AccountSelector({
@@ -25,15 +24,32 @@ export function AccountSelector({
     setSelecting(tenantId);
     const startedAt = Date.now();
     start(async () => {
-      const res = await chooseAccount(tenantId);
-      if (!res.ok) {
-        toast.error(res.error);
+      try {
+        const response = await fetch("/api/auth/select-account", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tenantId }),
+          cache: "no-store",
+        });
+        if (response.status === 401) {
+          window.location.assign("/login");
+          return;
+        }
+        const res = (await response.json().catch(() => ({ ok: false, error: "Could not open account." }))) as
+          | { ok: true }
+          | { ok: false; error?: string };
+        if (!response.ok || !res.ok) {
+          toast.error((!res.ok && res.error) || "Could not open account.");
+          setSelecting(null);
+          return;
+        }
+        // Hold the branded loader for a full draw cycle, then hard-reload so the
+        // root layout renders the chosen tenant's theme/chrome.
+        await finishSwitchLoader(startedAt);
+      } catch {
+        toast.error("Could not reach the server. Try again.");
         setSelecting(null);
-        return;
       }
-      // Hold the branded loader for a full draw cycle, then hard-reload so the
-      // root layout renders the chosen tenant's theme/chrome.
-      await finishSwitchLoader(startedAt);
     });
   }
 

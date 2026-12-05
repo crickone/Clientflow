@@ -59,7 +59,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { chooseAccount } from "@/app/select-account/actions";
 import { AdonisMark } from "@/components/ui/AdonisMark";
 import { LogoLoader, finishSwitchLoader } from "@/components/ui/LogoLoader";
 import { useVocab } from "@/components/providers/VocabProvider";
@@ -813,11 +812,11 @@ export function Sidebar({
 }
 
 /**
- * Brand-header account switcher, shown only when the identity belongs to ≥2
- * clinics. Clicking a clinic calls chooseAccount (which re-validates membership
- * server-side and redirects to /dashboard for the new tenant). "Manage accounts"
- * links to the full selector. Single-clinic users never see this — the Sidebar
- * renders the plain Logo instead.
+ * Brand-header account switcher, shown only when the identity belongs to >=2
+ * clinics. Clicking a clinic posts to /api/auth/select-account (which
+ * re-validates membership server-side and hard-reloads /dashboard for the new
+ * tenant). "Manage accounts" links to the full selector. Single-clinic users
+ * never see this — the Sidebar renders the plain Logo instead.
  */
 function AccountSwitcher({
   accounts,
@@ -838,15 +837,32 @@ function AccountSwitcher({
     setSwitching(tenantId);
     const startedAt = Date.now();
     start(async () => {
-      const res = await chooseAccount(tenantId);
-      if (!res.ok) {
-        toast.error(res.error);
+      try {
+        const response = await fetch("/api/auth/select-account", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tenantId }),
+          cache: "no-store",
+        });
+        if (response.status === 401) {
+          window.location.assign("/login");
+          return;
+        }
+        const res = (await response.json().catch(() => ({ ok: false, error: "Could not switch account." }))) as
+          | { ok: true }
+          | { ok: false; error?: string };
+        if (!response.ok || !res.ok) {
+          toast.error((!res.ok && res.error) || "Could not switch account.");
+          setSwitching(null);
+          return;
+        }
+        // Hold the branded loader for a full draw cycle, then hard-reload so the
+        // ROOT layout re-renders with the new tenant's theme, logo and nav.
+        await finishSwitchLoader(startedAt);
+      } catch {
+        toast.error("Could not reach the server. Try again.");
         setSwitching(null);
-        return;
       }
-      // Hold the branded loader for a full draw cycle, then hard-reload so the
-      // ROOT layout re-renders with the new tenant's theme, logo and nav.
-      await finishSwitchLoader(startedAt);
     });
   }
 
