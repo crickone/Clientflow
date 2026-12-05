@@ -165,7 +165,11 @@ const requireLocal = createRequire(import.meta.url);
       names = tabs.resolveTabs(ALICE, "clinic").tabs.map((x) => x.name);
       assert.deepEqual(names, ["Overview copy", "Overview", "Mine"]);
       tabs.setTabRange(ALICE, "clinic", 0, "90d");
-      assert.equal(tabs.resolveTabs(ALICE, "clinic").tabs[0].range, "90d");
+      assert.deepEqual(
+        tabs.resolveTabs(ALICE, "clinic").tabs.map((x) => x.range),
+        ["90d", "90d", "90d"],
+        "changing range keeps every tab in sync",
+      );
       assert.throws(() => tabs.setTabRange(ALICE, "clinic", 0, "custom"), /range/);
       tabs.deleteTab(ALICE, "clinic", 2);
       tabs.deleteTab(ALICE, "clinic", 1);

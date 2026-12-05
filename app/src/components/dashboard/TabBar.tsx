@@ -122,8 +122,21 @@ export function TabBar({ tabs, active, rangeKey, rangeLabel, isAdmin, source, pr
     });
   }
 
+  function switchTab(index: number) {
+    if (rangeKey === "custom" && custom) {
+      go({ tab: String(index), range: "custom", from: custom.from, to: custom.to });
+    } else {
+      go({ tab: String(index), range: rangeKey, from: null, to: null });
+    }
+  }
+
   function pickRange(key: string) {
-    act(() => setRangeAction(active, key), () => go({ range: null, from: null, to: null }));
+    setError(null);
+    go({ range: key, from: null, to: null });
+    startTransition(async () => {
+      const r = await setRangeAction(active, key);
+      if (!r.ok) setError(r.error);
+    });
   }
 
   async function remove(index: number) {
@@ -141,7 +154,7 @@ export function TabBar({ tabs, active, rangeKey, rangeLabel, isAdmin, source, pr
               <button
                 role="tab"
                 aria-selected={i === active}
-                onClick={() => go({ tab: String(i) })}
+                onClick={() => switchTab(i)}
                 disabled={editing}
                 style={{
                   whiteSpace: "nowrap",

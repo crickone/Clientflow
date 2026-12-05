@@ -171,8 +171,10 @@ export function saveTabWidgets(userId: number, venue: Venue, index: number, widg
 export function setTabRange(userId: number, venue: Venue, index: number, range: string): void {
   if (!(STORED_RANGE_KEYS as readonly string[]).includes(range)) throw new Error(`Unsupported range ${range}.`);
   db.transaction(() => {
-    const row = rowAt(userId, venue, index);
-    touch(row.id, { range });
+    const rows = ownRows(userId, venue);
+    if (!rows[index]) throw new Error("That tab no longer exists.");
+    const now = new Date();
+    db.update(T).set({ range, updatedAt: now }).where(eq(T.userId, userId)).run();
   });
 }
 
@@ -184,18 +186,19 @@ export function addTab(
   return db.transaction(() => {
     const rows = ownRows(userId, venue);
     if (rows.length >= MAX_TABS_PER_USER) throw new Error(`You can have at most ${MAX_TABS_PER_USER} tabs.`);
+    const inheritedRange = asRange(rows[0]?.range ?? "30d");
     let tab: DashboardTab;
     if (input.kind === "preset") {
       const p = PRESET_BY_KEY.get(input.presetKey);
       if (!p) throw new Error("Unknown preset.");
       if (!presetAppliesTo(p, venue)) throw new Error("That preset is not available for this venue.");
-      tab = { name: p.name, presetKey: p.key, range: "30d", widgets: presetWidgets(p.key, venue)! };
+      tab = { name: p.name, presetKey: p.key, range: inheritedRange, widgets: presetWidgets(p.key, venue)! };
     } else if (input.kind === "duplicate") {
       const src = rows[input.index];
       if (!src) throw new Error("That tab no longer exists.");
       tab = { ...toTab(src), name: `${src.name} copy`.slice(0, MAX_NAME) };
     } else {
-      tab = { name: "New tab", presetKey: null, range: "30d", widgets: [] };
+      tab = { name: "New tab", presetKey: null, range: inheritedRange, widgets: [] };
     }
     db.insert(T)
       .values({
