@@ -713,6 +713,7 @@ const VB_CSS = `
 
 const VB_XMAS_CSS = `
 .vb--xmas{--x-pine:#152b22;--x-pine-2:#1e3a2e;--x-gold:#c9a462;--x-gold-soft:#e8cfa0;--x-berry:#7d2231;--x-parchment:#faf8f3;--x-sage:#e9eee4;--x-ink:#20221e;--x-muted:#555a51;padding-top:clamp(22px,3.5vw,44px)}
+@media(min-width:900px){.vb--xmas{padding-top:124px}}
 .vbx-hero{position:relative;overflow:hidden;border-radius:22px;background:radial-gradient(120% 100% at 88% 0%,#244839 0%,#152b22 52%,#0e1e17 100%);color:#fbf6ec;padding:clamp(30px,5vw,56px) clamp(22px,4.5vw,54px);box-shadow:0 28px 60px -34px rgba(14,30,23,.55),inset 0 0 0 1px rgba(232,207,160,.22)}
 .vbx-hero::after{content:"";position:absolute;inset:10px;border-radius:14px;border:1px solid rgba(232,207,160,.16);pointer-events:none}
 .vbx-hero__sprig{position:absolute;width:clamp(130px,22vw,230px);height:auto;color:var(--x-gold-soft);opacity:.22;pointer-events:none}
@@ -764,6 +765,7 @@ const VB_XMAS_CSS = `
 .vb--xmas input,.vb--xmas textarea,.vb--xmas select{background:#fff;border:1px solid rgba(21,43,34,.22);color:var(--x-ink)}
 .vb--xmas input:focus,.vb--xmas textarea:focus,.vb--xmas select:focus{border-color:var(--x-pine)}
 .vb--xmas .vb__hint{color:var(--x-muted);opacity:1}
+.vb--xmas .vb__hint+.vb__chips{margin-top:12px}
 
 .vb__swatches--labelled{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media(max-width:440px){.vb__swatches--labelled{grid-template-columns:1fr}}
