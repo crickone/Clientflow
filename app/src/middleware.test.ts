@@ -119,6 +119,27 @@ async function main() {
       assert.equal(res.headers.get("x-middleware-rewrite"), null, `${host}: the staff voucher API is not rewritten into the site`);
     }
   }
+  {
+    // Corporate outreach unsubscribe links are hit by external recipients (GET
+    // click or RFC 8058 one-click POST) with no session cookie; the handler
+    // verifies a signed HMAC token. Staff outreach API routes remain gated.
+    for (const method of ["GET", "POST"] as const) {
+      const pub = middleware(
+        new NextRequest("https://app.adonisagent.ie/api/outreach/unsubscribe?token=sometoken", {
+          method,
+          headers: { host: "app.adonisagent.ie" },
+        }),
+      );
+      assert.equal(pub?.headers.get("location") ?? null, null, `${method} /api/outreach/unsubscribe: reachable without a session`);
+      assert.notEqual(pub?.status, 401, `${method} /api/outreach/unsubscribe: not rejected with 401`);
+    }
+    const staff = middleware(
+      new NextRequest("https://app.adonisagent.ie/api/outreach/campaigns", {
+        headers: { host: "app.adonisagent.ie" },
+      }),
+    );
+    assert.equal(staff.headers.get("location"), "https://app.adonisagent.ie/login", "/api/outreach/campaigns: still needs a session");
+  }
   console.log("middleware: mapped-domain rewrite and public-route checks passed.");
 }
 

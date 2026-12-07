@@ -8,6 +8,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   lte,
   ne,
   or,
@@ -361,9 +362,7 @@ export function upsertOutreachProspect(
 ): { prospect: OutreachProspect; created: boolean } {
   const now = Date.now();
   const normalizedDomain =
-    input.websiteDomain !== undefined
-      ? normalizeDomain(input.websiteDomain)
-      : normalizeDomain(input.websiteUrl);
+    normalizeDomain(input.websiteDomain) ?? normalizeDomain(input.websiteUrl);
   const normalizedEmail =
     input.email !== undefined ? normalizeEmail(input.email) : null;
 
@@ -388,28 +387,13 @@ export function upsertOutreachProspect(
             input.category !== undefined ? input.category : existing.category,
           address:
             input.address !== undefined ? input.address : existing.address,
-          distanceKm:
-            input.distanceKm !== undefined
-              ? input.distanceKm
-              : existing.distanceKm,
-          rating: input.rating !== undefined ? input.rating : existing.rating,
-          reviewCount:
-            input.reviewCount !== undefined
-              ? input.reviewCount
-              : existing.reviewCount,
-          phone: input.phone !== undefined ? input.phone : existing.phone,
-          websiteUrl:
-            input.websiteUrl !== undefined
-              ? input.websiteUrl
-              : existing.websiteUrl,
-          websiteDomain:
-            input.websiteUrl !== undefined || input.websiteDomain !== undefined
-              ? normalizedDomain
-              : existing.websiteDomain,
-          googleMapsUrl:
-            input.googleMapsUrl !== undefined
-              ? input.googleMapsUrl
-              : existing.googleMapsUrl,
+          distanceKm: input.distanceKm ?? existing.distanceKm,
+          rating: input.rating ?? existing.rating,
+          reviewCount: input.reviewCount ?? existing.reviewCount,
+          phone: input.phone ?? existing.phone,
+          websiteUrl: input.websiteUrl ?? existing.websiteUrl,
+          websiteDomain: normalizedDomain ?? existing.websiteDomain,
+          googleMapsUrl: input.googleMapsUrl ?? existing.googleMapsUrl,
           updatedAt: now,
         })
         .where(eq(schema.outreachProspects.id, existing.id))
@@ -631,7 +615,7 @@ export function updateOutreachProspect(
   );
 }
 
-/** Move eligible discovered/skipped prospects to "selected". */
+/** Move eligible never-contacted discovered/skipped prospects to "selected". */
 export function selectOutreachProspects(
   prospectIds: readonly number[],
 ): number {
@@ -645,13 +629,14 @@ export function selectOutreachProspects(
       and(
         inArray(schema.outreachProspects.id, ids),
         inArray(schema.outreachProspects.status, ["discovered", "skipped"]),
+        isNull(schema.outreachProspects.lastContactedAt),
       ),
     )
     .run();
   return res.changes;
 }
 
-/** Mark prospects as "skipped" and cancel any pending draft/approved/queued messages. */
+/** Mark skippable prospects as "skipped" and cancel their pending draft/approved/queued messages. */
 export function skipOutreachProspects(
   prospectIds: readonly number[],
 ): number {
@@ -660,8 +645,7 @@ export function skipOutreachProspects(
 
   const now = Date.now();
   return db.transaction((tx) => {
-    cancelPendingMessagesForProspectsTx(tx, ids, now);
-    const res = tx
+    const skipped = tx
       .update(schema.outreachProspects)
       .set({ status: "skipped", updatedAt: now })
       .where(
@@ -672,13 +656,21 @@ export function skipOutreachProspects(
             "selected",
             "drafted",
             "approved",
-            "sending",
             "call_list",
           ]),
         ),
       )
-      .run();
-    return res.changes;
+      .returning({ id: schema.outreachProspects.id })
+      .all();
+
+    if (skipped.length > 0) {
+      cancelPendingMessagesForProspectsTx(
+        tx,
+        skipped.map((row) => row.id),
+        now,
+      );
+    }
+    return skipped.length;
   });
 }
 
@@ -797,15 +789,18 @@ export function saveDraftMessages(
       );
     }
 
-    const existingRows = listProspectMessagesTx(tx, prospectId);
-    const existingByStep = new Map(existingRows.map((m) => [m.step, m]));
-    const incomingSteps = new Set<number>();
-
+    const dedupedByStep = new Map<number, DraftMessageStepInput>();
     for (const item of steps) {
       if (!Number.isInteger(item.step) || item.step < 1 || item.step > 3) {
         throw new Error(`Invalid outreach message step: ${item.step}`);
       }
-      incomingSteps.add(item.step);
+      dedupedByStep.set(item.step, item);
+    }
+
+    const existingRows = listProspectMessagesTx(tx, prospectId);
+    const existingByStep = new Map(existingRows.map((m) => [m.step, m]));
+
+    for (const item of dedupedByStep.values()) {
       const existing = existingByStep.get(item.step);
       if (existing?.status === "sent") continue;
 
@@ -824,7 +819,8 @@ export function saveDraftMessages(
           .where(eq(schema.outreachMessages.id, existing.id))
           .run();
       } else {
-        tx.insert(schema.outreachMessages)
+        const inserted = tx
+          .insert(schema.outreachMessages)
           .values({
             campaignId,
             prospectId,
@@ -840,13 +836,15 @@ export function saveDraftMessages(
             createdAt: nowMs,
             updatedAt: nowMs,
           })
-          .run();
+          .returning()
+          .get();
+        existingByStep.set(item.step, inserted);
       }
     }
 
     // Drop stale unsent steps if follow-up count decreased on regeneration.
     for (const old of existingRows) {
-      if (!incomingSteps.has(old.step) && old.status !== "sent") {
+      if (!dedupedByStep.has(old.step) && old.status !== "sent") {
         tx.delete(schema.outreachMessages)
           .where(eq(schema.outreachMessages.id, old.id))
           .run();
@@ -854,7 +852,7 @@ export function saveDraftMessages(
     }
 
     if (
-      steps.length > 0 &&
+      dedupedByStep.size > 0 &&
       !TERMINAL_OR_SENT_PROSPECT_STATUSES.has(prospect.status)
     ) {
       tx.update(schema.outreachProspects)
@@ -1006,7 +1004,8 @@ function approveProspectMessagesTx(
     prospect.status === "unsubscribed" ||
     prospect.status === "bounced" ||
     prospect.status === "skipped" ||
-    prospect.status === "replied"
+    prospect.status === "replied" ||
+    prospect.status === "promoted"
   ) {
     throw new Error(
       `Cannot approve messages for prospect in status "${prospect.status}".`,
@@ -1018,7 +1017,6 @@ function approveProspectMessagesTx(
     throw new Error("No drafted messages found for this prospect.");
   }
 
-  const step1 = messages.find((m) => m.step === 1);
   const hasDraft = messages.some((m) => m.status === "draft");
   const hasPending = messages.some(
     (m) => m.status === "queued" || m.status === "approved",
@@ -1027,14 +1025,18 @@ function approveProspectMessagesTx(
     throw new Error("No drafted messages available to approve.");
   }
 
-  const campaign =
-    step1?.status === "sent"
-      ? tx
-          .select({ followUpGapDays: schema.outreachCampaigns.followUpGapDays })
-          .from(schema.outreachCampaigns)
-          .where(eq(schema.outreachCampaigns.id, prospect.campaignId))
-          .get()
-      : null;
+  let followUpGapDays: number | null = null;
+  const loadFollowUpGapDays = (): number => {
+    if (followUpGapDays === null) {
+      const campaign = tx
+        .select({ followUpGapDays: schema.outreachCampaigns.followUpGapDays })
+        .from(schema.outreachCampaigns)
+        .where(eq(schema.outreachCampaigns.id, prospect.campaignId))
+        .get();
+      followUpGapDays = campaign?.followUpGapDays ?? 4;
+    }
+    return followUpGapDays;
+  };
 
   for (const msg of messages) {
     if (msg.status !== "draft") continue;
@@ -1043,22 +1045,24 @@ function approveProspectMessagesTx(
         .set({ status: "queued", scheduledFor: nowMs, updatedAt: nowMs })
         .where(eq(schema.outreachMessages.id, msg.id))
         .run();
-    } else if (step1?.status === "sent" && msg.step === 2) {
-      const baseSentAt = step1.sentAt ?? nowMs;
-      const gapDays = campaign?.followUpGapDays ?? 4;
-      tx.update(schema.outreachMessages)
-        .set({
-          status: "queued",
-          scheduledFor: addBusinessDaysMs(baseSentAt, gapDays),
-          updatedAt: nowMs,
-        })
-        .where(eq(schema.outreachMessages.id, msg.id))
-        .run();
     } else {
-      tx.update(schema.outreachMessages)
-        .set({ status: "approved", scheduledFor: null, updatedAt: nowMs })
-        .where(eq(schema.outreachMessages.id, msg.id))
-        .run();
+      const prev = messages.find((m) => m.step === msg.step - 1);
+      if (prev?.status === "sent") {
+        const gapDays = loadFollowUpGapDays();
+        tx.update(schema.outreachMessages)
+          .set({
+            status: "queued",
+            scheduledFor: addBusinessDaysMs(prev.sentAt ?? nowMs, gapDays),
+            updatedAt: nowMs,
+          })
+          .where(eq(schema.outreachMessages.id, msg.id))
+          .run();
+      } else {
+        tx.update(schema.outreachMessages)
+          .set({ status: "approved", scheduledFor: null, updatedAt: nowMs })
+          .where(eq(schema.outreachMessages.id, msg.id))
+          .run();
+      }
     }
   }
 
@@ -1157,19 +1161,6 @@ export function promoteNextFollowUp(
   gapDays: number,
 ): OutreachMessage | null {
   const nextStep = completedStep + 1;
-  const candidate = db
-    .select()
-    .from(schema.outreachMessages)
-    .where(
-      and(
-        eq(schema.outreachMessages.prospectId, prospectId),
-        eq(schema.outreachMessages.step, nextStep),
-        eq(schema.outreachMessages.status, "approved"),
-      ),
-    )
-    .get();
-  if (!candidate) return null;
-
   const scheduledFor = addBusinessDaysMs(sentAtMs, gapDays);
   return (
     db
@@ -1179,7 +1170,13 @@ export function promoteNextFollowUp(
         scheduledFor,
         updatedAt: Date.now(),
       })
-      .where(eq(schema.outreachMessages.id, candidate.id))
+      .where(
+        and(
+          eq(schema.outreachMessages.prospectId, prospectId),
+          eq(schema.outreachMessages.step, nextStep),
+          eq(schema.outreachMessages.status, "approved"),
+        ),
+      )
       .returning()
       .get() ?? null
   );

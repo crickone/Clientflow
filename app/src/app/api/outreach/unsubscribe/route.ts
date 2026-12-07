@@ -38,7 +38,7 @@ function htmlResponse(
 <body style="${PAGE_STYLE}">
 <main style="${CARD_STYLE}">
 <h1 style="${HEADING_STYLE}">${escapeHtml(opts.heading)}</h1>
-<p style="${BODY_STYLE}">${opts.message}</p>
+<p style="${BODY_STYLE}">${escapeHtml(opts.message)}</p>
 </main>
 </body>
 </html>`;

@@ -45,6 +45,7 @@ const PUBLIC_API_PREFIXES = [
   "/api/billing/stripe-return", // Stripe SaaS billing capture return — verified directly against Stripe Checkout Session + session_ref inside the route handler
   "/api/offers/checkout", // landing-page Buy button → Stripe Checkout; signed-token-verified inside the route handler, rate-limited
   "/api/voucher-store/checkout", // the voucher store's Pay button → Stripe Checkout; signed-token-verified inside the route handler, rate-limited
+  "/api/outreach/unsubscribe", // public corporate-outreach unsubscribe endpoint — verifies a signed HMAC token (lib/outreach/token.ts) with no session cookie
   "/api/health", // unauthenticated liveness probe (control-DB ping; leaks nothing) — must not 307→/login for uptime monitors
   "/api/csp-report", // browsers' Content-Security-Policy violation reports (report-only policy below); rate-limited, logs only
 ];
