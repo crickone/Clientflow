@@ -18,7 +18,10 @@ import {
   suppressionKeysForEmail,
   validatePublicUrl,
 } from "./model";
-import { OUTREACH_PRESETS } from "./presets";
+import {
+  OUTREACH_PRESETS,
+  OUTREACH_SUGGESTED_KEYWORDS,
+} from "./presets";
 
 // Constants
 assert.equal(OUTREACH_HARD_DAILY_CAP, 30);
@@ -393,12 +396,30 @@ assert.equal(renderedProtocolRelative.html.includes("<a "), false);
 assert.equal(renderedProtocolRelative.text, "Hello there.");
 
 // 11. presets.ts sanity
-assert.equal(OUTREACH_PRESETS.length, 5);
+assert.equal(OUTREACH_PRESETS.length, 12);
+const presetIds = new Set<string>();
 for (const preset of OUTREACH_PRESETS) {
   assert.ok(preset.id.length > 0);
+  assert.ok(!presetIds.has(preset.id), `duplicate preset id: ${preset.id}`);
+  presetIds.add(preset.id);
   assert.ok(preset.label.length > 0);
   assert.ok(preset.keywords.length >= 3);
   assert.ok(preset.starterOfferPitch.length > 20);
 }
+for (const legacyId of [
+  "local-offices",
+  "sports-gaa-clubs",
+  "physios-allied-health",
+  "hotels-hospitality",
+  "construction-trades",
+]) {
+  assert.ok(presetIds.has(legacyId), `missing legacy preset id: ${legacyId}`);
+}
+assert.ok(OUTREACH_SUGGESTED_KEYWORDS.length >= 20);
+assert.equal(
+  new Set(OUTREACH_SUGGESTED_KEYWORDS.map((k) => k.toLowerCase())).size,
+  OUTREACH_SUGGESTED_KEYWORDS.length,
+  "suggested keywords must be unique",
+);
 
 console.log("model.test.ts: all checks passed.");

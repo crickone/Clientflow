@@ -11,7 +11,7 @@ import {
   assertUnderResearchCap,
   recordResearchSpend,
 } from "@/lib/research/spend";
-import { normalizeDomain } from "./model";
+import { OUTREACH_MAX_KEYWORDS, normalizeDomain } from "./model";
 import {
   getOutreachCampaign,
   updateOutreachCampaign,
@@ -23,7 +23,7 @@ const PLACES_TEXT_SEARCH_URL =
 const TEXT_SEARCH_FIELD_MASK =
   "places.id,places.displayName,places.formattedAddress,places.location,places.primaryTypeDisplayName,places.rating,places.userRatingCount,places.nationalPhoneNumber,places.websiteUri,places.googleMapsUri,places.businessStatus";
 
-const MAX_KEYWORDS = 8;
+const MAX_KEYWORDS = OUTREACH_MAX_KEYWORDS;
 const MIN_RADIUS_KM = 1;
 const MAX_RADIUS_KM = 50;
 const DEFAULT_RADIUS_KM = 15;

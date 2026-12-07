@@ -25,6 +25,7 @@ import type {
 } from "@/lib/db/schema";
 import {
   OUTREACH_HARD_DAILY_CAP,
+  OUTREACH_MAX_KEYWORDS,
   addBusinessDaysMs,
   isFreeWebmailDomain,
   normalizeDomain,
@@ -73,7 +74,7 @@ export interface OutreachSocialLinks {
   linkedin?: string;
 }
 
-const MAX_KEYWORDS_PER_CAMPAIGN = 8;
+const MAX_KEYWORDS_PER_CAMPAIGN = OUTREACH_MAX_KEYWORDS;
 const PRIOR_CONTACTED_STATUSES: readonly OutreachProspectStatus[] = [
   "sent",
   "sending",

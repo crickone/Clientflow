@@ -10,7 +10,11 @@ import {
   draftEmailsForSelectedProspects,
 } from "@/lib/outreach/draft";
 import { enrichPendingProspectsForCampaign } from "@/lib/outreach/enrich";
-import { normalizeDomain, normalizeEmail } from "@/lib/outreach/model";
+import {
+  OUTREACH_MAX_KEYWORDS,
+  normalizeDomain,
+  normalizeEmail,
+} from "@/lib/outreach/model";
 import { promoteProspectToCrm } from "@/lib/outreach/promote";
 import {
   addSuppression,
@@ -109,7 +113,7 @@ function cleanKeywords(raw: readonly string[] | undefined): string[] {
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(trimmed);
-    if (out.length >= 8) break;
+    if (out.length >= OUTREACH_MAX_KEYWORDS) break;
   }
   return out;
 }

@@ -11,6 +11,7 @@ import {
 import { enrichPendingProspectsForCampaign } from "@/lib/outreach/enrich";
 import {
   OUTREACH_HARD_DAILY_CAP,
+  OUTREACH_MAX_KEYWORDS,
   normalizeDomain,
   normalizeEmail,
 } from "@/lib/outreach/model";
@@ -54,7 +55,7 @@ const DEFAULT_ENRICH_LIMIT = 40;
 const DEFAULT_MAX_DRAFT_PROSPECTS = 10;
 const MAX_DRAFT_PROSPECTS = 25;
 const REDRAFT_CONCURRENCY = 3;
-const MAX_KEYWORDS = 8;
+const MAX_KEYWORDS = OUTREACH_MAX_KEYWORDS;
 
 const VALID_CAMPAIGN_STATUSES = new Set<OutreachCampaignStatus>([
   "draft",
@@ -231,7 +232,7 @@ export const OUTREACH_TOOLS: readonly ToolDefinition[] = [
           type: "string",
           enum: [...PRESET_IDS],
           description:
-            "Optional starter preset providing default keywords, radius, and corporate pitch: local-offices, sports-gaa-clubs, physios-allied-health, hotels-hospitality, or construction-trades.",
+            `Optional starter preset providing default keywords, radius, and corporate pitch: ${PRESET_IDS.join(", ")}.`,
         },
         locationQuery: {
           type: "string",
@@ -247,7 +248,7 @@ export const OUTREACH_TOOLS: readonly ToolDefinition[] = [
           type: "array",
           items: { type: "string" },
           description:
-            "Target local business categories or search phrases (up to 8, e.g. ['accounting firm', 'solicitors']). Defaults to the chosen preset's keywords.",
+            `Target local business categories or search phrases (up to ${OUTREACH_MAX_KEYWORDS}, e.g. ['accounting firm', 'solicitors']). Defaults to the chosen preset's keywords.`,
         },
         offerPitch: {
           type: "string",

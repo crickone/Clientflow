@@ -22,6 +22,7 @@ import {
   Pencil,
   Phone,
   Play,
+  Plus,
   RefreshCw,
   Save,
   Search,
@@ -60,7 +61,12 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Input, Label, Textarea } from "@/components/ui/Input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import type { EmailProvider } from "@/lib/email";
-import { OUTREACH_PRESETS, type OutreachPreset } from "@/lib/outreach/presets";
+import { OUTREACH_MAX_KEYWORDS } from "@/lib/outreach/model";
+import {
+  OUTREACH_PRESETS,
+  OUTREACH_SUGGESTED_KEYWORDS,
+  type OutreachPreset,
+} from "@/lib/outreach/presets";
 import type {
   OutreachCallStatus,
   OutreachProspectChannel,
@@ -699,19 +705,50 @@ export function OutreachWorkspaceClient({
   };
 
   // ── Handlers: Search & Discovery ─────────────────────────────────────────
+  function mergeKeywordDraft(current: string[], draft: string): { next: string[]; hitCap: boolean } {
+    const parts = draft
+      .split(",")
+      .map((part) => part.replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+    if (parts.length === 0) return { next: current, hitCap: false };
+    const next = [...current];
+    const seen = new Set(current.map((k) => k.toLowerCase()));
+    let hitCap = false;
+    for (const part of parts) {
+      const key = part.toLowerCase();
+      if (seen.has(key)) continue;
+      if (next.length >= OUTREACH_MAX_KEYWORDS) {
+        hitCap = true;
+        break;
+      }
+      seen.add(key);
+      next.push(part);
+    }
+    return { next, hitCap };
+  }
+
   function addKeywordChip() {
-    const clean = keywordDraft.replace(/\s+/g, " ").trim();
-    if (!clean) return;
-    if (keywords.length >= 8) {
-      toast.error("Up to 8 search keywords per campaign.");
-      return;
+    if (!keywordDraft.trim()) return;
+    const { next, hitCap } = mergeKeywordDraft(keywords, keywordDraft);
+    if (hitCap) {
+      toast.error(`Up to ${OUTREACH_MAX_KEYWORDS} search keywords per campaign.`);
     }
-    if (keywords.some((k) => k.toLowerCase() === clean.toLowerCase())) {
-      setKeywordDraft("");
-      return;
-    }
-    setKeywords((prev) => [...prev, clean]);
+    setKeywords(next);
     setKeywordDraft("");
+  }
+
+  function toggleSuggestedKeyword(kw: string) {
+    const key = kw.toLowerCase();
+    const exists = keywords.some((k) => k.toLowerCase() === key);
+    if (exists) {
+      setKeywords((prev) => prev.filter((k) => k.toLowerCase() !== key));
+      return;
+    }
+    if (keywords.length >= OUTREACH_MAX_KEYWORDS) {
+      toast.error(`Up to ${OUTREACH_MAX_KEYWORDS} search keywords per campaign.`);
+      return;
+    }
+    setKeywords((prev) => [...prev, kw]);
   }
 
   function applyPresetQuickFill(preset: OutreachPreset) {
@@ -721,13 +758,7 @@ export function OutreachWorkspaceClient({
   }
 
   async function handleSaveSearchSettings() {
-    const pending = keywordDraft.replace(/\s+/g, " ").trim();
-    const nextKeywords =
-      pending &&
-      keywords.length < 8 &&
-      !keywords.some((k) => k.toLowerCase() === pending.toLowerCase())
-        ? [...keywords, pending]
-        : keywords;
+    const { next: nextKeywords } = mergeKeywordDraft(keywords, keywordDraft);
 
     setSavingSearch(true);
     try {
@@ -751,13 +782,7 @@ export function OutreachWorkspaceClient({
   }
 
   async function handleDiscoverAndEnrich() {
-    const pending = keywordDraft.replace(/\s+/g, " ").trim();
-    const nextKeywords =
-      pending &&
-      keywords.length < 8 &&
-      !keywords.some((k) => k.toLowerCase() === pending.toLowerCase())
-        ? [...keywords, pending]
-        : keywords;
+    const { next: nextKeywords } = mergeKeywordDraft(keywords, keywordDraft);
 
     if (!locationQuery.trim()) {
       toast.error("Enter a target town, address, or Eircode first.");
@@ -1547,7 +1572,7 @@ export function OutreachWorkspaceClient({
                   }}
                 >
                   <Label htmlFor="ws-keyword-input">
-                    Target business keywords ({keywords.length}/8)
+                    Target business keywords ({keywords.length}/{OUTREACH_MAX_KEYWORDS})
                   </Label>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     {OUTREACH_PRESETS.map((preset) => (
@@ -1583,7 +1608,7 @@ export function OutreachWorkspaceClient({
                         addKeywordChip();
                       }
                     }}
-                    placeholder="Add business category or phrase (e.g. solicitors, rugby club)"
+                    placeholder="Type any Google Maps business type (comma-separated, e.g. dental clinic, pharmacy)"
                     style={{
                       flex: "1 1 260px",
                       padding: "9px 12px",
@@ -1595,7 +1620,7 @@ export function OutreachWorkspaceClient({
                     type="button"
                     variant="secondary"
                     onClick={addKeywordChip}
-                    disabled={keywords.length >= 8}
+                    disabled={keywords.length >= OUTREACH_MAX_KEYWORDS}
                     style={{ minHeight: 40 }}
                   >
                     Add keyword
@@ -1613,10 +1638,11 @@ export function OutreachWorkspaceClient({
                           gap: 6,
                           padding: "5px 10px",
                           borderRadius: 999,
-                          background: "var(--surface-2)",
-                          border: "1px solid var(--hairline-strong)",
+                          background: "var(--accent-soft)",
+                          border: "1px solid var(--accent)",
                           fontSize: 12.5,
-                          color: "var(--text-primary)",
+                          color: "var(--accent-ink)",
+                          fontWeight: 500,
                         }}
                       >
                         {kw}
@@ -1630,7 +1656,8 @@ export function OutreachWorkspaceClient({
                             display: "inline-flex",
                             background: "transparent",
                             border: "none",
-                            color: "var(--text-tertiary)",
+                            color: "inherit",
+                            opacity: 0.75,
                             cursor: "pointer",
                             padding: 0,
                           }}
@@ -1641,6 +1668,53 @@ export function OutreachWorkspaceClient({
                     ))}
                   </div>
                 )}
+
+                <div>
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color: "var(--text-tertiary)",
+                      marginBottom: 6,
+                    }}
+                  >
+                    Quick-add popular business types
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                    {OUTREACH_SUGGESTED_KEYWORDS.map((kw) => {
+                      const selected = keywords.some(
+                        (existing) => existing.toLowerCase() === kw.toLowerCase(),
+                      );
+                      const atCap = !selected && keywords.length >= OUTREACH_MAX_KEYWORDS;
+                      return (
+                        <button
+                          key={kw}
+                          type="button"
+                          aria-pressed={selected}
+                          disabled={atCap}
+                          onClick={() => toggleSuggestedKeyword(kw)}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "4px 9px",
+                            minHeight: 28,
+                            borderRadius: 999,
+                            border: `1px solid ${selected ? "var(--accent)" : "var(--hairline)"}`,
+                            background: selected ? "var(--accent-soft)" : "var(--surface-1)",
+                            color: selected ? "var(--accent-ink)" : "var(--text-secondary)",
+                            fontSize: 12,
+                            cursor: atCap ? "not-allowed" : "pointer",
+                            opacity: atCap ? 0.45 : 1,
+                            transition: "all 120ms ease",
+                          }}
+                        >
+                          {selected ? <Check size={11} /> : <Plus size={11} />}
+                          {kw}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               <div

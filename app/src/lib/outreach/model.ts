@@ -3,6 +3,7 @@ import { localDateAndTime } from "@/lib/adonis/morningBriefModel";
 export const OUTREACH_HARD_DAILY_CAP = 30;
 export const OUTREACH_SPACING_MS = 10 * 60 * 1000;
 export const OUTREACH_MAX_CONSECUTIVE_FAILURES = 3;
+export const OUTREACH_MAX_KEYWORDS = 15;
 
 const FREE_WEBMAIL_DOMAINS = new Set<string>([
   "gmail.com",

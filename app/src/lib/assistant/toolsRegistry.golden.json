@@ -415,7 +415,7 @@
   ],
   "modelTools": {
     "_note": "The tools the model is offered, captured before the tool definition refactor (2026-12-01): sha256 of JSON.stringify(TOOLS), and the names in order. Names, descriptions, schemas and order must not change by accident.",
-    "sha256": "23a84dcea818fce058ae1dd39823dd0c1af7c8ecb59cba787e3d903926595a12",
+    "sha256": "e6457da8feac9d5b7a4a0d40970a948264cd0c52391fe303cb054c2ebf7daa0b",
     "names": [
       "business_overview",
       "list_recent_messages",

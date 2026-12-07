@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Building2,
+  Check,
   Info,
   Mail,
   MapPin,
@@ -34,7 +35,12 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Input, Label, Textarea } from "@/components/ui/Input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import type { EmailProvider } from "@/lib/email";
-import { OUTREACH_PRESETS, type OutreachPreset } from "@/lib/outreach/presets";
+import { OUTREACH_MAX_KEYWORDS } from "@/lib/outreach/model";
+import {
+  OUTREACH_PRESETS,
+  OUTREACH_SUGGESTED_KEYWORDS,
+  type OutreachPreset,
+} from "@/lib/outreach/presets";
 import type {
   OutreachCampaignStats,
   OutreachSuppressionReason,
@@ -150,6 +156,7 @@ export function OutreachHubClient({
   const [createOpen, setCreateOpen] = React.useState(false);
 
   // New campaign dialog form state
+  const nameInputRef = React.useRef<HTMLInputElement | null>(null);
   const [selectedPresetId, setSelectedPresetId] = React.useState<string | null>(null);
   const [name, setName] = React.useState("");
   const [locationQuery, setLocationQuery] = React.useState(defaultLocation);
@@ -216,19 +223,50 @@ export function OutreachHubClient({
     setOfferPitch(preset.starterOfferPitch);
   }
 
+  function mergeKeywordDraft(current: string[], draft: string): { next: string[]; hitCap: boolean } {
+    const parts = draft
+      .split(",")
+      .map((part) => part.replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+    if (parts.length === 0) return { next: current, hitCap: false };
+    const next = [...current];
+    const seen = new Set(current.map((k) => k.toLowerCase()));
+    let hitCap = false;
+    for (const part of parts) {
+      const key = part.toLowerCase();
+      if (seen.has(key)) continue;
+      if (next.length >= OUTREACH_MAX_KEYWORDS) {
+        hitCap = true;
+        break;
+      }
+      seen.add(key);
+      next.push(part);
+    }
+    return { next, hitCap };
+  }
+
   function addKeywordChip() {
-    const clean = keywordDraft.replace(/\s+/g, " ").trim();
-    if (!clean) return;
-    if (keywords.length >= 8) {
-      toast.error("Up to 8 search keywords per campaign.");
-      return;
+    if (!keywordDraft.trim()) return;
+    const { next, hitCap } = mergeKeywordDraft(keywords, keywordDraft);
+    if (hitCap) {
+      toast.error(`Up to ${OUTREACH_MAX_KEYWORDS} search keywords per campaign.`);
     }
-    if (keywords.some((k) => k.toLowerCase() === clean.toLowerCase())) {
-      setKeywordDraft("");
-      return;
-    }
-    setKeywords((prev) => [...prev, clean]);
+    setKeywords(next);
     setKeywordDraft("");
+  }
+
+  function toggleSuggestedKeyword(kw: string) {
+    const key = kw.toLowerCase();
+    const exists = keywords.some((k) => k.toLowerCase() === key);
+    if (exists) {
+      setKeywords((prev) => prev.filter((k) => k.toLowerCase() !== key));
+      return;
+    }
+    if (keywords.length >= OUTREACH_MAX_KEYWORDS) {
+      toast.error(`Up to ${OUTREACH_MAX_KEYWORDS} search keywords per campaign.`);
+      return;
+    }
+    setKeywords((prev) => [...prev, kw]);
   }
 
   function removeKeywordChip(idx: number) {
@@ -237,13 +275,7 @@ export function OutreachHubClient({
 
   async function handleCreateSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const pendingChip = keywordDraft.replace(/\s+/g, " ").trim();
-    const finalKeywords =
-      pendingChip &&
-      keywords.length < 8 &&
-      !keywords.some((k) => k.toLowerCase() === pendingChip.toLowerCase())
-        ? [...keywords, pendingChip]
-        : keywords;
+    const { next: finalKeywords } = mergeKeywordDraft(keywords, keywordDraft);
 
     if (!name.trim()) {
       toast.error("Enter a campaign name.");
@@ -533,7 +565,7 @@ export function OutreachHubClient({
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+                    gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
                     gap: 12,
                   }}
                 >
@@ -884,34 +916,43 @@ export function OutreachHubClient({
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent
           title="New outreach campaign"
-          description="Choose a quick-start preset or enter your own local target businesses, area, and corporate offer."
-          width={640}
+          description="Pick a quick-start preset to prefill keywords and pitch, or mix and match any local business types below."
+          width={720}
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            nameInputRef.current?.focus();
+          }}
         >
           <form onSubmit={handleCreateSubmit} style={{ display: "grid", gap: 16 }}>
             {/* One-click presets */}
             <div>
-              <Label>Quick-start presets</Label>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <Label>Quick-start presets (optional — prefills keywords &amp; pitch)</Label>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
                 {OUTREACH_PRESETS.map((preset) => {
                   const active = selectedPresetId === preset.id;
                   return (
                     <button
                       key={preset.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => applyPreset(preset)}
                       style={{
-                        padding: "7px 12px",
-                        minHeight: 36,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        padding: "6px 11px",
+                        minHeight: 34,
                         borderRadius: "var(--radius)",
                         border: `1px solid ${active ? "var(--accent)" : "var(--hairline-strong)"}`,
                         background: active ? "var(--accent-soft)" : "var(--surface-2)",
                         color: active ? "var(--accent-ink)" : "var(--text-primary)",
-                        fontSize: 13,
+                        fontSize: 12.5,
                         fontWeight: 500,
                         cursor: "pointer",
                         transition: "all 120ms ease",
                       }}
                     >
+                      {active && <Check size={13} />}
                       {preset.shortLabel}
                     </button>
                   );
@@ -929,6 +970,7 @@ export function OutreachHubClient({
               <div>
                 <Label htmlFor="outreach-name">Campaign name</Label>
                 <Input
+                  ref={nameInputRef}
                   id="outreach-name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -998,7 +1040,7 @@ export function OutreachHubClient({
             {/* Keywords chip input */}
             <div>
               <Label htmlFor="outreach-keyword-input">
-                Target business keywords ({keywords.length}/8)
+                Target business keywords ({keywords.length}/{OUTREACH_MAX_KEYWORDS})
               </Label>
               <div style={{ display: "flex", gap: 8 }}>
                 <Input
@@ -1011,14 +1053,14 @@ export function OutreachHubClient({
                       addKeywordChip();
                     }
                   }}
-                  placeholder="e.g. accounting firm, GAA club, physiotherapist"
+                  placeholder="Type any Google Maps business type (comma-separated, e.g. dental clinic, pharmacy)"
                   style={{ padding: "9px 12px", minHeight: 40, fontSize: 13.5 }}
                 />
                 <Button
                   type="button"
                   variant="secondary"
                   onClick={addKeywordChip}
-                  disabled={keywords.length >= 8}
+                  disabled={keywords.length >= OUTREACH_MAX_KEYWORDS}
                   style={{ minHeight: 40 }}
                 >
                   Add
@@ -1042,10 +1084,11 @@ export function OutreachHubClient({
                         gap: 6,
                         padding: "5px 10px",
                         borderRadius: 999,
-                        background: "var(--surface-2)",
-                        border: "1px solid var(--hairline-strong)",
+                        background: "var(--accent-soft)",
+                        border: "1px solid var(--accent)",
                         fontSize: 12.5,
-                        color: "var(--text-primary)",
+                        color: "var(--accent-ink)",
+                        fontWeight: 500,
                       }}
                     >
                       {kw}
@@ -1057,7 +1100,8 @@ export function OutreachHubClient({
                           display: "inline-flex",
                           background: "transparent",
                           border: "none",
-                          color: "var(--text-tertiary)",
+                          color: "inherit",
+                          opacity: 0.75,
                           cursor: "pointer",
                           padding: 0,
                         }}
@@ -1068,6 +1112,54 @@ export function OutreachHubClient({
                   ))}
                 </div>
               )}
+
+              {/* One-click business type quick-add chips */}
+              <div style={{ marginTop: 10 }}>
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    color: "var(--text-tertiary)",
+                    marginBottom: 6,
+                  }}
+                >
+                  Quick-add popular business types
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                  {OUTREACH_SUGGESTED_KEYWORDS.map((kw) => {
+                    const selected = keywords.some(
+                      (existing) => existing.toLowerCase() === kw.toLowerCase(),
+                    );
+                    const atCap = !selected && keywords.length >= OUTREACH_MAX_KEYWORDS;
+                    return (
+                      <button
+                        key={kw}
+                        type="button"
+                        aria-pressed={selected}
+                        disabled={atCap}
+                        onClick={() => toggleSuggestedKeyword(kw)}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          padding: "4px 9px",
+                          minHeight: 28,
+                          borderRadius: 999,
+                          border: `1px solid ${selected ? "var(--accent)" : "var(--hairline)"}`,
+                          background: selected ? "var(--accent-soft)" : "var(--surface-1)",
+                          color: selected ? "var(--accent-ink)" : "var(--text-secondary)",
+                          fontSize: 12,
+                          cursor: atCap ? "not-allowed" : "pointer",
+                          opacity: atCap ? 0.45 : 1,
+                          transition: "all 120ms ease",
+                        }}
+                      >
+                        {selected ? <Check size={11} /> : <Plus size={11} />}
+                        {kw}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             {/* Offer pitch */}
@@ -1133,22 +1225,29 @@ export function OutreachHubClient({
             <div
               style={{
                 display: "flex",
-                justifyContent: "flex-end",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
                 gap: 10,
-                paddingTop: 6,
+                paddingTop: 8,
                 borderTop: "1px solid var(--hairline)",
               }}
             >
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setCreateOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" loading={creating}>
-                Create campaign
-              </Button>
+              <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                Saves as draft — nothing scrapes or emails until you review and approve.
+              </span>
+              <div style={{ display: "flex", gap: 10 }}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setCreateOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" loading={creating}>
+                  Create campaign
+                </Button>
+              </div>
             </div>
           </form>
         </DialogContent>
