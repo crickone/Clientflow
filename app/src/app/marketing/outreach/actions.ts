@@ -50,8 +50,20 @@ const EMAIL_LOCKED_STATUSES = new Set<string>([
   "sent",
   "replied",
   "promoted",
+  "unsubscribed",
   "bounced",
 ]);
+
+const MESSAGE_EDIT_BLOCKED_PROSPECT_STATUSES = new Set<string>([
+  "unsubscribed",
+  "bounced",
+  "skipped",
+  "replied",
+  "promoted",
+]);
+
+const MAX_DRAFT_SUBJECT_LEN = 300;
+const MAX_DRAFT_BODY_LEN = 10_000;
 
 const VALID_CALL_STATUSES = new Set<OutreachCallStatus>([
   "to_call",
@@ -408,6 +420,12 @@ export async function setProspectSelectionAction(
       if (!prospect || prospect.campaignId !== cid) {
         return { ok: false, error: "Prospect not found in this campaign." };
       }
+      if (input.channel !== "call" && input.channel !== "email") {
+        return { ok: false, error: "Invalid channel." };
+      }
+      if (prospect.channel === input.channel) {
+        return { ok: true, changed: 0 };
+      }
       if (CONTACTED_OR_TERMINAL_STATUSES.has(prospect.status)) {
         return {
           ok: false,
@@ -421,7 +439,13 @@ export async function setProspectSelectionAction(
           status: "call_list",
           callStatus: (prospect.callStatus as OutreachCallStatus | null) ?? "to_call",
         });
-      } else if (input.channel === "email") {
+      } else {
+        if (!normalizeEmail(prospect.email)) {
+          return {
+            ok: false,
+            error: "Add a valid email address before switching to email outreach.",
+          };
+        }
         if (isSuppressed(prospect.email, prospect.websiteDomain)) {
           return {
             ok: false,
@@ -433,8 +457,6 @@ export async function setProspectSelectionAction(
           status: "discovered",
           callStatus: null,
         });
-      } else {
-        return { ok: false, error: "Invalid channel." };
       }
       revalidateOutreach(cid);
       return { ok: true, changed: 1 };
@@ -447,10 +469,13 @@ export async function setProspectSelectionAction(
       if (!prospect || prospect.campaignId !== cid) {
         return { ok: false, error: "Prospect not found in this campaign." };
       }
-      if (EMAIL_LOCKED_STATUSES.has(prospect.status)) {
+      if (
+        EMAIL_LOCKED_STATUSES.has(prospect.status) ||
+        prospect.lastContactedAt != null
+      ) {
         return {
           ok: false,
-          error: `Cannot change email once prospect is "${prospect.status}".`,
+          error: "Cannot change email after a prospect has been contacted or suppressed.",
         };
       }
       const normalized = normalizeEmail(input.email);
@@ -473,7 +498,6 @@ export async function setProspectSelectionAction(
       const shouldPromoteToEmail =
         prospect.status === "call_list" &&
         (!prospect.callStatus || prospect.callStatus === "to_call");
-      const restoreFromSuppressed = prospect.status === "unsubscribed";
 
       updateOutreachProspect(pid, {
         email: normalized,
@@ -482,9 +506,7 @@ export async function setProspectSelectionAction(
         enrichError: null,
         ...(shouldPromoteToEmail
           ? { channel: "email", status: "discovered", callStatus: null }
-          : restoreFromSuppressed
-            ? { channel: "email", status: "discovered" }
-            : {}),
+          : {}),
       });
       revalidateOutreach(cid);
       return { ok: true, changed: 1 };
@@ -667,11 +689,44 @@ export async function saveMessageDraftAction(
     const subject = String(patch.subject ?? "").replace(/\s*\n\s*/g, " ").trim();
     const bodyText = String(patch.bodyText ?? "").trim();
     if (!subject) return { ok: false, error: "Subject line cannot be empty." };
+    if (subject.length > MAX_DRAFT_SUBJECT_LEN) {
+      return {
+        ok: false,
+        error: `Subject line must be ${MAX_DRAFT_SUBJECT_LEN} characters or fewer.`,
+      };
+    }
     if (!bodyText) return { ok: false, error: "Email body cannot be empty." };
+    if (bodyText.length > MAX_DRAFT_BODY_LEN) {
+      return {
+        ok: false,
+        error: `Email body must be ${MAX_DRAFT_BODY_LEN.toLocaleString()} characters or fewer.`,
+      };
+    }
 
-    const belongsToCampaign = listCampaignMessages(cid).some((m) => m.id === mid);
-    if (!belongsToCampaign) {
+    const existing = listCampaignMessages(cid).find((m) => m.id === mid);
+    if (!existing) {
       return { ok: false, error: "Draft message not found in this campaign." };
+    }
+    if (
+      existing.status !== "draft" &&
+      existing.status !== "approved" &&
+      existing.status !== "queued"
+    ) {
+      return {
+        ok: false,
+        error: `Cannot edit a message in status "${existing.status}".`,
+      };
+    }
+    const prospect = getOutreachProspect(existing.prospectId);
+    if (
+      !prospect ||
+      prospect.campaignId !== cid ||
+      MESSAGE_EDIT_BLOCKED_PROSPECT_STATUSES.has(prospect.status)
+    ) {
+      return {
+        ok: false,
+        error: "Cannot edit drafts for a skipped, replied, promoted, or suppressed prospect.",
+      };
     }
 
     const updated = updateMessageDraft(mid, { subject, bodyText });
@@ -960,13 +1015,21 @@ export async function addSuppressionAction(
     let revalidateCampaignId = parsePositiveInt(input.campaignId) ?? undefined;
     if (input.sourceProspectId != null) {
       const pid = parsePositiveInt(input.sourceProspectId);
-      if (pid) {
-        const p = getOutreachProspect(pid);
-        if (p) {
-          sourceProspectId = p.id;
-          revalidateCampaignId ??= p.campaignId;
-        }
+      if (!pid) {
+        return { ok: false, error: "Invalid prospect ID." };
       }
+      const p = getOutreachProspect(pid);
+      if (!p) {
+        return { ok: false, error: "Prospect not found." };
+      }
+      if (
+        revalidateCampaignId !== undefined &&
+        p.campaignId !== revalidateCampaignId
+      ) {
+        return { ok: false, error: "Prospect does not belong to this campaign." };
+      }
+      sourceProspectId = p.id;
+      revalidateCampaignId ??= p.campaignId;
     }
 
     const row = addSuppression({

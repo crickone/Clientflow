@@ -99,7 +99,6 @@ export default async function CorporateOutreachHubPage() {
       placesConfigured={hasPlaces}
       emailProvider={emailProvider}
       defaultLocation={profile.location}
-      businessName={profile.businessName}
     />
   );
 }

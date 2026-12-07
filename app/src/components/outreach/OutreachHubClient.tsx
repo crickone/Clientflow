@@ -82,7 +82,10 @@ export interface OutreachHubClientProps {
   placesConfigured: boolean;
   emailProvider: EmailProvider;
   defaultLocation: string;
-  businessName: string;
+}
+
+function clientError(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message.trim() ? err.message.trim() : fallback;
 }
 
 const CAMPAIGN_STATUS_META: Record<
@@ -155,8 +158,8 @@ export function OutreachHubClient({
   const [keywordDraft, setKeywordDraft] = React.useState("");
   const [offerPitch, setOfferPitch] = React.useState("");
   const [followUpCount, setFollowUpCount] = React.useState(2);
-  const [followUpGapDays, setFollowUpGapDays] = React.useState(4);
-  const [dailySendCap, setDailySendCap] = React.useState(15);
+  const [followUpGapDaysInput, setFollowUpGapDaysInput] = React.useState("4");
+  const [dailySendCapInput, setDailySendCapInput] = React.useState("15");
   const [creating, setCreating] = React.useState(false);
 
   // Delete loading state
@@ -187,8 +190,8 @@ export function OutreachHubClient({
     }
     setKeywordDraft("");
     setFollowUpCount(2);
-    setFollowUpGapDays(4);
-    setDailySendCap(15);
+    setFollowUpGapDaysInput("4");
+    setDailySendCapInput("15");
   }
 
   function openNewCampaign(preset?: OutreachPreset) {
@@ -255,6 +258,28 @@ export function OutreachHubClient({
       return;
     }
 
+    const parsedGap = Number(followUpGapDaysInput.trim());
+    if (
+      !followUpGapDaysInput.trim() ||
+      !Number.isInteger(parsedGap) ||
+      parsedGap < 2 ||
+      parsedGap > 14
+    ) {
+      toast.error("Enter a follow-up gap between 2 and 14 business days.");
+      return;
+    }
+
+    const parsedCap = Number(dailySendCapInput.trim());
+    if (
+      !dailySendCapInput.trim() ||
+      !Number.isInteger(parsedCap) ||
+      parsedCap < 1 ||
+      parsedCap > 30
+    ) {
+      toast.error("Enter a daily send cap between 1 and 30.");
+      return;
+    }
+
     setCreating(true);
     try {
       const res = await createOutreachCampaignAction({
@@ -264,8 +289,8 @@ export function OutreachHubClient({
         keywords: finalKeywords,
         offerPitch: offerPitch.trim(),
         followUpCount,
-        followUpGapDays,
-        dailySendCap,
+        followUpGapDays: parsedGap,
+        dailySendCap: parsedCap,
       });
       if (!res.ok) {
         toast.error(res.error);
@@ -274,6 +299,8 @@ export function OutreachHubClient({
       toast.success("Outreach campaign created.");
       setCreateOpen(false);
       router.push(`/marketing/outreach/${res.campaignId}`);
+    } catch (err) {
+      toast.error(clientError(err, "Could not create outreach campaign."));
     } finally {
       setCreating(false);
     }
@@ -297,6 +324,8 @@ export function OutreachHubClient({
       }
       toast.success("Campaign deleted.");
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not delete campaign."));
     } finally {
       setDeletingId(null);
     }
@@ -325,6 +354,8 @@ export function OutreachHubClient({
       setSupTarget("");
       setSupReason("manual");
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not add entry to Do-Not-Contact list."));
     } finally {
       setAddingSup(false);
     }
@@ -349,6 +380,8 @@ export function OutreachHubClient({
       }
       toast.success("Removed from Do-Not-Contact list.");
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not remove suppression entry."));
     } finally {
       setRemovingSupId(null);
     }
@@ -1078,8 +1111,8 @@ export function OutreachHubClient({
                   type="number"
                   min={2}
                   max={14}
-                  value={followUpGapDays}
-                  onChange={(e) => setFollowUpGapDays(Number(e.target.value))}
+                  value={followUpGapDaysInput}
+                  onChange={(e) => setFollowUpGapDaysInput(e.target.value)}
                   style={{ padding: "8px 12px", minHeight: 40, fontSize: 13.5 }}
                 />
               </div>
@@ -1090,8 +1123,8 @@ export function OutreachHubClient({
                   type="number"
                   min={1}
                   max={30}
-                  value={dailySendCap}
-                  onChange={(e) => setDailySendCap(Number(e.target.value))}
+                  value={dailySendCapInput}
+                  onChange={(e) => setDailySendCapInput(e.target.value)}
                   style={{ padding: "8px 12px", minHeight: 40, fontSize: 13.5 }}
                 />
               </div>

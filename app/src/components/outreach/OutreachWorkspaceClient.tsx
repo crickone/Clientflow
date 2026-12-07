@@ -242,7 +242,16 @@ const LOCKED_EMAIL_STATUSES = new Set<string>([
   "sent",
   "replied",
   "promoted",
+  "unsubscribed",
   "bounced",
+]);
+
+const APPROVE_BLOCKED_STATUSES = new Set<string>([
+  "unsubscribed",
+  "bounced",
+  "skipped",
+  "replied",
+  "promoted",
 ]);
 
 const SKIPPABLE_STATUSES = new Set<string>([
@@ -257,6 +266,22 @@ const SELECTABLE_FOR_DRAFT_STATUSES = new Set<string>([
   "discovered",
   "selected",
 ]);
+
+function clientError(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message.trim() ? err.message.trim() : fallback;
+}
+
+function isMessageEditable(
+  p: OutreachWorkspaceProspect,
+  msg: OutreachWorkspaceMessage,
+): boolean {
+  return (
+    !APPROVE_BLOCKED_STATUSES.has(p.status) &&
+    (msg.status === "draft" ||
+      msg.status === "approved" ||
+      msg.status === "queued")
+  );
+}
 
 function safeExternalUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -273,8 +298,8 @@ function safeExternalUrl(raw: string | null | undefined): string | null {
 
 function safeTelHref(raw: string | null | undefined): string | null {
   if (!raw) return null;
-  const dialable = raw.replace(/[^+\d]/g, "");
-  return dialable.length >= 5 ? `tel:${dialable}` : null;
+  const dialable = raw.trim().replace(/(?!^\+)[^\d]/g, "");
+  return dialable.replace(/^\+/, "").length >= 5 ? `tel:${dialable}` : null;
 }
 
 function calloutStyle(tone: "warning" | "info" | "danger" | "success"): React.CSSProperties {
@@ -350,26 +375,31 @@ export function OutreachWorkspaceClient({
   // ── Pitch & cadence state (Tab 2) ────────────────────────────────────────
   const [offerPitch, setOfferPitch] = React.useState(campaign.offerPitch);
   const [followUpCount, setFollowUpCount] = React.useState(campaign.followUpCount);
-  const [followUpGapDays, setFollowUpGapDays] = React.useState(
-    campaign.followUpGapDays,
+  const [followUpGapDaysInput, setFollowUpGapDaysInput] = React.useState(
+    String(campaign.followUpGapDays),
   );
-  const [dailySendCap, setDailySendCap] = React.useState(campaign.dailySendCap);
+  const [dailySendCapInput, setDailySendCapInput] = React.useState(
+    String(campaign.dailySendCap),
+  );
   const [savingPitch, setSavingPitch] = React.useState(false);
 
-  // Keep form fields synced if campaign updates externally
+  const keywordsKey = campaign.keywords.join("\0");
+
+  // Sync search settings independently so unrelated refreshes never wipe unsaved edits
   React.useEffect(() => {
     setLocationQuery(campaign.locationQuery);
     setRadiusKm(campaign.radiusKm);
-    setKeywords(campaign.keywords);
+    setKeywords(keywordsKey ? keywordsKey.split("\0") : []);
+  }, [campaign.id, campaign.locationQuery, campaign.radiusKm, keywordsKey]);
+
+  // Sync pitch & cadence settings independently from search settings
+  React.useEffect(() => {
     setOfferPitch(campaign.offerPitch);
     setFollowUpCount(campaign.followUpCount);
-    setFollowUpGapDays(campaign.followUpGapDays);
-    setDailySendCap(campaign.dailySendCap);
+    setFollowUpGapDaysInput(String(campaign.followUpGapDays));
+    setDailySendCapInput(String(campaign.dailySendCap));
   }, [
-    campaign.updatedAt,
-    campaign.locationQuery,
-    campaign.radiusKm,
-    campaign.keywords,
+    campaign.id,
     campaign.offerPitch,
     campaign.followUpCount,
     campaign.followUpGapDays,
@@ -402,7 +432,7 @@ export function OutreachWorkspaceClient({
   const [bulkBusy, setBulkBusy] = React.useState(false);
   const [draftingBulk, setDraftingBulk] = React.useState(false);
 
-  // Prune checkedIds when prospects transition out of selectable state
+  // Prune checkedIds when prospects transition out of selectable state (never force-recheck)
   React.useEffect(() => {
     const eligibleSet = new Set(
       prospects
@@ -416,16 +446,13 @@ export function OutreachWorkspaceClient({
         .map((p) => p.id),
     );
     setCheckedIds((prev) => {
+      let changed = false;
       const next = new Set<number>();
       for (const id of prev) {
         if (eligibleSet.has(id)) next.add(id);
+        else changed = true;
       }
-      for (const p of prospects) {
-        if (p.status === "selected" && eligibleSet.has(p.id)) {
-          next.add(p.id);
-        }
-      }
-      return next;
+      return changed ? next : prev;
     });
   }, [prospects]);
 
@@ -489,14 +516,32 @@ export function OutreachWorkspaceClient({
     [prospects],
   );
 
-  const selectedStatusCount = React.useMemo(
-    () => prospects.filter((p) => p.status === "selected").length,
+  const eligibleSelectedProspects = React.useMemo(
+    () =>
+      prospects.filter(
+        (p) =>
+          p.status === "selected" &&
+          p.channel === "email" &&
+          Boolean(p.email) &&
+          !p.isSuppressed,
+      ),
     [prospects],
   );
+  const selectedStatusCount = eligibleSelectedProspects.length;
 
-  const draftedProspects = React.useMemo(
-    () => prospects.filter((p) => p.status === "drafted"),
-    [prospects],
+  const needsApprovalProspects = React.useMemo(
+    () =>
+      prospects.filter((p) => {
+        if (p.isSuppressed || APPROVE_BLOCKED_STATUSES.has(p.status)) return false;
+        const msgs = messagesByProspect[p.id] ?? [];
+        return msgs.some((m) => m.status === "draft");
+      }),
+    [prospects, messagesByProspect],
+  );
+
+  const needsApprovalIdSet = React.useMemo(
+    () => new Set(needsApprovalProspects.map((p) => p.id)),
+    [needsApprovalProspects],
   );
 
   const approvedProspects = React.useMemo(
@@ -516,8 +561,10 @@ export function OutreachWorkspaceClient({
 
   const sendingOrSentCount = React.useMemo(
     () =>
-      prospects.filter((p) =>
-        ["sending", "sent", "replied", "promoted"].includes(p.status),
+      prospects.filter(
+        (p) =>
+          (p.channel === "email" || p.lastContactedAt != null) &&
+          ["sending", "sent", "replied", "promoted"].includes(p.status),
       ).length,
     [prospects],
   );
@@ -537,7 +584,12 @@ export function OutreachWorkspaceClient({
           return false;
         }
       } else if (discoverFilter === "call_list") {
-        if (p.channel !== "call" && p.status !== "call_list") return false;
+        if (
+          (p.channel !== "call" && p.status !== "call_list") ||
+          p.status === "skipped"
+        ) {
+          return false;
+        }
       } else if (discoverFilter === "already_contacted") {
         if (
           !p.previouslyContacted &&
@@ -586,11 +638,7 @@ export function OutreachWorkspaceClient({
       return rank(a.status) - rank(b.status) || a.id - b.id;
     });
     if (draftFilter === "needs_approval") {
-      return sorted.filter(
-        (p) =>
-          p.status === "drafted" ||
-          (messagesByProspect[p.id] ?? []).some((m) => m.status === "draft"),
-      );
+      return sorted.filter((p) => needsApprovalIdSet.has(p.id));
     }
     if (draftFilter === "approved") {
       return sorted.filter(
@@ -598,7 +646,7 @@ export function OutreachWorkspaceClient({
       );
     }
     return sorted;
-  }, [prospects, messagesByProspect, draftFilter]);
+  }, [prospects, messagesByProspect, draftFilter, needsApprovalIdSet]);
 
   const sendingProgressProspects = React.useMemo(() => {
     const activeStatuses = new Set([
@@ -611,9 +659,10 @@ export function OutreachWorkspaceClient({
       "bounced",
     ]);
     return prospects.filter((p) => {
+      const msgs = messagesByProspect[p.id] ?? [];
+      if (p.channel === "call" && msgs.length === 0) return false;
       if (p.channel === "call" && p.status === "call_list") return false;
       if (activeStatuses.has(p.status)) return true;
-      const msgs = messagesByProspect[p.id] ?? [];
       return msgs.some(
         (m) => m.status === "queued" || m.status === "sent" || m.status === "failed",
       );
@@ -625,11 +674,18 @@ export function OutreachWorkspaceClient({
     radiusKm !== campaign.radiusKm ||
     JSON.stringify(keywords) !== JSON.stringify(campaign.keywords);
 
+  const parsedFollowUpGapDays = followUpGapDaysInput.trim()
+    ? Number(followUpGapDaysInput.trim())
+    : NaN;
+  const parsedDailySendCap = dailySendCapInput.trim()
+    ? Number(dailySendCapInput.trim())
+    : NaN;
+
   const pitchDirty =
     offerPitch.trim() !== campaign.offerPitch.trim() ||
     followUpCount !== campaign.followUpCount ||
-    followUpGapDays !== campaign.followUpGapDays ||
-    dailySendCap !== campaign.dailySendCap;
+    followUpGapDaysInput.trim() !== String(campaign.followUpGapDays) ||
+    dailySendCapInput.trim() !== String(campaign.dailySendCap);
 
   const campaignMeta = CAMPAIGN_STATUS_META[campaign.status] ?? {
     label: campaign.status,
@@ -655,9 +711,6 @@ export function OutreachWorkspaceClient({
   function applyPresetQuickFill(preset: OutreachPreset) {
     setKeywords([...preset.keywords]);
     setRadiusKm(preset.defaultRadiusKm);
-    if (!offerPitch.trim()) {
-      setOfferPitch(preset.starterOfferPitch);
-    }
     toast.success(`Loaded "${preset.shortLabel}" keywords.`);
   }
 
@@ -684,6 +737,8 @@ export function OutreachWorkspaceClient({
       setKeywordDraft("");
       toast.success("Search settings saved.");
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not save search settings."));
     } finally {
       setSavingSearch(false);
     }
@@ -724,6 +779,8 @@ export function OutreachWorkspaceClient({
         `Found ${res.discovered} businesses (${res.newCount} new). Enriched ${res.enriched} sites: ${res.emailReady} email-ready, ${res.callList} for Call List.`,
       );
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Business discovery failed."));
     } finally {
       setDiscovering(false);
     }
@@ -768,6 +825,8 @@ export function OutreachWorkspaceClient({
       setCheckedIds(new Set());
       toast.success(`Skipped ${res.changed} prospect${res.changed === 1 ? "" : "s"}.`);
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not skip selected prospects."));
     } finally {
       setBulkBusy(false);
     }
@@ -790,6 +849,8 @@ export function OutreachWorkspaceClient({
         mode === "skip" ? `Skipped ${p.businessName}.` : `Restored ${p.businessName}.`,
       );
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not update prospect."));
     } finally {
       setBusyProspectId(null);
     }
@@ -811,12 +872,16 @@ export function OutreachWorkspaceClient({
         toast.error(res.error);
         return;
       }
-      toast.success(
-        channel === "call"
-          ? `Moved ${p.businessName} to Call List.`
-          : `Moved ${p.businessName} to Email outreach.`,
-      );
+      if (res.changed > 0) {
+        toast.success(
+          channel === "call"
+            ? `Moved ${p.businessName} to Call List.`
+            : `Moved ${p.businessName} to Email outreach.`,
+        );
+      }
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not switch outreach channel."));
     } finally {
       setBusyProspectId(null);
     }
@@ -839,24 +904,98 @@ export function OutreachWorkspaceClient({
       setEmailInputVal("");
       toast.success("Contact email updated.");
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not update contact email."));
     } finally {
       setBusyProspectId(null);
     }
   }
 
-  async function handleDraftSelected(explicitIds?: number[]) {
-    const ids = explicitIds ?? [...checkedIds];
-    if (ids.length === 0 && selectedStatusCount === 0) {
+  function validatePitchNumbers(): { gap: number; cap: number } | null {
+    if (
+      !Number.isInteger(parsedFollowUpGapDays) ||
+      parsedFollowUpGapDays < 2 ||
+      parsedFollowUpGapDays > 14
+    ) {
+      toast.error("Enter a follow-up gap between 2 and 14 business days.");
+      return null;
+    }
+    if (
+      !Number.isInteger(parsedDailySendCap) ||
+      parsedDailySendCap < 1 ||
+      parsedDailySendCap > 30
+    ) {
+      toast.error("Enter a daily send cap between 1 and 30.");
+      return null;
+    }
+    return { gap: parsedFollowUpGapDays, cap: parsedDailySendCap };
+  }
+
+  async function flushPitchAndCadenceIfDirty(): Promise<boolean> {
+    if (!pitchDirty) return true;
+    const nums = validatePitchNumbers();
+    if (!nums) return false;
+    const saveRes = await updateOutreachCampaignAction(campaign.id, {
+      offerPitch,
+      followUpCount,
+      followUpGapDays: nums.gap,
+      dailySendCap: nums.cap,
+    });
+    if (!saveRes.ok) {
+      toast.error(saveRes.error);
+      return false;
+    }
+    return true;
+  }
+
+  async function flushDirtyEditsForProspects(
+    targetProspects: readonly OutreachWorkspaceProspect[],
+  ): Promise<boolean> {
+    const dirtyItems: {
+      msg: OutreachWorkspaceMessage;
+      edit: { subject: string; bodyText: string };
+    }[] = [];
+
+    for (const p of targetProspects) {
+      const msgs = messagesByProspect[p.id] ?? [];
+      for (const msg of msgs) {
+        if (!isMessageEditable(p, msg)) continue;
+        const edit = draftEdits[msg.id];
+        if (
+          edit &&
+          (edit.subject !== msg.subject || edit.bodyText !== msg.bodyText)
+        ) {
+          dirtyItems.push({ msg, edit });
+        }
+      }
+    }
+
+    for (const { msg, edit } of dirtyItems) {
+      const saveRes = await saveMessageDraftAction(campaign.id, msg.id, edit);
+      if (!saveRes.ok) {
+        toast.error(saveRes.error);
+        return false;
+      }
+      setDraftEdits((prev) => {
+        const next = { ...prev };
+        delete next[msg.id];
+        return next;
+      });
+    }
+
+    return true;
+  }
+
+  async function handleDraftSelected(ids: number[]) {
+    if (ids.length === 0) {
       toast.error("Select at least one email-ready business first.");
       return;
     }
 
     setDraftingBulk(true);
     try {
-      const res = await draftSelectedProspectsAction(
-        campaign.id,
-        ids.length > 0 ? ids : undefined,
-      );
+      if (!(await flushPitchAndCadenceIfDirty())) return;
+      const res = await draftSelectedProspectsAction(campaign.id, ids);
       if (!res.ok) {
         toast.error(res.error);
         return;
@@ -876,6 +1015,8 @@ export function OutreachWorkspaceClient({
         toast.warning(`${res.errors.length} prospect(s) could not be drafted: ${res.errors[0]}`);
       }
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not draft outreach emails."));
     } finally {
       setDraftingBulk(false);
     }
@@ -883,13 +1024,15 @@ export function OutreachWorkspaceClient({
 
   // ── Handlers: Pitch, Draft Review & Approval ─────────────────────────────
   async function handleSavePitchAndCadence() {
+    const nums = validatePitchNumbers();
+    if (!nums) return;
     setSavingPitch(true);
     try {
       const res = await updateOutreachCampaignAction(campaign.id, {
         offerPitch,
         followUpCount,
-        followUpGapDays,
-        dailySendCap,
+        followUpGapDays: nums.gap,
+        dailySendCap: nums.cap,
       });
       if (!res.ok) {
         toast.error(res.error);
@@ -897,6 +1040,8 @@ export function OutreachWorkspaceClient({
       }
       toast.success("Pitch and cadence settings saved.");
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not save pitch and cadence settings."));
     } finally {
       setSavingPitch(false);
     }
@@ -932,6 +1077,8 @@ export function OutreachWorkspaceClient({
           : "Draft updated.",
       );
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not save draft edits."));
     } finally {
       setSavingMessageId(null);
     }
@@ -940,6 +1087,7 @@ export function OutreachWorkspaceClient({
   async function handleRegenerateProspect(p: OutreachWorkspaceProspect) {
     setRegeneratingId(p.id);
     try {
+      if (!(await flushPitchAndCadenceIfDirty())) return;
       const res = await regenerateProspectDraftAction(campaign.id, p.id);
       if (!res.ok) {
         toast.error(res.error);
@@ -954,6 +1102,8 @@ export function OutreachWorkspaceClient({
       setExpandedDraftIds((prev) => new Set(prev).add(p.id));
       toast.success(`Regenerated ${res.steps} email step${res.steps === 1 ? "" : "s"} for ${p.businessName}.`);
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not regenerate email drafts."));
     } finally {
       setRegeneratingId(null);
     }
@@ -962,6 +1112,8 @@ export function OutreachWorkspaceClient({
   async function handleApproveProspect(p: OutreachWorkspaceProspect) {
     setApprovingId(p.id);
     try {
+      const flushed = await flushDirtyEditsForProspects([p]);
+      if (!flushed) return;
       const res = await approveProspectAction(campaign.id, p.id);
       if (!res.ok) {
         toast.error(res.error);
@@ -969,23 +1121,45 @@ export function OutreachWorkspaceClient({
       }
       toast.success(`Approved and queued emails for ${p.businessName}.`);
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not approve prospect drafts."));
     } finally {
       setApprovingId(null);
     }
   }
 
   async function handleApproveAllDrafted() {
+    if (needsApprovalProspects.length === 0) return;
     setApprovingAll(true);
     try {
+      const flushed = await flushDirtyEditsForProspects(needsApprovalProspects);
+      if (!flushed) return;
+
       const res = await approveAllDraftedAction(campaign.id);
       if (!res.ok) {
         toast.error(res.error);
         return;
       }
+
+      let extraApproved = 0;
+      let extraSkipped = 0;
+      const nonDraftedNeedsApproval = needsApprovalProspects.filter(
+        (p) => p.status !== "drafted",
+      );
+      for (const p of nonDraftedNeedsApproval) {
+        const r = await approveProspectAction(campaign.id, p.id);
+        if (r.ok) extraApproved++;
+        else extraSkipped++;
+      }
+
+      const totalApproved = res.approved + extraApproved;
+      const totalSkipped = res.skipped + extraSkipped;
       toast.success(
-        `Approved ${res.approved} prospect${res.approved === 1 ? "" : "s"}${res.skipped > 0 ? ` (${res.skipped} skipped)` : ""}.`,
+        `Approved ${totalApproved} prospect${totalApproved === 1 ? "" : "s"}${totalSkipped > 0 ? ` (${totalSkipped} skipped)` : ""}.`,
       );
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not approve drafted emails."));
     } finally {
       setApprovingAll(false);
     }
@@ -1017,6 +1191,8 @@ export function OutreachWorkspaceClient({
             : "Campaign marked complete.";
       toast.success(label);
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not update campaign sending status."));
     } finally {
       setStatusBusy(false);
     }
@@ -1034,6 +1210,8 @@ export function OutreachWorkspaceClient({
         `${p.businessName} marked replied, follow-ups stopped, and promoted to Corporate & B2B.`,
       );
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not mark prospect as replied."));
     } finally {
       setReplyingId(null);
     }
@@ -1042,6 +1220,30 @@ export function OutreachWorkspaceClient({
   async function handlePromoteProspect(p: OutreachWorkspaceProspect) {
     setPromotingId(p.id);
     try {
+      const pendingCallEdit = callEdits[p.id];
+      const serverCallStatus = ((p.callStatus as OutreachCallStatus | null) ??
+        "to_call") as OutreachCallStatus;
+      if (
+        pendingCallEdit &&
+        (pendingCallEdit.callStatus !== serverCallStatus ||
+          pendingCallEdit.callNotes !== p.callNotes)
+      ) {
+        const saveRes = await updateCallProspectAction(
+          campaign.id,
+          p.id,
+          pendingCallEdit,
+        );
+        if (!saveRes.ok) {
+          toast.error(saveRes.error);
+          return;
+        }
+        setCallEdits((prev) => {
+          const next = { ...prev };
+          delete next[p.id];
+          return next;
+        });
+      }
+
       const res = await promoteProspectAction(campaign.id, p.id);
       if (!res.ok) {
         toast.error(res.error);
@@ -1053,6 +1255,8 @@ export function OutreachWorkspaceClient({
           : `${p.businessName} is linked to Corporate & B2B CRM.`,
       );
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not promote prospect to Corporate & B2B CRM."));
     } finally {
       setPromotingId(null);
     }
@@ -1083,6 +1287,8 @@ export function OutreachWorkspaceClient({
       }
       toast.success(`${p.businessName} added to Do-Not-Contact.`);
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not add prospect to Do-Not-Contact."));
     } finally {
       setSuppressingId(null);
     }
@@ -1112,6 +1318,8 @@ export function OutreachWorkspaceClient({
       });
       toast.success(`Saved call notes for ${p.businessName}.`);
       router.refresh();
+    } catch (err) {
+      toast.error(clientError(err, "Could not save call notes."));
     } finally {
       setSavingCallId(null);
     }
@@ -1205,7 +1413,7 @@ export function OutreachWorkspaceClient({
         </Card>
         <Card className="ch-kpi">
           <CardLabel style={{ marginBottom: 4 }}>Drafts &amp; queue</CardLabel>
-          <CardValue style={{ fontSize: 28 }}>{draftedProspects.length}</CardValue>
+          <CardValue style={{ fontSize: 28 }}>{needsApprovalProspects.length}</CardValue>
           <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 4 }}>
             {approvedProspects.length} approved · {sendingOrSentCount} contacted
           </div>
@@ -1241,7 +1449,7 @@ export function OutreachWorkspaceClient({
           </TabsTrigger>
           <TabsTrigger value="draft">
             <Sparkles size={15} />
-            2. Draft &amp; Approve ({draftedProspects.length + approvedProspects.length})
+            2. Draft &amp; Approve ({needsApprovalProspects.length + approvedProspects.length})
           </TabsTrigger>
           <TabsTrigger value="sending">
             <Send size={15} />
@@ -1568,12 +1776,11 @@ export function OutreachWorkspaceClient({
                 <Button
                   size="sm"
                   loading={draftingBulk}
-                  disabled={checkedIds.size === 0 && selectedStatusCount === 0}
-                  onClick={() => handleDraftSelected()}
+                  disabled={checkedIds.size === 0}
+                  onClick={() => handleDraftSelected([...checkedIds])}
                   style={{ minHeight: 36 }}
                 >
-                  <Sparkles size={13} /> Draft emails for selected (
-                  {checkedIds.size > 0 ? checkedIds.size : selectedStatusCount})
+                  <Sparkles size={13} /> Draft emails for selected ({checkedIds.size})
                 </Button>
               </div>
             </div>
@@ -1631,7 +1838,8 @@ export function OutreachWorkspaceClient({
                       const mapsHref = safeExternalUrl(p.googleMapsUrl);
                       const summaryOpen = expandedSummaries.has(p.id);
                       const channelLocked = LOCKED_CHANNEL_STATUSES.has(p.status);
-                      const emailLocked = LOCKED_EMAIL_STATUSES.has(p.status);
+                      const emailLocked =
+                        LOCKED_EMAIL_STATUSES.has(p.status) || p.lastContactedAt != null;
                       const isEditingEmail = editingEmailId === p.id;
                       const isBusy = busyProspectId === p.id;
 
@@ -1725,7 +1933,14 @@ export function OutreachWorkspaceClient({
                               </div>
 
                               {p.siteSummary && (
-                                <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.45 }}>
+                                <div
+                                  style={{
+                                    fontSize: 12.5,
+                                    color: "var(--text-secondary)",
+                                    lineHeight: 1.45,
+                                    whiteSpace: "normal",
+                                  }}
+                                >
                                   <span>
                                     {summaryOpen || p.siteSummary.length <= 150
                                       ? p.siteSummary
@@ -2042,8 +2257,8 @@ export function OutreachWorkspaceClient({
                     type="number"
                     min={2}
                     max={14}
-                    value={followUpGapDays}
-                    onChange={(e) => setFollowUpGapDays(Number(e.target.value))}
+                    value={followUpGapDaysInput}
+                    onChange={(e) => setFollowUpGapDaysInput(e.target.value)}
                     style={{ padding: "8px 12px", minHeight: 38, fontSize: 13.5 }}
                   />
                 </div>
@@ -2054,8 +2269,8 @@ export function OutreachWorkspaceClient({
                     type="number"
                     min={1}
                     max={30}
-                    value={dailySendCap}
-                    onChange={(e) => setDailySendCap(Number(e.target.value))}
+                    value={dailySendCapInput}
+                    onChange={(e) => setDailySendCapInput(e.target.value)}
                     style={{ padding: "8px 12px", minHeight: 38, fontSize: 13.5 }}
                   />
                 </div>
@@ -2080,7 +2295,9 @@ export function OutreachWorkspaceClient({
                     <Button
                       variant="secondary"
                       loading={draftingBulk}
-                      onClick={() => handleDraftSelected([])}
+                      onClick={() =>
+                        handleDraftSelected(eligibleSelectedProspects.map((p) => p.id))
+                      }
                     >
                       <Sparkles size={14} /> Draft for {selectedStatusCount} selected
                     </Button>
@@ -2117,7 +2334,7 @@ export function OutreachWorkspaceClient({
                   style={pillButtonStyle(draftFilter === "needs_approval")}
                   onClick={() => setDraftFilter("needs_approval")}
                 >
-                  Awaiting approval ({draftedProspects.length})
+                  Awaiting approval ({needsApprovalProspects.length})
                 </button>
                 <button
                   type="button"
@@ -2139,12 +2356,12 @@ export function OutreachWorkspaceClient({
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={draftedProspects.length === 0}
+                  disabled={needsApprovalProspects.length === 0}
                   loading={approvingAll}
                   onClick={handleApproveAllDrafted}
                   style={{ minHeight: 36 }}
                 >
-                  <CheckCheck size={14} /> Approve all drafted ({draftedProspects.length})
+                  <CheckCheck size={14} /> Approve all drafted ({needsApprovalProspects.length})
                 </Button>
                 {campaign.status === "active" ? (
                   <Button
@@ -2189,7 +2406,9 @@ export function OutreachWorkspaceClient({
                   selectedStatusCount > 0 ? (
                     <Button
                       loading={draftingBulk}
-                      onClick={() => handleDraftSelected([])}
+                      onClick={() =>
+                        handleDraftSelected(eligibleSelectedProspects.map((p) => p.id))
+                      }
                     >
                       <Sparkles size={14} /> Draft for {selectedStatusCount} selected
                     </Button>
@@ -2213,7 +2432,12 @@ export function OutreachWorkspaceClient({
                     label: p.status,
                     tone: "neutral" as const,
                   };
-                  const canMutate = !LOCKED_CHANNEL_STATUSES.has(p.status);
+                  const canRegenerate =
+                    !LOCKED_CHANNEL_STATUSES.has(p.status) && !p.isSuppressed;
+                  const canApprove =
+                    hasDraftSteps &&
+                    !p.isSuppressed &&
+                    !APPROVE_BLOCKED_STATUSES.has(p.status);
                   const isBusyRegen = regeneratingId === p.id;
                   const isBusyApprove = approvingId === p.id;
                   const isBusySkip = busyProspectId === p.id;
@@ -2299,7 +2523,7 @@ export function OutreachWorkspaceClient({
                         </button>
 
                         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                          {canMutate && (
+                          {canRegenerate && (
                             <Button
                               variant="ghost"
                               size="sm"
@@ -2319,7 +2543,7 @@ export function OutreachWorkspaceClient({
                               Skip
                             </Button>
                           )}
-                          {hasDraftSteps && canMutate && !p.isSuppressed && (
+                          {canApprove && (
                             <Button
                               size="sm"
                               loading={isBusyApprove}
@@ -2340,15 +2564,15 @@ export function OutreachWorkspaceClient({
                             </p>
                           ) : (
                             msgs.map((msg) => {
-                              const edit = draftEdits[msg.id];
+                              const isEditable = isMessageEditable(p, msg);
+                              const edit = isEditable ? draftEdits[msg.id] : undefined;
                               const currentSubject = edit?.subject ?? msg.subject;
                               const currentBody = edit?.bodyText ?? msg.bodyText;
                               const isDirty =
+                                isEditable &&
                                 edit != null &&
                                 (edit.subject !== msg.subject ||
                                   edit.bodyText !== msg.bodyText);
-                              const isEditable =
-                                msg.status !== "sent" && msg.status !== "cancelled";
                               const mMeta = MESSAGE_STATUS_META[msg.status] ?? {
                                 label: msg.status,
                                 tone: "neutral" as const,
@@ -2415,7 +2639,7 @@ export function OutreachWorkspaceClient({
                                           ...prev,
                                           [msg.id]: {
                                             subject: e.target.value,
-                                            bodyText: currentBody,
+                                            bodyText: prev[msg.id]?.bodyText ?? msg.bodyText,
                                           },
                                         }))
                                       }
@@ -2437,7 +2661,7 @@ export function OutreachWorkspaceClient({
                                         setDraftEdits((prev) => ({
                                           ...prev,
                                           [msg.id]: {
-                                            subject: currentSubject,
+                                            subject: prev[msg.id]?.subject ?? msg.subject,
                                             bodyText: e.target.value,
                                           },
                                         }))
@@ -2934,7 +3158,19 @@ export function OutreachWorkspaceClient({
                           <tr key={p.id}>
                             <td style={{ minWidth: 210 }}>
                               <div className="dt-cell">
-                                <span className="dt-title">{p.businessName}</span>
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    flexWrap: "wrap",
+                                  }}
+                                >
+                                  <span className="dt-title">{p.businessName}</span>
+                                  {p.isSuppressed && (
+                                    <Badge tone="danger">Suppressed</Badge>
+                                  )}
+                                </div>
                                 <div className="dt-meta">
                                   {p.category && <span>{p.category}</span>}
                                   {p.distanceKm != null && (
@@ -3037,7 +3273,7 @@ export function OutreachWorkspaceClient({
                                     ...prev,
                                     [p.id]: {
                                       callStatus: e.target.value as OutreachCallStatus,
-                                      callNotes: currentNotes,
+                                      callNotes: prev[p.id]?.callNotes ?? p.callNotes,
                                     },
                                   }))
                                 }
@@ -3060,7 +3296,10 @@ export function OutreachWorkspaceClient({
                                   setCallEdits((prev) => ({
                                     ...prev,
                                     [p.id]: {
-                                      callStatus: currentStatus,
+                                      callStatus:
+                                        prev[p.id]?.callStatus ??
+                                        ((p.callStatus as OutreachCallStatus | null) ??
+                                          "to_call"),
                                       callNotes: e.target.value,
                                     },
                                   }))
