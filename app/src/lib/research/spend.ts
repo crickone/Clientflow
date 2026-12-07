@@ -55,10 +55,17 @@ export class ResearchCapError extends Error {
  *     it's free (an unrelated Places-spend cap must never block a €0 call),
  *     and a 0-cent record can never push a tenant over any cap regardless.
  */
-export const UNIT_COST_CENTS: { geocode: number; nearby: number; details: number; adlib: number } = {
+export const UNIT_COST_CENTS: {
+  geocode: number;
+  nearby: number;
+  details: number;
+  textSearch: number;
+  adlib: number;
+} = {
   geocode: 1,
   nearby: 3,
   details: 2,
+  textSearch: 4,
   adlib: 0,
 };
 

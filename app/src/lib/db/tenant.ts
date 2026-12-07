@@ -3769,5 +3769,91 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     CREATE INDEX IF NOT EXISTS idx_adonis_actions_status_prio ON adonis_actions(status, priority, created_at);
     CREATE INDEX IF NOT EXISTS idx_adonis_actions_domain_dedupe ON adonis_actions(domain, dedupe_key);
     CREATE INDEX IF NOT EXISTS idx_adonis_actions_target_exec ON adonis_actions(target_type, target_id, executed_at);
+
+    CREATE TABLE IF NOT EXISTS outreach_campaigns (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      location_query TEXT NOT NULL,
+      lat REAL,
+      lng REAL,
+      radius_km INTEGER NOT NULL DEFAULT 15,
+      keywords_json TEXT NOT NULL DEFAULT '[]',
+      offer_pitch TEXT NOT NULL DEFAULT '',
+      follow_up_count INTEGER NOT NULL DEFAULT 2,
+      follow_up_gap_days INTEGER NOT NULL DEFAULT 4,
+      daily_send_cap INTEGER NOT NULL DEFAULT 15,
+      status TEXT NOT NULL DEFAULT 'draft',
+      consecutive_failures INTEGER NOT NULL DEFAULT 0,
+      pause_reason TEXT,
+      pipeline_id INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS outreach_prospects (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      campaign_id INTEGER NOT NULL REFERENCES outreach_campaigns(id) ON DELETE CASCADE,
+      place_id TEXT NOT NULL,
+      business_name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT '',
+      address TEXT NOT NULL DEFAULT '',
+      distance_km REAL,
+      rating REAL,
+      review_count INTEGER,
+      phone TEXT,
+      website_url TEXT,
+      website_domain TEXT,
+      google_maps_url TEXT,
+      email TEXT,
+      email_candidates_json TEXT NOT NULL DEFAULT '[]',
+      contact_page_url TEXT,
+      social_links_json TEXT NOT NULL DEFAULT '{}',
+      site_summary TEXT NOT NULL DEFAULT '',
+      enrich_status TEXT NOT NULL DEFAULT 'pending',
+      enrich_error TEXT,
+      channel TEXT NOT NULL DEFAULT 'email',
+      status TEXT NOT NULL DEFAULT 'discovered',
+      call_status TEXT,
+      call_notes TEXT NOT NULL DEFAULT '',
+      promoted_lead_id INTEGER,
+      last_contacted_at INTEGER,
+      replied_at INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_outreach_prospects_campaign_place ON outreach_prospects(campaign_id, place_id);
+    CREATE INDEX IF NOT EXISTS idx_outreach_prospects_campaign_status ON outreach_prospects(campaign_id, status);
+    CREATE INDEX IF NOT EXISTS idx_outreach_prospects_domain ON outreach_prospects(website_domain);
+    CREATE INDEX IF NOT EXISTS idx_outreach_prospects_place ON outreach_prospects(place_id);
+
+    CREATE TABLE IF NOT EXISTS outreach_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      campaign_id INTEGER NOT NULL REFERENCES outreach_campaigns(id) ON DELETE CASCADE,
+      prospect_id INTEGER NOT NULL REFERENCES outreach_prospects(id) ON DELETE CASCADE,
+      step INTEGER NOT NULL,
+      subject TEXT NOT NULL,
+      body_text TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft',
+      scheduled_for INTEGER,
+      sent_at INTEGER,
+      provider_message_id TEXT,
+      thread_key TEXT,
+      error TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_outreach_messages_prospect_step ON outreach_messages(prospect_id, step);
+    CREATE INDEX IF NOT EXISTS idx_outreach_messages_status_sched ON outreach_messages(status, scheduled_for);
+
+    CREATE TABLE IF NOT EXISTS outreach_suppressions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT,
+      domain TEXT,
+      reason TEXT NOT NULL,
+      source_prospect_id INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_outreach_suppressions_email ON outreach_suppressions(email);
+    CREATE INDEX IF NOT EXISTS idx_outreach_suppressions_domain ON outreach_suppressions(domain);
   `);
 }

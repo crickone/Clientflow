@@ -4296,3 +4296,115 @@ export const adonisActions = sqliteTable(
 
 export type AdonisAction = typeof adonisActions.$inferSelect;
 export type NewAdonisAction = typeof adonisActions.$inferInsert;
+
+export const outreachCampaigns = sqliteTable("outreach_campaigns", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  locationQuery: text("location_query").notNull(),
+  lat: real("lat"),
+  lng: real("lng"),
+  radiusKm: integer("radius_km").notNull().default(15),
+  keywordsJson: text("keywords_json").notNull().default("[]"),
+  offerPitch: text("offer_pitch").notNull().default(""),
+  followUpCount: integer("follow_up_count").notNull().default(2),
+  followUpGapDays: integer("follow_up_gap_days").notNull().default(4),
+  dailySendCap: integer("daily_send_cap").notNull().default(15),
+  status: text("status").notNull().default("draft"), // draft | active | paused | complete
+  consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+  pauseReason: text("pause_reason"),
+  pipelineId: integer("pipeline_id"),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const outreachProspects = sqliteTable(
+  "outreach_prospects",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    campaignId: integer("campaign_id")
+      .notNull()
+      .references(() => outreachCampaigns.id, { onDelete: "cascade" }),
+    placeId: text("place_id").notNull(),
+    businessName: text("business_name").notNull(),
+    category: text("category").notNull().default(""),
+    address: text("address").notNull().default(""),
+    distanceKm: real("distance_km"),
+    rating: real("rating"),
+    reviewCount: integer("review_count"),
+    phone: text("phone"),
+    websiteUrl: text("website_url"),
+    websiteDomain: text("website_domain"),
+    googleMapsUrl: text("google_maps_url"),
+    email: text("email"),
+    emailCandidatesJson: text("email_candidates_json").notNull().default("[]"),
+    contactPageUrl: text("contact_page_url"),
+    socialLinksJson: text("social_links_json").notNull().default("{}"),
+    siteSummary: text("site_summary").notNull().default(""),
+    enrichStatus: text("enrich_status").notNull().default("pending"), // pending | enriched | no_email | failed
+    enrichError: text("enrich_error"),
+    channel: text("channel").notNull().default("email"), // email | call
+    status: text("status").notNull().default("discovered"),
+    callStatus: text("call_status"), // to_call | left_message | spoke | interested | not_interested
+    callNotes: text("call_notes").notNull().default(""),
+    promotedLeadId: integer("promoted_lead_id"),
+    lastContactedAt: integer("last_contacted_at"),
+    repliedAt: integer("replied_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => ({
+    campaignPlaceUnique: uniqueIndex("uq_outreach_prospects_campaign_place").on(t.campaignId, t.placeId),
+    campaignStatusIdx: index("idx_outreach_prospects_campaign_status").on(t.campaignId, t.status),
+    domainIdx: index("idx_outreach_prospects_domain").on(t.websiteDomain),
+    placeIdx: index("idx_outreach_prospects_place").on(t.placeId),
+  }),
+);
+
+export const outreachMessages = sqliteTable(
+  "outreach_messages",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    campaignId: integer("campaign_id")
+      .notNull()
+      .references(() => outreachCampaigns.id, { onDelete: "cascade" }),
+    prospectId: integer("prospect_id")
+      .notNull()
+      .references(() => outreachProspects.id, { onDelete: "cascade" }),
+    step: integer("step").notNull(), // 1 | 2 | 3
+    subject: text("subject").notNull(),
+    bodyText: text("body_text").notNull(),
+    status: text("status").notNull().default("draft"), // draft | approved | queued | sent | cancelled | failed
+    scheduledFor: integer("scheduled_for"),
+    sentAt: integer("sent_at"),
+    providerMessageId: text("provider_message_id"),
+    threadKey: text("thread_key"),
+    error: text("error"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => ({
+    prospectStepUnique: uniqueIndex("uq_outreach_messages_prospect_step").on(t.prospectId, t.step),
+    statusSchedIdx: index("idx_outreach_messages_status_sched").on(t.status, t.scheduledFor),
+  }),
+);
+
+export const outreachSuppressions = sqliteTable(
+  "outreach_suppressions",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    email: text("email"),
+    domain: text("domain"),
+    reason: text("reason").notNull(), // unsubscribed | replied_no | bounced | manual
+    sourceProspectId: integer("source_prospect_id"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => ({
+    emailIdx: index("idx_outreach_suppressions_email").on(t.email),
+    domainIdx: index("idx_outreach_suppressions_domain").on(t.domain),
+  }),
+);
+
+export type OutreachCampaign = typeof outreachCampaigns.$inferSelect;
+export type OutreachProspect = typeof outreachProspects.$inferSelect;
+export type OutreachMessage = typeof outreachMessages.$inferSelect;
+export type OutreachSuppression = typeof outreachSuppressions.$inferSelect;
