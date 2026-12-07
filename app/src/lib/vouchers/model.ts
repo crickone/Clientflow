@@ -69,6 +69,7 @@ export const DELIVERY_HOUR = 9;
 
 export type VoucherKind = "amount" | "treatment";
 export type DeliverTo = "buyer" | "recipient";
+export type VoucherStoreTheme = "default" | "christmas";
 
 // ---- store settings ------------------------------------------------------------
 
@@ -85,6 +86,8 @@ export interface VoucherStoreSettings {
   expiryYears: number;
   /** Where "Book with this voucher" goes. Blank means the business's phone. */
   bookUrl: string;
+  /** Optional seasonal storefront look ("default" uses the site's standard chrome; "christmas" adds evergreen & brass holiday styling + festive cards). */
+  theme?: VoucherStoreTheme;
 }
 
 export const DEFAULT_STORE_SETTINGS: VoucherStoreSettings = {
@@ -97,6 +100,7 @@ export const DEFAULT_STORE_SETTINGS: VoucherStoreSettings = {
   intro: "",
   expiryYears: MIN_EXPIRY_YEARS,
   bookUrl: "",
+  theme: "default",
 };
 
 const isWholeEuro = (n: unknown): n is number =>
@@ -134,6 +138,7 @@ export function parseStoreSettings(raw: unknown): VoucherStoreSettings {
     intro: typeof r.intro === "string" ? r.intro.trim().slice(0, MAX_INTRO) : "",
     expiryYears: Math.min(MAX_EXPIRY_YEARS, Math.max(MIN_EXPIRY_YEARS, years)),
     bookUrl: typeof r.bookUrl === "string" && /^https?:\/\/\S+$/.test(r.bookUrl.trim()) ? r.bookUrl.trim() : "",
+    theme: r.theme === "christmas" ? "christmas" : "default",
   };
 }
 
@@ -201,6 +206,7 @@ export function validateStoreSettings(input: VoucherStoreSettings): Checked<Vouc
       intro,
       expiryYears: draft.expiryYears,
       bookUrl,
+      theme: draft.theme === "christmas" ? "christmas" : "default",
     },
   };
 }
@@ -534,6 +540,65 @@ export function colourways(palette: readonly string[]): Colourway[] {
     });
   }
   return out;
+}
+
+export const CHRISTMAS_COLOURWAYS: readonly Colourway[] = [
+  {
+    id: "xmas-pine",
+    name: "Winter Pine",
+    base: "#152b22",
+    base2: "#0b1913",
+    foil: ["#e8c98a", "#c8a35f", "#7a9a7e"],
+    ink: "#fbf6ec",
+  },
+  {
+    id: "xmas-berry",
+    name: "Mulled Berry",
+    base: "#5e1725",
+    base2: "#380c15",
+    foil: ["#f0d290", "#d4a45a", "#e6a4a4"],
+    ink: "#fdf6f2",
+  },
+  {
+    id: "xmas-frost",
+    name: "Champagne Frost",
+    base: "#f5efe1",
+    base2: "#e6d8be",
+    foil: ["#c9a462", "#ffffff", "#d8be89"],
+    ink: "#172b22",
+  },
+  {
+    id: "xmas-night",
+    name: "Starlight Night",
+    base: "#121b2b",
+    base2: "#090e18",
+    foil: ["#e8c98a", "#dfe5f0", "#95b2d6"],
+    ink: "#f7f3ea",
+  },
+];
+
+/** True when a colourway id belongs to the festive Christmas foil collection. */
+export function isChristmasColourwayId(id: string | null | undefined): boolean {
+  return Boolean(id && id.startsWith("xmas-"));
+}
+
+/** Store colourways for the chosen seasonal theme (Christmas edition or standard brand palette). */
+export function colourwaysForStore(palette: readonly string[], theme: VoucherStoreTheme = "default"): Colourway[] {
+  return theme === "christmas" ? CHRISTMAS_COLOURWAYS.map((c) => ({ ...c, foil: [...c.foil] as [string, string, string] })) : colourways(palette);
+}
+
+/**
+ * Returns YYYY-12-25 when `todayIso` falls in the lead-up to Christmas
+ * (1 Nov through 24 Dec inclusive) so the store can offer a one-tap
+ * "Christmas morning (25 Dec)" delivery shortcut; null otherwise.
+ */
+export function nextChristmasDate(todayIso: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(todayIso)) return null;
+  const year = todayIso.slice(0, 4);
+  const start = `${year}-11-01`;
+  const eve = `${year}-12-24`;
+  if (todayIso < start || todayIso > eve) return null;
+  return `${year}-12-25`;
 }
 
 export function findColourway(list: readonly Colourway[], id: string): Colourway | null {

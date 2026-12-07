@@ -100,6 +100,28 @@ export function StoreSettingsForm({ initial, therapies }: { initial: StoreSettin
         <p style={{ margin: "10px 0 0", fontSize: 12, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
           Irish law says gift vouchers last at least 5 years.
         </p>
+        <div style={{ marginTop: 16 }}>
+          <Label htmlFor="vs-theme">Storefront theme</Label>
+          <select
+            id="vs-theme"
+            value={s.theme ?? "default"}
+            onChange={(e) => set("theme", e.target.value === "christmas" ? "christmas" : "default")}
+            style={{
+              width: "100%",
+              maxWidth: 340,
+              minHeight: 40,
+              padding: "8px 36px 8px 12px",
+              borderRadius: "var(--radius)",
+              border: "1px solid var(--border)",
+              background: "var(--surface-2)",
+              color: "var(--text-primary)",
+              fontSize: 14,
+            }}
+          >
+            <option value="default">Standard (brand colours)</option>
+            <option value="christmas">Christmas edition (Winter Pine &amp; Gold)</option>
+          </select>
+        </div>
       </Card>
 
       <div style={{ display: "flex", justifyContent: "flex-end" }}>

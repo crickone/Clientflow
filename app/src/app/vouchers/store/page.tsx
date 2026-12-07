@@ -77,6 +77,7 @@ export default async function VoucherStorePage() {
           intro: settings.intro,
           expiryYears: settings.expiryYears,
           bookUrl: settings.bookUrl,
+          theme: settings.theme ?? "default",
         }}
         therapies={therapies}
       />
