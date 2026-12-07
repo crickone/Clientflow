@@ -56,9 +56,9 @@ const OUTREACH_DRAFT_SCHEMA = {
 } as const;
 
 const PLACEHOLDER_PATTERNS: readonly RegExp[] = [
-  /\[(?:your|my|insert|business|company|studio|club|gym|clinic|sender|owner|contact|phone|number|email|website|site|link|url|name|first\s*name|last\s*name|title|role|city|town|location|address|date|time|day|offer|price|discount|x+)[^\]]{0,40}\]/i,
+  /\[(?:your|my|insert|business|company|studio|club|gym|clinic|sender|owner|contact|recipient(?:\s+name)?|prospect(?:\s+name)?|team(?:\s+name)?|signature|booking\s+link|tbd|phone|number|email|website|site|link|url|name|first\s*name|last\s*name|title|role|city|town|location|address|date|time|day|offer|price|discount|x+)[^\]]{0,40}\]/i,
   /\{\{[^}]{1,60}\}\}/,
-  /<(?:your|my|insert|business|company|studio|sender|owner|name|phone|email|link|url)[^>]{0,40}>/i,
+  /<(?:your|my|insert|business|company|studio|sender|owner|recipient|prospect|team|signature|name|phone|email|link|url)[^>]{0,40}>/i,
 ];
 
 export type DraftProspectResult =
@@ -101,7 +101,8 @@ function stripCodeFences(raw: string): string {
 function stripEmojis(text: string): string {
   return text
     .replace(/\r\n?/g, "\n")
-    .replace(/[\p{Extended_Pictographic}\uFE0E\uFE0F\u200D]/gu, "")
+    .replace(/[0-9#*]\uFE0F?\u20E3/g, "")
+    .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3\uFE0E\uFE0F\u200D]/gu, "")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/[ \t]+\n/g, "\n")
     .trim();
@@ -332,14 +333,26 @@ function checkProspectDraftable(
   return null;
 }
 
+type InternalDraftResult =
+  | { ok: true; steps: number }
+  | { ok: false; error: string; stateChanged?: boolean };
+
 async function draftProspectInternal(
   campaign: OutreachCampaign,
   prospect: OutreachProspect,
   tenantId: number,
-): Promise<DraftProspectResult> {
+  allowedStatuses?: ReadonlySet<string>,
+): Promise<InternalDraftResult> {
   const ineligibleReason = checkProspectDraftable(campaign.id, prospect);
   if (ineligibleReason) {
     return { ok: false, error: ineligibleReason };
+  }
+  if (allowedStatuses && !allowedStatuses.has(prospect.status)) {
+    return {
+      ok: false,
+      error: `Prospect status changed to "${prospect.status}".`,
+      stateChanged: true,
+    };
   }
 
   const followUpCount = Math.max(
@@ -376,6 +389,22 @@ async function draftProspectInternal(
       };
     },
   );
+
+  // Re-verify live prospect state after the async AI call so a mid-flight
+  // skip, suppression, reply, deletion, or promotion is never overwritten.
+  const freshAfterAi = getOutreachProspect(prospect.id);
+  if (
+    !freshAfterAi ||
+    freshAfterAi.campaignId !== campaign.id ||
+    (allowedStatuses && !allowedStatuses.has(freshAfterAi.status)) ||
+    checkProspectDraftable(campaign.id, freshAfterAi) !== null
+  ) {
+    return {
+      ok: false,
+      error: "Prospect eligibility changed while drafting; draft discarded.",
+      stateChanged: true,
+    };
+  }
 
   if (message.stop_reason === "refusal") {
     return {
@@ -422,7 +451,8 @@ export async function draftEmailsForProspect(
     if (!prospect) {
       return { ok: false, error: "Prospect not found." };
     }
-    return await draftProspectInternal(campaign, prospect, tenantId);
+    const res = await draftProspectInternal(campaign, prospect, tenantId);
+    return res.ok ? { ok: true, steps: res.steps } : { ok: false, error: res.error };
   } catch (err) {
     if (err instanceof AiCapError) {
       return { ok: false, error: err.message };
@@ -450,14 +480,17 @@ export async function draftEmailsForSelectedProspects(
     return { drafted: 0, skipped: 0, errors: ["Outreach campaign not found."] };
   }
 
+  if (opts?.prospectIds !== undefined && opts.prospectIds.length === 0) {
+    return { drafted: 0, skipped: 0, errors: [] };
+  }
+
   const targetStatuses: OutreachProspectStatus[] = opts?.includeDiscovered
     ? ["selected", "discovered"]
     : ["selected"];
+  const targetStatusSet = new Set<string>(targetStatuses);
 
   const idAllowlist =
-    opts?.prospectIds && opts.prospectIds.length > 0
-      ? new Set(opts.prospectIds)
-      : null;
+    opts?.prospectIds !== undefined ? new Set(opts.prospectIds) : null;
 
   const candidates = listOutreachProspects(campaignId, {
     status: targetStatuses,
@@ -485,13 +518,32 @@ export async function draftEmailsForSelectedProspects(
       skipped++;
       return;
     }
+
+    const fresh = getOutreachProspect(prospect.id);
+    if (
+      !fresh ||
+      fresh.campaignId !== campaign.id ||
+      !targetStatusSet.has(fresh.status) ||
+      checkProspectDraftable(campaign.id, fresh) !== null
+    ) {
+      skipped++;
+      return;
+    }
+
     try {
-      const res = await draftProspectInternal(campaign, prospect, tenantId);
+      const res = await draftProspectInternal(
+        campaign,
+        fresh,
+        tenantId,
+        targetStatusSet,
+      );
       if (res.ok) {
         drafted++;
+      } else if (res.stateChanged) {
+        skipped++;
       } else {
         skipped++;
-        errors.push(`${prospect.businessName}: ${res.error}`);
+        errors.push(`${fresh.businessName}: ${res.error}`);
       }
     } catch (err) {
       if (err instanceof AiCapError) {
@@ -505,11 +557,11 @@ export async function draftEmailsForSelectedProspects(
       }
       const message = errorMessage(err);
       console.error(
-        `[outreach/draft] batch draft failed for prospect ${prospect.id}:`,
+        `[outreach/draft] batch draft failed for prospect ${fresh.id}:`,
         err,
       );
       skipped++;
-      errors.push(`${prospect.businessName}: ${message}`);
+      errors.push(`${fresh.businessName}: ${message}`);
     }
   });
 

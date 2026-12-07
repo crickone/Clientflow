@@ -246,8 +246,11 @@ export function upsertVoucherSaleLead(input: VoucherSaleLeadInput): UpsertLeadRe
   const wonStage = stages.find((s) => s.id === wonStageId);
   const note = nz(input.notes);
 
-  const same = findSamePersonLead({ firstName, email: input.email, phone: input.phone });
-  if (same) {
+  const same = findSamePersonLead(
+    { firstName, email: input.email, phone: input.phone },
+    { pipelineIdOrInboxOnly: pipelineId },
+  );
+  if (same && (same.pipelineId === pipelineId || same.inboxOnly)) {
     const id = same.id;
     fillLeadContact(id, { firstName: nz(firstName), lastName: nz(lastName), email: nz(input.email), phone: nz(input.phone) });
     if (same.clientId == null && input.clientId != null) {
@@ -346,8 +349,11 @@ export function upsertCorporateOutreachLead(input: CorporateOutreachLeadInput): 
   const note = nz(input.notes);
   const actor = input.actor ?? "system";
 
-  const same = findSamePersonLead({ firstName, email: input.email, phone: input.phone });
-  if (same) {
+  const same = findSamePersonLead(
+    { firstName, email: input.email, phone: input.phone },
+    { pipelineIdOrInboxOnly: pipelineId },
+  );
+  if (same && (same.pipelineId === pipelineId || same.inboxOnly)) {
     const id = same.id;
     fillLeadContact(id, { firstName: nz(firstName), lastName: nz(lastName), email: nz(input.email), phone: nz(input.phone) });
     if (note) appendLeadNotes(id, note);
@@ -609,7 +615,7 @@ const phoneDigitsSql = sql`replace(replace(replace(replace(replace(replace(coale
  */
 export function findSamePersonLead(
   want: { firstName?: string | null; email?: string | null; phone?: string | null },
-  opts: { skipRecentDmLeads?: boolean; excludeId?: number; now?: number } = {},
+  opts: { skipRecentDmLeads?: boolean; excludeId?: number; pipelineIdOrInboxOnly?: number; now?: number } = {},
 ): Lead | undefined {
   const email = emailKey(want.email);
   const tail = phoneTail(want.phone);
@@ -625,6 +631,7 @@ export function findSamePersonLead(
     .orderBy(leads.inboxOnly, desc(leads.id))
     .all()
     .filter((l) => l.id !== opts.excludeId)
+    .filter((l) => opts.pipelineIdOrInboxOnly == null || l.pipelineId === opts.pipelineIdOrInboxOnly || l.inboxOnly)
     .filter(
       (l) =>
         !opts.skipRecentDmLeads ||
@@ -835,14 +842,15 @@ export function addToPipeline(leadId: number, actor: StageActor = "user"): { lea
  */
 function enrolInNurture(lead: Lead, opts: { enquiry?: boolean } = {}): void {
   try {
+    // Corporate outreach prospects are handled via 1-to-1 B2B outreach, never consumer nurture.
+    if (lead.source === "corporate_outreach") return;
     if (!opts.enquiry) {
       // A campaign landing-page sign-up has its own sequence; a buyer is a
       // customer, not a lead to chase.
       if (lead.source === "landing") return void enrolLeadInNurture(lead);
       // A buyer is a customer; an unfinished checkout has its own sequence
       // (lib/offers/fulfil.ts recoverAbandonedCheckout, lib/vouchers/fulfil.ts).
-      // Corporate outreach prospects are handled via 1-to-1 B2B outreach, never consumer nurture.
-      if (lead.source === "offer" || lead.source === "checkout" || lead.source === "voucher" || lead.source === "corporate_outreach") return;
+      if (lead.source === "offer" || lead.source === "checkout" || lead.source === "voucher") return;
     }
     // An enquiry (website form, Facebook lead ad, a public form, or a lead
     // posted in with a campaign) gets the New lead sequence when the business
