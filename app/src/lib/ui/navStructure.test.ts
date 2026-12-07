@@ -36,14 +36,15 @@ for (const link of sidebarLinks) {
 const byHref = new Map(sidebarLinks.map((l) => [l.href, l.label]));
 assert.equal(byHref.get("/dashboard"), "Home");
 assert.equal(byHref.get("/marketing/campaigns"), "Campaign kits");
+assert.equal(byHref.get("/marketing/outreach"), "Corporate outreach");
 assert.equal(byHref.get("/campaigns"), "Broadcasts & email");
 assert.equal(byHref.get("/packages"), "Bundles & vouchers");
 assert.equal(byHref.get("/memberships"), "Memberships & plans");
 
-// Keep the visible sidebar lean (<= 22 links for an admin in either mode).
+// Keep the visible sidebar lean (<= 23 links for an admin in either mode).
 for (const mode of ["appointments", "timetable"] as const) {
   const visible = sidebarLinks.filter((l) => !l.mode || l.mode === mode);
-  assert.ok(visible.length <= 22, `Sidebar too noisy in ${mode} mode (${visible.length} links)`);
+  assert.ok(visible.length <= 23, `Sidebar too noisy in ${mode} mode (${visible.length} links)`);
 }
 
 // 4. Every sub-workspace route remains searchable in Cmd+K.
@@ -89,6 +90,7 @@ const staffHrefs = new Set(staffCmds.map((c) => c.href));
 assert.ok(staffHrefs.has("/settings"), "Staff must be able to reach /settings");
 assert.ok(staffHrefs.has("/change-password"), "Staff must be able to reach /change-password");
 assert.ok(!staffHrefs.has("/agents"), "Non-admin staff must not see admin-only /agents");
+assert.ok(!staffHrefs.has("/marketing/outreach"), "Non-admin staff must not see admin-only /marketing/outreach");
 
 // 6. Mode-gating separates clinic bundles (/packages) from gym package plans (/session-packages)
 //    and shows attendance + calendar cleanly in gym mode.

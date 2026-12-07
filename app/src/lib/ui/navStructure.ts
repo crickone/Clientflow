@@ -12,6 +12,7 @@ export type NavIconKey =
   | "diary"
   | "reports"
   | "campaigns"
+  | "outreach"
   | "contentStudio"
   | "ads"
   | "broadcasts"
@@ -90,6 +91,7 @@ export const NAV_GROUP_DEFS: NavGroupDef[] = [
     iconKey: "campaigns",
     children: [
       { href: "/marketing/campaigns", label: "Campaign kits", iconKey: "campaigns", adminOnly: true },
+      { href: "/marketing/outreach", label: "Corporate outreach", iconKey: "outreach", adminOnly: true },
       { href: "/campaigns", label: "Broadcasts & email", iconKey: "broadcasts", adminOnly: true },
       { href: "/marketing/ads", label: "Ads", iconKey: "ads", adminOnly: true },
       { href: "/content-studio", label: "Content Studio", iconKey: "contentStudio" },

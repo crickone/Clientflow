@@ -19,6 +19,7 @@ import {
 import {
   BarChart3,
   Binoculars,
+  Building2,
   Target,
   Bot,
   Calendar,
@@ -189,6 +190,7 @@ const ICONS: Record<NavIconKey, typeof LayoutDashboard> = {
   diary: CalendarClock,
   reports: BarChart3,
   campaigns: Megaphone,
+  outreach: Building2,
   contentStudio: Clapperboard,
   ads: Target,
   broadcasts: Send,
