@@ -5,7 +5,7 @@ import {
   asc,
   desc,
   eq,
-  gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -25,6 +25,8 @@ import {
   sendEmailForTenant,
   type SendOpts,
 } from "@/lib/email";
+import { getGmailConnection } from "@/lib/gmail";
+import { getImapConnection } from "@/lib/imapEmail";
 import { isAutoReply } from "@/lib/leadFlows/autoReply";
 import {
   OUTREACH_HARD_DAILY_CAP,
@@ -87,6 +89,8 @@ const INELIGIBLE_CANCEL_PROSPECT_STATUSES = new Set<string>([
   "bounced",
   "call_list",
 ]);
+
+const inFlightTenants = new Set<number>();
 
 function stripHtmlToText(html: string): string {
   return html
@@ -153,6 +157,39 @@ function resolveSenderBusinessName(tenantId: number): string {
     // Fall through to default name.
   }
   return "our team";
+}
+
+function collectTenantSelfEmails(tenantId: number): Set<string> {
+  const selfEmails = new Set<string>();
+  const add = (raw: string | null | undefined) => {
+    const norm = normalizeEmail(raw);
+    if (norm) selfEmails.add(norm);
+  };
+
+  try {
+    add(getGmailConnection(tenantId)?.email);
+  } catch {
+    // Gmail connection lookup is optional.
+  }
+  try {
+    add(getImapConnection(tenantId)?.email);
+  } catch {
+    // IMAP connection lookup is optional.
+  }
+  try {
+    const sender = getEmailSenderForTenant(tenantId);
+    add(sender.fromEmail);
+    add(sender.replyTo);
+  } catch {
+    // Sender config lookup is optional.
+  }
+  try {
+    add(getBusinessProfileForTenant(tenantId).email);
+  } catch {
+    // Business profile lookup is optional.
+  }
+
+  return selfEmails;
 }
 
 function lookupSyncedThreadId(providerMessageIds: readonly string[]): string | null {
@@ -249,7 +286,10 @@ function buildFollowUpThreadContext(
  * Pass 1: Detect inbound email replies, bounces, and opt-outs for prospects
  * currently in "sending" or "sent" status.
  */
-async function processOutreachReplies(nowMs: number): Promise<number> {
+async function processOutreachReplies(
+  tenantId: number,
+  nowMs: number,
+): Promise<number> {
   const contacted = db
     .select({ id: schema.outreachProspects.id })
     .from(schema.outreachProspects)
@@ -265,6 +305,7 @@ async function processOutreachReplies(nowMs: number): Promise<number> {
 
   if (contacted.length === 0) return 0;
 
+  const selfEmails = collectTenantSelfEmails(tenantId);
   let repliesHandled = 0;
 
   for (const stub of contacted) {
@@ -284,6 +325,7 @@ async function processOutreachReplies(nowMs: number): Promise<number> {
 
     const sentRows = db
       .select({
+        sentAt: schema.outreachMessages.sentAt,
         providerMessageId: schema.outreachMessages.providerMessageId,
         threadKey: schema.outreachMessages.threadKey,
       })
@@ -296,9 +338,13 @@ async function processOutreachReplies(nowMs: number): Promise<number> {
       )
       .all();
 
+    let earliestSentAt = prospect.lastContactedAt;
     const threadKeySet = new Set<string>();
     const sentProviderIds: string[] = [];
     for (const row of sentRows) {
+      if (row.sentAt != null && row.sentAt < earliestSentAt) {
+        earliestSentAt = row.sentAt;
+      }
       const tk = row.threadKey?.trim();
       if (tk) threadKeySet.add(tk);
       const pid = row.providerMessageId?.trim();
@@ -322,6 +368,7 @@ async function processOutreachReplies(nowMs: number): Promise<number> {
       }
     }
 
+    const replyWindowStart = new Date(Math.floor(earliestSentAt / 1000) * 1000);
     const threadKeys = [...threadKeySet];
     const emailLike = `%${prospectEmail}%`;
 
@@ -331,9 +378,15 @@ async function processOutreachReplies(nowMs: number): Promise<number> {
         or(
           sql`lower(coalesce(${schema.emailMessages.fromEmail}, '')) like '%mailer-daemon%'`,
           sql`lower(coalesce(${schema.emailMessages.fromEmail}, '')) like '%postmaster%'`,
+          sql`lower(coalesce(${schema.emailMessages.subject}, '')) like '%undeliverable%'`,
+          sql`lower(coalesce(${schema.emailMessages.subject}, '')) like '%delivery status notification%'`,
+          sql`lower(coalesce(${schema.emailMessages.subject}, '')) like '%delivery has failed%'`,
+          sql`lower(coalesce(${schema.emailMessages.subject}, '')) like '%mail delivery failed%'`,
+          sql`lower(coalesce(${schema.emailMessages.subject}, '')) like '%returned mail%'`,
         ),
         or(
           sql`lower(coalesce(${schema.emailMessages.bodyText}, '')) like ${emailLike}`,
+          sql`lower(coalesce(${schema.emailMessages.bodyHtml}, '')) like ${emailLike}`,
           sql`lower(coalesce(${schema.emailMessages.snippet}, '')) like ${emailLike}`,
           sql`lower(coalesce(${schema.emailMessages.subject}, '')) like ${emailLike}`,
         ),
@@ -358,7 +411,7 @@ async function processOutreachReplies(nowMs: number): Promise<number> {
       .where(
         and(
           eq(schema.emailMessages.direction, "in"),
-          gt(schema.emailMessages.internalDate, new Date(prospect.lastContactedAt)),
+          gte(schema.emailMessages.internalDate, replyWindowStart),
           or(...matchConditions),
         ),
       )
@@ -367,17 +420,26 @@ async function processOutreachReplies(nowMs: number): Promise<number> {
 
     if (inboundRows.length === 0) continue;
 
-    // Inspect newest-first, skipping OOO auto-replies so a later OOO never masks
-    // an actionable human reply, opt-out, or bounce.
+    // Inspect newest-first, skipping tenant self-copies and OOO auto-replies so
+    // a later OOO never masks an actionable human reply, opt-out, or bounce.
     for (const msg of inboundRows) {
       const normFrom = (msg.fromEmail ?? "").trim().toLowerCase();
+      const normalizedSender = normalizeEmail(normFrom);
+      if (
+        (normFrom && selfEmails.has(normFrom)) ||
+        (normalizedSender && selfEmails.has(normalizedSender))
+      ) {
+        continue;
+      }
+
       const directFromMatch = normFrom === prospectEmail;
       const directThreadMatch =
         msg.gmailThreadId != null && threadKeySet.has(msg.gmailThreadId.trim());
       const bodyText = extractReplyText(msg);
 
       if (!directFromMatch && !directThreadMatch) {
-        const haystack = `${msg.subject ?? ""}\n${bodyText}\n${msg.snippet ?? ""}`;
+        const htmlPlain = msg.bodyHtml ? stripHtmlToText(msg.bodyHtml) : "";
+        const haystack = `${msg.subject ?? ""}\n${msg.bodyText ?? ""}\n${htmlPlain}\n${msg.snippet ?? ""}`;
         if (!mentionsExactEmail(haystack, prospectEmail)) {
           continue;
         }
@@ -389,6 +451,10 @@ async function processOutreachReplies(nowMs: number): Promise<number> {
         bodyText,
         isAutoReplyFlag: isAutoReply(null, msg.subject),
       });
+
+      if (!directFromMatch && !directThreadMatch && kind !== "bounce") {
+        continue;
+      }
 
       if (kind === "ooo") {
         continue;
@@ -489,7 +555,7 @@ async function dispatchDueOutreachMessages(
   }
 
   const sendFn: SendEmailFn = opts?.send ?? sendEmailForTenant;
-  const baseUrl = (opts?.baseUrl ?? getAppBaseUrl()).replace(/\/+$/, "");
+  const baseUrl = (opts?.baseUrl?.trim() || getAppBaseUrl()).replace(/\/+$/, "");
   const businessName = resolveSenderBusinessName(tenantId);
 
   let sent = 0;
@@ -625,10 +691,7 @@ async function dispatchDueOutreachMessages(
             ? lookupSyncedThreadId([providerMessageId])
             : null;
         const threadKey =
-          explicitThreadId ??
-          syncedThreadId ??
-          priorThreadKey ??
-          providerMessageId;
+          explicitThreadId ?? syncedThreadId ?? priorThreadKey ?? null;
 
         markMessageSent(msg.id, {
           sentAtMs: nowMs,
@@ -639,16 +702,47 @@ async function dispatchDueOutreachMessages(
           consecutiveFailures: 0,
           pauseReason: null,
         });
-        const nextPromoted = promoteNextFollowUp(
-          prospect.id,
-          msg.step,
-          nowMs,
-          campaign.followUpGapDays,
-        );
-        updateOutreachProspect(prospect.id, {
-          lastContactedAt: nowMs,
-          status: nextPromoted ? "sending" : "sent",
-        });
+
+        // Re-read live prospect state after the async send so a mid-flight
+        // unsubscribe, reply, bounce, skip, or promotion is never clobbered.
+        const freshProspect = getOutreachProspect(prospect.id);
+        if (freshProspect) {
+          const freshEmail = normalizeEmail(freshProspect.email) ?? email;
+          const nowSuppressed = isSuppressed(
+            freshEmail,
+            freshProspect.websiteDomain,
+          );
+          const stillEligible =
+            ELIGIBLE_SEND_PROSPECT_STATUSES.has(freshProspect.status) &&
+            !nowSuppressed;
+
+          if (stillEligible) {
+            const nextPromoted = promoteNextFollowUp(
+              prospect.id,
+              msg.step,
+              nowMs,
+              campaign.followUpGapDays,
+            );
+            updateOutreachProspect(prospect.id, {
+              lastContactedAt: nowMs,
+              status: nextPromoted ? "sending" : "sent",
+            });
+          } else {
+            if (nowSuppressed) {
+              cancelPendingProspectMessages(
+                prospect.id,
+                "Recipient email or domain is suppressed.",
+              );
+            }
+            updateOutreachProspect(prospect.id, {
+              lastContactedAt: nowMs,
+              ...(nowSuppressed &&
+              ELIGIBLE_SEND_PROSPECT_STATUSES.has(freshProspect.status)
+                ? { status: "unsubscribed" as const }
+                : {}),
+            });
+          }
+        }
 
         sent++;
         sentTodayTenant++;
@@ -687,14 +781,22 @@ export async function runOutreachTickForTenant(
   tenantId: number,
   opts?: OutreachTickOptions,
 ): Promise<OutreachTickResult> {
-  const nowMs = opts?.nowMs ?? Date.now();
-  return runWithTenant(tenantId, async () => {
-    const repliesHandled = await processOutreachReplies(nowMs);
-    const { sent, pausedCampaigns } = await dispatchDueOutreachMessages(
-      tenantId,
-      nowMs,
-      opts,
-    );
-    return { repliesHandled, sent, pausedCampaigns };
-  });
+  if (inFlightTenants.has(tenantId)) {
+    return { repliesHandled: 0, sent: 0, pausedCampaigns: 0 };
+  }
+  inFlightTenants.add(tenantId);
+  try {
+    const nowMs = opts?.nowMs ?? Date.now();
+    return await runWithTenant(tenantId, async () => {
+      const repliesHandled = await processOutreachReplies(tenantId, nowMs);
+      const { sent, pausedCampaigns } = await dispatchDueOutreachMessages(
+        tenantId,
+        nowMs,
+        opts,
+      );
+      return { repliesHandled, sent, pausedCampaigns };
+    });
+  } finally {
+    inFlightTenants.delete(tenantId);
+  }
 }

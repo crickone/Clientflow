@@ -710,7 +710,8 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(store.getOutreachCampaign(campFail.id)?.consecutiveFailures, 1);
       assert.equal(store.listProspectMessages(f1.id)[0].status, "failed");
 
-      // Success resets consecutiveFailures back to 0
+      // Success resets consecutiveFailures back to 0 and leaves threadKey null
+      // when neither provider threadId nor synced email_messages row exists.
       const resReset = await runner.runOutreachTickForTenant(tid, {
         nowMs: thu1000 + 60_000,
         send: failOnceThenSucceed,
@@ -718,12 +719,16 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(resReset.sent, 1);
       assert.equal(store.getOutreachCampaign(campFail.id)?.consecutiveFailures, 0);
       assert.equal(store.listProspectMessages(f2.id)[0].status, "sent");
+      assert.equal(store.listProspectMessages(f2.id)[0].threadKey, null);
 
-      // Now 3 consecutive failures trip auto-pause
+      // Now 3 consecutive failures (including a throwing send()) trip auto-pause.
       const alwaysFail: SendEmailFn = async () => ({
         ok: false,
         error: "SMTP 535 Authentication failed",
       });
+      const throwingSend: SendEmailFn = async () => {
+        throw new Error("ECONNRESET socket hang up");
+      };
       const afterSpacing = thu1000 + 60_000 + OUTREACH_SPACING_MS;
 
       const r1 = await runner.runOutreachTickForTenant(tid, {
@@ -744,16 +749,18 @@ const requireLocal = createRequire(import.meta.url);
 
       const r3 = await runner.runOutreachTickForTenant(tid, {
         nowMs: afterSpacing + 120_000,
-        send: alwaysFail,
+        send: throwingSend,
       });
+      assert.equal(r3.sent, 0);
       assert.equal(r3.pausedCampaigns, 1);
       const pausedCamp = store.getOutreachCampaign(campFail.id)!;
       assert.equal(pausedCamp.status, "paused");
       assert.equal(pausedCamp.consecutiveFailures, 3);
-      assert.equal(pausedCamp.pauseReason, "SMTP 535 Authentication failed");
+      assert.equal(pausedCamp.pauseReason, "ECONNRESET socket hang up");
       assert.equal(store.listProspectMessages(f3.id)[0].status, "failed");
       assert.equal(store.listProspectMessages(f4.id)[0].status, "failed");
       assert.equal(store.listProspectMessages(f5.id)[0].status, "failed");
+      assert.equal(store.listProspectMessages(f5.id)[0].error, "ECONNRESET socket hang up");
 
       // Further tick on paused campaign does nothing.
       let calledWhilePaused = false;
@@ -1016,6 +1023,251 @@ const requireLocal = createRequire(import.meta.url);
         .where(eq(schema.leads.email, "welfare@navanrugby.ie"))
         .all();
       assert.equal(matchingLeads.length, 1, "zero duplicate leads on repeat tick/promote");
+
+      // ── 8. Regression checks: self-email exclusion, HTML/Exchange bounces, postmaster false positive, delayed Step 1 reply, concurrent unsubscribe & in-flight guard ──
+      // 8a. Tenant self-address (hello@navanrecovery.ie) on a matching threadKey must be ignored.
+      db.insert(schema.emailMessages)
+        .values({
+          gmailMessageId: "in-self-copy-1",
+          gmailThreadId: "thr-ooo",
+          direction: "in",
+          fromEmail: "hello@navanrecovery.ie",
+          subject: "Re: Recovery for Boyne Rowing Club",
+          snippet: "Checking in on our sent folder copy.",
+          bodyText: "Checking in on our sent folder copy.",
+          internalDate: new Date(fri1000 + 90_000),
+        })
+        .run();
+
+      // 8b. Unmatched-thread HTML-only DSN bounce is caught and suppresses the prospect.
+      const pHtmlBounce = mkSentProspectWithFollowUp(
+        5,
+        "Alpha Dental",
+        "htmlbounce@alpha.ie",
+        "alpha.ie",
+        "thr-alpha",
+      );
+      // Use a sub-second sentAt (.456 ms) to also verify second-floored same-second bounce matching.
+      const subSecondSentMs = fri1000 + 456;
+      const alphaMsgs = store.listProspectMessages(pHtmlBounce.id);
+      store.markMessageSent(alphaMsgs[0].id, {
+        sentAtMs: subSecondSentMs,
+        providerMessageId: "sent-msg-5",
+        threadKey: "thr-alpha",
+      });
+      store.updateOutreachProspect(pHtmlBounce.id, {
+        lastContactedAt: subSecondSentMs,
+      });
+      db.insert(schema.emailMessages)
+        .values({
+          gmailMessageId: "in-html-bounce-1",
+          gmailThreadId: "unrelated-dsn-thread-1",
+          direction: "in",
+          fromEmail: "mailer-daemon@mx.example.com",
+          subject: "Delivery Status Notification (Failure)",
+          snippet: null,
+          bodyText: null,
+          bodyHtml:
+            "<p>550 5.1.1 Address not found: <strong>htmlbounce@alpha.ie</strong></p>",
+          internalDate: new Date(fri1000), // exact .000 second floor of subSecondSentMs
+        })
+        .run();
+
+      // 8c. Unmatched-thread Exchange Online "Undeliverable:" NDR is caught and suppresses the prospect.
+      const pExchangeNdr = mkSentProspectWithFollowUp(
+        6,
+        "Beta Engineering",
+        "ndr@beta.ie",
+        "beta.ie",
+        "thr-beta",
+      );
+      db.insert(schema.emailMessages)
+        .values({
+          gmailMessageId: "in-exchange-ndr-1",
+          gmailThreadId: "unrelated-exchange-thread-2",
+          direction: "in",
+          fromEmail: "MicrosoftExchange329e71ec@tenant.onmicrosoft.com",
+          subject: "Undeliverable: Recovery for Beta Engineering",
+          snippet: null,
+          bodyText: null,
+          bodyHtml:
+            "<div>Delivery has failed to these recipients or groups: ndr@beta.ie</div>",
+          internalDate: new Date(fri1000 + 130_000),
+        })
+        .run();
+
+      // 8d. Unrelated email from john@postmaster.ie mentioning prospect's email must NOT trigger human_reply or opt_out.
+      const pSafeGamma = mkSentProspectWithFollowUp(
+        7,
+        "Gamma Physio",
+        "safe@gamma.ie",
+        "gamma.ie",
+        "thr-gamma",
+      );
+      db.insert(schema.emailMessages)
+        .values({
+          gmailMessageId: "in-postmaster-false-pos",
+          gmailThreadId: "unrelated-chat-thread-3",
+          direction: "in",
+          fromEmail: "john@postmaster.ie",
+          subject: "Quick question",
+          snippet: "Did you speak with safe@gamma.ie yet?",
+          bodyText: "Hey, did you speak with safe@gamma.ie yet? Please remove me.",
+          internalDate: new Date(fri1000 + 135_000),
+        })
+        .run();
+
+      // 8e. Delayed reply to Step 1 with internalDate BEFORE Step 2's lastContactedAt (but after Step 1 sentAt) IS caught.
+      const pDelayed = store.upsertOutreachProspect({
+        campaignId: campReply.id,
+        placeId: "reply_place_8",
+        businessName: "Delta Accounting",
+        category: "Accountants",
+        address: "Navan, Co. Meath",
+        websiteUrl: "https://deltaaccounting.ie",
+        email: "delayed@deltaaccounting.ie",
+      }).prospect;
+      const delayedMsgs = store.saveDraftMessages(
+        campReply.id,
+        pDelayed.id,
+        [
+          { step: 1, subject: "Recovery for Delta Accounting", bodyText: "Step 1" },
+          { step: 2, subject: "Re: Recovery for Delta Accounting", bodyText: "Step 2" },
+          { step: 3, subject: "Re: Recovery for Delta Accounting", bodyText: "Step 3" },
+        ],
+        fri1000 - 60_000,
+      );
+      store.approveProspectMessages(pDelayed.id, fri1000 - 30_000);
+      store.markMessageSent(delayedMsgs[0].id, {
+        sentAtMs: fri1000,
+        providerMessageId: "delta-step-1",
+        threadKey: "thr-delta",
+      });
+      const step2SentMs = addBusinessDaysMs(fri1000, 4);
+      store.promoteNextFollowUp(pDelayed.id, 1, fri1000, 4);
+      store.markMessageSent(delayedMsgs[1].id, {
+        sentAtMs: step2SentMs,
+        providerMessageId: "delta-step-2",
+        threadKey: "thr-delta",
+      });
+      store.promoteNextFollowUp(pDelayed.id, 2, step2SentMs, 4);
+      store.updateOutreachProspect(pDelayed.id, {
+        status: "sending",
+        lastContactedAt: step2SentMs,
+      });
+
+      const delayedReplyMs = fri1000 + 3_600_000; // 1 hour after Step 1, days BEFORE Step 2's lastContactedAt
+      db.insert(schema.emailMessages)
+        .values({
+          gmailMessageId: "in-delayed-step1-reply",
+          gmailThreadId: "thr-delta",
+          direction: "in",
+          fromEmail: "delayed@deltaaccounting.ie",
+          subject: "Re: Recovery for Delta Accounting",
+          snippet: "Yes please send over a corporate wellness outline.",
+          bodyText: "Yes please send over a corporate wellness outline.",
+          internalDate: new Date(delayedReplyMs),
+        })
+        .run();
+
+      const regReplyTick = await runner.runOutreachTickForTenant(tid, {
+        nowMs: step2SentMs + 60_000,
+        send: mockSend,
+      });
+      assert.equal(
+        regReplyTick.repliesHandled,
+        3,
+        "HTML DSN bounce + Exchange NDR + delayed Step 1 reply handled; self-email and john@postmaster.ie ignored",
+      );
+
+      // Self-email on pOoo did not alter pOoo.
+      assert.equal(store.getOutreachProspect(pOoo.id)?.status, "sending");
+      assert.equal(store.listProspectMessages(pOoo.id)[1].status, "queued");
+
+      // HTML-only DSN bounce (with sub-second sentAt floor) caught.
+      assert.equal(store.getOutreachProspect(pHtmlBounce.id)?.status, "bounced");
+      assert.equal(store.listProspectMessages(pHtmlBounce.id)[1].status, "cancelled");
+      assert.equal(store.isSuppressed("htmlbounce@alpha.ie", "alpha.ie"), true);
+
+      // Exchange Online NDR caught.
+      assert.equal(store.getOutreachProspect(pExchangeNdr.id)?.status, "bounced");
+      assert.equal(store.listProspectMessages(pExchangeNdr.id)[1].status, "cancelled");
+      assert.equal(store.isSuppressed("ndr@beta.ie", "beta.ie"), true);
+
+      // john@postmaster.ie false positive ignored.
+      assert.equal(store.getOutreachProspect(pSafeGamma.id)?.status, "sending");
+      assert.equal(store.getOutreachProspect(pSafeGamma.id)?.promotedLeadId, null);
+      assert.equal(store.listProspectMessages(pSafeGamma.id)[1].status, "queued");
+      assert.equal(store.isSuppressed("safe@gamma.ie", "gamma.ie"), false);
+
+      // Delayed Step 1 reply caught despite newer Step 2 lastContactedAt.
+      const delayedAfter = store.getOutreachProspect(pDelayed.id)!;
+      assert.equal(delayedAfter.status, "replied");
+      assert.equal(delayedAfter.repliedAt, delayedReplyMs);
+      assert.ok(delayedAfter.promotedLeadId != null);
+      assert.equal(store.listProspectMessages(pDelayed.id)[2].status, "cancelled");
+
+      // 8f. Mid-flight concurrent unsubscribe during await sendFn + per-tenant in-flight guard.
+      const mon1000 = Date.parse("2026-12-21T10:00:00Z"); // Monday 10:00 Dublin
+      const campRace = store.createOutreachCampaign({
+        name: "Concurrency Guard Test",
+        locationQuery: "Navan",
+        dailySendCap: 15,
+        status: "active",
+      });
+      const pRace = mkApprovedProspect(
+        campRace.id,
+        1,
+        "team@racefirm.ie",
+        "racefirm.ie",
+        mon1000 - 60_000,
+        2,
+      );
+
+      let overlappingResult: { repliesHandled: number; sent: number; pausedCampaigns: number } | null = null;
+      const raceSend: SendEmailFn = async () => {
+        // Trigger an overlapping tick for the same tenant while this tick is in flight.
+        overlappingResult = await runner.runOutreachTickForTenant(tid, {
+          nowMs: mon1000,
+          send: async () => {
+            throw new Error("in-flight guard should have prevented overlapping send");
+          },
+        });
+        // Simulate recipient unsubscribing mid-flight while SMTP/Gmail send completes.
+        store.addSuppression({
+          email: "team@racefirm.ie",
+          reason: "unsubscribed",
+          sourceProspectId: pRace.id,
+        });
+        return { ok: true, id: "race-msg-1", threadId: "race-thr-1" };
+      };
+
+      const raceTick = await runner.runOutreachTickForTenant(tid, {
+        nowMs: mon1000,
+        baseUrl: "   ", // blank baseUrl falls back to getAppBaseUrl()
+        send: raceSend,
+      });
+      assert.equal(raceTick.sent, 1);
+      assert.deepEqual(overlappingResult, {
+        repliesHandled: 0,
+        sent: 0,
+        pausedCampaigns: 0,
+      });
+      const raceAfter = store.getOutreachProspect(pRace.id)!;
+      assert.equal(
+        raceAfter.status,
+        "unsubscribed",
+        "concurrent unsubscribe must not be overwritten back to sending/sent",
+      );
+      assert.equal(raceAfter.lastContactedAt, mon1000);
+      assert.equal(
+        store.listProspectMessages(pRace.id)[1].status,
+        "cancelled",
+        "Step 2 must not be promoted when prospect unsubscribed mid-flight",
+      );
+
+      store.deleteOutreachCampaign(campRace.id);
+      store.deleteOutreachCampaign(campReply.id);
     });
 
     console.log("outreach.test.ts: all assertions passed.");
