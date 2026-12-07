@@ -178,7 +178,7 @@ const sampleHtml = `
   <!-- hidden@wordpress.org -->
   <noscript>Enable JS or email webmaster@acmelaw.ie</noscript>
   <header>
-    <a href="/contact-us">Contact</a>
+    <a data-href="/wrong-contact" href="/contact-us">Contact</a>
     <a href="https://acmelaw.ie/about">About</a>
     <a href="https://otherfirm.ie/contact">Partner contact</a>
     <a href="https://www.facebook.com/sharer/sharer.php?u=https://acmelaw.ie">Share</a>
@@ -311,6 +311,42 @@ assert.equal(
   }),
   "human_reply",
 );
+assert.equal(
+  classifyInboundReply({
+    fromEmail: "sarah@acmelaw.ie",
+    subject: "Re: Corporate wellness",
+    bodyText:
+      "Yes, send over details please.\n\nFrom: Optimal Health <hello@optimalhealth.ie>\nSent: Monday, December 7, 2026 9:15 AM\nTo: sarah@acmelaw.ie\n\n---\nPrefer not to hear from Optimal Health? Unsubscribe: https://app.example.com/u",
+  }),
+  "human_reply",
+);
+assert.equal(
+  classifyInboundReply({
+    fromEmail: "sarah@acmelaw.ie",
+    subject: "Re: Corporate wellness",
+    bodyText:
+      "Happy to review pricing next week.\n\nOn Mon, Dec 7, 2026 at 9:15 AM, Optimal Health\n<hello@optimalhealth.ie> wrote:\nPrefer not to hear from Optimal Health? Unsubscribe: https://app.example.com/u",
+  }),
+  "human_reply",
+);
+assert.equal(
+  classifyInboundReply({
+    fromEmail: "sarah@acmelaw.ie",
+    subject: "Re: Corporate wellness",
+    bodyText:
+      "> Thanks for reaching out.\n> Prefer not to hear from Studio? Unsubscribe: https://app.example.com/u",
+  }),
+  "human_reply",
+);
+assert.equal(
+  classifyInboundReply({
+    fromEmail: "sarah@acmelaw.ie",
+    subject: "Re: Corporate wellness",
+    bodyText:
+      "Happy to meet Thursday.\n\n> Note: I am currently out of the office.",
+  }),
+  "human_reply",
+);
 
 // 10. renderOutreachEmail
 const renderedWithUnsub = renderOutreachEmail({
@@ -336,6 +372,14 @@ const renderedNoUnsub = renderOutreachEmail({
 });
 assert.equal(renderedNoUnsub.html.includes("<a "), false);
 assert.equal(renderedNoUnsub.text, "Hello there.");
+
+const renderedProtocolRelative = renderOutreachEmail({
+  bodyText: "Hello there.",
+  businessName: "Optimal Health",
+  unsubscribeUrl: "//evil.example/unsub",
+});
+assert.equal(renderedProtocolRelative.html.includes("<a "), false);
+assert.equal(renderedProtocolRelative.text, "Hello there.");
 
 // 11. presets.ts sanity
 assert.equal(OUTREACH_PRESETS.length, 5);

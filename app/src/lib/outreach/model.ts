@@ -399,7 +399,7 @@ function isAcceptableEmail(email: string): boolean {
 
 function parseAttrValue(attrs: string, name: string): string | null {
   const re = new RegExp(
-    `\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>` + "`" + `]+))`,
+    `(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>` + "`" + `]+))`,
     "i",
   );
   const m = re.exec(attrs);
@@ -719,15 +719,20 @@ const OPT_OUT_RE =
   /\b(unsubscribe|opt[\s-]?out|remove\s+(?:me|us|my\s+(?:email|address)|our\s+(?:email|address))(?:\s+from)?|take\s+(?:me|us)\s+off|not\s+interested|stop\s+(?:emailing|contacting|messaging)|(?:do\s+not|don['’]?t)\s+(?:contact|email|message))\b/i;
 
 function stripQuotedReplyLines(bodyText: string): string {
-  const withoutBlocks = bodyText.split(
-    /\r?\n(?:-----Original Message-----|________________________________|On [^\n]{5,140} wrote:\s*\r?\n)/i,
-  )[0] ?? bodyText;
+  const withoutBlocks =
+    bodyText.split(
+      /(?:^|\r?\n)(?:-----Original Message-----|________________________________|On [\s\S]{5,240}? wrote:\s*\r?\n|From:\s*[^\r\n]+\r?\n(?:Sent|Date):)/i,
+    )[0] ?? "";
   const unquoted = withoutBlocks
     .split(/\r?\n/)
     .filter((line) => !line.trimStart().startsWith(">"))
     .join("\n")
+    .replace(
+      /(?:^|\r?\n)?(?:---\s*\r?\n)?Prefer not to hear from [^\r\n]+\?\s*Unsubscribe:[^\r\n]*/gi,
+      "",
+    )
     .trim();
-  return unquoted || bodyText;
+  return unquoted;
 }
 
 /**
@@ -752,15 +757,16 @@ export function classifyInboundReply(input: {
     return "bounce";
   }
 
+  const cleanBody = stripQuotedReplyLines(body);
+
   if (
     input.isAutoReplyFlag === true ||
     OOO_SUBJECT_RE.test(subject) ||
-    OOO_BODY_RE.test(body)
+    OOO_BODY_RE.test(cleanBody)
   ) {
     return "ooo";
   }
 
-  const cleanBody = stripQuotedReplyLines(body);
   if (OPT_OUT_RE.test(subject) || OPT_OUT_RE.test(cleanBody)) {
     return "opt_out";
   }
@@ -778,7 +784,7 @@ function escapeHtml(text: string): string {
 }
 
 function isSafeHref(rawUrl: string): boolean {
-  return /^(?:https?:\/\/|\/)/i.test(rawUrl);
+  return /^(?:https?:\/\/|\/(?!\/))/i.test(rawUrl);
 }
 
 /**
