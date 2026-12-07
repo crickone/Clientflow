@@ -312,6 +312,92 @@ export function upsertVoucherSaleLead(input: VoucherSaleLeadInput): UpsertLeadRe
   return { lead, created: true, reopened: false, samePerson: false };
 }
 
+export interface CorporateOutreachLeadInput {
+  outreachProspectId: number;
+  pipelineId: number;
+  campaign?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  fullName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  notes?: string | null;
+  actor?: StageActor;
+  createdAt?: Date | null;
+}
+
+/**
+ * Place a promoted B2B corporate outreach prospect quietly onto its Corporate & B2B
+ * pipeline board. Idempotent on ("corporate_outreach", "outreach:<prospectId>") and
+ * never fires consumer auto-welcomes, consumer nurture blasts, or outbound AI calls.
+ */
+export function upsertCorporateOutreachLead(input: CorporateOutreachLeadInput): UpsertLeadResult {
+  const source = "corporate_outreach";
+  const sourceLeadId = `outreach:${input.outreachProspectId}`;
+  const { firstName, lastName } = namesOf(input);
+
+  const existingById = leadForSourceId(source, sourceLeadId, firstName);
+  if (existingById) {
+    return { lead: existingById, created: false, reopened: false, samePerson: false };
+  }
+
+  const pipelineId = getPipeline(input.pipelineId) ? input.pipelineId : defaultPipelineId();
+  const stage = entryStage(pipelineId);
+  const note = nz(input.notes);
+  const actor = input.actor ?? "system";
+
+  const same = findSamePersonLead({ firstName, email: input.email, phone: input.phone });
+  if (same) {
+    const id = same.id;
+    fillLeadContact(id, { firstName: nz(firstName), lastName: nz(lastName), email: nz(input.email), phone: nz(input.phone) });
+    if (note) appendLeadNotes(id, note);
+    recordSourceRef(source, sourceLeadId, id);
+
+    if (same.inboxOnly) {
+      db.update(leads)
+        .set({
+          inboxOnly: false,
+          pipelineId,
+          campaign: nz(input.campaign) ?? same.campaign,
+          assignedUserId: same.assignedUserId ?? defaultAssigneeForNewLead(),
+          ...(stage ? stageColumns(stage.id, stage) : {}),
+          importQuiet: true,
+          updatedAt: new Date(),
+        })
+        .where(eq(leads.id, id))
+        .run();
+      if (stage) {
+        recordStageEvent(db, { leadId: id, pipelineId, fromStageId: null, toStageId: stage.id, actor });
+      }
+      return { lead: getLead(id) ?? same, created: false, reopened: true, samePerson: true };
+    }
+    return { lead: getLead(id) ?? same, created: false, reopened: false, samePerson: true };
+  }
+
+  const lead = insertLead({
+    source,
+    sourceLeadId,
+    campaign: nz(input.campaign),
+    firstName: nz(firstName),
+    lastName: nz(lastName),
+    email: nz(input.email),
+    phone: nz(input.phone),
+    notes: note,
+    rawPayload: null,
+    arrival: null,
+    assignedUserId: defaultAssigneeForNewLead(),
+    pipelineId,
+    ...(stage ? stageColumns(stage.id, stage) : {}),
+    inboxOnly: false,
+    importQuiet: true,
+    ...(input.createdAt ? { createdAt: input.createdAt } : {}),
+  });
+  if (stage) {
+    recordStageEvent(db, { leadId: lead.id, pipelineId, fromStageId: null, toStageId: stage.id, actor });
+  }
+  return { lead, created: true, reopened: false, samePerson: false };
+}
+
 /**
  * One row of a lead-list import (lib/leads/intake.ts importedEnquiry): the
  * same person already a lead is filled in, anyone else is a new lead in the
@@ -755,7 +841,8 @@ function enrolInNurture(lead: Lead, opts: { enquiry?: boolean } = {}): void {
       if (lead.source === "landing") return void enrolLeadInNurture(lead);
       // A buyer is a customer; an unfinished checkout has its own sequence
       // (lib/offers/fulfil.ts recoverAbandonedCheckout, lib/vouchers/fulfil.ts).
-      if (lead.source === "offer" || lead.source === "checkout" || lead.source === "voucher") return;
+      // Corporate outreach prospects are handled via 1-to-1 B2B outreach, never consumer nurture.
+      if (lead.source === "offer" || lead.source === "checkout" || lead.source === "voucher" || lead.source === "corporate_outreach") return;
     }
     // An enquiry (website form, Facebook lead ad, a public form, or a lead
     // posted in with a campaign) gets the New lead sequence when the business
@@ -788,6 +875,7 @@ function enrolInNurture(lead: Lead, opts: { enquiry?: boolean } = {}): void {
  */
 function enrolInCallFlow(lead: Lead): void {
   try {
+    if (lead.source === "corporate_outreach") return;
     const flow = getCallFlow();
     if (!flow.enabled) return;
     if (!lead.phone || lead.doNotCall || lead.doNotContact) return;

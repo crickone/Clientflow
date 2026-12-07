@@ -18,6 +18,7 @@ import {
   getLead,
   importPlacement,
   isInboxOnly,
+  upsertCorporateOutreachLead,
   upsertImportedLead,
   upsertLead,
   upsertVoucherSaleLead,
@@ -72,7 +73,8 @@ export type EnquiryChannel =
   | "adonis"
   | "contacts"
   | "inbox"
-  | "demo_request";
+  | "demo_request"
+  | "corporate_outreach";
 
 /** Who got in touch, as they gave it. A lone fullName is split into first and last name. */
 export interface EnquiryPerson {
@@ -136,6 +138,7 @@ export type Enquiry = EnquiryCommon &
     | { channel: "contacts"; from: "whatsapp" | "mailing" }
     | { channel: "inbox" }
     | { channel: "demo_request"; business?: string | null }
+    | { channel: "corporate_outreach"; outreachProspectId: number; pipelineId: number }
   );
 
 /**
@@ -177,6 +180,28 @@ export async function enquiryArrived(e: Enquiry): Promise<EnquiryResult> {
       createdAt: e.at != null ? new Date(e.at) : null,
     });
     return { lead: res.lead, outcome: outcomeOf(res, false) };
+  }
+  if (e.channel === "corporate_outreach") {
+    const res = upsertCorporateOutreachLead({
+      outreachProspectId: e.outreachProspectId,
+      pipelineId: e.pipelineId,
+      campaign: e.campaign ?? null,
+      firstName: e.person.firstName ?? null,
+      lastName: e.person.lastName ?? null,
+      fullName: e.person.fullName ?? null,
+      email: e.person.email ?? null,
+      phone: e.person.phone ?? null,
+      notes: e.notes ?? null,
+      actor: e.actor ?? "system",
+      createdAt: e.at != null ? new Date(e.at) : null,
+    });
+    const entry = newLeadEntry(e, res.lead, {
+      created: res.created,
+      reopened: res.reopened,
+      samePerson: res.samePerson,
+    });
+    if (entry) await logNewLead(entry.message, entry.meta);
+    return { lead: res.lead, outcome: outcomeOf(res, res.reopened) };
   }
 
   const input = leadInputFor(e, now);
@@ -296,6 +321,14 @@ function leadInputFor(e: Enquiry, now: number): NormalizedLeadInput {
       return { ...base, source: "email", sourceLeadId: `email:${p.email ?? ""}`, actor: e.actor ?? "user" };
     case "demo_request":
       return { ...base, source: "website-demo", campaign: "adonisagent.ie" };
+    case "corporate_outreach":
+      return {
+        ...base,
+        source: "corporate_outreach",
+        sourceLeadId: `outreach:${e.outreachProspectId}`,
+        pipelineId: e.pipelineId,
+        actor: e.actor ?? "system",
+      };
   }
 }
 
@@ -424,6 +457,11 @@ function newLeadEntry(e: Enquiry, lead: Lead, r: { created: boolean; reopened: b
       return { message: `Lead added from the inbox: ${p.fullName || p.email || ""}`, meta };
     case "demo_request":
       return { message: `Demo request via adonisagent.ie: ${p.fullName ?? ""}${e.business ? ` (${e.business})` : ""}`, meta };
+    case "corporate_outreach":
+      return {
+        message: `Corporate outreach prospect promoted: ${leadLabel(lead)}`,
+        meta: { leadId: lead.id, outreachProspectId: e.outreachProspectId, pipelineId: lead.pipelineId },
+      };
     default:
       return null;
   }
