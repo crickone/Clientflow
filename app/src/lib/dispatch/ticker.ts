@@ -29,6 +29,7 @@ import { runProactiveAttributionIfDue } from "@/lib/adonis/proactiveAttribution"
 import { dispatchDueCustomRoutines } from "@/lib/adonis/customRoutinesRunner";
 import { autoCompleteDueAppointments } from "@/lib/appointments/complete";
 import { completeExpiredCampaigns } from "@/lib/campaigns/store";
+import { runOutreachTickForTenant } from "@/lib/outreach/runner";
 import { runWithConcurrency } from "@/lib/jobs/queueModel";
 
 /**
@@ -179,6 +180,13 @@ async function runTenant(tenantId: number, baseUrl: string, summary: DispatchSum
       completeExpiredCampaigns();
     } catch (err) {
       console.error(`[dispatch] tenant ${tenantId} auto-complete campaigns failed:`, err);
+    }
+    // Corporate outreach: check inbound email replies/bounces and send at most
+    // one paced weekday email per active outreach campaign when due.
+    try {
+      await runOutreachTickForTenant(tenantId, { baseUrl });
+    } catch (err) {
+      console.error(`[dispatch] tenant ${tenantId} corporate outreach failed:`, err);
     }
     // Scheduled Morning Operations Brief to the owner's WhatsApp (a no-op unless
     // enabled in Autonomy Policy with morningBriefPhone configured).
