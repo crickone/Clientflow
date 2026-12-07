@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-import type { Colourway } from "@/lib/vouchers/model";
+import { isChristmasColourwayId, type Colourway } from "@/lib/vouchers/model";
 
 /**
  * The gift voucher card: a foil card in the business's own colours that
@@ -93,6 +93,7 @@ export function RevealCard({ colourway: c, businessName, title, forName, code, e
     };
   }, []);
 
+  const festive = isChristmasColourwayId(c.id);
   const vars = {
     "--rc-base": c.base,
     "--rc-base2": c.base2,
@@ -105,13 +106,35 @@ export function RevealCard({ colourway: c, businessName, title, forName, code, e
   return (
     <div className="rc-wrap">
       <style dangerouslySetInnerHTML={{ __html: RC_CSS }} />
-      <div ref={ref} className="rc" style={vars} role="img" aria-label={`${businessName} gift voucher: ${title} for ${forName}. Code ${code}. ${expiryLabel}.`}>
+      <div
+        ref={ref}
+        className={`rc${festive ? " rc--xmas" : ""}`}
+        style={vars}
+        role="img"
+        aria-label={`${businessName} ${festive ? "Christmas gift voucher" : "gift voucher"}: ${title} for ${forName}. Code ${code}. ${expiryLabel}.`}
+      >
         <div className="rc__foil" aria-hidden />
         <div className="rc__sheen" aria-hidden />
+        {festive && (
+          <>
+            <div className="rc__frame" aria-hidden />
+            <svg className="rc__orn rc__orn--tl" viewBox="0 0 120 120" fill="none" aria-hidden>
+              <path d="M8 104 C28 74, 52 48, 92 22" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+              <path d="M24 84 L12 66 M36 70 L22 54 M50 56 L38 42 M66 42 L56 30 M32 76 L50 82 M46 62 L64 68 M62 48 L78 52" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
+              <path d="M86 14 L88.2 20.8 L95 23 L88.2 25.2 L86 32 L83.8 25.2 L77 23 L83.8 20.8 Z" fill="currentColor" />
+            </svg>
+            <svg className="rc__orn rc__orn--br" viewBox="0 0 120 120" fill="none" aria-hidden>
+              <path d="M112 16 C92 46, 68 72, 28 98" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+              <path d="M96 36 L108 54 M84 50 L98 66 M70 64 L82 78 M54 78 L64 90 M88 44 L70 38 M74 58 L56 52 M58 72 L42 68" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
+              <circle cx="96" cy="24" r="2.2" fill="currentColor" />
+              <circle cx="88" cy="30" r="1.5" fill="currentColor" />
+            </svg>
+          </>
+        )}
         <div className="rc__body" aria-hidden>
           <div className="rc__top">
             <span className="rc__brand">{businessName}</span>
-            <span className="rc__tag">Gift voucher</span>
+            <span className="rc__tag">{festive ? "Christmas voucher" : "Gift voucher"}</span>
           </div>
           <div>
             <div className={`rc__title${title.length > 10 ? " rc__title--long" : ""}`}>{title}</div>
@@ -133,7 +156,12 @@ const RC_CSS = `
 .rc.is-live{transition:transform .08s linear}
 .rc__foil{position:absolute;inset:-30%;background:conic-gradient(from 200deg at calc(var(--rc-x) * 100%) calc(var(--rc-y) * 100%),var(--rc-f1),var(--rc-f2),var(--rc-f3),var(--rc-f1));mix-blend-mode:soft-light;opacity:.6;filter:blur(6px) saturate(1.2);pointer-events:none}
 .rc__sheen{position:absolute;inset:0;background:radial-gradient(circle at calc(var(--rc-x) * 100%) calc(var(--rc-y) * 100%),rgba(255,255,255,.42),rgba(255,255,255,0) 46%);mix-blend-mode:overlay;pointer-events:none}
-.rc__body{position:relative;z-index:1;height:100%;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;padding:clamp(16px,5vw,28px)}
+.rc__frame{position:absolute;inset:10px;border-radius:14px;border:1px solid var(--rc-f1);opacity:.38;pointer-events:none;z-index:1}
+.rc__orn{position:absolute;width:116px;height:116px;color:var(--rc-f1);opacity:.22;pointer-events:none;z-index:1}
+.rc__orn--tl{top:-4px;left:-4px}
+.rc__orn--br{bottom:-4px;right:-4px}
+.rc--xmas .rc__title{letter-spacing:-.02em}
+.rc__body{position:relative;z-index:2;height:100%;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;padding:clamp(16px,5vw,28px)}
 .rc__top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:11px;letter-spacing:.22em;text-transform:uppercase}
 .rc__brand{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rc__tag{opacity:.75;white-space:nowrap}

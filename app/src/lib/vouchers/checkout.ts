@@ -8,7 +8,7 @@ import { getConnectFeeBps } from "@/lib/billing/settings";
 import { queueFunnelEvent, rememberVoucherCheckoutContext } from "@/lib/facebook/capi";
 import type { AdContext } from "@/lib/facebook/capiModel";
 import {
-  colourways,
+  colourwaysForStore,
   dublinDate,
   expiryDate,
   findColourway,
@@ -51,7 +51,7 @@ export async function startVoucherCheckout(
   return runWithTenant(claim.tenantId, async (): Promise<CheckoutStart> => {
     const settings = getStoreSettings();
     if (!settings.enabled) return { ok: false, error: "Gift vouchers aren't on sale online yet." };
-    const palette = colourways(brandPaletteForTenant(claim.tenantId));
+    const palette = colourwaysForStore(brandPaletteForTenant(claim.tenantId), settings.theme);
     const today = dublinDate(now);
     const check = validateOrder(draft, {
       settings,

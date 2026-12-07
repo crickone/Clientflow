@@ -8,8 +8,10 @@ import {
   balanceLabel,
   checkAmount,
   checkDeskContacts,
+  CHRISTMAS_COLOURWAYS,
   codePrefix,
   colourways,
+  colourwaysForStore,
   contrast,
   deliveryStatus,
   deliveryTime,
@@ -23,8 +25,10 @@ import {
   formatLongDate,
   giftChannel,
   giftWhatsAppText,
+  isChristmasColourwayId,
   isDeliveryDue,
   latestDeliveryDate,
+  nextChristmasDate,
   normaliseCode,
   parseAmountList,
   parseColourway,
@@ -179,6 +183,23 @@ assert.equal(findColourway(a, "nope"), null);
 assert.deepEqual(parseColourway(JSON.stringify(a[0])), a[0]);
 assert.equal(parseColourway("{\"id\":\"x\"}"), null);
 assert.equal(parseColourway("not json"), null);
+
+// ── christmas theme & festive colourways ──────────────────────────────────
+assert.equal(CHRISTMAS_COLOURWAYS.length, 4);
+for (const c of CHRISTMAS_COLOURWAYS) {
+  assert.ok(isChristmasColourwayId(c.id), `${c.id} marked festive`);
+  assert.ok(contrast(c.ink, c.base) >= 4.5, `${c.id} base WCAG contrast ${contrast(c.ink, c.base).toFixed(2)}`);
+  assert.ok(contrast(c.ink, c.base2) >= 4.5, `${c.id} base2 WCAG contrast ${contrast(c.ink, c.base2).toFixed(2)}`);
+}
+assert.equal(isChristmasColourwayId("signature"), false);
+assert.deepEqual(colourwaysForStore(oh, "christmas").map((c) => c.id), ["xmas-pine", "xmas-berry", "xmas-frost", "xmas-night"]);
+assert.deepEqual(colourwaysForStore(oh, "default"), a);
+assert.equal(parseStoreSettings({ theme: "christmas" }).theme, "christmas");
+assert.equal(parseStoreSettings({ theme: "invalid" }).theme, "default");
+assert.equal(nextChristmasDate("2026-12-07"), "2026-12-25");
+assert.equal(nextChristmasDate("2026-12-24"), "2026-12-25");
+assert.equal(nextChristmasDate("2026-12-25"), null);
+assert.equal(nextChristmasDate("2026-06-15"), null);
 
 // ── the buyer's order ─────────────────────────────────────────────────────
 const ctx = {

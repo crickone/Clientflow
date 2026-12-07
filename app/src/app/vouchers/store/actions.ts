@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { getCurrentTenant } from "@/lib/db/tenant";
 import { logActivity } from "@/lib/queries";
-import { parseAmountList, validateStoreSettings } from "@/lib/vouchers/model";
+import { parseAmountList, validateStoreSettings, type VoucherStoreTheme } from "@/lib/vouchers/model";
 import { listSellableTherapies, saveStoreSettings, storeFlagOn } from "@/lib/vouchers/store";
 
 export interface StoreSettingsInput {
@@ -18,6 +18,7 @@ export interface StoreSettingsInput {
   intro: string;
   expiryYears: number;
   bookUrl: string;
+  theme?: VoucherStoreTheme;
 }
 
 /** Products > Vouchers > Online store. Admin only, and only with the voucher_store module on. */
@@ -41,6 +42,7 @@ export async function saveVoucherStoreAction(input: StoreSettingsInput): Promise
     intro: String(input.intro ?? ""),
     expiryYears: Number(input.expiryYears),
     bookUrl: String(input.bookUrl ?? ""),
+    theme: input.theme === "christmas" ? "christmas" : "default",
   });
   if (!checked.ok) return checked;
   saveStoreSettings(checked.value);
