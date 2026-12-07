@@ -29,6 +29,10 @@ import {
   type UpdateOutreachCampaignPatch,
 } from "@/lib/outreach/store";
 import { placesConfigured } from "@/lib/research/places";
+import {
+  ResearchCapError,
+  assertUnderResearchCap,
+} from "@/lib/research/spend";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import type { ToolContext, ToolResult } from "@/lib/agents/toolKit";
 
@@ -84,7 +88,11 @@ function parseOptionalClampedInt(
   max: number,
   fieldName: string,
 ): { ok: true; value: number | undefined } | { ok: false; error: string } {
-  if (raw === undefined || raw === null || raw === "") {
+  if (
+    raw === undefined ||
+    raw === null ||
+    (typeof raw === "string" && raw.trim() === "")
+  ) {
     return { ok: true, value: undefined };
   }
   if (typeof raw === "boolean" || typeof raw === "object") {
@@ -368,7 +376,7 @@ export function listOutreachCampaignsTool(
   if (
     input.status !== undefined &&
     input.status !== null &&
-    input.status !== ""
+    !(typeof input.status === "string" && input.status.trim() === "")
   ) {
     if (typeof input.status !== "string") {
       return fail(
@@ -458,7 +466,7 @@ export async function discoverOutreachProspectsTool(
   if (
     input.campaignId !== undefined &&
     input.campaignId !== null &&
-    input.campaignId !== ""
+    !(typeof input.campaignId === "string" && input.campaignId.trim() === "")
   ) {
     existingCampaignId = parsePositiveInt(input.campaignId);
     if (!existingCampaignId) {
@@ -544,6 +552,7 @@ export async function discoverOutreachProspectsTool(
         if (!nameRes.value) return fail("Campaign name cannot be empty.");
         patch.name = nameRes.value;
       }
+
       if (locationRes.value !== undefined) {
         if (!locationRes.value) {
           return fail("locationQuery cannot be empty.");
@@ -556,21 +565,37 @@ export async function discoverOutreachProspectsTool(
           patch.lat = null;
           patch.lng = null;
         }
+      } else if (!existing.locationQuery.trim()) {
+        const profileLoc = getBusinessProfile().location.trim();
+        if (!profileLoc) {
+          return fail(
+            "Campaign has no target location. Provide locationQuery or set the studio location in Business Profile.",
+          );
+        }
+        patch.locationQuery = profileLoc;
+        patch.lat = null;
+        patch.lng = null;
       }
+
       if (radiusRes.value !== undefined) {
         patch.radiusKm = radiusRes.value;
       }
+
+      const existingKeywords = parseKeywordsJson(existing.keywordsJson);
       if (keywordsRes.provided) {
         if (keywordsRes.keywords.length === 0) {
           return fail("Provide at least one target search keyword.");
         }
         patch.keywords = keywordsRes.keywords;
-      } else if (
-        matchedPreset &&
-        parseKeywordsJson(existing.keywordsJson).length === 0
-      ) {
+      } else if (existingKeywords.length === 0) {
+        if (!matchedPreset) {
+          return fail(
+            `Campaign #${existing.id} has no search keywords configured. Provide keywords or choose a preset (${PRESET_IDS.join(", ")}).`,
+          );
+        }
         patch.keywords = [...matchedPreset.keywords];
       }
+
       if (offerPitchRes.value !== undefined) {
         patch.offerPitch = offerPitchRes.value;
       } else if (matchedPreset && !existing.offerPitch.trim()) {
@@ -586,30 +611,19 @@ export async function discoverOutreachProspectsTool(
         patch.dailySendCap = dailyCapRes.value;
       }
 
+      try {
+        assertUnderResearchCap(ctx.tenantId);
+      } catch (err) {
+        if (err instanceof ResearchCapError) {
+          return fail(translateDiscoveryError("cap_reached"));
+        }
+        throw err;
+      }
+
       const activeCampaign =
         Object.keys(patch).length > 0
           ? (updateOutreachCampaign(existing.id, patch) ?? existing)
           : existing;
-
-      if (!activeCampaign.locationQuery.trim()) {
-        const profileLoc = getBusinessProfile().location.trim();
-        if (!profileLoc) {
-          return fail(
-            "Campaign has no target location. Provide locationQuery or set the studio location in Business Profile.",
-          );
-        }
-        updateOutreachCampaign(activeCampaign.id, {
-          locationQuery: profileLoc,
-          lat: null,
-          lng: null,
-        });
-      }
-
-      if (parseKeywordsJson(activeCampaign.keywordsJson).length === 0) {
-        return fail(
-          `Campaign #${activeCampaign.id} has no search keywords configured. Provide keywords or choose a preset (${PRESET_IDS.join(", ")}).`,
-        );
-      }
 
       campaignId = activeCampaign.id;
       campaignName = activeCampaign.name;
@@ -648,6 +662,15 @@ export async function discoverOutreachProspectsTool(
         ? `${matchedPreset.shortLabel} - ${locationQuery}`
         : `${keywords[0]} - ${locationQuery}`;
       const name = (nameRes.value || defaultName).slice(0, 140);
+
+      try {
+        assertUnderResearchCap(ctx.tenantId);
+      } catch (err) {
+        if (err instanceof ResearchCapError) {
+          return fail(translateDiscoveryError("cap_reached"));
+        }
+        throw err;
+      }
 
       const created = createOutreachCampaign({
         name,
@@ -689,6 +712,7 @@ export async function discoverOutreachProspectsTool(
     let callList = 0;
     let suppressed = 0;
     let alreadyContacted = 0;
+    let pendingEnrichment = 0;
 
     for (const p of prospects) {
       const normDomain = normalizeDomain(p.websiteDomain);
@@ -709,6 +733,10 @@ export async function discoverOutreachProspectsTool(
       }
       if (p.status === "skipped") {
         continue;
+      }
+
+      if (p.enrichStatus === "pending") {
+        pendingEnrichment++;
       }
 
       if (p.channel === "email" && normalizeEmail(p.email) !== null) {
@@ -732,13 +760,17 @@ export async function discoverOutreachProspectsTool(
     }
 
     const refreshedCampaign = getOutreachCampaign(campaignId);
+    const pendingNote =
+      pendingEnrichment > 0
+        ? `, ${pendingEnrichment} pending website enrichment`
+        : "";
 
     return {
       text: JSON.stringify({
         result:
           `Discovered ${discovery.discovered} business${discovery.discovered === 1 ? "" : "es"} ` +
           `(${discovery.newCount} added, ${updated} updated) for "${campaignName}". ` +
-          `${emailReady} email-ready, ${callList} on the call list, ${suppressed} suppressed, ${alreadyContacted} already contacted in another campaign. ` +
+          `${emailReady} email-ready, ${callList} on the call list, ${suppressed} suppressed, ${alreadyContacted} already contacted in another campaign${pendingNote}. ` +
           `Nothing has been approved or sent — review and select prospects at ${workspaceUrl}.`,
         campaignId,
         campaignName,
@@ -755,6 +787,7 @@ export async function discoverOutreachProspectsTool(
           skippedClosed: discovery.skippedClosed,
           cappedKeywords: discovery.cappedKeywords,
           enriched: enrich.enriched,
+          pendingEnrichment,
           totalProspects: prospects.length,
           emailReady,
           callList,
@@ -824,17 +857,46 @@ export async function draftOutreachEmailsTool(
       return fail(`Outreach campaign #${campaignId} was not found.`);
     }
 
-    const reviewUrl = `${OUTREACH_HUB_URL}/${campaign.id}?tab=drafts`;
+    const discoverUrl = `${OUTREACH_HUB_URL}/${campaign.id}`;
+    const draftsUrl = `${OUTREACH_HUB_URL}/${campaign.id}?tab=drafts`;
+    const campaignProspects = listOutreachProspects(campaign.id);
+
+    const buildDiagnostics = (alreadyContactedSkipped: number) => {
+      let alreadyDrafted = 0;
+      let approved = 0;
+      let callList = 0;
+      let pendingEnrichment = 0;
+      for (const p of campaignProspects) {
+        if (p.status === "drafted") alreadyDrafted++;
+        else if (p.status === "approved") approved++;
+        if (p.channel === "call" || p.status === "call_list") callList++;
+        if (p.enrichStatus === "pending") pendingEnrichment++;
+      }
+      return {
+        alreadyDrafted,
+        approved,
+        callList,
+        pendingEnrichment,
+        alreadyContactedSkipped,
+      };
+    };
 
     if (requestedIds !== null && requestedIds.length === 0) {
+      const diagnostics = buildDiagnostics(0);
+      const reviewUrl =
+        diagnostics.alreadyDrafted > 0 || diagnostics.approved > 0
+          ? draftsUrl
+          : discoverUrl;
       return {
         text: JSON.stringify({
           result: `0 emails drafted for "${campaign.name}" because prospectIds was empty.`,
           campaignId: campaign.id,
           campaignName: campaign.name,
+          selectionMode: "explicit",
           drafted: 0,
           skipped: 0,
           remainingEligible: 0,
+          diagnostics,
           errors: [],
           reviewUrl,
           approvalRequired: true,
@@ -842,8 +904,17 @@ export async function draftOutreachEmailsTool(
       };
     }
 
-    const campaignProspects = listOutreachProspects(campaign.id);
     const byId = new Map(campaignProspects.map((p) => [p.id, p]));
+    const priorKeys = listPriorContactedKeys(campaign.id);
+    const isPriorContacted = (
+      p: (typeof campaignProspects)[number],
+    ): boolean => {
+      const normDomain = normalizeDomain(p.websiteDomain);
+      return (
+        priorKeys.placeIds.has(p.placeId) ||
+        (normDomain !== null && priorKeys.domains.has(normDomain))
+      );
+    };
 
     const isEligible = (p: (typeof campaignProspects)[number]): boolean => {
       if (p.campaignId !== campaign.id) return false;
@@ -857,9 +928,16 @@ export async function draftOutreachEmailsTool(
     };
 
     let preSkipped = 0;
+    let alreadyContactedSkipped = 0;
     const eligible: (typeof campaignProspects)[number][] = [];
+    let selectionMode:
+      | "explicit"
+      | "selected"
+      | "discovered_fallback"
+      | "redraft_only";
 
     if (requestedIds !== null) {
+      selectionMode = "explicit";
       for (const pid of requestedIds) {
         const prospect = byId.get(pid);
         if (!prospect || !isEligible(prospect)) {
@@ -872,22 +950,59 @@ export async function draftOutreachEmailsTool(
       const selectedAll = campaignProspects.filter(
         (p) => p.status === "selected",
       );
+      const draftedEligible = forceRedraft
+        ? campaignProspects.filter(
+            (p) => p.status === "drafted" && isEligible(p),
+          )
+        : [];
+
       if (selectedAll.length > 0) {
+        let selectedEligibleCount = 0;
         for (const p of selectedAll) {
-          if (isEligible(p)) eligible.push(p);
-          else preSkipped++;
+          if (isEligible(p)) {
+            eligible.push(p);
+            selectedEligibleCount++;
+          } else {
+            preSkipped++;
+          }
         }
-      } else {
-        const discoveredEligible = campaignProspects.filter(
-          (p) => p.status === "discovered" && isEligible(p),
-        );
-        eligible.push(...discoveredEligible);
-      }
-      if (forceRedraft) {
-        const draftedEligible = campaignProspects.filter(
-          (p) => p.status === "drafted" && isEligible(p),
-        );
+        if (forceRedraft) {
+          eligible.push(...draftedEligible);
+        }
+        selectionMode =
+          selectedEligibleCount === 0 && draftedEligible.length > 0
+            ? "redraft_only"
+            : "selected";
+      } else if (forceRedraft) {
+        // Prioritize existing drafts ahead of unselected discovered prospects.
         eligible.push(...draftedEligible);
+        const discoveredFallback: (typeof campaignProspects)[number][] = [];
+        for (const p of campaignProspects) {
+          if (p.status !== "discovered" || !isEligible(p)) continue;
+          if (isPriorContacted(p)) {
+            alreadyContactedSkipped++;
+            preSkipped++;
+            continue;
+          }
+          discoveredFallback.push(p);
+        }
+        eligible.push(...discoveredFallback);
+        const previewBatch = eligible.slice(0, maxProspects);
+        selectionMode =
+          previewBatch.some((p) => p.status === "discovered")
+            ? "discovered_fallback"
+            : "redraft_only";
+      } else {
+        selectionMode = "discovered_fallback";
+        for (const p of campaignProspects) {
+          if (p.status !== "discovered" || !isEligible(p)) continue;
+          if (isPriorContacted(p)) {
+            alreadyContactedSkipped++;
+            preSkipped++;
+            continue;
+          }
+          eligible.push(p);
+        }
       }
     }
 
@@ -900,6 +1015,9 @@ export async function draftOutreachEmailsTool(
     const redraftTargets = forceRedraft
       ? batch.filter((p) => p.status === "drafted")
       : [];
+    const draftedDiscoveredCount = batch.filter(
+      (p) => p.status === "discovered",
+    ).length;
 
     let drafted = 0;
     let skipped = preSkipped;
@@ -944,6 +1062,7 @@ export async function draftOutreachEmailsTool(
             campaign.id,
             prospect.id,
             ctx.tenantId,
+            { allowedStatuses: ["drafted"] },
           );
           if (res.ok) {
             drafted++;
@@ -963,24 +1082,82 @@ export async function draftOutreachEmailsTool(
       );
     }
 
-    const remainingNote =
-      remainingEligible > 0
-        ? ` ${remainingEligible} more eligible prospect${remainingEligible === 1 ? "" : "s"} remain (capped at ${maxProspects} per call).`
-        : "";
+    if (drafted > 0) {
+      const remainingNote =
+        remainingEligible > 0
+          ? ` ${remainingEligible} more eligible prospect${remainingEligible === 1 ? "" : "s"} remain (capped at ${maxProspects} per call).`
+          : "";
+      const fallbackNote =
+        selectionMode === "discovered_fallback" && draftedDiscoveredCount > 0
+          ? ` Used unselected discovered email-ready prospects because none were explicitly selected yet` +
+            (alreadyContactedSkipped > 0
+              ? ` (skipped ${alreadyContactedSkipped} already contacted in another campaign).`
+              : ".")
+          : "";
+      const resultMessage =
+        `Drafted outreach email sequences for ${drafted} prospect${drafted === 1 ? "" : "s"} in "${campaign.name}" (${skipped} skipped).` +
+        `${fallbackNote}${remainingNote} Drafts are NOT approved, queued, or sent — review and approve them at ${draftsUrl}.`;
 
-    const resultMessage =
-      drafted > 0
-        ? `Drafted outreach email sequences for ${drafted} prospect${drafted === 1 ? "" : "s"} in "${campaign.name}" (${skipped} skipped).${remainingNote} Drafts are NOT approved, queued, or sent — review and approve them at ${reviewUrl}.`
-        : `No eligible prospects were drafted in "${campaign.name}" (${skipped} skipped). Review prospects or drafts at ${reviewUrl}.`;
+      return {
+        text: JSON.stringify({
+          result: resultMessage,
+          campaignId: campaign.id,
+          campaignName: campaign.name,
+          selectionMode,
+          drafted,
+          skipped,
+          alreadyContactedSkipped,
+          remainingEligible,
+          errors,
+          reviewUrl: draftsUrl,
+          approvalRequired: true,
+        }),
+      };
+    }
+
+    const diagnostics = buildDiagnostics(alreadyContactedSkipped);
+    const hasExistingDrafts =
+      diagnostics.alreadyDrafted > 0 || diagnostics.approved > 0;
+    const reviewUrl = hasExistingDrafts ? draftsUrl : discoverUrl;
+
+    const diagParts: string[] = [];
+    if (diagnostics.alreadyDrafted > 0) {
+      diagParts.push(`${diagnostics.alreadyDrafted} already drafted`);
+    }
+    if (diagnostics.approved > 0) {
+      diagParts.push(`${diagnostics.approved} already approved`);
+    }
+    if (diagnostics.callList > 0) {
+      diagParts.push(`${diagnostics.callList} on call list`);
+    }
+    if (diagnostics.pendingEnrichment > 0) {
+      diagParts.push(`${diagnostics.pendingEnrichment} pending enrichment`);
+    }
+    if (diagnostics.alreadyContactedSkipped > 0) {
+      diagParts.push(
+        `${diagnostics.alreadyContactedSkipped} skipped as already contacted in another campaign`,
+      );
+    }
+    const diagSummary =
+      diagParts.length > 0 ? ` (${diagParts.join(", ")})` : "";
+    const nextAction =
+      diagnostics.alreadyDrafted > 0 && !forceRedraft
+        ? ` Pass forceRedraft: true to regenerate existing unsent drafts, or review them at ${reviewUrl}.`
+        : hasExistingDrafts
+          ? ` Review existing drafts at ${reviewUrl}.`
+          : ` Discover, enrich, or select email-ready prospects at ${reviewUrl}.`;
 
     return {
       text: JSON.stringify({
-        result: resultMessage,
+        result: `No eligible prospects were drafted in "${campaign.name}" (${skipped} skipped)${diagSummary}.${nextAction}`,
         campaignId: campaign.id,
         campaignName: campaign.name,
-        drafted,
+        selectionMode,
+        drafted: 0,
         skipped,
+        alreadyContactedSkipped,
         remainingEligible,
+        diagnostics,
         errors,
         reviewUrl,
         approvalRequired: true,

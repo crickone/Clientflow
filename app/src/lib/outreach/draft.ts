@@ -432,6 +432,11 @@ async function draftProspectInternal(
   return { ok: true, steps: parsed.steps.length };
 }
 
+export interface DraftProspectOptions {
+  /** Optional allowlist of statuses enforced both before and after AI generation. */
+  allowedStatuses?: readonly OutreachProspectStatus[];
+}
+
 /**
  * Draft a personalised 1-to-3 step corporate outreach email sequence for one
  * prospect using Adonis (Sonnet), Business Profile, and Studio Memory.
@@ -441,6 +446,7 @@ export async function draftEmailsForProspect(
   campaignId: number,
   prospectId: number,
   tenantId: number,
+  opts?: DraftProspectOptions,
 ): Promise<DraftProspectResult> {
   try {
     const campaign = getOutreachCampaign(campaignId);
@@ -451,7 +457,16 @@ export async function draftEmailsForProspect(
     if (!prospect) {
       return { ok: false, error: "Prospect not found." };
     }
-    const res = await draftProspectInternal(campaign, prospect, tenantId);
+    const allowedStatuses =
+      opts?.allowedStatuses !== undefined
+        ? new Set<string>(opts.allowedStatuses)
+        : undefined;
+    const res = await draftProspectInternal(
+      campaign,
+      prospect,
+      tenantId,
+      allowedStatuses,
+    );
     return res.ok ? { ok: true, steps: res.steps } : { ok: false, error: res.error };
   } catch (err) {
     if (err instanceof AiCapError) {
