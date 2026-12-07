@@ -246,11 +246,8 @@ export function upsertVoucherSaleLead(input: VoucherSaleLeadInput): UpsertLeadRe
   const wonStage = stages.find((s) => s.id === wonStageId);
   const note = nz(input.notes);
 
-  const same = findSamePersonLead(
-    { firstName, email: input.email, phone: input.phone },
-    { pipelineIdOrInboxOnly: pipelineId },
-  );
-  if (same && (same.pipelineId === pipelineId || same.inboxOnly)) {
+  const same = findSamePersonLead({ firstName, email: input.email, phone: input.phone });
+  if (same) {
     const id = same.id;
     fillLeadContact(id, { firstName: nz(firstName), lastName: nz(lastName), email: nz(input.email), phone: nz(input.phone) });
     if (same.clientId == null && input.clientId != null) {
