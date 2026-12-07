@@ -569,10 +569,9 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(tickStep2.sent, 1);
       const step2Call = sentPayloads[sentPayloads.length - 1];
       assert.equal(step2Call.to, "hr@firm1.ie");
+      // Gmail-style opaque provider IDs (no "@") thread via threadId only — never In-Reply-To/References.
       assert.deepEqual(step2Call.gmailThread, {
         threadId: "thread-1",
-        inReplyTo: "provider-msg-1",
-        references: "provider-msg-1",
       });
       const p1MsgsAfterStep2 = store.listProspectMessages(pSend1.id);
       assert.equal(p1MsgsAfterStep2[1].status, "sent");
@@ -592,10 +591,65 @@ const requireLocal = createRequire(import.meta.url);
       const step3Call = sentPayloads[sentPayloads.length - 1];
       assert.deepEqual(step3Call.gmailThread, {
         threadId: "thread-1",
-        inReplyTo: "provider-msg-3",
-        references: "provider-msg-1 provider-msg-3",
       });
       assert.equal(store.getOutreachProspect(pSend1.id)?.status, "sent");
+
+      // RFC 5322 Message-IDs (containing "@", from SMTP/Mailgun) populate In-Reply-To and References cleanly.
+      const campRfc = store.createOutreachCampaign({
+        name: "RFC Threading Test",
+        locationQuery: "Navan",
+        followUpCount: 2,
+        followUpGapDays: 4,
+        dailySendCap: 15,
+        status: "active",
+      });
+      store.updateOutreachCampaign(campSend.id, { status: "paused" });
+      const rfcStartMs = Date.parse("2026-12-15T10:00:00Z"); // Tuesday 10:00 Dublin
+      const pRfc = mkApprovedProspect(
+        campRfc.id,
+        1,
+        "office@rfcfirm.ie",
+        "rfcfirm.ie",
+        rfcStartMs - 60_000,
+        3,
+      );
+      const rfcPayloads: Array<
+        { threadId?: string; inReplyTo?: string; references?: string } | undefined
+      > = [];
+      let rfcSeq = 0;
+      const rfcSend: SendEmailFn = async (_tenantId, opts) => {
+        rfcSeq++;
+        rfcPayloads.push(opts.gmailThread);
+        return { ok: true, id: `<smtp-msg-${rfcSeq}@navanrecovery.ie>` };
+      };
+
+      assert.equal(
+        (await runner.runOutreachTickForTenant(tid, { nowMs: rfcStartMs, send: rfcSend })).sent,
+        1,
+      );
+      assert.equal(rfcPayloads[0], undefined);
+
+      const rfcStep2Due = addBusinessDaysMs(rfcStartMs, 4);
+      assert.equal(
+        (await runner.runOutreachTickForTenant(tid, { nowMs: rfcStep2Due, send: rfcSend })).sent,
+        1,
+      );
+      assert.deepEqual(rfcPayloads[1], {
+        inReplyTo: "<smtp-msg-1@navanrecovery.ie>",
+        references: "<smtp-msg-1@navanrecovery.ie>",
+      });
+
+      const rfcStep3Due = addBusinessDaysMs(rfcStep2Due, 4);
+      assert.equal(
+        (await runner.runOutreachTickForTenant(tid, { nowMs: rfcStep3Due, send: rfcSend })).sent,
+        1,
+      );
+      assert.deepEqual(rfcPayloads[2], {
+        inReplyTo: "<smtp-msg-2@navanrecovery.ie>",
+        references: "<smtp-msg-1@navanrecovery.ie> <smtp-msg-2@navanrecovery.ie>",
+      });
+      assert.equal(store.getOutreachProspect(pRfc.id)?.status, "sent");
+      store.deleteOutreachCampaign(campRfc.id);
 
       // 5f. Tenant-wide OUTREACH_HARD_DAILY_CAP (30) across multiple active campaigns.
       store.updateOutreachCampaign(campSend.id, { status: "paused" });
@@ -1266,6 +1320,107 @@ const requireLocal = createRequire(import.meta.url);
         "Step 2 must not be promoted when prospect unsubscribed mid-flight",
       );
 
+      // 8g. Completed "sent" prospect older than 30 days is excluded from reply scan,
+      // while an active "sending" prospect older than 30 days is still checked.
+      const campAgeWindow = store.createOutreachCampaign({
+        name: "Reply Scan Age Window Test",
+        locationQuery: "Navan",
+        status: "paused",
+      });
+      const ageNowMs = Date.parse("2026-12-22T10:00:00Z");
+      const thirtyOneDaysAgoMs = ageNowMs - 31 * 86_400_000;
+
+      const pOldSent = store.upsertOutreachProspect({
+        campaignId: campAgeWindow.id,
+        placeId: "age_place_old_sent",
+        businessName: "Old Completed Firm",
+        websiteUrl: "https://oldcompleted.ie",
+        email: "team@oldcompleted.ie",
+      }).prospect;
+      const [oldSentMsg] = store.saveDraftMessages(
+        campAgeWindow.id,
+        pOldSent.id,
+        [{ step: 1, subject: "Old outreach", bodyText: "Step 1" }],
+        thirtyOneDaysAgoMs - 60_000,
+      );
+      store.approveProspectMessages(pOldSent.id, thirtyOneDaysAgoMs - 30_000);
+      store.markMessageSent(oldSentMsg.id, {
+        sentAtMs: thirtyOneDaysAgoMs,
+        providerMessageId: "old-sent-msg-1",
+        threadKey: "thr-old-sent",
+      });
+      store.updateOutreachProspect(pOldSent.id, {
+        status: "sent",
+        lastContactedAt: thirtyOneDaysAgoMs,
+      });
+
+      const pOldSending = store.upsertOutreachProspect({
+        campaignId: campAgeWindow.id,
+        placeId: "age_place_old_sending",
+        businessName: "Old Active Sequence Firm",
+        websiteUrl: "https://oldactive.ie",
+        email: "team@oldactive.ie",
+      }).prospect;
+      const oldSendingMsgs = store.saveDraftMessages(
+        campAgeWindow.id,
+        pOldSending.id,
+        [
+          { step: 1, subject: "Old active outreach", bodyText: "Step 1" },
+          { step: 2, subject: "Re: Old active outreach", bodyText: "Step 2" },
+        ],
+        thirtyOneDaysAgoMs - 60_000,
+      );
+      store.approveProspectMessages(pOldSending.id, thirtyOneDaysAgoMs - 30_000);
+      store.markMessageSent(oldSendingMsgs[0].id, {
+        sentAtMs: thirtyOneDaysAgoMs,
+        providerMessageId: "old-sending-msg-1",
+        threadKey: "thr-old-sending",
+      });
+      store.promoteNextFollowUp(pOldSending.id, 1, thirtyOneDaysAgoMs, 4);
+      store.updateOutreachProspect(pOldSending.id, {
+        status: "sending",
+        lastContactedAt: thirtyOneDaysAgoMs,
+      });
+
+      db.insert(schema.emailMessages)
+        .values({
+          gmailMessageId: "in-old-sent-reply",
+          gmailThreadId: "thr-old-sent",
+          direction: "in",
+          fromEmail: "team@oldcompleted.ie",
+          subject: "Re: Old outreach",
+          snippet: "Sure, send details.",
+          bodyText: "Sure, send details.",
+          internalDate: new Date(ageNowMs - 60_000),
+        })
+        .run();
+      db.insert(schema.emailMessages)
+        .values({
+          gmailMessageId: "in-old-sending-reply",
+          gmailThreadId: "thr-old-sending",
+          direction: "in",
+          fromEmail: "team@oldactive.ie",
+          subject: "Re: Old active outreach",
+          snippet: "Yes, let us book a quick call.",
+          bodyText: "Yes, let us book a quick call.",
+          internalDate: new Date(ageNowMs - 30_000),
+        })
+        .run();
+
+      const ageTick = await runner.runOutreachTickForTenant(tid, {
+        nowMs: ageNowMs,
+        send: mockSend,
+      });
+      assert.equal(
+        ageTick.repliesHandled,
+        1,
+        "only active 'sending' prospect (>30d) handled; completed 'sent' prospect (>30d) excluded",
+      );
+      assert.equal(store.getOutreachProspect(pOldSent.id)?.status, "sent");
+      assert.equal(store.getOutreachProspect(pOldSending.id)?.status, "replied");
+      assert.equal(store.listProspectMessages(pOldSending.id)[1].status, "cancelled");
+
+      store.deleteOutreachCampaign(campAgeWindow.id);
       store.deleteOutreachCampaign(campRace.id);
       store.deleteOutreachCampaign(campReply.id);
     });

@@ -25,8 +25,17 @@ import {
   sendEmailForTenant,
   type SendOpts,
 } from "@/lib/email";
-import { getGmailConnection } from "@/lib/gmail";
-import { getImapConnection } from "@/lib/imapEmail";
+import {
+  getGmailConnection,
+  isGmailConnected,
+  syncGmailInbox,
+} from "@/lib/gmail";
+import { shouldSyncNow } from "@/lib/gmailSync";
+import {
+  getImapConnection,
+  isImapConnected,
+  syncImapInbox,
+} from "@/lib/imapEmail";
 import { isAutoReply } from "@/lib/leadFlows/autoReply";
 import {
   OUTREACH_HARD_DAILY_CAP,
@@ -90,6 +99,9 @@ const INELIGIBLE_CANCEL_PROSPECT_STATUSES = new Set<string>([
   "call_list",
 ]);
 
+const OUTREACH_INBOX_SYNC_MIN_GAP_MS = 5 * 60 * 1000;
+const COMPLETED_PROSPECT_REPLY_WINDOW_MS = 30 * 86_400_000;
+
 const inFlightTenants = new Set<number>();
 
 function stripHtmlToText(html: string): string {
@@ -110,16 +122,6 @@ function stripHtmlToText(html: string): string {
     .trim();
 }
 
-function extractReplyText(row: {
-  bodyText: string | null;
-  bodyHtml: string | null;
-  snippet: string | null;
-}): string {
-  if (row.bodyText && row.bodyText.trim()) return row.bodyText;
-  if (row.bodyHtml && row.bodyHtml.trim()) return stripHtmlToText(row.bodyHtml);
-  return row.snippet ?? "";
-}
-
 function extractReplySnippet(
   snippet: string | null,
   bodyText: string,
@@ -128,6 +130,49 @@ function extractReplySnippet(
   if (!raw) return undefined;
   const compact = raw.replace(/\s+/g, " ").trim();
   return compact ? compact.slice(0, 300) : undefined;
+}
+
+function isRfc5322MessageId(value: string | null | undefined): value is string {
+  const trimmed = value?.trim();
+  return Boolean(trimmed && trimmed.includes("@"));
+}
+
+async function maybeSyncOutreachInbox(
+  tenantId: number,
+  nowMs: number,
+): Promise<void> {
+  try {
+    if (isGmailConnected(tenantId)) {
+      const gmailConn = getGmailConnection(tenantId);
+      if (
+        gmailConn &&
+        shouldSyncNow(
+          gmailConn.lastSyncAt,
+          nowMs,
+          OUTREACH_INBOX_SYNC_MIN_GAP_MS,
+        )
+      ) {
+        await syncGmailInbox(tenantId, { days: 7, max: 20 });
+      }
+      return;
+    }
+
+    if (isImapConnected(tenantId)) {
+      const imapConn = getImapConnection(tenantId);
+      if (
+        imapConn &&
+        shouldSyncNow(
+          imapConn.lastSyncAt,
+          nowMs,
+          OUTREACH_INBOX_SYNC_MIN_GAP_MS,
+        )
+      ) {
+        await syncImapInbox(tenantId, { days: 7, max: 20 });
+      }
+    }
+  } catch (err) {
+    console.error("[outreach/runner] best-effort inbox sync failed:", err);
+  }
 }
 
 function escapeRegExp(literal: string): string {
@@ -253,14 +298,14 @@ function buildFollowUpThreadContext(
     latestSent?.threadKey?.trim() ??
     null;
 
-  const inReplyTo =
-    latestSent?.providerMessageId?.trim() ||
-    firstSent?.providerMessageId?.trim() ||
-    undefined;
+  const rfcMessageIds = providerIds.filter((id) => isRfc5322MessageId(id));
+  const inReplyTo = rfcMessageIds[rfcMessageIds.length - 1];
   const references =
-    providerIds.length > 0
-      ? providerIds.join(" ")
-      : (priorThreadKey ?? undefined);
+    rfcMessageIds.length > 0
+      ? rfcMessageIds.join(" ")
+      : isRfc5322MessageId(priorThreadKey)
+        ? priorThreadKey.trim()
+        : undefined;
   const threadId =
     priorThreadKey &&
     !priorThreadKey.includes("@") &&
@@ -282,20 +327,57 @@ function buildFollowUpThreadContext(
   };
 }
 
+interface ProspectReplyInfo {
+  id: number;
+  email: string;
+  earliestSentAt: number;
+  replyWindowStartMs: number;
+  threadKeys: Set<string>;
+}
+
+interface InboundEmailCandidate {
+  id: number;
+  gmailThreadId: string | null;
+  fromEmail: string | null;
+  subject: string | null;
+  snippet: string | null;
+  bodyText: string | null;
+  bodyHtml: string | null;
+  internalDate: Date | null;
+}
+
+interface MatchedReply {
+  kind: "bounce" | "opt_out" | "human_reply";
+  msg: InboundEmailCandidate;
+  bodyText: string;
+}
+
 /**
- * Pass 1: Detect inbound email replies, bounces, and opt-outs for prospects
- * currently in "sending" or "sent" status.
+ * Pass 1: Detect inbound email replies, bounces, and opt-outs for active
+ * ("sending") prospects and recently completed ("sent" within 30 days) prospects.
  */
 async function processOutreachReplies(
   tenantId: number,
   nowMs: number,
+  opts?: { skipInboxSync?: boolean },
 ): Promise<number> {
+  const completedCutoffMs = nowMs - COMPLETED_PROSPECT_REPLY_WINDOW_MS;
   const contacted = db
-    .select({ id: schema.outreachProspects.id })
+    .select({
+      id: schema.outreachProspects.id,
+      email: schema.outreachProspects.email,
+      lastContactedAt: schema.outreachProspects.lastContactedAt,
+    })
     .from(schema.outreachProspects)
     .where(
       and(
-        inArray(schema.outreachProspects.status, ["sending", "sent"]),
+        or(
+          eq(schema.outreachProspects.status, "sending"),
+          and(
+            eq(schema.outreachProspects.status, "sent"),
+            gte(schema.outreachProspects.lastContactedAt, completedCutoffMs),
+          ),
+        ),
         isNotNull(schema.outreachProspects.email),
         isNotNull(schema.outreachProspects.lastContactedAt),
       ),
@@ -303,15 +385,253 @@ async function processOutreachReplies(
     .orderBy(asc(schema.outreachProspects.id))
     .all();
 
-  if (contacted.length === 0) return 0;
+  const prospectInfos: ProspectReplyInfo[] = [];
+  const prospectInfoById = new Map<number, ProspectReplyInfo>();
+  for (const row of contacted) {
+    const normalizedEmail = normalizeEmail(row.email);
+    if (!normalizedEmail || row.lastContactedAt == null) continue;
+    const info: ProspectReplyInfo = {
+      id: row.id,
+      email: normalizedEmail,
+      earliestSentAt: row.lastContactedAt,
+      replyWindowStartMs: Math.floor(row.lastContactedAt / 1000) * 1000,
+      threadKeys: new Set<string>(),
+    };
+    prospectInfos.push(info);
+    prospectInfoById.set(info.id, info);
+  }
+
+  if (prospectInfos.length === 0) return 0;
+
+  if (!opts?.skipInboxSync) {
+    await maybeSyncOutreachInbox(tenantId, nowMs);
+  }
+
+  const prospectIds = prospectInfos.map((p) => p.id);
+  const sentRows = db
+    .select({
+      prospectId: schema.outreachMessages.prospectId,
+      sentAt: schema.outreachMessages.sentAt,
+      providerMessageId: schema.outreachMessages.providerMessageId,
+      threadKey: schema.outreachMessages.threadKey,
+    })
+    .from(schema.outreachMessages)
+    .where(
+      and(
+        inArray(schema.outreachMessages.prospectId, prospectIds),
+        eq(schema.outreachMessages.status, "sent"),
+      ),
+    )
+    .all();
+
+  const providerIdToProspectIds = new Map<string, number[]>();
+  for (const row of sentRows) {
+    const info = prospectInfoById.get(row.prospectId);
+    if (!info) continue;
+    if (row.sentAt != null && row.sentAt < info.earliestSentAt) {
+      info.earliestSentAt = row.sentAt;
+    }
+    const tk = row.threadKey?.trim();
+    if (tk) info.threadKeys.add(tk);
+    const pid = row.providerMessageId?.trim();
+    if (pid) {
+      let list = providerIdToProspectIds.get(pid);
+      if (!list) {
+        list = [];
+        providerIdToProspectIds.set(pid, list);
+      }
+      list.push(row.prospectId);
+    }
+  }
+
+  if (providerIdToProspectIds.size > 0) {
+    const syncedRows = db
+      .select({
+        gmailMessageId: schema.emailMessages.gmailMessageId,
+        gmailThreadId: schema.emailMessages.gmailThreadId,
+      })
+      .from(schema.emailMessages)
+      .where(
+        and(
+          inArray(schema.emailMessages.gmailMessageId, [
+            ...providerIdToProspectIds.keys(),
+          ]),
+          isNotNull(schema.emailMessages.gmailThreadId),
+        ),
+      )
+      .all();
+    for (const sr of syncedRows) {
+      const tk = sr.gmailThreadId?.trim();
+      if (!tk) continue;
+      const pids = providerIdToProspectIds.get(sr.gmailMessageId);
+      if (!pids) continue;
+      for (const pid of pids) {
+        prospectInfoById.get(pid)?.threadKeys.add(tk);
+      }
+    }
+  }
+
+  let minEarliestSentAt = Infinity;
+  const prospectsByEmail = new Map<string, ProspectReplyInfo[]>();
+  const prospectsByThreadKey = new Map<string, ProspectReplyInfo[]>();
+
+  for (const info of prospectInfos) {
+    info.replyWindowStartMs = Math.floor(info.earliestSentAt / 1000) * 1000;
+    if (info.earliestSentAt < minEarliestSentAt) {
+      minEarliestSentAt = info.earliestSentAt;
+    }
+    let byEmail = prospectsByEmail.get(info.email);
+    if (!byEmail) {
+      byEmail = [];
+      prospectsByEmail.set(info.email, byEmail);
+    }
+    byEmail.push(info);
+    for (const tk of info.threadKeys) {
+      let byThread = prospectsByThreadKey.get(tk);
+      if (!byThread) {
+        byThread = [];
+        prospectsByThreadKey.set(tk, byThread);
+      }
+      byThread.push(info);
+    }
+  }
+
+  const minReplyWindowStart = new Date(
+    Math.floor(minEarliestSentAt / 1000) * 1000,
+  );
+  const inboundRows: InboundEmailCandidate[] = db
+    .select({
+      id: schema.emailMessages.id,
+      gmailThreadId: schema.emailMessages.gmailThreadId,
+      fromEmail: schema.emailMessages.fromEmail,
+      subject: schema.emailMessages.subject,
+      snippet: schema.emailMessages.snippet,
+      bodyText: schema.emailMessages.bodyText,
+      bodyHtml: schema.emailMessages.bodyHtml,
+      internalDate: schema.emailMessages.internalDate,
+    })
+    .from(schema.emailMessages)
+    .where(
+      and(
+        eq(schema.emailMessages.direction, "in"),
+        gte(schema.emailMessages.internalDate, minReplyWindowStart),
+      ),
+    )
+    .orderBy(desc(schema.emailMessages.internalDate), desc(schema.emailMessages.id))
+    .all();
+
+  if (inboundRows.length === 0) return 0;
 
   const selfEmails = collectTenantSelfEmails(tenantId);
+  const matchedByProspectId = new Map<number, MatchedReply>();
+  let unresolvedCount = prospectInfos.length;
+
+  // Inspect candidate inbound rows newest-first in memory, skipping tenant
+  // self-copies and OOO auto-replies so a later OOO never masks an actionable
+  // human reply, opt-out, or bounce.
+  for (const msg of inboundRows) {
+    if (unresolvedCount <= 0) break;
+    if (!msg.internalDate) continue;
+    const rowTs = msg.internalDate.getTime();
+
+    const normFrom = (msg.fromEmail ?? "").trim().toLowerCase();
+    const normalizedSender = normalizeEmail(normFrom);
+    if (
+      (normFrom && selfEmails.has(normFrom)) ||
+      (normalizedSender && selfEmails.has(normalizedSender))
+    ) {
+      continue;
+    }
+
+    const directProspects = new Set<ProspectReplyInfo>();
+    const addEligibleDirect = (candidates: ProspectReplyInfo[] | undefined) => {
+      if (!candidates) return;
+      for (const p of candidates) {
+        if (!matchedByProspectId.has(p.id) && rowTs >= p.replyWindowStartMs) {
+          directProspects.add(p);
+        }
+      }
+    };
+
+    if (normFrom) addEligibleDirect(prospectsByEmail.get(normFrom));
+    if (normalizedSender && normalizedSender !== normFrom) {
+      addEligibleDirect(prospectsByEmail.get(normalizedSender));
+    }
+    const threadKey = msg.gmailThreadId?.trim();
+    if (threadKey) addEligibleDirect(prospectsByThreadKey.get(threadKey));
+
+    let cachedHtmlPlain: string | undefined;
+    const getHtmlPlain = (): string => {
+      if (cachedHtmlPlain === undefined) {
+        cachedHtmlPlain = msg.bodyHtml ? stripHtmlToText(msg.bodyHtml) : "";
+      }
+      return cachedHtmlPlain;
+    };
+
+    let cachedBodyText: string | undefined;
+    const getBodyText = (): string => {
+      if (cachedBodyText === undefined) {
+        if (msg.bodyText && msg.bodyText.trim()) {
+          cachedBodyText = msg.bodyText;
+        } else {
+          const htmlPlain = getHtmlPlain();
+          cachedBodyText = htmlPlain || (msg.snippet ?? "");
+        }
+      }
+      return cachedBodyText;
+    };
+
+    let cachedKind: "bounce" | "ooo" | "opt_out" | "human_reply" | undefined;
+    const getKind = () => {
+      if (cachedKind === undefined) {
+        cachedKind = classifyInboundReply({
+          fromEmail: msg.fromEmail ?? "",
+          subject: msg.subject ?? "",
+          bodyText: getBodyText(),
+          isAutoReplyFlag: isAutoReply(null, msg.subject),
+        });
+      }
+      return cachedKind;
+    };
+
+    if (directProspects.size > 0) {
+      const kind = getKind();
+      if (kind !== "ooo") {
+        const bodyText = getBodyText();
+        for (const p of directProspects) {
+          if (!matchedByProspectId.has(p.id)) {
+            matchedByProspectId.set(p.id, { kind, msg, bodyText });
+            unresolvedCount--;
+          }
+        }
+      }
+    }
+
+    // For non-direct / non-thread bounce DSNs, classify first and only scan
+    // contacted prospect emails against confirmed bounce rows.
+    if (unresolvedCount > 0 && getKind() === "bounce") {
+      const bodyText = getBodyText();
+      const haystack = `${msg.subject ?? ""}\n${msg.bodyText ?? ""}\n${getHtmlPlain()}\n${msg.snippet ?? ""}`;
+      for (const info of prospectInfos) {
+        if (matchedByProspectId.has(info.id)) continue;
+        if (rowTs < info.replyWindowStartMs) continue;
+        if (mentionsExactEmail(haystack, info.email)) {
+          matchedByProspectId.set(info.id, { kind: "bounce", msg, bodyText });
+          unresolvedCount--;
+        }
+      }
+    }
+  }
+
   let repliesHandled = 0;
 
-  for (const stub of contacted) {
+  for (const info of prospectInfos) {
+    const match = matchedByProspectId.get(info.id);
+    if (!match) continue;
+
     // Re-read live state so corporate-domain suppression triggered by an earlier
     // prospect in this loop immediately skips sibling prospects at the same firm.
-    const prospect = getOutreachProspect(stub.id);
+    const prospect = getOutreachProspect(info.id);
     if (
       !prospect ||
       (prospect.status !== "sending" && prospect.status !== "sent") ||
@@ -321,199 +641,62 @@ async function processOutreachReplies(
     }
 
     const prospectEmail = normalizeEmail(prospect.email);
-    if (!prospectEmail) continue;
+    if (!prospectEmail || prospectEmail !== info.email) continue;
 
-    const sentRows = db
-      .select({
-        sentAt: schema.outreachMessages.sentAt,
-        providerMessageId: schema.outreachMessages.providerMessageId,
-        threadKey: schema.outreachMessages.threadKey,
-      })
-      .from(schema.outreachMessages)
-      .where(
-        and(
-          eq(schema.outreachMessages.prospectId, prospect.id),
-          eq(schema.outreachMessages.status, "sent"),
-        ),
-      )
-      .all();
+    const { kind, msg, bodyText } = match;
 
-    let earliestSentAt = prospect.lastContactedAt;
-    const threadKeySet = new Set<string>();
-    const sentProviderIds: string[] = [];
-    for (const row of sentRows) {
-      if (row.sentAt != null && row.sentAt < earliestSentAt) {
-        earliestSentAt = row.sentAt;
-      }
-      const tk = row.threadKey?.trim();
-      if (tk) threadKeySet.add(tk);
-      const pid = row.providerMessageId?.trim();
-      if (pid) sentProviderIds.push(pid);
-    }
-
-    if (sentProviderIds.length > 0) {
-      const syncedRows = db
-        .select({ gmailThreadId: schema.emailMessages.gmailThreadId })
-        .from(schema.emailMessages)
-        .where(
-          and(
-            inArray(schema.emailMessages.gmailMessageId, sentProviderIds),
-            isNotNull(schema.emailMessages.gmailThreadId),
-          ),
-        )
-        .all();
-      for (const sr of syncedRows) {
-        const tk = sr.gmailThreadId?.trim();
-        if (tk) threadKeySet.add(tk);
-      }
-    }
-
-    const replyWindowStart = new Date(Math.floor(earliestSentAt / 1000) * 1000);
-    const threadKeys = [...threadKeySet];
-    const emailLike = `%${prospectEmail}%`;
-
-    const matchConditions = [
-      eq(sql`lower(trim(${schema.emailMessages.fromEmail}))`, prospectEmail),
-      and(
-        or(
-          sql`lower(coalesce(${schema.emailMessages.fromEmail}, '')) like '%mailer-daemon%'`,
-          sql`lower(coalesce(${schema.emailMessages.fromEmail}, '')) like '%postmaster%'`,
-          sql`lower(coalesce(${schema.emailMessages.subject}, '')) like '%undeliverable%'`,
-          sql`lower(coalesce(${schema.emailMessages.subject}, '')) like '%delivery status notification%'`,
-          sql`lower(coalesce(${schema.emailMessages.subject}, '')) like '%delivery has failed%'`,
-          sql`lower(coalesce(${schema.emailMessages.subject}, '')) like '%mail delivery failed%'`,
-          sql`lower(coalesce(${schema.emailMessages.subject}, '')) like '%returned mail%'`,
-        ),
-        or(
-          sql`lower(coalesce(${schema.emailMessages.bodyText}, '')) like ${emailLike}`,
-          sql`lower(coalesce(${schema.emailMessages.bodyHtml}, '')) like ${emailLike}`,
-          sql`lower(coalesce(${schema.emailMessages.snippet}, '')) like ${emailLike}`,
-          sql`lower(coalesce(${schema.emailMessages.subject}, '')) like ${emailLike}`,
-        ),
-      ),
-    ];
-    if (threadKeys.length > 0) {
-      matchConditions.push(inArray(schema.emailMessages.gmailThreadId, threadKeys));
-    }
-
-    const inboundRows = db
-      .select({
-        id: schema.emailMessages.id,
-        gmailThreadId: schema.emailMessages.gmailThreadId,
-        fromEmail: schema.emailMessages.fromEmail,
-        subject: schema.emailMessages.subject,
-        snippet: schema.emailMessages.snippet,
-        bodyText: schema.emailMessages.bodyText,
-        bodyHtml: schema.emailMessages.bodyHtml,
-        internalDate: schema.emailMessages.internalDate,
-      })
-      .from(schema.emailMessages)
-      .where(
-        and(
-          eq(schema.emailMessages.direction, "in"),
-          gte(schema.emailMessages.internalDate, replyWindowStart),
-          or(...matchConditions),
-        ),
-      )
-      .orderBy(desc(schema.emailMessages.internalDate), desc(schema.emailMessages.id))
-      .all();
-
-    if (inboundRows.length === 0) continue;
-
-    // Inspect newest-first, skipping tenant self-copies and OOO auto-replies so
-    // a later OOO never masks an actionable human reply, opt-out, or bounce.
-    for (const msg of inboundRows) {
-      const normFrom = (msg.fromEmail ?? "").trim().toLowerCase();
-      const normalizedSender = normalizeEmail(normFrom);
-      if (
-        (normFrom && selfEmails.has(normFrom)) ||
-        (normalizedSender && selfEmails.has(normalizedSender))
-      ) {
-        continue;
-      }
-
-      const directFromMatch = normFrom === prospectEmail;
-      const directThreadMatch =
-        msg.gmailThreadId != null && threadKeySet.has(msg.gmailThreadId.trim());
-      const bodyText = extractReplyText(msg);
-
-      if (!directFromMatch && !directThreadMatch) {
-        const htmlPlain = msg.bodyHtml ? stripHtmlToText(msg.bodyHtml) : "";
-        const haystack = `${msg.subject ?? ""}\n${msg.bodyText ?? ""}\n${htmlPlain}\n${msg.snippet ?? ""}`;
-        if (!mentionsExactEmail(haystack, prospectEmail)) {
-          continue;
-        }
-      }
-
-      const kind = classifyInboundReply({
-        fromEmail: msg.fromEmail ?? "",
-        subject: msg.subject ?? "",
-        bodyText,
-        isAutoReplyFlag: isAutoReply(null, msg.subject),
-      });
-
-      if (!directFromMatch && !directThreadMatch && kind !== "bounce") {
-        continue;
-      }
-
-      if (kind === "ooo") {
-        continue;
-      }
-
-      if (kind === "bounce") {
-        cancelPendingProspectMessages(prospect.id, "Recipient email bounced.");
-        addSuppression(
-          {
-            email: prospectEmail,
-            reason: "bounced",
-            sourceProspectId: prospect.id,
-          },
-          nowMs,
-        );
-        updateOutreachProspect(prospect.id, { status: "bounced" });
-        repliesHandled++;
-        break;
-      }
-
-      if (kind === "opt_out") {
-        cancelPendingProspectMessages(
-          prospect.id,
-          "Recipient opted out via email reply.",
-        );
-        addSuppression(
-          {
-            email: prospectEmail,
-            reason: "replied_no",
-            sourceProspectId: prospect.id,
-          },
-          nowMs,
-        );
-        updateOutreachProspect(prospect.id, { status: "unsubscribed" });
-        repliesHandled++;
-        break;
-      }
-
-      // kind === "human_reply"
-      const replyAtMs = msg.internalDate ? msg.internalDate.getTime() : nowMs;
-      cancelPendingProspectMessages(prospect.id, "Recipient replied.");
-      updateOutreachProspect(prospect.id, {
-        status: "replied",
-        repliedAt: replyAtMs,
-      });
-      const replySnippet = extractReplySnippet(msg.snippet, bodyText);
-      const promo = await promoteProspectToCrm(prospect.id, {
-        reason: "email_reply",
-        replySnippet,
-        actor: "automation",
-      });
-      if (!promo.ok) {
-        console.error(
-          `[outreach/runner] promoteProspectToCrm(${prospect.id}) failed: ${promo.error}`,
-        );
-      }
+    if (kind === "bounce") {
+      cancelPendingProspectMessages(prospect.id, "Recipient email bounced.");
+      addSuppression(
+        {
+          email: prospectEmail,
+          reason: "bounced",
+          sourceProspectId: prospect.id,
+        },
+        nowMs,
+      );
+      updateOutreachProspect(prospect.id, { status: "bounced" });
       repliesHandled++;
-      break;
+      continue;
     }
+
+    if (kind === "opt_out") {
+      cancelPendingProspectMessages(
+        prospect.id,
+        "Recipient opted out via email reply.",
+      );
+      addSuppression(
+        {
+          email: prospectEmail,
+          reason: "replied_no",
+          sourceProspectId: prospect.id,
+        },
+        nowMs,
+      );
+      updateOutreachProspect(prospect.id, { status: "unsubscribed" });
+      repliesHandled++;
+      continue;
+    }
+
+    // kind === "human_reply"
+    const replyAtMs = msg.internalDate ? msg.internalDate.getTime() : nowMs;
+    cancelPendingProspectMessages(prospect.id, "Recipient replied.");
+    updateOutreachProspect(prospect.id, {
+      status: "replied",
+      repliedAt: replyAtMs,
+    });
+    const replySnippet = extractReplySnippet(msg.snippet, bodyText);
+    const promo = await promoteProspectToCrm(prospect.id, {
+      reason: "email_reply",
+      replySnippet,
+      actor: "automation",
+    });
+    if (!promo.ok) {
+      console.error(
+        `[outreach/runner] promoteProspectToCrm(${prospect.id}) failed: ${promo.error}`,
+      );
+    }
+    repliesHandled++;
   }
 
   return repliesHandled;
@@ -788,7 +971,9 @@ export async function runOutreachTickForTenant(
   try {
     const nowMs = opts?.nowMs ?? Date.now();
     return await runWithTenant(tenantId, async () => {
-      const repliesHandled = await processOutreachReplies(tenantId, nowMs);
+      const repliesHandled = await processOutreachReplies(tenantId, nowMs, {
+        skipInboxSync: Boolean(opts?.send),
+      });
       const { sent, pausedCampaigns } = await dispatchDueOutreachMessages(
         tenantId,
         nowMs,

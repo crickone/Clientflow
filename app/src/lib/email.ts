@@ -112,7 +112,7 @@ export function isEmailConfiguredForTenant(tenantId: number): boolean {
 }
 
 export type SendResult =
-  | { ok: true; id: string }
+  | { ok: true; id: string; threadId?: string }
   | { ok: false; error: string };
 
 /**
@@ -152,7 +152,9 @@ async function sendVia(tenantId: number | null, sender: EmailSender, opts: SendO
         references: opts.gmailThread?.references,
         ...(attachments ? { attachments } : {}),
       });
-      return res.ok ? { ok: true, id: res.id } : { ok: false, error: res.error };
+      return res.ok
+        ? { ok: true, id: res.id, threadId: res.threadId }
+        : { ok: false, error: res.error };
     }
   }
 

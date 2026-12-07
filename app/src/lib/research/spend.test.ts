@@ -29,7 +29,10 @@ import {
   assert.ok(Number.isInteger(UNIT_COST_CENTS.geocode), "geocode unit cost is an integer");
   assert.ok(Number.isInteger(UNIT_COST_CENTS.nearby), "nearby unit cost is an integer");
   assert.ok(Number.isInteger(UNIT_COST_CENTS.details), "details unit cost is an integer");
+  assert.ok(Number.isInteger(UNIT_COST_CENTS.textSearch), "textSearch unit cost is an integer");
+  assert.equal(UNIT_COST_CENTS.textSearch, 4, "textSearch ($35/1k) rounds to 4c/call");
   assert.ok(UNIT_COST_CENTS.geocode > 0, "geocode unit cost is positive");
+  assert.ok(UNIT_COST_CENTS.textSearch > UNIT_COST_CENTS.nearby, "textSearch ($35/1k) costs more than nearby ($32/1k)");
   assert.ok(UNIT_COST_CENTS.nearby > UNIT_COST_CENTS.details, "nearby ($32/1k) costs more than details ($17/1k)");
   assert.ok(UNIT_COST_CENTS.details > UNIT_COST_CENTS.geocode, "details ($17/1k) costs more than geocode ($5/1k)");
   assert.equal(UNIT_COST_CENTS.adlib, 0, "Meta Ad Library (Market Research P2) is a free API -- 0c/call");

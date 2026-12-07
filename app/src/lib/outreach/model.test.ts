@@ -100,10 +100,12 @@ for (const bad of [
   "http://10.0.0.5",
   "http://172.16.0.1",
   "http://192.168.1.1",
+  "http://192.88.99.1",
   "http://100.64.0.1",
   "http://[::1]",
   "http://[::ffff:127.0.0.1]",
   "http://[::ffff:7f00:1]",
+  "http://[::ffff:0:127.0.0.1]",
   "http://0177.0.0.1",
   "http://0x7f.0.0.1",
   "http://127.1",
@@ -130,6 +132,7 @@ for (const badIp of [
   "172.16.0.1",
   "172.31.255.254",
   "192.168.1.1",
+  "192.88.99.1",
   "169.254.169.254",
   "100.64.0.1",
   "100.127.255.254",
@@ -147,6 +150,9 @@ for (const badIp of [
   "::ffff:169.254.169.254",
   "::ffff:a9fe:a9fe",
   "::ffff:0a00:0001",
+  "::ffff:0:127.0.0.1",
+  "::ffff:0:93.184.216.34",
+  "::ffff:0:7f00:1",
 ]) {
   assert.equal(isPrivateOrReservedIp(badIp), true, `expected ${badIp} to be flagged`);
 }
@@ -188,7 +194,9 @@ const sampleHtml = `
   </header>
   <main>
     <img src="logo@2x.png" alt="logo@2x.png" />
+    <img src="hero@2x.avif" alt="hero@2x.avif" />
     <p>Reach HR at <a href="mailto:hr@acmelaw.ie?subject=Wellness">HR Team</a> or info&#64;acmelaw.ie.</p>
+    <p>Sanitized entities: &#xD800;&#57343;&#x7f;&#128;&#x9f;clean.</p>
     <p>Automated notices come from noreply@acmelaw.ie and abuse@acmelaw.ie.</p>
     <p>${longFiller}</p>
   </main>
@@ -200,6 +208,7 @@ const intel = extractWebsiteIntel(sampleHtml, "https://acmelaw.ie/");
 assert.ok(intel.emails.includes("hr@acmelaw.ie"));
 assert.ok(intel.emails.includes("info@acmelaw.ie"));
 assert.equal(intel.emails.includes("logo@2x.png"), false);
+assert.equal(intel.emails.includes("hero@2x.avif"), false);
 assert.equal(intel.emails.includes("noreply@acmelaw.ie"), false);
 assert.equal(intel.emails.includes("abuse@acmelaw.ie"), false);
 assert.equal(intel.emails.includes("webmaster@acmelaw.ie"), false);
@@ -216,6 +225,8 @@ assert.equal(intel.socialLinks.facebook, "https://www.facebook.com/acmelaw");
 
 assert.ok(intel.summaryText.includes("Acme Law & Partners"));
 assert.ok(intel.summaryText.includes("Commercial solicitors supporting local employers."));
+assert.ok(intel.summaryText.includes("Sanitized entities: clean."));
+assert.equal(/[\u007f-\u009f\ud800-\udfff]/.test(intel.summaryText), false);
 assert.equal(intel.summaryText.includes("sentry.io"), false);
 assert.equal(intel.summaryText.includes(".hero"), false);
 assert.equal(intel.summaryText.includes("hidden@wordpress.org"), false);

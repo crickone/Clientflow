@@ -48,6 +48,7 @@ export class ResearchCapError extends Error {
  *   - Geocoding API:            $5 / 1,000  = 0.5c/call  -> rounds to 1c
  *   - Places API Nearby (New):  $32 / 1,000 = 3.2c/call  -> rounds to 3c
  *   - Places API Details (New): $17 / 1,000 = 1.7c/call  -> rounds to 2c
+ *   - Places API Text Search (New): $35 / 1,000 = 3.5c/call -> rounds to 4c
  *   - Meta Ad Library (ads_archive), Market Research P2: FREE -> 0c/call.
  *     Kept in this table (not omitted) purely so recordResearchSpend's
  *     ledger has a uniform row per research API this app calls — refresh.ts
@@ -119,7 +120,7 @@ export function assertUnderResearchCap(tenantId: number): void {
  * replacing it). `cents` is clamped to >= 0 (and rounded to the nearest
  * whole cent) so a bad caller can never push a tenant's recorded spend
  * negative — negative input is simply a no-op contribution, never a refund.
- * `kind` (e.g. 'geocode' | 'nearby' | 'details', matching `UNIT_COST_CENTS`'
+ * `kind` (e.g. 'geocode' | 'nearby' | 'details' | 'textSearch', matching `UNIT_COST_CENTS`'
  * keys) identifies which call this was; not persisted by this minimal
  * per-month accumulator (there's no by-kind breakdown requirement yet,
  * unlike ai_usage's per-agent rollup) but accepted so call sites can pass it

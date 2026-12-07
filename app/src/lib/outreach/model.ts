@@ -40,6 +40,7 @@ const IMAGE_EXTENSIONS = [
   ".gif",
   ".svg",
   ".webp",
+  ".avif",
   ".ico",
 ] as const;
 
@@ -189,6 +190,7 @@ function isPrivateOrReservedIpv4Octets(a: number, b: number, c: number): boolean
   if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 RFC1918
   if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24 IETF protocol
   if (a === 192 && b === 0 && c === 2) return true; // 192.0.2.0/24 TEST-NET-1
+  if (a === 192 && b === 88 && c === 99) return true; // 192.88.99.0/24 6to4 relay anycast
   if (a === 192 && b === 168) return true; // 192.168.0.0/16 RFC1918
   if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmarking
   if (a === 198 && b === 51 && c === 100) return true; // 198.51.100.0/24 TEST-NET-2
@@ -248,6 +250,10 @@ function isPrivateOrReservedIpv6Words(w: number[]): boolean {
   // ::ffff:0:0/96 (IPv4-mapped IPv6, both dotted and hex forms)
   if (w[0] === 0 && w[1] === 0 && w[2] === 0 && w[3] === 0 && w[4] === 0 && w[5] === 0xffff) {
     return isPrivateOrReservedIpv4Octets(w[6] >> 8, w[6] & 0xff, w[7] >> 8);
+  }
+  // ::ffff:0:0:0/96 (RFC 2765 SIIT IPv4-translated IPv6)
+  if (w[0] === 0 && w[1] === 0 && w[2] === 0 && w[3] === 0 && w[4] === 0xffff && w[5] === 0) {
+    return true;
   }
   // 64:ff9b::/96 (NAT64 well-known prefix)
   if (w[0] === 0x0064 && w[1] === 0xff9b && w[2] === 0 && w[3] === 0 && w[4] === 0 && w[5] === 0) {
@@ -358,6 +364,13 @@ export function validatePublicUrl(
   return { ok: true, url: parsed };
 }
 
+function decodeSafeCodePoint(code: number): string {
+  if (!Number.isInteger(code) || code < 32 || code > 0x10ffff) return "";
+  if (code >= 0x7f && code <= 0x9f) return ""; // DEL + C1 controls
+  if (code >= 0xd800 && code <= 0xdfff) return ""; // UTF-16 lone surrogates
+  return String.fromCodePoint(code);
+}
+
 function decodeHtmlEntities(text: string): string {
   return text
     .replace(/&nbsp;/gi, " ")
@@ -371,14 +384,10 @@ function decodeHtmlEntities(text: string): string {
     .replace(/&rsquo;|&lsquo;/gi, "'")
     .replace(/&rdquo;|&ldquo;/gi, '"')
     .replace(/&hellip;/gi, "...")
-    .replace(/&#(\d+);/g, (_m, dec: string) => {
-      const code = Number(dec);
-      return code >= 32 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
-    })
-    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => {
-      const code = parseInt(hex, 16);
-      return code >= 32 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
-    });
+    .replace(/&#(\d+);/g, (_m, dec: string) => decodeSafeCodePoint(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) =>
+      decodeSafeCodePoint(parseInt(hex, 16)),
+    );
 }
 
 function isAcceptableEmail(email: string): boolean {

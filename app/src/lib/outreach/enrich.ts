@@ -112,7 +112,7 @@ function isAllowedHtmlContentType(headerValue: string | null): boolean {
  * SSRF-hardened HTML fetcher:
  * 1. Validates URL syntax, scheme (http/https only), no credentials, and public hostname/IP.
  * 2. Resolves DNS (`all: true`) and rejects if zero addresses or ANY private/reserved IP.
- * 3. Fetches with `redirect: "manual"` and `AbortSignal.timeout(5_000)`.
+ * 3. Enforces a single shared 5-second deadline across DNS lookup, redirect hops, and body read.
  * 4. Follows up to 3 redirects manually, re-running URL + DNS + IP checks on every hop.
  * 5. Enforces text/html, text/plain, or application/xhtml Content-Type.
  * 6. Streams response body up to 512 KB, aborting cleanly once the cap is reached.
@@ -120,6 +120,8 @@ function isAllowedHtmlContentType(headerValue: string | null): boolean {
 export async function safeFetchHtml(rawUrl: string): Promise<SafeFetchResult> {
   let currentUrl = rawUrl.trim();
   const seenUrls = new Set<string>();
+  const deadline = Date.now() + FETCH_TIMEOUT_MS;
+  const remainingTimeoutMs = () => deadline - Date.now();
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const validated = validatePublicUrl(currentUrl);
@@ -138,9 +140,14 @@ export async function safeFetchHtml(rawUrl: string): Promise<SafeFetchResult> {
       return { ok: false, error: "Missing hostname." };
     }
 
+    const dnsBudgetMs = remainingTimeoutMs();
+    if (dnsBudgetMs <= 0) {
+      return { ok: false, error: "Request timed out." };
+    }
+
     let addresses: Array<{ address: string; family: number }>;
     try {
-      addresses = await lookupAddressesWithTimeout(lookupHost, FETCH_TIMEOUT_MS);
+      addresses = await lookupAddressesWithTimeout(lookupHost, dnsBudgetMs);
     } catch (err) {
       return { ok: false, error: `DNS lookup failed: ${errorMessage(err)}` };
     }
@@ -157,7 +164,12 @@ export async function safeFetchHtml(rawUrl: string): Promise<SafeFetchResult> {
       }
     }
 
-    const timeoutSignal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    const fetchBudgetMs = remainingTimeoutMs();
+    if (fetchBudgetMs <= 0) {
+      return { ok: false, error: "Request timed out." };
+    }
+
+    const timeoutSignal = AbortSignal.timeout(fetchBudgetMs);
     const capController = new AbortController();
     const signal = AbortSignal.any([timeoutSignal, capController.signal]);
 
