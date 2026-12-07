@@ -259,6 +259,7 @@ export async function discoverBusinessesForCampaign(
     }
 
     const radiusKm = clampRadiusKm(campaign.radiusKm);
+    const locationQuery = campaign.locationQuery.trim();
     const tenantId = getCurrentTenant().id;
 
     let lat = campaign.lat;
@@ -269,7 +270,6 @@ export async function discoverBusinessesForCampaign(
       !Number.isFinite(lat) ||
       !Number.isFinite(lng)
     ) {
-      const locationQuery = campaign.locationQuery.trim();
       if (!locationQuery) {
         return { ok: false, error: "Campaign has no location query to geocode." };
       }
@@ -317,7 +317,18 @@ export async function discoverBusinessesForCampaign(
         throw err;
       }
 
-      const searchRes = await searchPlacesText(apiKey, keyword, centre, radiusKm);
+      const textQuery =
+        locationQuery &&
+        !keyword.toLowerCase().includes(locationQuery.toLowerCase())
+          ? `${keyword} in ${locationQuery}`
+          : keyword;
+
+      const searchRes = await searchPlacesText(
+        apiKey,
+        textQuery,
+        centre,
+        radiusKm,
+      );
       if (!searchRes.ok) {
         firstError ??= searchRes.error;
         console.error(
@@ -374,7 +385,7 @@ export async function discoverBusinessesForCampaign(
           campaignId: campaign.id,
           placeId: place.placeId,
           businessName: place.name,
-          category: place.category,
+          category: place.category || keyword,
           address: place.address,
           distanceKm: Math.round(distanceKm * 100) / 100,
           rating: place.rating,

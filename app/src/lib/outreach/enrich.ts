@@ -2,6 +2,7 @@ import "server-only";
 
 import { lookup as dnsLookup } from "node:dns/promises";
 
+import type { OutreachProspect } from "@/lib/db/schema";
 import { runWithConcurrency } from "@/lib/jobs/queueModel";
 import {
   extractWebsiteIntel,
@@ -383,7 +384,6 @@ async function enrichProspectInternal(
         "Domain is on the suppression list.",
       );
       patch.status = "unsubscribed";
-      patch.channel = "call";
     } else if (isInitial) {
       patch.channel = "call";
       patch.status = "call_list";
@@ -423,15 +423,20 @@ async function enrichProspectInternal(
   ]);
 
   let contactIntel: WebsiteIntel | null = null;
-  let contactFinalUrl: string | null = homeIntel.contactUrls[0] ?? null;
+  let contactFinalUrl: string | null = null;
   const firstContactUrl = homeIntel.contactUrls[0];
-  if (firstContactUrl && !fetchedKeys.has(canonicalUrlKey(firstContactUrl))) {
-    fetchedKeys.add(canonicalUrlKey(firstContactUrl));
-    const contactRes = await safeFetchHtml(firstContactUrl);
-    if (contactRes.ok) {
-      fetchedKeys.add(canonicalUrlKey(contactRes.finalUrl));
-      contactFinalUrl = contactRes.finalUrl;
-      contactIntel = extractWebsiteIntel(contactRes.html, contactRes.finalUrl);
+  if (firstContactUrl) {
+    const contactKey = canonicalUrlKey(firstContactUrl);
+    if (contactKey === canonicalUrlKey(homeRes.finalUrl)) {
+      contactFinalUrl = homeRes.finalUrl;
+    } else if (!fetchedKeys.has(contactKey)) {
+      fetchedKeys.add(contactKey);
+      const contactRes = await safeFetchHtml(firstContactUrl);
+      if (contactRes.ok) {
+        fetchedKeys.add(canonicalUrlKey(contactRes.finalUrl));
+        contactFinalUrl = contactRes.finalUrl;
+        contactIntel = extractWebsiteIntel(contactRes.html, contactRes.finalUrl);
+      }
     }
   }
 
@@ -457,12 +462,7 @@ async function enrichProspectInternal(
     normalizeDomain(websiteUrl);
   const ranked = rankCorporateEmails(allEmails, effectiveDomain);
   const socialLinks = mergeSocialLinks(collectedIntels);
-  const contactPageUrl =
-    contactFinalUrl ??
-    contactIntel?.contactUrls[0] ??
-    aboutIntel?.contactUrls[0] ??
-    prospect.contactPageUrl ??
-    null;
+  const contactPageUrl = contactFinalUrl ?? prospect.contactPageUrl ?? null;
   const siteSummary = buildMergedSiteSummary(
     homeIntel.summaryText,
     aboutIntel?.summaryText,
@@ -476,6 +476,14 @@ async function enrichProspectInternal(
       ? { websiteDomain: preferredDomain }
       : {};
 
+  const hasRecordedCallDisposition =
+    prospect.status === "call_list" &&
+    prospect.callStatus !== null &&
+    prospect.callStatus !== "to_call";
+  const preserveExistingEmail =
+    (prospect.status === "drafted" || prospect.status === "approved") &&
+    Boolean(prospect.email);
+
   if (ranked.length > 0) {
     const chosenEmail =
       ranked.find(
@@ -483,11 +491,11 @@ async function enrichProspectInternal(
           !isSuppressed(candidate, preferredDomain) &&
           !isSuppressed(candidate, effectiveDomain),
       ) ?? ranked[0]!;
-    const suppressed =
-      isSuppressed(chosenEmail, preferredDomain) ||
-      isSuppressed(chosenEmail, effectiveDomain);
 
     if (isProtected) {
+      const suppressed =
+        isSuppressed(prospect.email ?? chosenEmail, preferredDomain) ||
+        isSuppressed(prospect.email ?? chosenEmail, effectiveDomain);
       updateOutreachProspect(prospect.id, {
         ...domainPatch,
         ...(prospect.email ? {} : { email: chosenEmail }),
@@ -508,16 +516,22 @@ async function enrichProspectInternal(
       };
     }
 
+    const effectiveEmail = preserveExistingEmail
+      ? prospect.email!
+      : chosenEmail;
+    const suppressed =
+      isSuppressed(effectiveEmail, preferredDomain) ||
+      isSuppressed(effectiveEmail, effectiveDomain);
+
     const patch: UpdateOutreachProspectPatch = {
       ...domainPatch,
-      email: chosenEmail,
+      ...(preserveExistingEmail ? {} : { email: chosenEmail }),
       emailCandidatesJson: JSON.stringify(ranked),
       contactPageUrl,
       socialLinks,
       siteSummary,
       enrichStatus: "enriched",
       enrichError: null,
-      channel: "email",
     };
 
     if (suppressed) {
@@ -526,17 +540,23 @@ async function enrichProspectInternal(
         "Email or domain is on the suppression list.",
       );
       patch.status = "unsubscribed";
-    } else if (
-      prospect.status === "call_list" &&
-      (prospect.callStatus === null || prospect.callStatus === "to_call")
-    ) {
-      patch.status = "discovered";
-      patch.callStatus = null;
+    } else if (!hasRecordedCallDisposition) {
+      if (!preserveExistingEmail) {
+        patch.channel = "email";
+      }
+      if (prospect.status === "call_list") {
+        patch.status = "discovered";
+        patch.callStatus = null;
+      }
     }
 
     updateOutreachProspect(prospect.id, patch);
     return {
-      result: { ok: true, email: chosenEmail, channel: "email" },
+      result: {
+        ok: true,
+        email: effectiveEmail,
+        channel: patch.channel ?? currentChannel,
+      },
       suppressed,
     };
   }
@@ -581,9 +601,6 @@ async function enrichProspectInternal(
       "Domain is on the suppression list.",
     );
     patch.status = "unsubscribed";
-    if (!prospect.email) {
-      patch.channel = "call";
-    }
   } else if (!prospect.email && isInitial) {
     patch.channel = "call";
     patch.status = "call_list";
@@ -621,8 +638,9 @@ export async function enrichProspectById(
       `[outreach/enrich] enrichProspectById(${prospectId}) failed:`,
       err,
     );
+    let existing: OutreachProspect | null = null;
     try {
-      const existing = getOutreachProspect(prospectId);
+      existing = getOutreachProspect(prospectId);
       if (existing) {
         updateOutreachProspect(prospectId, {
           enrichStatus: "failed",
@@ -634,8 +652,8 @@ export async function enrichProspectById(
     }
     return {
       ok: false,
-      email: null,
-      channel: "call",
+      email: existing?.email ?? null,
+      channel: existing ? toChannel(existing.channel) : "call",
       error: message,
     };
   }
