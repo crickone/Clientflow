@@ -27,6 +27,7 @@ import { SOCIAL_METRICS_TOOLS } from "@/lib/agents/tools.social";
 import { OPERATIONS_TOOLS } from "@/lib/agents/tools.operations";
 import { SKILL_TOOLS } from "@/lib/agents/tools.skills";
 import { RESEARCH_TOOLS } from "@/lib/agents/tools.research";
+import { OUTREACH_TOOLS } from "@/lib/agents/tools.outreach";
 import { MAP_TOOLS } from "@/lib/adonisMap/tools";
 
 // `ToolArtifact`/`ToolResult`/`ToolContext` are defined once, in
@@ -129,6 +130,11 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   // packages, orders and messages. Offered only where adonis_map is on
   // (lib/agents/chatAgent.ts); read-only, so never in WRITE_TOOLS. ──
   ...MAP_TOOLS,
+
+  // ── Corporate outreach: list campaigns, discover & enrich local businesses
+  // (WRITE-gated), and draft 1-to-1 email sequences (draft-only; never queues
+  // or sends). ──
+  ...OUTREACH_TOOLS,
 ];
 
 const registry = toolRegistry(TOOL_DEFINITIONS);

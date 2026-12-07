@@ -143,6 +143,7 @@ export interface OutreachWorkspaceClientProps {
   };
   placesConfigured: boolean;
   emailProvider: EmailProvider;
+  initialTab?: "discover" | "draft" | "sending";
 }
 
 type DiscoverFilter = "all" | "email_ready" | "call_list" | "already_contacted";
@@ -354,13 +355,18 @@ export function OutreachWorkspaceClient({
   pacing,
   placesConfigured,
   emailProvider,
+  initialTab = "discover",
 }: OutreachWorkspaceClientProps) {
   const router = useRouter();
   const confirm = useConfirm();
 
   const [activeTab, setActiveTab] = React.useState<"discover" | "draft" | "sending">(
-    "discover",
+    initialTab,
   );
+
+  React.useEffect(() => {
+    setActiveTab(initialTab);
+  }, [campaign.id, initialTab]);
 
   // ── Search settings state (Tab 1) ────────────────────────────────────────
   const [locationQuery, setLocationQuery] = React.useState(campaign.locationQuery);

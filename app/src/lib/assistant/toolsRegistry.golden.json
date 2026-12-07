@@ -66,6 +66,15 @@
         "gapMinutes": 10,
         "priceIncreaseBy": 5
       }
+    },
+    "discover_outreach_prospects": {
+      "name": "Navan Local Offices",
+      "locationQuery": "Navan, Co. Meath",
+      "radiusKm": 15,
+      "keywords": [
+        "accounting firm",
+        "solicitors"
+      ]
     }
   },
   "frozenWriteTools": [
@@ -130,7 +139,8 @@
     "cancel_scheduled_item",
     "send_client_whatsapp",
     "email_receipt",
-    "update_therapies"
+    "update_therapies",
+    "discover_outreach_prospects"
   ],
   "golden": {
     "create_calendar_event": [
@@ -380,6 +390,10 @@
     "update_therapies": [
       "Change the treatments named \"massage\": Start times: On the hour; Gap after each session: 10; Price: up by €5",
       "Change the treatments (none picked): Pick at least one change."
+    ],
+    "discover_outreach_prospects": [
+      "Create outreach campaign \"Navan Local Offices\" and discover local businesses (near \"Navan, Co. Meath\" within 15 km, for 2 keywords)",
+      "Discover and enrich local businesses for a new outreach campaign"
     ]
   },
   "readSamplesAllFalse": [
@@ -395,11 +409,13 @@
     "draft_program_from_file",
     "get_campaign_results",
     "research_web",
-    "list_competitor_intelligence"
+    "list_competitor_intelligence",
+    "list_outreach_campaigns",
+    "draft_outreach_emails"
   ],
   "modelTools": {
     "_note": "The tools the model is offered, captured before the tool definition refactor (2026-12-01): sha256 of JSON.stringify(TOOLS), and the names in order. Names, descriptions, schemas and order must not change by accident.",
-    "sha256": "5e4df4e28672d5ed2550587c863a9ab8cca7d875a3207f7270b7dddf2d3db441",
+    "sha256": "23a84dcea818fce058ae1dd39823dd0c1af7c8ecb59cba787e3d903926595a12",
     "names": [
       "business_overview",
       "list_recent_messages",
@@ -511,7 +527,10 @@
       "map_find",
       "map_get",
       "map_follow",
-      "map_count"
+      "map_count",
+      "list_outreach_campaigns",
+      "discover_outreach_prospects",
+      "draft_outreach_emails"
     ]
   }
 }

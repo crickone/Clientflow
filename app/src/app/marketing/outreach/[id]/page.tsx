@@ -51,12 +51,24 @@ function parseSocialLinks(rawJson: string): OutreachSocialLinks {
   }
 }
 
+function parseInitialTab(raw: string | undefined): "discover" | "draft" | "sending" {
+  const normalized = (raw ?? "").trim().toLowerCase();
+  if (normalized === "draft" || normalized === "drafts") return "draft";
+  if (normalized === "sending" || normalized === "call" || normalized === "calls") {
+    return "sending";
+  }
+  return "discover";
+}
+
 export default async function CorporateOutreachCampaignPage(props: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ tab?: string }>;
 }) {
   await requireAdminPage();
 
   const params = await props.params;
+  const searchParams = await props.searchParams;
+  const initialTab = parseInitialTab(searchParams?.tab);
   const id = Number(params.id);
   if (!Number.isInteger(id) || id <= 0) {
     notFound();
@@ -169,6 +181,7 @@ export default async function CorporateOutreachCampaignPage(props: {
       }}
       placesConfigured={hasPlaces}
       emailProvider={emailProvider}
+      initialTab={initialTab}
     />
   );
 }
