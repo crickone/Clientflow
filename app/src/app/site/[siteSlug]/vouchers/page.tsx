@@ -17,7 +17,7 @@ import { notFound } from "next/navigation";
 
 import { resolvePublicSite, siteUrl, type PublicSite } from "@/lib/cms/resolveHost";
 import { siteRequestHost } from "@/lib/cms/requestHost";
-import { CHROME_CONTENT_CSS, getSiteChrome } from "@/lib/cms/siteChrome";
+import { CHROME_CONTENT_CSS, getSiteChrome, headerLogoSrc } from "@/lib/cms/siteChrome";
 import { resolvePageContext, siteVerificationMeta } from "@/lib/cms/render";
 import { runWithTenant } from "@/lib/db/tenant";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
@@ -192,6 +192,7 @@ export default async function VoucherStorePage(props: Props) {
   const tid = resolved.tenantId;
   const business = getBusinessProfileForTenant(tid);
   const chrome = getSiteChrome(resolved.db, resolved.site.id, resolved.resolvedVia === "host" ? resolved.site.slug : null);
+  const logoSrc = headerLogoSrc(chrome.header);
   const purchase = searchParams.paid ? await purchaseState(tid, searchParams) : null;
   const thankYou = purchase !== null || isReturnFromCheckout(searchParams);
   const store = runWithTenant(tid, () => {
@@ -269,8 +270,11 @@ export default async function VoucherStorePage(props: Props) {
                 businessName={business.businessName}
                 title={purchase.title}
                 forName={purchase.toName}
-                code={purchase.code ?? "Your code"}
+                code={purchase.code ?? "Issued"}
                 expiryLabel={purchase.expiry ? `Valid until ${formatLongDate(purchase.expiry)}` : "Gift voucher"}
+                logoSrc={logoSrc}
+                town={town}
+                preview={!purchase.code}
               />
             </div>
             <div className="vt__text">
@@ -317,6 +321,8 @@ export default async function VoucherStorePage(props: Props) {
             today={dublinDate(Date.now())}
             whatsapp={voucherWhatsApp.connected(tid)}
             town={town}
+            logoSrc={logoSrc}
+            heroImageSrc={chrome.heroImage}
           />
         )}
       </main>

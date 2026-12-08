@@ -45,10 +45,13 @@ export interface SiteChrome {
    * `if (document.querySelector('.hero ...'))`) and fall back to revealing
    * animated elements outright when their library is missing.
    */
+  /** The site's trailing <script> tokens. */
   tail: string;
+  /** First main-body studio photograph from the home page (not header/footer logo), or null. */
+  heroImage: string | null;
 }
 
-const EMPTY: SiteChrome = { head: "", header: "", footer: "", tail: "" };
+const EMPTY: SiteChrome = { head: "", header: "", footer: "", tail: "", heroImage: null };
 
 /** Lift one balanced <header> or <footer> element out of a page's markup. */
 function extractElement(html: string, tag: "header" | "footer"): string {
@@ -64,6 +67,23 @@ function extractElement(html: string, tag: "header" | "footer"): string {
     if (depth === 0) return html.slice(start, m.index + m[0].length);
   }
   return "";
+}
+
+/** Lift the site's primary content photograph (preferring `.hero`), excluding header/footer logos. */
+function extractHeroImage(content: string, header: string, footer: string): string | null {
+  const body = content.replace(header, "").replace(footer, "");
+  const heroMatch = /<section\b[^>]*class=["'][^"']*\bhero\b[^"']*["'][^>]*>([\s\S]*?)<\/section>/i.exec(body);
+  const scope = heroMatch ? heroMatch[1] : body;
+  const imgScan = /<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = imgScan.exec(scope))) {
+    const src = m[1].trim();
+    if (!src) continue;
+    if (!src.startsWith("/") && !/^https?:\/\//i.test(src)) continue;
+    if (/\.svg(?:$|\?)|logo|icon|favicon/i.test(src)) continue;
+    return src;
+  }
+  return null;
 }
 
 /**
@@ -90,11 +110,15 @@ export function getSiteChrome(db: TenantDb, siteId: number, ownDomainSlug: strin
     const zones = splitPageBody(block.value);
     // On the site's own domain, links come off the /site/<slug> mount.
     const fix = (h: string) => (ownDomainSlug ? stripSiteMount(h, ownDomainSlug) : h);
+    const header = extractElement(zones.content, "header");
+    const footer = extractElement(zones.content, "footer");
+    const rawHero = extractHeroImage(zones.content, header, footer);
     return {
       head: fix(zones.head),
-      header: fix(extractElement(zones.content, "header")),
-      footer: fix(extractElement(zones.content, "footer")),
+      header: fix(header),
+      footer: fix(footer),
       tail: fix(zones.tail),
+      heroImage: rawHero ? fix(rawHero) : null,
     };
   } catch {
     return EMPTY;

@@ -23,7 +23,7 @@ import { notFound } from "next/navigation";
 
 import { resolvePublicSite, type PublicSite } from "@/lib/cms/resolveHost";
 import { siteRequestHost } from "@/lib/cms/requestHost";
-import { CHROME_CONTENT_CSS, getSiteChrome } from "@/lib/cms/siteChrome";
+import { CHROME_CONTENT_CSS, getSiteChrome, headerLogoSrc } from "@/lib/cms/siteChrome";
 import { runWithTenant } from "@/lib/db/tenant";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { RevealCard } from "@/components/vouchers/RevealCard";
@@ -78,6 +78,7 @@ export default async function GiftPage(props: Props) {
   if (!data) notFound();
   const business = getBusinessProfileForTenant(resolved.tenantId);
   const chrome = getSiteChrome(resolved.db, resolved.site.id, resolved.resolvedVia === "host" ? resolved.site.slug : null);
+  const logoSrc = headerLogoSrc(chrome.header);
   if (data.cancelled) {
     const cPhoneHref = business.phone ? `tel:${business.phone.replace(/[^0-9+]/g, "")}` : null;
     return (
@@ -137,6 +138,7 @@ export default async function GiftPage(props: Props) {
             forName={forName}
             code={v.code}
             expiryLabel={`Valid until ${formatLongDate(v.expiryDate)}`}
+            logoSrc={logoSrc}
           />
         </div>
         {v.message && (
