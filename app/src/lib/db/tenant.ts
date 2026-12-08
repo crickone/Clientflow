@@ -649,6 +649,9 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       start_date TEXT NOT NULL,
       end_date TEXT,
       is_active INTEGER NOT NULL DEFAULT 1,
+      requires_credit INTEGER NOT NULL DEFAULT 1,
+      booking_cutoff_minutes INTEGER,
+      cancel_cutoff_minutes INTEGER,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
       updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
@@ -668,6 +671,9 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       instructor TEXT,
       visibility TEXT NOT NULL DEFAULT 'public',
       status TEXT NOT NULL DEFAULT 'scheduled',
+      requires_credit INTEGER NOT NULL DEFAULT 1,
+      booking_cutoff_minutes INTEGER,
+      cancel_cutoff_minutes INTEGER,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
       updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
@@ -701,10 +707,18 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       billing_count INTEGER NOT NULL DEFAULT 1,
       unlimited_sessions INTEGER NOT NULL DEFAULT 0,
       sessions_quantity INTEGER NOT NULL DEFAULT 1,
+      sync_usage_interval INTEGER NOT NULL DEFAULT 1,
+      usage_interval TEXT,
+      usage_count INTEGER,
+      pro_rate_day INTEGER,
+      presale_ends TEXT,
       visibility TEXT NOT NULL DEFAULT 'all',
       joining_fee_cents INTEGER NOT NULL DEFAULT 0,
       open_access INTEGER NOT NULL DEFAULT 0,
       priority_booking INTEGER NOT NULL DEFAULT 0,
+      priority_booking_count INTEGER NOT NULL DEFAULT 1,
+      priority_booking_unit TEXT NOT NULL DEFAULT 'day',
+      linked_clients_limit INTEGER NOT NULL DEFAULT 0,
       for_sale INTEGER NOT NULL DEFAULT 1,
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
@@ -720,6 +734,12 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       status TEXT NOT NULL DEFAULT 'active',
       start_date TEXT NOT NULL,
       next_billing_date TEXT,
+      end_date TEXT,
+      stripe_customer_id TEXT,
+      stripe_subscription_id TEXT,
+      stripe_status TEXT,
+      billing_migrated_at INTEGER,
+      notes TEXT,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
 
@@ -727,6 +747,20 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       ON client_memberships(client_id);
     CREATE INDEX IF NOT EXISTS idx_client_memberships_membership
       ON client_memberships(membership_id);
+
+    CREATE TABLE IF NOT EXISTS membership_billing_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      stripe_event_id TEXT NOT NULL UNIQUE,
+      stripe_invoice_id TEXT,
+      client_membership_id INTEGER REFERENCES client_memberships(id) ON DELETE SET NULL,
+      event_type TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_membership_billing_events_membership
+      ON membership_billing_events(client_membership_id);
 
     CREATE TABLE IF NOT EXISTS package_plans (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -743,9 +777,12 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       activate_on_first_booking INTEGER NOT NULL DEFAULT 0,
       auto_renewal INTEGER NOT NULL DEFAULT 0,
       restrict_to_members INTEGER NOT NULL DEFAULT 0,
+      restricted_membership_ids TEXT,
       visibility TEXT NOT NULL DEFAULT 'all',
       open_access INTEGER NOT NULL DEFAULT 0,
       priority_booking INTEGER NOT NULL DEFAULT 0,
+      priority_booking_count INTEGER NOT NULL DEFAULT 1,
+      priority_booking_unit TEXT NOT NULL DEFAULT 'day',
       for_sale INTEGER NOT NULL DEFAULT 1,
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
@@ -3855,5 +3892,72 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     );
     CREATE INDEX IF NOT EXISTS idx_outreach_suppressions_email ON outreach_suppressions(email);
     CREATE INDEX IF NOT EXISTS idx_outreach_suppressions_domain ON outreach_suppressions(domain);
+  `);
+
+  // Membership, package, and class parity columns for existing tenant DBs.
+  // Each block is idempotent so live databases upgrade automatically on boot.
+  for (const [table, defs] of [
+    [
+      "membership_plans",
+      [
+        ["sync_usage_interval", "sync_usage_interval INTEGER NOT NULL DEFAULT 1"],
+        ["usage_interval", "usage_interval TEXT"],
+        ["usage_count", "usage_count INTEGER"],
+        ["pro_rate_day", "pro_rate_day INTEGER"],
+        ["presale_ends", "presale_ends TEXT"],
+        ["priority_booking_count", "priority_booking_count INTEGER NOT NULL DEFAULT 1"],
+        ["priority_booking_unit", "priority_booking_unit TEXT NOT NULL DEFAULT 'day'"],
+        ["linked_clients_limit", "linked_clients_limit INTEGER NOT NULL DEFAULT 0"],
+      ],
+    ],
+    [
+      "client_memberships",
+      [
+        ["end_date", "end_date TEXT"],
+        ["stripe_customer_id", "stripe_customer_id TEXT"],
+        ["stripe_subscription_id", "stripe_subscription_id TEXT"],
+        ["stripe_status", "stripe_status TEXT"],
+        ["billing_migrated_at", "billing_migrated_at INTEGER"],
+        ["notes", "notes TEXT"],
+      ],
+    ],
+    [
+      "package_plans",
+      [
+        ["restricted_membership_ids", "restricted_membership_ids TEXT"],
+        ["priority_booking_count", "priority_booking_count INTEGER NOT NULL DEFAULT 1"],
+        ["priority_booking_unit", "priority_booking_unit TEXT NOT NULL DEFAULT 'day'"],
+      ],
+    ],
+    [
+      "class_schedules",
+      [
+        ["requires_credit", "requires_credit INTEGER NOT NULL DEFAULT 1"],
+        ["booking_cutoff_minutes", "booking_cutoff_minutes INTEGER"],
+        ["cancel_cutoff_minutes", "cancel_cutoff_minutes INTEGER"],
+      ],
+    ],
+    [
+      "class_sessions",
+      [
+        ["requires_credit", "requires_credit INTEGER NOT NULL DEFAULT 1"],
+        ["booking_cutoff_minutes", "booking_cutoff_minutes INTEGER"],
+        ["cancel_cutoff_minutes", "cancel_cutoff_minutes INTEGER"],
+      ],
+    ],
+  ] as Array<[string, Array<[string, string]>]>) {
+    const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!cols.length) continue;
+    const have = new Set(cols.map((c) => c.name));
+    for (const [col, ddl] of defs) {
+      if (!have.has(col)) {
+        sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+      }
+    }
+  }
+
+  sqlite.exec(`
+    CREATE INDEX IF NOT EXISTS idx_client_memberships_stripe_sub
+      ON client_memberships(stripe_subscription_id);
   `);
 }

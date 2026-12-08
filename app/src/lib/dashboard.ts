@@ -58,7 +58,7 @@ export function getGymDashboard(): GymDashboard {
     .select({
       clientId: clientMemberships.clientId,
       priceCents: clientMemberships.priceCents,
-      interval: sql<"week" | "month" | "year" | null>`coalesce(${clientMemberships.billingInterval}, ${membershipPlans.billingInterval})`,
+      interval: sql<"day" | "week" | "month" | "year" | null>`coalesce(${clientMemberships.billingInterval}, ${membershipPlans.billingInterval})`,
       count: sql<number | null>`coalesce(${clientMemberships.billingCount}, ${membershipPlans.billingCount})`,
     })
     .from(clientMemberships)
@@ -70,7 +70,8 @@ export function getGymDashboard(): GymDashboard {
   let mrrCents = 0;
   for (const m of active) {
     memberIds.add(m.clientId);
-    const intervalMonths = m.interval === "week" ? 12 / 52 : m.interval === "year" ? 12 : 1;
+    const intervalMonths =
+      m.interval === "day" ? 12 / 365 : m.interval === "week" ? 12 / 52 : m.interval === "year" ? 12 : 1;
     const cycleMonths = (m.count ?? 1) * intervalMonths;
     mrrCents += cycleMonths > 0 ? m.priceCents / cycleMonths : m.priceCents;
   }

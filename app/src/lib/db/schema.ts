@@ -2231,6 +2231,12 @@ export const classSchedules = sqliteTable("class_schedules", {
   startDate: text("start_date").notNull(), // YYYY-MM-DD — recurrence begins
   endDate: text("end_date"), // nullable = open-ended
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  /** False for free classes (e.g. mobility, fitness testing) that do not consume membership or package credits. */
+  requiresCredit: integer("requires_credit", { mode: "boolean" }).notNull().default(true),
+  /** Optional per-class booking cutoff override in minutes before start. */
+  bookingCutoffMinutes: integer("booking_cutoff_minutes"),
+  /** Optional per-class cancellation cutoff override in minutes before start. */
+  cancelCutoffMinutes: integer("cancel_cutoff_minutes"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(unixepoch() * 1000)`),
@@ -2265,6 +2271,12 @@ export const classSessions = sqliteTable(
     status: text("status", { enum: ["scheduled", "cancelled"] })
       .notNull()
       .default("scheduled"),
+    /** False for free classes that do not consume membership or package credits. */
+    requiresCredit: integer("requires_credit", { mode: "boolean" }).notNull().default(true),
+    /** Optional per-class booking cutoff override in minutes before start. */
+    bookingCutoffMinutes: integer("booking_cutoff_minutes"),
+    /** Optional per-class cancellation cutoff override in minutes before start. */
+    cancelCutoffMinutes: integer("cancel_cutoff_minutes"),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
@@ -2325,18 +2337,34 @@ export const membershipPlans = sqliteTable("membership_plans", {
   description: text("description"),
   /** Price charged each billing cycle, in cents. */
   priceCents: integer("price_cents").notNull().default(0),
-  billingInterval: text("billing_interval", { enum: ["week", "month", "year"] })
+  billingInterval: text("billing_interval", { enum: ["day", "week", "month", "year"] })
     .notNull()
     .default("month"),
-  /** e.g. every 4 weeks → billingInterval=week, billingCount=4. */
+  /** e.g. every 4 weeks -> billingInterval=week, billingCount=4. */
   billingCount: integer("billing_count").notNull().default(1),
   unlimitedSessions: integer("unlimited_sessions", { mode: "boolean" }).notNull().default(false),
-  /** Sessions allowed per billing period (ignored when unlimited). */
+  /** Sessions allowed per usage period (ignored when unlimited). */
   sessionsQuantity: integer("sessions_quantity").notNull().default(1),
-  visibility: text("visibility", { enum: ["all", "private"] }).notNull().default("all"),
+  /** When true, session allowance resets on the billing cycle; when false, uses usageInterval + usageCount. */
+  syncUsageInterval: integer("sync_usage_interval", { mode: "boolean" }).notNull().default(true),
+  usageInterval: text("usage_interval", { enum: ["day", "week", "month", "year"] }),
+  usageCount: integer("usage_count"),
+  /** Day of month (1..28) to pro-rate first payment to; null = off. */
+  proRateDay: integer("pro_rate_day"),
+  /** YYYY-MM-DD when presale ends; null = off. Mutually exclusive with proRateDay. */
+  presaleEnds: text("presale_ends"),
+  visibility: text("visibility", { enum: ["public", "all", "private"] }).notNull().default("all"),
   joiningFeeCents: integer("joining_fee_cents").notNull().default(0),
   openAccess: integer("open_access", { mode: "boolean" }).notNull().default(false),
   priorityBooking: integer("priority_booking", { mode: "boolean" }).notNull().default(false),
+  priorityBookingCount: integer("priority_booking_count").notNull().default(1),
+  priorityBookingUnit: text("priority_booking_unit", {
+    enum: ["minute", "hour", "day", "week"],
+  })
+    .notNull()
+    .default("day"),
+  /** 0 = off; 1..10 = number of linked clients permitted under this membership. */
+  linkedClientsLimit: integer("linked_clients_limit").notNull().default(0),
   forSale: integer("for_sale", { mode: "boolean" }).notNull().default(true),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
@@ -2360,26 +2388,55 @@ export const clientMemberships = sqliteTable(
     /** Snapshots so the record survives catalog edits/deletes. */
     membershipName: text("membership_name").notNull(),
     priceCents: integer("price_cents").notNull().default(0),
-    status: text("status", { enum: ["active", "expired", "cancelled"] })
+    status: text("status", { enum: ["active", "frozen", "ending", "expired", "cancelled"] })
       .notNull()
       .default("active"),
     startDate: text("start_date").notNull(),
     nextBillingDate: text("next_billing_date"),
+    /** YYYY-MM-DD end date used when status is ending or expired. */
+    endDate: text("end_date"),
+    stripeCustomerId: text("stripe_customer_id"),
+    stripeSubscriptionId: text("stripe_subscription_id"),
+    stripeStatus: text("stripe_status"),
+    billingMigratedAt: integer("billing_migrated_at", { mode: "timestamp_ms" }),
+    notes: text("notes"),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
-    /** When it left active (status_dates recorder); null while active. */
+    /** When it moved into expired/cancelled (status_dates recorder); null while active/frozen/ending. */
     endedAt: integer("ended_at", { mode: "timestamp_ms" }),
     /**
      * Billing cycle snapshot. Null reads the plan's cycle; set on sign-up, and
      * on existing holders when the plan's cycle is edited (lib/memberships).
      */
-    billingInterval: text("billing_interval", { enum: ["week", "month", "year"] }),
+    billingInterval: text("billing_interval", { enum: ["day", "week", "month", "year"] }),
     billingCount: integer("billing_count"),
   },
   (t) => ({
     byClient: index("idx_client_memberships_client").on(t.clientId),
     byMembership: index("idx_client_memberships_membership").on(t.membershipId),
+    byStripeSub: index("idx_client_memberships_stripe_sub").on(t.stripeSubscriptionId),
+  }),
+);
+
+export const membershipBillingEvents = sqliteTable(
+  "membership_billing_events",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    stripeEventId: text("stripe_event_id").notNull().unique(),
+    stripeInvoiceId: text("stripe_invoice_id"),
+    clientMembershipId: integer("client_membership_id").references(() => clientMemberships.id, {
+      onDelete: "set null",
+    }),
+    eventType: text("event_type").notNull(),
+    amountCents: integer("amount_cents").notNull().default(0),
+    status: text("status").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => ({
+    byMembership: index("idx_membership_billing_events_membership").on(t.clientMembershipId),
   }),
 );
 
@@ -2387,6 +2444,8 @@ export type MembershipPlan = typeof membershipPlans.$inferSelect;
 export type NewMembershipPlan = typeof membershipPlans.$inferInsert;
 export type ClientMembership = typeof clientMemberships.$inferSelect;
 export type NewClientMembership = typeof clientMemberships.$inferInsert;
+export type MembershipBillingEvent = typeof membershipBillingEvents.$inferSelect;
+export type NewMembershipBillingEvent = typeof membershipBillingEvents.$inferInsert;
 
 // ── Session Packages (prepaid credit bundles) ─────────────────────────────────
 
@@ -2400,9 +2459,9 @@ export const packagePlans = sqliteTable("package_plans", {
   /** Number of session credits in the bundle (ignored when unlimited). */
   sessionsQuantity: integer("sessions_quantity").notNull().default(1),
   unlimitedDuration: integer("unlimited_duration", { mode: "boolean" }).notNull().default(false),
-  /** Validity after purchase, e.g. 4 weeks → interval=week, count=4. */
+  /** Validity after purchase, e.g. 4 weeks -> interval=week, count=4. */
   expirationCount: integer("expiration_count").notNull().default(1),
-  expirationInterval: text("expiration_interval", { enum: ["week", "month", "year"] })
+  expirationInterval: text("expiration_interval", { enum: ["day", "week", "month", "year"] })
     .notNull()
     .default("month"),
   singlePurchase: integer("single_purchase", { mode: "boolean" }).notNull().default(false),
@@ -2411,9 +2470,17 @@ export const packagePlans = sqliteTable("package_plans", {
     .default(false),
   autoRenewal: integer("auto_renewal", { mode: "boolean" }).notNull().default(false),
   restrictToMembers: integer("restrict_to_members", { mode: "boolean" }).notNull().default(false),
-  visibility: text("visibility", { enum: ["all", "private"] }).notNull().default("all"),
+  /** Nullable JSON array of membership_plans IDs that can purchase this package, e.g. "[1,2]". */
+  restrictedMembershipIds: text("restricted_membership_ids"),
+  visibility: text("visibility", { enum: ["public", "all", "private"] }).notNull().default("all"),
   openAccess: integer("open_access", { mode: "boolean" }).notNull().default(false),
   priorityBooking: integer("priority_booking", { mode: "boolean" }).notNull().default(false),
+  priorityBookingCount: integer("priority_booking_count").notNull().default(1),
+  priorityBookingUnit: text("priority_booking_unit", {
+    enum: ["minute", "hour", "day", "week"],
+  })
+    .notNull()
+    .default("day"),
   forSale: integer("for_sale", { mode: "boolean" }).notNull().default(true),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: integer("created_at", { mode: "timestamp_ms" })

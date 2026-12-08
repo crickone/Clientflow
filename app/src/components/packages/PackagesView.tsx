@@ -3,7 +3,18 @@
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Calendar, ChevronRight, Mail, Minus, Package as PackageIcon, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
+import {
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Mail,
+  Minus,
+  Package as PackageIcon,
+  Plus,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -15,6 +26,12 @@ import { Input, Label, Textarea } from "@/components/ui/Input";
 import { Avatar } from "@/components/ui/Avatar";
 import { Reveal, RevealGroup } from "@/components/motion/Reveal";
 import { initialsOf } from "@/lib/utils";
+import {
+  FITNESS_CATEGORIES,
+  type Interval,
+  type PriorityBookingUnit,
+  type ProductVisibility,
+} from "@/lib/membershipsModel";
 import type { Pace, PurchasedPackageDetail } from "@/lib/sessionPackages";
 import {
   adjustPackageCreditsAction,
@@ -38,17 +55,21 @@ export interface CatalogItem {
   sessionsQuantity: number;
   unlimitedDuration: boolean;
   expirationCount: number;
-  expirationInterval: "week" | "month" | "year";
+  expirationInterval: Interval;
   singlePurchase: boolean;
   activateOnFirstBooking: boolean;
   autoRenewal: boolean;
   restrictToMembers: boolean;
-  visibility: "all" | "private";
+  restrictedMembershipIds: string | null;
+  visibility: ProductVisibility;
   openAccess: boolean;
   priorityBooking: boolean;
+  priorityBookingCount: number;
+  priorityBookingUnit: PriorityBookingUnit;
   forSale: boolean;
   activePayments: number;
 }
+
 interface PurchasedItem {
   id: number;
   clientId: number;
@@ -64,7 +85,13 @@ interface PurchasedItem {
   activated: boolean;
   pace: Pace;
 }
+
 interface ClientLite {
+  id: number;
+  name: string;
+}
+
+interface MembershipLite {
   id: number;
   name: string;
 }
@@ -95,6 +122,16 @@ function fmtDate(iso: string | null) {
     year: "2-digit",
   });
 }
+function parseRestrictedIds(raw: string | null | undefined): number[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  } catch {
+    return [];
+  }
+}
 
 const STATUS_FILTERS = [
   { key: "all", label: "All statuses" },
@@ -108,6 +145,14 @@ const PACE_FILTERS = [
   { key: "on_track", label: "On track" },
   { key: "behind", label: "Behind" },
 ];
+const VISIBILITY_OPTIONS: { value: ProductVisibility; label: string; hint: string }[] = [
+  { value: "public", label: "Public", hint: "Visible on your public booking page and storefront." },
+  { value: "all", label: "All clients", hint: "Visible to logged-in clients in the member app." },
+  { value: "private", label: "Just me (Private)", hint: "Hidden from clients; staff can assign manually." },
+];
+
+const CUSTOM_CATEGORY_VALUE = "__custom__";
+const CATEGORY_SET = new Set<string>(FITNESS_CATEGORIES);
 
 // ── main view ─────────────────────────────────────────────────────────────────
 
@@ -115,11 +160,13 @@ export function PackagesView({
   catalog,
   purchased,
   clients,
+  memberships = [],
   today,
 }: {
   catalog: CatalogItem[];
   purchased: PurchasedItem[];
   clients: ClientLite[];
+  memberships?: MembershipLite[];
   today: string;
 }) {
   const router = useRouter();
@@ -191,7 +238,10 @@ export function PackagesView({
                   <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 4 }}>{durationLabel(m)}</div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
                     {m.singlePurchase && <Badge tone="neutral">Single purchase</Badge>}
+                    {m.autoRenewal && <Badge tone="info">Auto-renewal</Badge>}
                     {m.activateOnFirstBooking && <Badge tone="neutral">Activates on booking</Badge>}
+                    {m.restrictToMembers && <Badge tone="amber">Members only</Badge>}
+                    {m.visibility === "private" && <Badge tone="neutral">Private</Badge>}
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12 }}>
                     {m.forSale ? (
@@ -214,20 +264,37 @@ export function PackagesView({
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
           <h3 style={sectionTitle}>Purchased packages</h3>
           <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{filtered.length}</span>
-          <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <div style={{ width: 200 }}>
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" />
+              <Input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search..."
+                style={{ padding: "8px 12px", fontSize: 13 }}
+              />
             </div>
-            <select value={status} onChange={(e) => setStatus(e.target.value)} style={selectStyle}>
-              {STATUS_FILTERS.map((s) => (
-                <option key={s.key} value={s.key}>{s.label}</option>
-              ))}
-            </select>
-            <select value={pace} onChange={(e) => setPace(e.target.value)} style={selectStyle}>
-              {PACE_FILTERS.map((s) => (
-                <option key={s.key} value={s.key}>{s.label}</option>
-              ))}
-            </select>
+            <div style={{ width: 150 }}>
+              <SelectField
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+                style={{ height: 38, fontSize: 13 }}
+              >
+                {STATUS_FILTERS.map((s) => (
+                  <option key={s.key} value={s.key}>{s.label}</option>
+                ))}
+              </SelectField>
+            </div>
+            <div style={{ width: 145 }}>
+              <SelectField
+                value={pace}
+                onChange={(e) => setPace(e.target.value)}
+                style={{ height: 38, fontSize: 13 }}
+              >
+                {PACE_FILTERS.map((s) => (
+                  <option key={s.key} value={s.key}>{s.label}</option>
+                ))}
+              </SelectField>
+            </div>
             <Button variant="outline" onClick={() => setAssignOpen(true)}>
               <UserPlus size={15} />
               Assign
@@ -270,7 +337,7 @@ export function PackagesView({
                   <div style={cellMuted}>{fmtDate(r.startDate)}</div>
                   <div style={cellMuted}>{fmtDate(r.endDate)}</div>
                   <div style={{ fontFamily: "var(--font-mono), monospace", fontSize: 12.5 }}>
-                    {r.unlimitedSessions ? "∞" : `${r.sessionsUsed} / ${r.sessionsTotal}`}
+                    {r.unlimitedSessions ? "Unlimited" : `${r.sessionsUsed} / ${r.sessionsTotal}`}
                   </div>
                   <div style={{ textAlign: "right" }}><PaceBadge pace={r.pace} /></div>
                 </div>
@@ -283,6 +350,7 @@ export function PackagesView({
       <PackageSheet
         open={sheetOpen}
         editing={editing}
+        memberships={memberships}
         onClose={() => setSheetOpen(false)}
         onSaved={() => { setSheetOpen(false); router.refresh(); }}
       />
@@ -310,78 +378,128 @@ export function PackagesView({
 function PackageSheet({
   open,
   editing,
+  memberships,
   onClose,
   onSaved,
 }: {
   open: boolean;
   editing: CatalogItem | null;
+  memberships: MembershipLite[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [pending, start] = useTransition();
 
+  // Basics
   const [name, setName] = useState("");
-  const [category, setCategory] = useState("");
+  const [categorySelect, setCategorySelect] = useState("");
+  const [customCategory, setCustomCategory] = useState("");
   const [description, setDescription] = useState("");
-  const [visibility, setVisibility] = useState<"all" | "private">("all");
+  const [visibility, setVisibility] = useState<ProductVisibility>("all");
   const [restrictToMembers, setRestrictToMembers] = useState(false);
+  const [restrictedIds, setRestrictedIds] = useState<number[]>([]);
+
+  // Pricing & Credits
   const [price, setPrice] = useState("0");
   const [unlimitedSessions, setUnlimitedSessions] = useState(false);
   const [sessionsQuantity, setSessionsQuantity] = useState(12);
   const [unlimitedDuration, setUnlimitedDuration] = useState(false);
   const [expirationCount, setExpirationCount] = useState(4);
-  const [expirationInterval, setExpirationInterval] = useState<"week" | "month" | "year">("week");
+  const [expirationInterval, setExpirationInterval] = useState<Interval>("week");
+
+  // Purchase & Access Rules
   const [singlePurchase, setSinglePurchase] = useState(false);
-  const [activateOnFirstBooking, setActivateOnFirstBooking] = useState(false);
   const [autoRenewal, setAutoRenewal] = useState(false);
+  const [activateOnFirstBooking, setActivateOnFirstBooking] = useState(false);
   const [openAccess, setOpenAccess] = useState(false);
   const [priorityBooking, setPriorityBooking] = useState(false);
+  const [priorityBookingCount, setPriorityBookingCount] = useState(1);
+  const [priorityBookingUnit, setPriorityBookingUnit] = useState<PriorityBookingUnit>("day");
   const [forSale, setForSale] = useState(true);
 
-  const [seededId, setSeededId] = useState<number | "new" | null>(null);
-  const key = editing ? editing.id : "new";
-  if (open && seededId !== key) {
-    setSeededId(key);
+  const [seededKey, setSeededKey] = useState<string | null>(null);
+  const currentKey = editing ? `edit-${editing.id}` : "new";
+  if (open && seededKey !== currentKey) {
+    setSeededKey(currentKey);
     setName(editing?.name ?? "");
-    setCategory(editing?.category ?? "");
+    const existingCat = editing?.category ?? "";
+    if (!existingCat) {
+      setCategorySelect("");
+      setCustomCategory("");
+    } else if (CATEGORY_SET.has(existingCat)) {
+      setCategorySelect(existingCat);
+      setCustomCategory("");
+    } else {
+      setCategorySelect(CUSTOM_CATEGORY_VALUE);
+      setCustomCategory(existingCat);
+    }
     setDescription(editing?.description ?? "");
     setVisibility(editing?.visibility ?? "all");
     setRestrictToMembers(editing?.restrictToMembers ?? false);
+    setRestrictedIds(parseRestrictedIds(editing?.restrictedMembershipIds));
+
     setPrice(editing ? (editing.priceCents / 100).toString() : "0");
     setUnlimitedSessions(editing?.unlimitedSessions ?? false);
     setSessionsQuantity(editing?.sessionsQuantity ?? 12);
     setUnlimitedDuration(editing?.unlimitedDuration ?? false);
     setExpirationCount(editing?.expirationCount ?? 4);
     setExpirationInterval(editing?.expirationInterval ?? "week");
+
     setSinglePurchase(editing?.singlePurchase ?? false);
-    setActivateOnFirstBooking(editing?.activateOnFirstBooking ?? false);
-    setAutoRenewal(editing?.autoRenewal ?? false);
+    setAutoRenewal(editing?.singlePurchase ? false : (editing?.autoRenewal ?? false));
+    setActivateOnFirstBooking(editing?.unlimitedDuration ? false : (editing?.activateOnFirstBooking ?? false));
     setOpenAccess(editing?.openAccess ?? false);
     setPriorityBooking(editing?.priorityBooking ?? false);
+    setPriorityBookingCount(editing?.priorityBookingCount ?? 1);
+    setPriorityBookingUnit(editing?.priorityBookingUnit ?? "day");
     setForSale(editing?.forSale ?? true);
   }
+  if (!open && seededKey !== null) {
+    setSeededKey(null);
+  }
 
+  const resolvedCategory =
+    categorySelect === CUSTOM_CATEGORY_VALUE ? customCategory.trim() : categorySelect.trim();
   const priceCents = Math.round((parseFloat(price) || 0) * 100);
+
+  const toggleRestrictedId = (id: number) => {
+    setRestrictedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const toggleSinglePurchase = (next: boolean) => {
+    setSinglePurchase(next);
+    if (next) setAutoRenewal(false);
+  };
+
+  const toggleUnlimitedDuration = (next: boolean) => {
+    setUnlimitedDuration(next);
+    if (next) setActivateOnFirstBooking(false);
+  };
 
   const submit = () => {
     if (!name.trim()) return toast.error("Give the package a name.");
     const payload = {
       name,
-      category: category || null,
+      category: resolvedCategory || null,
       description: description || null,
       priceCents,
       unlimitedSessions,
-      sessionsQuantity,
+      sessionsQuantity: Math.max(1, sessionsQuantity || 1),
       unlimitedDuration,
-      expirationCount,
+      expirationCount: Math.max(1, expirationCount || 1),
       expirationInterval,
       singlePurchase,
-      activateOnFirstBooking,
-      autoRenewal,
+      activateOnFirstBooking: unlimitedDuration ? false : activateOnFirstBooking,
+      autoRenewal: singlePurchase ? false : autoRenewal,
       restrictToMembers,
+      restrictedMembershipIds: restrictToMembers && restrictedIds.length > 0 ? restrictedIds : null,
       visibility,
       openAccess,
       priorityBooking,
+      priorityBookingCount: Math.max(1, priorityBookingCount || 1),
+      priorityBookingUnit,
       forSale,
     };
     start(async () => {
@@ -406,56 +524,319 @@ function PackageSheet({
     });
   };
 
+  const selectedVisibility = VISIBILITY_OPTIONS.find((v) => v.value === visibility);
+
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent title={editing ? "Edit package" : "Create package"} width={480}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div>
-            <Label htmlFor="p-name" srOnly>Name</Label>
-            <Input id="p-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" autoFocus />
-          </div>
-          <div>
-            <Label htmlFor="p-cat" srOnly>Category</Label>
-            <Input id="p-cat" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category" />
-          </div>
-          <div>
-            <Label htmlFor="p-desc" srOnly>Description</Label>
-            <Textarea id="p-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Description" />
-          </div>
+      <SheetContent title={editing ? "Edit package" : "Create package"} width={540}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+          {/* 1. Basics */}
+          <div style={formSection}>
+            <div style={formSectionHeading}>Basics</div>
 
-          <div>
-            <Label htmlFor="p-price" srOnly>Price charged (€)</Label>
-            <Input id="p-price" type="number" min={0} step="0.01" placeholder="Price charged (€)" value={price} onChange={(e) => setPrice(e.target.value)} />
-          </div>
-
-          <Toggle on={unlimitedSessions} onChange={setUnlimitedSessions} label="Unlimited sessions" hint="No credit cap" />
-          {!unlimitedSessions && (
             <div>
-              <Label htmlFor="p-sq">Session credits</Label>
-              <Input id="p-sq" type="number" min={1} value={sessionsQuantity} onChange={(e) => setSessionsQuantity(Number(e.target.value))} />
+              <Label htmlFor="p-name">Name</Label>
+              <Input
+                id="p-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. 6 Week Transformation Pack"
+                autoFocus
+              />
             </div>
-          )}
 
-          <Toggle on={unlimitedDuration} onChange={setUnlimitedDuration} label="Unlimited duration" hint="Never expires" />
-          {!unlimitedDuration && (
             <div>
-              <Label>Expires after purchase</Label>
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <Input type="number" min={1} value={expirationCount} onChange={(e) => setExpirationCount(Number(e.target.value))} style={{ width: 90 }} />
-                <select value={expirationInterval} onChange={(e) => setExpirationInterval(e.target.value as "week")} style={{ ...selectStyle, width: 130 }}>
-                  <option value="week">week(s)</option>
-                  <option value="month">month(s)</option>
-                  <option value="year">year(s)</option>
-                </select>
+              <Label htmlFor="p-cat">Category</Label>
+              <SelectField
+                id="p-cat"
+                value={categorySelect}
+                onChange={(e) => setCategorySelect(e.target.value)}
+              >
+                <option value="">Select a category...</option>
+                {FITNESS_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+                <option value={CUSTOM_CATEGORY_VALUE}>Other / Custom...</option>
+              </SelectField>
+              {categorySelect === CUSTOM_CATEGORY_VALUE && (
+                <div style={{ marginTop: 8 }}>
+                  <Input
+                    value={customCategory}
+                    onChange={(e) => setCustomCategory(e.target.value)}
+                    placeholder="Enter custom category"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div>
+              <Label htmlFor="p-desc">Description</Label>
+              <Textarea
+                id="p-desc"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={2}
+                placeholder="What is included with this package?"
+              />
+            </div>
+
+            <div>
+              <Label>Visibility</Label>
+              <div style={segmentedWrap} role="radiogroup" aria-label="Visibility">
+                {VISIBILITY_OPTIONS.map((opt) => {
+                  const active = visibility === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setVisibility(opt.value)}
+                      style={{
+                        ...segmentedBtn,
+                        background: active ? "var(--accent-soft)" : "transparent",
+                        color: active ? "var(--accent-ink)" : "var(--text-secondary)",
+                        borderColor: active ? "var(--accent)" : "var(--hairline)",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
+              {selectedVisibility && <div style={hintText}>{selectedVisibility.hint}</div>}
             </div>
-          )}
 
-          <Toggle on={singlePurchase} onChange={setSinglePurchase} label="Single purchase" hint="Only once per customer" />
-          <Toggle on={activateOnFirstBooking} onChange={setActivateOnFirstBooking} label="Activate on first booking" hint="Validity starts when first used" />
-          <Toggle on={forSale} onChange={setForSale} label="For sale" hint="Available to assign / purchase" />
+            <Toggle
+              on={restrictToMembers}
+              onChange={(on) => {
+                setRestrictToMembers(on);
+                if (!on) setRestrictedIds([]);
+              }}
+              label="Restrict purchases to membership holders"
+              hint="Only clients holding selected active memberships can buy this package"
+            />
+            {restrictToMembers && (
+              <div style={indentedBlock}>
+                <Label>Eligible memberships</Label>
+                {memberships.length === 0 ? (
+                  <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+                    No active membership plans exist yet. Any active membership holder will qualify once plans are created.
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {memberships.map((m) => {
+                      const checked = restrictedIds.includes(m.id);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => toggleRestrictedId(m.id)}
+                          style={{
+                            ...checklistItem,
+                            borderColor: checked ? "var(--accent)" : "var(--hairline)",
+                            background: checked ? "var(--accent-soft)" : "var(--surface-1)",
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 18,
+                              height: 18,
+                              borderRadius: 5,
+                              border: checked ? "1px solid var(--accent)" : "1px solid var(--field-border)",
+                              background: checked ? "var(--accent)" : "transparent",
+                              color: checked ? "var(--accent-contrast)" : "transparent",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              flexShrink: 0,
+                            }}
+                          >
+                            <Check size={12} />
+                          </span>
+                          <span style={{ fontSize: 13, color: "var(--text-primary)" }}>{m.name}</span>
+                        </button>
+                      );
+                    })}
+                    <div style={hintText}>
+                      {restrictedIds.length === 0
+                        ? "Leave all unchecked to allow any active membership holder."
+                        : `${plural(restrictedIds.length, "membership plan")} selected.`}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
-          <div style={{ display: "flex", gap: 10, justifyContent: "space-between", alignItems: "center", paddingTop: 4 }}>
+          {/* 2. Pricing & Credits */}
+          <div style={{ ...formSection, borderTop: "1px solid var(--hairline)", paddingTop: 18 }}>
+            <div style={formSectionHeading}>Pricing &amp; credits</div>
+
+            <div>
+              <Label htmlFor="p-price">Price charged (€)</Label>
+              <Input
+                id="p-price"
+                type="number"
+                min={0}
+                step="0.01"
+                placeholder="0.00"
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+              />
+            </div>
+
+            <Toggle
+              on={unlimitedSessions}
+              onChange={setUnlimitedSessions}
+              label="Unlimited sessions"
+              hint="No cap on the number of classes included"
+            />
+            {!unlimitedSessions && (
+              <div style={indentedBlock}>
+                <Label htmlFor="p-sq">Session credits</Label>
+                <Input
+                  id="p-sq"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={sessionsQuantity}
+                  onChange={(e) => setSessionsQuantity(Number(e.target.value))}
+                />
+              </div>
+            )}
+
+            <Toggle
+              on={unlimitedDuration}
+              onChange={toggleUnlimitedDuration}
+              label="Unlimited duration"
+              hint="Credits never expire"
+            />
+            {!unlimitedDuration && (
+              <div style={indentedBlock}>
+                <Label>Expires after purchase</Label>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={expirationCount}
+                    onChange={(e) => setExpirationCount(Number(e.target.value))}
+                    style={{ width: 88, padding: "10px 12px" }}
+                  />
+                  <div style={{ flex: 1 }}>
+                    <SelectField
+                      value={expirationInterval}
+                      onChange={(e) => setExpirationInterval(e.target.value as Interval)}
+                    >
+                      <option value="day">day(s)</option>
+                      <option value="week">week(s)</option>
+                      <option value="month">month(s)</option>
+                      <option value="year">year(s)</option>
+                    </SelectField>
+                  </div>
+                </div>
+                <div style={hintText}>
+                  Package expires {plural(Math.max(1, expirationCount || 1), expirationInterval)} after{" "}
+                  {activateOnFirstBooking ? "first booking" : "purchase"}.
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 3. Purchase & Access Rules */}
+          <div style={{ ...formSection, borderTop: "1px solid var(--hairline)", paddingTop: 18 }}>
+            <div style={formSectionHeading}>Purchase &amp; access rules</div>
+
+            <Toggle
+              on={singlePurchase}
+              onChange={toggleSinglePurchase}
+              label="Single purchase"
+              hint="Limit this package to one purchase per client (disables Auto-renewal)"
+            />
+
+            <Toggle
+              on={autoRenewal}
+              onChange={setAutoRenewal}
+              disabled={singlePurchase}
+              label="Allow Auto-renewal"
+              hint={
+                singlePurchase
+                  ? "Unavailable when Single purchase is enabled"
+                  : "Automatically renew this bundle when credits run out or it expires"
+              }
+            />
+
+            <Toggle
+              on={activateOnFirstBooking}
+              onChange={setActivateOnFirstBooking}
+              disabled={unlimitedDuration}
+              label="Activate on first booking"
+              hint={
+                unlimitedDuration
+                  ? "Unavailable when Unlimited duration is enabled"
+                  : "Start the expiry countdown on the client's first booked class"
+              }
+            />
+
+            <Toggle
+              on={openAccess}
+              onChange={setOpenAccess}
+              label="Open Access"
+              hint="Grant facility / door-access privileges while this package is active"
+            />
+
+            <Toggle
+              on={priorityBooking}
+              onChange={setPriorityBooking}
+              label="Priority Booking"
+              hint="Let package holders book classes ahead of the standard booking window"
+            />
+            {priorityBooking && (
+              <div style={indentedBlock}>
+                <Label>Booking lead time</Label>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={priorityBookingCount}
+                    onChange={(e) => setPriorityBookingCount(Number(e.target.value))}
+                    style={{ width: 88, padding: "10px 12px" }}
+                  />
+                  <div style={{ flex: 1 }}>
+                    <SelectField
+                      value={priorityBookingUnit}
+                      onChange={(e) => setPriorityBookingUnit(e.target.value as PriorityBookingUnit)}
+                    >
+                      <option value="minute">minute(s)</option>
+                      <option value="hour">hour(s)</option>
+                      <option value="day">day(s)</option>
+                      <option value="week">week(s)</option>
+                    </SelectField>
+                  </div>
+                </div>
+                <div style={hintText}>
+                  Holders can book {plural(Math.max(1, priorityBookingCount || 1), priorityBookingUnit)} earlier than standard clients.
+                </div>
+              </div>
+            )}
+
+            <Toggle on={forSale} onChange={setForSale} label="For sale" hint="Available to assign or purchase" />
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              gap: 10,
+              justifyContent: "space-between",
+              alignItems: "center",
+              borderTop: "1px solid var(--hairline)",
+              paddingTop: 14,
+            }}
+          >
             {editing ? (
               <Button variant="ghost" onClick={remove} disabled={pending} aria-label="Delete package">
                 <Trash2 size={14} />
@@ -466,7 +847,7 @@ function PackageSheet({
             <div style={{ display: "flex", gap: 10 }}>
               <Button variant="ghost" onClick={onClose} disabled={pending}>Cancel</Button>
               <Button onClick={submit} disabled={pending}>
-                {pending ? "Saving…" : editing ? "Save changes" : "Create"}
+                {pending ? "Saving..." : editing ? "Save changes" : "Create"}
               </Button>
             </div>
           </div>
@@ -535,50 +916,63 @@ function AssignDialog({
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div>
             <Label htmlFor="ap-pkg">Package</Label>
-            <select id="ap-pkg" value={packageId} onChange={(e) => setPackageId(e.target.value ? Number(e.target.value) : "")} style={selectStyle}>
+            <SelectField
+              id="ap-pkg"
+              value={packageId}
+              onChange={(e) => setPackageId(e.target.value ? Number(e.target.value) : "")}
+            >
               {catalog.length === 0 && <option value="">No packages for sale</option>}
               {catalog.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name} — {euros(m.priceCents)} · {sessionsLabel(m)}
                 </option>
               ))}
-            </select>
+            </SelectField>
           </div>
 
           <div>
             <Label htmlFor="ap-client">Client</Label>
             {selectedClient ? (
-              <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)" }}>
                 <Avatar initials={initials(selectedClient.name)} size={26} />
                 <span style={{ fontSize: 13 }}>{selectedClient.name}</span>
-                <button onClick={() => setClientId("")} style={{ marginLeft: "auto", background: "transparent", border: "none", color: "var(--text-tertiary)", cursor: "pointer" }}>Change</button>
+                <button
+                  onClick={() => setClientId("")}
+                  style={{ marginLeft: "auto", background: "transparent", border: "none", color: "var(--text-tertiary)", cursor: "pointer", padding: "4px 8px" }}
+                >
+                  Change
+                </button>
               </div>
             ) : (
               <>
-                <Input id="ap-client" value={clientQ} onChange={(e) => setClientQ(e.target.value)} placeholder="Search clients…" />
+                <Input id="ap-client" value={clientQ} onChange={(e) => setClientQ(e.target.value)} placeholder="Search clients..." />
                 {clientQ.trim() && (
                   <div style={{ marginTop: 6, border: "1px solid var(--hairline)", borderRadius: "var(--radius)", overflow: "hidden", maxHeight: 220, overflowY: "auto" }}>
                     {matches.map((c) => (
-                      <button key={c.id} onClick={() => { setClientId(c.id); setClientQ(""); }} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "8px 10px", background: "transparent", border: "none", borderBottom: "1px solid var(--hairline)", color: "var(--text-primary)", cursor: "pointer" }}>
+                      <button
+                        key={c.id}
+                        onClick={() => { setClientId(c.id); setClientQ(""); }}
+                        style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "8px 12px", background: "transparent", border: "none", borderBottom: "1px solid var(--hairline)", color: "var(--text-primary)", cursor: "pointer" }}
+                      >
                         <Avatar initials={initials(c.name)} size={24} />
                         <span style={{ fontSize: 13 }}>{c.name}</span>
                       </button>
                     ))}
-                    {matches.length === 0 && <div style={{ padding: 10, fontSize: 13, color: "var(--text-tertiary)" }}>No matches.</div>}
+                    {matches.length === 0 && <div style={{ padding: "10px 12px", fontSize: 13, color: "var(--text-tertiary)" }}>No matches.</div>}
                   </div>
                 )}
               </>
             )}
           </div>
 
-          <div style={{ maxWidth: 200 }}>
+          <div style={{ maxWidth: 220 }}>
             <Label htmlFor="ap-start">Start date</Label>
             <Input id="ap-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
           </div>
 
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
             <Button variant="ghost" onClick={onClose} disabled={pending}>Cancel</Button>
-            <Button onClick={submit} disabled={pending}>{pending ? "Assigning…" : "Assign"}</Button>
+            <Button onClick={submit} disabled={pending}>{pending ? "Assigning..." : "Assign"}</Button>
           </div>
         </div>
       </DialogContent>
@@ -720,15 +1114,90 @@ function PackageDetailSheet({
 
 // ── bits ──────────────────────────────────────────────────────────────────────
 
-function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
+function SelectField({
+  style,
+  children,
+  ...rest
+}: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <button type="button" onClick={() => onChange(!on)} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", background: "transparent", border: "none", cursor: "pointer", padding: 0 }}>
+    <div style={{ position: "relative", width: "100%" }}>
+      <select {...rest} style={{ ...selectStyle, ...style }}>
+        {children}
+      </select>
+      <ChevronDown
+        size={15}
+        style={{
+          position: "absolute",
+          right: 12,
+          top: "50%",
+          transform: "translateY(-50%)",
+          pointerEvents: "none",
+          color: "var(--text-tertiary)",
+        }}
+      />
+    </div>
+  );
+}
+
+function Toggle({
+  on,
+  onChange,
+  label,
+  hint,
+  disabled,
+}: {
+  on: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => !disabled && onChange(!on)}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        width: "100%",
+        textAlign: "left",
+        background: "transparent",
+        border: "none",
+        cursor: disabled ? "not-allowed" : "pointer",
+        opacity: disabled ? 0.5 : 1,
+        padding: 0,
+      }}
+    >
       <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 13, color: "var(--text-primary)" }}>{label}</div>
-        {hint && <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>{hint}</div>}
+        <div style={{ fontSize: 13.5, color: "var(--text-primary)" }}>{label}</div>
+        {hint && <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 2 }}>{hint}</div>}
       </div>
-      <span style={{ width: 40, height: 23, borderRadius: 999, background: on ? "var(--accent)" : "var(--surface-2)", border: "1px solid var(--hairline)", position: "relative", flexShrink: 0, transition: "background 0.15s var(--ease)" }}>
-        <span style={{ position: "absolute", top: 2, left: on ? 19 : 2, width: 17, height: 17, borderRadius: "50%", background: "#fff", transition: "left 0.15s var(--ease)" }} />
+      <span
+        style={{
+          width: 40,
+          height: 23,
+          borderRadius: 999,
+          background: on ? "var(--accent)" : "var(--surface-2)",
+          border: "1px solid var(--hairline)",
+          position: "relative",
+          flexShrink: 0,
+          transition: "background 0.15s var(--ease)",
+        }}
+      >
+        <span
+          style={{
+            position: "absolute",
+            top: 2,
+            left: on ? 19 : 2,
+            width: 17,
+            height: 17,
+            borderRadius: "50%",
+            background: "#fff",
+            transition: "left 0.15s var(--ease)",
+          }}
+        />
       </span>
     </button>
   );
@@ -760,6 +1229,7 @@ function initials(name: string) {
   const [a, b = ""] = name.trim().split(/\s+/);
   return initialsOf(a ?? "", b) || "?";
 }
+
 const sectionTitle: React.CSSProperties = {
   margin: 0,
   fontFamily: "var(--font-heading), sans-serif",
@@ -781,6 +1251,58 @@ const detailLabel: React.CSSProperties = {
   letterSpacing: "0.06em",
   color: "var(--text-tertiary)",
   fontFamily: "var(--font-mono), monospace",
+};
+const formSection: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 14,
+};
+const formSectionHeading: React.CSSProperties = {
+  fontSize: 11,
+  textTransform: "uppercase",
+  letterSpacing: "0.08em",
+  color: "var(--text-tertiary)",
+  fontFamily: "var(--font-mono), monospace",
+};
+const indentedBlock: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 12,
+  padding: "12px 14px",
+  borderRadius: "var(--radius)",
+  background: "var(--surface-2)",
+  border: "1px solid var(--hairline)",
+};
+const hintText: React.CSSProperties = {
+  fontSize: 11.5,
+  color: "var(--text-tertiary)",
+  marginTop: 6,
+  lineHeight: 1.45,
+};
+const segmentedWrap: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(3, 1fr)",
+  gap: 6,
+};
+const segmentedBtn: React.CSSProperties = {
+  padding: "9px 12px",
+  borderRadius: "var(--radius)",
+  border: "1px solid var(--hairline)",
+  fontSize: 12.5,
+  fontWeight: 500,
+  cursor: "pointer",
+  transition: "background 0.15s var(--ease), border-color 0.15s var(--ease)",
+};
+const checklistItem: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 10,
+  width: "100%",
+  textAlign: "left",
+  padding: "9px 12px",
+  borderRadius: "var(--radius)",
+  border: "1px solid var(--hairline)",
+  cursor: "pointer",
 };
 const card: React.CSSProperties = {
   position: "relative",
@@ -823,11 +1345,15 @@ const roundBtn: React.CSSProperties = {
   justifyContent: "center",
 };
 const selectStyle: React.CSSProperties = {
-  height: 38,
-  padding: "0 12px",
-  borderRadius: "var(--radius)",
-  border: "1px solid var(--hairline)",
-  background: "var(--surface-1)",
+  height: 42,
+  padding: "0 36px 0 12px",
+  borderRadius: "var(--radius-field)",
+  border: "1px solid var(--field-border)",
+  background: "var(--field-bg)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 13.5,
+  width: "100%",
+  appearance: "none",
+  WebkitAppearance: "none",
+  cursor: "pointer",
 };

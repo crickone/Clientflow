@@ -541,8 +541,28 @@ export default async function ClientProfile(
                 <Card key={`m${m.id}`}>
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
                     <Badge>Membership</Badge>
-                    <Badge tone={m.status === "active" ? "green" : m.status === "expired" ? "red" : "neutral"}>
-                      {m.status === "active" ? "Active" : m.status === "expired" ? "Expired" : "Cancelled"}
+                    <Badge
+                      tone={
+                        m.status === "active"
+                          ? "green"
+                          : m.status === "frozen"
+                            ? "info"
+                            : m.status === "ending"
+                              ? "amber"
+                              : m.status === "expired"
+                                ? "red"
+                                : "neutral"
+                      }
+                    >
+                      {m.status === "active"
+                        ? "Active"
+                        : m.status === "frozen"
+                          ? "Frozen"
+                          : m.status === "ending"
+                            ? "Ending"
+                            : m.status === "expired"
+                              ? "Expired"
+                              : "Cancelled"}
                     </Badge>
                   </div>
                   <div style={{ color: "var(--text-primary)", fontWeight: 500 }}>{m.membershipName}</div>
@@ -557,6 +577,8 @@ export default async function ClientProfile(
                   >
                     <span>Since {formatDate(m.startDate)}, {formatEur(m.priceCents / 100)}</span>
                     {m.status === "active" && m.nextBillingDate && <span>Next bill {formatDate(m.nextBillingDate)}</span>}
+                    {m.status === "frozen" && m.nextBillingDate && <span>Resumes {formatDate(m.nextBillingDate)}</span>}
+                    {m.status === "ending" && m.endDate && <span>Ends {formatDate(m.endDate)}</span>}
                   </div>
                 </Card>
               ))}

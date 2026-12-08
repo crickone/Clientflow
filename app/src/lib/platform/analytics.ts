@@ -168,7 +168,7 @@ function readMembershipStats(tdb: TenantDb): { gmvCents: number; activeMembers: 
       .select({
         clientId: clientMemberships.clientId,
         priceCents: clientMemberships.priceCents,
-        interval: sql<"week" | "month" | "year" | null>`coalesce(${clientMemberships.billingInterval}, ${membershipPlans.billingInterval})`,
+        interval: sql<"day" | "week" | "month" | "year" | null>`coalesce(${clientMemberships.billingInterval}, ${membershipPlans.billingInterval})`,
         count: sql<number | null>`coalesce(${clientMemberships.billingCount}, ${membershipPlans.billingCount})`,
       })
       .from(clientMemberships)
@@ -178,7 +178,8 @@ function readMembershipStats(tdb: TenantDb): { gmvCents: number; activeMembers: 
 
     let gmv = 0;
     for (const m of active) {
-      const intervalMonths = m.interval === "week" ? 12 / 52 : m.interval === "year" ? 12 : 1;
+      const intervalMonths =
+        m.interval === "day" ? 12 / 365 : m.interval === "week" ? 12 / 52 : m.interval === "year" ? 12 : 1;
       const cycleMonths = (m.count ?? 1) * intervalMonths;
       gmv += cycleMonths > 0 ? m.priceCents / cycleMonths : m.priceCents;
     }

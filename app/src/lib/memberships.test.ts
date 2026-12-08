@@ -127,6 +127,102 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(rowOf(ben).billingInterval, "month");
       assert.equal(rowOf(dee).billingInterval, "week");
       assert.equal(nextOf(dee), currentBillingDate(day(-20), "week", 2, today));
+
+      // Free classes (requiresCredit = false) do not consume membership credits, and
+      // unsynced usage windows (e.g. monthly billing, weekly usage) bound credit usage properly.
+      const weeklyAllowance = ms.createMembership({
+        name: "3x Weekly Billed Monthly",
+        category: "Strength and Conditioning",
+        priceCents: 13000,
+        billingInterval: "month",
+        billingCount: 1,
+        unlimitedSessions: false,
+        sessionsQuantity: 3,
+        syncUsageInterval: false,
+        usageInterval: "week",
+        usageCount: 1,
+        proRateDay: 1,
+        visibility: "public",
+        joiningFeeCents: 0,
+        openAccess: false,
+        priorityBooking: true,
+        priorityBookingCount: 2,
+        priorityBookingUnit: "day",
+        linkedClientsLimit: 2,
+        forSale: true,
+      });
+      assert.equal(weeklyAllowance.syncUsageInterval, false);
+      assert.equal(weeklyAllowance.usageInterval, "week");
+      assert.equal(weeklyAllowance.usageCount, 1);
+      assert.equal(weeklyAllowance.proRateDay, 1);
+      assert.equal(weeklyAllowance.visibility, "public");
+      assert.equal(weeklyAllowance.priorityBookingCount, 2);
+      assert.equal(weeklyAllowance.priorityBookingUnit, "day");
+      assert.equal(weeklyAllowance.linkedClientsLimit, 2);
+
+      const eva = person("Eva", "0870000105");
+      assert.deepEqual(ms.assignMembership({ membershipId: weeklyAllowance.id, clientId: eva, startDate: day(-10) }), { ok: true });
+      const evaRow = rowOf(eva);
+      const paidOld = cls(-8); // outside current 7-day usage window [day(-3), day(4))
+      const paidNow = cls(0);
+      const freeNow = tt.createOneOffSession({
+        fields: { name: "MoveWell Mobility", color: "#4ade80", capacity: 16, visibility: "public", requiresCredit: false },
+        date: day(0),
+        startTime: "10:00",
+        durationMin: 45,
+      }).id;
+      tt.bookClient(paidOld, eva);
+      tt.bookClient(paidNow, eva);
+      tt.bookClient(freeNow, eva);
+      const evaDetail = ms.getPurchasedMembership(evaRow.id)!;
+      assert.equal(evaDetail.periodStart, day(-3));
+      assert.equal(evaDetail.periodEnd, day(4));
+      assert.equal(evaDetail.sessionsUsed, 1, "only paid classes in the weekly usage window count; free mobility does not");
+
+      // Freeze and Set Ending status transitions.
+      ms.setClientMembershipStatus(evaRow.id, "frozen", { nextBillingDate: day(30), notes: "Holiday hold" });
+      let evaListed = ms.listPurchased({ status: "frozen" }).find((r) => r.id === evaRow.id)!;
+      assert.equal(evaListed.status, "frozen");
+      assert.equal(evaListed.nextBillingDate, day(30));
+      assert.equal(evaListed.notes, "Holiday hold");
+      const statsFrozen = ms.listMemberships().find((m) => m.id === weeklyAllowance.id)!;
+      assert.equal(statsFrozen.activePayments, 1);
+      assert.equal(statsFrozen.frozenCount, 1);
+
+      ms.setClientMembershipStatus(evaRow.id, "ending", { endDate: day(14), notes: "30 day notice" });
+      evaListed = ms.listPurchased({ status: "ending" }).find((r) => r.id === evaRow.id)!;
+      assert.equal(evaListed.status, "ending");
+      assert.equal(evaListed.endDate, day(14));
+      assert.equal(evaListed.nextBillingDate, null);
+      const statsEnding = ms.listMemberships().find((m) => m.id === weeklyAllowance.id)!;
+      assert.equal(statsEnding.activePayments, 1);
+      assert.equal(statsEnding.endingCount, 1);
+
+      // Recurring class materialization carries requiresCredit and cutoff overrides.
+      const freeSchedule = tt.createRecurringClass({
+        fields: {
+          name: "Fitness Testing",
+          color: "#60a5fa",
+          capacity: 12,
+          visibility: "public",
+          requiresCredit: false,
+          bookingCutoffMinutes: 540,
+          cancelCutoffMinutes: 60,
+        },
+        daysOfWeek: [tt.dowOf(today)],
+        startTime: "12:00",
+        durationMin: 45,
+        startDate: today,
+      });
+      const materialized = db
+        .select()
+        .from(schema.classSessions)
+        .where(eq(schema.classSessions.scheduleId, freeSchedule.id))
+        .all();
+      assert.ok(materialized.length >= 1, "schedule materialized into class_sessions");
+      assert.equal(materialized[0].requiresCredit, false);
+      assert.equal(materialized[0].bookingCutoffMinutes, 540);
+      assert.equal(materialized[0].cancelCutoffMinutes, 60);
     });
     console.log("memberships.test.ts: ok");
   } finally {

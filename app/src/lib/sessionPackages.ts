@@ -14,7 +14,12 @@ import {
   type PackagePlan,
 } from "@/lib/db/schema";
 import type { TenantDb } from "@/lib/db/tenant";
-import { addInterval } from "@/lib/membershipsModel";
+import {
+  addInterval,
+  type Interval,
+  type PriorityBookingUnit,
+  type ProductVisibility,
+} from "@/lib/membershipsModel";
 import {
   PACKAGE_COUNT_START_KEY,
   activationWindow,
@@ -67,19 +72,54 @@ export interface PackageInput {
   sessionsQuantity: number;
   unlimitedDuration: boolean;
   expirationCount: number;
-  expirationInterval: "week" | "month" | "year";
+  expirationInterval: Interval;
   singlePurchase: boolean;
   activateOnFirstBooking: boolean;
   autoRenewal: boolean;
   restrictToMembers: boolean;
-  visibility: "all" | "private";
+  restrictedMembershipIds?: number[] | null;
+  visibility: ProductVisibility;
   openAccess: boolean;
   priorityBooking: boolean;
+  priorityBookingCount?: number;
+  priorityBookingUnit?: PriorityBookingUnit;
   forSale: boolean;
 }
 
 export interface PackageWithStats extends PackagePlan {
   activePayments: number;
+}
+
+function normalizePackageInput(input: PackageInput) {
+  const autoRenewal = input.singlePurchase ? false : input.autoRenewal;
+  const activateOnFirstBooking = input.unlimitedDuration ? false : input.activateOnFirstBooking;
+  const ids = (input.restrictedMembershipIds ?? [])
+    .map((id) => Number(id))
+    .filter((id) => Number.isInteger(id) && id > 0);
+  const restrictedMembershipIds =
+    input.restrictToMembers && ids.length > 0 ? JSON.stringify([...new Set(ids)]) : null;
+  return {
+    name: input.name,
+    category: input.category ?? null,
+    description: input.description ?? null,
+    priceCents: input.priceCents,
+    unlimitedSessions: input.unlimitedSessions,
+    sessionsQuantity: input.sessionsQuantity,
+    unlimitedDuration: input.unlimitedDuration,
+    expirationCount: input.expirationCount,
+    expirationInterval: input.expirationInterval,
+    singlePurchase: input.singlePurchase,
+    activateOnFirstBooking,
+    autoRenewal,
+    restrictToMembers: input.restrictToMembers,
+    restrictedMembershipIds,
+    visibility: input.visibility,
+    openAccess: input.openAccess,
+    priorityBooking: input.priorityBooking,
+    priorityBookingCount: Math.max(1, input.priorityBookingCount ?? 1),
+    priorityBookingUnit: input.priorityBookingUnit ?? "day",
+    forSale: input.forSale,
+  };
 }
 
 // ── catalog ───────────────────────────────────────────────────────────────────
@@ -108,13 +148,13 @@ export function getPackagePlan(id: number): PackagePlan | undefined {
 }
 
 export function createPackagePlan(input: PackageInput): PackagePlan {
-  const [row] = db.insert(packagePlans).values({ ...input }).returning().all();
+  const [row] = db.insert(packagePlans).values(normalizePackageInput(input)).returning().all();
   return row;
 }
 
 export function updatePackagePlan(id: number, input: PackageInput) {
   db.update(packagePlans)
-    .set({ ...input, updatedAt: new Date() })
+    .set({ ...normalizePackageInput(input), updatedAt: new Date() })
     .where(eq(packagePlans.id, id))
     .run();
 }
@@ -188,6 +228,7 @@ export function loadLedger(
       and(
         clientId === undefined ? undefined : eq(sessionBookings.clientId, clientId),
         inArray(sessionBookings.status, [...CREDIT_STATUSES]),
+        eq(classSessions.requiresCredit, true),
       ),
     )
     .all()

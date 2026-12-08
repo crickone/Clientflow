@@ -1,7 +1,15 @@
 // Run: npm test -- src/lib/membershipsModel.test.ts
 import assert from "node:assert/strict";
 
-import { addInterval, billingPeriod, currentBillingDate, membershipCycle, nextBillingFor } from "./membershipsModel";
+import {
+  addInterval,
+  billingPeriod,
+  currentBillingDate,
+  FITNESS_CATEGORIES,
+  membershipCycle,
+  nextBillingFor,
+  usagePeriod,
+} from "./membershipsModel";
 
 // Rolls forward to the first billing date on or after today.
 assert.equal(currentBillingDate("2026-01-10", "month", 1, "2026-06-01"), "2026-06-10");
@@ -43,5 +51,43 @@ assert.equal(nextBillingFor({ ...row, status: "cancelled" }, { billingInterval: 
   assert.equal(nextBillingFor(snap, plan, "2026-06-01"), "2026-06-10", "snapshot: monthly from 10 January");
   assert.equal(nextBillingFor(snap, null, "2026-06-01"), "2026-06-10", "snapshot without a plan row");
 }
+
+// Day interval support.
+assert.equal(addInterval("2026-06-01", "day", 10), "2026-06-11");
+assert.equal(addInterval("2026-02-27", "day", 3), "2026-03-02");
+assert.equal(addInterval("2026-06-10", "day", -5), "2026-06-05");
+assert.equal(currentBillingDate("2026-06-01", "day", 14, "2026-06-20"), "2026-06-29");
+assert.deepEqual(usagePeriod("2026-06-01", "day", 7, "2026-06-10"), { start: "2026-06-08", end: "2026-06-15" });
+assert.deepEqual(usagePeriod("2026-01-10", "week", 1, "2026-01-17"), { start: "2026-01-17", end: "2026-01-24" });
+
+// Frozen memberships return their stored resume billing date; ending memberships return null.
+assert.equal(
+  nextBillingFor(
+    { status: "frozen", startDate: "2026-01-10", nextBillingDate: "2026-08-01" },
+    { billingInterval: "month", billingCount: 1 },
+    "2026-06-01",
+  ),
+  "2026-08-01",
+  "frozen keeps its stored resume billing date",
+);
+assert.equal(
+  nextBillingFor(
+    { status: "frozen", startDate: "2026-01-10", nextBillingDate: null },
+    { billingInterval: "month", billingCount: 1 },
+    "2026-06-01",
+  ),
+  null,
+  "frozen without a resume date returns null",
+);
+assert.equal(
+  nextBillingFor(
+    { status: "ending", startDate: "2026-01-10", nextBillingDate: "2026-07-10" },
+    { billingInterval: "month", billingCount: 1 },
+    "2026-06-01",
+  ),
+  null,
+  "ending will not rebill",
+);
+assert.ok(FITNESS_CATEGORIES.includes("Strength and Conditioning"));
 
 console.log("membershipsModel.test.ts: ok");

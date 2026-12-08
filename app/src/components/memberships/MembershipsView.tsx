@@ -3,7 +3,18 @@
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Calendar, Check, ChevronRight, CreditCard, Laptop, Mail, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
+import {
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CreditCard,
+  Laptop,
+  Mail,
+  Plus,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -15,6 +26,13 @@ import { Input, Label, Textarea } from "@/components/ui/Input";
 import { Avatar } from "@/components/ui/Avatar";
 import { Reveal, RevealGroup } from "@/components/motion/Reveal";
 import { initialsOf } from "@/lib/utils";
+import {
+  FITNESS_CATEGORIES,
+  type Interval,
+  type PriorityBookingUnit,
+  type ProductVisibility,
+} from "@/lib/membershipsModel";
+import type { MembershipStatus } from "@/lib/statusDates";
 import type { PurchasedDetail } from "@/lib/memberships";
 import {
   assignMembershipAction,
@@ -33,17 +51,28 @@ export interface CatalogItem {
   category: string | null;
   description: string | null;
   priceCents: number;
-  billingInterval: "week" | "month" | "year";
+  billingInterval: Interval;
   billingCount: number;
   unlimitedSessions: boolean;
   sessionsQuantity: number;
-  visibility: "all" | "private";
+  syncUsageInterval: boolean;
+  usageInterval: Interval | null;
+  usageCount: number | null;
+  proRateDay: number | null;
+  presaleEnds: string | null;
+  visibility: ProductVisibility;
   joiningFeeCents: number;
   openAccess: boolean;
   priorityBooking: boolean;
+  priorityBookingCount: number;
+  priorityBookingUnit: PriorityBookingUnit;
+  linkedClientsLimit: number;
   forSale: boolean;
   activePayments: number;
+  frozenCount?: number;
+  endingCount?: number;
 }
+
 interface PurchasedItem {
   id: number;
   clientId: number;
@@ -54,7 +83,15 @@ interface PurchasedItem {
   status: string;
   startDate: string;
   nextBillingDate: string | null;
+  endDate: string | null;
+  stripeSubscriptionId: string | null;
+  stripeStatus: string | null;
+  billingMigratedAt: Date | null;
+  notes: string | null;
+  billingInterval: Interval | null;
+  billingCount: number | null;
 }
+
 interface ClientLite {
   id: number;
   name: string;
@@ -73,6 +110,9 @@ function durationLabel(m: { billingCount: number; billingInterval: string }) {
 }
 function sessionsLabel(m: CatalogItem) {
   if (m.unlimitedSessions) return "Unlimited sessions";
+  if (!m.syncUsageInterval && m.usageInterval && m.usageCount) {
+    return `${plural(m.sessionsQuantity, "session")} per ${plural(m.usageCount, m.usageInterval)}`;
+  }
   return `${plural(m.sessionsQuantity, "session")} per ${durationLabel(m)}`;
 }
 function fmtDate(iso: string | null) {
@@ -84,12 +124,23 @@ function fmtDate(iso: string | null) {
   });
 }
 
-const STATUS_FILTERS = [
+const STATUS_TABS = [
   { key: "all", label: "All" },
   { key: "active", label: "Active" },
+  { key: "frozen", label: "Frozen" },
+  { key: "ending", label: "Ending" },
   { key: "expired", label: "Expired" },
   { key: "cancelled", label: "Cancelled" },
+] as const;
+
+const VISIBILITY_OPTIONS: { value: ProductVisibility; label: string; hint: string }[] = [
+  { value: "public", label: "Public", hint: "Visible on your public booking page and storefront." },
+  { value: "all", label: "All clients", hint: "Visible to logged-in clients in the member app." },
+  { value: "private", label: "Just me (Private)", hint: "Hidden from clients; staff can assign manually." },
 ];
+
+const CUSTOM_CATEGORY_VALUE = "__custom__";
+const CATEGORY_SET = new Set<string>(FITNESS_CATEGORIES);
 
 // ── main view ─────────────────────────────────────────────────────────────────
 
@@ -109,7 +160,7 @@ export function MembershipsView({
   const [editing, setEditing] = useState<CatalogItem | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState("all");
+  const [status, setStatus] = useState<string>("all");
   const [detail, setDetail] = useState<PurchasedDetail | null>(null);
   const [, startDetail] = useTransition();
 
@@ -119,6 +170,21 @@ export function MembershipsView({
       if (d) setDetail(d);
       else toast.error("Could not load membership details.");
     });
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<string, number> = {
+      all: purchased.length,
+      active: 0,
+      frozen: 0,
+      ending: 0,
+      expired: 0,
+      cancelled: 0,
+    };
+    for (const r of purchased) {
+      counts[r.status] = (counts[r.status] ?? 0) + 1;
+    }
+    return counts;
+  }, [purchased]);
 
   const filtered = useMemo(() => {
     const query = q.trim().toLowerCase();
@@ -182,6 +248,15 @@ export function MembershipsView({
                     <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>{sessionsLabel(m)}</div>
                     <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{durationLabel(m)}</div>
                   </div>
+                  {(m.category || m.proRateDay || m.presaleEnds || m.linkedClientsLimit > 0 || m.visibility === "private") && (
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                      {m.category && <Badge tone="neutral">{m.category}</Badge>}
+                      {m.proRateDay && <Badge tone="neutral">Pro-rate day {m.proRateDay}</Badge>}
+                      {m.presaleEnds && <Badge tone="info">Presale</Badge>}
+                      {m.linkedClientsLimit > 0 && <Badge tone="neutral">Up to {m.linkedClientsLimit} linked</Badge>}
+                      {m.visibility === "private" && <Badge tone="neutral">Private</Badge>}
+                    </div>
+                  )}
                   <div
                     style={{
                       display: "flex",
@@ -196,7 +271,9 @@ export function MembershipsView({
                       <Badge tone="neutral">Not for sale</Badge>
                     )}
                     <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
-                      {plural(m.activePayments, "active payment")}
+                      {plural(m.activePayments, "active member")}
+                      {m.frozenCount ? ` · ${m.frozenCount} frozen` : ""}
+                      {m.endingCount ? ` · ${m.endingCount} ending` : ""}
                     </span>
                   </div>
                   <ChevronRight
@@ -215,17 +292,15 @@ export function MembershipsView({
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
           <h3 style={sectionTitle}>Purchased memberships</h3>
           <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{filtered.length}</span>
-          <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <div style={{ width: 220 }}>
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" />
+              <Input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search clients or plans..."
+                style={{ padding: "8px 12px", fontSize: 13 }}
+              />
             </div>
-            <select value={status} onChange={(e) => setStatus(e.target.value)} style={selectStyle}>
-              {STATUS_FILTERS.map((s) => (
-                <option key={s.key} value={s.key}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
             <Button variant="outline" onClick={() => setAssignOpen(true)}>
               <UserPlus size={15} />
               Assign
@@ -233,9 +308,35 @@ export function MembershipsView({
           </div>
         </div>
 
+        {/* status filter tabs */}
+        <div style={tabBar} role="tablist" aria-label="Filter memberships by status">
+          {STATUS_TABS.map((tab) => {
+            const activeTab = status === tab.key;
+            const count = statusCounts[tab.key] ?? 0;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={activeTab}
+                onClick={() => setStatus(tab.key)}
+                style={{
+                  ...tabBtn,
+                  background: activeTab ? "var(--accent-soft)" : "transparent",
+                  color: activeTab ? "var(--accent-ink)" : "var(--text-secondary)",
+                  borderColor: activeTab ? "var(--accent)" : "var(--hairline)",
+                }}
+              >
+                <span>{tab.label}</span>
+                <span style={{ fontSize: 11, opacity: 0.78 }}>{count}</span>
+              </button>
+            );
+          })}
+        </div>
+
         <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius)", overflow: "hidden" }}>
           <div style={{ overflowX: "auto" }}>
-            <div style={{ minWidth: 720 }}>
+            <div style={{ minWidth: 740 }}>
               <div style={{ ...row, ...headRow }}>
                 <div>Client</div>
                 <div>Membership</div>
@@ -281,6 +382,7 @@ export function MembershipsView({
 
       <PurchasedDetailSheet
         detail={detail}
+        today={today}
         onClose={() => setDetail(null)}
         onReload={(id) => {
           openDetail(id);
@@ -301,13 +403,21 @@ function PurchasedRow({
   onChanged: () => void;
 }) {
   const [pending, start] = useTransition();
-  const set = (e: React.MouseEvent, status: "active" | "expired" | "cancelled") => {
+  const set = (e: React.MouseEvent, status: MembershipStatus) => {
     e.stopPropagation();
     start(async () => {
       await setClientMembershipStatusAction(r.id, status);
       onChanged();
     });
   };
+
+  const billingCell =
+    r.status === "ending" && r.endDate
+      ? `Ends ${fmtDate(r.endDate)}`
+      : r.status === "frozen" && r.nextBillingDate
+        ? `Resumes ${fmtDate(r.nextBillingDate)}`
+        : fmtDate(r.nextBillingDate);
+
   return (
     <div style={{ ...row, cursor: "pointer" }} onClick={() => onOpen(r.id)}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
@@ -326,7 +436,7 @@ function PurchasedRow({
         <StatusBadge status={r.status} />
       </div>
       <div style={{ color: "var(--text-secondary)", fontSize: 12.5 }}>{fmtDate(r.startDate)}</div>
-      <div style={{ color: "var(--text-secondary)", fontSize: 12.5 }}>{fmtDate(r.nextBillingDate)}</div>
+      <div style={{ color: "var(--text-secondary)", fontSize: 12.5 }}>{billingCell}</div>
       <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
         {r.status === "active" ? (
           <button style={miniBtn} disabled={pending} onClick={(e) => set(e, "cancelled")}>
@@ -334,7 +444,7 @@ function PurchasedRow({
           </button>
         ) : (
           <button style={miniBtn} disabled={pending} onClick={(e) => set(e, "active")}>
-            Reactivate
+            {r.status === "frozen" || r.status === "ending" ? "Resume" : "Reactivate"}
           </button>
         )}
       </div>
@@ -346,29 +456,68 @@ function PurchasedRow({
 
 function PurchasedDetailSheet({
   detail,
+  today,
   onClose,
   onReload,
 }: {
   detail: PurchasedDetail | null;
+  today: string;
   onClose: () => void;
   onReload: (id: number) => void;
 }) {
   const [pending, start] = useTransition();
+  const [mode, setMode] = useState<"none" | "freeze" | "ending">("none");
+  const [actionDate, setActionDate] = useState("");
+  const [actionNotes, setActionNotes] = useState("");
+  const [lastDetailId, setLastDetailId] = useState<number | null>(null);
+
+  if (detail && lastDetailId !== detail.id) {
+    setLastDetailId(detail.id);
+    setMode("none");
+    setActionDate("");
+    setActionNotes(detail.notes ?? "");
+  }
+  if (!detail && lastDetailId !== null) {
+    setLastDetailId(null);
+    setMode("none");
+  }
+
   if (!detail) return null;
   const d = detail;
 
-  const setStatus = (status: "active" | "expired" | "cancelled") =>
+  const updateStatus = (
+    status: MembershipStatus,
+    opts?: { endDate?: string | null; nextBillingDate?: string | null; notes?: string | null },
+    successMsg?: string,
+  ) =>
     start(async () => {
-      await setClientMembershipStatusAction(d.id, status);
+      await setClientMembershipStatusAction(d.id, status, opts);
+      setMode("none");
+      if (successMsg) toast.success(successMsg);
       onReload(d.id);
     });
 
+  const openFreeze = () => {
+    setActionDate(d.nextBillingDate ?? "");
+    setActionNotes(d.notes ?? "");
+    setMode("freeze");
+  };
+
+  const openEnding = () => {
+    setActionDate(d.endDate ?? d.nextBillingDate ?? today);
+    setActionNotes(d.notes ?? "");
+    setMode("ending");
+  };
+
   const creditBoxes = d.unlimitedSessions ? 0 : Math.max(d.sessionsQuantity, d.sessionsUsed);
   const over = d.sessionsUsed - d.sessionsQuantity;
+  const usageLabel = d.unlimitedSessions
+    ? "Unlimited sessions"
+    : `${plural(d.sessionsQuantity, "session")} per ${plural(d.usageCount, d.usageInterval)}`;
 
   return (
     <Sheet open={!!detail} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent title="Purchased membership" width={460}>
+      <SheetContent title="Purchased membership" width={480}>
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
           {/* holder */}
           <div>
@@ -396,8 +545,8 @@ function PurchasedDetailSheet({
               <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 18 }}>{euros(d.priceCents)}</div>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 4, fontSize: 12.5, color: "var(--text-secondary)" }}>
-              <span>{d.unlimitedSessions ? "Unlimited sessions" : `${plural(d.sessionsQuantity, "session")} per ${plural(d.billingCount, d.billingInterval)}`}</span>
-              <span style={{ color: "var(--text-tertiary)" }}>{plural(d.billingCount, d.billingInterval)}</span>
+              <span>{usageLabel}</span>
+              <span style={{ color: "var(--text-tertiary)" }}>Billed every {plural(d.billingCount, d.billingInterval)}</span>
             </div>
           </div>
 
@@ -405,30 +554,161 @@ function PurchasedDetailSheet({
           <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 16, display: "flex", flexDirection: "column", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
               <div>
-                <div style={detailLabel}>Next billing</div>
-                <div style={{ fontSize: 13, marginTop: 3 }}>{fmtDate(d.nextBillingDate)}</div>
+                <div style={detailLabel}>
+                  {d.status === "frozen" ? "Resumes billing" : d.status === "ending" ? "Ends on" : "Next billing"}
+                </div>
+                <div style={{ fontSize: 13, marginTop: 3 }}>
+                  {d.status === "ending" ? fmtDate(d.endDate) : fmtDate(d.nextBillingDate)}
+                </div>
               </div>
               <div style={{ textAlign: "right" }}>
                 <div style={detailLabel}>Payment type</div>
                 <div style={{ fontSize: 13, marginTop: 3, display: "inline-flex", alignItems: "center", gap: 5 }}>
-                  <Laptop size={13} /> Assigned manually
+                  {d.stripeSubscriptionId ? (
+                    <>
+                      <CreditCard size={13} /> Stripe{d.stripeStatus ? ` (${d.stripeStatus})` : ""}
+                    </>
+                  ) : (
+                    <>
+                      <Laptop size={13} /> Assigned manually
+                    </>
+                  )}
                 </div>
               </div>
             </div>
+
+            {d.notes && (
+              <div>
+                <div style={detailLabel}>Notes</div>
+                <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 3 }}>{d.notes}</div>
+              </div>
+            )}
+
             <div>
               <div style={detailLabel}>Status</div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
                 <StatusBadge status={d.status} />
-                {d.status === "active" ? (
-                  <button style={miniBtn} disabled={pending} onClick={() => setStatus("cancelled")}>
-                    Cancel
+                {d.status !== "active" && (
+                  <button
+                    style={actionPillBtn}
+                    disabled={pending}
+                    onClick={() => updateStatus("active", undefined, "Membership set to active.")}
+                  >
+                    {d.status === "frozen" || d.status === "ending" ? "Resume active" : "Reactivate"}
                   </button>
-                ) : (
-                  <button style={miniBtn} disabled={pending} onClick={() => setStatus("active")}>
-                    Reactivate
+                )}
+                {d.status !== "frozen" && (
+                  <button style={actionPillBtn} disabled={pending} onClick={openFreeze}>
+                    Freeze
+                  </button>
+                )}
+                {d.status !== "ending" && (
+                  <button style={actionPillBtn} disabled={pending} onClick={openEnding}>
+                    Set ending
+                  </button>
+                )}
+                {d.status !== "cancelled" && (
+                  <button
+                    style={actionPillBtn}
+                    disabled={pending}
+                    onClick={() => updateStatus("cancelled", undefined, "Membership cancelled.")}
+                  >
+                    Cancel
                   </button>
                 )}
               </div>
+
+              {mode === "freeze" && (
+                <div style={inlinePanel}>
+                  <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
+                    Freeze membership
+                  </div>
+                  <div>
+                    <Label htmlFor="freeze-date">Resume billing date (optional)</Label>
+                    <Input
+                      id="freeze-date"
+                      type="date"
+                      value={actionDate}
+                      onChange={(e) => setActionDate(e.target.value)}
+                      style={{ padding: "8px 12px", fontSize: 13 }}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="freeze-notes">Note (optional)</Label>
+                    <Input
+                      id="freeze-notes"
+                      value={actionNotes}
+                      onChange={(e) => setActionNotes(e.target.value)}
+                      placeholder="e.g. Travel or injury hold"
+                      style={{ padding: "8px 12px", fontSize: 13 }}
+                    />
+                  </div>
+                  <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                    <Button size="sm" variant="ghost" onClick={() => setMode("none")} disabled={pending}>
+                      Back
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={pending}
+                      onClick={() =>
+                        updateStatus(
+                          "frozen",
+                          { nextBillingDate: actionDate || null, notes: actionNotes.trim() || null },
+                          "Membership frozen.",
+                        )
+                      }
+                    >
+                      Confirm freeze
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {mode === "ending" && (
+                <div style={inlinePanel}>
+                  <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
+                    Schedule membership end
+                  </div>
+                  <div>
+                    <Label htmlFor="ending-date">End date</Label>
+                    <Input
+                      id="ending-date"
+                      type="date"
+                      value={actionDate}
+                      onChange={(e) => setActionDate(e.target.value)}
+                      style={{ padding: "8px 12px", fontSize: 13 }}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="ending-notes">Note (optional)</Label>
+                    <Input
+                      id="ending-notes"
+                      value={actionNotes}
+                      onChange={(e) => setActionNotes(e.target.value)}
+                      placeholder="e.g. 30-day cancellation notice"
+                      style={{ padding: "8px 12px", fontSize: 13 }}
+                    />
+                  </div>
+                  <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                    <Button size="sm" variant="ghost" onClick={() => setMode("none")} disabled={pending}>
+                      Back
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={pending}
+                      onClick={() =>
+                        updateStatus(
+                          "ending",
+                          { endDate: actionDate || null, notes: actionNotes.trim() || null },
+                          "Membership marked as ending.",
+                        )
+                      }
+                    >
+                      Confirm ending
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -479,7 +759,7 @@ function PurchasedDetailSheet({
             <h3 style={detailH}>Bookings this period</h3>
             <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
               {d.bookings.length === 0 && (
-                <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>No bookings in this period.</div>
+                <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>No credit-bearing bookings in this period.</div>
               )}
               {d.bookings.map((b, i) => (
                 <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 10px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)" }}>
@@ -498,8 +778,7 @@ function PurchasedDetailSheet({
           </div>
 
           <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", borderTop: "1px solid var(--hairline)", paddingTop: 14, lineHeight: 1.6 }}>
-            Card payment methods and automatic billing arrive with the payments layer. Credits shown are
-            derived from this client&apos;s bookings in the current cycle.
+            Credits shown are derived from this client&apos;s credit-bearing class bookings in the current usage period.
           </div>
         </div>
       </SheetContent>
@@ -522,60 +801,143 @@ function MembershipSheet({
 }) {
   const [pending, start] = useTransition();
 
+  // Basics
   const [name, setName] = useState("");
-  const [category, setCategory] = useState("");
+  const [categorySelect, setCategorySelect] = useState("");
+  const [customCategory, setCustomCategory] = useState("");
   const [description, setDescription] = useState("");
-  const [visibility, setVisibility] = useState<"all" | "private">("all");
+  const [visibility, setVisibility] = useState<ProductVisibility>("all");
+
+  // Pricing & Billing
   const [price, setPrice] = useState("0");
+  const [joiningFeeOn, setJoiningFeeOn] = useState(false);
+  const [joiningFee, setJoiningFee] = useState("0");
   const [billingCount, setBillingCount] = useState(1);
-  const [billingInterval, setBillingInterval] = useState<"week" | "month" | "year">("month");
+  const [billingInterval, setBillingInterval] = useState<Interval>("month");
+  const [proRateOn, setProRateOn] = useState(false);
+  const [proRateDay, setProRateDay] = useState(1);
+
+  // Session Allowance
   const [unlimited, setUnlimited] = useState(false);
   const [sessionsQuantity, setSessionsQuantity] = useState(1);
-  const [joiningFee, setJoiningFee] = useState("0");
+  const [syncUsageInterval, setSyncUsageInterval] = useState(true);
+  const [usageCount, setUsageCount] = useState(1);
+  const [usageInterval, setUsageInterval] = useState<Interval>("week");
+
+  // Access & Rules
+  const [linkedClientsOn, setLinkedClientsOn] = useState(false);
+  const [linkedClientsLimit, setLinkedClientsLimit] = useState(1);
   const [openAccess, setOpenAccess] = useState(false);
   const [priorityBooking, setPriorityBooking] = useState(false);
+  const [priorityBookingCount, setPriorityBookingCount] = useState(1);
+  const [priorityBookingUnit, setPriorityBookingUnit] = useState<PriorityBookingUnit>("day");
+  const [presaleOn, setPresaleOn] = useState(false);
+  const [presaleEnds, setPresaleEnds] = useState("");
   const [forSale, setForSale] = useState(true);
 
-  const [seededId, setSeededId] = useState<number | "new" | null>(null);
-  const key = editing ? editing.id : "new";
-  if (open && seededId !== key) {
-    setSeededId(key);
+  const [seededKey, setSeededKey] = useState<string | null>(null);
+  const currentKey = editing ? `edit-${editing.id}` : "new";
+  if (open && seededKey !== currentKey) {
+    setSeededKey(currentKey);
     setName(editing?.name ?? "");
-    setCategory(editing?.category ?? "");
+    const existingCat = editing?.category ?? "";
+    if (!existingCat) {
+      setCategorySelect("");
+      setCustomCategory("");
+    } else if (CATEGORY_SET.has(existingCat)) {
+      setCategorySelect(existingCat);
+      setCustomCategory("");
+    } else {
+      setCategorySelect(CUSTOM_CATEGORY_VALUE);
+      setCustomCategory(existingCat);
+    }
     setDescription(editing?.description ?? "");
     setVisibility(editing?.visibility ?? "all");
+
     setPrice(editing ? (editing.priceCents / 100).toString() : "0");
+    const hasFee = (editing?.joiningFeeCents ?? 0) > 0;
+    setJoiningFeeOn(hasFee);
+    setJoiningFee(hasFee && editing ? (editing.joiningFeeCents / 100).toString() : "0");
     setBillingCount(editing?.billingCount ?? 1);
     setBillingInterval(editing?.billingInterval ?? "month");
+    const hasProRate = editing?.proRateDay != null;
+    setProRateOn(hasProRate);
+    setProRateDay(editing?.proRateDay ?? 1);
+
     setUnlimited(editing?.unlimitedSessions ?? false);
     setSessionsQuantity(editing?.sessionsQuantity ?? 1);
-    setJoiningFee(editing ? (editing.joiningFeeCents / 100).toString() : "0");
+    setSyncUsageInterval(editing?.syncUsageInterval ?? true);
+    setUsageCount(editing?.usageCount ?? 1);
+    setUsageInterval(editing?.usageInterval ?? "week");
+
+    const hasLinked = (editing?.linkedClientsLimit ?? 0) > 0;
+    setLinkedClientsOn(hasLinked);
+    setLinkedClientsLimit(hasLinked && editing ? editing.linkedClientsLimit : 1);
     setOpenAccess(editing?.openAccess ?? false);
     setPriorityBooking(editing?.priorityBooking ?? false);
+    setPriorityBookingCount(editing?.priorityBookingCount ?? 1);
+    setPriorityBookingUnit(editing?.priorityBookingUnit ?? "day");
+    const hasPresale = Boolean(editing?.presaleEnds);
+    setPresaleOn(hasPresale);
+    setPresaleEnds(editing?.presaleEnds ?? "");
     setForSale(editing?.forSale ?? true);
   }
+  if (!open && seededKey !== null) {
+    setSeededKey(null);
+  }
 
+  const resolvedCategory =
+    categorySelect === CUSTOM_CATEGORY_VALUE ? customCategory.trim() : categorySelect.trim();
   const priceCents = Math.round((parseFloat(price) || 0) * 100);
-  const joiningFeeCents = Math.round((parseFloat(joiningFee) || 0) * 100);
+  const joiningFeeCents = joiningFeeOn ? Math.round((parseFloat(joiningFee) || 0) * 100) : 0;
+
+  const toggleProRate = (next: boolean) => {
+    setProRateOn(next);
+    if (next) {
+      setPresaleOn(false);
+      setPresaleEnds("");
+    }
+  };
+
+  const togglePresale = (next: boolean) => {
+    setPresaleOn(next);
+    if (next) {
+      setProRateOn(false);
+    } else {
+      setPresaleEnds("");
+    }
+  };
 
   const submit = () => {
     if (!name.trim()) {
       toast.error("Give the membership a name.");
       return;
     }
+    if (presaleOn && !presaleEnds) {
+      toast.error("Choose a presale end date or turn off Presale.");
+      return;
+    }
     const payload = {
       name,
-      category: category || null,
+      category: resolvedCategory || null,
       description: description || null,
       priceCents,
       billingInterval,
-      billingCount,
+      billingCount: Math.max(1, billingCount || 1),
       unlimitedSessions: unlimited,
-      sessionsQuantity,
+      sessionsQuantity: Math.max(1, sessionsQuantity || 1),
+      syncUsageInterval: unlimited ? true : syncUsageInterval,
+      usageInterval: !unlimited && !syncUsageInterval ? usageInterval : null,
+      usageCount: !unlimited && !syncUsageInterval ? Math.max(1, usageCount || 1) : null,
+      proRateDay: proRateOn ? proRateDay : null,
+      presaleEnds: presaleOn && presaleEnds ? presaleEnds : null,
       visibility,
       joiningFeeCents,
       openAccess,
       priorityBooking,
+      priorityBookingCount: Math.max(1, priorityBookingCount || 1),
+      priorityBookingUnit,
+      linkedClientsLimit: linkedClientsOn ? Math.max(1, Math.min(10, linkedClientsLimit || 1)) : 0,
       forSale,
     };
     start(async () => {
@@ -600,82 +962,381 @@ function MembershipSheet({
     });
   };
 
+  const selectedVisibility = VISIBILITY_OPTIONS.find((v) => v.value === visibility);
+
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent title={editing ? "Edit membership" : "Create membership"} width={480}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div>
-            <Label htmlFor="m-name" srOnly>Name</Label>
-            <Input id="m-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" autoFocus />
-          </div>
-          <div>
-            <Label htmlFor="m-cat" srOnly>Category</Label>
-            <Input id="m-cat" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category" />
-          </div>
-          <div>
-            <Label htmlFor="m-desc" srOnly>Description</Label>
-            <Textarea id="m-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Description" />
-          </div>
+      <SheetContent title={editing ? "Edit membership" : "Create membership"} width={540}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+          {/* 1. Basics */}
+          <div style={formSection}>
+            <div style={formSectionHeading}>Basics</div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div>
-              <Label htmlFor="m-price" srOnly>Price charged (€)</Label>
-              <Input id="m-price" type="number" min={0} step="0.01" placeholder="Price charged (€)" value={price} onChange={(e) => setPrice(e.target.value)} />
-            </div>
-            <div>
-              <Label htmlFor="m-fee" srOnly>Joining fee (€)</Label>
-              <Input id="m-fee" type="number" min={0} step="0.01" placeholder="Joining fee (€)" value={joiningFee} onChange={(e) => setJoiningFee(e.target.value)} />
-            </div>
-          </div>
-
-          <div>
-            <Label>Billing cycle</Label>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Every</span>
+              <Label htmlFor="m-name">Name</Label>
               <Input
-                type="number"
-                min={1}
-                value={billingCount}
-                onChange={(e) => setBillingCount(Number(e.target.value))}
-                style={{ width: 80 }}
+                id="m-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Small Group Personal Training"
+                autoFocus
               />
-              <select
-                value={billingInterval}
-                onChange={(e) => setBillingInterval(e.target.value as "month")}
-                style={{ ...selectStyle, width: 130 }}
+            </div>
+
+            <div>
+              <Label htmlFor="m-cat">Category</Label>
+              <SelectField
+                id="m-cat"
+                value={categorySelect}
+                onChange={(e) => setCategorySelect(e.target.value)}
               >
-                <option value="week">week(s)</option>
-                <option value="month">month(s)</option>
-                <option value="year">year(s)</option>
-              </select>
+                <option value="">Select a category...</option>
+                {FITNESS_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+                <option value={CUSTOM_CATEGORY_VALUE}>Other / Custom...</option>
+              </SelectField>
+              {categorySelect === CUSTOM_CATEGORY_VALUE && (
+                <div style={{ marginTop: 8 }}>
+                  <Input
+                    value={customCategory}
+                    onChange={(e) => setCustomCategory(e.target.value)}
+                    placeholder="Enter custom category"
+                  />
+                </div>
+              )}
             </div>
-            <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 6 }}>
-              Clients will be billed {euros(priceCents)} every {plural(billingCount, billingInterval)}.
+
+            <div>
+              <Label htmlFor="m-desc">Description</Label>
+              <Textarea
+                id="m-desc"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={2}
+                placeholder="What is included with this membership?"
+              />
+            </div>
+
+            <div>
+              <Label>Visibility</Label>
+              <div style={segmentedWrap} role="radiogroup" aria-label="Visibility">
+                {VISIBILITY_OPTIONS.map((opt) => {
+                  const active = visibility === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setVisibility(opt.value)}
+                      style={{
+                        ...segmentedBtn,
+                        background: active ? "var(--accent-soft)" : "transparent",
+                        color: active ? "var(--accent-ink)" : "var(--text-secondary)",
+                        borderColor: active ? "var(--accent)" : "var(--hairline)",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedVisibility && (
+                <div style={hintText}>{selectedVisibility.hint}</div>
+              )}
             </div>
           </div>
 
-          <Toggle
-            on={unlimited}
-            onChange={setUnlimited}
-            label="Unlimited sessions"
-            hint={`Unlimited bookings each ${plural(billingCount, billingInterval)}`}
-          />
-          {!unlimited && (
+          {/* 2. Pricing & Billing */}
+          <div style={{ ...formSection, borderTop: "1px solid var(--hairline)", paddingTop: 18 }}>
+            <div style={formSectionHeading}>Pricing &amp; billing</div>
+
             <div>
-              <Label htmlFor="m-sq">Sessions per cycle</Label>
+              <Label htmlFor="m-price">Price charged (€)</Label>
               <Input
-                id="m-sq"
+                id="m-price"
                 type="number"
-                min={1}
-                value={sessionsQuantity}
-                onChange={(e) => setSessionsQuantity(Number(e.target.value))}
+                min={0}
+                step="0.01"
+                placeholder="0.00"
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
               />
             </div>
-          )}
 
-          <Toggle on={forSale} onChange={setForSale} label="For sale" hint="Available to assign / purchase" />
+            <Toggle
+              on={joiningFeeOn}
+              onChange={(on) => {
+                setJoiningFeeOn(on);
+                if (!on) setJoiningFee("0");
+              }}
+              label="Joining fee"
+              hint="Charge a one-time upfront setup fee on sign-up"
+            />
+            {joiningFeeOn && (
+              <div style={indentedBlock}>
+                <Label htmlFor="m-fee">Joining fee (€)</Label>
+                <Input
+                  id="m-fee"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder="0.00"
+                  value={joiningFee}
+                  onChange={(e) => setJoiningFee(e.target.value)}
+                />
+              </div>
+            )}
 
-          <div style={{ display: "flex", gap: 10, justifyContent: "space-between", alignItems: "center", paddingTop: 4 }}>
+            <div>
+              <Label>Billing cycle</Label>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <span style={{ fontSize: 13, color: "var(--text-tertiary)", whiteSpace: "nowrap" }}>Every</span>
+                <Input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={billingCount}
+                  onChange={(e) => setBillingCount(Number(e.target.value))}
+                  style={{ width: 88, padding: "10px 12px" }}
+                />
+                <div style={{ flex: 1 }}>
+                  <SelectField
+                    value={billingInterval}
+                    onChange={(e) => setBillingInterval(e.target.value as Interval)}
+                  >
+                    <option value="day">day(s)</option>
+                    <option value="week">week(s)</option>
+                    <option value="month">month(s)</option>
+                    <option value="year">year(s)</option>
+                  </SelectField>
+                </div>
+              </div>
+              <div style={hintText}>
+                Clients will be billed {euros(priceCents)} every {plural(Math.max(1, billingCount || 1), billingInterval)}
+                {joiningFeeOn && joiningFeeCents > 0 ? ` plus a ${euros(joiningFeeCents)} joining fee` : ""}.
+              </div>
+            </div>
+
+            <Toggle
+              on={proRateOn}
+              onChange={toggleProRate}
+              label="Pro-rate payment"
+              hint={
+                presaleOn
+                  ? "Turns off Presale — aligns everyone's billing date to one day of the month"
+                  : "Align first payment to a fixed billing day of the month (1–28)"
+              }
+            />
+            {proRateOn && (
+              <div style={indentedBlock}>
+                <Label>Day of month to bill on</Label>
+                <div style={dayGrid}>
+                  {Array.from({ length: 28 }, (_, i) => i + 1).map((dayNum) => {
+                    const picked = proRateDay === dayNum;
+                    return (
+                      <button
+                        key={dayNum}
+                        type="button"
+                        onClick={() => setProRateDay(dayNum)}
+                        style={{
+                          ...dayCell,
+                          background: picked ? "var(--accent)" : "var(--field-bg)",
+                          color: picked ? "var(--accent-contrast)" : "var(--text-primary)",
+                          borderColor: picked ? "var(--accent)" : "var(--field-border)",
+                          fontWeight: picked ? 600 : 400,
+                        }}
+                      >
+                        {dayNum}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={hintText}>
+                  First invoice is pro-rated to day {proRateDay} of the month.
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 3. Session Allowance */}
+          <div style={{ ...formSection, borderTop: "1px solid var(--hairline)", paddingTop: 18 }}>
+            <div style={formSectionHeading}>Session allowance</div>
+
+            <Toggle
+              on={unlimited}
+              onChange={setUnlimited}
+              label="Unlimited sessions"
+              hint={`Unlimited class bookings each ${plural(Math.max(1, billingCount || 1), billingInterval)}`}
+            />
+
+            {!unlimited && (
+              <div style={indentedBlock}>
+                <div>
+                  <Label htmlFor="m-sq">Sessions quantity</Label>
+                  <Input
+                    id="m-sq"
+                    type="number"
+                    min={1}
+                    max={1000}
+                    value={sessionsQuantity}
+                    onChange={(e) => setSessionsQuantity(Number(e.target.value))}
+                  />
+                </div>
+
+                <Toggle
+                  on={syncUsageInterval}
+                  onChange={setSyncUsageInterval}
+                  label="Sync usage interval to billing interval"
+                  hint={`Reset session credits every ${plural(Math.max(1, billingCount || 1), billingInterval)}`}
+                />
+
+                {!syncUsageInterval && (
+                  <div>
+                    <Label>Usage interval</Label>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <span style={{ fontSize: 13, color: "var(--text-tertiary)", whiteSpace: "nowrap" }}>Every</span>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={usageCount}
+                        onChange={(e) => setUsageCount(Number(e.target.value))}
+                        style={{ width: 88, padding: "10px 12px" }}
+                      />
+                      <div style={{ flex: 1 }}>
+                        <SelectField
+                          value={usageInterval}
+                          onChange={(e) => setUsageInterval(e.target.value as Interval)}
+                        >
+                          <option value="day">day(s)</option>
+                          <option value="week">week(s)</option>
+                          <option value="month">month(s)</option>
+                          <option value="year">year(s)</option>
+                        </SelectField>
+                      </div>
+                    </div>
+                    <div style={hintText}>
+                      Allow {plural(Math.max(1, sessionsQuantity || 1), "session")} every{" "}
+                      {plural(Math.max(1, usageCount || 1), usageInterval)}.
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 4. Access & Rules */}
+          <div style={{ ...formSection, borderTop: "1px solid var(--hairline)", paddingTop: 18 }}>
+            <div style={formSectionHeading}>Access &amp; rules</div>
+
+            <Toggle
+              on={linkedClientsOn}
+              onChange={(on) => {
+                setLinkedClientsOn(on);
+                if (on && linkedClientsLimit < 1) setLinkedClientsLimit(1);
+              }}
+              label="Linked clients"
+              hint="Allow family members or partners to share this membership"
+            />
+            {linkedClientsOn && (
+              <div style={indentedBlock}>
+                <Label htmlFor="m-linked-limit">Client limit (1–10)</Label>
+                <SelectField
+                  id="m-linked-limit"
+                  value={linkedClientsLimit}
+                  onChange={(e) => setLinkedClientsLimit(Number(e.target.value))}
+                >
+                  {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+                    <option key={n} value={n}>
+                      {plural(n, "linked client")}
+                    </option>
+                  ))}
+                </SelectField>
+              </div>
+            )}
+
+            <Toggle
+              on={openAccess}
+              onChange={setOpenAccess}
+              label="Open Access"
+              hint="Grant facility / door-access privileges with this plan"
+            />
+
+            <Toggle
+              on={priorityBooking}
+              onChange={setPriorityBooking}
+              label="Priority Booking"
+              hint="Let holders book classes ahead of the standard booking window"
+            />
+            {priorityBooking && (
+              <div style={indentedBlock}>
+                <Label>Booking lead time</Label>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={priorityBookingCount}
+                    onChange={(e) => setPriorityBookingCount(Number(e.target.value))}
+                    style={{ width: 88, padding: "10px 12px" }}
+                  />
+                  <div style={{ flex: 1 }}>
+                    <SelectField
+                      value={priorityBookingUnit}
+                      onChange={(e) => setPriorityBookingUnit(e.target.value as PriorityBookingUnit)}
+                    >
+                      <option value="minute">minute(s)</option>
+                      <option value="hour">hour(s)</option>
+                      <option value="day">day(s)</option>
+                      <option value="week">week(s)</option>
+                    </SelectField>
+                  </div>
+                </div>
+                <div style={hintText}>
+                  Holders can book {plural(Math.max(1, priorityBookingCount || 1), priorityBookingUnit)} earlier than standard clients.
+                </div>
+              </div>
+            )}
+
+            <Toggle
+              on={presaleOn}
+              onChange={togglePresale}
+              label="Presale"
+              hint={
+                proRateOn
+                  ? "Turns off Pro-rate — delay billing start until a presale launch date"
+                  : "Sell ahead of launch and start billing when the presale ends"
+              }
+            />
+            {presaleOn && (
+              <div style={indentedBlock}>
+                <Label htmlFor="m-presale-ends">Presale ends</Label>
+                <Input
+                  id="m-presale-ends"
+                  type="date"
+                  value={presaleEnds}
+                  onChange={(e) => setPresaleEnds(e.target.value)}
+                />
+              </div>
+            )}
+
+            <Toggle on={forSale} onChange={setForSale} label="For sale" hint="Available to assign or purchase" />
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              gap: 10,
+              justifyContent: "space-between",
+              alignItems: "center",
+              borderTop: "1px solid var(--hairline)",
+              paddingTop: 14,
+            }}
+          >
             {editing ? (
               <Button variant="ghost" onClick={remove} disabled={pending} aria-label="Delete membership">
                 <Trash2 size={14} />
@@ -688,7 +1349,7 @@ function MembershipSheet({
                 Cancel
               </Button>
               <Button onClick={submit} disabled={pending}>
-                {pending ? "Saving…" : editing ? "Save changes" : "Create"}
+                {pending ? "Saving..." : editing ? "Save changes" : "Create"}
               </Button>
             </div>
           </div>
@@ -757,11 +1418,10 @@ function AssignDialog({
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div>
             <Label htmlFor="a-mem">Membership</Label>
-            <select
+            <SelectField
               id="a-mem"
               value={membershipId}
               onChange={(e) => setMembershipId(e.target.value ? Number(e.target.value) : "")}
-              style={selectStyle}
             >
               {catalog.length === 0 && <option value="">No memberships for sale</option>}
               {catalog.map((m) => (
@@ -769,7 +1429,7 @@ function AssignDialog({
                   {m.name} — {euros(m.priceCents)} / {plural(m.billingCount, m.billingInterval)}
                 </option>
               ))}
-            </select>
+            </SelectField>
           </div>
 
           <div>
@@ -780,7 +1440,7 @@ function AssignDialog({
                   display: "flex",
                   alignItems: "center",
                   gap: 8,
-                  padding: "8px 10px",
+                  padding: "8px 12px",
                   border: "1px solid var(--hairline)",
                   borderRadius: "var(--radius)",
                 }}
@@ -789,14 +1449,21 @@ function AssignDialog({
                 <span style={{ fontSize: 13 }}>{selectedClient.name}</span>
                 <button
                   onClick={() => setClientId("")}
-                  style={{ marginLeft: "auto", background: "transparent", border: "none", color: "var(--text-tertiary)", cursor: "pointer" }}
+                  style={{
+                    marginLeft: "auto",
+                    background: "transparent",
+                    border: "none",
+                    color: "var(--text-tertiary)",
+                    cursor: "pointer",
+                    padding: "4px 8px",
+                  }}
                 >
                   Change
                 </button>
               </div>
             ) : (
               <>
-                <Input id="a-client" value={clientQ} onChange={(e) => setClientQ(e.target.value)} placeholder="Search clients…" />
+                <Input id="a-client" value={clientQ} onChange={(e) => setClientQ(e.target.value)} placeholder="Search clients..." />
                 {clientQ.trim() && (
                   <div style={{ marginTop: 6, border: "1px solid var(--hairline)", borderRadius: "var(--radius)", overflow: "hidden", maxHeight: 220, overflowY: "auto" }}>
                     {matches.map((c) => (
@@ -806,14 +1473,14 @@ function AssignDialog({
                           setClientId(c.id);
                           setClientQ("");
                         }}
-                        style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "8px 10px", background: "transparent", border: "none", borderBottom: "1px solid var(--hairline)", color: "var(--text-primary)", cursor: "pointer" }}
+                        style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "8px 12px", background: "transparent", border: "none", borderBottom: "1px solid var(--hairline)", color: "var(--text-primary)", cursor: "pointer" }}
                       >
                         <Avatar initials={initials(c.name)} size={24} />
                         <span style={{ fontSize: 13 }}>{c.name}</span>
                       </button>
                     ))}
                     {matches.length === 0 && (
-                      <div style={{ padding: "10px", fontSize: 13, color: "var(--text-tertiary)" }}>No matches.</div>
+                      <div style={{ padding: "10px 12px", fontSize: 13, color: "var(--text-tertiary)" }}>No matches.</div>
                     )}
                   </div>
                 )}
@@ -821,7 +1488,7 @@ function AssignDialog({
             )}
           </div>
 
-          <div style={{ maxWidth: 200 }}>
+          <div style={{ maxWidth: 220 }}>
             <Label htmlFor="a-start">Start date</Label>
             <Input id="a-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
           </div>
@@ -831,7 +1498,7 @@ function AssignDialog({
               Cancel
             </Button>
             <Button onClick={submit} disabled={pending}>
-              {pending ? "Assigning…" : "Assign"}
+              {pending ? "Assigning..." : "Assign"}
             </Button>
           </div>
         </div>
@@ -842,21 +1509,49 @@ function AssignDialog({
 
 // ── bits ──────────────────────────────────────────────────────────────────────
 
+function SelectField({
+  style,
+  children,
+  ...rest
+}: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <div style={{ position: "relative", width: "100%" }}>
+      <select {...rest} style={{ ...selectStyle, ...style }}>
+        {children}
+      </select>
+      <ChevronDown
+        size={15}
+        style={{
+          position: "absolute",
+          right: 12,
+          top: "50%",
+          transform: "translateY(-50%)",
+          pointerEvents: "none",
+          color: "var(--text-tertiary)",
+        }}
+      />
+    </div>
+  );
+}
+
 function Toggle({
   on,
   onChange,
   label,
   hint,
+  disabled,
 }: {
   on: boolean;
   onChange: (v: boolean) => void;
   label: string;
   hint?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
-      onClick={() => onChange(!on)}
+      disabled={disabled}
+      onClick={() => !disabled && onChange(!on)}
       style={{
         display: "flex",
         alignItems: "center",
@@ -865,13 +1560,14 @@ function Toggle({
         textAlign: "left",
         background: "transparent",
         border: "none",
-        cursor: "pointer",
+        cursor: disabled ? "not-allowed" : "pointer",
+        opacity: disabled ? 0.5 : 1,
         padding: 0,
       }}
     >
       <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 13, color: "var(--text-primary)" }}>{label}</div>
-        {hint && <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>{hint}</div>}
+        <div style={{ fontSize: 13.5, color: "var(--text-primary)" }}>{label}</div>
+        {hint && <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 2 }}>{hint}</div>}
       </div>
       <span
         style={{
@@ -903,9 +1599,11 @@ function Toggle({
 }
 
 function StatusBadge({ status }: { status: string }) {
-  const map: Record<string, { label: string; tone: "neutral" | "amber" | "green" | "red" }> = {
+  const map: Record<string, { label: string; tone: "neutral" | "amber" | "green" | "red" | "info" }> = {
     active: { label: "Active", tone: "green" },
-    expired: { label: "Expired", tone: "amber" },
+    frozen: { label: "Frozen", tone: "info" },
+    ending: { label: "Ending", tone: "amber" },
+    expired: { label: "Expired", tone: "red" },
     cancelled: { label: "Cancelled", tone: "neutral" },
   };
   const m = map[status] ?? map.active;
@@ -916,6 +1614,7 @@ function initials(name: string) {
   const [a, b = ""] = name.trim().split(/\s+/);
   return initialsOf(a ?? "", b) || "?";
 }
+
 const sectionTitle: React.CSSProperties = {
   margin: 0,
   fontFamily: "var(--font-heading), sans-serif",
@@ -938,6 +1637,89 @@ const detailLabel: React.CSSProperties = {
   color: "var(--text-tertiary)",
   fontFamily: "var(--font-mono), monospace",
 };
+const formSection: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 14,
+};
+const formSectionHeading: React.CSSProperties = {
+  fontSize: 11,
+  textTransform: "uppercase",
+  letterSpacing: "0.08em",
+  color: "var(--text-tertiary)",
+  fontFamily: "var(--font-mono), monospace",
+};
+const indentedBlock: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 12,
+  padding: "12px 14px",
+  borderRadius: "var(--radius)",
+  background: "var(--surface-2)",
+  border: "1px solid var(--hairline)",
+};
+const hintText: React.CSSProperties = {
+  fontSize: 11.5,
+  color: "var(--text-tertiary)",
+  marginTop: 6,
+  lineHeight: 1.45,
+};
+const segmentedWrap: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(3, 1fr)",
+  gap: 6,
+};
+const segmentedBtn: React.CSSProperties = {
+  padding: "9px 12px",
+  borderRadius: "var(--radius)",
+  border: "1px solid var(--hairline)",
+  fontSize: 12.5,
+  fontWeight: 500,
+  cursor: "pointer",
+  transition: "background 0.15s var(--ease), border-color 0.15s var(--ease)",
+};
+const dayGrid: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(7, 1fr)",
+  gap: 6,
+};
+const dayCell: React.CSSProperties = {
+  height: 34,
+  borderRadius: "var(--radius-sm)",
+  border: "1px solid var(--field-border)",
+  fontSize: 12.5,
+  cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+};
+const tabBar: React.CSSProperties = {
+  display: "flex",
+  gap: 6,
+  flexWrap: "wrap",
+  marginBottom: 12,
+};
+const tabBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  padding: "6px 12px",
+  borderRadius: "var(--radius)",
+  border: "1px solid var(--hairline)",
+  fontSize: 12.5,
+  fontWeight: 500,
+  cursor: "pointer",
+};
+const inlinePanel: React.CSSProperties = {
+  marginTop: 12,
+  padding: 14,
+  borderRadius: "var(--radius)",
+  background: "var(--surface-2)",
+  border: "1px solid var(--hairline)",
+  display: "flex",
+  flexDirection: "column",
+  gap: 10,
+};
 const card: React.CSSProperties = {
   position: "relative",
   textAlign: "left",
@@ -949,7 +1731,7 @@ const card: React.CSSProperties = {
 };
 const row: React.CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "1.5fr 1.5fr 0.9fr 0.9fr 0.9fr 1fr",
+  gridTemplateColumns: "1.5fr 1.5fr 0.9fr 0.9fr 1fr 0.9fr",
   gap: 10,
   padding: "11px 16px",
   borderBottom: "1px solid var(--hairline)",
@@ -971,16 +1753,29 @@ const miniBtn: React.CSSProperties = {
   borderRadius: "var(--radius)",
   color: "var(--text-secondary)",
   cursor: "pointer",
-  fontSize: 11,
-  padding: "4px 10px",
+  fontSize: 11.5,
+  padding: "5px 12px",
+};
+const actionPillBtn: React.CSSProperties = {
+  background: "var(--surface-2)",
+  border: "1px solid var(--hairline)",
+  borderRadius: "var(--radius)",
+  color: "var(--text-primary)",
+  cursor: "pointer",
+  fontSize: 12,
+  fontWeight: 500,
+  padding: "6px 12px",
 };
 const selectStyle: React.CSSProperties = {
-  height: 38,
-  padding: "0 12px",
-  borderRadius: "var(--radius)",
-  border: "1px solid var(--hairline)",
-  background: "var(--surface-1)",
+  height: 42,
+  padding: "0 36px 0 12px",
+  borderRadius: "var(--radius-field)",
+  border: "1px solid var(--field-border)",
+  background: "var(--field-bg)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 13.5,
   width: "100%",
+  appearance: "none",
+  WebkitAppearance: "none",
+  cursor: "pointer",
 };

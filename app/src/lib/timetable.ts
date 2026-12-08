@@ -107,6 +107,9 @@ export function materializeWeek(weekStartIso: string): void {
             instructor: s.instructor,
             visibility: s.visibility,
             status: "scheduled",
+            requiresCredit: s.requiresCredit,
+            bookingCutoffMinutes: s.bookingCutoffMinutes,
+            cancelCutoffMinutes: s.cancelCutoffMinutes,
           })
           .onConflictDoNothing()
           .run();
@@ -178,6 +181,9 @@ export interface SessionFields {
   location?: string | null;
   instructor?: string | null;
   visibility: "public" | "clients" | "private";
+  requiresCredit?: boolean;
+  bookingCutoffMinutes?: number | null;
+  cancelCutoffMinutes?: number | null;
 }
 
 /** Create a recurring class + materialize its occurrences for the given week. */

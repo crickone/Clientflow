@@ -2,6 +2,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ProductsTabs } from "@/components/layout/ProductsTabs";
 import { requireUser } from "@/lib/auth";
 import { getSchedulingMode } from "@/lib/settings";
+import { listMemberships } from "@/lib/memberships";
 import {
   listAssignableClients,
   listPackagePlans,
@@ -17,6 +18,10 @@ export default async function SessionPackagesPage() {
 
   const catalog = listPackagePlans();
   const purchased = listPurchasedPackages({});
+  const memberships = listMemberships().map((m) => ({
+    id: m.id,
+    name: m.name,
+  }));
   const clients = listAssignableClients().map((c) => ({
     id: c.id,
     name: `${c.firstName} ${c.lastName ?? ""}`.trim(),
@@ -33,7 +38,13 @@ export default async function SessionPackagesPage() {
           title="Package plans"
           subtitle="Prepaid session-credit bundles clients buy and draw down."
         />
-        <PackagesView catalog={catalog} purchased={purchased} clients={clients} today={todayIso()} />
+        <PackagesView
+          catalog={catalog}
+          purchased={purchased}
+          clients={clients}
+          memberships={memberships}
+          today={todayIso()}
+        />
       </div>
     </div>
   );

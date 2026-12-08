@@ -229,6 +229,50 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(used(ivyPkg.id), 0, "a future class booked before the start does not count");
       tt.bookClient(late, ivy);
       assert.equal(used(ivyPkg.id), 1, "a future class booked after the start counts");
+
+      // Free classes (requiresCredit = false) must not consume package credits or activate waiting packages.
+      const freeClass = tt.createOneOffSession({
+        fields: { name: "MoveWell Mobility", color: "#4ade80", capacity: 15, visibility: "public", requiresCredit: false },
+        date: day(3),
+        startTime: "09:00",
+        durationMin: 45,
+      }).id;
+      const jack = client("Jack");
+      sp.assignPackage({ packageId: waits, clientId: jack, startDate: day(-5) });
+      const [jackPkg] = pkgOf(jack);
+      tt.bookClient(freeClass, jack);
+      const jackDetail = sp.getPurchasedPackage(jackPkg.id)!;
+      assert.equal(jackDetail.activated, false, "free class does not activate waiting package");
+      assert.equal(jackDetail.sessionsUsed, 0, "free class does not consume a credit");
+
+      // New LegitFit package plan fields + mutual exclusions.
+      const dayPass = sp.createPackagePlan({
+        name: "Member 10-Day Booster",
+        category: "Strength and Conditioning",
+        priceCents: 4500,
+        unlimitedSessions: false,
+        sessionsQuantity: 4,
+        unlimitedDuration: false,
+        expirationCount: 10,
+        expirationInterval: "day",
+        singlePurchase: true,
+        activateOnFirstBooking: true,
+        autoRenewal: true, // should be forced false because singlePurchase is true
+        restrictToMembers: true,
+        restrictedMembershipIds: [1, 2],
+        visibility: "public",
+        openAccess: true,
+        priorityBooking: true,
+        priorityBookingCount: 12,
+        priorityBookingUnit: "hour",
+        forSale: true,
+      });
+      assert.equal(dayPass.expirationInterval, "day");
+      assert.equal(dayPass.autoRenewal, false, "singlePurchase disables autoRenewal");
+      assert.equal(dayPass.restrictedMembershipIds, "[1,2]");
+      assert.equal(dayPass.visibility, "public");
+      assert.equal(dayPass.priorityBookingCount, 12);
+      assert.equal(dayPass.priorityBookingUnit, "hour");
     });
     console.log("sessionPackages.test.ts: ok");
   } finally {

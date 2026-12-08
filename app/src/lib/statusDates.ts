@@ -5,9 +5,10 @@
  * is present only when the date should change.
  */
 export type AppointmentStatus = "scheduled" | "confirmed" | "completed" | "cancelled" | "no_show";
-export type MembershipStatus = "active" | "expired" | "cancelled";
+export type MembershipStatus = "active" | "frozen" | "ending" | "expired" | "cancelled";
 
 const CANCELLED: ReadonlySet<AppointmentStatus> = new Set(["cancelled", "no_show"]);
+const ENDED_MEMBERSHIP: ReadonlySet<MembershipStatus> = new Set(["expired", "cancelled"]);
 
 export function appointmentStatusDates(
   prev: AppointmentStatus | null,
@@ -26,8 +27,8 @@ export function membershipStatusDates(
   next: MembershipStatus,
   now: Date,
 ): { endedAt?: Date | null } {
-  const wasEnded = prev !== null && prev !== "active";
-  const isEnded = next !== "active";
+  const wasEnded = prev !== null && ENDED_MEMBERSHIP.has(prev);
+  const isEnded = ENDED_MEMBERSHIP.has(next);
   if (isEnded && !wasEnded) return { endedAt: now };
   if (!isEnded && wasEnded) return { endedAt: null };
   return {};

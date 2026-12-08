@@ -1,15 +1,54 @@
 // Pure date rules for memberships and packages (no db, safe in tests and on the client).
 
-export type Interval = "week" | "month" | "year";
+export type Interval = "day" | "week" | "month" | "year";
+export type PriorityBookingUnit = "minute" | "hour" | "day" | "week";
+export type ProductVisibility = "public" | "all" | "private";
+
+export const FITNESS_CATEGORIES = [
+  "Gym",
+  "Mixed",
+  "Strength and Conditioning",
+  "Functional Training",
+  "Circuit Training",
+  "Personal Training",
+  "Pilates",
+  "Yoga",
+  "HIIT / Boot Camp",
+  "Mobility",
+  "Rehab Training",
+  "Physiotherapy",
+  "Massage",
+  "Sauna",
+  "Boxing",
+  "Cardio",
+  "Athletic Performance",
+  "HYROX",
+  "CrossFit",
+  "Powerlifting",
+  "Olympic Lifting",
+  "Senior Fitness",
+  "Pre/Post-Natal Fitness",
+  "Nutritionist",
+  "Spin",
+  "Core",
+  "Bodyweight Training",
+  "Kettlebell",
+  "Endurance Training",
+  "Recovery",
+] as const;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 function toIso(d: Date) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** Add weeks, months or years. A month end stays in its month: 31 Jan + 1 month = 28 Feb. */
+/** Add days, weeks, months or years. A month end stays in its month: 31 Jan + 1 month = 28 Feb. */
 export function addInterval(iso: string, interval: Interval, count: number) {
   const d = new Date(`${iso}T00:00:00`);
+  if (interval === "day") {
+    d.setDate(d.getDate() + count);
+    return toIso(d);
+  }
   if (interval === "week") {
     d.setDate(d.getDate() + 7 * count);
     return toIso(d);
@@ -65,6 +104,19 @@ export function billingPeriod(
   return { start: billingDateAt(startDate, interval, count, k - 1), end: billingDateAt(startDate, interval, count, k) };
 }
 
+/**
+ * The usage allowance period holding `today`: [start, end), used when a plan
+ * resets session credits on its own cadence rather than the billing cycle.
+ */
+export function usagePeriod(
+  startDate: string,
+  interval: Interval,
+  count: number,
+  today: string,
+): { start: string; end: string } {
+  return billingPeriod(startDate, interval, count, today);
+}
+
 export interface BillingCycle {
   billingInterval: Interval;
   billingCount: number;
@@ -91,7 +143,8 @@ export function membershipCycle(
 /**
  * The next billing date to show for a membership row: rolled forward from the
  * start by its cycle (membershipCycle); with no cycle to read, the stored date.
- * Only an active membership has one.
+ * Frozen memberships return their stored resume billing date; ending, expired,
+ * and cancelled memberships will not rebill and return null.
  */
 export function nextBillingFor(
   row: {
@@ -104,6 +157,7 @@ export function nextBillingFor(
   plan: { billingInterval: Interval | null; billingCount: number | null } | null | undefined,
   today: string,
 ): string | null {
+  if (row.status === "frozen") return row.nextBillingDate;
   if (row.status !== "active") return null;
   const cycle = membershipCycle(row, plan);
   if (!cycle) return row.nextBillingDate;

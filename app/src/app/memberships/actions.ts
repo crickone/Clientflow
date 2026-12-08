@@ -12,24 +12,39 @@ import {
   setClientMembershipStatus,
   updateMembership,
   type MembershipInput,
+  type MembershipStatusUpdateOpts,
   type PurchasedDetail,
 } from "@/lib/memberships";
+import type { MembershipStatus } from "@/lib/statusDates";
 
 const ISODATE = /^\d{4}-\d{2}-\d{2}$/;
+
+const optionalIsoDate = z
+  .union([z.string().regex(ISODATE), z.literal(""), z.null()])
+  .optional()
+  .transform((v) => (v ? v : null));
 
 const membershipSchema = z.object({
   name: z.string().trim().min(1, "Name is required.").max(120),
   category: z.string().trim().max(80).optional().nullable(),
   description: z.string().trim().max(2000).optional().nullable(),
   priceCents: z.coerce.number().int().min(0).max(10_000_00),
-  billingInterval: z.enum(["week", "month", "year"]),
-  billingCount: z.coerce.number().int().min(1).max(52),
+  billingInterval: z.enum(["day", "week", "month", "year"]),
+  billingCount: z.coerce.number().int().min(1).max(365),
   unlimitedSessions: z.coerce.boolean(),
   sessionsQuantity: z.coerce.number().int().min(1).max(1000),
-  visibility: z.enum(["all", "private"]),
+  syncUsageInterval: z.coerce.boolean().optional().default(true),
+  usageInterval: z.enum(["day", "week", "month", "year"]).optional().nullable(),
+  usageCount: z.coerce.number().int().min(1).max(365).optional().nullable(),
+  proRateDay: z.coerce.number().int().min(1).max(28).optional().nullable(),
+  presaleEnds: optionalIsoDate,
+  visibility: z.enum(["public", "all", "private"]),
   joiningFeeCents: z.coerce.number().int().min(0).max(10_000_00),
   openAccess: z.coerce.boolean(),
   priorityBooking: z.coerce.boolean(),
+  priorityBookingCount: z.coerce.number().int().min(1).max(365).optional().default(1),
+  priorityBookingUnit: z.enum(["minute", "hour", "day", "week"]).optional().default("day"),
+  linkedClientsLimit: z.coerce.number().int().min(0).max(10).optional().default(0),
   forSale: z.coerce.boolean(),
 });
 
@@ -96,14 +111,32 @@ export async function getPurchasedDetailAction(id: number): Promise<PurchasedDet
   return getPurchasedMembership(cmid.data);
 }
 
+const statusOptsSchema = z
+  .object({
+    endDate: optionalIsoDate,
+    nextBillingDate: optionalIsoDate,
+    notes: z.string().trim().max(2000).optional().nullable(),
+  })
+  .optional();
+
 export async function setClientMembershipStatusAction(
   id: number,
-  status: "active" | "expired" | "cancelled",
+  status: MembershipStatus,
+  opts?: MembershipStatusUpdateOpts,
 ) {
   await requireUser();
   const cmid = idSchema.safeParse(id);
-  const st = z.enum(["active", "expired", "cancelled"]).safeParse(status);
-  if (!cmid.success || !st.success) return;
-  setClientMembershipStatus(cmid.data, st.data);
+  const st = z.enum(["active", "frozen", "ending", "expired", "cancelled"]).safeParse(status);
+  const parsedOpts = statusOptsSchema.safeParse(opts);
+  if (!cmid.success || !st.success || !parsedOpts.success) return;
+  const cleanOpts: MembershipStatusUpdateOpts | undefined =
+    opts && parsedOpts.data
+      ? {
+          ...("endDate" in opts ? { endDate: parsedOpts.data.endDate ?? null } : {}),
+          ...("nextBillingDate" in opts ? { nextBillingDate: parsedOpts.data.nextBillingDate ?? null } : {}),
+          ...("notes" in opts ? { notes: parsedOpts.data.notes || null } : {}),
+        }
+      : undefined;
+  setClientMembershipStatus(cmid.data, st.data, cleanOpts);
   revalidate();
 }

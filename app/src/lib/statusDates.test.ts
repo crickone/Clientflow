@@ -16,5 +16,14 @@ assert.deepEqual(membershipStatusDates("active", "expired", now), { endedAt: now
 assert.deepEqual(membershipStatusDates("expired", "cancelled", now), {});
 assert.deepEqual(membershipStatusDates("cancelled", "active", now), { endedAt: null });
 assert.deepEqual(membershipStatusDates(null, "active", now), {});
+assert.deepEqual(membershipStatusDates("active", "frozen", now), {}, "frozen is not ended");
+assert.deepEqual(membershipStatusDates("active", "ending", now), {}, "ending is not ended");
+assert.deepEqual(membershipStatusDates("frozen", "active", now), {});
+assert.deepEqual(membershipStatusDates("ending", "expired", now), { endedAt: now });
+assert.deepEqual(membershipStatusDates("frozen", "cancelled", now), { endedAt: now });
+assert.deepEqual(membershipStatusDates("cancelled", "frozen", now), { endedAt: null });
+assert.deepEqual(membershipStatusDates("expired", "ending", now), { endedAt: null });
+assert.deepEqual(membershipStatusDates(null, "frozen", now), {});
+assert.deepEqual(membershipStatusDates(null, "ending", now), {});
 
 console.log("statusDates.test.ts: ok");
