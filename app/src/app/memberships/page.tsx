@@ -1,19 +1,23 @@
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ProductsTabs } from "@/components/layout/ProductsTabs";
 import { requireUser } from "@/lib/auth";
+import { resolveCurrentTenant } from "@/lib/db/tenant";
 import { getSchedulingMode } from "@/lib/settings";
 import {
   listAssignableClients,
   listMemberships,
   listPurchased,
 } from "@/lib/memberships";
+import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
 import { todayIso } from "@/lib/timetable";
 import { MembershipsView } from "@/components/memberships/MembershipsView";
 
 export const dynamic = "force-dynamic";
 
 export default async function MembershipsPage() {
-  await requireUser();
+  const me = await requireUser();
+  const tenant = resolveCurrentTenant();
+  const stripeConnected = tenant ? canTakePayments(getStripeConnection(tenant.id)) : false;
 
   const catalog = listMemberships();
   const purchased = listPurchased({});
@@ -38,6 +42,8 @@ export default async function MembershipsPage() {
           purchased={purchased}
           clients={clients}
           today={todayIso()}
+          stripeConnected={stripeConnected}
+          isAdmin={me.role === "admin"}
         />
       </div>
     </div>

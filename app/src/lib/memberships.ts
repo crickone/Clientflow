@@ -182,6 +182,7 @@ export interface PurchasedRow {
   id: number;
   clientId: number;
   clientName: string;
+  clientEmail: string | null;
   membershipId: number | null;
   membershipName: string;
   priceCents: number;
@@ -208,6 +209,7 @@ export function listPurchased(opts: { status?: string; q?: string }): PurchasedR
       clientId: clientMemberships.clientId,
       firstName: clients.firstName,
       lastName: clients.lastName,
+      email: clients.email,
       membershipId: clientMemberships.membershipId,
       membershipName: clientMemberships.membershipName,
       priceCents: clientMemberships.priceCents,
@@ -239,6 +241,7 @@ export function listPurchased(opts: { status?: string; q?: string }): PurchasedR
       id: r.id,
       clientId: r.clientId,
       clientName: `${r.firstName} ${r.lastName ?? ""}`.trim(),
+      clientEmail: r.email ?? null,
       membershipId: r.membershipId,
       membershipName: r.membershipName,
       priceCents: r.priceCents,

@@ -1,0 +1,794 @@
+import "server-only";
+
+import { eq } from "drizzle-orm";
+
+import { db } from "@/lib/db";
+import { runWithTenant } from "@/lib/db/tenant";
+import {
+  clientMemberships,
+  clients,
+  membershipBillingEvents,
+  membershipPlans,
+} from "@/lib/db/schema";
+import { getConnectFeeBps } from "@/lib/billing/settings";
+import { membershipCycle } from "@/lib/membershipsModel";
+import { recordMoney } from "@/lib/money/record";
+import { readTokenPayload, signTokenPayload } from "@/lib/signedToken";
+import {
+  createCheckoutSession,
+  createCustomer,
+  createSubscription,
+  getSubscription,
+  listCustomersByEmail,
+  type CheckoutSession,
+  type StripeInvoice,
+  type StripeSubscription,
+} from "./api";
+import { canTakePayments, getStripeConnection } from "./connection";
+import {
+  applicationFeePercentFromBps,
+  computeMigrationTrialEnd,
+  invoiceSubscriptionId,
+  subscriptionPeriodEndIso,
+  unixSecToDublinIso,
+} from "./membershipsModel";
+
+export const MEMBERSHIP_SWITCH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Mint an HMAC-signed token allowing a member to set up their card for one membership. */
+export function signMembershipSwitchToken(
+  tenantId: number,
+  clientMembershipId: number,
+  nowMs = Date.now(),
+): string | null {
+  return signTokenPayload({
+    k: "membership-switch",
+    t: tenantId,
+    m: clientMembershipId,
+    e: nowMs + MEMBERSHIP_SWITCH_TTL_MS,
+  });
+}
+
+/** Verify and parse a membership card-switch token, returning null on any failure or expiry. */
+export function readMembershipSwitchToken(
+  token: string,
+  nowMs = Date.now(),
+): { tenantId: number; clientMembershipId: number } | null {
+  const p = readTokenPayload(token);
+  if (!p || p.k !== "membership-switch") return null;
+  const t = Number(p.t);
+  const m = Number(p.m);
+  const e = Number(p.e);
+  if (
+    !Number.isInteger(t) ||
+    t <= 0 ||
+    !Number.isInteger(m) ||
+    m <= 0 ||
+    !Number.isFinite(e) ||
+    e < nowMs
+  ) {
+    return null;
+  }
+  return { tenantId: t, clientMembershipId: m };
+}
+
+/** Build an absolute `/m/<token>` card-setup link for a member. */
+export function membershipSwitchUrl(
+  baseUrl: string,
+  tenantId: number,
+  clientMembershipId: number,
+): string | null {
+  const token = signMembershipSwitchToken(tenantId, clientMembershipId);
+  if (!token) return null;
+  return `${baseUrl.replace(/\/+$/, "")}/m/${encodeURIComponent(token)}`;
+}
+
+export type SwitchCheckoutResult =
+  | { ok: true; url: string; sessionId: string; trialEnd: number | null; alreadyMigrated: false }
+  | {
+      ok: false;
+      code:
+        | "stripe_not_ready"
+        | "not_found"
+        | "inactive"
+        | "already_migrated"
+        | "invalid_price"
+        | "stripe_error";
+      error: string;
+    };
+
+/**
+ * Create a Stripe Checkout session (mode=subscription) on the business's
+ * connected Stripe account to migrate or set up recurring card billing for
+ * an existing client membership with zero double-billing.
+ */
+export async function createMembershipSwitchCheckout(
+  tenantId: number,
+  clientMembershipId: number,
+  opts: { successUrl: string; cancelUrl: string; nowMs?: number },
+): Promise<SwitchCheckoutResult> {
+  const conn = getStripeConnection(tenantId);
+  if (!canTakePayments(conn) || !conn) {
+    return {
+      ok: false,
+      code: "stripe_not_ready",
+      error: "Online card billing is not enabled yet for this business.",
+    };
+  }
+
+  return runWithTenant(tenantId, async () => {
+    const row = db
+      .select({
+        id: clientMemberships.id,
+        clientId: clientMemberships.clientId,
+        membershipId: clientMemberships.membershipId,
+        membershipName: clientMemberships.membershipName,
+        priceCents: clientMemberships.priceCents,
+        status: clientMemberships.status,
+        nextBillingDate: clientMemberships.nextBillingDate,
+        billingInterval: clientMemberships.billingInterval,
+        billingCount: clientMemberships.billingCount,
+        stripeCustomerId: clientMemberships.stripeCustomerId,
+        stripeSubscriptionId: clientMemberships.stripeSubscriptionId,
+        stripeStatus: clientMemberships.stripeStatus,
+        firstName: clients.firstName,
+        lastName: clients.lastName,
+        email: clients.email,
+        phone: clients.phone,
+        planInterval: membershipPlans.billingInterval,
+        planCount: membershipPlans.billingCount,
+      })
+      .from(clientMemberships)
+      .innerJoin(clients, eq(clients.id, clientMemberships.clientId))
+      .leftJoin(membershipPlans, eq(membershipPlans.id, clientMemberships.membershipId))
+      .where(eq(clientMemberships.id, clientMembershipId))
+      .get();
+
+    if (!row) {
+      return { ok: false, code: "not_found", error: "Membership not found." };
+    }
+    if (row.status === "expired" || row.status === "cancelled") {
+      return { ok: false, code: "inactive", error: "This membership is no longer active." };
+    }
+    if (
+      row.stripeSubscriptionId &&
+      (row.stripeStatus === "active" || row.stripeStatus === "trialing")
+    ) {
+      return {
+        ok: false,
+        code: "already_migrated",
+        error: "Automatic card renewals are already set up for this membership.",
+      };
+    }
+    if (!Number.isFinite(row.priceCents) || row.priceCents <= 0) {
+      return {
+        ok: false,
+        code: "invalid_price",
+        error: "This membership does not have a billable recurring fee.",
+      };
+    }
+
+    // Reuse or create the Stripe Customer on the connected account.
+    let customerId = row.stripeCustomerId?.trim() || null;
+    const cleanEmail = (row.email ?? "").trim().toLowerCase() || null;
+
+    if (!customerId && cleanEmail) {
+      const existing = await listCustomersByEmail(conn.accountId, cleanEmail);
+      if (existing.ok && existing.data.data.length > 0) {
+        customerId = existing.data.data[0]!.id;
+      }
+    }
+
+    if (!customerId) {
+      const fullName = `${row.firstName} ${row.lastName ?? ""}`.trim() || undefined;
+      const phone = row.phone?.trim() || undefined;
+      const created = await createCustomer(
+        conn.accountId,
+        {
+          email: cleanEmail ?? undefined,
+          name: fullName,
+          phone,
+          metadata: {
+            tenant_id: String(tenantId),
+            client_id: String(row.clientId),
+          },
+        },
+        `cust-${tenantId}-${row.clientId}`,
+      );
+      if (!created.ok) {
+        return { ok: false, code: "stripe_error", error: created.error };
+      }
+      customerId = created.data.id;
+    }
+
+    if (customerId !== row.stripeCustomerId) {
+      db.update(clientMemberships)
+        .set({ stripeCustomerId: customerId })
+        .where(eq(clientMemberships.id, row.id))
+        .run();
+    }
+
+    const cycle = membershipCycle(row, {
+      billingInterval: row.planInterval,
+      billingCount: row.planCount,
+    });
+    const billingInterval = cycle?.billingInterval ?? "month";
+    const billingCount = cycle?.billingCount ?? 1;
+
+    const nowMs = opts.nowMs ?? Date.now();
+    const trialEnd = computeMigrationTrialEnd(row.nextBillingDate, nowMs);
+    const feePercent = applicationFeePercentFromBps(getConnectFeeBps(tenantId));
+
+    const sharedMeta: Record<string, string> = {
+      kind: "gym_membership",
+      tenant_id: String(tenantId),
+      client_id: String(row.clientId),
+      client_membership_id: String(row.id),
+      ...(row.membershipId ? { membership_plan_id: String(row.membershipId) } : {}),
+    };
+
+    const bucket = Math.floor(nowMs / (10 * 60 * 1000));
+    const idempotencyKey = `mswitch-${tenantId}-${row.id}-${bucket}-${trialEnd ?? "now"}`;
+
+    const sessionRes = await createCheckoutSession(
+      conn.accountId,
+      {
+        mode: "subscription",
+        customer: customerId,
+        line_items: [
+          {
+            price_data: {
+              currency: "eur",
+              unit_amount: row.priceCents,
+              product_data: { name: row.membershipName },
+              recurring: {
+                interval: billingInterval,
+                interval_count: billingCount,
+              },
+            },
+            quantity: 1,
+          },
+        ],
+        subscription_data: {
+          ...(trialEnd ? { trial_end: trialEnd } : {}),
+          ...(feePercent !== undefined ? { application_fee_percent: feePercent } : {}),
+          metadata: sharedMeta,
+        },
+        metadata: sharedMeta,
+        client_reference_id: String(row.id),
+        success_url: opts.successUrl,
+        cancel_url: opts.cancelUrl,
+      },
+      idempotencyKey,
+    );
+
+    if (!sessionRes.ok || !sessionRes.data.url) {
+      return {
+        ok: false,
+        code: "stripe_error",
+        error: sessionRes.ok ? "Stripe did not return a checkout URL." : sessionRes.error,
+      };
+    }
+
+    if (row.stripeStatus !== "active" && row.stripeStatus !== "trialing") {
+      db.update(clientMemberships)
+        .set({ stripeStatus: row.stripeStatus || "pending_setup" })
+        .where(eq(clientMemberships.id, row.id))
+        .run();
+    }
+
+    return {
+      ok: true,
+      url: sessionRes.data.url,
+      sessionId: sessionRes.data.id,
+      trialEnd,
+      alreadyMigrated: false,
+    };
+  });
+}
+
+export type AttachSubscriptionResult =
+  | { ok: true; subscriptionId: string; status: string; trialEnd: number | null }
+  | {
+      ok: false;
+      code:
+        | "stripe_not_ready"
+        | "not_found"
+        | "inactive"
+        | "already_migrated"
+        | "invalid_price"
+        | "stripe_error";
+      error: string;
+    };
+
+/**
+ * Path A helper (for PAN-migrated Stripe customers whose payment method is
+ * already attached on the connected account): creates a Stripe Subscription
+ * anchored with `trial_end` on `nextBillingDate` and links it to the membership.
+ */
+export async function attachStripeSubscriptionForMigratedCustomer(
+  tenantId: number,
+  clientMembershipId: number,
+  stripeCustomerId: string,
+  nowMs = Date.now(),
+): Promise<AttachSubscriptionResult> {
+  const conn = getStripeConnection(tenantId);
+  if (!canTakePayments(conn) || !conn) {
+    return {
+      ok: false,
+      code: "stripe_not_ready",
+      error: "Online card billing is not enabled yet for this business.",
+    };
+  }
+
+  return runWithTenant(tenantId, async () => {
+    const row = db
+      .select({
+        id: clientMemberships.id,
+        clientId: clientMemberships.clientId,
+        membershipId: clientMemberships.membershipId,
+        membershipName: clientMemberships.membershipName,
+        priceCents: clientMemberships.priceCents,
+        status: clientMemberships.status,
+        nextBillingDate: clientMemberships.nextBillingDate,
+        billingInterval: clientMemberships.billingInterval,
+        billingCount: clientMemberships.billingCount,
+        stripeSubscriptionId: clientMemberships.stripeSubscriptionId,
+        stripeStatus: clientMemberships.stripeStatus,
+        planInterval: membershipPlans.billingInterval,
+        planCount: membershipPlans.billingCount,
+      })
+      .from(clientMemberships)
+      .leftJoin(membershipPlans, eq(membershipPlans.id, clientMemberships.membershipId))
+      .where(eq(clientMemberships.id, clientMembershipId))
+      .get();
+
+    if (!row) {
+      return { ok: false, code: "not_found", error: "Membership not found." };
+    }
+    if (row.status === "expired" || row.status === "cancelled") {
+      return { ok: false, code: "inactive", error: "This membership is no longer active." };
+    }
+    if (
+      row.stripeSubscriptionId &&
+      (row.stripeStatus === "active" || row.stripeStatus === "trialing")
+    ) {
+      return {
+        ok: false,
+        code: "already_migrated",
+        error: "Automatic card renewals are already set up for this membership.",
+      };
+    }
+    if (!Number.isFinite(row.priceCents) || row.priceCents <= 0) {
+      return {
+        ok: false,
+        code: "invalid_price",
+        error: "This membership does not have a billable recurring fee.",
+      };
+    }
+
+    const cycle = membershipCycle(row, {
+      billingInterval: row.planInterval,
+      billingCount: row.planCount,
+    });
+    const billingInterval = cycle?.billingInterval ?? "month";
+    const billingCount = cycle?.billingCount ?? 1;
+
+    const trialEnd = computeMigrationTrialEnd(row.nextBillingDate, nowMs);
+    const feePercent = applicationFeePercentFromBps(getConnectFeeBps(tenantId));
+
+    const sharedMeta: Record<string, string> = {
+      kind: "gym_membership",
+      tenant_id: String(tenantId),
+      client_id: String(row.clientId),
+      client_membership_id: String(row.id),
+      ...(row.membershipId ? { membership_plan_id: String(row.membershipId) } : {}),
+    };
+
+    const subRes = await createSubscription(
+      conn.accountId,
+      {
+        customer: stripeCustomerId,
+        items: [
+          {
+            price_data: {
+              currency: "eur",
+              unit_amount: row.priceCents,
+              product_data: { name: row.membershipName },
+              recurring: {
+                interval: billingInterval,
+                interval_count: billingCount,
+              },
+            },
+            quantity: 1,
+          },
+        ],
+        ...(trialEnd ? { trial_end: trialEnd } : {}),
+        ...(feePercent !== undefined ? { application_fee_percent: feePercent } : {}),
+        metadata: sharedMeta,
+      },
+      `msub-migrate-${tenantId}-${row.id}`,
+    );
+
+    if (!subRes.ok) {
+      return { ok: false, code: "stripe_error", error: subRes.error };
+    }
+
+    const sub = subRes.data;
+    const stripeStatus = sub.status ?? (trialEnd ? "trialing" : "active");
+    const periodEndIso = subscriptionPeriodEndIso(sub);
+
+    db.update(clientMemberships)
+      .set({
+        stripeCustomerId,
+        stripeSubscriptionId: sub.id,
+        stripeStatus,
+        billingMigratedAt: new Date(nowMs),
+        ...(!row.nextBillingDate && periodEndIso ? { nextBillingDate: periodEndIso } : {}),
+      })
+      .where(eq(clientMemberships.id, row.id))
+      .run();
+
+    return {
+      ok: true,
+      subscriptionId: sub.id,
+      status: stripeStatus,
+      trialEnd,
+    };
+  });
+}
+
+// ── idempotent webhook handlers ───────────────────────────────────────────────
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function eventAlreadyRecorded(eventId: string): boolean {
+  const row = db
+    .select({ id: membershipBillingEvents.id })
+    .from(membershipBillingEvents)
+    .where(eq(membershipBillingEvents.stripeEventId, eventId))
+    .get();
+  return Boolean(row);
+}
+
+function claimBillingEvent(
+  tx: Tx,
+  input: {
+    stripeEventId: string;
+    stripeInvoiceId?: string | null;
+    clientMembershipId: number | null;
+    eventType: string;
+    amountCents?: number;
+    status: string;
+  },
+): boolean {
+  const res = tx
+    .insert(membershipBillingEvents)
+    .values({
+      stripeEventId: input.stripeEventId,
+      stripeInvoiceId: input.stripeInvoiceId ?? null,
+      clientMembershipId: input.clientMembershipId,
+      eventType: input.eventType,
+      amountCents: input.amountCents ?? 0,
+      status: input.status,
+    })
+    .onConflictDoNothing({ target: membershipBillingEvents.stripeEventId })
+    .run();
+  return res.changes === 1;
+}
+
+export type WebhookOutcome =
+  | { status: "processed"; clientMembershipId: number; recordedPayment?: boolean }
+  | { status: "duplicate" }
+  | { status: "ignored" };
+
+export async function handleMembershipCheckoutCompleted(
+  tenantId: number,
+  accountId: string,
+  session: CheckoutSession,
+  eventId: string,
+): Promise<WebhookOutcome> {
+  const rawId = session.metadata?.client_membership_id ?? session.client_reference_id;
+  const clientMembershipId = rawId ? Number(rawId) : NaN;
+  if (!Number.isInteger(clientMembershipId) || clientMembershipId <= 0) {
+    return { status: "ignored" };
+  }
+
+  return runWithTenant(tenantId, async () => {
+    const cm = db
+      .select()
+      .from(clientMemberships)
+      .where(eq(clientMemberships.id, clientMembershipId))
+      .get();
+    if (!cm) return { status: "ignored" };
+    if (eventAlreadyRecorded(eventId)) return { status: "duplicate" };
+
+    const subId = typeof session.subscription === "string" && session.subscription ? session.subscription : null;
+    const custId = typeof session.customer === "string" && session.customer ? session.customer : null;
+
+    let sub: StripeSubscription | null = null;
+    if (subId) {
+      const fetched = await getSubscription(accountId, subId);
+      if (fetched.ok) sub = fetched.data;
+    }
+
+    const stripeStatus =
+      sub?.status ?? (session.payment_status === "no_payment_required" ? "trialing" : "active");
+    const periodEndIso = sub ? subscriptionPeriodEndIso(sub) : null;
+
+    const claimed = db.transaction((tx) => {
+      if (
+        !claimBillingEvent(tx, {
+          stripeEventId: eventId,
+          clientMembershipId: cm.id,
+          eventType: "checkout.session.completed",
+          amountCents: session.amount_total ?? 0,
+          status: stripeStatus,
+        })
+      ) {
+        return false;
+      }
+
+      tx.update(clientMemberships)
+        .set({
+          stripeCustomerId: custId ?? cm.stripeCustomerId,
+          stripeSubscriptionId: subId ?? cm.stripeSubscriptionId,
+          stripeStatus,
+          billingMigratedAt: cm.billingMigratedAt ?? new Date(),
+          ...(!cm.nextBillingDate && periodEndIso ? { nextBillingDate: periodEndIso } : {}),
+        })
+        .where(eq(clientMemberships.id, cm.id))
+        .run();
+      return true;
+    });
+
+    if (!claimed) return { status: "duplicate" };
+    return { status: "processed", clientMembershipId: cm.id };
+  });
+}
+
+function invoiceLinePeriodEndIso(invoice: StripeInvoice): string | null {
+  const ends: number[] = [];
+  for (const line of invoice.lines?.data ?? []) {
+    const end = line.period?.end;
+    if (typeof end === "number" && Number.isFinite(end) && end > 0) {
+      ends.push(end);
+    }
+  }
+  if (ends.length === 0) return null;
+  return unixSecToDublinIso(Math.max(...ends));
+}
+
+export async function handleMembershipInvoicePaid(
+  tenantId: number,
+  accountId: string,
+  invoice: StripeInvoice,
+  eventId: string,
+): Promise<WebhookOutcome> {
+  const subId = invoiceSubscriptionId(invoice);
+  if (!subId) return { status: "ignored" };
+
+  return runWithTenant(tenantId, async () => {
+    const cm = db
+      .select()
+      .from(clientMemberships)
+      .where(eq(clientMemberships.stripeSubscriptionId, subId))
+      .get();
+    if (!cm) return { status: "ignored" };
+    if (eventAlreadyRecorded(eventId)) return { status: "duplicate" };
+
+    let nextBillingIso = invoiceLinePeriodEndIso(invoice);
+    if (!nextBillingIso) {
+      const fetched = await getSubscription(accountId, subId);
+      if (fetched.ok) nextBillingIso = subscriptionPeriodEndIso(fetched.data);
+    }
+    if (!nextBillingIso) {
+      nextBillingIso = unixSecToDublinIso(invoice.period_end);
+    }
+
+    const amountPaid = typeof invoice.amount_paid === "number" && Number.isFinite(invoice.amount_paid)
+      ? Math.max(0, Math.round(invoice.amount_paid))
+      : 0;
+
+    const claimed = db.transaction((tx) => {
+      if (
+        !claimBillingEvent(tx, {
+          stripeEventId: eventId,
+          stripeInvoiceId: invoice.id,
+          clientMembershipId: cm.id,
+          eventType: "invoice.paid",
+          amountCents: amountPaid,
+          status: invoice.status ?? "paid",
+        })
+      ) {
+        return false;
+      }
+
+      const nextStatus = cm.status === "frozen" ? "active" : cm.status;
+      tx.update(clientMemberships)
+        .set({
+          stripeStatus: "active",
+          status: nextStatus,
+          ...(nextBillingIso ? { nextBillingDate: nextBillingIso } : {}),
+        })
+        .where(eq(clientMemberships.id, cm.id))
+        .run();
+      return true;
+    });
+
+    if (!claimed) return { status: "duplicate" };
+
+    let recordedPayment = false;
+    if (amountPaid > 0) {
+      await recordMoney({
+        kind: "membership_renewal",
+        clientId: cm.clientId,
+        clientMembershipId: cm.id,
+        membershipName: cm.membershipName,
+        amountCents: amountPaid,
+        stripeInvoiceId: invoice.id,
+      });
+      recordedPayment = true;
+    }
+
+    return { status: "processed", clientMembershipId: cm.id, recordedPayment };
+  });
+}
+
+export async function handleMembershipInvoiceFailed(
+  tenantId: number,
+  invoice: StripeInvoice,
+  eventId: string,
+): Promise<WebhookOutcome> {
+  const subId = invoiceSubscriptionId(invoice);
+  if (!subId) return { status: "ignored" };
+
+  return runWithTenant(tenantId, () => {
+    const cm = db
+      .select()
+      .from(clientMemberships)
+      .where(eq(clientMemberships.stripeSubscriptionId, subId))
+      .get();
+    if (!cm) return { status: "ignored" };
+
+    const amountDue = typeof invoice.amount_due === "number" && Number.isFinite(invoice.amount_due)
+      ? Math.max(0, Math.round(invoice.amount_due))
+      : 0;
+
+    const claimed = db.transaction((tx) => {
+      if (
+        !claimBillingEvent(tx, {
+          stripeEventId: eventId,
+          stripeInvoiceId: invoice.id,
+          clientMembershipId: cm.id,
+          eventType: "invoice.payment_failed",
+          amountCents: amountDue,
+          status: "past_due",
+        })
+      ) {
+        return false;
+      }
+
+      tx.update(clientMemberships)
+        .set({ stripeStatus: "past_due" })
+        .where(eq(clientMemberships.id, cm.id))
+        .run();
+      return true;
+    });
+
+    if (!claimed) return { status: "duplicate" };
+    return { status: "processed", clientMembershipId: cm.id };
+  });
+}
+
+export async function handleMembershipSubscriptionUpdated(
+  tenantId: number,
+  sub: StripeSubscription,
+  eventId: string,
+): Promise<WebhookOutcome> {
+  if (!sub.id) return { status: "ignored" };
+
+  return runWithTenant(tenantId, () => {
+    const cm = db
+      .select()
+      .from(clientMemberships)
+      .where(eq(clientMemberships.stripeSubscriptionId, sub.id))
+      .get();
+    if (!cm) return { status: "ignored" };
+
+    const claimed = db.transaction((tx) => {
+      if (
+        !claimBillingEvent(tx, {
+          stripeEventId: eventId,
+          clientMembershipId: cm.id,
+          eventType: "customer.subscription.updated",
+          amountCents: 0,
+          status: sub.status ?? "updated",
+        })
+      ) {
+        return false;
+      }
+
+      const periodEndIso = subscriptionPeriodEndIso(sub);
+      const patch: Partial<typeof clientMemberships.$inferInsert> = {
+        stripeStatus: sub.status ?? null,
+      };
+
+      const isPaused = Boolean(
+        sub.pause_collection &&
+          (sub.pause_collection.behavior || sub.pause_collection.resumes_at != null),
+      );
+
+      if (sub.status === "canceled") {
+        patch.status = "cancelled";
+        patch.endedAt = cm.endedAt ?? new Date();
+      } else if (sub.cancel_at_period_end) {
+        patch.status = "ending";
+        patch.endDate = periodEndIso ?? cm.endDate;
+      } else if (isPaused) {
+        patch.status = "frozen";
+        const resumesIso = unixSecToDublinIso(sub.pause_collection?.resumes_at);
+        if (resumesIso) patch.nextBillingDate = resumesIso;
+      } else if (sub.status === "active" || sub.status === "trialing") {
+        if (cm.status === "frozen" || cm.status === "ending") {
+          patch.status = "active";
+          patch.endDate = null;
+          patch.endedAt = null;
+        }
+        if (periodEndIso) {
+          patch.nextBillingDate = periodEndIso;
+        }
+      }
+
+      tx.update(clientMemberships).set(patch).where(eq(clientMemberships.id, cm.id)).run();
+      return true;
+    });
+
+    if (!claimed) return { status: "duplicate" };
+    return { status: "processed", clientMembershipId: cm.id };
+  });
+}
+
+export async function handleMembershipSubscriptionDeleted(
+  tenantId: number,
+  sub: StripeSubscription,
+  eventId: string,
+): Promise<WebhookOutcome> {
+  if (!sub.id) return { status: "ignored" };
+
+  return runWithTenant(tenantId, () => {
+    const cm = db
+      .select()
+      .from(clientMemberships)
+      .where(eq(clientMemberships.stripeSubscriptionId, sub.id))
+      .get();
+    if (!cm) return { status: "ignored" };
+
+    const claimed = db.transaction((tx) => {
+      if (
+        !claimBillingEvent(tx, {
+          stripeEventId: eventId,
+          clientMembershipId: cm.id,
+          eventType: "customer.subscription.deleted",
+          amountCents: 0,
+          status: "canceled",
+        })
+      ) {
+        return false;
+      }
+
+      tx.update(clientMemberships)
+        .set({
+          status: "cancelled",
+          stripeStatus: "canceled",
+          endedAt: cm.endedAt ?? new Date(),
+        })
+        .where(eq(clientMemberships.id, cm.id))
+        .run();
+      return true;
+    });
+
+    if (!claimed) return { status: "duplicate" };
+    return { status: "processed", clientMembershipId: cm.id };
+  });
+}

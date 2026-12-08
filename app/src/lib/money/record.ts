@@ -121,7 +121,16 @@ export type MoneyEvent =
   /** A gift voucher sold at the desk. No payment row: the sale is read from gift_vouchers (lib/money/received.ts). */
   | { kind: "desk_voucher_sale"; voucherId: number; code: string; purchaserName: string }
   /** A gift voucher bought online. No payment row: the sale is read from voucher_orders. */
-  | { kind: "online_voucher_sale"; orderId: number; voucherId: number; buyerName: string; recipientName: string; title: string };
+  | { kind: "online_voucher_sale"; orderId: number; voucherId: number; buyerName: string; recipientName: string; title: string }
+  /** A recurring gym membership renewal collected on Stripe Connect (lib/stripe/memberships.ts). */
+  | {
+      kind: "membership_renewal";
+      clientId: number;
+      clientMembershipId: number;
+      membershipName: string;
+      amountCents: number;
+      stripeInvoiceId: string;
+    };
 
 /**
  * What the caller does once the money is written and before what follows it:
@@ -275,6 +284,17 @@ function writeRows(event: MoneyEvent): number[] {
       case "desk_voucher_sale":
       case "online_voucher_sale":
         return [];
+      case "membership_renewal":
+        return [
+          insertRow(tx, event.clientId, {
+            appointmentId: null,
+            packageId: null,
+            voucherId: null,
+            amountEur: event.amountCents / 100,
+            paymentMethod: "card",
+            notes: `Membership: ${event.membershipName} (Stripe ${event.stripeInvoiceId})`,
+          }),
+        ];
     }
   });
 }
@@ -295,7 +315,12 @@ function receiptSources(event: MoneyEvent, paymentIds: number[]): ReceiptSource[
 }
 
 /** Emailed at once. A booking's waits for the appointment to be completed; an online sale's rides on its confirmation. */
-const EMAIL_AT_ONCE: ReadonlySet<MoneyEvent["kind"]> = new Set(["payment", "package_sale", "desk_voucher_sale"]);
+const EMAIL_AT_ONCE: ReadonlySet<MoneyEvent["kind"]> = new Set([
+  "payment",
+  "package_sale",
+  "desk_voucher_sale",
+  "membership_renewal",
+]);
 /** Moves the client's lead card (won, then repeat customer). A voucher sale is the buyer's gift, not their own purchase. */
 const MOVES_LEAD: ReadonlySet<MoneyEvent["kind"]> = new Set(["payment", "package_sale", "booking", "online_order"]);
 
@@ -322,6 +347,16 @@ function activityFor(event: MoneyEvent): { type: string; message: string; meta: 
         type: "voucher_sale",
         message: `${event.buyerName} bought a gift voucher online for ${event.recipientName} (${event.title})`,
         meta: { orderId: event.orderId, voucherId: event.voucherId },
+      };
+    case "membership_renewal":
+      return {
+        type: "membership.renewed",
+        message: `Membership paid: ${event.membershipName} (${formatEur(event.amountCents)})`,
+        meta: {
+          clientMembershipId: event.clientMembershipId,
+          clientId: event.clientId,
+          stripeInvoiceId: event.stripeInvoiceId,
+        },
       };
     // A payment logged by Adonis and a booking's money have no entry of their own (a booking logs its own).
     case "payment":

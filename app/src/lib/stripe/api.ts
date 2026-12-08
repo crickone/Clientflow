@@ -62,9 +62,10 @@ async function call<T>(
   if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
   let target = url;
   if (method === "GET" && body) target += `${url.includes("?") ? "&" : "?"}${body}`;
-  if (method !== "GET") headers["Content-Type"] = "application/x-www-form-urlencoded";
+  const hasBody = method !== "GET" && (method === "POST" || body.length > 0);
+  if (hasBody) headers["Content-Type"] = "application/x-www-form-urlencoded";
   try {
-    const res = await fetch(target, { method, headers, body: method === "GET" ? undefined : body, cache: "no-store", signal: AbortSignal.timeout(20000) });
+    const res = await fetch(target, { method, headers, body: hasBody ? body : undefined, cache: "no-store", signal: AbortSignal.timeout(20000) });
     const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (!res.ok) {
       const err = (json?.error ?? null) as { message?: string } | string | null;
@@ -78,8 +79,12 @@ async function call<T>(
 }
 
 // STRIPE_API_BASE exists only to point local tests at a mock; production leaves it unset.
-const API = `${process.env.STRIPE_API_BASE || "https://api.stripe.com"}/v1`;
-const CONNECT = process.env.STRIPE_CONNECT_BASE || "https://connect.stripe.com";
+function apiBase(): string {
+  return `${process.env.STRIPE_API_BASE || "https://api.stripe.com"}/v1`;
+}
+function connectBase(): string {
+  return process.env.STRIPE_CONNECT_BASE || "https://connect.stripe.com";
+}
 
 /** Whether a business can attach a Stripe account it already has (OAuth), not only make a new one. */
 export function oauthConfigured(): boolean {
@@ -91,12 +96,12 @@ export function oauthAuthorizeUrl(state: string, redirectUri: string): string | 
   const clientId = stripeEnv("STRIPE_CONNECT_CLIENT_ID");
   if (!clientId) return null;
   const q = new URLSearchParams({ response_type: "code", client_id: clientId, scope: "read_write", state, redirect_uri: redirectUri, stripe_landing: "login" });
-  return `${CONNECT}/oauth/authorize?${q.toString()}`;
+  return `${connectBase()}/oauth/authorize?${q.toString()}`;
 }
 
 /** Swap the one-time code Stripe sends back for the connected account id. */
 export function exchangeOAuthCode(code: string): Promise<StripeResult<{ stripe_user_id: string; livemode: boolean }>> {
-  return call(`${CONNECT}/oauth/token`, { method: "POST", params: { grant_type: "authorization_code", code } });
+  return call(`${connectBase()}/oauth/token`, { method: "POST", params: { grant_type: "authorization_code", code } });
 }
 
 /**
@@ -123,12 +128,12 @@ export function accountCreateParams(input: { email: string | null; businessName:
 
 /** A new connected account for one business. The idempotency key stops a double click making two. */
 export function createConnectedAccount(params: Record<string, unknown>, idempotencyKey: string): Promise<StripeResult<StripeAccount>> {
-  return call(`${API}/accounts`, { method: "POST", params, idempotencyKey });
+  return call(`${apiBase()}/accounts`, { method: "POST", params, idempotencyKey });
 }
 
 /** A one-time link to Stripe's own onboarding for that account. It expires in minutes; refreshUrl makes a new one. */
 export function createAccountLink(accountId: string, refreshUrl: string, returnUrl: string): Promise<StripeResult<{ url: string; expires_at: number }>> {
-  return call(`${API}/account_links`, { method: "POST", params: { account: accountId, refresh_url: refreshUrl, return_url: returnUrl, type: "account_onboarding" } });
+  return call(`${apiBase()}/account_links`, { method: "POST", params: { account: accountId, refresh_url: refreshUrl, return_url: returnUrl, type: "account_onboarding" } });
 }
 
 export interface StripeAccount {
@@ -142,12 +147,50 @@ export interface StripeAccount {
 }
 
 export function getAccount(accountId: string): Promise<StripeResult<StripeAccount>> {
-  return call(`${API}/accounts/${encodeURIComponent(accountId)}`);
+  return call(`${apiBase()}/accounts/${encodeURIComponent(accountId)}`);
+}
+
+export interface StripeCustomer {
+  id: string;
+  email?: string | null;
+  name?: string | null;
+  phone?: string | null;
+  metadata?: Record<string, string>;
+}
+
+export interface StripeSubscription {
+  id: string;
+  customer?: string | { id: string } | null;
+  status?: string;
+  cancel_at_period_end?: boolean;
+  cancel_at?: number | null;
+  current_period_end?: number | null;
+  trial_end?: number | null;
+  pause_collection?: { behavior?: string; resumes_at?: number | null } | null;
+  metadata?: Record<string, string>;
+  items?: { data?: Array<{ current_period_end?: number | null; price?: { id?: string } }> };
+}
+
+export interface StripeInvoice {
+  id: string;
+  customer?: string | null;
+  subscription?: string | null;
+  amount_paid?: number | null;
+  amount_due?: number | null;
+  currency?: string | null;
+  status?: string | null;
+  billing_reason?: string | null;
+  period_end?: number | null;
+  lines?: { data?: Array<{ period?: { end?: number | null } }> };
+  parent?: { subscription_details?: { subscription?: string | null; metadata?: Record<string, string> } } | null;
 }
 
 export interface CheckoutSession {
   id: string;
   url?: string | null;
+  mode?: string | null;
+  customer?: string | null;
+  subscription?: string | null;
   status?: "open" | "complete" | "expired";
   payment_status?: "paid" | "unpaid" | "no_payment_required";
   amount_total?: number | null;
@@ -161,13 +204,41 @@ export interface CheckoutSession {
 }
 
 export function createCheckoutSession(account: string, params: Record<string, unknown>, idempotencyKey: string): Promise<StripeResult<CheckoutSession>> {
-  return call(`${API}/checkout/sessions`, { method: "POST", params, account, idempotencyKey });
+  return call(`${apiBase()}/checkout/sessions`, { method: "POST", params, account, idempotencyKey });
 }
 
 export function getCheckoutSession(account: string, sessionId: string): Promise<StripeResult<CheckoutSession>> {
-  return call(`${API}/checkout/sessions/${encodeURIComponent(sessionId)}`, { account });
+  return call(`${apiBase()}/checkout/sessions/${encodeURIComponent(sessionId)}`, { account });
 }
 
 export function expireCheckoutSession(account: string, sessionId: string): Promise<StripeResult<CheckoutSession>> {
-  return call(`${API}/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, { method: "POST", account });
+  return call(`${apiBase()}/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, { method: "POST", account });
+}
+
+export function listCustomersByEmail(account: string, email: string): Promise<StripeResult<{ data: StripeCustomer[] }>> {
+  return call(`${apiBase()}/customers`, { method: "GET", params: { email, limit: 5 }, account });
+}
+
+export function createCustomer(account: string, params: Record<string, unknown>, idempotencyKey?: string): Promise<StripeResult<StripeCustomer>> {
+  return call(`${apiBase()}/customers`, { method: "POST", params, account, idempotencyKey });
+}
+
+export function getSubscription(account: string, subscriptionId: string): Promise<StripeResult<StripeSubscription>> {
+  return call(`${apiBase()}/subscriptions/${encodeURIComponent(subscriptionId)}`, { method: "GET", account });
+}
+
+export function createSubscription(account: string, params: Record<string, unknown>, idempotencyKey?: string): Promise<StripeResult<StripeSubscription>> {
+  return call(`${apiBase()}/subscriptions`, { method: "POST", params, account, idempotencyKey });
+}
+
+export function updateSubscription(account: string, subscriptionId: string, params: Record<string, unknown>): Promise<StripeResult<StripeSubscription>> {
+  return call(`${apiBase()}/subscriptions/${encodeURIComponent(subscriptionId)}`, { method: "POST", params, account });
+}
+
+export function cancelSubscription(account: string, subscriptionId: string): Promise<StripeResult<StripeSubscription>> {
+  return call(`${apiBase()}/subscriptions/${encodeURIComponent(subscriptionId)}`, { method: "DELETE", account });
+}
+
+export function createBillingPortalSession(account: string, customerId: string, returnUrl: string): Promise<StripeResult<{ id: string; url: string }>> {
+  return call(`${apiBase()}/billing_portal/sessions`, { method: "POST", params: { customer: customerId, return_url: returnUrl }, account });
 }

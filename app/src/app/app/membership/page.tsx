@@ -10,6 +10,8 @@ import { Card, dayLabel, euros, PageTitle, SectionTitle } from "@/components/cli
 import { CancelMembership } from "@/components/clientapp/CancelMembership";
 import { businessContact } from "@/lib/agreements";
 import { pendingRequest } from "@/lib/cancellations";
+import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
+import { signMembershipSwitchToken } from "@/lib/stripe/memberships";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +27,7 @@ function membershipStatusMeta(status: "active" | "ending" | "frozen"): { label: 
 }
 
 export default async function ClientMembershipPage() {
-  const { clientId } = requireClientPage();
+  const { clientId, tenantId } = requireClientPage();
   const m = clientMembership(clientId);
   const notice = pendingRequest(clientId);
   const therapyBundles = db
@@ -36,6 +38,21 @@ export default async function ClientMembershipPage() {
   const creditPackages = listClientGymPackages(clientId).filter((p) => p.status === "active");
   const hasPackages = therapyBundles.length > 0 || creditPackages.length > 0;
   const statusMeta = m ? membershipStatusMeta(m.status) : null;
+
+  const stripeReady = canTakePayments(getStripeConnection(tenantId));
+  const onStripe = Boolean(
+    m?.stripeSubscriptionId && (m.stripeStatus === "active" || m.stripeStatus === "trialing"),
+  );
+  const isPastDue = m?.stripeStatus === "past_due";
+  const needsCardSetup = Boolean(
+    m && (m.status === "active" || m.status === "frozen") && !m.stripeSubscriptionId && stripeReady,
+  );
+  const switchToken =
+    needsCardSetup && m ? signMembershipSwitchToken(tenantId, m.id) : null;
+  const nextBillingFormatted =
+    m?.nextBillingDate
+      ? dayLabel(m.nextBillingDate, { day: "numeric", month: "long", year: "numeric" })
+      : null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -91,7 +108,63 @@ export default async function ClientMembershipPage() {
                 />
               </>
             )}
+            {onStripe && (
+              <>
+                <div style={{ height: 1, background: "var(--hairline)", margin: "10px 0" }} />
+                <Row label="Automatic renewal" value="Card on file" />
+              </>
+            )}
           </Card>
+
+          {isPastDue && (
+            <Card
+              style={{
+                borderColor: "rgba(251, 191, 36, 0.35)",
+                background: "rgba(251, 191, 36, 0.08)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
+              <div style={{ fontSize: 14, fontWeight: 600, color: "#fbbf24" }}>
+                Payment card needs attention
+              </div>
+              <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                Your latest automatic membership renewal could not be taken. Please contact {businessContact().name} to update your payment card and keep your plan active.
+              </div>
+            </Card>
+          )}
+
+          {!isPastDue && needsCardSetup && switchToken && (
+            <Card style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
+                Confirm your card for automatic renewals
+              </div>
+              <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.55 }}>
+                {nextBillingFormatted
+                  ? `No payment is taken today. Your card is saved securely with Stripe and your next payment of ${euros(m.priceCents)} stays scheduled for ${nextBillingFormatted}.`
+                  : "Confirm your card securely with Stripe so your renewals run automatically."}
+              </div>
+              <a
+                href={`/m/${encodeURIComponent(switchToken)}`}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: "11px 16px",
+                  borderRadius: "var(--radius)",
+                  background: "var(--accent)",
+                  color: "var(--accent-contrast)",
+                  fontSize: 13.5,
+                  fontWeight: 600,
+                  textDecoration: "none",
+                  marginTop: 2,
+                }}
+              >
+                Set up card on Stripe
+              </a>
+            </Card>
+          )}
 
           {m.status !== "ending" && (
             <CancelMembership

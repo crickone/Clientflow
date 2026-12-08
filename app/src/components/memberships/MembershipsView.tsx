@@ -8,10 +8,12 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   CreditCard,
   Laptop,
   Mail,
   Plus,
+  Send,
   Trash2,
   UserPlus,
 } from "lucide-react";
@@ -37,8 +39,11 @@ import type { PurchasedDetail } from "@/lib/memberships";
 import {
   assignMembershipAction,
   createMembershipAction,
+  createMembershipSwitchLinkAction,
   deleteMembershipAction,
+  emailMembershipSwitchLinkAction,
   getPurchasedDetailAction,
+  sendBulkMembershipSwitchEmailsAction,
   setClientMembershipStatusAction,
   updateMembershipAction,
 } from "@/app/memberships/actions";
@@ -77,6 +82,7 @@ interface PurchasedItem {
   id: number;
   clientId: number;
   clientName: string;
+  clientEmail?: string | null;
   membershipId: number | null;
   membershipName: string;
   priceCents: number;
@@ -133,6 +139,31 @@ const STATUS_TABS = [
   { key: "cancelled", label: "Cancelled" },
 ] as const;
 
+const BILLING_FILTERS = [
+  { key: "all", label: "All billing" },
+  { key: "needs_card", label: "Needs card" },
+  { key: "on_stripe", label: "On Stripe" },
+] as const;
+
+type BillingFilter = (typeof BILLING_FILTERS)[number]["key"];
+
+function isOnActiveStripe(r: {
+  stripeSubscriptionId: string | null;
+  stripeStatus: string | null;
+}): boolean {
+  return Boolean(
+    r.stripeSubscriptionId &&
+      (r.stripeStatus === "active" || r.stripeStatus === "trialing"),
+  );
+}
+
+function isNeedsCard(r: {
+  status: string;
+  stripeSubscriptionId: string | null;
+}): boolean {
+  return (r.status === "active" || r.status === "frozen") && !r.stripeSubscriptionId;
+}
+
 const VISIBILITY_OPTIONS: { value: ProductVisibility; label: string; hint: string }[] = [
   { value: "public", label: "Public", hint: "Visible on your public booking page and storefront." },
   { value: "all", label: "All clients", hint: "Visible to logged-in clients in the member app." },
@@ -149,11 +180,15 @@ export function MembershipsView({
   purchased,
   clients,
   today,
+  stripeConnected = false,
+  isAdmin = false,
 }: {
   catalog: CatalogItem[];
   purchased: PurchasedItem[];
   clients: ClientLite[];
   today: string;
+  stripeConnected?: boolean;
+  isAdmin?: boolean;
 }) {
   const router = useRouter();
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -161,6 +196,9 @@ export function MembershipsView({
   const [assignOpen, setAssignOpen] = useState(false);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<string>("all");
+  const [billingFilter, setBillingFilter] = useState<BillingFilter>("all");
+  const [confirmBulk, setConfirmBulk] = useState(false);
+  const [bulkPending, startBulk] = useTransition();
   const [detail, setDetail] = useState<PurchasedDetail | null>(null);
   const [, startDetail] = useTransition();
 
@@ -170,6 +208,23 @@ export function MembershipsView({
       if (d) setDetail(d);
       else toast.error("Could not load membership details.");
     });
+
+  const migrationStats = useMemo(() => {
+    const live = purchased.filter((r) => r.status === "active" || r.status === "frozen");
+    const onStripe = live.filter(isOnActiveStripe).length;
+    const needsCardRows = live.filter(isNeedsCard);
+    const pastDue = live.filter((r) => r.stripeStatus === "past_due").length;
+    const eligibleEmailIds = needsCardRows
+      .filter((r) => Boolean(r.clientEmail && r.clientEmail.trim()))
+      .map((r) => r.id);
+    return {
+      totalLive: live.length,
+      onStripe,
+      needsCard: needsCardRows.length,
+      pastDue,
+      eligibleEmailIds,
+    };
+  }, [purchased]);
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = {
@@ -190,12 +245,33 @@ export function MembershipsView({
     const query = q.trim().toLowerCase();
     return purchased
       .filter((r) => (status === "all" ? true : r.status === status))
+      .filter((r) => {
+        if (billingFilter === "needs_card") return isNeedsCard(r);
+        if (billingFilter === "on_stripe") return isOnActiveStripe(r);
+        return true;
+      })
       .filter((r) =>
         query
           ? r.clientName.toLowerCase().includes(query) || r.membershipName.toLowerCase().includes(query)
           : true,
       );
-  }, [purchased, q, status]);
+  }, [purchased, q, status, billingFilter]);
+
+  const sendBulkEmails = () =>
+    startBulk(async () => {
+      const batch = migrationStats.eligibleEmailIds.slice(0, 100);
+      const res = await sendBulkMembershipSwitchEmailsAction(batch);
+      setConfirmBulk(false);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      const parts = [`${res.sent} sent`];
+      if (res.skipped > 0) parts.push(`${res.skipped} skipped`);
+      if (res.failed > 0) parts.push(`${res.failed} failed`);
+      toast.success(`Card-setup emails: ${parts.join(", ")}.`);
+      router.refresh();
+    });
 
   const openCreate = () => {
     setEditing(null);
@@ -308,30 +384,131 @@ export function MembershipsView({
           </div>
         </div>
 
-        {/* status filter tabs */}
-        <div style={tabBar} role="tablist" aria-label="Filter memberships by status">
-          {STATUS_TABS.map((tab) => {
-            const activeTab = status === tab.key;
-            const count = statusCounts[tab.key] ?? 0;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={activeTab}
-                onClick={() => setStatus(tab.key)}
+        {/* billing migration status bar */}
+        {migrationStats.totalLive > 0 && (
+          <div style={migrationBar}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.07em", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
+                  Billing migration
+                </div>
+                <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>
+                  {migrationStats.onStripe} of {migrationStats.totalLive} active/frozen members on Adonis Stripe
+                  <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>
+                    {" · "}
+                    {migrationStats.needsCard} needing card setup
+                    {migrationStats.pastDue > 0 ? ` · ${migrationStats.pastDue} past due` : ""}
+                  </span>
+                </div>
+              </div>
+              {stripeConnected && isAdmin && migrationStats.eligibleEmailIds.length > 0 && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  {confirmBulk ? (
+                    <>
+                      <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                        Email {Math.min(100, migrationStats.eligibleEmailIds.length)} eligible members?
+                      </span>
+                      <Button size="sm" variant="ghost" disabled={bulkPending} onClick={() => setConfirmBulk(false)}>
+                        Cancel
+                      </Button>
+                      <Button size="sm" disabled={bulkPending} onClick={sendBulkEmails}>
+                        <Send size={13} />
+                        {bulkPending ? "Sending..." : "Confirm send"}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button size="sm" variant="outline" onClick={() => setConfirmBulk(true)}>
+                      <Mail size={13} />
+                      Email card-setup links ({Math.min(100, migrationStats.eligibleEmailIds.length)})
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div
+              style={{
+                height: 4,
+                borderRadius: 999,
+                background: "var(--surface-2)",
+                overflow: "hidden",
+              }}
+            >
+              <div
                 style={{
-                  ...tabBtn,
-                  background: activeTab ? "var(--accent-soft)" : "transparent",
-                  color: activeTab ? "var(--accent-ink)" : "var(--text-secondary)",
-                  borderColor: activeTab ? "var(--accent)" : "var(--hairline)",
+                  height: "100%",
+                  width: `${Math.round((migrationStats.onStripe / Math.max(1, migrationStats.totalLive)) * 100)}%`,
+                  background: "var(--accent)",
+                  transition: "width 0.25s ease",
                 }}
-              >
-                <span>{tab.label}</span>
-                <span style={{ fontSize: 11, opacity: 0.78 }}>{count}</span>
-              </button>
-            );
-          })}
+              />
+            </div>
+
+            {!stripeConnected && (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", paddingTop: 2 }}>
+                <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  Connect Stripe in Settings &gt; Integrations &gt; Stripe to send card-setup links and collect recurring renewals.
+                </span>
+                <Link
+                  href="/settings/integrations/stripe"
+                  style={{ fontSize: 12.5, fontWeight: 500, color: "var(--accent-ink)", textDecoration: "none" }}
+                >
+                  Open Stripe settings
+                </Link>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* status & billing filter tabs */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+          <div style={{ ...tabBar, marginBottom: 0 }} role="tablist" aria-label="Filter memberships by status">
+            {STATUS_TABS.map((tab) => {
+              const activeTab = status === tab.key;
+              const count = statusCounts[tab.key] ?? 0;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab}
+                  onClick={() => setStatus(tab.key)}
+                  style={{
+                    ...tabBtn,
+                    background: activeTab ? "var(--accent-soft)" : "transparent",
+                    color: activeTab ? "var(--accent-ink)" : "var(--text-secondary)",
+                    borderColor: activeTab ? "var(--accent)" : "var(--hairline)",
+                  }}
+                >
+                  <span>{tab.label}</span>
+                  <span style={{ fontSize: 11, opacity: 0.78 }}>{count}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div style={{ ...tabBar, marginBottom: 0 }} role="tablist" aria-label="Filter memberships by billing state">
+            {BILLING_FILTERS.map((f) => {
+              const activeBilling = billingFilter === f.key;
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeBilling}
+                  onClick={() => setBillingFilter(f.key)}
+                  style={{
+                    ...tabBtn,
+                    background: activeBilling ? "var(--accent-soft)" : "transparent",
+                    color: activeBilling ? "var(--accent-ink)" : "var(--text-secondary)",
+                    borderColor: activeBilling ? "var(--accent)" : "var(--hairline)",
+                  }}
+                >
+                  <span>{f.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius)", overflow: "hidden" }}>
@@ -383,6 +560,7 @@ export function MembershipsView({
       <PurchasedDetailSheet
         detail={detail}
         today={today}
+        stripeConnected={stripeConnected}
         onClose={() => setDetail(null)}
         onReload={(id) => {
           openDetail(id);
@@ -432,8 +610,13 @@ function PurchasedRow({
         </Link>
       </div>
       <div style={clip}>{r.membershipName}</div>
-      <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <StatusBadge status={r.status} />
+        <BillingBadge
+          status={r.status}
+          stripeSubscriptionId={r.stripeSubscriptionId}
+          stripeStatus={r.stripeStatus}
+        />
       </div>
       <div style={{ color: "var(--text-secondary)", fontSize: 12.5 }}>{fmtDate(r.startDate)}</div>
       <div style={{ color: "var(--text-secondary)", fontSize: 12.5 }}>{billingCell}</div>
@@ -457,15 +640,19 @@ function PurchasedRow({
 function PurchasedDetailSheet({
   detail,
   today,
+  stripeConnected,
   onClose,
   onReload,
 }: {
   detail: PurchasedDetail | null;
   today: string;
+  stripeConnected: boolean;
   onClose: () => void;
   onReload: (id: number) => void;
 }) {
   const [pending, start] = useTransition();
+  const [linkPending, startLink] = useTransition();
+  const [emailPending, startEmail] = useTransition();
   const [mode, setMode] = useState<"none" | "freeze" | "ending">("none");
   const [actionDate, setActionDate] = useState("");
   const [actionNotes, setActionNotes] = useState("");
@@ -508,6 +695,35 @@ function PurchasedDetailSheet({
     setActionNotes(d.notes ?? "");
     setMode("ending");
   };
+
+  const canSetupCard =
+    (d.status === "active" || d.status === "frozen") && !isOnActiveStripe(d);
+
+  const copyCardSetupLink = () =>
+    startLink(async () => {
+      const res = await createMembershipSwitchLinkAction(d.id);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(res.url);
+        toast.success("Card-setup link copied.");
+      } catch {
+        toast.info(res.url);
+      }
+    });
+
+  const emailCardSetupLink = () =>
+    startEmail(async () => {
+      const res = await emailMembershipSwitchLinkAction(d.id);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`Card-setup email sent to ${d.clientEmail}.`);
+      onReload(d.id);
+    });
 
   const creditBoxes = d.unlimitedSessions ? 0 : Math.max(d.sessionsQuantity, d.sessionsUsed);
   const over = d.sessionsUsed - d.sessionsQuantity;
@@ -563,19 +779,62 @@ function PurchasedDetailSheet({
               </div>
               <div style={{ textAlign: "right" }}>
                 <div style={detailLabel}>Payment type</div>
-                <div style={{ fontSize: 13, marginTop: 3, display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <div style={{ fontSize: 13, marginTop: 3, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
                   {d.stripeSubscriptionId ? (
                     <>
-                      <CreditCard size={13} /> Stripe{d.stripeStatus ? ` (${d.stripeStatus})` : ""}
+                      <CreditCard size={13} /> Stripe
                     </>
                   ) : (
                     <>
-                      <Laptop size={13} /> Assigned manually
+                      <Laptop size={13} /> Legacy / manual
                     </>
                   )}
+                  <BillingBadge
+                    status={d.status}
+                    stripeSubscriptionId={d.stripeSubscriptionId}
+                    stripeStatus={d.stripeStatus}
+                  />
                 </div>
               </div>
             </div>
+
+            {canSetupCard && (
+              <div style={inlinePanel}>
+                <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
+                  Stripe recurring billing
+                </div>
+                <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.45 }}>
+                  Send a secure Stripe card-setup link. No payment is taken today; the first renewal stays anchored to the member&apos;s next billing date.
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <Button size="sm" variant="outline" disabled={linkPending} onClick={copyCardSetupLink}>
+                    <Copy size={13} />
+                    {linkPending ? "Creating link..." : "Copy card-setup link"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={emailPending || !stripeConnected || !d.clientEmail}
+                    onClick={emailCardSetupLink}
+                  >
+                    <Mail size={13} />
+                    {emailPending ? "Sending..." : "Email card-setup link"}
+                  </Button>
+                </div>
+                {!stripeConnected ? (
+                  <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+                    Connect Stripe in{" "}
+                    <Link href="/settings/integrations/stripe" style={{ color: "var(--accent-ink)" }}>
+                      Settings &gt; Integrations &gt; Stripe
+                    </Link>{" "}
+                    to email card-setup links.
+                  </div>
+                ) : !d.clientEmail ? (
+                  <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+                    Add an email address on this client&apos;s profile to send them a card-setup email.
+                  </div>
+                ) : null}
+              </div>
+            )}
 
             {d.notes && (
               <div>
@@ -1610,6 +1869,30 @@ function StatusBadge({ status }: { status: string }) {
   return <Badge tone={m.tone}>{m.label}</Badge>;
 }
 
+function BillingBadge({
+  status,
+  stripeSubscriptionId,
+  stripeStatus,
+}: {
+  status: string;
+  stripeSubscriptionId: string | null;
+  stripeStatus: string | null;
+}) {
+  if (stripeStatus === "past_due") {
+    return <Badge tone="red">Past due</Badge>;
+  }
+  if (stripeSubscriptionId && (stripeStatus === "active" || stripeStatus === "trialing")) {
+    return <Badge tone="green">On Stripe</Badge>;
+  }
+  if (stripeStatus === "pending_setup") {
+    return <Badge tone="amber">Setup pending</Badge>;
+  }
+  if (!stripeSubscriptionId && (status === "active" || status === "frozen")) {
+    return <Badge tone="neutral">Legacy billing</Badge>;
+  }
+  return null;
+}
+
 function initials(name: string) {
   const [a, b = ""] = name.trim().split(/\s+/);
   return initialsOf(a ?? "", b) || "?";
@@ -1693,6 +1976,16 @@ const dayCell: React.CSSProperties = {
   alignItems: "center",
   justifyContent: "center",
 };
+const migrationBar: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 10,
+  padding: "14px 16px",
+  marginBottom: 14,
+  borderRadius: "var(--radius)",
+  border: "1px solid var(--hairline)",
+  background: "var(--surface-1)",
+};
 const tabBar: React.CSSProperties = {
   display: "flex",
   gap: 6,
@@ -1731,7 +2024,7 @@ const card: React.CSSProperties = {
 };
 const row: React.CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "1.5fr 1.5fr 0.9fr 0.9fr 1fr 0.9fr",
+  gridTemplateColumns: "1.4fr 1.4fr 1.35fr 0.8fr 1fr 0.8fr",
   gap: 10,
   padding: "11px 16px",
   borderBottom: "1px solid var(--hairline)",

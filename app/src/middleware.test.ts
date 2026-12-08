@@ -140,6 +140,29 @@ async function main() {
     );
     assert.equal(staff.headers.get("location"), "https://app.adonisagent.ie/login", "/api/outreach/campaigns: still needs a session");
   }
+  {
+    // Membership card-setup links (/m/<token>) are public and self-authorizing
+    // on the app host, mapped domains, and Worker-proxied client domains.
+    for (const host of ["app.adonisagent.ie", "www.example-client.ie"]) {
+      const res = middleware(
+        new NextRequest(`https://${host}/m/sometoken`, { headers: { host } }),
+      );
+      assert.equal(res.headers.get("location"), null, `${host} /m/sometoken: reachable without a session`);
+      assert.equal(res.headers.get("x-middleware-rewrite"), null, `${host} /m/sometoken: not rewritten into site`);
+    }
+    const proxied = middleware(
+      new NextRequest(`${railway}/m/sometoken`, {
+        headers: {
+          host: "clientflow-production-ee94.up.railway.app",
+          "x-adonis-site-host": "www.inspirehealthandfitness.ie",
+          "x-adonis-proxy-key": "a-test-secret-of-some-length",
+        },
+      }),
+    );
+    assert.equal(proxied.headers.get("location"), null, "proxied /m/sometoken: reachable without a session");
+    assert.equal(proxied.headers.get("x-middleware-rewrite"), null, "proxied /m/sometoken: not rewritten into site");
+    assert.equal(proxied.headers.get("x-middleware-request-x-adonis-site-host"), "www.inspirehealthandfitness.ie", "proxied /m/sometoken: verified domain passed through");
+  }
   console.log("middleware: mapped-domain rewrite and public-route checks passed.");
 }
 

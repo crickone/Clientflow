@@ -71,7 +71,7 @@ const PROXY_SECRET = process.env.SITES_PROXY_SECRET;
  */
 function adminScriptPolicy(req: NextRequest): string | null {
   const p = req.nextUrl.pathname;
-  if (/^\/(site|site-media|library-media|sites|f|u|api|_next)(\/|$)/.test(p)) return null;
+  if (/^\/(site|site-media|library-media|sites|f|u|m|api|_next)(\/|$)/.test(p)) return null;
   if (req.headers.get(PROXY_KEY_HEADER)) return null; // a client domain through the Worker
   const host = (req.headers.get("host") || "").split(":")[0].toLowerCase();
   if (SITE_HOSTS[host]) return null;
@@ -148,6 +148,7 @@ function handle(req: NextRequest, scriptPolicy: string | null) {
     !pathname.startsWith("/_next") &&
     !pathname.startsWith("/f/") && // public form share links must resolve on a client's own mapped domain too
     !pathname.startsWith("/u/") && // public unsubscribe links must resolve on a client's own mapped domain too
+    !pathname.startsWith("/m/") && // public membership card-setup links must resolve on a client's own mapped domain too
     pathname !== "/sitemap.xml" &&
     pathname !== "/robots.txt"
   ) {
@@ -203,6 +204,12 @@ function handle(req: NextRequest, scriptPolicy: string | null) {
   // there's no session/cookie to check here at all. Same treatment as the
   // public form share links above.
   if (pathname.startsWith("/u/")) {
+    return pass();
+  }
+
+  // Public membership card-setup links (`/m/<token>`) -- unauthenticated,
+  // self-authorizing via HMAC-signed token (lib/stripe/memberships.ts).
+  if (pathname.startsWith("/m/")) {
     return pass();
   }
 

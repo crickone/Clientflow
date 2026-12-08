@@ -317,6 +317,38 @@ function paymentWrite(text: string): string | null {
       assert.equal(lastActivity("voucher_sale")!.message, "Sample Buyer bought a gift voucher online for A Friend (€75 gift voucher)");
     }
 
+    // ── A recurring gym membership renewal (Stripe Connect invoice.paid) ────
+    {
+      const { client, lead } = person();
+      const stageBefore = stage(lead!.id);
+      const r = ok(
+        await record({
+          kind: "membership_renewal",
+          clientId: client.id,
+          clientMembershipId: 91,
+          membershipName: "12 Sessions / 4 Weeks",
+          amountCents: 16500,
+          stripeInvoiceId: "in_renew_test_1",
+        }),
+      );
+      assert.deepEqual(
+        rows(client.id),
+        [["card", 165, "Membership: 12 Sessions / 4 Weeks (Stripe in_renew_test_1)", null, null, null]],
+        "one card row for the membership renewal",
+      );
+      assert.equal(r.receipts.length, 1, "its receipt is issued");
+      assert.equal(await r.emailing, 1, "and emailed at once");
+      assert.equal(sent.at(-1), client.email);
+      const act = lastActivity("membership.renewed")!;
+      assert.equal(act.message, "Membership paid: 12 Sessions / 4 Weeks (€165)");
+      assert.deepEqual(JSON.parse(act.meta!), {
+        clientMembershipId: 91,
+        clientId: client.id,
+        stripeInvoiceId: "in_renew_test_1",
+      });
+      assert.equal(stage(lead!.id), stageBefore, "recurring renewal leaves lead pipeline stage untouched");
+    }
+
     // ── A cancelled booking takes its money back ────────────────────────────
     {
       const { client } = person(false);
