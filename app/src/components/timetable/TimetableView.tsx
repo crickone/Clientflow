@@ -10,6 +10,7 @@ import {
   Pencil,
   Plus,
   Repeat,
+  SlidersHorizontal,
   Trash2,
   User,
   UserPlus,
@@ -29,11 +30,17 @@ import { classSessionHref, dayClassRowStates, dublinHHMM } from "@/lib/classes/c
 import type { TimetableMode } from "@/lib/classes/timetableUrl";
 import { initialsOf } from "@/lib/utils";
 import {
+  DEFAULT_GYM_BOOKING_RULES,
+  formatCutoffDuration,
+  type GymBookingRules,
+} from "@/lib/timetableRulesModel";
+import {
   bookAction,
   cancelSessionAction,
   createClassAction,
   deleteSessionAction,
   markAttendanceAction,
+  saveBookingRulesAction,
   unbookAction,
   updateSessionAction,
 } from "@/app/timetable/actions";
@@ -61,6 +68,9 @@ export interface ClientSession {
   instructor: string | null;
   visibility: string;
   status: string;
+  requiresCredit: boolean;
+  bookingCutoffMinutes: number | null;
+  cancelCutoffMinutes: number | null;
   attendees: Attendee[];
   filled: number;
 }
@@ -147,6 +157,7 @@ export function TimetableView({
   sessions,
   clients,
   initialSessionId = null,
+  bookingRules = DEFAULT_GYM_BOOKING_RULES,
 }: {
   /** Monday of the loaded week. */
   weekStart: string;
@@ -163,9 +174,12 @@ export function TimetableView({
   clients: ClientLite[];
   /** From ?session=<id>: open that class's booking list on arrival. */
   initialSessionId?: number | null;
+  /** Tenant default booking/cancellation rules. */
+  bookingRules?: GymBookingRules;
 }) {
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [createDate, setCreateDate] = useState<string>(today);
   const [createTime, setCreateTime] = useState<string>("09:00");
   const [selectedId, setSelectedId] = useState<number | null>(initialSessionId);
@@ -264,6 +278,7 @@ export function TimetableView({
       onNext={() => go({ view: "week", week: addDaysIso(weekStart, 7) })}
       onDay={() => go({ view: "day", day: dayIso })}
       onWeek={() => go({ view: "week", week: weekStart })}
+      onRules={() => setRulesOpen(true)}
       onAdd={() => openCreate(dayIso)}
     />
   );
@@ -276,6 +291,7 @@ export function TimetableView({
       onNext={() => go({ view: "day", day: addDaysIso(dayIso, 1) })}
       onDay={() => go({ view: "day", day: dayIso })}
       onWeek={() => go({ view: "week", week: weekStart })}
+      onRules={() => setRulesOpen(true)}
       onAdd={() => openCreate(dayIso)}
     />
   );
@@ -336,8 +352,19 @@ export function TimetableView({
         date={createDate}
         initialStart={createTime}
         weekStart={weekStart}
+        bookingRules={bookingRules}
         onCreated={() => {
           setCreateOpen(false);
+          router.refresh();
+        }}
+      />
+
+      <BookingRulesDialog
+        open={rulesOpen}
+        rules={bookingRules}
+        onClose={() => setRulesOpen(false)}
+        onSaved={() => {
+          setRulesOpen(false);
           router.refresh();
         }}
       />
@@ -352,6 +379,7 @@ export function TimetableView({
 
       <EditSessionDialog
         session={editing}
+        bookingRules={bookingRules}
         onClose={() => setEditing(null)}
         onSaved={() => {
           setEditing(null);
@@ -372,6 +400,7 @@ function Toolbar({
   onNext,
   onDay,
   onWeek,
+  onRules,
   onAdd,
 }: {
   view: "week" | "day";
@@ -381,6 +410,7 @@ function Toolbar({
   onNext: () => void;
   onDay: () => void;
   onWeek: () => void;
+  onRules: () => void;
   onAdd: () => void;
 }) {
   const unit = view === "day" ? "day" : "week";
@@ -408,6 +438,10 @@ function Toolbar({
           Week
         </button>
       </div>
+      <Button variant="outline" onClick={onRules}>
+        <SlidersHorizontal size={14} />
+        Booking rules
+      </Button>
       <Button className="tt-add" onClick={onAdd}>
         <Plus size={15} />
         Add class
@@ -639,6 +673,7 @@ function CreateDialog({
   date,
   initialStart,
   weekStart,
+  bookingRules,
   onCreated,
 }: {
   open: boolean;
@@ -646,6 +681,7 @@ function CreateDialog({
   date: string;
   initialStart: string;
   weekStart: string;
+  bookingRules: GymBookingRules;
   onCreated: () => void;
 }) {
   const [pending, start] = useTransition();
@@ -663,6 +699,9 @@ function CreateDialog({
   const [repeat, setRepeat] = useState(false);
   const [days, setDays] = useState<number[]>([]);
   const [endDate, setEndDate] = useState("");
+  const [requiresCredit, setRequiresCredit] = useState(true);
+  const [bookingCutoffInput, setBookingCutoffInput] = useState("");
+  const [cancelCutoffInput, setCancelCutoffInput] = useState("");
 
   // Re-seed the form each time the dialog is opened from a specific slot.
   const seedKey = `${date}T${initialStart}`;
@@ -682,6 +721,17 @@ function CreateDialog({
       toast.error("Give the session a name.");
       return;
     }
+    const bookingCutoffMinutes =
+      bookingCutoffInput.trim() === "" ? null : Number(bookingCutoffInput.trim());
+    const cancelCutoffMinutes =
+      cancelCutoffInput.trim() === "" ? null : Number(cancelCutoffInput.trim());
+    if (
+      (bookingCutoffMinutes !== null && (!Number.isFinite(bookingCutoffMinutes) || bookingCutoffMinutes < 0 || bookingCutoffMinutes > 2880)) ||
+      (cancelCutoffMinutes !== null && (!Number.isFinite(cancelCutoffMinutes) || cancelCutoffMinutes < 0 || cancelCutoffMinutes > 2880))
+    ) {
+      toast.error("Cutoffs must be between 0 and 2880 minutes.");
+      return;
+    }
     start(async () => {
       const res = await createClassAction({
         name,
@@ -692,6 +742,9 @@ function CreateDialog({
         location: location || null,
         instructor: instructor || null,
         visibility,
+        requiresCredit,
+        bookingCutoffMinutes,
+        cancelCutoffMinutes,
         startTime,
         durationMin,
         repeat,
@@ -706,6 +759,9 @@ function CreateDialog({
         setName("");
         setDescription("");
         setCategory("");
+        setRequiresCredit(true);
+        setBookingCutoffInput("");
+        setCancelCutoffInput("");
         onCreated();
       } else {
         toast.error(res.error);
@@ -845,6 +901,59 @@ function CreateDialog({
             </select>
           </div>
 
+          <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius)", padding: 14, display: "flex", flexDirection: "column", gap: 12 }}>
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={requiresCredit}
+                onChange={(e) => setRequiresCredit(e.target.checked)}
+                style={{ marginTop: 2 }}
+              />
+              <span>
+                <span style={{ display: "block", fontSize: 13, color: "var(--text-primary)", fontWeight: 500 }}>
+                  Requires session credit
+                </span>
+                <span style={{ display: "block", fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>
+                  Turn off for free member classes such as mobility or fitness testing.
+                </span>
+              </span>
+            </label>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div>
+                <Label htmlFor="ts-book-cutoff">Booking cutoff (minutes, optional)</Label>
+                <Input
+                  id="ts-book-cutoff"
+                  type="number"
+                  min={0}
+                  max={2880}
+                  value={bookingCutoffInput}
+                  onChange={(e) => setBookingCutoffInput(e.target.value)}
+                  placeholder={
+                    bookingRules.bookingCutoffEnabled
+                      ? `Default (${bookingRules.defaultBookingCutoffMinutes} min)`
+                      : "Default (off)"
+                  }
+                />
+              </div>
+              <div>
+                <Label htmlFor="ts-cancel-cutoff">Cancel cutoff (minutes, optional)</Label>
+                <Input
+                  id="ts-cancel-cutoff"
+                  type="number"
+                  min={0}
+                  max={2880}
+                  value={cancelCutoffInput}
+                  onChange={(e) => setCancelCutoffInput(e.target.value)}
+                  placeholder={
+                    bookingRules.cancelCutoffEnabled
+                      ? `Default (${bookingRules.defaultCancelCutoffMinutes} min)`
+                      : "Default (off)"
+                  }
+                />
+              </div>
+            </div>
+          </div>
+
           <div>
             <Label htmlFor="ts-desc" srOnly>Description</Label>
             <Textarea
@@ -972,6 +1081,7 @@ function SessionSheet({
                       <Repeat size={11} /> Repeats
                     </span>
                   )}
+                  {!session.requiresCredit && <span style={chip}>Free class</span>}
                   {cancelled && <span style={{ ...chip, color: "var(--accent-ink)" }}>Cancelled</span>}
                 </div>
                 <div
@@ -1042,6 +1152,21 @@ function SessionSheet({
                 {full ? " · Full" : ""}
               </span>
             </div>
+
+            {(session.bookingCutoffMinutes != null || session.cancelCutoffMinutes != null) && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+                {session.bookingCutoffMinutes != null && (
+                  <span style={chip}>
+                    Booking cutoff: {formatCutoffDuration(session.bookingCutoffMinutes)}
+                  </span>
+                )}
+                {session.cancelCutoffMinutes != null && (
+                  <span style={chip}>
+                    Cancel cutoff: {formatCutoffDuration(session.cancelCutoffMinutes)}
+                  </span>
+                )}
+              </div>
+            )}
 
             {session.description && (
               <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "12px 0 0" }}>
@@ -1178,10 +1303,12 @@ function SessionSheet({
 
 function EditSessionDialog({
   session,
+  bookingRules,
   onClose,
   onSaved,
 }: {
   session: ClientSession | null;
+  bookingRules: GymBookingRules;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -1197,8 +1324,14 @@ function EditSessionDialog({
   const [instructor, setInstructor] = useState("");
   const [visibility, setVisibility] = useState("public");
   const [color, setColor] = useState(SWATCHES[0]);
+  const [requiresCredit, setRequiresCredit] = useState(true);
+  const [bookingCutoffInput, setBookingCutoffInput] = useState("");
+  const [cancelCutoffInput, setCancelCutoffInput] = useState("");
 
   const [seededId, setSeededId] = useState<number | null>(null);
+  if (!session && seededId !== null) {
+    setSeededId(null);
+  }
   if (session && seededId !== session.id) {
     setSeededId(session.id);
     setName(session.name);
@@ -1212,6 +1345,9 @@ function EditSessionDialog({
     setInstructor(session.instructor ?? "");
     setVisibility(session.visibility);
     setColor(session.color);
+    setRequiresCredit(session.requiresCredit);
+    setBookingCutoffInput(session.bookingCutoffMinutes == null ? "" : String(session.bookingCutoffMinutes));
+    setCancelCutoffInput(session.cancelCutoffMinutes == null ? "" : String(session.cancelCutoffMinutes));
   }
 
   if (!session) return null;
@@ -1219,6 +1355,17 @@ function EditSessionDialog({
   const submit = () => {
     if (!name.trim()) {
       toast.error("Give the session a name.");
+      return;
+    }
+    const bookingCutoffMinutes =
+      bookingCutoffInput.trim() === "" ? null : Number(bookingCutoffInput.trim());
+    const cancelCutoffMinutes =
+      cancelCutoffInput.trim() === "" ? null : Number(cancelCutoffInput.trim());
+    if (
+      (bookingCutoffMinutes !== null && (!Number.isFinite(bookingCutoffMinutes) || bookingCutoffMinutes < 0 || bookingCutoffMinutes > 2880)) ||
+      (cancelCutoffMinutes !== null && (!Number.isFinite(cancelCutoffMinutes) || cancelCutoffMinutes < 0 || cancelCutoffMinutes > 2880))
+    ) {
+      toast.error("Cutoffs must be between 0 and 2880 minutes.");
       return;
     }
     start(async () => {
@@ -1231,6 +1378,9 @@ function EditSessionDialog({
         location: location || null,
         instructor: instructor || null,
         visibility,
+        requiresCredit,
+        bookingCutoffMinutes,
+        cancelCutoffMinutes,
         date: theDate,
         startTime,
         durationMin,
@@ -1321,6 +1471,58 @@ function EditSessionDialog({
               <option value="private">Just me (internal)</option>
             </select>
           </div>
+          <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius)", padding: 14, display: "flex", flexDirection: "column", gap: 12 }}>
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={requiresCredit}
+                onChange={(e) => setRequiresCredit(e.target.checked)}
+                style={{ marginTop: 2 }}
+              />
+              <span>
+                <span style={{ display: "block", fontSize: 13, color: "var(--text-primary)", fontWeight: 500 }}>
+                  Requires session credit
+                </span>
+                <span style={{ display: "block", fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>
+                  Turn off for free member classes such as mobility or fitness testing.
+                </span>
+              </span>
+            </label>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div>
+                <Label htmlFor="es-book-cutoff">Booking cutoff (minutes, optional)</Label>
+                <Input
+                  id="es-book-cutoff"
+                  type="number"
+                  min={0}
+                  max={2880}
+                  value={bookingCutoffInput}
+                  onChange={(e) => setBookingCutoffInput(e.target.value)}
+                  placeholder={
+                    bookingRules.bookingCutoffEnabled
+                      ? `Default (${bookingRules.defaultBookingCutoffMinutes} min)`
+                      : "Default (off)"
+                  }
+                />
+              </div>
+              <div>
+                <Label htmlFor="es-cancel-cutoff">Cancel cutoff (minutes, optional)</Label>
+                <Input
+                  id="es-cancel-cutoff"
+                  type="number"
+                  min={0}
+                  max={2880}
+                  value={cancelCutoffInput}
+                  onChange={(e) => setCancelCutoffInput(e.target.value)}
+                  placeholder={
+                    bookingRules.cancelCutoffEnabled
+                      ? `Default (${bookingRules.defaultCancelCutoffMinutes} min)`
+                      : "Default (off)"
+                  }
+                />
+              </div>
+            </div>
+          </div>
           <div>
             <Label htmlFor="es-desc" srOnly>Description</Label>
             <Textarea id="es-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Description" />
@@ -1331,6 +1533,227 @@ function EditSessionDialog({
             </Button>
             <Button onClick={submit} disabled={pending}>
               {pending ? "Saving…" : "Save changes"}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ── tenant booking rules dialog ───────────────────────────────────────────────
+
+function BookingRulesDialog({
+  open,
+  rules,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  rules: GymBookingRules;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [pending, start] = useTransition();
+  const [windowEnabled, setWindowEnabled] = useState(rules.bookingWindowEnabled);
+  const [windowDays, setWindowDays] = useState(rules.bookingWindowDays);
+  const [bookingCutoffEnabled, setBookingCutoffEnabled] = useState(rules.bookingCutoffEnabled);
+  const [bookingHours, setBookingHours] = useState(Math.floor(rules.defaultBookingCutoffMinutes / 60));
+  const [bookingMins, setBookingMins] = useState(rules.defaultBookingCutoffMinutes % 60);
+  const [cancelCutoffEnabled, setCancelCutoffEnabled] = useState(rules.cancelCutoffEnabled);
+  const [cancelHours, setCancelHours] = useState(Math.floor(rules.defaultCancelCutoffMinutes / 60));
+  const [cancelMins, setCancelMins] = useState(rules.defaultCancelCutoffMinutes % 60);
+  const [noShowFeeEur, setNoShowFeeEur] = useState((rules.noShowFeeCents / 100).toFixed(2));
+
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open && !wasOpen) {
+    setWasOpen(true);
+    setWindowEnabled(rules.bookingWindowEnabled);
+    setWindowDays(rules.bookingWindowDays);
+    setBookingCutoffEnabled(rules.bookingCutoffEnabled);
+    setBookingHours(Math.floor(rules.defaultBookingCutoffMinutes / 60));
+    setBookingMins(rules.defaultBookingCutoffMinutes % 60);
+    setCancelCutoffEnabled(rules.cancelCutoffEnabled);
+    setCancelHours(Math.floor(rules.defaultCancelCutoffMinutes / 60));
+    setCancelMins(rules.defaultCancelCutoffMinutes % 60);
+    setNoShowFeeEur((rules.noShowFeeCents / 100).toFixed(2));
+  } else if (!open && wasOpen) {
+    setWasOpen(false);
+  }
+
+  const totalBookingMinutes = Math.max(0, Math.min(2880, Math.round(bookingHours * 60 + bookingMins)));
+  const totalCancelMinutes = Math.max(0, Math.min(2880, Math.round(cancelHours * 60 + cancelMins)));
+
+  const submit = () => {
+    const parsedEur = Number(noShowFeeEur);
+    if (!Number.isFinite(parsedEur) || parsedEur < 0 || parsedEur > 500) {
+      toast.error("No-show fee must be between €0 and €500.");
+      return;
+    }
+    if (!Number.isFinite(windowDays) || windowDays < 1 || windowDays > 365) {
+      toast.error("Booking window must be between 1 and 365 days.");
+      return;
+    }
+    start(async () => {
+      const res = await saveBookingRulesAction({
+        bookingWindowEnabled: windowEnabled,
+        bookingWindowDays: Math.round(windowDays),
+        bookingCutoffEnabled,
+        defaultBookingCutoffMinutes: totalBookingMinutes,
+        cancelCutoffEnabled,
+        defaultCancelCutoffMinutes: totalCancelMinutes,
+        noShowFeeCents: Math.round(parsedEur * 100),
+      });
+      if (res.ok) {
+        toast.success("Booking rules saved.");
+        onSaved();
+      } else {
+        toast.error(res.error);
+      }
+    });
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title="Booking rules" width={540}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius)", padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={windowEnabled}
+                onChange={(e) => setWindowEnabled(e.target.checked)}
+              />
+              <span style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
+                Limit how far in advance members can book
+              </span>
+            </label>
+            {windowEnabled && (
+              <div style={{ maxWidth: 220 }}>
+                <Label htmlFor="br-window-days">Booking window (days)</Label>
+                <Input
+                  id="br-window-days"
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={windowDays}
+                  onChange={(e) => setWindowDays(Number(e.target.value))}
+                />
+              </div>
+            )}
+          </div>
+
+          <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius)", padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={bookingCutoffEnabled}
+                onChange={(e) => setBookingCutoffEnabled(e.target.checked)}
+              />
+              <span style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
+                Default booking cutoff before class starts
+              </span>
+            </label>
+            {bookingCutoffEnabled && (
+              <>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, maxWidth: 320 }}>
+                  <div>
+                    <Label htmlFor="br-book-h">Hours</Label>
+                    <Input
+                      id="br-book-h"
+                      type="number"
+                      min={0}
+                      max={48}
+                      value={bookingHours}
+                      onChange={(e) => setBookingHours(Math.max(0, Number(e.target.value)))}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="br-book-m">Minutes</Label>
+                    <Input
+                      id="br-book-m"
+                      type="number"
+                      min={0}
+                      max={59}
+                      value={bookingMins}
+                      onChange={(e) => setBookingMins(Math.max(0, Math.min(59, Number(e.target.value))))}
+                    />
+                  </div>
+                </div>
+                <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                  {totalBookingMinutes > 0
+                    ? `Booking closes ${formatCutoffDuration(totalBookingMinutes)} before class starts unless overridden on a class.`
+                    : "Members can book right up until class start."}
+                </div>
+              </>
+            )}
+          </div>
+
+          <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius)", padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={cancelCutoffEnabled}
+                onChange={(e) => setCancelCutoffEnabled(e.target.checked)}
+              />
+              <span style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
+                Default cancel cutoff before class starts
+              </span>
+            </label>
+            {cancelCutoffEnabled && (
+              <>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, maxWidth: 320 }}>
+                  <div>
+                    <Label htmlFor="br-cancel-h">Hours</Label>
+                    <Input
+                      id="br-cancel-h"
+                      type="number"
+                      min={0}
+                      max={48}
+                      value={cancelHours}
+                      onChange={(e) => setCancelHours(Math.max(0, Number(e.target.value)))}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="br-cancel-m">Minutes</Label>
+                    <Input
+                      id="br-cancel-m"
+                      type="number"
+                      min={0}
+                      max={59}
+                      value={cancelMins}
+                      onChange={(e) => setCancelMins(Math.max(0, Math.min(59, Number(e.target.value))))}
+                    />
+                  </div>
+                </div>
+                <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                  {totalCancelMinutes > 0
+                    ? `Cancellations close ${formatCutoffDuration(totalCancelMinutes)} before class starts unless overridden on a class.`
+                    : "Members can cancel right up until class start."}
+                </div>
+              </>
+            )}
+          </div>
+
+          <div style={{ maxWidth: 220 }}>
+            <Label htmlFor="br-noshow">No-show fee (€)</Label>
+            <Input
+              id="br-noshow"
+              type="number"
+              min={0}
+              max={500}
+              step="0.50"
+              value={noShowFeeEur}
+              onChange={(e) => setNoShowFeeEur(e.target.value)}
+            />
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+            <Button variant="ghost" onClick={onClose} disabled={pending}>
+              Cancel
+            </Button>
+            <Button onClick={submit} disabled={pending}>
+              {pending ? "Saving…" : "Save rules"}
             </Button>
           </div>
         </div>

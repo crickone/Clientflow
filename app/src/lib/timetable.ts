@@ -10,45 +10,28 @@ import {
   clients,
   type ClassSession,
 } from "@/lib/db/schema";
-import { memberCanSeeClass } from "@/lib/timetableModel";
+import {
+  addDaysIso,
+  addMinutesToTime,
+  dowOf,
+  memberCanSeeClass,
+  toIso,
+  todayIso,
+  weekDates,
+  weekStartMonday,
+} from "@/lib/timetableModel";
+import { clientBookingEligibility, getGymBookingRules } from "@/lib/timetableRules";
+import { checkCancelCutoff } from "@/lib/timetableRulesModel";
 
-// ── date/time helpers (local, string-based YYYY-MM-DD / HH:mm) ────────────────
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-export function toIso(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-export function todayIso(): string {
-  return toIso(new Date());
-}
-function parseIso(iso: string): Date {
-  return new Date(`${iso}T00:00:00`);
-}
-export function addDaysIso(iso: string, n: number): string {
-  const d = parseIso(iso);
-  d.setDate(d.getDate() + n);
-  return toIso(d);
-}
-export function dowOf(iso: string): number {
-  return parseIso(iso).getDay(); // 0=Sun … 6=Sat
-}
-/** The Monday on/before the given date (matches the Appointments calendar). */
-export function weekStartMonday(iso: string): string {
-  const d = parseIso(iso);
-  const diff = (d.getDay() + 6) % 7; // days since Monday (Sun=6 … Sat=5)
-  d.setDate(d.getDate() - diff);
-  return toIso(d);
-}
-export function weekDates(weekStartIso: string): string[] {
-  return Array.from({ length: 7 }, (_, i) => addDaysIso(weekStartIso, i));
-}
-export function addMinutesToTime(hm: string, minutes: number): string {
-  const [h, m] = hm.split(":").map(Number);
-  const total = h * 60 + m + minutes;
-  const wrapped = ((total % (24 * 60)) + 24 * 60) % (24 * 60);
-  return `${pad(Math.floor(wrapped / 60))}:${pad(wrapped % 60)}`;
-}
+export {
+  toIso,
+  todayIso,
+  addDaysIso,
+  dowOf,
+  weekStartMonday,
+  weekDates,
+  addMinutesToTime,
+};
 
 // ── types ─────────────────────────────────────────────────────────────────────
 
@@ -314,23 +297,82 @@ export function bookClient(
 }
 
 /**
- * A member booking themselves from the member app. A private class is staff
- * only (lib/timetableModel): it reads as not found. A cancelled class cannot
- * be booked. Everything else is bookClient.
+ * A member booking themselves from the member app. Enforces visibility,
+ * cancellation status, active membership or session package access, booking
+ * window and cutoff rules, and period credit caps before reserving a spot.
  */
 export function bookClientAsMember(
   sessionId: number,
   clientId: number,
+  nowMs?: number,
 ): { ok: true; newBooking: boolean } | { ok: false; error: string } {
   const session = db
-    .select({ visibility: classSessions.visibility, status: classSessions.status })
+    .select()
     .from(classSessions)
     .where(eq(classSessions.id, sessionId))
     .get();
-  if (!session || !memberCanSeeClass(session.visibility)) return { ok: false, error: "Class not found." };
-  if (session.status === "cancelled") return { ok: false, error: "This class is cancelled." };
+  const elig = clientBookingEligibility(clientId, session, nowMs);
+  if (!elig.ok) return { ok: false, error: elig.error };
+  if (elig.alreadyBooked) return { ok: true, newBooking: false };
   return bookClient(sessionId, clientId);
 }
+
+/**
+ * A member cancelling their own booking from the member app. Enforces the
+ * tenant default cancel cutoff (or per-class override) and marks the booking
+ * cancelled so the credit is released and history is preserved.
+ */
+export function cancelClientBookingAsMember(
+  sessionId: number,
+  clientId: number,
+  nowMs: number = Date.now(),
+): { ok: true } | { ok: false; error: string } {
+  const session = db
+    .select()
+    .from(classSessions)
+    .where(eq(classSessions.id, sessionId))
+    .get();
+  if (!session || !memberCanSeeClass(session.visibility)) {
+    return { ok: false, error: "Class not found." };
+  }
+
+  const booking = db
+    .select({ id: sessionBookings.id })
+    .from(sessionBookings)
+    .where(
+      and(
+        eq(sessionBookings.sessionId, sessionId),
+        eq(sessionBookings.clientId, clientId),
+        ne(sessionBookings.status, "cancelled"),
+      ),
+    )
+    .get();
+  if (!booking) {
+    return { ok: false, error: "Booking not found." };
+  }
+
+  if (session.status !== "cancelled") {
+    const rules = getGymBookingRules();
+    const check = checkCancelCutoff({
+      sessionDate: session.date,
+      sessionStartTime: session.startTime,
+      nowMs,
+      rules,
+      classCancelCutoffMinutes: session.cancelCutoffMinutes,
+    });
+    if (!check.ok) {
+      return { ok: false, error: check.error };
+    }
+  }
+
+  db.update(sessionBookings)
+    .set({ status: "cancelled" })
+    .where(eq(sessionBookings.id, booking.id))
+    .run();
+  return { ok: true };
+}
+
+export const cancelBookingAsMember = cancelClientBookingAsMember;
 
 /** Attendance / check-in: flip a booking between booked / attended / no_show. */
 export function setBookingStatus(

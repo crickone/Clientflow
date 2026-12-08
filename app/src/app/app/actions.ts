@@ -5,8 +5,8 @@ import { headers, type UnsafeUnwrappedHeaders } from "next/headers";
 import { z } from "zod";
 
 import { requireClient } from "@/lib/clientAuth";
-import { assignedWorkoutProgramDetail, clientMembership } from "@/lib/clientApp";
-import { bookClientAsMember, removeBooking } from "@/lib/timetable";
+import { assignedWorkoutProgramDetail } from "@/lib/clientApp";
+import { bookClientAsMember, cancelClientBookingAsMember } from "@/lib/timetable";
 import { notifyClassBooked } from "@/lib/notifications/notify";
 import { setScanConsent } from "@/lib/inbody/scans";
 import { acceptDocs, businessContact, saveWelcome } from "@/lib/agreements";
@@ -55,15 +55,12 @@ export async function bookClassAction(sessionId: number): Promise<BookResult> {
   const { clientId } = requireClient();
   const p = idSchema.safeParse(sessionId);
   if (!p.success) return { ok: false, error: "Invalid class." };
-  // An active membership is required to book.
-  if (!clientMembership(clientId)) {
-    return { ok: false, error: "You need an active membership to book classes." };
-  }
   const res = bookClientAsMember(p.data, clientId);
   // Tell the team about a new booking (not a repeat tap on one already held).
   if (res.ok && res.newBooking) notifyClassBooked(p.data, clientId, `booking:${p.data}:${clientId}:${Date.now()}`);
   revalidatePath("/app/timetable");
   revalidatePath("/app");
+  revalidatePath("/app/membership");
   return res.ok ? { ok: true } : res;
 }
 
@@ -71,9 +68,11 @@ export async function cancelClassAction(sessionId: number): Promise<BookResult> 
   const { clientId } = requireClient();
   const p = idSchema.safeParse(sessionId);
   if (!p.success) return { ok: false, error: "Invalid class." };
-  removeBooking(p.data, clientId);
+  const res = cancelClientBookingAsMember(p.data, clientId);
+  if (!res.ok) return res;
   revalidatePath("/app/timetable");
   revalidatePath("/app");
+  revalidatePath("/app/membership");
   return { ok: true };
 }
 

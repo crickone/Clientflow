@@ -30,7 +30,7 @@ import {
   type PackageStatus,
   type PackageUse,
 } from "@/lib/sessionPackagesModel";
-import { todayIso } from "@/lib/timetable";
+import { todayIso } from "@/lib/timetableModel";
 
 const db = ambientDb;
 

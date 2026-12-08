@@ -1,5 +1,6 @@
 import { requireUser } from "@/lib/auth";
 import { getWeekSessions, listBookableClients } from "@/lib/timetable";
+import { getGymBookingRules } from "@/lib/timetableRules";
 import { dublinToday } from "@/lib/billing/dates";
 import { resolveTimetableUrl } from "@/lib/classes/timetableUrl";
 import { TimetableView } from "@/components/timetable/TimetableView";
@@ -32,6 +33,7 @@ export default async function TimetablePage(props: Props) {
 
   const modeSetting = getSchedulingMode();
   const vocab = getVocab(getVenueType());
+  const bookingRules = getGymBookingRules();
 
   // The title lives in TimetableView's one toolbar row (no PageHeader band).
   return (
@@ -46,6 +48,7 @@ export default async function TimetablePage(props: Props) {
           sessions={sessions}
           clients={clients}
           initialSessionId={initialSessionId}
+          bookingRules={bookingRules}
         />
       </div>
     </div>

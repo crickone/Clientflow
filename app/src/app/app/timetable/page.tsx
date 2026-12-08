@@ -1,5 +1,6 @@
 import { requireClientPage } from "@/lib/clientAuth";
 import { clientMembership, clientWeek } from "@/lib/clientApp";
+import { listClientGymPackages } from "@/lib/sessionPackages";
 import { addDaysIso, todayIso } from "@/lib/timetable";
 import { TimetableClient } from "@/components/clientapp/TimetableClient";
 
@@ -12,7 +13,41 @@ export default async function ClientTimetablePage(props: { searchParams: Promise
   const { clientId } = requireClientPage();
   const base = ISO.test(searchParams.week ?? "") ? searchParams.week! : todayIso();
   const { weekStart, classes } = clientWeek(clientId, base);
-  const canBook = clientMembership(clientId) !== null;
+
+  const m = clientMembership(clientId);
+  const activePackages = listClientGymPackages(clientId).filter(
+    (p) => p.status === "active" && (p.unlimitedSessions || p.sessionsUsed < p.sessionsTotal),
+  );
+  const hasBookableMembership = m !== null && (m.status === "active" || m.status === "ending");
+  const hasBookablePackage = activePackages.length > 0;
+  const canBook = hasBookableMembership || hasBookablePackage;
+  const frozenBlocked = !canBook && m?.status === "frozen";
+
+  const pkgUnlimited = activePackages.some((p) => p.unlimitedSessions);
+  const pkgRemaining = activePackages.reduce(
+    (sum, p) => sum + Math.max(0, p.sessionsTotal - p.sessionsUsed),
+    0,
+  );
+
+  let creditSummary: string | null = null;
+  if (hasBookableMembership && m) {
+    if (m.unlimitedSessions) {
+      creditSummary = `${m.name} · Unlimited sessions`;
+    } else {
+      const left = Math.max(0, m.sessionsQuantity - m.sessionsUsed);
+      const baseText = `${left} of ${m.sessionsQuantity} sessions left this period`;
+      creditSummary = hasBookablePackage
+        ? pkgUnlimited
+          ? `${baseText} (+ unlimited package)`
+          : `${baseText} (+ ${pkgRemaining} package ${pkgRemaining === 1 ? "credit" : "credits"})`
+        : baseText;
+    }
+  } else if (hasBookablePackage) {
+    creditSummary = pkgUnlimited
+      ? "Active package · Unlimited sessions"
+      : `${pkgRemaining} session ${pkgRemaining === 1 ? "credit" : "credits"} remaining`;
+  }
+
   return (
     <TimetableClient
       weekStart={weekStart}
@@ -21,6 +56,8 @@ export default async function ClientTimetablePage(props: { searchParams: Promise
       nextWeek={addDaysIso(weekStart, 7)}
       classes={classes}
       canBook={canBook}
+      frozenBlocked={frozenBlocked}
+      creditSummary={creditSummary}
     />
   );
 }

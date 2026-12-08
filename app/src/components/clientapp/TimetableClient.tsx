@@ -21,6 +21,7 @@ interface ClientClass {
   filled: number;
   booked: boolean;
   status: string;
+  requiresCredit?: boolean;
 }
 
 function weekLabel(weekStart: string) {
@@ -40,6 +41,8 @@ export function TimetableClient({
   nextWeek,
   classes,
   canBook,
+  frozenBlocked = false,
+  creditSummary = null,
 }: {
   weekStart: string;
   today: string;
@@ -47,6 +50,8 @@ export function TimetableClient({
   nextWeek: string;
   classes: ClientClass[];
   canBook: boolean;
+  frozenBlocked?: boolean;
+  creditSummary?: string | null;
 }) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<number | null>(null);
@@ -67,7 +72,11 @@ export function TimetableClient({
 
   const act = (c: ClientClass) => {
     if (!c.booked && !canBook) {
-      toast.error("You need an active membership to book classes.");
+      toast.error(
+        frozenBlocked
+          ? "Your membership is currently frozen."
+          : "You need an active membership or session package to book classes.",
+      );
       return;
     }
     setPendingId(c.id);
@@ -85,19 +94,35 @@ export function TimetableClient({
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 24, textTransform: "uppercase", color: "var(--text-primary)" }}>Classes</h1>
 
-      {!canBook && (
+      {!canBook ? (
         <div
           onClick={() => router.push("/app/membership")}
           style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", borderRadius: "var(--radius-lg)", border: "1px solid var(--accent)", background: "var(--accent-soft)", cursor: "pointer" }}
         >
           <Lock size={16} style={{ color: "var(--accent-ink)", flexShrink: 0 }} />
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>Membership required</div>
-            <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>Activate a membership to book classes.</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>
+              {frozenBlocked ? "Membership frozen" : "Membership or package required"}
+            </div>
+            <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+              {frozenBlocked
+                ? "Your membership is currently frozen. Contact the gym to resume booking."
+                : "Activate a membership or session package to book classes."}
+            </div>
           </div>
           <ChevronRight size={16} style={{ color: "var(--accent-ink)" }} />
         </div>
-      )}
+      ) : creditSummary ? (
+        <div
+          onClick={() => router.push("/app/membership")}
+          style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: "var(--radius-lg)", border: "1px solid var(--hairline)", background: "var(--surface-1)", cursor: "pointer" }}
+        >
+          <div style={{ flex: 1, fontSize: 12.5, fontWeight: 500, color: "var(--text-secondary)" }}>
+            {creditSummary}
+          </div>
+          <ChevronRight size={15} style={{ color: "var(--text-tertiary)" }} />
+        </div>
+      ) : null}
 
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <button onClick={() => go(prevWeek)} aria-label="Previous week" style={navBtn}><ChevronLeft size={18} /></button>
@@ -123,7 +148,25 @@ export function TimetableClient({
                 <Card key={c.id} style={{ padding: "12px 14px", borderLeft: `4px solid ${c.color}` }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>{c.name}</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>{c.name}</span>
+                        {c.requiresCredit === false && (
+                          <span
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: 600,
+                              textTransform: "uppercase",
+                              letterSpacing: "0.04em",
+                              padding: "1px 6px",
+                              borderRadius: 999,
+                              border: "1px solid var(--hairline)",
+                              color: "var(--text-secondary)",
+                            }}
+                          >
+                            Free
+                          </span>
+                        )}
+                      </div>
                       <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 2 }}>
                         {c.startTime}–{c.endTime}{c.instructor ? ` · ${c.instructor}` : ""}
                       </div>

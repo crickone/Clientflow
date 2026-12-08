@@ -16,9 +16,16 @@ import {
   weekStartMonday,
   type SessionFields,
 } from "@/lib/timetable";
+import { saveGymBookingRules } from "@/lib/timetableRules";
+import type { GymBookingRules } from "@/lib/timetableRulesModel";
 
 const HHMM = /^\d{2}:\d{2}$/;
 const ISODATE = /^\d{4}-\d{2}-\d{2}$/;
+
+const optionalCutoffMinutes = z
+  .union([z.null(), z.literal(""), z.coerce.number().int().min(0).max(2880)])
+  .optional()
+  .transform((v) => (v === "" || v === undefined ? null : v));
 
 const fieldsSchema = z.object({
   name: z.string().trim().min(1, "Name is required.").max(120),
@@ -32,6 +39,9 @@ const fieldsSchema = z.object({
   location: z.string().trim().max(160).optional().nullable(),
   instructor: z.string().trim().max(120).optional().nullable(),
   visibility: z.enum(["public", "clients", "private"]).default("public"),
+  requiresCredit: z.boolean().default(true),
+  bookingCutoffMinutes: optionalCutoffMinutes,
+  cancelCutoffMinutes: optionalCutoffMinutes,
 });
 
 const createSchema = z
@@ -67,6 +77,9 @@ export async function createClassAction(
     location: v.location ?? null,
     instructor: v.instructor ?? null,
     visibility: v.visibility,
+    requiresCredit: v.requiresCredit,
+    bookingCutoffMinutes: v.bookingCutoffMinutes,
+    cancelCutoffMinutes: v.cancelCutoffMinutes,
   };
 
   if (v.repeat) {
@@ -97,6 +110,7 @@ export async function createClassAction(
   }
 
   revalidatePath("/timetable");
+  revalidatePath("/app/timetable");
   return { ok: true };
 }
 
@@ -129,13 +143,43 @@ export async function updateSessionAction(
       location: v.location ?? null,
       instructor: v.instructor ?? null,
       visibility: v.visibility,
+      requiresCredit: v.requiresCredit,
+      bookingCutoffMinutes: v.bookingCutoffMinutes,
+      cancelCutoffMinutes: v.cancelCutoffMinutes,
     },
     date: v.date,
     startTime: v.startTime,
     durationMin: v.durationMin,
   });
   revalidatePath("/timetable");
+  revalidatePath("/app/timetable");
   return { ok: true };
+}
+
+const bookingRulesSchema = z.object({
+  bookingWindowEnabled: z.boolean(),
+  bookingWindowDays: z.coerce.number().int().min(1).max(365),
+  bookingCutoffEnabled: z.boolean(),
+  defaultBookingCutoffMinutes: z.coerce.number().int().min(0).max(2880),
+  cancelCutoffEnabled: z.boolean(),
+  defaultCancelCutoffMinutes: z.coerce.number().int().min(0).max(2880),
+  noShowFeeCents: z.coerce.number().int().min(0).max(50000),
+});
+
+export type SaveBookingRulesResult =
+  | { ok: true; rules: GymBookingRules }
+  | { ok: false; error: string };
+
+export async function saveBookingRulesAction(raw: unknown): Promise<SaveBookingRulesResult> {
+  await requireUser();
+  const parsed = bookingRulesSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid booking rules." };
+  }
+  const rules = saveGymBookingRules(parsed.data);
+  revalidatePath("/timetable");
+  revalidatePath("/app/timetable");
+  return { ok: true, rules };
 }
 
 const idSchema = z.coerce.number().int().positive();

@@ -27,6 +27,7 @@ const requireLocal = createRequire(import.meta.url);
   const schema = requireLocal("./db/schema") as typeof import("./db/schema");
   const { eq } = requireLocal("drizzle-orm") as typeof import("drizzle-orm");
   const tt = requireLocal("./timetable") as typeof import("./timetable");
+  const ms = requireLocal("./memberships") as typeof import("./memberships");
   const { clientWeek } = requireLocal("./clientApp") as typeof import("./clientApp");
 
   const slug = "client-app-visibility-test";
@@ -42,9 +43,15 @@ const requireLocal = createRequire(import.meta.url);
     await runWithTenant(tid, async () => {
       const db = getTenantDbById(tid);
       const today = tt.todayIso();
+      const classDate = tt.addDaysIso(today, 2);
       const ann = db.insert(schema.clients).values({ firstName: "Ann", lastName: "Test", phone: "0870000201" }).returning().get().id;
+      const plan = ms.createMembership({
+        name: "Unlimited", priceCents: 10000, billingInterval: "month", billingCount: 1, unlimitedSessions: true,
+        sessionsQuantity: 0, visibility: "all", joiningFeeCents: 0, openAccess: false, priorityBooking: false, forSale: true,
+      });
+      assert.deepEqual(ms.assignMembership({ membershipId: plan.id, clientId: ann, startDate: today }), { ok: true });
       const cls = (name: string, visibility: "public" | "clients" | "private") => tt.createOneOffSession({
-        fields: { name, color: "#888888", capacity: 10, visibility }, date: today, startTime: "18:00", durationMin: 45,
+        fields: { name, color: "#888888", capacity: 10, visibility }, date: classDate, startTime: "18:00", durationMin: 45,
       }).id;
       const open = cls("Open spin", "public");
       const members = cls("Members HIIT", "clients");
@@ -52,15 +59,16 @@ const requireLocal = createRequire(import.meta.url);
       const bookings = (sessionId: number) =>
         db.select().from(schema.sessionBookings).where(eq(schema.sessionBookings.sessionId, sessionId)).all();
 
-      const listed = clientWeek(ann, today).classes.map((c) => c.id);
+      const listed = clientWeek(ann, classDate).classes.map((c) => c.id);
       assert.ok(listed.includes(open), "public is listed");
       assert.ok(listed.includes(members), "all clients is listed");
       assert.ok(!listed.includes(hidden), "private is not listed");
 
       assert.deepEqual(tt.bookClientAsMember(hidden, ann), { ok: false, error: "Class not found." });
       assert.equal(bookings(hidden).length, 0, "no booking is made");
-      assert.equal(tt.bookClientAsMember(open, ann).ok, true);
-      assert.equal(tt.bookClientAsMember(members, ann).ok, true);
+      assert.deepEqual(tt.bookClientAsMember(open, ann), { ok: true, newBooking: true });
+      assert.deepEqual(tt.bookClientAsMember(open, ann), { ok: true, newBooking: false }, "re-booking is idempotent");
+      assert.deepEqual(tt.bookClientAsMember(members, ann), { ok: true, newBooking: true });
       assert.equal(bookings(open).length, 1);
 
       // Staff can still put a member into a private class.

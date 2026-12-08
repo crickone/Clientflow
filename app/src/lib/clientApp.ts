@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, gte, inArray, lte, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, ne } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import {
@@ -14,12 +14,25 @@ import {
   workoutPrograms,
 } from "@/lib/db/schema";
 import { addDaysIso, materializeWeek, todayIso, weekStartMonday } from "@/lib/timetable";
-import { nextBillingFor } from "@/lib/membershipsModel";
+import {
+  addInterval,
+  membershipCycle,
+  nextBillingFor,
+  usagePeriod,
+  type Interval,
+} from "@/lib/membershipsModel";
 import { memberCanSeeClass } from "@/lib/timetableModel";
+import {
+  clientBookingEligibility,
+  type BookingEligibilityResult,
+  type EligibilitySession,
+} from "@/lib/timetableRules";
 import { getPlan } from "@/lib/nutrition";
 import type { PlanInput } from "@/lib/nutritionModel";
 import { getProgram } from "@/lib/workout";
 import type { ProgramInput } from "@/lib/workoutModel";
+
+export { clientBookingEligibility, type BookingEligibilityResult, type EligibilitySession };
 
 // ── membership ─────────────────────────────────────────────────────────────────
 
@@ -27,31 +40,102 @@ export interface ClientMembershipInfo {
   id: number;
   name: string;
   priceCents: number;
-  status: string;
+  status: "active" | "ending" | "frozen";
   startDate: string;
   nextBillingDate: string | null;
+  endDate: string | null;
   category: string | null;
+  billingInterval: Interval;
+  billingCount: number;
+  unlimitedSessions: boolean;
+  sessionsQuantity: number;
+  sessionsUsed: number;
+  periodStart: string;
+  periodEnd: string;
+  stripeSubscriptionId: string | null;
+  stripeStatus: string | null;
+  billingMigratedAt: Date | null;
 }
 
 export function clientMembership(clientId: number): ClientMembershipInfo | null {
-  const row = db
+  const today = todayIso();
+  const candidates = db
     .select()
     .from(clientMemberships)
-    .where(and(eq(clientMemberships.clientId, clientId), eq(clientMemberships.status, "active")))
+    .where(
+      and(
+        eq(clientMemberships.clientId, clientId),
+        inArray(clientMemberships.status, ["active", "ending", "frozen"]),
+      ),
+    )
     .orderBy(desc(clientMemberships.id))
-    .get();
-  if (!row) return null;
+    .all()
+    .filter((r) => r.status !== "ending" || !r.endDate || r.endDate >= today);
+
+  if (candidates.length === 0) return null;
+
+  const statusRank = (s: string) => (s === "active" ? 0 : s === "ending" ? 1 : 2);
+  candidates.sort((a, b) => statusRank(a.status) - statusRank(b.status) || b.id - a.id);
+  const row = candidates[0];
+
   const plan = row.membershipId
     ? db.select().from(membershipPlans).where(eq(membershipPlans.id, row.membershipId)).get()
     : null;
+
+  const cycle = membershipCycle(row, plan);
+  const billingInterval: Interval = cycle?.billingInterval ?? "month";
+  const billingCount = cycle?.billingCount ?? 1;
+  const usageCycle =
+    plan && plan.syncUsageInterval === false && plan.usageInterval && plan.usageCount
+      ? { billingInterval: plan.usageInterval, billingCount: plan.usageCount }
+      : cycle;
+  const usageInterval = usageCycle?.billingInterval ?? billingInterval;
+  const usageCount = usageCycle?.billingCount ?? billingCount;
+
+  let periodStart: string;
+  let periodEnd: string;
+  if (usageCycle) {
+    ({ start: periodStart, end: periodEnd } = usagePeriod(row.startDate, usageInterval, usageCount, today));
+  } else {
+    periodEnd = row.nextBillingDate ?? addInterval(row.startDate, billingInterval, billingCount);
+    const rawStart = addInterval(periodEnd, billingInterval, -billingCount);
+    periodStart = rawStart < row.startDate ? row.startDate : rawStart;
+  }
+
+  const sessionsUsed = db
+    .select({ id: sessionBookings.id })
+    .from(sessionBookings)
+    .innerJoin(classSessions, eq(classSessions.id, sessionBookings.sessionId))
+    .where(
+      and(
+        eq(sessionBookings.clientId, clientId),
+        ne(sessionBookings.status, "cancelled"),
+        eq(classSessions.requiresCredit, true),
+        gte(classSessions.date, periodStart),
+        lt(classSessions.date, periodEnd),
+      ),
+    )
+    .all().length;
+
   return {
     id: row.id,
     name: row.membershipName,
     priceCents: row.priceCents,
-    status: row.status,
+    status: row.status as "active" | "ending" | "frozen",
     startDate: row.startDate,
-    nextBillingDate: nextBillingFor(row, plan, todayIso()),
+    nextBillingDate: nextBillingFor(row, plan, today),
+    endDate: row.endDate,
     category: plan?.category ?? null,
+    billingInterval,
+    billingCount,
+    unlimitedSessions: plan ? plan.unlimitedSessions : true,
+    sessionsQuantity: plan ? plan.sessionsQuantity : 0,
+    sessionsUsed,
+    periodStart,
+    periodEnd,
+    stripeSubscriptionId: row.stripeSubscriptionId,
+    stripeStatus: row.stripeStatus,
+    billingMigratedAt: row.billingMigratedAt,
   };
 }
 
@@ -70,6 +154,7 @@ export interface ClientClass {
   filled: number;
   booked: boolean;
   status: string;
+  requiresCredit: boolean;
 }
 
 function filledMap(sessionIds: number[]): Map<number, number> {
@@ -124,6 +209,7 @@ export function clientWeek(clientId: number, weekStartIso: string): { weekStart:
       filled: filled.get(s.id) ?? 0,
       booked: myBookings.has(s.id),
       status: s.status,
+      requiresCredit: s.requiresCredit,
     })),
   };
 }
