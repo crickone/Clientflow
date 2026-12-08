@@ -117,6 +117,36 @@ export function usagePeriod(
   return billingPeriod(startDate, interval, count, today);
 }
 
+/**
+ * The active billing/usage period holding `today`, honoring a shifted stored
+ * `nextBillingDate` (e.g. after a freeze/pause or LegitFit migration) while
+ * keeping standard unshifted rows anchored to `startDate` so month-ends do not
+ * drift.
+ */
+export function anchoredUsagePeriod(
+  startDate: string,
+  nextBillingDate: string | null | undefined,
+  interval: Interval,
+  count: number,
+  today: string,
+): { start: string; end: string } {
+  const step = Math.max(1, count);
+  const defaultFirstBill = addInterval(startDate, interval, step);
+  const shifted = Boolean(nextBillingDate && nextBillingDate !== defaultFirstBill);
+  if (!shifted || !nextBillingDate || today < startDate) {
+    return billingPeriod(startDate, interval, step, today);
+  }
+  if (today < nextBillingDate) {
+    const prev = addInterval(nextBillingDate, interval, -step);
+    if (today >= prev) {
+      return { start: prev < startDate ? startDate : prev, end: nextBillingDate };
+    }
+    // Scheduled future-starting plan (e.g. startDate === nextBillingDate > today).
+    return billingPeriod(startDate, interval, step, today);
+  }
+  return billingPeriod(nextBillingDate, interval, step, today);
+}
+
 export interface BillingCycle {
   billingInterval: Interval;
   billingCount: number;
@@ -141,10 +171,13 @@ export function membershipCycle(
 }
 
 /**
- * The next billing date to show for a membership row: rolled forward from the
- * start by its cycle (membershipCycle); with no cycle to read, the stored date.
- * Frozen memberships return their stored resume billing date; ending, expired,
- * and cancelled memberships will not rebill and return null.
+ * The next billing date to show for a membership row:
+ *  - Frozen memberships return their stored resume billing date;
+ *  - Ending, expired, and cancelled memberships will not rebill and return null;
+ *  - Active memberships with a stored future/today `nextBillingDate` honor that
+ *    authoritative date directly (preserving migrated/freeze-shifted anchors and
+ *    Stripe period ends); once passed, they roll forward by their cycle (from a
+ *    shifted anchor if modified, else from `startDate` so month-ends never drift).
  */
 export function nextBillingFor(
   row: {
@@ -159,7 +192,13 @@ export function nextBillingFor(
 ): string | null {
   if (row.status === "frozen") return row.nextBillingDate;
   if (row.status !== "active") return null;
+  if (row.nextBillingDate && row.nextBillingDate >= today) return row.nextBillingDate;
   const cycle = membershipCycle(row, plan);
   if (!cycle) return row.nextBillingDate;
-  return currentBillingDate(row.startDate, cycle.billingInterval, cycle.billingCount, today);
+  const defaultFirstBill = addInterval(row.startDate, cycle.billingInterval, Math.max(1, cycle.billingCount));
+  const anchor =
+    row.nextBillingDate && row.nextBillingDate !== defaultFirstBill
+      ? row.nextBillingDate
+      : row.startDate;
+  return currentBillingDate(anchor, cycle.billingInterval, cycle.billingCount, today);
 }

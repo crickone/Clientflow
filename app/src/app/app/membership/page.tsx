@@ -40,18 +40,24 @@ export default async function ClientMembershipPage() {
   const statusMeta = m ? membershipStatusMeta(m.status) : null;
 
   const stripeReady = canTakePayments(getStripeConnection(tenantId));
+  const billingTarget =
+    m && m.status === "ending" && m.upcomingMembership ? m.upcomingMembership : m;
   const onStripe = Boolean(
-    m?.stripeSubscriptionId && (m.stripeStatus === "active" || m.stripeStatus === "trialing"),
+    billingTarget?.stripeSubscriptionId &&
+      (billingTarget.stripeStatus === "active" || billingTarget.stripeStatus === "trialing"),
   );
-  const isPastDue = m?.stripeStatus === "past_due";
+  const isPastDue = billingTarget?.stripeStatus === "past_due";
   const needsCardSetup = Boolean(
-    m && (m.status === "active" || m.status === "frozen") && !m.stripeSubscriptionId && stripeReady,
+    billingTarget &&
+      (billingTarget === m ? m.status === "active" || m.status === "frozen" : true) &&
+      !billingTarget.stripeSubscriptionId &&
+      stripeReady,
   );
   const switchToken =
-    needsCardSetup && m ? signMembershipSwitchToken(tenantId, m.id) : null;
+    needsCardSetup && billingTarget ? signMembershipSwitchToken(tenantId, billingTarget.id) : null;
   const nextBillingFormatted =
-    m?.nextBillingDate
-      ? dayLabel(m.nextBillingDate, { day: "numeric", month: "long", year: "numeric" })
+    billingTarget?.nextBillingDate
+      ? dayLabel(billingTarget.nextBillingDate, { day: "numeric", month: "long", year: "numeric" })
       : null;
 
   return (
@@ -135,14 +141,28 @@ export default async function ClientMembershipPage() {
             </Card>
           )}
 
-          {!isPastDue && needsCardSetup && switchToken && (
+          {m.upcomingMembership && (
+            <Card style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>
+                  Upcoming plan: {m.upcomingMembership.name}
+                </span>
+                <Badge tone="neutral">Starts {dayLabel(m.upcomingMembership.startDate, { day: "numeric", month: "short" })}</Badge>
+              </div>
+              <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+                {euros(m.upcomingMembership.priceCents)} {formatCycle(m.upcomingMembership.billingInterval, m.upcomingMembership.billingCount)}
+              </div>
+            </Card>
+          )}
+
+          {!isPastDue && needsCardSetup && switchToken && billingTarget && (
             <Card style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
                 Confirm your card for automatic renewals
               </div>
               <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.55 }}>
                 {nextBillingFormatted
-                  ? `No payment is taken today. Your card is saved securely with Stripe and your next payment of ${euros(m.priceCents)} stays scheduled for ${nextBillingFormatted}.`
+                  ? `No payment is taken today. Your card is saved securely with Stripe and your next payment of ${euros(billingTarget.priceCents)} stays scheduled for ${nextBillingFormatted}.`
                   : "Confirm your card securely with Stripe so your renewals run automatically."}
               </div>
               <a

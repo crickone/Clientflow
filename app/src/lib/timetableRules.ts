@@ -14,8 +14,8 @@ import {
 } from "@/lib/db/schema";
 import {
   addInterval,
+  anchoredUsagePeriod,
   membershipCycle,
-  usagePeriod,
   type Interval,
 } from "@/lib/membershipsModel";
 import { loadLedger } from "@/lib/sessionPackages";
@@ -154,8 +154,8 @@ export function clientBookingEligibility(
   const eligibleMemberships = memberRows
     .filter(
       (m) =>
-        m.status === "active" ||
-        (m.status === "ending" && (!m.endDate || m.endDate >= session.date)),
+        (m.status === "active" && m.startDate <= session.date) ||
+        (m.status === "ending" && m.startDate <= session.date && (!m.endDate || m.endDate >= session.date)),
     )
     .sort((a, b) => {
       const rank = (s: string) => (s === "active" ? 0 : 1);
@@ -267,8 +267,9 @@ export function clientBookingEligibility(
       let windowStart: string;
       let windowEnd: string;
       if (effCycle) {
-        ({ start: windowStart, end: windowEnd } = usagePeriod(
+        ({ start: windowStart, end: windowEnd } = anchoredUsagePeriod(
           cm.startDate,
+          plan.syncUsageInterval === false ? null : cm.nextBillingDate,
           effCycle.billingInterval,
           effCycle.billingCount,
           session.date,

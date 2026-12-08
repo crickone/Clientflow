@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   addInterval,
+  anchoredUsagePeriod,
   billingPeriod,
   currentBillingDate,
   FITNESS_CATEGORIES,
@@ -89,5 +90,58 @@ assert.equal(
   "ending will not rebill",
 );
 assert.ok(FITNESS_CATEGORIES.includes("Strength and Conditioning"));
+
+// Migrated / freeze-shifted active billing anchors and future-starting plans.
+assert.equal(
+  nextBillingFor(
+    { status: "active", startDate: "2026-05-25", nextBillingDate: "2027-01-03", billingInterval: "week", billingCount: 4 },
+    null,
+    "2026-12-08",
+  ),
+  "2027-01-03",
+  "shifted future nextBillingDate is honored directly",
+);
+assert.equal(
+  nextBillingFor(
+    { status: "active", startDate: "2026-05-25", nextBillingDate: "2027-01-03", billingInterval: "week", billingCount: 4 },
+    null,
+    "2027-01-05",
+  ),
+  "2027-01-31",
+  "once a shifted nextBillingDate passes, it rolls forward from the shifted anchor",
+);
+assert.equal(
+  nextBillingFor(
+    { status: "active", startDate: "2026-12-26", nextBillingDate: "2026-12-26", billingInterval: "week", billingCount: 4 },
+    null,
+    "2026-12-08",
+  ),
+  "2026-12-26",
+  "future-starting transition plan keeps its first bill on its startDate",
+);
+assert.equal(
+  nextBillingFor(
+    { status: "active", startDate: "2026-01-31", nextBillingDate: "2026-02-28", billingInterval: "month", billingCount: 1 },
+    null,
+    "2026-03-01",
+  ),
+  "2026-03-31",
+  "unshifted month-end anchor still never drifts",
+);
+assert.deepEqual(
+  anchoredUsagePeriod("2026-05-25", "2027-01-03", "week", 4, "2026-12-08"),
+  { start: "2026-12-06", end: "2027-01-03" },
+  "shifted billing anchor aligns the current 4-week credit window",
+);
+assert.deepEqual(
+  anchoredUsagePeriod("2026-05-25", "2027-01-03", "week", 4, "2027-01-05"),
+  { start: "2027-01-03", end: "2027-01-31" },
+  "shifted anchor rolls credit window forward after nextBillingDate passes",
+);
+assert.deepEqual(
+  anchoredUsagePeriod("2026-12-26", "2026-12-26", "week", 4, "2026-12-08"),
+  { start: "2026-12-26", end: "2027-01-23" },
+  "future-starting plan returns its first period",
+);
 
 console.log("membershipsModel.test.ts: ok");

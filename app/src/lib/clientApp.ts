@@ -16,9 +16,9 @@ import {
 import { addDaysIso, materializeWeek, todayIso, weekStartMonday } from "@/lib/timetable";
 import {
   addInterval,
+  anchoredUsagePeriod,
   membershipCycle,
   nextBillingFor,
-  usagePeriod,
   type Interval,
 } from "@/lib/membershipsModel";
 import { memberCanSeeClass } from "@/lib/timetableModel";
@@ -35,6 +35,18 @@ import type { ProgramInput } from "@/lib/workoutModel";
 export { clientBookingEligibility, type BookingEligibilityResult, type EligibilitySession };
 
 // ── membership ─────────────────────────────────────────────────────────────────
+
+export interface UpcomingMembershipInfo {
+  id: number;
+  name: string;
+  priceCents: number;
+  startDate: string;
+  nextBillingDate: string | null;
+  billingInterval: Interval;
+  billingCount: number;
+  stripeSubscriptionId: string | null;
+  stripeStatus: string | null;
+}
 
 export interface ClientMembershipInfo {
   id: number;
@@ -55,6 +67,7 @@ export interface ClientMembershipInfo {
   stripeSubscriptionId: string | null;
   stripeStatus: string | null;
   billingMigratedAt: Date | null;
+  upcomingMembership: UpcomingMembershipInfo | null;
 }
 
 export function clientMembership(clientId: number): ClientMembershipInfo | null {
@@ -74,13 +87,25 @@ export function clientMembership(clientId: number): ClientMembershipInfo | null 
 
   if (candidates.length === 0) return null;
 
-  const statusRank = (s: string) => (s === "active" ? 0 : s === "ending" ? 1 : 2);
-  candidates.sort((a, b) => statusRank(a.status) - statusRank(b.status) || b.id - a.id);
+  // Prefer plans currently in effect (startDate <= today): active -> ending -> future active -> frozen.
+  const rank = (r: (typeof candidates)[number]) => {
+    if (r.status === "active" && r.startDate <= today) return 0;
+    if (r.status === "ending" && r.startDate <= today) return 1;
+    if (r.status === "active") return 2;
+    return 3;
+  };
+  candidates.sort((a, b) => rank(a) - rank(b) || b.id - a.id);
   const row = candidates[0];
+  const upcomingRow =
+    candidates.find((c) => c.id !== row.id && c.status === "active" && c.startDate > today) ?? null;
 
   const plan = row.membershipId
     ? db.select().from(membershipPlans).where(eq(membershipPlans.id, row.membershipId)).get()
     : null;
+  const upcomingPlan = upcomingRow?.membershipId
+    ? db.select().from(membershipPlans).where(eq(membershipPlans.id, upcomingRow.membershipId)).get()
+    : null;
+  const upcomingCycle = upcomingRow ? membershipCycle(upcomingRow, upcomingPlan) : null;
 
   const cycle = membershipCycle(row, plan);
   const billingInterval: Interval = cycle?.billingInterval ?? "month";
@@ -95,7 +120,13 @@ export function clientMembership(clientId: number): ClientMembershipInfo | null 
   let periodStart: string;
   let periodEnd: string;
   if (usageCycle) {
-    ({ start: periodStart, end: periodEnd } = usagePeriod(row.startDate, usageInterval, usageCount, today));
+    ({ start: periodStart, end: periodEnd } = anchoredUsagePeriod(
+      row.startDate,
+      plan?.syncUsageInterval === false ? null : row.nextBillingDate,
+      usageInterval,
+      usageCount,
+      today,
+    ));
   } else {
     periodEnd = row.nextBillingDate ?? addInterval(row.startDate, billingInterval, billingCount);
     const rawStart = addInterval(periodEnd, billingInterval, -billingCount);
@@ -136,6 +167,19 @@ export function clientMembership(clientId: number): ClientMembershipInfo | null 
     stripeSubscriptionId: row.stripeSubscriptionId,
     stripeStatus: row.stripeStatus,
     billingMigratedAt: row.billingMigratedAt,
+    upcomingMembership: upcomingRow
+      ? {
+          id: upcomingRow.id,
+          name: upcomingRow.membershipName,
+          priceCents: upcomingRow.priceCents,
+          startDate: upcomingRow.startDate,
+          nextBillingDate: nextBillingFor(upcomingRow, upcomingPlan, today),
+          billingInterval: upcomingCycle?.billingInterval ?? "month",
+          billingCount: upcomingCycle?.billingCount ?? 1,
+          stripeSubscriptionId: upcomingRow.stripeSubscriptionId,
+          stripeStatus: upcomingRow.stripeStatus,
+        }
+      : null,
   };
 }
 
