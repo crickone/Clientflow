@@ -721,7 +721,7 @@ const VB_XMAS_CSS = `
 .vbx-hero__sprig--right{top:-18px;right:-14px}
 .vbx-hero__inner{position:relative;z-index:1;max-width:780px}
 .vbx-eyebrow{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;border:1px solid rgba(232,207,160,.34);background:rgba(255,255,255,.06);color:var(--x-gold-soft);font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
-.vbx-hero h1{margin:18px 0 0;font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;font-weight:600;font-size:clamp(36px,5.6vw,62px);line-height:1.02;letter-spacing:-.015em;color:#fbf6ec}
+.vbx-hero h1{margin:18px 0 0;font-family:inherit;font-weight:600;font-size:clamp(32px,4.8vw,54px);line-height:1.04;letter-spacing:-.03em;color:#fbf6ec}
 .vbx-hero__lede{margin:16px 0 0;max-width:56ch;font-size:clamp(15px,1.35vw,17px);line-height:1.6;color:rgba(251,246,236,.84)}
 .vbx-pillars{list-style:none;margin:28px 0 0;padding:20px 0 0;border-top:1px solid rgba(232,207,160,.2);display:grid;gap:14px 24px}
 @media(min-width:680px){.vbx-pillars{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -737,13 +737,13 @@ const VB_XMAS_CSS = `
 .vbx-stage__head span:last-child{color:#8a6a35}
 .vbx-noteCard{margin-top:18px;padding:16px 18px;border-radius:12px;background:#fffdf9;border:1px solid rgba(201,164,98,.34);text-align:center}
 .vbx-noteCard--empty{border-style:dashed;background:rgba(255,253,249,.65)}
-.vbx-noteCard__quote{margin:0;font-family:"Cormorant Garamond",Georgia,serif;font-style:italic;font-size:18px;line-height:1.45;color:var(--x-ink);overflow-wrap:anywhere}
+.vbx-noteCard__quote{margin:0;font-family:inherit;font-style:italic;font-size:16px;line-height:1.5;color:var(--x-ink);overflow-wrap:anywhere}
 .vbx-noteCard--empty .vbx-noteCard__quote{font-family:inherit;font-style:normal;font-size:13px;color:var(--x-muted)}
 .vbx-noteCard__sig{margin:8px 0 0;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:#8a6a35;font-weight:600}
 
 .vbx-guide{margin-top:18px;padding:clamp(18px,3vw,26px);border-radius:18px;background:var(--x-sage);border:1px solid rgba(21,43,34,.1);color:var(--x-ink)}
 .vbx-guide__eyebrow{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--x-pine)}
-.vbx-guide h2{margin:8px 0 0;font-family:"Cormorant Garamond",Georgia,serif;font-weight:600;font-size:26px;line-height:1.15;color:var(--x-pine)}
+.vbx-guide h2{margin:8px 0 0;font-family:inherit;font-weight:600;font-size:clamp(20px,2.2vw,24px);line-height:1.2;letter-spacing:-.02em;color:var(--x-pine)}
 .vbx-guide p{margin:10px 0 0;font-size:14px;line-height:1.6;color:#333932}
 .vbx-guide__steps{margin:16px 0 0;padding:0;list-style:none;display:grid;gap:10px;counter-reset:vbx-step}
 .vbx-guide__steps li{position:relative;padding-left:32px;font-size:13.5px;line-height:1.5;color:#2b312a;counter-increment:vbx-step}
@@ -753,7 +753,7 @@ const VB_XMAS_CSS = `
 .vb--xmas .vb__form{background:var(--x-parchment);border:1px solid rgba(201,164,98,.34);border-radius:20px;padding:clamp(20px,3.6vw,34px);box-shadow:0 22px 48px -34px rgba(21,43,34,.22);color:var(--x-ink)}
 .vb--xmas fieldset{margin:0 0 26px;padding-bottom:24px;border-bottom:1px solid rgba(21,43,34,.09)}
 .vb--xmas fieldset:last-of-type{margin-bottom:22px;padding-bottom:0;border-bottom:0}
-.vb--xmas legend{font-size:12px;font-weight:700;letter-spacing:.12em;color:var(--x-pine);margin-bottom:14px}
+.vb--xmas legend{font-size:12px;font-weight:600;letter-spacing:.12em;color:var(--x-pine);margin-bottom:14px}
 .vb--xmas .vb__chip{background:#fff;border:1px solid rgba(21,43,34,.22);color:var(--x-ink);padding:0 18px;transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .15s ease}
 .vb--xmas .vb__chip:hover{border-color:var(--x-pine);background:#f3f6f1}
 .vb--xmas .vb__chip[aria-pressed="true"]{background:var(--x-pine);border-color:var(--x-pine);color:#fbf6ec;box-shadow:0 0 0 2px rgba(201,164,98,.55)}

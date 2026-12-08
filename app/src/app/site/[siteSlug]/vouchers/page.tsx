@@ -198,7 +198,6 @@ export default async function VoucherStorePage(props: Props) {
     const settings = getStoreSettings();
     return { settings, treatments: storeTreatments(settings.therapyIds), palette: colourwaysForStore(brandPaletteForTenant(tid), settings.theme) };
   });
-  const isChristmas = store.settings.theme === "christmas";
   const town = townFromLocation(business.location);
   const ready = canTakePayments(getStripeConnection(tid));
   const token = ready ? signVoucherStoreToken({ tenantId: tid, siteId: resolved.site.id, siteUrl: siteRootUrl(resolved, host) }) : null;
@@ -258,12 +257,6 @@ export default async function VoucherStorePage(props: Props) {
       )}
       {!thankYou && viewEvent && <PixelEvent name="ViewContent" eventId={viewEvent.eventId} params={viewEvent.params} serverToken={viewEvent.serverToken} />}
       <div dangerouslySetInnerHTML={{ __html: chrome.head }} />
-      {isChristmas && (
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&display=swap"
-        />
-      )}
       <style dangerouslySetInnerHTML={{ __html: CHROME_CONTENT_CSS + THANKS_CSS }} />
       {chrome.header && <div dangerouslySetInnerHTML={{ __html: chrome.header }} />}
 
