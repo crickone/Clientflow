@@ -733,7 +733,7 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
           <div className="vbx-wrap">
             <div className="vbx-spread">
               <span>Christmas {christmasYear}</span>
-              <span>Online Gift Vouchers</span>
+              <span className="vbx-spread__mid">Online Gift Vouchers</span>
               {p.town && <span>{p.town}</span>}
             </div>
             <div className="vbx-hero__grid">
@@ -783,7 +783,7 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
                     preview
                   />
                 </div>
-                <p className="vbx-stage__cue">Move across or tilt the card to preview the foil finish.</p>
+                <p className="vbx-stage__cue">Hover or tilt to preview the foil finish.</p>
 
                 <div className={`vbx-slip${message.trim() ? "" : " vbx-slip--empty"}`}>
                   <span className="vbx-slip__k">Personal note</span>
@@ -930,6 +930,7 @@ const VB_XMAS_CSS = `
 .vbx-hero__grain{position:absolute;inset:0;background-image:url("data:image/svg+xml,${HERO_GRAIN_SVG}");background-size:160px 160px;opacity:.045;mix-blend-mode:overlay;pointer-events:none}
 .vbx-wrap{position:relative;z-index:1;max-width:1280px;margin:0 auto;padding:0 clamp(20px,4.2vw,60px)}
 .vbx-spread{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 20px;padding-top:12px;border-top:1px dotted rgba(242,243,237,.36);font-size:11px;font-weight:500;letter-spacing:.16em;text-transform:uppercase;color:var(--x-sage)}
+@media(max-width:520px){.vbx-spread__mid{display:none}}
 .vbx-hero__grid{display:grid;gap:clamp(28px,4.5vw,64px);margin-top:clamp(28px,4vw,48px);align-items:end}
 @media(min-width:900px){.vbx-hero__grid{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}}
 .vbx-hero h1{margin:0;font-family:inherit;font-weight:400;font-size:clamp(36px,4.8vw,64px);line-height:1.02;letter-spacing:-.03em;color:#f5f3ec}
@@ -985,6 +986,8 @@ const VB_XMAS_CSS = `
 
 .vbx-subLabel{margin:18px 0 10px;padding-top:14px;border-top:1px solid rgba(36,35,31,.1);font-size:11px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--x-muted)}
 .vbx-timingRow{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.vbx-timingRow .vb__chip{flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+@media(max-width:520px){.vbx-timingRow{display:grid;grid-template-columns:1fr}}
 .vb--xmas .vbx-chip--xmas{display:inline-flex;align-items:center;gap:8px;border-color:rgba(92,25,38,.36)}
 .vbx-dot{width:7px;height:7px;border-radius:50%;background:var(--x-berry);flex:none}
 .vb--xmas .vbx-chip--xmas[aria-pressed="true"]{background:var(--x-berry);border-color:var(--x-berry);color:#faf4ee;box-shadow:inset 0 -2px 0 var(--x-brass)}
