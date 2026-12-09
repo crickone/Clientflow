@@ -1,0 +1,366 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Check, Film, Library, Loader2, Search } from "lucide-react";
+
+import { Button } from "@/components/ui/Button";
+import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/Dialog";
+import { Input } from "@/components/ui/Input";
+
+export interface StudioLibraryClip {
+  filename: string;
+  label: string;
+  sizeBytes: number;
+  durationSeconds: number | null;
+  width: number | null;
+  height: number | null;
+  source?: "media_library" | "builtin";
+  previewUrl?: string | null;
+}
+
+export function formatClipSize(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function LibraryClipCard({
+  clip,
+  selected,
+  onToggle,
+}: {
+  clip: StudioLibraryClip;
+  selected: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={selected}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        padding: 0,
+        overflow: "hidden",
+        borderRadius: "var(--radius)",
+        border: selected
+          ? "1.5px solid var(--accent)"
+          : "1px solid var(--hairline)",
+        background: selected ? "var(--surface-2)" : "var(--bg)",
+        cursor: "pointer",
+        textAlign: "left",
+        fontFamily: "inherit",
+        transition: "border-color 0.14s var(--ease), background 0.14s var(--ease)",
+      }}
+    >
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          aspectRatio: "16 / 10",
+          background: "#0c0d10",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+        }}
+      >
+        {clip.previewUrl ? (
+          <video
+            src={`${clip.previewUrl}#t=0.1`}
+            muted
+            playsInline
+            preload="metadata"
+            style={{ width: "100%", height: "100%", objectFit: "cover", pointerEvents: "none" }}
+          />
+        ) : (
+          <Film size={20} style={{ color: "var(--text-tertiary)", opacity: 0.7 }} />
+        )}
+
+        {clip.durationSeconds != null && clip.durationSeconds > 0 && (
+          <span
+            style={{
+              position: "absolute",
+              bottom: 6,
+              right: 6,
+              padding: "2px 6px",
+              borderRadius: 4,
+              background: "rgba(0, 0, 0, 0.72)",
+              color: "#fff",
+              fontSize: 10.5,
+              fontFamily: "var(--font-mono), ui-monospace, monospace",
+            }}
+          >
+            {clip.durationSeconds.toFixed(1)}s
+          </span>
+        )}
+
+        <span
+          style={{
+            position: "absolute",
+            top: 6,
+            right: 6,
+            width: 20,
+            height: 20,
+            borderRadius: 999,
+            border: selected ? "1px solid var(--accent)" : "1px solid rgba(255,255,255,0.4)",
+            background: selected ? "var(--accent)" : "rgba(0, 0, 0, 0.45)",
+            color: selected ? "var(--accent-contrast, #fff)" : "transparent",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Check size={12} strokeWidth={2.5} />
+        </span>
+      </div>
+
+      <div style={{ padding: "8px 10px", display: "grid", gap: 2, minWidth: 0 }}>
+        <span
+          title={clip.label}
+          style={{
+            color: "var(--text-primary)",
+            fontSize: 12.5,
+            fontWeight: 500,
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+          }}
+        >
+          {clip.label}
+        </span>
+        <span style={{ color: "var(--text-tertiary)", fontSize: 11 }}>
+          {formatClipSize(clip.sizeBytes)}
+          {clip.source === "builtin" ? " · Built-in" : ""}
+        </span>
+      </div>
+    </button>
+  );
+}
+
+/**
+ * Add existing video clips from this studio's Media Library into an already-open
+ * video project (used from the VideoEditor B-roll tray).
+ */
+export function LibraryBrollDialog({
+  projectId,
+  onAdded,
+}: {
+  projectId: number;
+  onAdded: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [clips, setClips] = useState<StudioLibraryClip[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setLoading(true);
+    setError(null);
+    fetch("/api/content-studio/library/broll")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.ok) setClips(d.clips ?? []);
+      })
+      .catch(() => setError("Could not load studio library clips."))
+      .finally(() => setLoading(false));
+  }, [open]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return clips;
+    return clips.filter(
+      (c) => c.label.toLowerCase().includes(q) || c.filename.toLowerCase().includes(q),
+    );
+  }, [clips, query]);
+
+  function toggle(filename: string) {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(filename)) next.delete(filename);
+      else next.add(filename);
+      return next;
+    });
+  }
+
+  async function addSelected() {
+    if (picked.size === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/content-studio/projects/${projectId}/assets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "broll",
+          libraryFilenames: Array.from(picked),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        setError(data?.error ?? "Could not add selected clips.");
+        return;
+      }
+      setPicked(new Set());
+      setQuery("");
+      setOpen(false);
+      onAdded();
+    } catch {
+      setError("Could not add selected clips.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <button
+          type="button"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 5,
+            background: "var(--surface-2)",
+            border: "1px dashed var(--hairline-strong)",
+            borderRadius: 4,
+            padding: "4px 9px",
+            fontSize: 10,
+            color: "var(--text-secondary)",
+            cursor: "pointer",
+          }}
+        >
+          <Library size={11} />
+          From library
+        </button>
+      </DialogTrigger>
+      <DialogContent
+        title="Add B-roll from studio library"
+        description="Pick reusable video clips from this studio's Media Library. Selected clips are copied into the project so edits stay isolated."
+        width={660}
+      >
+        <div style={{ display: "grid", gap: 14 }}>
+          {clips.length > 6 && (
+            <div style={{ position: "relative" }}>
+              <Search
+                size={14}
+                style={{
+                  position: "absolute",
+                  left: 10,
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  color: "var(--text-tertiary)",
+                  pointerEvents: "none",
+                }}
+              />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter library clips..."
+                style={{ paddingLeft: 32 }}
+              />
+            </div>
+          )}
+
+          {loading ? (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "24px 0",
+                justifyContent: "center",
+                color: "var(--text-tertiary)",
+                fontSize: 13,
+              }}
+            >
+              <Loader2 size={15} className="spin" />
+              Loading studio library...
+            </div>
+          ) : clips.length === 0 ? (
+            <div
+              style={{
+                padding: 24,
+                border: "1px dashed var(--hairline)",
+                borderRadius: "var(--radius)",
+                textAlign: "center",
+                display: "grid",
+                gap: 8,
+              }}
+            >
+              <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>
+                No video clips in this studio&rsquo;s Media Library yet
+              </div>
+              <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+                Upload reusable B-roll videos in{" "}
+                <Link href="/content-studio/library" style={{ color: "var(--accent-ink)" }}>
+                  Content Studio &rarr; Library
+                </Link>{" "}
+                and they will appear here for every video project.
+              </div>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div style={{ padding: 20, textAlign: "center", fontSize: 13, color: "var(--text-tertiary)" }}>
+              No clips match &ldquo;{query}&rdquo;.
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(175px, 1fr))",
+                gap: 10,
+                maxHeight: 380,
+                overflowY: "auto",
+                paddingRight: 2,
+              }}
+            >
+              {filtered.map((clip) => (
+                <LibraryClipCard
+                  key={clip.filename}
+                  clip={clip}
+                  selected={picked.has(clip.filename)}
+                  onToggle={() => toggle(clip.filename)}
+                />
+              ))}
+            </div>
+          )}
+
+          {error && <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>}
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              paddingTop: 8,
+              borderTop: "1px solid var(--hairline)",
+            }}
+          >
+            <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+              {picked.size > 0
+                ? `${picked.size} clip${picked.size === 1 ? "" : "s"} selected`
+                : `${clips.length} clip${clips.length === 1 ? "" : "s"} in library`}
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={busy || picked.size === 0}
+                onClick={addSelected}
+              >
+                {busy ? "Adding..." : `Add to B-roll tray${picked.size > 0 ? ` (${picked.size})` : ""}`}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

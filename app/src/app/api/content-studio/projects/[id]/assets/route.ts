@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 
 import { addAsset, ensureUploadDir, getProject, probe } from "@/lib/video/projects";
 import { detectOrientation, mayBeShotSideways } from "@/lib/video/orientation";
+import { copyLibraryClipIntoProject } from "@/lib/video/saveClips";
 import { getCurrentTenant } from "@/lib/db/tenant";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +41,41 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
     return NextResponse.json({ ok: false, error: "Project not found." }, { status: 404 });
   }
 
+  const tenantId = getCurrentTenant().id;
+  const contentType = (req.headers.get("content-type") || "").toLowerCase();
+
+  // JSON path: copy existing clips from this studio's Media Library into the project.
+  if (contentType.includes("application/json")) {
+    let body: { libraryFilenames?: unknown; kind?: unknown };
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ ok: false, error: "Invalid JSON body." }, { status: 400 });
+    }
+    const kind = body.kind === "main" ? "main" : "broll";
+    const names = Array.isArray(body.libraryFilenames)
+      ? body.libraryFilenames.map((v) => String(v).trim()).filter(Boolean)
+      : [];
+    if (names.length === 0) {
+      return NextResponse.json(
+        { ok: false, error: "Pick at least one library clip to add." },
+        { status: 400 },
+      );
+    }
+    const created: number[] = [];
+    for (const filename of names.slice(0, 20)) {
+      const id = await copyLibraryClipIntoProject(projectId, tenantId, filename, kind);
+      if (id != null) created.push(id);
+    }
+    if (created.length === 0) {
+      return NextResponse.json(
+        { ok: false, error: "None of the selected library clips could be found." },
+        { status: 404 },
+      );
+    }
+    return NextResponse.json({ ok: true, assetIds: created });
+  }
+
   let form: FormData;
   try {
     form = await req.formData();
@@ -52,7 +88,11 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
   const files = form
     .getAll("files")
     .filter((f): f is File => typeof f === "object" && f !== null && "arrayBuffer" in f);
-  if (files.length === 0) {
+  const libraryNames = form
+    .getAll("libraryFilenames")
+    .map((v) => String(v).trim())
+    .filter(Boolean);
+  if (files.length === 0 && libraryNames.length === 0) {
     return NextResponse.json({ ok: false, error: "No files uploaded." }, { status: 400 });
   }
 
@@ -70,8 +110,12 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
   }
 
   const dir = ensureUploadDir(projectId);
-  const tenantId = getCurrentTenant().id;
   const created: number[] = [];
+
+  for (const filename of libraryNames.slice(0, 20)) {
+    const id = await copyLibraryClipIntoProject(projectId, tenantId, filename, kind);
+    if (id != null) created.push(id);
+  }
 
   for (const file of files) {
     const ext = path.extname(file.name) || ".mp4";

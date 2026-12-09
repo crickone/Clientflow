@@ -1,17 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Upload, Library } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Upload, Library, Search, X, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Label, Textarea } from "@/components/ui/Input";
-
-interface LibraryClip {
-  filename: string;
-  label: string;
-  sizeBytes: number;
-  durationSeconds: number | null;
-}
+import {
+  formatClipSize,
+  LibraryClipCard,
+  type StudioLibraryClip,
+} from "@/components/content-studio/editor/LibraryBrollDialog";
 
 export function NewProjectForm() {
   const router = useRouter();
@@ -20,23 +19,38 @@ export function NewProjectForm() {
   const [targetSeconds, setTargetSeconds] = useState(45);
   const [toneNotes, setToneNotes] = useState("");
   const [main, setMain] = useState<File | null>(null);
+  const [libraryMain, setLibraryMain] = useState<StudioLibraryClip | null>(null);
+  const [showMainLibrary, setShowMainLibrary] = useState(false);
   const [broll, setBroll] = useState<File[]>([]);
-  const [library, setLibrary] = useState<LibraryClip[]>([]);
+  const [library, setLibrary] = useState<StudioLibraryClip[]>([]);
+  const [libraryLoading, setLibraryLoading] = useState(true);
+  const [libraryQuery, setLibraryQuery] = useState("");
   const [pickedLibrary, setPickedLibrary] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    setLibraryLoading(true);
     fetch("/api/content-studio/library/broll")
       .then((r) => r.json())
       .then((data) => {
         if (data?.ok) setLibrary(data.clips ?? []);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLibraryLoading(false));
   }, []);
+
+  const filteredLibrary = useMemo(() => {
+    const q = libraryQuery.trim().toLowerCase();
+    if (!q) return library;
+    return library.filter(
+      (c) => c.label.toLowerCase().includes(q) || c.filename.toLowerCase().includes(q),
+    );
+  }, [library, libraryQuery]);
 
   const totalSize =
     (main?.size ?? 0) + broll.reduce((sum, f) => sum + f.size, 0);
+  const hasMain = Boolean(main || libraryMain);
 
   function toggleLibrary(filename: string) {
     setPickedLibrary((prev) => {
@@ -47,10 +61,18 @@ export function NewProjectForm() {
     });
   }
 
+  function selectAllLibrary() {
+    setPickedLibrary(new Set(filteredLibrary.map((c) => c.filename)));
+  }
+
+  function clearLibrary() {
+    setPickedLibrary(new Set());
+  }
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!main) {
-      setError("Main video is required.");
+    if (!hasMain) {
+      setError("Main video is required (upload a file or choose one from the library).");
       return;
     }
     setError(null);
@@ -61,7 +83,11 @@ export function NewProjectForm() {
       fd.set("aspectRatio", aspectRatio);
       fd.set("targetSeconds", String(targetSeconds));
       fd.set("toneNotes", toneNotes);
-      fd.set("main", main);
+      if (main) {
+        fd.set("main", main);
+      } else if (libraryMain) {
+        fd.set("libraryMain", libraryMain.filename);
+      }
       for (const f of broll) fd.append("broll", f);
       for (const filename of pickedLibrary) fd.append("libraryBroll", filename);
       const res = await fetch("/api/content-studio/projects", {
@@ -86,7 +112,7 @@ export function NewProjectForm() {
       style={{
         display: "grid",
         gap: 24,
-        maxWidth: 720,
+        maxWidth: 740,
       }}
     >
       <div>
@@ -153,108 +179,285 @@ export function NewProjectForm() {
         />
       </div>
 
-      <FilePicker
-        label="Main video"
-        helper="Your talking-head shot. We transcribe this."
-        accept="video/*"
-        multiple={false}
-        files={main ? [main] : []}
-        onChange={(files) => setMain(files[0] ?? null)}
-      />
-
-      <FilePicker
-        label="B-roll (optional)"
-        helper="Cutaways we can drop in over your audio. Add as many as you like."
-        accept="video/*"
-        multiple
-        files={broll}
-        onChange={(files) => setBroll(files)}
-      />
-
-      {library.length > 0 && (
-        <div>
-          <Label>
-            <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      {/* Main video — upload OR pick from studio library */}
+      <div style={{ display: "grid", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <span
+            style={{
+              fontSize: 12,
+              fontWeight: 500,
+              color: "var(--text-secondary)",
+              letterSpacing: "-0.005em",
+            }}
+          >
+            Main video
+          </span>
+          {library.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowMainLibrary((v) => !v)}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "4px 10px",
+                borderRadius: "var(--radius)",
+                border: showMainLibrary ? "1px solid var(--accent)" : "1px solid var(--hairline)",
+                background: showMainLibrary ? "var(--surface-2)" : "transparent",
+                color: "var(--text-secondary)",
+                fontSize: 12,
+                fontFamily: "inherit",
+                cursor: "pointer",
+              }}
+            >
               <Library size={13} />
-              B-roll library
-            </span>
-          </Label>
+              {showMainLibrary ? "Hide library" : "Choose from library"}
+            </button>
+          )}
+        </div>
+
+        {libraryMain ? (
           <div
             style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
-              gap: 8,
-              padding: 14,
-              border: "1px solid var(--hairline)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              padding: "14px 16px",
               borderRadius: "var(--radius)",
+              border: "1px solid var(--accent)",
               background: "var(--surface-1)",
             }}
           >
-            {library.map((clip) => {
-              const checked = pickedLibrary.has(clip.filename);
-              return (
-                <label
-                  key={clip.filename}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    padding: "8px 10px",
-                    borderRadius: "var(--radius)",
-                    border: checked
-                      ? "1px solid var(--text-primary)"
-                      : "1px solid var(--hairline)",
-                    background: checked ? "var(--surface-2)" : "var(--bg)",
-                    cursor: "pointer",
-                    fontSize: 13,
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleLibrary(clip.filename)}
-                  />
-                  <div style={{ display: "grid", gap: 2, minWidth: 0 }}>
-                    <span
-                      style={{
-                        color: "var(--text-primary)",
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {clip.label}
-                    </span>
-                    <span
-                      style={{
-                        color: "var(--text-tertiary)",
-                        fontSize: 11,
-                      }}
-                    >
-                      {clip.durationSeconds
-                        ? `${clip.durationSeconds.toFixed(1)}s · `
-                        : ""}
-                      {(clip.sizeBytes / (1024 * 1024)).toFixed(1)} MB
-                    </span>
-                  </div>
-                </label>
-              );
-            })}
+            <div style={{ display: "grid", gap: 3, minWidth: 0 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
+                {libraryMain.label}
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+                From studio library
+                {libraryMain.durationSeconds ? ` · ${libraryMain.durationSeconds.toFixed(1)}s` : ""}
+                {` · ${formatClipSize(libraryMain.sizeBytes)}`}
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setLibraryMain(null)}
+            >
+              <X size={14} />
+              Clear
+            </Button>
           </div>
+        ) : (
+          <FilePicker
+            label=""
+            helper="Your talking-head shot. We transcribe this."
+            accept="video/*"
+            multiple={false}
+            files={main ? [main] : []}
+            onChange={(files) => {
+              setMain(files[0] ?? null);
+              if (files[0]) setLibraryMain(null);
+            }}
+          />
+        )}
+
+        {showMainLibrary && library.length > 0 && (
           <div
             style={{
-              fontSize: 11,
-              color: "var(--text-tertiary)",
-              marginTop: 6,
-              letterSpacing: "0.04em",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))",
+              gap: 10,
+              padding: 12,
+              border: "1px solid var(--hairline)",
+              borderRadius: "var(--radius)",
+              background: "var(--surface-1)",
+              maxHeight: 280,
+              overflowY: "auto",
             }}
           >
-            Reusable clips from your shared media Library (and the built-in
-            b-roll set) — copied into the new project so future edits stay
-            isolated.
+            {library.map((clip) => (
+              <LibraryClipCard
+                key={clip.filename}
+                clip={clip}
+                selected={libraryMain?.filename === clip.filename}
+                onToggle={() => {
+                  if (libraryMain?.filename === clip.filename) {
+                    setLibraryMain(null);
+                  } else {
+                    setMain(null);
+                    setLibraryMain(clip);
+                    setShowMainLibrary(false);
+                  }
+                }}
+              />
+            ))}
           </div>
+        )}
+      </div>
+
+      {/* B-roll — upload files AND/OR pick from this studio's Media Library */}
+      <div style={{ display: "grid", gap: 12 }}>
+        <FilePicker
+          label="B-roll (optional)"
+          helper="Cutaways we can drop in over your audio. Upload files here or select clips from your studio library below."
+          accept="video/*"
+          multiple
+          files={broll}
+          onChange={(files) => setBroll(files)}
+        />
+
+        <div
+          style={{
+            border: "1px solid var(--hairline)",
+            borderRadius: "var(--radius)",
+            background: "var(--surface-1)",
+            padding: 14,
+            display: "grid",
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
+              <Library size={14} style={{ color: "var(--text-secondary)" }} />
+              <span>Choose B-roll from studio library</span>
+              {pickedLibrary.size > 0 && (
+                <span style={{ fontSize: 11.5, color: "var(--accent-ink)" }}>
+                  ({pickedLibrary.size} selected)
+                </span>
+              )}
+            </div>
+
+            {library.length > 0 && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={selectAllLibrary}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    fontSize: 11.5,
+                    color: "var(--text-secondary)",
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  Select all
+                </button>
+                {pickedLibrary.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearLibrary}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      padding: 0,
+                      fontSize: 11.5,
+                      color: "var(--text-tertiary)",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {library.length > 6 && (
+            <div style={{ position: "relative" }}>
+              <Search
+                size={13}
+                style={{
+                  position: "absolute",
+                  left: 10,
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  color: "var(--text-tertiary)",
+                  pointerEvents: "none",
+                }}
+              />
+              <Input
+                value={libraryQuery}
+                onChange={(e) => setLibraryQuery(e.target.value)}
+                placeholder="Search studio library clips..."
+                style={{ paddingLeft: 30, fontSize: 12.5 }}
+              />
+            </div>
+          )}
+
+          {libraryLoading ? (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                fontSize: 12.5,
+                color: "var(--text-tertiary)",
+                padding: "8px 0",
+              }}
+            >
+              <Loader2 size={14} className="spin" />
+              Loading studio media library...
+            </div>
+          ) : library.length === 0 ? (
+            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+              No video clips in this studio&rsquo;s Media Library yet. Upload reusable B-roll clips in{" "}
+              <Link href="/content-studio/library" style={{ color: "var(--accent-ink)" }}>
+                Content Studio &rarr; Library
+              </Link>{" "}
+              to pick them here with one click.
+            </div>
+          ) : filteredLibrary.length === 0 ? (
+            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+              No library clips match &ldquo;{libraryQuery}&rdquo;.
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))",
+                gap: 10,
+                maxHeight: 340,
+                overflowY: "auto",
+                paddingRight: 2,
+              }}
+            >
+              {filteredLibrary.map((clip) => (
+                <LibraryClipCard
+                  key={clip.filename}
+                  clip={clip}
+                  selected={pickedLibrary.has(clip.filename)}
+                  onToggle={() => toggleLibrary(clip.filename)}
+                />
+              ))}
+            </div>
+          )}
+
+          {library.length > 0 && (
+            <div
+              style={{
+                fontSize: 11,
+                color: "var(--text-tertiary)",
+                letterSpacing: "0.02em",
+              }}
+            >
+              Clips from this studio&rsquo;s Media Library are copied into the project so your library stays untouched.
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {error && (
         <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>
@@ -271,13 +474,14 @@ export function NewProjectForm() {
       >
         <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
           Total upload: {(totalSize / (1024 * 1024)).toFixed(1)} MB
+          {libraryMain && <> · 1 library main clip</>}
           {pickedLibrary.size > 0 && (
-            <> · {pickedLibrary.size} library clip{pickedLibrary.size === 1 ? "" : "s"}</>
+            <> · {pickedLibrary.size} library B-roll clip{pickedLibrary.size === 1 ? "" : "s"}</>
           )}
         </div>
-        <Button type="submit" disabled={submitting || !main || !name}>
+        <Button type="submit" disabled={submitting || !hasMain || !name.trim()}>
           <Upload size={15} />
-          {submitting ? "Uploading…" : "Create + transcribe"}
+          {submitting ? "Creating..." : "Create + transcribe"}
         </Button>
       </div>
     </form>
@@ -339,7 +543,7 @@ function FilePicker({
 
   return (
     <div>
-      <Label>{label}</Label>
+      {label && <Label>{label}</Label>}
       <label
         onDragOver={(e) => {
           if (!e.dataTransfer.types.includes("Files")) return;

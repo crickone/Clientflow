@@ -5,17 +5,77 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 import { addAsset, ensureUploadDir, probe } from "@/lib/video/projects";
-import { resolveLibraryPath } from "@/lib/video/brollLibrary";
+import { resolveLibraryClip } from "@/lib/video/brollLibrary";
 import { detectOrientation, mayBeShotSideways } from "@/lib/video/orientation";
 
 /**
+ * Copy a single video from the current tenant's Media Library (or built-in
+ * b-roll library) into a project's upload directory and register its video_assets row.
+ */
+export async function copyLibraryClipIntoProject(
+  projectId: number,
+  tenantId: number,
+  libraryFilename: string,
+  kind: "main" | "broll" = "broll",
+): Promise<number | null> {
+  const resolved = resolveLibraryClip(libraryFilename);
+  if (!resolved) return null;
+
+  const dir = ensureUploadDir(projectId);
+  const ext = path.extname(resolved.path) || ".mp4";
+  const prefix = kind === "main" ? "main-lib" : "lib";
+  const filename = `${prefix}-${crypto.randomBytes(4).toString("hex")}${ext}`;
+  const dest = path.join(dir, filename);
+  fs.copyFileSync(resolved.path, dest);
+
+  let probed: {
+    durationSeconds: number;
+    width: number | null;
+    height: number | null;
+    rotation: number;
+  } = { durationSeconds: 0, width: null, height: null, rotation: 0 };
+  try {
+    probed = await probe(dest);
+  } catch (err) {
+    console.warn(`[content-studio] probe failed for ${dest}:`, err);
+  }
+
+  let suggestedRotation = 0;
+  if (kind === "main" && mayBeShotSideways(probed)) {
+    suggestedRotation = await detectOrientation(dest, tenantId);
+  }
+
+  const stat = fs.statSync(dest);
+  const asset = addAsset({
+    projectId,
+    kind,
+    filename,
+    originalName: resolved.label,
+    mimeType: resolved.mimeType,
+    sizeBytes: stat.size,
+    durationSeconds: probed.durationSeconds || null,
+    width: probed.width,
+    height: probed.height,
+    rotation: probed.rotation,
+    metaRotation: probed.rotation,
+    suggestedRotation,
+  });
+  return asset.id;
+}
+
+/**
  * Saving clips into a video project: an upload (main or b-roll) or a copy of
- * a b-roll clip from the library. Shared by the video page and video ads.
+ * clips from the studio's Media Library. Shared by the video page and video ads.
  */
 export async function saveClips(
   projectId: number,
   tenantId: number,
-  files: { main: File; broll: File[]; libraryBroll: string[] },
+  files: {
+    main?: File | null;
+    libraryMain?: string | null;
+    broll: File[];
+    libraryBroll: string[];
+  },
 ): Promise<void> {
   const project = { id: projectId };
   const dir = ensureUploadDir(projectId);
@@ -67,41 +127,24 @@ export async function saveClips(
     });
   }
 
-  async function copyFromLibrary(libraryFilename: string) {
-    const src = resolveLibraryPath(libraryFilename);
-    if (!src) return; // silently skip unknown library entries
-    const ext = path.extname(src) || ".mp4";
-    const filename = `lib-${crypto.randomBytes(4).toString("hex")}${ext}`;
-    const dest = path.join(dir, filename);
-    fs.copyFileSync(src, dest);
-    let probed: {
-      durationSeconds: number;
-      width: number | null;
-      height: number | null;
-      rotation: number;
-    } = { durationSeconds: 0, width: null, height: null, rotation: 0 };
-    try {
-      probed = await probe(dest);
-    } catch (err) {
-      console.warn(`[content-studio] probe failed for ${dest}:`, err);
+  if (files.main) {
+    await persist(files.main, "main");
+  } else if (files.libraryMain) {
+    const id = await copyLibraryClipIntoProject(
+      projectId,
+      tenantId,
+      files.libraryMain,
+      "main",
+    );
+    if (!id) {
+      throw new Error("Selected library main video could not be found.");
     }
-    const stat = fs.statSync(dest);
-    addAsset({
-      projectId: project.id,
-      kind: "broll",
-      filename,
-      originalName: libraryFilename,
-      mimeType: "video/mp4",
-      sizeBytes: stat.size,
-      durationSeconds: probed.durationSeconds || null,
-      width: probed.width,
-      height: probed.height,
-      rotation: probed.rotation,
-      metaRotation: probed.rotation,
-    });
+  } else {
+    throw new Error("Main video is required.");
   }
 
-  await persist(files.main, "main");
   for (const file of files.broll) await persist(file, "broll");
-  for (const filename of files.libraryBroll) await copyFromLibrary(filename);
+  for (const filename of files.libraryBroll) {
+    await copyLibraryClipIntoProject(projectId, tenantId, filename, "broll");
+  }
 }

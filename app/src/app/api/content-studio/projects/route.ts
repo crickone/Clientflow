@@ -6,6 +6,7 @@ import {
   runTranscription,
 } from "@/lib/video/projects";
 import { saveClips } from "@/lib/video/saveClips";
+import { resolveLibraryClip } from "@/lib/video/brollLibrary";
 import { getCurrentTenant } from "@/lib/db/tenant";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,8 @@ export async function POST(req: Request) {
   const targetSeconds = Number(form.get("targetSeconds") || 45);
   const toneNotes = String(form.get("toneNotes") || "").trim() || null;
   const main = form.get("main");
+  const libraryMain = String(form.get("libraryMain") || "").trim() || null;
+  const mainFile = main instanceof File && main.size > 0 ? main : null;
 
   if (!name) {
     return NextResponse.json(
@@ -47,9 +50,15 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  if (!(main instanceof File) || main.size === 0) {
+  if (!mainFile && !libraryMain) {
     return NextResponse.json(
-      { ok: false, error: "Main video is required." },
+      { ok: false, error: "Main video is required (upload a file or pick one from the library)." },
+      { status: 400 },
+    );
+  }
+  if (!mainFile && libraryMain && !resolveLibraryClip(libraryMain)) {
+    return NextResponse.json(
+      { ok: false, error: "Selected library main video could not be found." },
       { status: 400 },
     );
   }
@@ -73,7 +82,12 @@ export async function POST(req: Request) {
     .filter((s) => s.length > 0);
 
   try {
-    await saveClips(project.id, tenantId, { main, broll, libraryBroll });
+    await saveClips(project.id, tenantId, {
+      main: mainFile,
+      libraryMain: mainFile ? null : libraryMain,
+      broll,
+      libraryBroll,
+    });
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to save uploads.";

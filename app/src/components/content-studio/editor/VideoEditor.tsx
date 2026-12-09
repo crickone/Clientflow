@@ -5,6 +5,7 @@ import { Undo2, Download, AlertTriangle, Plus, RotateCw, RotateCcw, Loader2, X }
 import { toast } from "sonner";
 import { AiVideoTransformDialog, type V2vDialogTarget } from "./AiVideoTransformDialog";
 import { GenerateBrollDialog } from "./GenerateBrollDialog";
+import { LibraryBrollDialog } from "./LibraryBrollDialog";
 
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -1052,6 +1053,7 @@ export function VideoEditor({
               e.target.value = "";
             }}
           />
+          <LibraryBrollDialog projectId={projectId} onAdded={refreshAssets} />
           <GenerateBrollDialog projectId={projectId} onQueued={refreshAssets} />
         </div>
       </div>
