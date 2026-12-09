@@ -49,6 +49,11 @@ export function createE2bSandboxFactory(): SandboxFactory {
           const res = await sbx.commands.run(command, {
             cwd: cmdOpts?.cwd ?? "/workspace",
             timeoutMs: cmdOpts?.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
+            envs: {
+              PATH: "/usr/local/bin:/usr/bin:/bin",
+              PLAYWRIGHT_BROWSERS_PATH: "/opt/pw-browsers",
+              NODE_PATH: "/usr/local/lib/node_modules",
+            },
           });
           return {
             exitCode: res.exitCode ?? 0,

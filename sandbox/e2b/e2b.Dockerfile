@@ -4,9 +4,7 @@
 FROM node:22-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive \
-    PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers \
-    VIRTUAL_ENV=/opt/venv \
-    PATH="/opt/venv/bin:${PATH}"
+    PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers
 
 # 1. Core system tools, FFmpeg, Python, and clean rendering fonts
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -17,17 +15,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     python3 \
     python3-pip \
-    python3-venv \
     fonts-liberation \
     fonts-dejavu-core \
     fonts-noto-core \
     fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 
-# 2. Isolated Python data, imaging, and PDF toolchain
-RUN python3 -m venv /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/venv/bin/pip install --no-cache-dir \
+# 2. System Python data, imaging, and PDF toolchain (works from any shell without venv activation)
+RUN pip3 install --no-cache-dir --break-system-packages \
         pandas \
         pillow \
         matplotlib \
@@ -37,7 +32,12 @@ RUN python3 -m venv /opt/venv \
 
 # 3. Global Node/TypeScript, Playwright + Chromium, and HyperFrames CLI
 RUN npm install -g typescript tsx playwright hyperframes \
-    && npx playwright install chromium --with-deps
+    && npx playwright install chromium --with-deps \
+    && chmod -R a+rX /opt/pw-browsers \
+    && mkdir -p /root/.cache /home/user/.cache \
+    && ln -sfn /opt/pw-browsers /root/.cache/ms-playwright \
+    && ln -sfn /opt/pw-browsers /home/user/.cache/ms-playwright \
+    && chmod -R a+rX /home/user/.cache
 
 # 4. Pre-installed Remotion starter workspace (zero per-job npm install latency)
 RUN mkdir -p /opt/templates/remotion \

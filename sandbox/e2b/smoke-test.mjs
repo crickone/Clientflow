@@ -36,16 +36,25 @@ try {
     ["Python + libs", "python3 -c 'import pandas, PIL, matplotlib, pypdf, openpyxl, reportlab; print(\"python-ok\")'"],
     ["FFmpeg", "ffmpeg -version | head -n 1"],
     ["HyperFrames CLI", "hyperframes --version"],
+    ["HyperFrames doctor", "hyperframes doctor --json || true"],
     ["Skills index", "cat /skills/INDEX.md"],
     ["Remotion starter", "ls /opt/templates/remotion/node_modules/remotion/package.json"],
     [
       "Playwright Chromium screenshot",
-      `node -e 'import("playwright").then(async ({chromium}) => { const b = await chromium.launch(); const p = await b.newPage(); await p.setContent("<h1>Adonis Sandbox OK</h1>"); await p.screenshot({path: "/workspace/out/smoke.png"}); await b.close(); console.log("playwright-ok"); })'`,
+      `node -e 'const { chromium } = require("playwright"); (async () => { const b = await chromium.launch(); const p = await b.newPage(); await p.setContent("<h1>Adonis Sandbox OK</h1>"); await p.screenshot({ path: "/workspace/out/smoke.png" }); await b.close(); console.log("playwright-ok"); })();'`,
     ],
   ];
 
   for (const [label, cmd] of checks) {
-    const res = await sbx.commands.run(cmd, { cwd: "/workspace", timeoutMs: 60_000 });
+    const res = await sbx.commands.run(cmd, {
+      cwd: "/workspace",
+      timeoutMs: 60_000,
+      envs: {
+        PATH: "/usr/local/bin:/usr/bin:/bin",
+        PLAYWRIGHT_BROWSERS_PATH: "/opt/pw-browsers",
+        NODE_PATH: "/usr/local/lib/node_modules",
+      },
+    });
     console.log(`\n[PASS] ${label}`);
     console.log(res.stdout.trim());
   }
