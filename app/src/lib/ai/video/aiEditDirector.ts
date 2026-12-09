@@ -141,6 +141,7 @@ Editing rules:
     "voiceEnhance"?: boolean,
     "musicAutoDuck"?: boolean,
     "punchInZoom"?: boolean,
+    "progressBar"?: boolean,
     "brollTransition"?: "cut" | "dissolve",
     "hookTitle"?: "4-7 word hook" | null,
     "hookDurationSec"?: number,

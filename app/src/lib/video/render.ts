@@ -15,7 +15,7 @@ import {
 } from "@/lib/video/captions";
 import type { CutPlan } from "@/lib/ai/planCut";
 import type { Transcript } from "@/lib/ai/transcribe";
-import { hasAudioStream } from "@/lib/video/ffmpeg";
+import { hasAudioStream, probe } from "@/lib/video/ffmpeg";
 import {
   renderBrandedEndCardPng,
   renderHookBannerPng,
@@ -499,13 +499,15 @@ export async function renderProject(input: RenderInput): Promise<void> {
     if (hookInputIndex !== null) {
       const fadeD = Math.min(0.3, hookDur / 3);
       const fadeOutSt = Math.max(0, hookDur - fadeD);
+      const slideInD = Math.min(0.38, hookDur / 3);
       filters.push(
         `[${hookInputIndex}:v]format=rgba,` +
           `fade=t=in:st=0:d=${fadeD.toFixed(3)}:alpha=1,` +
           `fade=t=out:st=${fadeOutSt.toFixed(3)}:d=${fadeD.toFixed(3)}:alpha=1[hook_anim]`,
       );
+      // Quadratic ease-out slide-down entrance (-44px -> 0) paired with alpha dissolve.
       filters.push(
-        `[${currentVideo}][hook_anim]overlay=x=0:y=0:enable='between(t,0,${hookDur.toFixed(
+        `[${currentVideo}][hook_anim]overlay=x=0:y='-44*pow(1-min(t/${slideInD.toFixed(3)}\\,1)\\,2)':enable='between(t,0,${hookDur.toFixed(
           3,
         )})':eof_action=pass[v_hook]`,
       );
@@ -515,18 +517,32 @@ export async function renderProject(input: RenderInput): Promise<void> {
     if (lowerThirdInputIndex !== null) {
       const fadeD = Math.min(0.3, ltDur / 3);
       const fadeOutSt = Math.max(0, ltDur - fadeD);
+      const slideInD = Math.min(0.42, ltDur / 3);
       filters.push(
         `[${lowerThirdInputIndex}:v]format=rgba,` +
           `fade=t=in:st=0:d=${fadeD.toFixed(3)}:alpha=1,` +
           `fade=t=out:st=${fadeOutSt.toFixed(3)}:d=${fadeD.toFixed(3)}:alpha=1,` +
           `setpts=PTS-STARTPTS+${ltStart.toFixed(3)}/TB[lt_anim]`,
       );
+      // Quadratic ease-out slide-in from left (-68px -> 0) paired with alpha dissolve.
       filters.push(
-        `[${currentVideo}][lt_anim]overlay=x=0:y=0:enable='between(t,${ltStart.toFixed(
+        `[${currentVideo}][lt_anim]overlay=x='-68*pow(1-min(max(t-${ltStart.toFixed(3)}\\,0)/${slideInD.toFixed(3)}\\,1)\\,2)':y=0:enable='between(t,${ltStart.toFixed(
           3,
         )},${(ltStart + ltDur).toFixed(3)})':eof_action=pass[v_lt]`,
       );
       currentVideo = "v_lt";
+    }
+
+    if (edit.progressBar && effectiveDuration > 0.5) {
+      const accentRaw = accentHex.replace(/^#/, "");
+      const barH = Math.max(6, Math.round(cfg.height * 0.004));
+      filters.push(
+        `color=c=0x${accentRaw}:s=${cfg.width}x${barH}:r=30:d=${effectiveDuration.toFixed(3)}[pbar]`,
+      );
+      filters.push(
+        `[${currentVideo}][pbar]overlay=x='-W+(W*min(t/${effectiveDuration.toFixed(3)}\\,1))':y=0:shortest=1[v_pbar]`,
+      );
+      currentVideo = "v_pbar";
     }
 
     if (wantsLogoIntro && logoInputIndex !== null) {
@@ -762,6 +778,27 @@ async function concatWithEndCard(args: {
   output: string;
   workDir: string;
 }): Promise<void> {
+  let bodyDur = 0;
+  try {
+    bodyDur = (await probe(args.body)).durationSeconds || 0;
+  } catch {
+    bodyDur = 0;
+  }
+
+  // Smooth 0.4s broadcast cross-dissolve into the branded CTA end card when
+  // the body is at least 1s long; falls back to concat on ultra-short clips.
+  const useXfade = bodyDur >= 1.0;
+  const xfadeDur = 0.4;
+  const xfadeOffset = Math.max(0.1, bodyDur - xfadeDur);
+  const filterGraph = useXfade
+    ? `[0:v]fps=30,setsar=1,format=yuv420p,settb=AVTB[v0];[1:v]fps=30,setsar=1,format=yuv420p,settb=AVTB[v1];` +
+      `[v0][v1]xfade=transition=fade:duration=${xfadeDur.toFixed(2)}:offset=${xfadeOffset.toFixed(3)}[v];` +
+      `[0:a]aresample=44100,aformat=channel_layouts=stereo[a0];[1:a]aresample=44100,aformat=channel_layouts=stereo[a1];` +
+      `[a0][a1]acrossfade=d=${xfadeDur.toFixed(2)}:c1=tri:c2=tri[a]`
+    : "[0:v]fps=30,setsar=1,format=yuv420p[v0];[1:v]fps=30,setsar=1,format=yuv420p[v1];" +
+      "[0:a]aresample=44100,aformat=channel_layouts=stereo[a0];[1:a]aresample=44100,aformat=channel_layouts=stereo[a1];" +
+      "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]";
+
   const ff = [
     "-y",
     "-i",
@@ -769,9 +806,7 @@ async function concatWithEndCard(args: {
     "-i",
     args.endCard,
     "-filter_complex",
-    "[0:v]fps=30,setsar=1,format=yuv420p[v0];[1:v]fps=30,setsar=1,format=yuv420p[v1];" +
-      "[0:a]aresample=44100,aformat=channel_layouts=stereo[a0];[1:a]aresample=44100,aformat=channel_layouts=stereo[a1];" +
-      "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]",
+    filterGraph,
     "-map",
     "[v]",
     "-map",

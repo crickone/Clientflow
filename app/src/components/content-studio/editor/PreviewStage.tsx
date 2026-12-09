@@ -706,10 +706,35 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
           </div>
         )}
 
+        {/* Animated top progress bar live preview */}
+        {edit.progressBar && total > 0 && (
+          <div
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              height: "0.45%",
+              minHeight: 3,
+              background: "rgba(255, 255, 255, 0.12)",
+              pointerEvents: "none",
+              zIndex: 4,
+            }}
+          >
+            <div
+              style={{
+                height: "100%",
+                width: `${Math.min(100, Math.max(0, (playhead / total) * 100))}%`,
+                background: effectiveAccent,
+              }}
+            />
+          </div>
+        )}
+
         {/* Caption overlay */}
         {renderCaption()}
 
-        {/* Hook Title Banner live preview */}
+        {/* Hook Title Banner live preview (ease-out slide-down matching render.ts) */}
         {edit.hookTitle && hookOpacity > 0.01 && (
           <div
             style={{
@@ -721,6 +746,7 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
               justifyContent: "center",
               pointerEvents: "none",
               opacity: hookOpacity,
+              transform: `translateY(${(-18 * Math.pow(1 - Math.min(Math.max(playhead, 0) / 0.38, 1), 2)).toFixed(1)}px)`,
               transition: "opacity 0.08s linear",
             }}
           >
@@ -768,7 +794,7 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
           </div>
         )}
 
-        {/* Lower-Third Callout live preview */}
+        {/* Lower-Third Callout live preview (ease-out slide-in matching render.ts) */}
         {edit.lowerThird && edit.lowerThird.title && ltOpacity > 0.01 && (
           <div
             style={{
@@ -780,6 +806,7 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
               justifyContent: "flex-start",
               pointerEvents: "none",
               opacity: ltOpacity,
+              transform: `translateX(${(-24 * Math.pow(1 - Math.min(Math.max(playhead - edit.lowerThird.startSec, 0) / 0.42, 1), 2)).toFixed(1)}px)`,
               transition: "opacity 0.08s linear",
             }}
           >

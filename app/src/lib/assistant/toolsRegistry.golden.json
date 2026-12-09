@@ -75,13 +75,32 @@
         "accounting firm",
         "solicitors"
       ]
+    },
+    "create_video_project": {
+      "name": "Christmas Vouchers Reel",
+      "aspectRatio": "9:16",
+      "brollFolder": "HBOT"
+    },
+    "edit_video_project": {
+      "projectId": 2,
+      "instruction": "Apply warm luxury grade and add a progress bar"
+    },
+    "replan_video_project": {
+      "projectId": 2,
+      "retranscribe": true,
+      "autoStoryCut": true
+    },
+    "render_video_project": {
+      "projectId": 2
     }
   },
   "frozenWriteTools": [
+    "upload_invoices_to_drive",
     "create_calendar_event",
     "create_client",
     "create_appointment",
     "log_payment",
+    "email_receipt",
     "send_client_email",
     "add_food",
     "create_nutrition_plan",
@@ -101,9 +120,7 @@
     "cancel_membership",
     "assign_package",
     "create_form",
-    "upload_invoices_to_drive",
     "send_whatsapp",
-    "reply_to_google_review",
     "send_dm_reply",
     "set_lead_stage",
     "log_lead_touch",
@@ -117,15 +134,15 @@
     "schedule_social_post",
     "publish_social_post",
     "schedule_email_campaign",
+    "schedule_blog_post",
+    "cancel_scheduled_item",
     "edit_website_text",
     "replace_website_image",
     "create_website_page",
     "publish_website_page",
-    "schedule_blog_post",
     "draft_ad_campaign",
     "launch_ad_campaign",
     "set_ad_campaign_status",
-    "set_ad_budget",
     "create_ad",
     "add_ad_to_campaign",
     "add_video_ad_to_ad_set",
@@ -134,13 +151,17 @@
     "set_ad_end_date",
     "set_ad_set_conversion_event",
     "link_ad_campaign",
+    "set_ad_budget",
     "set_offer_sale_dates",
     "set_offers_on_sale",
-    "cancel_scheduled_item",
-    "send_client_whatsapp",
-    "email_receipt",
     "update_therapies",
-    "discover_outreach_prospects"
+    "reply_to_google_review",
+    "send_client_whatsapp",
+    "discover_outreach_prospects",
+    "create_video_project",
+    "edit_video_project",
+    "replan_video_project",
+    "render_video_project"
   ],
   "golden": {
     "create_calendar_event": [
@@ -394,6 +415,22 @@
     "discover_outreach_prospects": [
       "Create outreach campaign \"Navan Local Offices\" and discover local businesses (near \"Navan, Co. Meath\" within 15 km, for 2 keywords)",
       "Discover and enrich local businesses for a new outreach campaign"
+    ],
+    "create_video_project": [
+      "Create 9:16 video project \"Christmas Vouchers Reel\" with HBOT B-roll",
+      "Create 9:16 video project \"Untitled video\" with auto-matched library B-roll"
+    ],
+    "edit_video_project": [
+      "Edit video #2: Apply warm luxury grade and add a progress bar",
+      "Edit video project #?"
+    ],
+    "replan_video_project": [
+      "Video #2: re-transcribe + hook-first story cut + B-roll plan",
+      "Video #?: re-plan B-roll & style"
+    ],
+    "render_video_project": [
+      "Render final MP4 for video project #2",
+      "Render final MP4 for video project #?"
     ]
   },
   "readSamplesAllFalse": [
@@ -411,11 +448,12 @@
     "research_web",
     "list_competitor_intelligence",
     "list_outreach_campaigns",
-    "draft_outreach_emails"
+    "draft_outreach_emails",
+    "list_video_projects",
+    "get_video_project",
+    "list_video_library_clips"
   ],
   "modelTools": {
-    "_note": "The tools the model is offered, captured before the tool definition refactor (2026-12-01): sha256 of JSON.stringify(TOOLS), and the names in order. Names, descriptions, schemas and order must not change by accident.",
-    "sha256": "e6457da8feac9d5b7a4a0d40970a948264cd0c52391fe303cb054c2ebf7daa0b",
     "names": [
       "business_overview",
       "list_recent_messages",
@@ -530,7 +568,15 @@
       "map_count",
       "list_outreach_campaigns",
       "discover_outreach_prospects",
-      "draft_outreach_emails"
-    ]
+      "draft_outreach_emails",
+      "list_video_projects",
+      "get_video_project",
+      "list_video_library_clips",
+      "create_video_project",
+      "edit_video_project",
+      "replan_video_project",
+      "render_video_project"
+    ],
+    "sha256": "23c612cf85a262edb0fc7976e1d0d88deccf1d4b5ce0cbecf7e6c5d364e48e18"
   }
 }

@@ -178,6 +178,8 @@ export interface VideoEditConfig {
   autoStoryCut?: boolean;
   /** When true (default), AI automatically pulls matching B-roll from the studio's library if the project has none. */
   autoPickLibraryBroll?: boolean;
+  /** When true, renders a sleek brand-accent retention progress bar along the top edge. */
+  progressBar?: boolean;
 }
 
 export const DEFAULT_VIDEO_EDIT_CONFIG: VideoEditConfig = {
@@ -195,6 +197,7 @@ export const DEFAULT_VIDEO_EDIT_CONFIG: VideoEditConfig = {
   cropOffsetX: 0,
   autoStoryCut: false,
   autoPickLibraryBroll: true,
+  progressBar: false,
 };
 
 export interface ClipVisionSummary {
@@ -381,6 +384,10 @@ export function normalizeVideoEditConfig(raw: unknown): VideoEditConfig {
       typeof obj.autoPickLibraryBroll === "boolean"
         ? obj.autoPickLibraryBroll
         : DEFAULT_VIDEO_EDIT_CONFIG.autoPickLibraryBroll,
+    progressBar:
+      typeof obj.progressBar === "boolean"
+        ? obj.progressBar
+        : DEFAULT_VIDEO_EDIT_CONFIG.progressBar,
   };
 }
 

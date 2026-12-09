@@ -503,6 +503,14 @@ function DefaultPanel({
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
             <input
               type="checkbox"
+              checked={Boolean(editConfig.progressBar)}
+              onChange={(e) => patchEdit({ progressBar: e.target.checked })}
+            />
+            Animated top progress bar (brand accent)
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+            <input
+              type="checkbox"
               checked={editConfig.brollTransition === "dissolve"}
               onChange={(e) =>
                 patchEdit({ brollTransition: e.target.checked ? "dissolve" : "cut" })

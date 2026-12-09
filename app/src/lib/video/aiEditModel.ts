@@ -518,6 +518,9 @@ function mergeStylePatch(
   if (typeof raw.punchInZoom === "boolean") {
     merged.punchInZoom = raw.punchInZoom;
   }
+  if (typeof raw.progressBar === "boolean") {
+    merged.progressBar = raw.progressBar;
+  }
   if (raw.brollTransition === "cut" || raw.brollTransition === "dissolve") {
     merged.brollTransition = raw.brollTransition;
   }
@@ -613,6 +616,9 @@ function diffStyleChanges(prev: VideoEditConfig, next: VideoEditConfig): string[
   }
   if (prev.punchInZoom !== next.punchInZoom) {
     out.push(next.punchInZoom ? "Enabled punch-in zoom" : "Disabled punch-in zoom");
+  }
+  if (Boolean(prev.progressBar) !== Boolean(next.progressBar)) {
+    out.push(next.progressBar ? "Added top progress bar" : "Removed top progress bar");
   }
   if (prev.brollTransition !== next.brollTransition) {
     out.push(

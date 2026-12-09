@@ -28,6 +28,7 @@ import { OPERATIONS_TOOLS } from "@/lib/agents/tools.operations";
 import { SKILL_TOOLS } from "@/lib/agents/tools.skills";
 import { RESEARCH_TOOLS } from "@/lib/agents/tools.research";
 import { OUTREACH_TOOLS } from "@/lib/agents/tools.outreach";
+import { VIDEO_TOOLS } from "@/lib/agents/tools.video";
 import { MAP_TOOLS } from "@/lib/adonisMap/tools";
 
 // `ToolArtifact`/`ToolResult`/`ToolContext` are defined once, in
@@ -135,6 +136,10 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   // (WRITE-gated), and draft 1-to-1 email sequences (draft-only; never queues
   // or sends). ──
   ...OUTREACH_TOOLS,
+
+  // ── Content Studio Video Editor: browse projects & studio B-roll folders,
+  // create projects, apply AI edits, re-transcribe/re-plan, and render MP4s. ──
+  ...VIDEO_TOOLS,
 ];
 
 const registry = toolRegistry(TOOL_DEFINITIONS);
