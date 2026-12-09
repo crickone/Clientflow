@@ -12,9 +12,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const SKILLS_DEST = path.join(__dirname, "skills");
 
 const SKILL_NAMES = [
+  // Video & media
   "hyperframes",
   "remotion-best-practices",
   "remotion-render",
@@ -22,10 +24,32 @@ const SKILL_NAMES = [
   "video-editing",
   "ffmpeg",
   "ffmpeg-analyse-video",
+  // Strategy & thinking
+  "brainstorming",
+  "grilling",
+  // Copy, brand & CRO
+  "copywriting",
+  "landing-page-conversion-audit",
+  "brand-positioning",
+  "brand-guidelines",
+  "brand-discovery",
+  // SEO, schema & AI visibility
+  "seo-local",
+  "seo-audit",
+  "ai-seo",
+  "schema",
+  // Design, typography, colour, editorial & logo craft
+  "frontend-design-deslop",
+  "impeccable",
+  "better-typography",
+  "color-system",
+  "editorial",
+  "logo-design",
 ];
 
 const SEARCH_ROOTS = [
   process.env.SKILLS_SOURCE_DIR,
+  path.join(REPO_ROOT, ".agents", "skills"),
   path.join(os.homedir(), ".agents", "skills"),
   path.join(os.homedir(), ".gemini", "config", "skills"),
 ].filter(Boolean);

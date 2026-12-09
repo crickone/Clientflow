@@ -63,24 +63,59 @@ function seedDefaults(tenantId: number): void {
     const taken = db.select({ id: schema.skills.id }).from(schema.skills).where(eq(schema.skills.name, to)).get();
     if (old && !taken) db.update(schema.skills).set({ name: to }).where(eq(schema.skills.id, old.id)).run();
   }
-  const have = new Set(
-    db.select({ name: schema.skills.name }).from(schema.skills).all().map((r) => r.name),
-  );
+  const existingRows = db.select({ id: schema.skills.id, name: schema.skills.name }).from(schema.skills).all();
+  const have = new Set(existingRows.map((r) => r.name));
   const missing = DEFAULT_SKILLS.filter((d) => !have.has(d.name));
-  if (missing.length === 0) return;
-  const now = new Date();
-  db.insert(schema.skills)
-    .values(
-      missing.map((d) => ({
-        name: d.name,
-        description: d.description,
-        body: d.body,
-        loadMode: d.loadMode,
-        createdAt: now,
-        updatedAt: now,
-      })),
-    )
-    .run();
+  let insertedIds: number[] = [];
+  if (missing.length > 0) {
+    const now = new Date();
+    insertedIds = db
+      .insert(schema.skills)
+      .values(
+        missing.map((d) => ({
+          name: d.name,
+          description: d.description,
+          body: d.body,
+          loadMode: d.loadMode,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      )
+      .returning({ id: schema.skills.id })
+      .all()
+      .map((r) => r.id);
+  }
+
+  // Enable built-in skills on Adonis ("orchestrator") automatically:
+  // - If `enabledSkills` is null (brand-new agent row never configured yet),
+  //   enable every built-in skill row so new tenants start with full skills on.
+  // - If `enabledSkills` is already a JSON array (even "[]"), ONLY append
+  //   newly-inserted built-in skill IDs — never turning back on a skill an
+  //   operator explicitly switched off.
+  const orch = db
+    .select({ key: schema.agents.key, enabledSkills: schema.agents.enabledSkills })
+    .from(schema.agents)
+    .where(eq(schema.agents.key, "orchestrator"))
+    .get();
+  if (!orch) return;
+
+  if (orch.enabledSkills === null) {
+    const defaultNames = new Set(DEFAULT_SKILLS.map((d) => d.name));
+    const allIds = [
+      ...existingRows.filter((r) => defaultNames.has(r.name)).map((r) => r.id),
+      ...insertedIds,
+    ];
+    db.update(schema.agents)
+      .set({ enabledSkills: serialiseEnabledSkills(allIds) })
+      .where(eq(schema.agents.key, "orchestrator"))
+      .run();
+  } else if (insertedIds.length > 0) {
+    const current = parseEnabledSkills(orch.enabledSkills);
+    db.update(schema.agents)
+      .set({ enabledSkills: serialiseEnabledSkills([...current, ...insertedIds]) })
+      .where(eq(schema.agents.key, "orchestrator"))
+      .run();
+  }
 }
 
 /** Every skill the tenant has, name-ordered for a stable list. */
@@ -164,6 +199,7 @@ export function deleteSkill(tenantId: number, id: number): void {
 
 /** The tenant's skills, each marked on or off for this agent. */
 export function skillTogglesFor(tenantId: number, agentKey: string): SkillToggle[] {
+  const all = listSkills(tenantId);
   const db = getTenantDbById(tenantId);
   const agent = db
     .select()
@@ -171,7 +207,7 @@ export function skillTogglesFor(tenantId: number, agentKey: string): SkillToggle
     .where(eq(schema.agents.key, agentKey))
     .get();
   const on = new Set(parseEnabledSkills(agent?.enabledSkills));
-  return listSkills(tenantId).map((s) => ({
+  return all.map((s) => ({
     id: s.id,
     name: s.name,
     description: s.description,
@@ -207,6 +243,7 @@ export function skillBodiesFor(tenantId: number, agentKey: string): { name: stri
 
 /** Every skill switched on for this agent, whatever its load mode. */
 export function enabledSkillsFor(tenantId: number, agentKey: string): Skill[] {
+  seedDefaults(tenantId);
   const db = getTenantDbById(tenantId);
   const agent = db
     .select()

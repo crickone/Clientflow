@@ -7,6 +7,8 @@ import { healReceipts } from "@/lib/receipts/backfill";
 import { CATALOG_BY_KEY, MAX_WIDGETS_PER_TAB } from "@/lib/dashboard/catalog";
 import { resetClinicOverview, resetGymOverview } from "@/lib/dashboard/presets";
 import type { WidgetRef } from "@/lib/dashboard/types";
+import { DEFAULT_SKILLS } from "@/lib/agents/defaultSkills";
+import { parseEnabledSkills, serialiseEnabledSkills } from "@/lib/agents/skills.parse";
 
 /**
  * Versioned, transactional migration runner (Batch 6b —
@@ -438,7 +440,56 @@ export const TENANT_MIGRATIONS: Migration[] = [
       reconcileCompletedPackageUsage(sqlite);
     },
   },
+  {
+    id: "0017-enable-default-skills",
+    description:
+      "Skills rollout (2026-12): seed all built-in DEFAULT_SKILLS (including using-superpowers + on-demand strategy, copy, SEO, design, video, and sandbox playbooks) and switch them ON once for Adonis (orchestrator) across every existing tenant while preserving custom skills and any future operator OFF toggles.",
+    up: (sqlite) => {
+      enableDefaultSkillsForTenant(sqlite);
+    },
+  },
 ];
+
+/**
+ * 0017's work: ensure every built-in DEFAULT_SKILLS entry exists in `skills`
+ * (without overwriting any operator-edited copy) and enable them once on the
+ * `orchestrator` agent alongside any custom skills already enabled. Exported
+ * for direct unit testing.
+ */
+export function enableDefaultSkillsForTenant(sqlite: BetterSqlite3): number {
+  const existing = sqlite
+    .prepare("SELECT id, name FROM skills")
+    .all() as Array<{ id: number; name: string }>;
+  const byName = new Map(existing.map((r) => [r.name, r.id]));
+  const insertSkill = sqlite.prepare(
+    "INSERT INTO skills (name, description, body, load_mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+  );
+  const now = Date.now();
+  const defaultIds: number[] = [];
+
+  for (const d of DEFAULT_SKILLS) {
+    const existingId = byName.get(d.name);
+    if (existingId != null) {
+      defaultIds.push(existingId);
+    } else {
+      const inserted = insertSkill.get(d.name, d.description, d.body, d.loadMode, now, now) as { id: number };
+      byName.set(d.name, inserted.id);
+      defaultIds.push(inserted.id);
+    }
+  }
+
+  const orch = sqlite
+    .prepare("SELECT enabled_skills FROM agents WHERE key = 'orchestrator'")
+    .get() as { enabled_skills: string | null } | undefined;
+  if (!orch) return defaultIds.length;
+
+  const current = parseEnabledSkills(orch.enabled_skills);
+  const merged = serialiseEnabledSkills([...current, ...defaultIds]);
+  sqlite
+    .prepare("UPDATE agents SET enabled_skills = ? WHERE key = 'orchestrator'")
+    .run(merged);
+  return defaultIds.length;
+}
 
 /**
  * 0016's work: reconcile completed appointments that were booked on a package

@@ -471,7 +471,7 @@
     "list_sandbox_skills"
   ],
   "modelTools": {
-    "sha256": "5ded4c787a148c9065a48d4fbf18ac01c232136e0c8c89652c44aafe59b49765",
+    "sha256": "526c37d04a6c8ac30b13aae0add8b39d28499210f4c8b57bcbf83e67850cf124",
     "names": [
       "business_overview",
       "list_recent_messages",
