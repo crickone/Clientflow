@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { db } from "@/lib/db";
 import { imageLibraryAssets } from "@/lib/db/schema";
 import { libraryFilePath } from "@/lib/image/library";
@@ -18,6 +19,8 @@ const MIME_BY_EXT: Record<string, string> = {
   ".mp4": "video/mp4",
   ".mov": "video/quicktime",
   ".webm": "video/webm",
+  ".m4v": "video/x-m4v",
+  ".mkv": "video/x-matroska",
   ".pdf": "application/pdf",
   ".txt": "text/plain",
   ".csv": "text/csv",
@@ -35,7 +38,12 @@ const MIME_BY_EXT: Record<string, string> = {
  * that question entirely.
  */
 const DOWNLOAD_EXT = new Set([".txt", ".csv", ".md", ".json", ".docx", ".xlsx", ".pptx"]);
-const VIDEO_EXT = new Set([".mp4", ".mov", ".webm"]);
+const VIDEO_EXT = new Set([".mp4", ".mov", ".webm", ".m4v", ".mkv"]);
+
+function streamFileRange(filePath: string, start: number, end: number): ReadableStream<Uint8Array> {
+  const nodeStream = fs.createReadStream(filePath, { start, end });
+  return Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
+}
 
 export async function GET(req: Request, props: { params: Promise<{ filename: string }> }) {
   const params = await props.params;
@@ -67,26 +75,39 @@ export async function GET(req: Request, props: { params: Promise<{ filename: str
   const mime = MIME_BY_EXT[ext] ?? "application/octet-stream";
   const size = fs.statSync(filePath).size;
 
-  // Videos: honour HTTP Range so the browser can scrub / stream smoothly.
+  // Videos: stream via fs.createReadStream so scrubbing or browsing a large
+  // library never loads entire video files into Node memory.
   const range = req.headers.get("range");
   if (VIDEO_EXT.has(ext) && range) {
     const m = /bytes=(\d*)-(\d*)/.exec(range);
     const start = m && m[1] ? parseInt(m[1], 10) : 0;
-    const end = m && m[2] ? parseInt(m[2], 10) : size - 1;
+    const end = m && m[2] ? Math.min(parseInt(m[2], 10), size - 1) : size - 1;
     if (start >= size || end >= size || start > end) {
       return new NextResponse(null, {
         status: 416,
         headers: { "Content-Range": `bytes */${size}` },
       });
     }
-    const chunk = fs.readFileSync(filePath).subarray(start, end + 1);
-    return new NextResponse(chunk, {
+    return new NextResponse(streamFileRange(filePath, start, end), {
       status: 206,
       headers: {
         "Content-Type": mime,
         "Content-Range": `bytes ${start}-${end}/${size}`,
         "Accept-Ranges": "bytes",
-        "Content-Length": String(chunk.length),
+        "Content-Length": String(end - start + 1),
+        "Cache-Control": "private, max-age=300",
+        ...mediaSecurityHeaders(),
+      },
+    });
+  }
+
+  if (VIDEO_EXT.has(ext) && size > 0) {
+    return new NextResponse(streamFileRange(filePath, 0, size - 1), {
+      status: 200,
+      headers: {
+        "Content-Type": mime,
+        "Content-Length": String(size),
+        "Accept-Ranges": "bytes",
         "Cache-Control": "private, max-age=300",
         ...mediaSecurityHeaders(),
       },

@@ -11,7 +11,7 @@ import path from "node:path";
 import { controlSqlite } from "@/lib/db/control";
 import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
 import { addLibraryAsset, libraryDir } from "@/lib/image/library";
-import { listClips, resolveLibraryClip } from "@/lib/video/brollLibrary";
+import { listClips, parseClipCategory, resolveLibraryClip } from "@/lib/video/brollLibrary";
 
 function makeTenant(slug: string) {
   const dir = path.join(process.cwd(), "data", "tenants", slug);
@@ -80,6 +80,10 @@ const testFilePath = path.join(libraryDir(), testFile);
         "Tenant B must NOT resolve Tenant A's Media Library video by filename",
       );
     });
+
+    assert.equal(parseClipCategory("HBOT - 01"), "HBOT");
+    assert.equal(parseClipCategory("Lymphatic Boots - 09"), "Lymphatic Boots");
+    assert.equal(parseClipCategory("BF Final Chance - Promo reel 9x16"), null);
 
     console.log("brollLibrary.test.ts: all checks passed.");
   } finally {

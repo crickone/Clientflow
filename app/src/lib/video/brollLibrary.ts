@@ -4,11 +4,13 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { probe } from "@/lib/video/ffmpeg";
-import { libraryFilePath, listLibraryAssets } from "@/lib/image/library";
+import { libraryDir as mediaLibraryDir, libraryFilePath, listLibraryAssets } from "@/lib/image/library";
 
 export interface LibraryClip {
   filename: string;
   label: string;
+  /** Optional category parsed from structured labels such as "HBOT - 01". */
+  category: string | null;
   sizeBytes: number;
   durationSeconds: number | null;
   width: number | null;
@@ -25,15 +27,55 @@ export interface ResolvedLibraryClip {
   source: "media_library" | "builtin";
 }
 
+interface ProbeCacheEntry {
+  mtimeMs: number;
+  durationSeconds: number;
+  width: number | null;
+  height: number | null;
+}
+
 const LIBRARY_DIR = path.join(process.cwd(), "data", "broll-library");
 const ALLOWED_EXT = new Set([".mp4", ".mov", ".webm", ".m4v", ".mkv"]);
+const PROBE_CONCURRENCY = 8;
 
-// Cache probe results so repeated list calls don't reprobe every video.
-// Keyed by absolute path + mtime so updated files re-probe automatically.
-const probeCache = new Map<
-  string,
-  { mtimeMs: number; durationSeconds: number; width: number | null; height: number | null }
->();
+// In-memory + on-disk probe cache keyed by absolute path + mtime so listing
+// hundreds of library videos stays instant even right after a cold restart.
+const probeCache = new Map<string, ProbeCacheEntry>();
+let diskCacheLoaded = false;
+
+function diskCachePath(): string {
+  return path.join(mediaLibraryDir(), ".broll-probe-cache.json");
+}
+
+function ensureDiskCacheLoaded(): void {
+  if (diskCacheLoaded) return;
+  diskCacheLoaded = true;
+  try {
+    const file = diskCachePath();
+    if (!fs.existsSync(file)) return;
+    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, ProbeCacheEntry>;
+    for (const [k, v] of Object.entries(raw)) {
+      if (v && typeof v.mtimeMs === "number" && typeof v.durationSeconds === "number") {
+        probeCache.set(k, v);
+      }
+    }
+  } catch (err) {
+    console.warn("[broll-library] probe cache read skipped:", err);
+  }
+}
+
+function persistDiskCache(): void {
+  try {
+    const obj: Record<string, ProbeCacheEntry> = {};
+    for (const [k, v] of probeCache.entries()) obj[k] = v;
+    const file = diskCachePath();
+    const tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(obj));
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    console.warn("[broll-library] probe cache write skipped:", err);
+  }
+}
 
 export function libraryDir(): string {
   return LIBRARY_DIR;
@@ -41,6 +83,18 @@ export function libraryDir(): string {
 
 function toLabel(filename: string): string {
   return filename.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+}
+
+/**
+ * Derive a clean category from a structured label like "HBOT - 01" or
+ * "Lymphatic Boots - 04" (requires a trailing numeric index so ordinary titles
+ * like "Black Friday - Promo reel" aren't split into fake single-item categories).
+ */
+export function parseClipCategory(label: string): string | null {
+  const m = /^(.+?)\s*[-–—]\s*\d+(?:\b.*)?$/.exec(label.trim());
+  if (!m) return null;
+  const cat = m[1].trim();
+  return cat.length >= 2 && cat.length <= 40 ? cat : null;
 }
 
 function mimeForExt(ext: string): string {
@@ -104,13 +158,19 @@ export function resolveLibraryPath(filename: string): string | null {
 async function probeCached(
   fullPath: string,
   mtimeMs: number,
-): Promise<{ durationSeconds: number | null; width: number | null; height: number | null }> {
+): Promise<{
+  durationSeconds: number | null;
+  width: number | null;
+  height: number | null;
+  cacheMiss: boolean;
+}> {
   const cached = probeCache.get(fullPath);
   if (cached && cached.mtimeMs === mtimeMs) {
     return {
       durationSeconds: cached.durationSeconds,
       width: cached.width,
       height: cached.height,
+      cacheMiss: false,
     };
   }
   try {
@@ -125,15 +185,47 @@ async function probeCached(
       durationSeconds: p.durationSeconds,
       width: p.width,
       height: p.height,
+      cacheMiss: true,
     };
   } catch (err) {
     console.warn(`[broll-library] probe failed for ${path.basename(fullPath)}:`, err);
-    return { durationSeconds: null, width: null, height: null };
+    return { durationSeconds: null, width: null, height: null, cacheMiss: false };
   }
 }
 
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let cursor = 0;
+  async function worker() {
+    while (cursor < items.length) {
+      const i = cursor++;
+      out[i] = await fn(items[i]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
+  return out;
+}
+
+interface CandidateClip {
+  filename: string;
+  label: string;
+  fullPath: string;
+  sizeBytes: number;
+  mtimeMs: number;
+  fallbackWidth: number | null;
+  fallbackHeight: number | null;
+  source: "media_library" | "builtin";
+  previewUrl: string | null;
+}
+
 export async function listClips(): Promise<LibraryClip[]> {
-  const clips: LibraryClip[] = [];
+  ensureDiskCacheLoaded();
+
+  const candidates: CandidateClip[] = [];
   const seen = new Set<string>();
 
   // 1) Videos uploaded to this tenant's Content Studio Media Library (primary source).
@@ -145,14 +237,14 @@ export async function listClips(): Promise<LibraryClip[]> {
       if (!fs.existsSync(full)) continue;
       seen.add(v.filename);
       const stat = fs.statSync(full);
-      const meta = await probeCached(full, stat.mtimeMs);
-      clips.push({
+      candidates.push({
         filename: v.filename,
         label: v.label?.trim() || toLabel(v.originalName),
+        fullPath: full,
         sizeBytes: stat.size,
-        durationSeconds: meta.durationSeconds,
-        width: meta.width ?? v.width,
-        height: meta.height ?? v.height,
+        mtimeMs: stat.mtimeMs,
+        fallbackWidth: v.width,
+        fallbackHeight: v.height,
         source: "media_library",
         previewUrl: `/api/content-studio/image-library/file/${encodeURIComponent(v.filename)}`,
       });
@@ -170,24 +262,45 @@ export async function listClips(): Promise<LibraryClip[]> {
       if (!ALLOWED_EXT.has(ext)) continue;
       const full = path.join(LIBRARY_DIR, entry.name);
       const stat = fs.statSync(full);
-      const meta = await probeCached(full, stat.mtimeMs);
-      clips.push({
+      candidates.push({
         filename: entry.name,
         label: toLabel(entry.name),
+        fullPath: full,
         sizeBytes: stat.size,
-        durationSeconds: meta.durationSeconds,
-        width: meta.width,
-        height: meta.height,
+        mtimeMs: stat.mtimeMs,
+        fallbackWidth: null,
+        fallbackHeight: null,
         source: "builtin",
         previewUrl: null,
       });
     }
   }
 
-  // Show tenant's Media Library clips first (newest/alphabetical), then built-in clips.
+  let anyMiss = false;
+  const clips = await mapWithConcurrency(candidates, PROBE_CONCURRENCY, async (c) => {
+    const meta = await probeCached(c.fullPath, c.mtimeMs);
+    if (meta.cacheMiss) anyMiss = true;
+    return {
+      filename: c.filename,
+      label: c.label,
+      category: parseClipCategory(c.label),
+      sizeBytes: c.sizeBytes,
+      durationSeconds: meta.durationSeconds,
+      width: meta.width ?? c.fallbackWidth,
+      height: meta.height ?? c.fallbackHeight,
+      source: c.source,
+      previewUrl: c.previewUrl,
+    } satisfies LibraryClip;
+  });
+
+  if (anyMiss) {
+    persistDiskCache();
+  }
+
+  // Show tenant's Media Library clips first (natural numeric order), then built-in clips.
   clips.sort((a, b) => {
     if (a.source !== b.source) return a.source === "media_library" ? -1 : 1;
-    return a.label.localeCompare(b.label);
+    return a.label.localeCompare(b.label, undefined, { numeric: true });
   });
   return clips;
 }

@@ -63,7 +63,7 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
       );
     }
     const created: number[] = [];
-    for (const filename of names.slice(0, 20)) {
+    for (const filename of names.slice(0, 50)) {
       const id = await copyLibraryClipIntoProject(projectId, tenantId, filename, kind);
       if (id != null) created.push(id);
     }
@@ -112,7 +112,7 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
   const dir = ensureUploadDir(projectId);
   const created: number[] = [];
 
-  for (const filename of libraryNames.slice(0, 20)) {
+  for (const filename of libraryNames.slice(0, 50)) {
     const id = await copyLibraryClipIntoProject(projectId, tenantId, filename, kind);
     if (id != null) created.push(id);
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Film, Library, Loader2, Search } from "lucide-react";
 
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/Input";
 export interface StudioLibraryClip {
   filename: string;
   label: string;
+  category?: string | null;
   sizeBytes: number;
   durationSeconds: number | null;
   width: number | null;
@@ -23,6 +24,80 @@ export function formatClipSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+export function clipCategoryKey(clip: StudioLibraryClip): string {
+  return clip.category?.trim() || "Other";
+}
+
+export function useClipCategories(clips: StudioLibraryClip[]): { name: string; count: number }[] {
+  return useMemo(() => {
+    const map = new Map<string, number>();
+    let namedCount = 0;
+    for (const c of clips) {
+      const cat = c.category?.trim();
+      if (cat) namedCount++;
+      const key = cat || "Other";
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    // Only show category pills when there are at least 2 distinct named categories.
+    const namedCategories = [...map.keys()].filter((k) => k !== "Other");
+    if (namedCount === 0 || namedCategories.length < 2) return [];
+    const sorted = namedCategories
+      .sort((a, b) => a.localeCompare(b))
+      .map((name) => ({ name, count: map.get(name) ?? 0 }));
+    if (map.has("Other")) {
+      sorted.push({ name: "Other", count: map.get("Other") ?? 0 });
+    }
+    return sorted;
+  }, [clips]);
+}
+
+export function CategoryFilterPills({
+  categories,
+  totalCount,
+  active,
+  onSelect,
+}: {
+  categories: { name: string; count: number }[];
+  totalCount: number;
+  active: string;
+  onSelect: (category: string) => void;
+}) {
+  if (categories.length === 0) return null;
+  const pill = (key: string, label: string, count: number) => {
+    const selected = active === key;
+    return (
+      <button
+        key={key}
+        type="button"
+        onClick={() => onSelect(key)}
+        style={{
+          padding: "4px 9px",
+          borderRadius: 999,
+          border: selected ? "1px solid var(--accent)" : "1px solid var(--hairline)",
+          background: selected ? "var(--surface-2)" : "var(--bg)",
+          color: selected ? "var(--text-primary)" : "var(--text-secondary)",
+          fontSize: 11.5,
+          fontFamily: "inherit",
+          cursor: "pointer",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 5,
+          whiteSpace: "nowrap",
+        }}
+      >
+        <span>{label}</span>
+        <span style={{ color: "var(--text-tertiary)", fontSize: 10.5 }}>{count}</span>
+      </button>
+    );
+  };
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+      {pill("all", "All", totalCount)}
+      {categories.map((c) => pill(c.name, c.name, c.count))}
+    </div>
+  );
+}
+
 export function LibraryClipCard({
   clip,
   selected,
@@ -32,8 +107,32 @@ export function LibraryClipCard({
   selected: boolean;
   onToggle: () => void;
 }) {
+  const cardRef = useRef<HTMLButtonElement | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (visible || !clip.previewUrl) return;
+    const el = cardRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "240px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visible, clip.previewUrl]);
+
   return (
     <button
+      ref={cardRef}
       type="button"
       onClick={onToggle}
       aria-pressed={selected}
@@ -65,7 +164,7 @@ export function LibraryClipCard({
           overflow: "hidden",
         }}
       >
-        {clip.previewUrl ? (
+        {clip.previewUrl && visible ? (
           <video
             src={`${clip.previewUrl}#t=0.1`}
             muted
@@ -153,6 +252,7 @@ export function LibraryBrollDialog({
   const [clips, setClips] = useState<StudioLibraryClip[]>([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("all");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -170,19 +270,30 @@ export function LibraryBrollDialog({
       .finally(() => setLoading(false));
   }, [open]);
 
+  const categories = useClipCategories(clips);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return clips;
-    return clips.filter(
-      (c) => c.label.toLowerCase().includes(q) || c.filename.toLowerCase().includes(q),
-    );
-  }, [clips, query]);
+    return clips.filter((c) => {
+      if (category !== "all" && clipCategoryKey(c) !== category) return false;
+      if (!q) return true;
+      return c.label.toLowerCase().includes(q) || c.filename.toLowerCase().includes(q);
+    });
+  }, [clips, category, query]);
 
   function toggle(filename: string) {
     setPicked((prev) => {
       const next = new Set(prev);
       if (next.has(filename)) next.delete(filename);
       else next.add(filename);
+      return next;
+    });
+  }
+
+  function selectVisible() {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      for (const c of filtered.slice(0, 50)) next.add(c.filename);
       return next;
     });
   }
@@ -207,6 +318,7 @@ export function LibraryBrollDialog({
       }
       setPicked(new Set());
       setQuery("");
+      setCategory("all");
       setOpen(false);
       onAdded();
     } catch {
@@ -241,28 +353,73 @@ export function LibraryBrollDialog({
       <DialogContent
         title="Add B-roll from studio library"
         description="Pick reusable video clips from this studio's Media Library. Selected clips are copied into the project so edits stay isolated."
-        width={660}
+        width={680}
       >
-        <div style={{ display: "grid", gap: 14 }}>
+        <div style={{ display: "grid", gap: 12 }}>
+          <CategoryFilterPills
+            categories={categories}
+            totalCount={clips.length}
+            active={category}
+            onSelect={setCategory}
+          />
+
           {clips.length > 6 && (
-            <div style={{ position: "relative" }}>
-              <Search
-                size={14}
-                style={{
-                  position: "absolute",
-                  left: 10,
-                  top: "50%",
-                  transform: "translateY(-50%)",
-                  color: "var(--text-tertiary)",
-                  pointerEvents: "none",
-                }}
-              />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter library clips..."
-                style={{ paddingLeft: 32 }}
-              />
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ position: "relative", flex: 1 }}>
+                <Search
+                  size={14}
+                  style={{
+                    position: "absolute",
+                    left: 10,
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    color: "var(--text-tertiary)",
+                    pointerEvents: "none",
+                  }}
+                />
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Filter library clips..."
+                  style={{ paddingLeft: 32 }}
+                />
+              </div>
+              {filtered.length > 0 && filtered.length <= 50 && (
+                <button
+                  type="button"
+                  onClick={selectVisible}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    fontSize: 12,
+                    color: "var(--text-secondary)",
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  Select {category !== "all" ? category : "shown"} ({filtered.length})
+                </button>
+              )}
+              {picked.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPicked(new Set())}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    fontSize: 12,
+                    color: "var(--text-tertiary)",
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  Clear
+                </button>
+              )}
             </div>
           )}
 

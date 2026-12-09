@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { FileText, Film, ImageIcon, Loader2, Trash2, Upload } from "lucide-react";
+import { FileText, Film, ImageIcon, Loader2, Search, Trash2, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { Input } from "@/components/ui/Input";
 import { Tooltip } from "@/components/ui/Tooltip";
 
 type Asset = {
@@ -21,6 +22,56 @@ type Filter = "all" | "image" | "video" | "file";
 
 function fileUrl(filename: string) {
   return `/api/content-studio/image-library/file/${encodeURIComponent(filename)}`;
+}
+
+function LazyVideoTile({ src }: { src: string }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (visible) return;
+    const el = hostRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "240px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visible]);
+
+  return (
+    <div
+      ref={hostRef}
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "#0c0d10",
+      }}
+    >
+      {visible ? (
+        <video
+          src={`${src}#t=0.1`}
+          controls
+          preload="metadata"
+          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+        />
+      ) : (
+        <Film size={22} style={{ color: "var(--text-tertiary)", opacity: 0.6 }} />
+      )}
+    </div>
+  );
 }
 
 function readImageDimensions(
@@ -46,6 +97,7 @@ export function LibraryManager({ initialAssets }: { initialAssets: Asset[] }) {
   const confirm = useConfirm();
   const [assets, setAssets] = useState<Asset[]>(initialAssets);
   const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
   const [uploading, setUploading] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -65,10 +117,16 @@ export function LibraryManager({ initialAssets }: { initialAssets: Asset[] }) {
     }),
     [assets],
   );
-  const shown = useMemo(
-    () => (filter === "all" ? assets : assets.filter((a) => kindOf(a) === filter)),
-    [assets, filter],
-  );
+  const shown = useMemo(() => {
+    const byKind = filter === "all" ? assets : assets.filter((a) => kindOf(a) === filter);
+    const q = query.trim().toLowerCase();
+    if (!q) return byKind;
+    return byKind.filter(
+      (a) =>
+        (a.label || "").toLowerCase().includes(q) ||
+        a.originalName.toLowerCase().includes(q),
+    );
+  }, [assets, filter, query]);
 
   async function upload(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -147,6 +205,27 @@ export function LibraryManager({ initialAssets }: { initialAssets: Asset[] }) {
         {tab("image", "Images")}
         {tab("video", "Videos")}
         {tab("file", "Files")}
+        {assets.length > 12 && (
+          <div style={{ position: "relative", minWidth: 200, flex: "0 1 260px" }}>
+            <Search
+              size={13}
+              style={{
+                position: "absolute",
+                left: 10,
+                top: "50%",
+                transform: "translateY(-50%)",
+                color: "var(--text-tertiary)",
+                pointerEvents: "none",
+              }}
+            />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search library..."
+              style={{ padding: "6px 10px 6px 30px", fontSize: 13 }}
+            />
+          </div>
+        )}
         <div style={{ marginLeft: "auto" }}>
           <input
             ref={inputRef}
@@ -237,17 +316,13 @@ export function LibraryManager({ initialAssets }: { initialAssets: Asset[] }) {
                       </span>
                     </a>
                   ) : isVideo ? (
-                    <video
-                      src={fileUrl(a.filename)}
-                      controls
-                      preload="metadata"
-                      style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                    />
+                    <LazyVideoTile src={fileUrl(a.filename)} />
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={fileUrl(a.filename)}
                       alt={a.label || a.originalName}
+                      loading="lazy"
                       style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
                     />
                   )}

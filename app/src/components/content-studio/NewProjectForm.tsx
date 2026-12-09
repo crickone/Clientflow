@@ -7,8 +7,11 @@ import { Upload, Library, Search, X, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Label, Textarea } from "@/components/ui/Input";
 import {
+  CategoryFilterPills,
+  clipCategoryKey,
   formatClipSize,
   LibraryClipCard,
+  useClipCategories,
   type StudioLibraryClip,
 } from "@/components/content-studio/editor/LibraryBrollDialog";
 
@@ -25,6 +28,8 @@ export function NewProjectForm() {
   const [library, setLibrary] = useState<StudioLibraryClip[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(true);
   const [libraryQuery, setLibraryQuery] = useState("");
+  const [libraryCategory, setLibraryCategory] = useState("all");
+  const [mainCategory, setMainCategory] = useState("all");
   const [pickedLibrary, setPickedLibrary] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,13 +45,21 @@ export function NewProjectForm() {
       .finally(() => setLibraryLoading(false));
   }, []);
 
+  const libraryCategories = useClipCategories(library);
+
   const filteredLibrary = useMemo(() => {
     const q = libraryQuery.trim().toLowerCase();
-    if (!q) return library;
-    return library.filter(
-      (c) => c.label.toLowerCase().includes(q) || c.filename.toLowerCase().includes(q),
-    );
-  }, [library, libraryQuery]);
+    return library.filter((c) => {
+      if (libraryCategory !== "all" && clipCategoryKey(c) !== libraryCategory) return false;
+      if (!q) return true;
+      return c.label.toLowerCase().includes(q) || c.filename.toLowerCase().includes(q);
+    });
+  }, [library, libraryCategory, libraryQuery]);
+
+  const filteredMainLibrary = useMemo(() => {
+    if (mainCategory === "all") return library;
+    return library.filter((c) => clipCategoryKey(c) === mainCategory);
+  }, [library, mainCategory]);
 
   const totalSize =
     (main?.size ?? 0) + broll.reduce((sum, f) => sum + f.size, 0);
@@ -62,7 +75,11 @@ export function NewProjectForm() {
   }
 
   function selectAllLibrary() {
-    setPickedLibrary(new Set(filteredLibrary.map((c) => c.filename)));
+    setPickedLibrary((prev) => {
+      const next = new Set(prev);
+      for (const c of filteredLibrary) next.add(c.filename);
+      return next;
+    });
   }
 
   function clearLibrary() {
@@ -267,32 +284,45 @@ export function NewProjectForm() {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))",
               gap: 10,
               padding: 12,
               border: "1px solid var(--hairline)",
               borderRadius: "var(--radius)",
               background: "var(--surface-1)",
-              maxHeight: 280,
-              overflowY: "auto",
             }}
           >
-            {library.map((clip) => (
-              <LibraryClipCard
-                key={clip.filename}
-                clip={clip}
-                selected={libraryMain?.filename === clip.filename}
-                onToggle={() => {
-                  if (libraryMain?.filename === clip.filename) {
-                    setLibraryMain(null);
-                  } else {
-                    setMain(null);
-                    setLibraryMain(clip);
-                    setShowMainLibrary(false);
-                  }
-                }}
-              />
-            ))}
+            <CategoryFilterPills
+              categories={libraryCategories}
+              totalCount={library.length}
+              active={mainCategory}
+              onSelect={setMainCategory}
+            />
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))",
+                gap: 10,
+                maxHeight: 280,
+                overflowY: "auto",
+              }}
+            >
+              {filteredMainLibrary.map((clip) => (
+                <LibraryClipCard
+                  key={clip.filename}
+                  clip={clip}
+                  selected={libraryMain?.filename === clip.filename}
+                  onToggle={() => {
+                    if (libraryMain?.filename === clip.filename) {
+                      setLibraryMain(null);
+                    } else {
+                      setMain(null);
+                      setLibraryMain(clip);
+                      setShowMainLibrary(false);
+                    }
+                  }}
+                />
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -339,21 +369,25 @@ export function NewProjectForm() {
 
             {library.length > 0 && (
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <button
-                  type="button"
-                  onClick={selectAllLibrary}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    padding: 0,
-                    fontSize: 11.5,
-                    color: "var(--text-secondary)",
-                    cursor: "pointer",
-                    fontFamily: "inherit",
-                  }}
-                >
-                  Select all
-                </button>
+                {filteredLibrary.length > 0 && filteredLibrary.length <= 50 && (
+                  <button
+                    type="button"
+                    onClick={selectAllLibrary}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      padding: 0,
+                      fontSize: 11.5,
+                      color: "var(--text-secondary)",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    {libraryCategory !== "all"
+                      ? `Select all ${libraryCategory} (${filteredLibrary.length})`
+                      : `Select all (${filteredLibrary.length})`}
+                  </button>
+                )}
                 {pickedLibrary.size > 0 && (
                   <button
                     type="button"
@@ -374,6 +408,13 @@ export function NewProjectForm() {
               </div>
             )}
           </div>
+
+          <CategoryFilterPills
+            categories={libraryCategories}
+            totalCount={library.length}
+            active={libraryCategory}
+            onSelect={setLibraryCategory}
+          />
 
           {library.length > 6 && (
             <div style={{ position: "relative" }}>
