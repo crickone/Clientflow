@@ -444,12 +444,19 @@ async function drive(c: Ctx, kick: Kick): Promise<void> {
     return { ref: `campaign:${id}`, label: campaignNames.get(id)! };
   };
 
-  const execute = async (actions: ConvAction[]) => {
-    const out: (AutopilotResult & { artifact?: ToolArtifact })[] = [];
+  const execute = async (actions: ConvAction[], callerModel?: string) => {
+    const out: (AutopilotResult & { artifact?: ToolArtifact; artifacts?: ToolArtifact[] })[] = [];
     for (const a of actions) {
       try {
-        const r = await withUsageContext(usageTag(), () => executeTool(a.name, a.input ?? {}, { tenantId: c.tenantId, userId: c.userId }));
-        out.push({ name: a.name, ok: true, text: r.text, artifact: r.artifact });
+        const r = await withUsageContext(usageTag(), () =>
+          executeTool(a.name, a.input ?? {}, {
+            tenantId: c.tenantId,
+            userId: c.userId,
+            callerModel,
+            agentKey: c.agentKey,
+          }),
+        );
+        out.push({ name: a.name, ok: true, text: r.text, artifact: r.artifact, artifacts: r.artifacts });
       } catch (err) {
         out.push({ name: a.name, ok: false, text: err instanceof Error ? err.message : "Action failed." });
       }
@@ -461,7 +468,13 @@ async function drive(c: Ctx, kick: Kick): Promise<void> {
     const lines = results.map((r) => (r.ok ? humanResult(r.text) : `Failed: ${humanResult(r.text)}`)).join("\n\n");
     m.content = [m.content, auto ? "_Approved automatically._" : "", lines].filter(Boolean).join("\n\n");
     for (const r of results) {
-      if (r.artifact) m.artifacts.push({ url: r.artifact.url, filename: r.artifact.filename, label: r.artifact.label });
+      const seenUrls = new Set(m.artifacts.map((a) => a.url));
+      const allArtifacts = r.artifacts?.length ? r.artifacts : r.artifact ? [r.artifact] : [];
+      for (const art of allArtifacts) {
+        if (seenUrls.has(art.url)) continue;
+        seenUrls.add(art.url);
+        m.artifacts.push({ url: art.url, filename: art.filename, label: art.label });
+      }
       const e = r.ok ? campaignProgressEventFromResult(r.name, r.text) : null;
       if (e) conv.campaignEvents.push(e);
       conv.campaignId = campaignIdFromResult(r.name, r.text) ?? conv.campaignId;
@@ -479,7 +492,7 @@ async function drive(c: Ctx, kick: Kick): Promise<void> {
     if (kick.kind === "approve") {
       const card = conv.messages[kick.index];
       const actions = card.pending!.actions;
-      const results = await execute(actions);
+      const results = await execute(actions, resolved.model);
       card.pending!.status = "approved";
       record(card, results, false);
       const ok = results.every((r) => r.ok);
@@ -575,7 +588,7 @@ async function drive(c: Ctx, kick: Kick): Promise<void> {
       // "approve": the operator approved these in advance.
       reply.pending = { actions: out.pendingWrites, status: "approving" };
       save();
-      const results = await execute(out.pendingWrites);
+      const results = await execute(out.pendingWrites, resolved.model);
       reply.pending.status = "approved";
       record(reply, results, true);
       watchAds(c, adIdsFromResults(results));

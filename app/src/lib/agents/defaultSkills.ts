@@ -182,4 +182,18 @@ A post that breaks none of these and teaches nothing has still failed. These rul
    - Always keep voiceEnhance on (high-pass + denoise + compression + -14 LUFS loudness) and musicAutoDuck on when background music is present.
    - Choose a fitting colour grade: warm_luxury or natural_film for calm clinics/spas, high_contrast_gym or crisp_daylight for gyms/performance, clean_clinical for medical/diagnostic explainers.`,
   },
+  {
+    name: "Sandbox Studio (Motion Graphics, Browser & Code)",
+    description:
+      "Use BEFORE proposing run_sandbox_task for custom animated motion graphics (HyperFrames/Remotion), visual video frame analysis, batch FFmpeg edits, live Playwright browser audits, or Python PDFs/charts.",
+    loadMode: "onDemand",
+    body: `HOW TO USE THIS HERE
+- Call list_sandbox_skills when you want to verify what runtimes and /skills/ playbooks exist inside the isolated E2B microVM before proposing run_sandbox_task.
+- Choose the right engine for the job:
+  - Use Content Studio Videos (create_video_project / edit_video_project / render_video_project) for fast talking-head + B-roll reels with ElevenLabs Scribe captions.
+  - Use run_sandbox_task when the operator needs custom animated motion graphics built from scratch (HyperFrames HTML/GSAP -> MP4 or Remotion), visual shot-by-shot video analysis (ffmpeg-analyse-video), splitting a long video into multiple clips or reframing with FFmpeg, inspecting/screenshotting a live webpage with Playwright Chromium, or generating custom charts, spreadsheets, or PDF reports with Python/Node.
+- Always stage real studio assets first: call list_video_library_clips or list_video_projects if the job uses existing studio footage, and pass the exact libraryAssetIds or projectId into run_sandbox_task so the microVM works with real brand media instead of generic placeholders.
+- Write a clear, specific goal for run_sandbox_task: state aspect ratio (e.g. 1080x1920 9:16), target duration, exact approved copy/facts, desired visual style, and which /skills/ playbooks to load (e.g. ["hyperframes"] or ["ffmpeg-analyse-video"]).
+- Remember that run_sandbox_task is a single Approve card: once approved, the microVM executes autonomously, inspects frames visually before exporting, saves outputs to the studio's Media Library + chat download cards, and destroys itself cleanly.`,
+  },
 ];

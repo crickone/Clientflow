@@ -38,8 +38,8 @@ for (const m of MODULE_CATALOG) {
   check(`${m.key} has a unique key`, !seenKeys.has(m.key));
   seenKeys.add(m.key);
   check(`${m.key} has a label and a blurb`, m.label.length > 0 && m.blurb.length > 0);
-  // A module with no pages of its own (adonis_map: it gives Adonis tools, not a route) owns no path.
-  check(`${m.key} owns at least one path, or is a module with no pages`, m.paths.length > 0 || m.key === "adonis_map");
+  // A module with no pages of its own (adonis_map / adonis_sandbox: gives Adonis tools, not a route) owns no path.
+  check(`${m.key} owns at least one path, or is a module with no pages`, m.paths.length > 0 || m.key === "adonis_map" || m.key === "adonis_sandbox");
   for (const p of m.paths) {
     check(`${p} is an absolute path`, p.startsWith("/") && !p.endsWith("/"));
     check(`${p} is claimed by only one module`, !seenPaths.has(p));

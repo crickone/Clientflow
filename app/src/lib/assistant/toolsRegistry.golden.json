@@ -92,6 +92,17 @@
     },
     "render_video_project": {
       "projectId": 2
+    },
+    "run_sandbox_task": {
+      "title": "Render Christmas Voucher Reel",
+      "goal": "15s 9:16 animated voucher promo",
+      "skills": [
+        "hyperframes"
+      ],
+      "libraryAssetIds": [
+        12,
+        14
+      ]
     }
   },
   "frozenWriteTools": [
@@ -161,7 +172,8 @@
     "create_video_project",
     "edit_video_project",
     "replan_video_project",
-    "render_video_project"
+    "render_video_project",
+    "run_sandbox_task"
   ],
   "golden": {
     "create_calendar_event": [
@@ -431,6 +443,10 @@
     "render_video_project": [
       "Render final MP4 for video project #2",
       "Render final MP4 for video project #?"
+    ],
+    "run_sandbox_task": [
+      "Render Christmas Voucher Reel (skills: hyperframes; 2 library files)",
+      "Sandbox Studio task"
     ]
   },
   "readSamplesAllFalse": [
@@ -451,9 +467,11 @@
     "draft_outreach_emails",
     "list_video_projects",
     "get_video_project",
-    "list_video_library_clips"
+    "list_video_library_clips",
+    "list_sandbox_skills"
   ],
   "modelTools": {
+    "sha256": "5ded4c787a148c9065a48d4fbf18ac01c232136e0c8c89652c44aafe59b49765",
     "names": [
       "business_overview",
       "list_recent_messages",
@@ -575,8 +593,9 @@
       "create_video_project",
       "edit_video_project",
       "replan_video_project",
-      "render_video_project"
-    ],
-    "sha256": "23c612cf85a262edb0fc7976e1d0d88deccf1d4b5ce0cbecf7e6c5d364e48e18"
+      "render_video_project",
+      "list_sandbox_skills",
+      "run_sandbox_task"
+    ]
   }
 }

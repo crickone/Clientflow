@@ -29,6 +29,7 @@ import { SKILL_TOOLS } from "@/lib/agents/tools.skills";
 import { RESEARCH_TOOLS } from "@/lib/agents/tools.research";
 import { OUTREACH_TOOLS } from "@/lib/agents/tools.outreach";
 import { VIDEO_TOOLS } from "@/lib/agents/tools.video";
+import { SANDBOX_TOOLS } from "@/lib/agents/tools.sandbox";
 import { MAP_TOOLS } from "@/lib/adonisMap/tools";
 
 // `ToolArtifact`/`ToolResult`/`ToolContext` are defined once, in
@@ -140,6 +141,11 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   // ── Content Studio Video Editor: browse projects & studio B-roll folders,
   // create projects, apply AI edits, re-transcribe/re-plan, and render MP4s. ──
   ...VIDEO_TOOLS,
+
+  // ── Adonis Sandbox Studio (isolated E2B microVM): terminal, filesystem,
+  // Node/TypeScript, Python, FFmpeg, Playwright Chromium, HyperFrames, and
+  // Remotion. Offered only when E2B_API_KEY is set and adonis_sandbox is on. ──
+  ...SANDBOX_TOOLS,
 ];
 
 const registry = toolRegistry(TOOL_DEFINITIONS);

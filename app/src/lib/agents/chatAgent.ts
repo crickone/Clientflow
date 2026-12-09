@@ -5,6 +5,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { TOOLS } from "@/lib/assistant/tools";
 import { mapEnabled } from "@/lib/adonisMap/access";
 import { MAP_TOOL_SET } from "@/lib/adonisMap/names";
+import { sandboxEnabled } from "@/lib/sandbox/access";
+import { SANDBOX_TOOL_SET } from "@/lib/sandbox/names";
 import { getAgent, parseDisabledTools } from "@/lib/agents/registry";
 import { SPECIALISTS } from "@/lib/agents/specialists";
 
@@ -29,10 +31,17 @@ export function resolveChatAgent(
   if (!agent || agent.status !== "active" || !spec) return null;
   const allowed = new Set<string>(spec.toolNames);
   const disabled = new Set<string>(parseDisabledTools(agent.disabledTools));
-  // The map tools are offered only where the business map is switched on.
+  // The map and sandbox tools are offered only where their feature flags are on.
   const mapOn = mapEnabled(tenantId);
+  const sandboxOn = sandboxEnabled(tenantId);
   return {
     model: agent.model, // registry model: Sonnet default, Opus if upgraded — never hardcoded
-    tools: TOOLS.filter((t) => allowed.has(t.name) && !disabled.has(t.name) && (mapOn || !MAP_TOOL_SET.has(t.name))),
+    tools: TOOLS.filter(
+      (t) =>
+        allowed.has(t.name) &&
+        !disabled.has(t.name) &&
+        (mapOn || !MAP_TOOL_SET.has(t.name)) &&
+        (sandboxOn || !SANDBOX_TOOL_SET.has(t.name)),
+    ),
   };
 }
