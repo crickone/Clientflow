@@ -4,7 +4,12 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { probe } from "@/lib/video/ffmpeg";
-import { libraryDir as mediaLibraryDir, libraryFilePath, listLibraryAssets } from "@/lib/image/library";
+import {
+  buildFolderPathMap,
+  libraryDir as mediaLibraryDir,
+  libraryFilePath,
+  listLibraryAssets,
+} from "@/lib/image/library";
 
 export interface LibraryClip {
   filename: string;
@@ -213,6 +218,7 @@ async function mapWithConcurrency<T, R>(
 interface CandidateClip {
   filename: string;
   label: string;
+  folderPath: string | null;
   fullPath: string;
   sizeBytes: number;
   mtimeMs: number;
@@ -231,6 +237,7 @@ export async function listClips(): Promise<LibraryClip[]> {
   // 1) Videos uploaded to this tenant's Content Studio Media Library (primary source).
   // Always scanned even when the legacy data/broll-library directory does not exist.
   try {
+    const folderPaths = buildFolderPathMap();
     const videos = listLibraryAssets().filter((a) => a.kind === "video");
     for (const v of videos) {
       const full = libraryFilePath(v.filename);
@@ -240,6 +247,7 @@ export async function listClips(): Promise<LibraryClip[]> {
       candidates.push({
         filename: v.filename,
         label: v.label?.trim() || toLabel(v.originalName),
+        folderPath: v.folderId != null ? folderPaths.get(v.folderId) ?? null : null,
         fullPath: full,
         sizeBytes: stat.size,
         mtimeMs: stat.mtimeMs,
@@ -265,6 +273,7 @@ export async function listClips(): Promise<LibraryClip[]> {
       candidates.push({
         filename: entry.name,
         label: toLabel(entry.name),
+        folderPath: null,
         fullPath: full,
         sizeBytes: stat.size,
         mtimeMs: stat.mtimeMs,
@@ -283,7 +292,7 @@ export async function listClips(): Promise<LibraryClip[]> {
     return {
       filename: c.filename,
       label: c.label,
-      category: parseClipCategory(c.label),
+      category: c.folderPath ?? parseClipCategory(c.label),
       sizeBytes: c.sizeBytes,
       durationSeconds: meta.durationSeconds,
       width: meta.width ?? c.fallbackWidth,

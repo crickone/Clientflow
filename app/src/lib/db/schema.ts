@@ -1310,6 +1310,15 @@ export const videoAssets = sqliteTable("video_assets", {
     .default(sql`(unixepoch() * 1000)`),
 });
 
+export const libraryFolders = sqliteTable("library_folders", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  parentId: integer("parent_id"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
+
 export const imageLibraryAssets = sqliteTable("image_library_assets", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   filename: text("filename").notNull(),
@@ -1321,6 +1330,9 @@ export const imageLibraryAssets = sqliteTable("image_library_assets", {
   width: integer("width"),
   height: integer("height"),
   label: text("label"),
+  folderId: integer("folder_id").references(() => libraryFolders.id, {
+    onDelete: "set null",
+  }),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(unixepoch() * 1000)`),
@@ -2194,6 +2206,8 @@ export type VideoAsset = typeof videoAssets.$inferSelect;
 export type NewVideoAsset = typeof videoAssets.$inferInsert;
 export type BlogPost = typeof blogPosts.$inferSelect;
 export type NewBlogPost = typeof blogPosts.$inferInsert;
+export type LibraryFolder = typeof libraryFolders.$inferSelect;
+export type NewLibraryFolder = typeof libraryFolders.$inferInsert;
 export type ImageLibraryAsset = typeof imageLibraryAssets.$inferSelect;
 export type NewImageLibraryAsset = typeof imageLibraryAssets.$inferInsert;
 export type CarouselSet = typeof carouselSets.$inferSelect;

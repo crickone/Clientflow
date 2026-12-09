@@ -7,6 +7,7 @@ import {
   addLibraryAsset,
   libraryDir,
   listLibraryAssets,
+  listLibraryFolders,
 } from "@/lib/image/library";
 import { processImageUpload } from "@/lib/image/processUpload";
 
@@ -52,7 +53,8 @@ export async function GET() {
   const __auth = await guard("user");
   if (__auth) return __auth;
   const assets = listLibraryAssets();
-  return NextResponse.json({ ok: true, assets });
+  const folders = listLibraryFolders();
+  return NextResponse.json({ ok: true, assets, folders });
 }
 
 export async function POST(req: Request) {
@@ -78,6 +80,15 @@ export async function POST(req: Request) {
   }
 
   const label = String(form.get("label") ?? "").trim() || null;
+  const rawFolderId = form.get("folderId");
+  const parsedFolderId =
+    rawFolderId != null && String(rawFolderId).trim() !== ""
+      ? Number(rawFolderId)
+      : null;
+  const folderId =
+    parsedFolderId != null && Number.isInteger(parsedFolderId) && parsedFolderId > 0
+      ? parsedFolderId
+      : null;
   const widthsRaw = form.getAll("width").map((v) => Number(v));
   const heightsRaw = form.getAll("height").map((v) => Number(v));
 
@@ -133,6 +144,7 @@ export async function POST(req: Request) {
       width,
       height,
       label,
+      folderId,
     });
     created.push(row);
   }

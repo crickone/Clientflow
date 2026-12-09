@@ -38,9 +38,9 @@ export function useClipCategories(clips: StudioLibraryClip[]): { name: string; c
       const key = cat || "Other";
       map.set(key, (map.get(key) ?? 0) + 1);
     }
-    // Only show category pills when there are at least 2 distinct named categories.
+    // Show folder/category pills whenever at least one named category exists.
     const namedCategories = [...map.keys()].filter((k) => k !== "Other");
-    if (namedCount === 0 || namedCategories.length < 2) return [];
+    if (namedCount === 0 || namedCategories.length < 1) return [];
     const sorted = namedCategories
       .sort((a, b) => a.localeCompare(b))
       .map((name) => ({ name, count: map.get(name) ?? 0 }));

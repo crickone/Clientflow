@@ -1388,6 +1388,14 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
 
     CREATE INDEX IF NOT EXISTS idx_blog_posts_created ON blog_posts(created_at);
 
+    CREATE TABLE IF NOT EXISTS library_folders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      parent_id INTEGER REFERENCES library_folders(id) ON DELETE SET NULL,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
+    CREATE INDEX IF NOT EXISTS idx_library_folders_parent ON library_folders(parent_id);
+
     CREATE TABLE IF NOT EXISTS image_library_assets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       filename TEXT NOT NULL,
@@ -1398,6 +1406,7 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       width INTEGER,
       height INTEGER,
       label TEXT,
+      folder_id INTEGER REFERENCES library_folders(id) ON DELETE SET NULL,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
 
@@ -2139,9 +2148,18 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     console.error("[db] skills migration failed:", err);
   }
 
-  // image_library_assets predates the unified media library; add the kind
-  // discriminator ('image' | 'video') on older DBs (PRAGMA-guarded).
+  // image_library_assets predates the unified media library and folder tree;
+  // add kind ('image' | 'video' | 'file') and folder_id on older DBs (PRAGMA-guarded).
   try {
+    sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS library_folders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        parent_id INTEGER REFERENCES library_folders(id) ON DELETE SET NULL,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+      );
+      CREATE INDEX IF NOT EXISTS idx_library_folders_parent ON library_folders(parent_id);
+    `);
     const cols = sqlite
       .prepare("PRAGMA table_info(image_library_assets)")
       .all() as Array<{ name: string }>;
@@ -2150,8 +2168,18 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
         "ALTER TABLE image_library_assets ADD COLUMN kind TEXT NOT NULL DEFAULT 'image'",
       );
     }
+    if (cols.length > 0 && !cols.find((c) => c.name === "folder_id")) {
+      sqlite.exec(
+        "ALTER TABLE image_library_assets ADD COLUMN folder_id INTEGER REFERENCES library_folders(id) ON DELETE SET NULL",
+      );
+    }
+    if (cols.length > 0) {
+      sqlite.exec(
+        "CREATE INDEX IF NOT EXISTS idx_image_library_assets_folder ON image_library_assets(folder_id)",
+      );
+    }
   } catch (err) {
-    console.error("[db] image_library_assets kind migration failed:", err);
+    console.error("[db] image_library_assets migration failed:", err);
   }
 
   try {
