@@ -31,3 +31,24 @@ The one write path for a Conversation: "a message arrived from this channel iden
 
 ## First contact
 When a lead was first contacted: a message sent to the lead, a message sent to its linked client since the lead came in (unless both have a phone number and the numbers differ: a different chat, such as a household member), or a sent lead-flow message. A lead is waiting until first contact. One rule for the board, the tiles, the dashboard and Adonis (`lib/firstContact/`).
+
+## Media library
+The one module every reusable studio image, video clip, and document passes through (`lib/image/library.ts`): one allow-list (images including `.gif`, videos, inert documents, and forced-download `.zip`; never `.html` or `.svg`), safe filename generation, image/video metadata probing, tenant-scoped file resolution, folder management, and one cached foldered video-clip catalog. Callers never write directly to the shared library directory or construct unchecked library file paths.
+
+## Video project
+The one module that owns a Content Studio reel from creation to final MP4 (`lib/video/`): atomic project creation and probed clip ingestion, status-transition guards, manual and conversational AI edits, and the awaitable transcribe -> plan -> render pipeline (with STT and AI director adapters behind its seam and Satori end cards for both reels and video ads).
+
+## Generative video jobs
+The one module that queues and executes AI-generated video clips (image-to-video B-roll batches and clip-to-clip V2V transforms, `lib/ai/video/`): preflight validation, upfront AI-cap checks, provider and cost resolution, atomic generating-asset lifecycle, probing, metering, and ready-only asset exposure behind fal, Runway, and vision adapters.
+
+## Member standing
+The one module that resolves a gym member's active, ending, frozen, and upcoming memberships, their anchored usage period (defaulting to one month when absent and unlimited when a plan row is missing), credit bookings used in that period, Stripe card-setup standing (allowing `past_due` and `canceled` subscriptions to receive switch invitations), and every membership status transition (`lib/memberships/` + `lib/stripe/memberships.ts` behind a Stripe adapter).
+
+## Corporate outreach
+The one module that owns local business outreach campaigns, prospect lifecycle transitions (explicit restore required before drafting skipped prospects), automatic geocode invalidation when a campaign's location changes, discover-and-enrich runs, guarded draft edits, unified batch drafting, and reply-to-CRM promotion (`lib/outreach/`). UI actions, Adonis tools, and the autonomous runner all call through this seam.
+
+## Campaign results
+The one module that computes a campaign's complete performance snapshot in one read (`lib/campaigns/`): landing page views, attributed leads, sales, cash collected, MRR, full ad-spend breakdown via the Meta Graph client, derived conversion and ROAS ratios, email broadcast and follow-up stats, asset progress, and AI build cost estimate.
+
+## Agent skills
+The one module that syncs, renames, stores, and loads built-in and custom skills for Adonis (`lib/agents/skills.ts` + one sandbox skill manifest): idempotent once-per-tenant seeding that honours operator off-toggles, one prompt read returning always-on bodies and the on-demand menu, and a unified 300-character description ceiling across built-ins and the editor.
