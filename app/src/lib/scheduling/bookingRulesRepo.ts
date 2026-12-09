@@ -8,6 +8,7 @@ import { getSettings } from "@/lib/settings";
 import { listDayLimits } from "@/lib/scheduling/dayLimitRepo";
 
 import type { DayPlan, PlanTreatment } from "./bookingRules";
+import { parseBlockTherapyIds } from "./blockOutsModel";
 import { dayOfWeek, hmToMin } from "./clock";
 import { limitsForDay } from "./dayLimits";
 import { staffCoverResolver } from "./rotaRepo";
@@ -66,7 +67,14 @@ export function dayPlans(dates: string[]): DayPlan[] {
     return deepFreeze({
       date,
       hours: open ? { open: oh.open, close: oh.close, openMin: hmToMin(oh.open ?? "00:00"), closeMin: hmToMin(oh.close ?? "23:59") } : null,
-      blockOuts: allBlocks.filter((b) => blockOutOn(b, date, dow)).map((b) => ({ startTime: b.startTime, endTime: b.endTime, reason: b.reason })),
+      blockOuts: allBlocks
+        .filter((b) => blockOutOn(b, date, dow))
+        .map((b) => ({
+          startTime: b.startTime,
+          endTime: b.endTime,
+          reason: b.reason,
+          therapyIds: parseBlockTherapyIds(b.therapyIds),
+        })),
       bookings: booked
         .filter((a) => a.date === date)
         .map((a) => ({ id: a.id, startMin: hmToMin(a.startTime), endMin: hmToMin(a.endTime), therapyIds: parseIds(a.therapyIds) })),

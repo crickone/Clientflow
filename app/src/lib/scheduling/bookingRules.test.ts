@@ -226,6 +226,39 @@ assert.equal(blocksCoverDay("09:00", "09:00", []), true, "an empty window is clo
   assert.deepEqual(times.find((t) => t.time === "12:30"), { time: "12:30", free: false, code: "blocked", reason: "Blocked: Lunch" });
   const freeTimes = times.filter((t) => t.free).map((t) => t.time);
   assert.ok(freeTimes.includes("11:45") && !freeTimes.includes("12:00") && freeTimes.includes("14:00"));
+
+  // Scoped block-out: blocks only its targeted treatment(s), keeping all other rooms open.
+  const hbotServicing = plan({
+    businessGapMinutes: 15,
+    blockOuts: [{ startTime: "13:00", endTime: "15:00", reason: "HBOT servicing", therapyIds: [HBOT] }],
+  });
+  assert.deepEqual(
+    check(hbotServicing, { start: "13:00", durationMinutes: 60, therapyIds: [HBOT] }),
+    { ok: false, code: "blocked", reason: "Blocked: HBOT servicing" },
+    "HBOT is blocked during its own servicing window",
+  );
+  assert.equal(
+    ok(hbotServicing, "13:00", 60, [MACHINE]),
+    true,
+    "unrelated treatment stays bookable during HBOT servicing",
+  );
+  assert.equal(
+    ok(hbotServicing, "12:00", 60, [MACHINE]),
+    true,
+    "turnaround before another treatment's scoped block is not refused",
+  );
+  assert.equal(
+    ok(hbotServicing, "13:00", 60, [MACHINE, HBOT]),
+    false,
+    "multi-treatment booking including a blocked treatment is refused",
+  );
+  // Full-day scoped block closes only the scoped treatment in offer(), not other treatments.
+  const hbotClosedAllDay = plan({
+    blockOuts: [{ startTime: "00:00", endTime: "23:59", reason: "HBOT maintenance", therapyIds: [HBOT] }],
+  });
+  assert.equal(offer(hbotClosedAllDay, { therapyIds: [HBOT], durationMinutes: 60 }).closed, true);
+  assert.equal(offer(hbotClosedAllDay, { therapyIds: [MACHINE], durationMinutes: 60 }).closed, false);
+  assert.ok(free(hbotClosedAllDay, { therapyIds: [MACHINE], durationMinutes: 60 }).length > 0);
 }
 
 // ─── Staff on the rota ──────────────────────────────────────────────────────

@@ -39,6 +39,7 @@
  * never overrides.
  */
 
+import { blockAppliesToTherapies } from "./blockOutsModel";
 import { hmToMin, minToHm } from "./clock";
 import { dayLimitReason, firstFullLimit, type DayLimit } from "./dayLimits";
 import { conflictReason, firstConflict, type BookedSpan, type Demand, type ResourceLimit } from "./resourceDemand";
@@ -104,6 +105,8 @@ export interface PlanBlockOut {
   startTime: string;
   endTime: string;
   reason: string;
+  /** Empty/undefined = whole business; otherwise blocks bookings containing any of these therapy IDs. */
+  readonly therapyIds?: readonly number[];
 }
 
 /**
@@ -226,8 +229,9 @@ export function check(plan: DayPlan, req: BookingRequest): Verdict {
   // The booking's own turnaround: its treatments' largest gap, else the business buffer.
   const gap = gapForTreatments(rowsOf(plan, ids), plan.businessGapMinutes);
 
-  // 3. Block-outs: the session itself may not overlap one.
-  for (const b of plan.blockOuts) {
+  // 3. Block-outs: the session itself may not overlap one that applies to these treatments.
+  const applicableBlocks = plan.blockOuts.filter((b) => blockAppliesToTherapies(b.therapyIds, ids));
+  for (const b of applicableBlocks) {
     if (startMin < hmToMin(b.endTime) && hmToMin(b.startTime) < endMin) return refuse("blocked", `Blocked: ${b.reason}`);
   }
 
@@ -263,7 +267,7 @@ export function check(plan: DayPlan, req: BookingRequest): Verdict {
 
   // 6. The turnaround after the session ends by the next block-out (the
   //    session itself clearing it is rule 3).
-  for (const b of plan.blockOuts) {
+  for (const b of applicableBlocks) {
     const blockStart = hmToMin(b.startTime);
     if (startMin < hmToMin(b.endTime) && blockStart < endMin + gap) {
       return {
@@ -315,7 +319,8 @@ export function offer(plan: DayPlan, req: OfferRequest): DayOffer {
   };
   const stepMinutes = grid.intervalMinutes;
   const hours = plan.hours;
-  const closed = !hours || blocksCoverDay(minToHm(hours.openMin), minToHm(hours.closeMin), plan.blockOuts);
+  const relevantBlocks = plan.blockOuts.filter((b) => blockAppliesToTherapies(b.therapyIds, req.therapyIds));
+  const closed = !hours || blocksCoverDay(minToHm(hours.openMin), minToHm(hours.closeMin), relevantBlocks);
   if (!hours || closed || !(grid.intervalMinutes > 0)) return { closed, stepMinutes, times: [] };
 
   const times = gridStarts(hours.openMin, hours.closeMin, req.durationMinutes, grid)

@@ -361,6 +361,8 @@ export const blockOuts = sqliteTable("block_outs", {
   endDate: text("end_date"), // optional multi-day one_off range end
   dayOfWeek: integer("day_of_week"), // legacy single-day; superseded by daysOfWeek
   daysOfWeek: text("days_of_week"), // comma-separated 0=Sun..6=Sat for recurring
+  /** Optional JSON array of therapy IDs scoped to this block; null = whole business. */
+  therapyIds: text("therapy_ids"),
   startTime: text("start_time").notNull(),
   endTime: text("end_time").notNull(),
   reason: text("reason").notNull(),

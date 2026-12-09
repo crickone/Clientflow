@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { FileText } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { Ban, FileText } from "lucide-react";
 import type {
   Appointment,
   BlockOut,
@@ -13,11 +13,18 @@ import type { OpeningHour } from "@/lib/settings";
 import { useVocab } from "@/components/providers/VocabProvider";
 import {
   CALENDAR_HOUR_PX,
+  buildDayLanes,
   buildLegendGroups,
   hmToMin,
   packDaySlots,
   shortTherapyLabel,
 } from "@/lib/scheduling/calendarLayout";
+import {
+  buildDayCalendarOverlay,
+  computeQuickBlockTimes,
+  formatBlockScopeLabel,
+} from "@/lib/scheduling/blockOutsModel";
+import { QuickBlockDialog, type QuickBlockDraft } from "./QuickBlockDialog";
 
 interface Props {
   weekStart: Date;
@@ -129,6 +136,33 @@ export function WeekCalendar({
 
   // Optional legend filter: clicking a treatment chip highlights matching slots.
   const [activeGroupKey, setActiveGroupKey] = useState<string | null>(null);
+  const [blockDialogOpen, setBlockDialogOpen] = useState(false);
+  const [blockDraft, setBlockDraft] = useState<QuickBlockDraft | null>(null);
+
+  const groupedLanes = useMemo(() => buildDayLanes(therapyList, new Set()), [therapyList]);
+
+  function openQuickBlockAt(
+    e: MouseEvent<HTMLDivElement>,
+    dateIso: string,
+    openMin: number,
+    closeMin: number,
+  ) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const rawMin = startMin + (e.clientY - rect.top) / pxPerMin;
+    const { startTime, endTime } = computeQuickBlockTimes(rawMin, 60, openMin, closeMin);
+    setBlockDraft({ date: dateIso, startTime, endTime });
+    setBlockDialogOpen(true);
+  }
+
+  function openEditBlock(b: BlockOut, fallbackDate: string) {
+    setBlockDraft({
+      existing: b,
+      date: b.date ?? fallbackDate,
+      startTime: b.startTime,
+      endTime: b.endTime,
+    });
+    setBlockDialogOpen(true);
+  }
 
   // Now-line: client-only so SSR/CSR stay in sync; ticks each minute.
   const [nowMin, setNowMin] = useState<number | null>(null);
@@ -231,7 +265,7 @@ export function WeekCalendar({
             </button>
           );
         })}
-        <span className="appt-cal-hint">Click any day header to open full-width treatment lanes</span>
+        <span className="appt-cal-hint">Click any open slot to block time · Click a day header for treatment lanes</span>
       </div>
 
       <div ref={scrollRef} style={{ overflow: "auto" }}>
@@ -364,13 +398,14 @@ export function WeekCalendar({
           {days.map((d, di) => {
             const dateIso = isoOf(d);
             const isToday = dateIso === todayIso;
-            const { closed, intervals } = computeDayBlocks(
+            const overlay = buildDayCalendarOverlay(
               d,
               openingHours,
               blockOuts,
               startMin,
               endMin,
             );
+            const { closed, openMin, closeMin, outsideHours, blocks } = overlay;
             const dayAppts = appointments.filter((a) => a.date === dateIso);
             const apptById = new Map(dayAppts.map((a) => [a.id, a]));
             const boxes = packDaySlots(
@@ -390,6 +425,12 @@ export function WeekCalendar({
             return (
               <div
                 key={`d-${di}`}
+                className={!closed ? "appt-cal-col-open" : undefined}
+                onClick={
+                  !closed
+                    ? (e) => openQuickBlockAt(e, dateIso, openMin, closeMin)
+                    : undefined
+                }
                 style={{
                   position: "relative",
                   height: bodyHeight,
@@ -453,12 +494,12 @@ export function WeekCalendar({
                   </div>
                 )}
 
-                {/* blocked intervals (outside hours / blockouts) */}
+                {/* outside opening hours (non-interactive) */}
                 {!closed &&
-                  intervals.map((b, bi) => (
+                  outsideHours.map((b, bi) => (
                     <div
-                      key={`bk-${bi}`}
-                      title={b.reason || "Outside opening hours"}
+                      key={`oh-${bi}`}
+                      title="Outside opening hours"
                       style={{
                         position: "absolute",
                         left: 0,
@@ -466,21 +507,60 @@ export function WeekCalendar({
                         top: (b.s - startMin) * pxPerMin,
                         height: (b.e - b.s) * pxPerMin,
                         background: CALENDAR_HATCH,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontSize: 9.5,
-                        textTransform: "uppercase",
-                        letterSpacing: "0.08em",
-                        color: "var(--text-tertiary)",
-                        textAlign: "center",
                         pointerEvents: "none",
-                        overflow: "hidden",
                       }}
-                    >
-                      {b.reason}
-                    </div>
+                    />
                   ))}
+
+                {/* clickable block-out bands (whole clinic or scoped room/treatment) */}
+                {!closed &&
+                  blocks.map((slice) => {
+                    const heightPx = (slice.e - slice.s) * pxPerMin;
+                    const primaryColour =
+                      !slice.isWholeClinic && slice.therapyIds[0] != null
+                        ? therapies.get(slice.therapyIds[0])?.colourHex
+                        : undefined;
+                    const scopeLabel = slice.isWholeClinic
+                      ? ""
+                      : formatBlockScopeLabel(slice.therapyIds, therapies, groupedLanes);
+                    return (
+                      <button
+                        key={`bk-${slice.block.id}-${slice.s}`}
+                        type="button"
+                        className={`appt-cal-block${slice.isWholeClinic ? "" : " is-scoped"}`}
+                        title={`${slice.isWholeClinic ? "Whole clinic" : scopeLabel} · ${slice.block.reason} (${slice.block.startTime}–${slice.block.endTime}) — click to edit or remove`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditBlock(slice.block, dateIso);
+                        }}
+                        style={
+                          {
+                            top: (slice.s - startMin) * pxPerMin,
+                            height: Math.max(heightPx, 20),
+                            ...(primaryColour ? { "--block-colour": primaryColour } : {}),
+                          } as CSSProperties
+                        }
+                      >
+                        {slice.isWholeClinic ? (
+                          <span className="appt-cal-block-label">
+                            <Ban size={10} style={{ flexShrink: 0, opacity: 0.7 }} />
+                            <span>{slice.block.reason}</span>
+                          </span>
+                        ) : (
+                          <>
+                            <span className="appt-cal-block-scope">
+                              {scopeLabel}
+                            </span>
+                            {heightPx >= 34 && (
+                              <span className="appt-cal-block-label" style={{ opacity: 0.85 }}>
+                                {slice.block.reason}
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </button>
+                    );
+                  })}
 
                 {/* now line */}
                 {isToday &&
@@ -537,6 +617,7 @@ export function WeekCalendar({
                     <Link
                       key={a.id}
                       href={`/appointments/${a.id}`}
+                      onClick={(e) => e.stopPropagation()}
                       title={`${fullName} · ${label || vocab.service} · ${a.startTime}–${a.endTime}${notePreview ? `\nNotes: ${notePreview}` : ""}`}
                       className={`appt-card${box.compact ? " is-compact" : ""}${narrow ? " is-narrow" : ""}${dimmed ? " is-dimmed" : ""}`}
                       style={
@@ -586,6 +667,13 @@ export function WeekCalendar({
           })}
         </div>
       </div>
+
+      <QuickBlockDialog
+        open={blockDialogOpen}
+        onOpenChange={setBlockDialogOpen}
+        draft={blockDraft}
+        therapies={therapyList}
+      />
     </div>
   );
 }

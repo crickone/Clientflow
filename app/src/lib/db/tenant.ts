@@ -627,6 +627,8 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       date TEXT,
       end_date TEXT,
       day_of_week INTEGER,
+      days_of_week TEXT,
+      therapy_ids TEXT,
       start_time TEXT NOT NULL,
       end_time TEXT NOT NULL,
       reason TEXT NOT NULL,
@@ -1972,6 +1974,9 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       sqlite.exec(
         "UPDATE block_outs SET days_of_week = CAST(day_of_week AS TEXT) WHERE type = 'recurring' AND day_of_week IS NOT NULL AND days_of_week IS NULL",
       );
+    }
+    if (!cols.find((c) => c.name === "therapy_ids")) {
+      sqlite.exec("ALTER TABLE block_outs ADD COLUMN therapy_ids TEXT");
     }
   } catch (err) {
     console.error("[db] days_of_week migration failed:", err);

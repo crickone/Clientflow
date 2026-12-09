@@ -210,6 +210,27 @@ const INFRARED_GRID = { intervalMinutes: 20, offsetMinutes: 10 };
       const ir = await route(MON, 20, [infrared.id]);
       assert.equal(ir.stepMinutes, 20);
       assert.ok(ir.slots.length > 0 && ir.slots.every((s) => onSlotGrid(hmToMin(s.time), INFRARED_GRID)));
+
+      // Scoped block-out persisted in block_outs: blocks HBOT all day Tuesday without closing Massage or Infrared.
+      db.insert(schema.blockOuts)
+        .values({
+          type: "one_off",
+          date: TUE,
+          endDate: TUE,
+          startTime: "00:00",
+          endTime: "23:59",
+          reason: "Chamber maintenance",
+          therapyIds: JSON.stringify([hbot.id]),
+        })
+        .run();
+      assert.equal((await route(TUE, 60, [hbot.id])).closed, true, "HBOT is closed on Tuesday");
+      assert.equal((await route(TUE, 60, [massage.id])).closed, false, "Massage stays open on Tuesday");
+      assert.ok((await route(TUE, 60, [massage.id])).slots.some((s) => s.free), "Massage has free slots on Tuesday");
+      assert.deepEqual(
+        check(dayPlan(TUE), { start: "10:00", durationMinutes: 60, therapyIds: [hbot.id] }),
+        { ok: false, code: "blocked", reason: "Blocked: Chamber maintenance" },
+      );
+      assert.equal(check(dayPlan(TUE), { start: "14:00", durationMinutes: 60, therapyIds: [massage.id] }).ok, true);
     });
     console.log("bookingRulesTenant: all checks passed.");
   } finally {

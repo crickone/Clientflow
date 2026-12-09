@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { CalendarPlus, ChevronLeft, ChevronRight, FileText, Maximize2, Minimize2, Plus } from "lucide-react";
+import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from "react";
+import { Ban, CalendarPlus, ChevronLeft, ChevronRight, FileText, Maximize2, Minimize2, Plus } from "lucide-react";
 import type {
   Appointment,
   BlockOut,
@@ -21,7 +21,14 @@ import {
   shortTherapyLabel,
   type DayLane,
 } from "@/lib/scheduling/calendarLayout";
-import { CALENDAR_HATCH, computeDayBlocks } from "./WeekCalendar";
+import {
+  blockAppliesToLane,
+  buildDayCalendarOverlay,
+  computeQuickBlockTimes,
+  formatBlockScopeLabel,
+} from "@/lib/scheduling/blockOutsModel";
+import { CALENDAR_HATCH } from "./WeekCalendar";
+import { QuickBlockDialog, type QuickBlockDraft } from "./QuickBlockDialog";
 
 interface Props {
   weekStart: Date;
@@ -86,6 +93,8 @@ export function DayCalendar({
 
   const [fullScreen, setFullScreen] = useState(false);
   const [laneMode, setLaneMode] = useState<"grouped" | "all">("grouped");
+  const [blockDialogOpen, setBlockDialogOpen] = useState(false);
+  const [blockDraft, setBlockDraft] = useState<QuickBlockDraft | null>(null);
 
   // Lock background page scroll + support Escape to exit full-screen mode.
   useEffect(() => {
@@ -93,14 +102,14 @@ export function DayCalendar({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setFullScreen(false);
+      if (e.key === "Escape" && !blockDialogOpen) setFullScreen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
     };
-  }, [fullScreen]);
+  }, [fullScreen, blockDialogOpen]);
 
   const [nowMin, setNowMin] = useState<number | null>(null);
   useEffect(() => {
@@ -188,10 +197,46 @@ export function DayCalendar({
     return map;
   }, [dayAppts, lanes]);
 
-  const { closed, intervals } = useMemo(
-    () => computeDayBlocks(activeDate, openingHours, blockOuts, startMin, endMin),
+  const overlay = useMemo(
+    () => buildDayCalendarOverlay(activeDate, openingHours, blockOuts, startMin, endMin),
     [activeDate, openingHours, blockOuts, startMin, endMin],
   );
+  const { closed, openMin, closeMin, outsideHours, blocks } = overlay;
+
+  function openQuickBlockAt(e: MouseEvent<HTMLDivElement>, lane: DayLane) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const rawMin = startMin + (e.clientY - rect.top) / pxPerMin;
+    const { startTime, endTime } = computeQuickBlockTimes(rawMin, 60, openMin, closeMin);
+    setBlockDraft({
+      date: dayIso,
+      startTime,
+      endTime,
+      suggestedLane:
+        lane.therapyIds.length > 0 ? { label: lane.label, therapyIds: lane.therapyIds } : null,
+    });
+    setBlockDialogOpen(true);
+  }
+
+  function openHeaderBlock() {
+    setBlockDraft({
+      date: dayIso,
+      startTime: "13:00",
+      endTime: "14:00",
+      suggestedLane: null,
+    });
+    setBlockDialogOpen(true);
+  }
+
+  function openEditBlock(b: BlockOut) {
+    setBlockDraft({
+      existing: b,
+      date: b.date ?? dayIso,
+      startTime: b.startTime,
+      endTime: b.endTime,
+      suggestedLane: null,
+    });
+    setBlockDialogOpen(true);
+  }
 
   const prevDay = addDays(activeDate, -1);
   const nextDay = addDays(activeDate, 1);
@@ -246,6 +291,15 @@ export function DayCalendar({
           </div>
 
           <div style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={openHeaderBlock}
+              className="appt-cal-daypill"
+              style={{ gap: 6, cursor: "pointer" }}
+            >
+              <Ban size={13} />
+              <span>Block time</span>
+            </button>
             <Link
               href={`/appointments/new?date=${dayIso}`}
               className="appt-cal-daypill is-active"
@@ -444,6 +498,8 @@ export function DayCalendar({
             return (
               <div
                 key={`col-${lane.key}`}
+                className={!closed ? "appt-cal-col-open" : undefined}
+                onClick={!closed ? (e) => openQuickBlockAt(e, lane) : undefined}
                 style={{
                   position: "relative",
                   height: bodyHeight,
@@ -505,10 +561,10 @@ export function DayCalendar({
                 )}
 
                 {!closed &&
-                  intervals.map((b, bi) => (
+                  outsideHours.map((b, bi) => (
                     <div
-                      key={`bk-${bi}`}
-                      title={b.reason || "Outside opening hours"}
+                      key={`oh-${bi}`}
+                      title="Outside opening hours"
                       style={{
                         position: "absolute",
                         left: 0,
@@ -516,20 +572,57 @@ export function DayCalendar({
                         top: (b.s - startMin) * pxPerMin,
                         height: (b.e - b.s) * pxPerMin,
                         background: CALENDAR_HATCH,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontSize: 9.5,
-                        textTransform: "uppercase",
-                        letterSpacing: "0.08em",
-                        color: "var(--text-tertiary)",
                         pointerEvents: "none",
-                        overflow: "hidden",
                       }}
-                    >
-                      {b.reason}
-                    </div>
+                    />
                   ))}
+
+                {!closed &&
+                  blocks
+                    .filter((slice) => blockAppliesToLane(slice.therapyIds, lane.therapyIds))
+                    .map((slice) => {
+                      const heightPx = (slice.e - slice.s) * pxPerMin;
+                      const scopeLabel = slice.isWholeClinic
+                        ? "Whole clinic"
+                        : formatBlockScopeLabel(slice.therapyIds, therapies, groupedLanes);
+                      return (
+                        <button
+                          key={`bk-${slice.block.id}-${slice.s}`}
+                          type="button"
+                          className={`appt-cal-block${slice.isWholeClinic ? "" : " is-scoped"}`}
+                          title={`${scopeLabel} · ${slice.block.reason} (${slice.block.startTime}–${slice.block.endTime}) — click to edit or remove`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditBlock(slice.block);
+                          }}
+                          style={
+                            {
+                              top: (slice.s - startMin) * pxPerMin,
+                              height: Math.max(heightPx, 20),
+                              ...(!slice.isWholeClinic ? { "--block-colour": lane.colourHex } : {}),
+                            } as CSSProperties
+                          }
+                        >
+                          {slice.isWholeClinic ? (
+                            <span className="appt-cal-block-label">
+                              <Ban size={10} style={{ flexShrink: 0, opacity: 0.7 }} />
+                              <span>{slice.block.reason}</span>
+                            </span>
+                          ) : (
+                            <>
+                              <span className="appt-cal-block-scope">
+                                {slice.block.reason}
+                              </span>
+                              {heightPx >= 34 && (
+                                <span className="appt-cal-block-label" style={{ opacity: 0.75, fontSize: 9.5 }}>
+                                  {slice.block.startTime}–{slice.block.endTime} · {scopeLabel}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </button>
+                      );
+                    })}
 
                 {isToday &&
                   nowMin != null &&
@@ -568,6 +661,7 @@ export function DayCalendar({
                     <Link
                       key={a.id}
                       href={`/appointments/${a.id}`}
+                      onClick={(e) => e.stopPropagation()}
                       title={`${fullName} · ${label || vocab.service} · ${a.startTime}–${a.endTime}${notePreview ? `\nNotes: ${notePreview}` : ""}`}
                       className={`appt-card${box.compact ? " is-compact" : ""}`}
                       style={
@@ -620,6 +714,13 @@ export function DayCalendar({
           })}
         </div>
       </div>
+
+      <QuickBlockDialog
+        open={blockDialogOpen}
+        onOpenChange={setBlockDialogOpen}
+        draft={blockDraft}
+        therapies={therapyList}
+      />
     </div>
   );
 }

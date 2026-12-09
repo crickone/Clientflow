@@ -6,53 +6,92 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { blockOuts } from "@/lib/db/schema";
-import { requireAdmin } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
+import { serializeBlockTherapyIds } from "@/lib/scheduling/blockOutsModel";
+
+const HM = /^\d{2}:\d{2}$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const daysOfWeekSchema = z
   .array(z.coerce.number().int().min(0).max(6))
   .min(1, "Pick at least one day.");
 
-const recurringSchema = z.object({
-  type: z.literal("recurring"),
-  daysOfWeek: daysOfWeekSchema,
-  startTime: z.string().regex(/^\d{2}:\d{2}$/),
-  endTime: z.string().regex(/^\d{2}:\d{2}$/),
-  reason: z.string().min(1),
-});
+const therapyIdsSchema = z
+  .array(z.coerce.number().int().positive())
+  .optional()
+  .default([]);
 
-const oneOffSchema = z.object({
-  type: z.literal("one_off"),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal("")),
-  startTime: z.string().regex(/^\d{2}:\d{2}$/),
-  endTime: z.string().regex(/^\d{2}:\d{2}$/),
-  reason: z.string().min(1),
-});
+const recurringSchema = z
+  .object({
+    type: z.literal("recurring"),
+    daysOfWeek: daysOfWeekSchema,
+    startTime: z.string().regex(HM, "Start time must be HH:MM."),
+    endTime: z.string().regex(HM, "End time must be HH:MM."),
+    reason: z.string().trim().min(1, "Enter a reason.").max(120),
+    therapyIds: therapyIdsSchema,
+  })
+  .refine((v) => v.startTime < v.endTime, { message: "End time must be after start time." });
+
+const oneOffSchema = z
+  .object({
+    type: z.literal("one_off"),
+    date: z.string().regex(ISO_DATE, "Pick a valid start date."),
+    endDate: z.string().regex(ISO_DATE, "Pick a valid end date.").optional().or(z.literal("")),
+    startTime: z.string().regex(HM, "Start time must be HH:MM."),
+    endTime: z.string().regex(HM, "End time must be HH:MM."),
+    reason: z.string().trim().min(1, "Enter a reason.").max(120),
+    therapyIds: therapyIdsSchema,
+  })
+  .refine((v) => v.startTime < v.endTime, { message: "End time must be after start time." })
+  .refine((v) => !v.endDate || v.endDate >= v.date, { message: "End date must be on or after start date." });
+
+function readTherapyIds(formData: FormData): string[] {
+  return formData
+    .getAll("therapyIds")
+    .map((v) => String(v).trim())
+    .filter(Boolean);
+}
 
 function parseRecurring(formData: FormData) {
   const rawDays = formData.getAll("daysOfWeek").map((v) => String(v));
-  return recurringSchema.parse({
+  const res = recurringSchema.safeParse({
     type: "recurring",
     daysOfWeek: rawDays,
     startTime: formData.get("startTime"),
     endTime: formData.get("endTime"),
     reason: formData.get("reason"),
+    therapyIds: readTherapyIds(formData),
   });
+  if (!res.success) {
+    throw new Error(res.error.issues[0]?.message ?? "Invalid block-out details.");
+  }
+  return res.data;
 }
 
 function parseOneOff(formData: FormData) {
-  return oneOffSchema.parse({
+  const res = oneOffSchema.safeParse({
     type: "one_off",
     date: formData.get("date"),
-    endDate: formData.get("endDate"),
+    endDate: formData.get("endDate") ?? "",
     startTime: formData.get("startTime"),
     endTime: formData.get("endTime"),
     reason: formData.get("reason"),
+    therapyIds: readTherapyIds(formData),
   });
+  if (!res.success) {
+    throw new Error(res.error.issues[0]?.message ?? "Invalid block-out details.");
+  }
+  return res.data;
+}
+
+function revalidateBlocks() {
+  revalidatePath("/settings/blocks");
+  revalidatePath("/appointments");
+  revalidatePath("/appointments/new");
 }
 
 export async function createBlockAction(formData: FormData) {
-  await requireAdmin();
+  await requireUser();
   const type = String(formData.get("type") ?? "one_off");
   if (type === "recurring") {
     const v = parseRecurring(formData);
@@ -61,6 +100,7 @@ export async function createBlockAction(formData: FormData) {
         type: "recurring",
         dayOfWeek: null,
         daysOfWeek: v.daysOfWeek.join(","),
+        therapyIds: serializeBlockTherapyIds(v.therapyIds),
         startTime: v.startTime,
         endTime: v.endTime,
         reason: v.reason,
@@ -73,18 +113,19 @@ export async function createBlockAction(formData: FormData) {
         type: "one_off",
         date: v.date,
         endDate: v.endDate || v.date,
+        therapyIds: serializeBlockTherapyIds(v.therapyIds),
         startTime: v.startTime,
         endTime: v.endTime,
         reason: v.reason,
       })
       .run();
   }
-  revalidatePath("/settings/blocks");
-  revalidatePath("/appointments");
+  revalidateBlocks();
 }
 
 export async function updateBlockAction(id: number, formData: FormData) {
-  await requireAdmin();
+  await requireUser();
+  if (!Number.isInteger(id) || id <= 0) throw new Error("Invalid block-out id.");
   const type = String(formData.get("type") ?? "one_off");
   if (type === "recurring") {
     const v = parseRecurring(formData);
@@ -95,6 +136,7 @@ export async function updateBlockAction(id: number, formData: FormData) {
         endDate: null,
         dayOfWeek: null,
         daysOfWeek: v.daysOfWeek.join(","),
+        therapyIds: serializeBlockTherapyIds(v.therapyIds),
         startTime: v.startTime,
         endTime: v.endTime,
         reason: v.reason,
@@ -110,6 +152,7 @@ export async function updateBlockAction(id: number, formData: FormData) {
         endDate: v.endDate || v.date,
         dayOfWeek: null,
         daysOfWeek: null,
+        therapyIds: serializeBlockTherapyIds(v.therapyIds),
         startTime: v.startTime,
         endTime: v.endTime,
         reason: v.reason,
@@ -117,13 +160,12 @@ export async function updateBlockAction(id: number, formData: FormData) {
       .where(eq(blockOuts.id, id))
       .run();
   }
-  revalidatePath("/settings/blocks");
-  revalidatePath("/appointments");
+  revalidateBlocks();
 }
 
 export async function deleteBlockAction(id: number) {
-  await requireAdmin();
+  await requireUser();
+  if (!Number.isInteger(id) || id <= 0) throw new Error("Invalid block-out id.");
   db.delete(blockOuts).where(eq(blockOuts.id, id)).run();
-  revalidatePath("/settings/blocks");
-  revalidatePath("/appointments");
+  revalidateBlocks();
 }

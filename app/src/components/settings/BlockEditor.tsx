@@ -1,9 +1,15 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import type { BlockOut } from "@/lib/db/schema";
+import type { BlockOut, Therapy } from "@/lib/db/schema";
+import { BlockScopePicker } from "@/components/appointments/QuickBlockDialog";
+import { buildDayLanes } from "@/lib/scheduling/calendarLayout";
+import {
+  formatBlockScopeLabel,
+  parseBlockTherapyIds,
+} from "@/lib/scheduling/blockOutsModel";
 import {
   Dialog,
   DialogClose,
@@ -55,9 +61,17 @@ function formatDays(days: number[]): string {
   return sorted.map((d) => DAYS[d]).join(", ");
 }
 
-export function BlockManager({ items }: { items: BlockOut[] }) {
+export function BlockManager({
+  items,
+  therapies = [],
+}: {
+  items: BlockOut[];
+  therapies?: Therapy[];
+}) {
   const recurring = items.filter((b) => b.type === "recurring");
   const oneOff = items.filter((b) => b.type === "one_off");
+  const therapyMap = useMemo(() => new Map(therapies.map((t) => [t.id, t])), [therapies]);
+  const lanes = useMemo(() => buildDayLanes(therapies, new Set()), [therapies]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
@@ -71,12 +85,12 @@ export function BlockManager({ items }: { items: BlockOut[] }) {
           }}
         >
           <CardLabel style={{ marginBottom: 0 }}>Recurring</CardLabel>
-          <NewBlockButton type="recurring" />
+          <NewBlockButton type="recurring" therapies={therapies} />
         </div>
         {recurring.length === 0 ? (
           <Empty type="recurring" />
         ) : (
-          <BlockList items={recurring} />
+          <BlockList items={recurring} therapies={therapies} therapyMap={therapyMap} lanes={lanes} />
         )}
       </Card>
 
@@ -90,12 +104,12 @@ export function BlockManager({ items }: { items: BlockOut[] }) {
           }}
         >
           <CardLabel style={{ marginBottom: 0 }}>One-off</CardLabel>
-          <NewBlockButton type="one_off" />
+          <NewBlockButton type="one_off" therapies={therapies} />
         </div>
         {oneOff.length === 0 ? (
           <Empty type="one_off" />
         ) : (
-          <BlockList items={oneOff} />
+          <BlockList items={oneOff} therapies={therapies} therapyMap={therapyMap} lanes={lanes} />
         )}
       </Card>
     </div>
@@ -119,21 +133,49 @@ function Empty({ type }: { type: "recurring" | "one_off" }) {
   );
 }
 
-function BlockList({ items }: { items: BlockOut[] }) {
+function BlockList({
+  items,
+  therapies,
+  therapyMap,
+  lanes,
+}: {
+  items: BlockOut[];
+  therapies: Therapy[];
+  therapyMap: Map<number, Therapy>;
+  lanes: ReturnType<typeof buildDayLanes>;
+}) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {items.map((b) => (
-        <BlockRow key={b.id} block={b} />
+        <BlockRow
+          key={b.id}
+          block={b}
+          therapies={therapies}
+          therapyMap={therapyMap}
+          lanes={lanes}
+        />
       ))}
     </div>
   );
 }
 
-function BlockRow({ block }: { block: BlockOut }) {
+function BlockRow({
+  block,
+  therapies,
+  therapyMap,
+  lanes,
+}: {
+  block: BlockOut;
+  therapies: Therapy[];
+  therapyMap: Map<number, Therapy>;
+  lanes: ReturnType<typeof buildDayLanes>;
+}) {
   const [editOpen, setEditOpen] = useState(false);
   const [pending, start] = useTransition();
   const confirm = useConfirm();
   const days = daysForBlock(block);
+  const scopedIds = parseBlockTherapyIds(block.therapyIds);
+  const scopeLabel = formatBlockScopeLabel(scopedIds, therapyMap, lanes);
 
   return (
     <>
@@ -159,7 +201,7 @@ function BlockRow({ block }: { block: BlockOut }) {
         }}
       >
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <Badge>
               {block.type === "recurring"
                 ? formatDays(days)
@@ -170,6 +212,9 @@ function BlockRow({ block }: { block: BlockOut }) {
             <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
               {block.startTime}–{block.endTime}
             </span>
+            {scopedIds.length > 0 && (
+              <Badge tone="amber">{scopeLabel}</Badge>
+            )}
           </div>
           <div
             style={{
@@ -224,6 +269,7 @@ function BlockRow({ block }: { block: BlockOut }) {
           <BlockForm
             type={block.type as "recurring" | "one_off"}
             initial={block}
+            therapies={therapies}
             onDone={() => setEditOpen(false)}
           />
         </DialogContent>
@@ -232,7 +278,13 @@ function BlockRow({ block }: { block: BlockOut }) {
   );
 }
 
-function NewBlockButton({ type }: { type: "recurring" | "one_off" }) {
+function NewBlockButton({
+  type,
+  therapies,
+}: {
+  type: "recurring" | "one_off";
+  therapies: Therapy[];
+}) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -246,7 +298,7 @@ function NewBlockButton({ type }: { type: "recurring" | "one_off" }) {
         title={type === "recurring" ? "Recurring block-out" : "One-off block-out"}
         width={520}
       >
-        <BlockForm type={type} onDone={() => setOpen(false)} />
+        <BlockForm type={type} therapies={therapies} onDone={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -255,10 +307,12 @@ function NewBlockButton({ type }: { type: "recurring" | "one_off" }) {
 function BlockForm({
   type,
   initial,
+  therapies,
   onDone,
 }: {
   type: "recurring" | "one_off";
   initial?: BlockOut;
+  therapies: Therapy[];
   onDone: () => void;
 }) {
   const [pending, start] = useTransition();
@@ -273,6 +327,7 @@ function BlockForm({
     startTime: initial?.startTime ?? "13:00",
     endTime: initial?.endTime ?? "14:00",
     reason: initial?.reason ?? "",
+    therapyIds: initial ? parseBlockTherapyIds(initial.therapyIds) : [],
   }));
   const [selectedDays, setSelectedDays] = useState<number[]>(opened.days);
   const [date, setDate] = useState(opened.date);
@@ -280,6 +335,7 @@ function BlockForm({
   const [startTime, setStartTime] = useState(opened.startTime);
   const [endTime, setEndTime] = useState(opened.endTime);
   const [reason, setReason] = useState(opened.reason);
+  const [therapyIds, setTherapyIds] = useState<number[]>(opened.therapyIds);
 
   function toggleDay(d: number) {
     setSelectedDays((prev) =>
@@ -287,7 +343,7 @@ function BlockForm({
     );
   }
 
-  const values = { days: selectedDays, date, endDate, startTime, endTime, reason };
+  const values = { days: selectedDays, date, endDate, startTime, endTime, reason, therapyIds };
 
   // A recurring block needs at least one day; a one-off needs a start date.
   // Both need a name and a time range that runs forwards.
@@ -310,6 +366,7 @@ function BlockForm({
       fd.set("date", v.date);
       fd.set("endDate", v.endDate);
     }
+    for (const tid of v.therapyIds) fd.append("therapyIds", String(tid));
     return fd;
   }
 
@@ -335,6 +392,7 @@ function BlockForm({
     setStartTime(opened.startTime);
     setEndTime(opened.endTime);
     setReason(opened.reason);
+    setTherapyIds(opened.therapyIds);
   }
 
   function create(e: React.FormEvent<HTMLFormElement>) {
@@ -456,6 +514,12 @@ function BlockForm({
           required
         />
       </div>
+
+      <BlockScopePicker
+        therapies={therapies}
+        selectedIds={therapyIds}
+        onChange={setTherapyIds}
+      />
 
       {isEdit ? (
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

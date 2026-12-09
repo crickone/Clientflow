@@ -11,6 +11,7 @@ import { getVocab } from "@/lib/vocabulary";
 import { dublinDay } from "@/lib/cashModel";
 import { dayWindow } from "@/lib/schedule";
 import { blockOutsForDate } from "@/lib/scheduling/bookingRulesRepo";
+import { parseBlockTherapyIds } from "@/lib/scheduling/blockOutsModel";
 import { STRIP_DAYS, dayStrip, stripStart } from "@/lib/booking/slotModel";
 import { blocksCoverDay } from "@/lib/scheduling/bookingRules";
 
@@ -51,7 +52,8 @@ export default async function NewAppointmentPage(props: Props) {
   const bookDate = searchParams.date && /^\d{4}-\d{2}-\d{2}$/.test(searchParams.date) ? searchParams.date : today;
   const strip = dayStrip(stripStart(today, bookDate, STRIP_DAYS), STRIP_DAYS, (d) => {
     const win = dayWindow(d);
-    return win.closed || blocksCoverDay(win.open, win.close, blockOutsForDate(d));
+    const wholeClinicBlocks = blockOutsForDate(d).filter((b) => parseBlockTherapyIds(b.therapyIds).length === 0);
+    return win.closed || blocksCoverDay(win.open, win.close, wholeClinicBlocks);
   });
 
   return (

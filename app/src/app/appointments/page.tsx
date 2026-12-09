@@ -10,6 +10,7 @@ import { ViewToggle } from "@/components/appointments/ViewToggle";
 import { WeekNav } from "@/components/appointments/WeekNav";
 import { WeekCalendar } from "@/components/appointments/WeekCalendar";
 import { DayCalendar } from "@/components/appointments/DayCalendar";
+import { QuickBlockHeaderButton } from "@/components/appointments/QuickBlockDialog";
 import {
   getTherapyMap,
   listAppointmentsBetween,
@@ -73,6 +74,12 @@ export default async function AppointmentsPage(props: Props) {
     : new Map();
 
   const mode = getSchedulingMode();
+  const therapyList = db
+    .select()
+    .from(schema.therapies)
+    .where(eq(schema.therapies.isActive, true))
+    .orderBy(schema.therapies.id)
+    .all();
 
   return (
     <div className="workspace-tabs-wrap">
@@ -82,12 +89,15 @@ export default async function AppointmentsPage(props: Props) {
           eyebrow="Schedule"
           title={vocab.bookings}
           actions={
-            <Link href="/appointments/new">
-              <Button>
-                <CalendarPlus size={15} />
-                {vocab.bookVerb}
-              </Button>
-            </Link>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <QuickBlockHeaderButton defaultDate={dayIso} therapies={therapyList} />
+              <Link href="/appointments/new">
+                <Button>
+                  <CalendarPlus size={15} />
+                  {vocab.bookVerb}
+                </Button>
+              </Link>
+            </div>
           }
         />
 
@@ -113,12 +123,6 @@ export default async function AppointmentsPage(props: Props) {
           const settings = getSettings();
           const window = weekWindow();
           const blocks = listBlockOuts();
-          const therapyList = db
-            .select()
-            .from(schema.therapies)
-            .where(eq(schema.therapies.isActive, true))
-            .orderBy(schema.therapies.id)
-            .all();
           if (view === "day") {
             return (
               <DayCalendar
