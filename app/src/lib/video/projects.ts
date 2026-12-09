@@ -10,6 +10,7 @@ import { eq, desc } from "drizzle-orm";
 import { probe } from "@/lib/video/ffmpeg";
 import { transcribeVideo, type Transcript } from "@/lib/ai/transcribe";
 import { planCut, type CutPlan } from "@/lib/ai/planCut";
+import { autoPopulateLibraryBroll } from "@/lib/ai/matchLibraryBroll";
 import { ensureAssetVisionSummaries } from "@/lib/ai/video/analyzeClip";
 import { renderProject } from "@/lib/video/render";
 import { adSegmentsFromIds } from "@/lib/video/adCut";
@@ -363,9 +364,9 @@ export function runPlan(
         throw new Error("Project has no transcript yet.");
       }
       const transcript = JSON.parse(project.transcriptJson) as Transcript;
-      const assets = getAssets(projectId);
+      let assets = getAssets(projectId);
       const mainAsset = assets.find((a) => a.kind === "main") ?? null;
-      const brollAssets = assets.filter(
+      let brollAssets = assets.filter(
         (a) =>
           a.kind === "broll" &&
           !!a.filename &&
@@ -374,8 +375,27 @@ export function runPlan(
       );
 
       setStatus(projectId, "planning", { error: null });
-      const summaries = await ensureAssetVisionSummaries(projectId, tenantId);
       const currentEdit = parseVideoEditConfig(project.editConfigJson);
+      if (brollAssets.length === 0 && currentEdit.autoPickLibraryBroll !== false) {
+        const added = await autoPopulateLibraryBroll({
+          projectId,
+          tenantId,
+          transcript,
+          toneNotes: project.toneNotes ?? null,
+          existingOriginalNames: assets.map((a) => a.originalName),
+        });
+        if (added.length > 0) {
+          assets = getAssets(projectId);
+          brollAssets = assets.filter(
+            (a) =>
+              a.kind === "broll" &&
+              !!a.filename &&
+              a.genStatus !== "generating" &&
+              a.genStatus !== "failed",
+          );
+        }
+      }
+      const summaries = await ensureAssetVisionSummaries(projectId, tenantId);
       const autoStoryCut =
         typeof opts.autoStoryCut === "boolean"
           ? opts.autoStoryCut
@@ -446,7 +466,8 @@ export function runTranscription(projectId: number): void {
       // Guarded: if planning fails (e.g. AI cap reached), the transcript is
       // still saved cleanly and planning remains retriable from the editor.
       const project = getProject(projectId);
-      const brollAssets = assets.filter(
+      let currentAssets = assets;
+      let brollAssets = currentAssets.filter(
         (a) =>
           a.kind === "broll" &&
           !!a.filename &&
@@ -460,8 +481,27 @@ export function runTranscription(projectId: number): void {
       if (project && transcript.segments.length > 0) {
         setStatus(projectId, "planning", { error: null });
         try {
-          const summaries = await ensureAssetVisionSummaries(projectId, tenantId);
           const currentEdit = parseVideoEditConfig(project.editConfigJson);
+          if (brollAssets.length === 0 && currentEdit.autoPickLibraryBroll !== false) {
+            const added = await autoPopulateLibraryBroll({
+              projectId,
+              tenantId,
+              transcript,
+              toneNotes: project.toneNotes ?? null,
+              existingOriginalNames: currentAssets.map((a) => a.originalName),
+            });
+            if (added.length > 0) {
+              currentAssets = getAssets(projectId);
+              brollAssets = currentAssets.filter(
+                (a) =>
+                  a.kind === "broll" &&
+                  !!a.filename &&
+                  a.genStatus !== "generating" &&
+                  a.genStatus !== "failed",
+              );
+            }
+          }
+          const summaries = await ensureAssetVisionSummaries(projectId, tenantId);
           const autoStoryCut = Boolean(currentEdit.autoStoryCut);
           const plan = await planCut({
             transcript,

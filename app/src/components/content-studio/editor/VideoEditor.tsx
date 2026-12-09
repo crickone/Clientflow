@@ -509,10 +509,28 @@ export function VideoEditor({
     try {
       await fetch(`${API(projectId)}/transcribe`, { method: "POST" });
       await pollUntilIdle();
+      const d = await fetch(API(projectId)).then((r) => r.json());
+      if (d?.ok) {
+        if (Array.isArray(d.assets)) {
+          setAssets(
+            d.assets.map((a: VideoAsset) => ({ ...a, createdAt: new Date(a.createdAt) })),
+          );
+        }
+        if (d.project.editConfigJson) {
+          const nextCfg = parseVideoEditConfig(d.project.editConfigJson);
+          savedEditConfigRef.current = JSON.stringify(nextCfg);
+          setEditConfig(nextCfg);
+        }
+        const serverTimeline = parseTimeline(d.project.timelineJson);
+        if (serverTimeline && serverTimeline.mainSegments.length > 0) {
+          savedTimelineRef.current = JSON.stringify(serverTimeline);
+          applyChange(serverTimeline);
+        }
+      }
     } finally {
       setBusy(false);
     }
-  }, [projectId, pollUntilIdle]);
+  }, [projectId, pollUntilIdle, applyChange]);
 
   const onResuggestBroll = useCallback(
     async (autoStoryCut?: boolean) => {
@@ -529,6 +547,11 @@ export function VideoEditor({
         await pollUntilIdle();
         const d = await fetch(API(projectId)).then((r) => r.json());
         if (d?.ok) {
+          if (Array.isArray(d.assets)) {
+            setAssets(
+              d.assets.map((a: VideoAsset) => ({ ...a, createdAt: new Date(a.createdAt) })),
+            );
+          }
           if (d.project.editConfigJson) {
             const nextCfg = parseVideoEditConfig(d.project.editConfigJson);
             savedEditConfigRef.current = JSON.stringify(nextCfg);
@@ -1083,6 +1106,27 @@ export function VideoEditor({
             }}
           />
           <LibraryBrollDialog projectId={projectId} onAdded={refreshAssets} />
+          {brollAssets.length === 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onResuggestBroll()}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                background: "var(--surface-2)",
+                border: "1px solid var(--accent)",
+                borderRadius: 4,
+                padding: "4px 9px",
+                fontSize: 10,
+                color: "var(--accent-ink)",
+                cursor: busy ? "default" : "pointer",
+              }}
+            >
+              {busy ? "Matching..." : "Auto-match from library"}
+            </button>
+          )}
           <GenerateBrollDialog projectId={projectId} onQueued={refreshAssets} />
         </div>
       </div>

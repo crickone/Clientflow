@@ -33,6 +33,7 @@ export function NewProjectForm() {
   const [libraryCategory, setLibraryCategory] = useState("all");
   const [mainCategory, setMainCategory] = useState("all");
   const [pickedLibrary, setPickedLibrary] = useState<Set<string>>(new Set());
+  const [autoPickLibraryBroll, setAutoPickLibraryBroll] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<{ label: string; fraction: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -147,6 +148,7 @@ export function NewProjectForm() {
             libraryMain: stagedMain ? null : libraryMain?.filename ?? null,
             stagedBroll,
             libraryBroll: Array.from(pickedLibrary),
+            autoPickLibraryBroll,
           }),
         });
       } else {
@@ -168,6 +170,7 @@ export function NewProjectForm() {
         }
         for (const f of broll) fd.append("broll", f);
         for (const filename of pickedLibrary) fd.append("libraryBroll", filename);
+        fd.set("autoPickLibraryBroll", String(autoPickLibraryBroll));
         res = await fetch("/api/content-studio/projects", {
           method: "POST",
           body: fd,
@@ -431,11 +434,24 @@ export function NewProjectForm() {
             <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
               <Library size={14} style={{ color: "var(--text-secondary)" }} />
               <span>Choose B-roll from studio library</span>
-              {pickedLibrary.size > 0 && (
+              {pickedLibrary.size > 0 ? (
                 <span style={{ fontSize: 11.5, color: "var(--accent-ink)" }}>
                   ({pickedLibrary.size} selected)
                 </span>
-              )}
+              ) : library.length > 0 && broll.length === 0 && autoPickLibraryBroll ? (
+                <span
+                  style={{
+                    fontSize: 11,
+                    padding: "2px 7px",
+                    borderRadius: 999,
+                    background: "var(--surface-2)",
+                    border: "1px solid var(--accent)",
+                    color: "var(--accent-ink)",
+                  }}
+                >
+                  AI auto-pick ON
+                </span>
+              ) : null}
             </div>
 
             {library.length > 0 && (
@@ -568,12 +584,34 @@ export function NewProjectForm() {
           {library.length > 0 && (
             <div
               style={{
-                fontSize: 11,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                flexWrap: "wrap",
+                fontSize: 11.5,
                 color: "var(--text-tertiary)",
-                letterSpacing: "0.02em",
               }}
             >
-              Clips from this studio&rsquo;s Media Library are copied into the project so your library stays untouched.
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  cursor: "pointer",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={autoPickLibraryBroll}
+                  onChange={(e) => setAutoPickLibraryBroll(e.target.checked)}
+                />
+                <span>
+                  Auto-match B-roll from studio library when no clips are picked manually
+                </span>
+              </label>
+              <span>Library clips are copied so your library stays untouched.</span>
             </div>
           )}
         </div>
@@ -632,9 +670,11 @@ export function NewProjectForm() {
         <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
           Total upload: {(totalSize / (1024 * 1024)).toFixed(1)} MB
           {libraryMain && <> · 1 library main clip</>}
-          {pickedLibrary.size > 0 && (
+          {pickedLibrary.size > 0 ? (
             <> · {pickedLibrary.size} library B-roll clip{pickedLibrary.size === 1 ? "" : "s"}</>
-          )}
+          ) : library.length > 0 && broll.length === 0 && autoPickLibraryBroll ? (
+            <> · AI auto-pick B-roll from library</>
+          ) : null}
         </div>
         <Button type="submit" disabled={submitting || !hasMain || !name.trim()}>
           <Upload size={15} />

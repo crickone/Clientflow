@@ -4,9 +4,11 @@ import {
   createProject,
   listProjects,
   runTranscription,
+  updateProjectFields,
 } from "@/lib/video/projects";
 import { saveClips } from "@/lib/video/saveClips";
 import { resolveLibraryClip } from "@/lib/video/brollLibrary";
+import { DEFAULT_VIDEO_EDIT_CONFIG } from "@/lib/video/styleModel";
 import { hasCompletedStagedVideoUpload } from "@/lib/image/videoUpload";
 import { getCurrentTenant } from "@/lib/db/tenant";
 
@@ -35,6 +37,7 @@ export async function POST(req: Request) {
   let broll: File[] = [];
   let stagedBroll: string[] = [];
   let libraryBroll: string[] = [];
+  let autoPickLibraryBroll = true;
 
   if (contentType.includes("application/json")) {
     let body: Record<string, unknown>;
@@ -55,6 +58,9 @@ export async function POST(req: Request) {
     libraryBroll = Array.isArray(body.libraryBroll)
       ? body.libraryBroll.map((v) => String(v).trim()).filter(Boolean)
       : [];
+    if (typeof body.autoPickLibraryBroll === "boolean") {
+      autoPickLibraryBroll = body.autoPickLibraryBroll;
+    }
   } else {
     let form: FormData;
     try {
@@ -82,6 +88,10 @@ export async function POST(req: Request) {
       .getAll("libraryBroll")
       .map((v) => String(v).trim())
       .filter(Boolean);
+    const rawAuto = form.get("autoPickLibraryBroll");
+    if (rawAuto === "false" || rawAuto === "0") {
+      autoPickLibraryBroll = false;
+    }
   }
 
   if (!name) {
@@ -138,6 +148,15 @@ export async function POST(req: Request) {
     const message =
       err instanceof Error ? err.message : "Failed to save uploads.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
+
+  if (!autoPickLibraryBroll) {
+    updateProjectFields(project.id, {
+      editConfigJson: JSON.stringify({
+        ...DEFAULT_VIDEO_EDIT_CONFIG,
+        autoPickLibraryBroll: false,
+      }),
+    });
   }
 
   runTranscription(project.id);

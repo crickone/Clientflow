@@ -176,6 +176,8 @@ export interface VideoEditConfig {
   cropOffsetX: number;
   /** When true, AI planning can reorder sentences hook-first and remove filler/retakes. */
   autoStoryCut?: boolean;
+  /** When true (default), AI automatically pulls matching B-roll from the studio's library if the project has none. */
+  autoPickLibraryBroll?: boolean;
 }
 
 export const DEFAULT_VIDEO_EDIT_CONFIG: VideoEditConfig = {
@@ -192,6 +194,7 @@ export const DEFAULT_VIDEO_EDIT_CONFIG: VideoEditConfig = {
   endCard: null,
   cropOffsetX: 0,
   autoStoryCut: false,
+  autoPickLibraryBroll: true,
 };
 
 export interface ClipVisionSummary {
@@ -374,6 +377,10 @@ export function normalizeVideoEditConfig(raw: unknown): VideoEditConfig {
       typeof obj.autoStoryCut === "boolean"
         ? obj.autoStoryCut
         : DEFAULT_VIDEO_EDIT_CONFIG.autoStoryCut,
+    autoPickLibraryBroll:
+      typeof obj.autoPickLibraryBroll === "boolean"
+        ? obj.autoPickLibraryBroll
+        : DEFAULT_VIDEO_EDIT_CONFIG.autoPickLibraryBroll,
   };
 }
 

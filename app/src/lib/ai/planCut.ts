@@ -70,12 +70,12 @@ Your job:
 4. Recommend a fitting caption style ("suggestedCaptionStyle") from: ${VALID_CAP_STYLES_LIST}.
 ${storyRule}
 B-roll placement rules:
-- Use each B-roll's visual summary and tags first (and filename as a secondary hint) to match spoken moments accurately.
-- Each cutaway should last between 2 seconds and the B-roll's remaining duration after brollStartSec. Never exceed the B-roll's duration.
+- Use each B-roll's visual summary, tags, and label/folder name to match spoken moments accurately (recognising phonetic Whisper typos against the business's services, e.g. "Hyphen" -> HIFEM/PEMF, "Lymph Drainage" -> Lymphatic Boots).
+- Each cutaway should last between 1.5 seconds and 4.5 seconds (and never exceed the B-roll's remaining duration after brollStartSec).
 - When a B-roll provides a visual "bestStartSec", prefer starting the cutaway around that second ("brollStartSec") as long as enough clip duration remains for the cutaway.
-- Do not place cutaways within the first 1.5 seconds (let the speaker's face land first).
-- Do not overlap cutaways. Leave at least 1 second of main-video face time between cutaways.
-- If a B-roll has no clear semantic match, skip it — fewer accurate cutaways beat forcing an unrelated shot.
+- Do not place cutaways within the first 1.5 seconds (let the speaker's face land the hook first), and return to the speaker's face for the final closing CTA line.
+- Do not overlap cutaways. Back-to-back cutaways (0s gap) are encouraged during rapid lists or montages (for example listing multiple therapies in a row); outside montages, return to the speaker's face briefly between sections so the reel breathes.
+- When relevant B-roll clips are provided, aim to weave 4 to 8 dynamic, well-matched cutaways across a 30-60s reel rather than leaving the video static. Skip any clip that truly does not fit.
 - NEVER reuse the same B-roll twice in the same video. Each brollAssetId may appear at most once.
 - NEVER include emojis anywhere in your output.
 - Output ONLY raw JSON, no markdown fences, no preamble. Schema:
@@ -267,14 +267,15 @@ export async function planCut(input: {
     });
   }
 
-  // De-overlap and enforce "no B-roll used twice".
+  // De-overlap and enforce "no B-roll used twice". Allow crisp back-to-back
+  // montage cuts (prev.endSec <= ins.startSec) without overlapping frames.
   cleaned.sort((a, b) => a.startSec - b.startSec);
   const final: CutPlan["brollInserts"] = [];
   const usedAssetIds = new Set<number>();
   for (const ins of cleaned) {
     if (usedAssetIds.has(ins.brollAssetId)) continue;
     const prev = final[final.length - 1];
-    if (prev && ins.startSec < prev.endSec + 1) continue;
+    if (prev && ins.startSec < prev.endSec) continue;
     final.push(ins);
     usedAssetIds.add(ins.brollAssetId);
   }
