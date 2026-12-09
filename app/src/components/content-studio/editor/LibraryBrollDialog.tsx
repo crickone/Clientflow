@@ -139,6 +139,8 @@ export function LibraryClipCard({
       style={{
         display: "flex",
         flexDirection: "column",
+        width: "100%",
+        height: "auto",
         padding: 0,
         overflow: "hidden",
         borderRadius: "var(--radius)",
@@ -157,6 +159,8 @@ export function LibraryClipCard({
           position: "relative",
           width: "100%",
           aspectRatio: "16 / 10",
+          minHeight: 96,
+          flexShrink: 0,
           background: "#0c0d10",
           display: "flex",
           alignItems: "center",
@@ -291,9 +295,10 @@ export function LibraryBrollDialog({
   }
 
   function selectVisible() {
+    const cap = filtered.length > 50 ? 20 : 50;
     setPicked((prev) => {
       const next = new Set(prev);
-      for (const c of filtered.slice(0, 50)) next.add(c.filename);
+      for (const c of filtered.slice(0, cap)) next.add(c.filename);
       return next;
     });
   }
@@ -384,7 +389,7 @@ export function LibraryBrollDialog({
                   style={{ paddingLeft: 32 }}
                 />
               </div>
-              {filtered.length > 0 && filtered.length <= 50 && (
+              {filtered.length > 0 && (
                 <button
                   type="button"
                   onClick={selectVisible}
@@ -399,7 +404,9 @@ export function LibraryBrollDialog({
                     fontFamily: "inherit",
                   }}
                 >
-                  Select {category !== "all" ? category : "shown"} ({filtered.length})
+                  {filtered.length > 50
+                    ? "Select first 20"
+                    : `Select ${category !== "all" ? category : "shown"} (${filtered.length})`}
                 </button>
               )}
               {picked.size > 0 && (
@@ -467,22 +474,28 @@ export function LibraryBrollDialog({
           ) : (
             <div
               style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(175px, 1fr))",
-                gap: 10,
                 maxHeight: 380,
                 overflowY: "auto",
-                paddingRight: 2,
+                paddingRight: 4,
               }}
             >
-              {filtered.map((clip) => (
-                <LibraryClipCard
-                  key={clip.filename}
-                  clip={clip}
-                  selected={picked.has(clip.filename)}
-                  onToggle={() => toggle(clip.filename)}
-                />
-              ))}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(168px, 1fr))",
+                  gap: 10,
+                  alignContent: "start",
+                }}
+              >
+                {filtered.map((clip) => (
+                  <LibraryClipCard
+                    key={clip.filename}
+                    clip={clip}
+                    selected={picked.has(clip.filename)}
+                    onToggle={() => toggle(clip.filename)}
+                  />
+                ))}
+              </div>
             </div>
           )}
 

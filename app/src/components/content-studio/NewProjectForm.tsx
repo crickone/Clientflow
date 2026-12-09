@@ -14,6 +14,8 @@ import {
   useClipCategories,
   type StudioLibraryClip,
 } from "@/components/content-studio/editor/LibraryBrollDialog";
+import { uploadVideoStaged } from "@/lib/image/videoUploadClient";
+import { videoTypeOf } from "@/lib/image/videoUploadModel";
 
 export function NewProjectForm() {
   const router = useRouter();
@@ -32,6 +34,7 @@ export function NewProjectForm() {
   const [mainCategory, setMainCategory] = useState("all");
   const [pickedLibrary, setPickedLibrary] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<{ label: string; fraction: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -75,9 +78,10 @@ export function NewProjectForm() {
   }
 
   function selectAllLibrary() {
+    const cap = filteredLibrary.length > 50 ? 20 : filteredLibrary.length;
     setPickedLibrary((prev) => {
       const next = new Set(prev);
-      for (const c of filteredLibrary) next.add(c.filename);
+      for (const c of filteredLibrary.slice(0, cap)) next.add(c.filename);
       return next;
     });
   }
@@ -94,24 +98,83 @@ export function NewProjectForm() {
     }
     setError(null);
     setSubmitting(true);
+    setUploadStatus(null);
     try {
-      const fd = new FormData();
-      fd.set("name", name);
-      fd.set("aspectRatio", aspectRatio);
-      fd.set("targetSeconds", String(targetSeconds));
-      fd.set("toneNotes", toneNotes);
-      if (main) {
-        fd.set("main", main);
-      } else if (libraryMain) {
-        fd.set("libraryMain", libraryMain.filename);
+      const localFiles: Array<{ kind: "main" | "broll"; file: File }> = [];
+      if (main) localFiles.push({ kind: "main", file: main });
+      for (const f of broll) localFiles.push({ kind: "broll", file: f });
+
+      // Any video file supported by the resumable 8 MB chunked uploader is
+      // streamed in pieces so big camera clips (e.g. 300 MB+) bypass Next.js's
+      // 20 MB middleware request-body buffer completely.
+      const totalLocalBytes = localFiles.reduce((s, item) => s + item.file.size, 0);
+      const useChunkedForAll =
+        localFiles.length > 0 &&
+        localFiles.every((item) => videoTypeOf(item.file) !== null);
+
+      let res: Response;
+      if (useChunkedForAll || localFiles.length === 0) {
+        let stagedMain: string | null = null;
+        const stagedBroll: string[] = [];
+        let completedBytes = 0;
+
+        for (const item of localFiles) {
+          const uploadId = await uploadVideoStaged(item.file, (frac) => {
+            const overall =
+              totalLocalBytes > 0
+                ? (completedBytes + frac * item.file.size) / totalLocalBytes
+                : frac;
+            setUploadStatus({
+              label: `Uploading ${item.file.name} (${Math.round(frac * 100)}%)`,
+              fraction: Math.min(1, Math.max(0, overall)),
+            });
+          });
+          completedBytes += item.file.size;
+          if (item.kind === "main") stagedMain = uploadId;
+          else stagedBroll.push(uploadId);
+        }
+
+        setUploadStatus({ label: "Creating project and starting transcription...", fraction: 1 });
+        res = await fetch("/api/content-studio/projects", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name,
+            aspectRatio,
+            targetSeconds,
+            toneNotes,
+            stagedMain,
+            libraryMain: stagedMain ? null : libraryMain?.filename ?? null,
+            stagedBroll,
+            libraryBroll: Array.from(pickedLibrary),
+          }),
+        });
+      } else {
+        // Fallback for non-MP4/MOV/WebM files (e.g. small .mkv) under 15 MB.
+        if (totalLocalBytes > 18 * 1024 * 1024) {
+          throw new Error(
+            "Large files over 18 MB must be MP4, MOV, or WebM so they can upload in resumable chunks.",
+          );
+        }
+        const fd = new FormData();
+        fd.set("name", name);
+        fd.set("aspectRatio", aspectRatio);
+        fd.set("targetSeconds", String(targetSeconds));
+        fd.set("toneNotes", toneNotes);
+        if (main) {
+          fd.set("main", main);
+        } else if (libraryMain) {
+          fd.set("libraryMain", libraryMain.filename);
+        }
+        for (const f of broll) fd.append("broll", f);
+        for (const filename of pickedLibrary) fd.append("libraryBroll", filename);
+        res = await fetch("/api/content-studio/projects", {
+          method: "POST",
+          body: fd,
+        });
       }
-      for (const f of broll) fd.append("broll", f);
-      for (const filename of pickedLibrary) fd.append("libraryBroll", filename);
-      const res = await fetch("/api/content-studio/projects", {
-        method: "POST",
-        body: fd,
-      });
-      const json = await res.json();
+
+      const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
         throw new Error(json.error || "Upload failed.");
       }
@@ -120,6 +183,7 @@ export function NewProjectForm() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed.");
       setSubmitting(false);
+      setUploadStatus(null);
     }
   }
 
@@ -299,29 +363,36 @@ export function NewProjectForm() {
             />
             <div
               style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))",
-                gap: 10,
-                maxHeight: 280,
+                maxHeight: 300,
                 overflowY: "auto",
+                paddingRight: 4,
               }}
             >
-              {filteredMainLibrary.map((clip) => (
-                <LibraryClipCard
-                  key={clip.filename}
-                  clip={clip}
-                  selected={libraryMain?.filename === clip.filename}
-                  onToggle={() => {
-                    if (libraryMain?.filename === clip.filename) {
-                      setLibraryMain(null);
-                    } else {
-                      setMain(null);
-                      setLibraryMain(clip);
-                      setShowMainLibrary(false);
-                    }
-                  }}
-                />
-              ))}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(168px, 1fr))",
+                  gap: 10,
+                  alignContent: "start",
+                }}
+              >
+                {filteredMainLibrary.map((clip) => (
+                  <LibraryClipCard
+                    key={clip.filename}
+                    clip={clip}
+                    selected={libraryMain?.filename === clip.filename}
+                    onToggle={() => {
+                      if (libraryMain?.filename === clip.filename) {
+                        setLibraryMain(null);
+                      } else {
+                        setMain(null);
+                        setLibraryMain(clip);
+                        setShowMainLibrary(false);
+                      }
+                    }}
+                  />
+                ))}
+              </div>
             </div>
           </div>
         )}
@@ -369,7 +440,7 @@ export function NewProjectForm() {
 
             {library.length > 0 && (
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                {filteredLibrary.length > 0 && filteredLibrary.length <= 50 && (
+                {filteredLibrary.length > 0 && (
                   <button
                     type="button"
                     onClick={selectAllLibrary}
@@ -383,9 +454,11 @@ export function NewProjectForm() {
                       fontFamily: "inherit",
                     }}
                   >
-                    {libraryCategory !== "all"
-                      ? `Select all ${libraryCategory} (${filteredLibrary.length})`
-                      : `Select all (${filteredLibrary.length})`}
+                    {filteredLibrary.length > 50
+                      ? "Select first 20"
+                      : libraryCategory !== "all"
+                        ? `Select all ${libraryCategory} (${filteredLibrary.length})`
+                        : `Select all (${filteredLibrary.length})`}
                   </button>
                 )}
                 {pickedLibrary.size > 0 && (
@@ -467,22 +540,28 @@ export function NewProjectForm() {
           ) : (
             <div
               style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))",
-                gap: 10,
-                maxHeight: 340,
+                maxHeight: 380,
                 overflowY: "auto",
-                paddingRight: 2,
+                paddingRight: 4,
               }}
             >
-              {filteredLibrary.map((clip) => (
-                <LibraryClipCard
-                  key={clip.filename}
-                  clip={clip}
-                  selected={pickedLibrary.has(clip.filename)}
-                  onToggle={() => toggleLibrary(clip.filename)}
-                />
-              ))}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(168px, 1fr))",
+                  gap: 10,
+                  alignContent: "start",
+                }}
+              >
+                {filteredLibrary.map((clip) => (
+                  <LibraryClipCard
+                    key={clip.filename}
+                    clip={clip}
+                    selected={pickedLibrary.has(clip.filename)}
+                    onToggle={() => toggleLibrary(clip.filename)}
+                  />
+                ))}
+              </div>
             </div>
           )}
 
@@ -499,6 +578,43 @@ export function NewProjectForm() {
           )}
         </div>
       </div>
+
+      {uploadStatus && (
+        <div
+          style={{
+            display: "grid",
+            gap: 6,
+            padding: "10px 12px",
+            borderRadius: "var(--radius)",
+            border: "1px solid var(--hairline)",
+            background: "var(--surface-1)",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--text-secondary)" }}>
+            <span>{uploadStatus.label}</span>
+            <span style={{ fontFamily: "var(--font-mono), ui-monospace, monospace" }}>
+              {Math.round(uploadStatus.fraction * 100)}%
+            </span>
+          </div>
+          <div
+            style={{
+              height: 5,
+              borderRadius: 999,
+              background: "var(--surface-2)",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                height: "100%",
+                width: `${Math.round(uploadStatus.fraction * 100)}%`,
+                background: "var(--accent)",
+                transition: "width 0.18s linear",
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {error && (
         <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>

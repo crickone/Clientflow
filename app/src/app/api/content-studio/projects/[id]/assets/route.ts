@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 
 import { addAsset, ensureUploadDir, getProject, probe } from "@/lib/video/projects";
 import { detectOrientation, mayBeShotSideways } from "@/lib/video/orientation";
-import { copyLibraryClipIntoProject } from "@/lib/video/saveClips";
+import { copyLibraryClipIntoProject, importStagedClipIntoProject } from "@/lib/video/saveClips";
 import { getCurrentTenant } from "@/lib/db/tenant";
 
 export const dynamic = "force-dynamic";
@@ -44,9 +44,10 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
   const tenantId = getCurrentTenant().id;
   const contentType = (req.headers.get("content-type") || "").toLowerCase();
 
-  // JSON path: copy existing clips from this studio's Media Library into the project.
+  // JSON path: copy existing clips from this studio's Media Library or move
+  // chunked staged uploads into the project.
   if (contentType.includes("application/json")) {
-    let body: { libraryFilenames?: unknown; kind?: unknown };
+    let body: { libraryFilenames?: unknown; stagedUploadIds?: unknown; kind?: unknown };
     try {
       body = await req.json();
     } catch {
@@ -56,9 +57,12 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
     const names = Array.isArray(body.libraryFilenames)
       ? body.libraryFilenames.map((v) => String(v).trim()).filter(Boolean)
       : [];
-    if (names.length === 0) {
+    const staged = Array.isArray(body.stagedUploadIds)
+      ? body.stagedUploadIds.map((v) => String(v).trim()).filter(Boolean)
+      : [];
+    if (names.length === 0 && staged.length === 0) {
       return NextResponse.json(
-        { ok: false, error: "Pick at least one library clip to add." },
+        { ok: false, error: "Pick at least one clip to add." },
         { status: 400 },
       );
     }
@@ -67,9 +71,13 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
       const id = await copyLibraryClipIntoProject(projectId, tenantId, filename, kind);
       if (id != null) created.push(id);
     }
+    for (const uploadId of staged.slice(0, 20)) {
+      const id = await importStagedClipIntoProject(projectId, tenantId, uploadId, kind);
+      created.push(id);
+    }
     if (created.length === 0) {
       return NextResponse.json(
-        { ok: false, error: "None of the selected library clips could be found." },
+        { ok: false, error: "None of the selected clips could be found." },
         { status: 404 },
       );
     }

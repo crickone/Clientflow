@@ -7,6 +7,7 @@ import {
 } from "@/lib/video/projects";
 import { saveClips } from "@/lib/video/saveClips";
 import { resolveLibraryClip } from "@/lib/video/brollLibrary";
+import { hasCompletedStagedVideoUpload } from "@/lib/image/videoUpload";
 import { getCurrentTenant } from "@/lib/db/tenant";
 
 export const dynamic = "force-dynamic";
@@ -22,21 +23,66 @@ export async function GET() {
 export async function POST(req: Request) {
   const __auth = await guard("user");
   if (__auth) return __auth;
-  let form: FormData;
-  try {
-    form = await req.formData();
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Invalid form data.";
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
-  }
 
-  const name = String(form.get("name") || "").trim();
-  const aspectRatio = String(form.get("aspectRatio") || "9:16");
-  const targetSeconds = Number(form.get("targetSeconds") || 45);
-  const toneNotes = String(form.get("toneNotes") || "").trim() || null;
-  const main = form.get("main");
-  const libraryMain = String(form.get("libraryMain") || "").trim() || null;
-  const mainFile = main instanceof File && main.size > 0 ? main : null;
+  const contentType = (req.headers.get("content-type") || "").toLowerCase();
+  let name = "";
+  let aspectRatio = "9:16";
+  let targetSeconds = 45;
+  let toneNotes: string | null = null;
+  let mainFile: File | null = null;
+  let stagedMain: string | null = null;
+  let libraryMain: string | null = null;
+  let broll: File[] = [];
+  let stagedBroll: string[] = [];
+  let libraryBroll: string[] = [];
+
+  if (contentType.includes("application/json")) {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ ok: false, error: "Invalid JSON body." }, { status: 400 });
+    }
+    name = String(body.name || "").trim();
+    aspectRatio = String(body.aspectRatio || "9:16");
+    targetSeconds = Number(body.targetSeconds || 45);
+    toneNotes = String(body.toneNotes || "").trim() || null;
+    stagedMain = String(body.stagedMain || "").trim() || null;
+    libraryMain = String(body.libraryMain || "").trim() || null;
+    stagedBroll = Array.isArray(body.stagedBroll)
+      ? body.stagedBroll.map((v) => String(v).trim()).filter(Boolean)
+      : [];
+    libraryBroll = Array.isArray(body.libraryBroll)
+      ? body.libraryBroll.map((v) => String(v).trim()).filter(Boolean)
+      : [];
+  } else {
+    let form: FormData;
+    try {
+      form = await req.formData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Invalid form data.";
+      return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    }
+    name = String(form.get("name") || "").trim();
+    aspectRatio = String(form.get("aspectRatio") || "9:16");
+    targetSeconds = Number(form.get("targetSeconds") || 45);
+    toneNotes = String(form.get("toneNotes") || "").trim() || null;
+    const main = form.get("main");
+    mainFile = main instanceof File && main.size > 0 ? main : null;
+    stagedMain = String(form.get("stagedMain") || "").trim() || null;
+    libraryMain = String(form.get("libraryMain") || "").trim() || null;
+    broll = form
+      .getAll("broll")
+      .filter((v): v is File => v instanceof File && v.size > 0);
+    stagedBroll = form
+      .getAll("stagedBroll")
+      .map((v) => String(v).trim())
+      .filter(Boolean);
+    libraryBroll = form
+      .getAll("libraryBroll")
+      .map((v) => String(v).trim())
+      .filter(Boolean);
+  }
 
   if (!name) {
     return NextResponse.json(
@@ -50,22 +96,27 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  if (!mainFile && !libraryMain) {
+  if (!mainFile && !stagedMain && !libraryMain) {
     return NextResponse.json(
       { ok: false, error: "Main video is required (upload a file or pick one from the library)." },
       { status: 400 },
     );
   }
-  if (!mainFile && libraryMain && !resolveLibraryClip(libraryMain)) {
+
+  const tenantId = getCurrentTenant().id;
+
+  if (!mainFile && stagedMain && !hasCompletedStagedVideoUpload(tenantId, stagedMain)) {
+    return NextResponse.json(
+      { ok: false, error: "Uploaded main video did not finish transferring. Please try again." },
+      { status: 400 },
+    );
+  }
+  if (!mainFile && !stagedMain && libraryMain && !resolveLibraryClip(libraryMain)) {
     return NextResponse.json(
       { ok: false, error: "Selected library main video could not be found." },
       { status: 400 },
     );
   }
-
-  const broll = form
-    .getAll("broll")
-    .filter((v): v is File => v instanceof File && v.size > 0);
 
   const project = createProject({
     name,
@@ -74,18 +125,13 @@ export async function POST(req: Request) {
     toneNotes,
   });
 
-  const tenantId = getCurrentTenant().id;
-
-  const libraryBroll = form
-    .getAll("libraryBroll")
-    .map((v) => String(v))
-    .filter((s) => s.length > 0);
-
   try {
     await saveClips(project.id, tenantId, {
       main: mainFile,
-      libraryMain: mainFile ? null : libraryMain,
+      stagedMain: mainFile ? null : stagedMain,
+      libraryMain: mainFile || stagedMain ? null : libraryMain,
       broll,
+      stagedBroll,
       libraryBroll,
     });
   } catch (err) {

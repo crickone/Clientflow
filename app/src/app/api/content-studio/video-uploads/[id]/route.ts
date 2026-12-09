@@ -29,12 +29,22 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
 }
 
 /** Every piece is in: the video joins the library. Returns the library row as the library upload does. */
-export async function POST(_req: Request, props: { params: Promise<{ id: string }> }) {
+export async function POST(req: Request, props: { params: Promise<{ id: string }> }) {
   const denied = await guard("user");
   if (denied) return denied;
   const { id } = await props.params;
+  let folderId: number | null = null;
   try {
-    const asset = await finishVideoUpload(getCurrentTenant().id, id);
+    const body = (await req.json().catch(() => ({}))) as { folderId?: unknown };
+    if (body.folderId !== null && body.folderId !== undefined && body.folderId !== "") {
+      const fid = Number(body.folderId);
+      if (Number.isInteger(fid) && fid > 0) folderId = fid;
+    }
+  } catch {
+    // empty body is valid
+  }
+  try {
+    const asset = await finishVideoUpload(getCurrentTenant().id, id, folderId);
     return NextResponse.json({ ok: true, assets: [asset] });
   } catch (e) {
     return refused(e);

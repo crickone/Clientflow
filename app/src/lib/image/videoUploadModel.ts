@@ -21,6 +21,7 @@ export const VIDEO_TYPES: Record<string, string> = {
 export function videoTypeOf(file: { type?: string | null; name?: string | null }): string | null {
   const t = (file.type || "").toLowerCase();
   if (t in VIDEO_TYPES) return t;
+  if (t === "video/x-m4v") return "video/mp4";
   if (t) return null;
   const ext = /\.([a-z0-9]+)$/i.exec(file.name || "")?.[1]?.toLowerCase();
   return ext === "mp4" || ext === "m4v" ? "video/mp4" : ext === "mov" ? "video/quicktime" : ext === "webm" ? "video/webm" : null;

@@ -75,7 +75,7 @@ function sizeOf(file: string): number {
 }
 
 /** How many unfinished uploads one business may have at once. */
-export const MAX_OPEN_UPLOADS = 3;
+export const MAX_OPEN_UPLOADS = 12;
 
 function openUploadsOf(tenantId: number): number {
   let n = 0;
@@ -190,12 +190,20 @@ async function appendLocked(
  * "video") under a name made here, never the uploaded one, with its width and
  * height when ffprobe can read them. Returns the library row.
  */
-export function finishVideoUpload(tenantId: number, uploadId: string) {
+export function finishVideoUpload(
+  tenantId: number,
+  uploadId: string,
+  folderId: number | null = null,
+) {
   if (!UPLOAD_ID.test(uploadId)) return Promise.reject(new VideoUploadError("That upload was not found.", 404));
-  return withLock(uploadId, () => finishLocked(tenantId, uploadId));
+  return withLock(uploadId, () => finishLocked(tenantId, uploadId, folderId));
 }
 
-async function finishLocked(tenantId: number, uploadId: string) {
+async function finishLocked(
+  tenantId: number,
+  uploadId: string,
+  folderId: number | null,
+) {
   // A second finish finds the upload gone: "not found", never a raw file error.
   const meta = readMeta(tenantId, uploadId);
   const part = partPath(uploadId);
@@ -234,5 +242,76 @@ async function finishLocked(tenantId: number, uploadId: string) {
     width,
     height,
     label: null,
+    folderId,
+  });
+}
+
+/** Check whether a chunked upload belongs to this tenant and has all bytes on disk. */
+export function hasCompletedStagedVideoUpload(tenantId: number, uploadId: string): boolean {
+  try {
+    const meta = readMeta(tenantId, uploadId);
+    const part = partPath(uploadId);
+    return fs.existsSync(part) && sizeOf(part) === meta.size;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Move a completed chunked upload directly into a video project's upload
+ * directory (avoiding both the 20 MB middleware body limit and any duplicate
+ * copy in the studio's Media Library).
+ */
+export function consumeStagedVideoUpload(
+  tenantId: number,
+  uploadId: string,
+  destDir: string,
+  prefix: "main" | "broll",
+): Promise<{
+  filename: string;
+  fullPath: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+}> {
+  if (!UPLOAD_ID.test(uploadId)) {
+    return Promise.reject(new VideoUploadError("That upload was not found.", 404));
+  }
+  return withLock(uploadId, async () => {
+    const meta = readMeta(tenantId, uploadId);
+    const part = partPath(uploadId);
+    if (!fs.existsSync(part)) {
+      throw new VideoUploadError("That upload was not found. Upload the video again.", 404);
+    }
+    const have = sizeOf(part);
+    if (have !== meta.size) {
+      throw new VideoUploadError(
+        `The video is not all here yet (${have} of ${meta.size} bytes).`,
+        409,
+        have,
+      );
+    }
+    const ext =
+      meta.type === "video/quicktime"
+        ? ".mov"
+        : meta.type === "video/webm"
+          ? ".webm"
+          : ".mp4";
+    const filename = `${prefix}-${crypto.randomBytes(4).toString("hex")}${ext}`;
+    const dest = path.join(destDir, filename);
+    try {
+      fs.renameSync(part, dest);
+    } catch {
+      fs.copyFileSync(part, dest);
+      fs.rmSync(part, { force: true });
+    }
+    fs.rmSync(metaPath(uploadId), { force: true });
+    return {
+      filename,
+      fullPath: dest,
+      originalName: meta.name,
+      mimeType: meta.type,
+      sizeBytes: have,
+    };
   });
 }

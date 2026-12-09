@@ -27,6 +27,8 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { Dialog, DialogContent } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { uploadVideoToLibrary } from "@/lib/image/videoUploadClient";
+import { videoTypeOf } from "@/lib/image/videoUploadModel";
 
 export type LibraryAssetItem = {
   id: number;
@@ -341,30 +343,67 @@ export function LibraryManager({
 
   async function upload(files: FileList | null) {
     if (!files || files.length === 0) return;
-    const fd = new FormData();
-    if (typeof scope === "number") {
-      fd.set("folderId", String(scope));
-    }
-    for (const f of Array.from(files)) {
-      const { width, height } = await readImageDimensions(f);
-      fd.append("file", f);
-      fd.append("width", width == null ? "" : String(width));
-      fd.append("height", height == null ? "" : String(height));
-    }
+    const all = Array.from(files);
+    const targetFolderId = typeof scope === "number" ? scope : null;
+    // Videos over 12 MB go through the resumable 8 MB chunked endpoint so they
+    // never hit Next.js's 20 MB middleware body cap.
+    const chunkedVideos = all.filter(
+      (f) => videoTypeOf(f) !== null && f.size > 12 * 1024 * 1024,
+    );
+    const smallFiles = all.filter((f) => !chunkedVideos.includes(f));
+
     setUploading(true);
+    const uploaded: LibraryAssetItem[] = [];
     try {
-      const res = await fetch("/api/content-studio/image-library", {
-        method: "POST",
-        body: fd,
-      }).then((r) => r.json());
-      if (!res.ok) {
-        toast.error(res.error ?? "Upload failed");
-      } else {
-        setAssets((prev) => [...res.assets, ...prev]);
+      if (smallFiles.length > 0) {
+        const fd = new FormData();
+        if (targetFolderId != null) {
+          fd.set("folderId", String(targetFolderId));
+        }
+        for (const f of smallFiles) {
+          const { width, height } = await readImageDimensions(f);
+          fd.append("file", f);
+          fd.append("width", width == null ? "" : String(width));
+          fd.append("height", height == null ? "" : String(height));
+        }
+        const res = await fetch("/api/content-studio/image-library", {
+          method: "POST",
+          body: fd,
+        }).then((r) => r.json());
+        if (!res.ok) {
+          toast.error(res.error ?? "Upload failed");
+        } else if (Array.isArray(res.assets)) {
+          uploaded.push(...res.assets);
+        }
+      }
+
+      for (const vid of chunkedVideos) {
+        const toastId = toast.loading(`Uploading ${vid.name} (0%)...`);
+        try {
+          const asset = await uploadVideoToLibrary(
+            vid,
+            (frac) => {
+              toast.loading(`Uploading ${vid.name} (${Math.round(frac * 100)}%)...`, {
+                id: toastId,
+              });
+            },
+            targetFolderId,
+          );
+          toast.dismiss(toastId);
+          uploaded.push(asset);
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : `Failed to upload ${vid.name}`, {
+            id: toastId,
+          });
+        }
+      }
+
+      if (uploaded.length > 0) {
+        setAssets((prev) => [...uploaded, ...prev]);
         toast.success(
           activeFolder
-            ? `Uploaded ${res.assets.length} file(s) to ${activeFolder.name}`
-            : `Uploaded ${res.assets.length} file(s)`,
+            ? `Uploaded ${uploaded.length} file(s) to ${activeFolder.name}`
+            : `Uploaded ${uploaded.length} file(s)`,
         );
       }
     } catch (err) {

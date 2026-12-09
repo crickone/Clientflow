@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { AiVideoTransformDialog, type V2vDialogTarget } from "./AiVideoTransformDialog";
 import { GenerateBrollDialog } from "./GenerateBrollDialog";
 import { LibraryBrollDialog } from "./LibraryBrollDialog";
+import { uploadVideoStaged } from "@/lib/image/videoUploadClient";
+import { videoTypeOf } from "@/lib/image/videoUploadModel";
 
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -574,19 +576,46 @@ export function VideoEditor({
       setUploading(true);
       setError(null);
       try {
-        const fd = new FormData();
-        fd.append("kind", "broll");
-        for (const f of videos) fd.append("files", f);
-        const d = await fetch(`${API(projectId)}/assets`, { method: "POST", body: fd }).then((r) =>
-          r.json(),
-        );
+        const totalBytes = videos.reduce((s, f) => s + f.size, 0);
+        const canChunkAll = videos.every((f) => videoTypeOf(f) !== null);
+        let d: { ok?: boolean; error?: string };
+        if (totalBytes > 12 * 1024 * 1024 && canChunkAll) {
+          const stagedUploadIds: string[] = [];
+          for (const f of videos) {
+            const toastId = toast.loading(`Uploading ${f.name} (0%)...`);
+            try {
+              const uid = await uploadVideoStaged(f, (frac) => {
+                toast.loading(`Uploading ${f.name} (${Math.round(frac * 100)}%)...`, {
+                  id: toastId,
+                });
+              });
+              toast.dismiss(toastId);
+              stagedUploadIds.push(uid);
+            } catch (err) {
+              toast.dismiss(toastId);
+              throw err;
+            }
+          }
+          d = await fetch(`${API(projectId)}/assets`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ kind: "broll", stagedUploadIds }),
+          }).then((r) => r.json());
+        } else {
+          const fd = new FormData();
+          fd.append("kind", "broll");
+          for (const f of videos) fd.append("files", f);
+          d = await fetch(`${API(projectId)}/assets`, { method: "POST", body: fd }).then((r) =>
+            r.json(),
+          );
+        }
         if (!d.ok) {
           setError(d.error ?? "Couldn't add that clip.");
           return;
         }
         await refreshAssets();
-      } catch {
-        setError("Couldn't upload that clip.");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Couldn't upload that clip.");
       } finally {
         setUploading(false);
       }
