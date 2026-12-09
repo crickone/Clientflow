@@ -5,7 +5,7 @@ import ffmpegStatic from "ffmpeg-static";
 // @ts-expect-error — ffprobe-static has no types
 import ffprobeStatic from "ffprobe-static";
 
-const ffmpegPath: string = (ffmpegStatic as unknown as string) || "ffmpeg";
+export const ffmpegPath: string = (ffmpegStatic as unknown as string) || "ffmpeg";
 const ffprobePath: string =
   (ffprobeStatic as { path?: string } | string | undefined as { path?: string })
     ?.path || "ffprobe";
@@ -36,6 +36,82 @@ export function normaliseRotation(raw: number): number {
   // normalise to a 0..359 range and snap to the nearest 90.
   const positive = ((raw % 360) + 360) % 360;
   return Math.round(positive / 90) * 90 % 360;
+}
+
+/**
+ * Map a clockwise display rotation (0/90/180/270) to an ffmpeg video filter
+ * fragment (including trailing comma) that brings the stored raster upright.
+ * Returns an empty string for 0 or non-quarter-turn values.
+ */
+export function transposeFor(rotation: number | undefined): string {
+  const r = (((Number(rotation) || 0) % 360) + 360) % 360;
+  if (r === 90) return "transpose=1,";
+  if (r === 180) return "transpose=1,transpose=1,";
+  if (r === 270) return "transpose=2,";
+  return "";
+}
+
+export interface RunFfmpegOptions {
+  /** Working directory for the spawned ffmpeg process. */
+  cwd?: string;
+  /** Optional log prefix (e.g. "[render]") to print the ffmpeg invocation. */
+  logPrefix?: string;
+  /** Maximum trailing stderr characters included in failure errors (default 1500). */
+  stderrLimit?: number;
+}
+
+/**
+ * Shared ffmpeg subprocess runner used across video transcoding, trimming,
+ * frame/audio extraction, and final rendering. Accepts either an options object
+ * or a plain working-directory string for callers that only need `cwd`.
+ */
+export function runFfmpeg(
+  args: string[],
+  opts?: RunFfmpegOptions | string,
+): Promise<void> {
+  const resolved: RunFfmpegOptions =
+    typeof opts === "string" ? { cwd: opts } : (opts ?? {});
+  const stderrLimit = Math.max(128, resolved.stderrLimit ?? 1500);
+  const tailCap = Math.max(4000, stderrLimit * 2);
+
+  return new Promise((resolve, reject) => {
+    if (resolved.logPrefix) {
+      console.log(
+        `${resolved.logPrefix} ffmpeg`,
+        args
+          .map((a) =>
+            a.includes(" ") || a.includes(";") || a.includes("[")
+              ? `"${a}"`
+              : a,
+          )
+          .join(" "),
+      );
+    }
+    const child = spawn(
+      ffmpegPath,
+      args,
+      resolved.cwd ? { cwd: resolved.cwd } : undefined,
+    );
+    let stderrTail = "";
+    child.stderr.on("data", (d) => {
+      stderrTail += d.toString();
+      if (stderrTail.length > tailCap) {
+        stderrTail = stderrTail.slice(-tailCap);
+      }
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code !== 0) {
+        reject(
+          new Error(
+            `ffmpeg exited ${code}: ${stderrTail.slice(-stderrLimit)}`,
+          ),
+        );
+        return;
+      }
+      resolve();
+    });
+  });
 }
 
 function runFfprobe(bin: string, filePath: string): Promise<string> {
@@ -167,67 +243,43 @@ export async function extractFrame(
   atSec = 1,
   maxWidth = 640,
 ): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const args = [
-      "-y",
-      "-noautorotate",
-      "-ss",
-      String(Math.max(0, atSec)),
-      "-i",
-      videoPath,
-      "-frames:v",
-      "1",
-      "-vf",
-      `scale=${maxWidth}:-2:force_original_aspect_ratio=decrease`,
-      "-q:v",
-      "4",
-      outPath,
-    ];
-    const child = spawn(ffmpegPath, args);
-    let stderr = "";
-    child.stderr.on("data", (d) => (stderr += d.toString()));
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code !== 0) {
-        reject(new Error(`ffmpeg exited ${code}: ${stderr.slice(-500)}`));
-        return;
-      }
-      resolve();
-    });
-  });
+  const args = [
+    "-y",
+    "-noautorotate",
+    "-ss",
+    String(Math.max(0, atSec)),
+    "-i",
+    videoPath,
+    "-frames:v",
+    "1",
+    "-vf",
+    `scale=${maxWidth}:-2:force_original_aspect_ratio=decrease`,
+    "-q:v",
+    "4",
+    outPath,
+  ];
+  await runFfmpeg(args, { stderrLimit: 500 });
 }
 
 export async function extractAudio(
   videoPath: string,
   outPath: string,
 ): Promise<void> {
-  return new Promise((resolve, reject) => {
-    // 16 kHz mono at 128 kbps — Whisper recommends 16 kHz, and a higher
-    // bitrate noticeably reduces dropped words on softer / accented speech.
-    // 25 MB upload limit still leaves us plenty of headroom for a 60s clip.
-    const args = [
-      "-y",
-      "-i",
-      videoPath,
-      "-vn",
-      "-ac",
-      "1",
-      "-ar",
-      "16000",
-      "-b:a",
-      "128k",
-      outPath,
-    ];
-    const child = spawn(ffmpegPath, args);
-    let stderr = "";
-    child.stderr.on("data", (d) => (stderr += d.toString()));
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code !== 0) {
-        reject(new Error(`ffmpeg exited ${code}: ${stderr.slice(-500)}`));
-        return;
-      }
-      resolve();
-    });
-  });
+  // 16 kHz mono at 128 kbps — Whisper recommends 16 kHz, and a higher
+  // bitrate noticeably reduces dropped words on softer / accented speech.
+  // 25 MB upload limit still leaves us plenty of headroom for a 60s clip.
+  const args = [
+    "-y",
+    "-i",
+    videoPath,
+    "-vn",
+    "-ac",
+    "1",
+    "-ar",
+    "16000",
+    "-b:a",
+    "128k",
+    outPath,
+  ];
+  await runFfmpeg(args, { stderrLimit: 500 });
 }

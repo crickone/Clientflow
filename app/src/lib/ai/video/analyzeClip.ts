@@ -13,8 +13,9 @@ import { meteredCreate } from "@/lib/ai/metered";
 import { AiCapError } from "@/lib/ai/usage";
 import { db, schema } from "@/lib/db";
 import { extractFrame } from "@/lib/video/ffmpeg";
+import { uploadDir } from "@/lib/video/projects";
+import { getReadyAssets } from "@/lib/video/readyAssets";
 import { parseVisionSummary, type ClipVisionSummary } from "@/lib/video/styleModel";
-import { projectDirFor } from "@/lib/video/uploadPaths";
 
 export interface AnalyzeClipInput {
   filePath: string;
@@ -205,14 +206,10 @@ export async function ensureAssetVisionSummaries(
   projectId: number,
   tenantId: number,
 ): Promise<Map<number, ClipVisionSummary>> {
-  const assets = db
-    .select()
-    .from(schema.videoAssets)
-    .where(eq(schema.videoAssets.projectId, projectId))
-    .all();
+  const assets = getReadyAssets(projectId);
 
   const summaries = new Map<number, ClipVisionSummary>();
-  const dir = projectDirFor(tenantId, projectId);
+  const dir = uploadDir(projectId, tenantId);
 
   for (const asset of assets) {
     const existing = parseVisionSummary(asset.visionSummary);
@@ -220,9 +217,6 @@ export async function ensureAssetVisionSummaries(
       summaries.set(asset.id, existing);
       continue;
     }
-
-    if (!asset.filename) continue;
-    if (asset.genStatus === "generating" || asset.genStatus === "failed") continue;
 
     const shouldAnalyze =
       asset.kind === "broll" ||

@@ -12,8 +12,9 @@ import {
   getVenueType,
 } from "@/lib/settings";
 import { resolveLogoPathForTenant } from "@/lib/branding";
-import { getLibraryAsset, libraryFilePath } from "@/lib/image/library";
+import { resolveOwnedLibraryFile } from "@/lib/image/library";
 import { getAssets, getProject, uploadDir } from "@/lib/video/projects";
+import { filterReadyAssets } from "@/lib/video/readyAssets";
 
 import { sanitizeBasename } from "./paths";
 import type { SandboxHandle, StagedFileRecord } from "./types";
@@ -83,22 +84,30 @@ export async function stageTenantWorkspace(
       label: string | null;
     }> = [];
     for (const id of uniqueLibraryIds) {
-      const asset = getLibraryAsset(id);
-      if (!asset) {
+      const owned = resolveOwnedLibraryFile({ id }, { requireDisk: false });
+      if (!owned) {
         warnings.push(`Library asset #${id} was not found for this business and was skipped.`);
         continue;
       }
-      const diskPath = libraryFilePath(asset.filename);
-      if (!fs.existsSync(diskPath)) {
-        warnings.push(`Library asset #${id} (${asset.originalName}) is missing on disk and was skipped.`);
+      if (!owned.existsOnDisk) {
+        warnings.push(`Library asset #${id} (${owned.asset.originalName}) is missing on disk and was skipped.`);
+        continue;
+      }
+      try {
+        if (!fs.statSync(owned.filePath).isFile()) {
+          warnings.push(`Library asset #${id} (${owned.asset.originalName}) is not a readable file and was skipped.`);
+          continue;
+        }
+      } catch {
+        warnings.push(`Library asset #${id} (${owned.asset.originalName}) is missing on disk and was skipped.`);
         continue;
       }
       libraryItems.push({
-        id: asset.id,
-        originalName: asset.originalName,
-        mimeType: asset.mimeType,
-        diskPath,
-        label: asset.label,
+        id: owned.asset.id,
+        originalName: owned.asset.originalName,
+        mimeType: owned.asset.mimeType,
+        diskPath: owned.filePath,
+        label: owned.asset.label,
       });
     }
 
@@ -124,7 +133,14 @@ export async function stageTenantWorkspace(
         warnings.push(`Video project #${args.projectId} was not found for this business.`);
       } else {
         const dir = uploadDir(proj.id, args.tenantId);
-        const assets = getAssets(proj.id);
+        const allAssets = getAssets(proj.id);
+        const readyAssets = filterReadyAssets(allAssets);
+        const skippedInFlight = allAssets.length - readyAssets.length;
+        if (skippedInFlight > 0) {
+          warnings.push(
+            `Skipped ${skippedInFlight} project clip${skippedInFlight === 1 ? "" : "s"} still generating or failed.`,
+          );
+        }
         projectBundle = {
           id: proj.id,
           name: proj.name,
@@ -132,7 +148,7 @@ export async function stageTenantWorkspace(
           targetSeconds: proj.targetSeconds,
           status: proj.status,
           transcriptJson: proj.transcriptJson,
-          clips: assets
+          clips: readyAssets
             .slice(0, MAX_STAGED_ASSETS)
             .map((a) => ({
               id: a.id,
@@ -141,7 +157,13 @@ export async function stageTenantWorkspace(
               diskPath: path.join(dir, path.basename(a.filename)),
               durationSec: a.durationSeconds,
             }))
-            .filter((c) => fs.existsSync(c.diskPath)),
+            .filter((c) => {
+              try {
+                return fs.statSync(c.diskPath).isFile();
+              } catch {
+                return false;
+              }
+            }),
         };
       }
     }
