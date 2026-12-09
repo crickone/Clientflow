@@ -8,7 +8,11 @@ import { CATALOG_BY_KEY, MAX_WIDGETS_PER_TAB } from "@/lib/dashboard/catalog";
 import { resetClinicOverview, resetGymOverview } from "@/lib/dashboard/presets";
 import type { WidgetRef } from "@/lib/dashboard/types";
 import { DEFAULT_SKILLS } from "@/lib/agents/defaultSkills";
-import { parseEnabledSkills, serialiseEnabledSkills } from "@/lib/agents/skills.parse";
+import {
+  parseEnabledSkills,
+  RENAMED_DEFAULT_SKILLS,
+  serialiseEnabledSkills,
+} from "@/lib/agents/skills.parse";
 
 /**
  * Versioned, transactional migration runner (Batch 6b —
@@ -450,13 +454,39 @@ export const TENANT_MIGRATIONS: Migration[] = [
   },
 ];
 
+export interface DefaultSkillsSyncResult {
+  /** Total number of built-in skills present after sync (including renamed/existing). */
+  totalDefaults: number;
+  /** Number of built-in skills newly inserted during this sync. */
+  insertedCount: number;
+  /** True when the orchestrator agent row existed and its enabled_skills was synced. */
+  orchestratorSynced: boolean;
+}
+
 /**
- * 0017's work: ensure every built-in DEFAULT_SKILLS entry exists in `skills`
- * (without overwriting any operator-edited copy) and enable them once on the
- * `orchestrator` agent alongside any custom skills already enabled. Exported
- * for direct unit testing.
+ * Single shared idempotent default-skills sync used by BOTH tenant migration
+ * 0017 and runtime skill reads (`@/lib/agents/skills`):
+ * 1. Applies `RENAMED_DEFAULT_SKILLS` in place before checking missing names,
+ *    so legacy tenants keep their existing row id, edits, and toggle state
+ *    instead of receiving duplicate rows.
+ * 2. Inserts any missing `DEFAULT_SKILLS` without overwriting existing rows.
+ * 3. Updates `orchestrator.enabled_skills`:
+ *    - If `enabled_skills` is NULL (brand-new / never-configured agent row),
+ *      enables all built-in defaults.
+ *    - If `enabled_skills` is already a JSON array (even `"[]"`), preserves
+ *      every existing ON/OFF choice (and any custom skills) and appends ONLY
+ *      newly-inserted built-in skill IDs.
  */
-export function enableDefaultSkillsForTenant(sqlite: BetterSqlite3): number {
+export function syncDefaultSkillsOnSqlite(sqlite: BetterSqlite3): DefaultSkillsSyncResult {
+  const findByName = sqlite.prepare("SELECT id FROM skills WHERE name = ?");
+  const renameSkill = sqlite.prepare("UPDATE skills SET name = ? WHERE id = ?");
+  for (const [from, to] of Object.entries(RENAMED_DEFAULT_SKILLS)) {
+    const old = findByName.get(from) as { id: number } | undefined;
+    if (!old) continue;
+    const taken = findByName.get(to) as { id: number } | undefined;
+    if (!taken) renameSkill.run(to, old.id);
+  }
+
   const existing = sqlite
     .prepare("SELECT id, name FROM skills")
     .all() as Array<{ id: number; name: string }>;
@@ -466,6 +496,7 @@ export function enableDefaultSkillsForTenant(sqlite: BetterSqlite3): number {
   );
   const now = Date.now();
   const defaultIds: number[] = [];
+  const insertedIds: number[] = [];
 
   for (const d of DEFAULT_SKILLS) {
     const existingId = byName.get(d.name);
@@ -475,20 +506,48 @@ export function enableDefaultSkillsForTenant(sqlite: BetterSqlite3): number {
       const inserted = insertSkill.get(d.name, d.description, d.body, d.loadMode, now, now) as { id: number };
       byName.set(d.name, inserted.id);
       defaultIds.push(inserted.id);
+      insertedIds.push(inserted.id);
     }
   }
 
   const orch = sqlite
     .prepare("SELECT enabled_skills FROM agents WHERE key = 'orchestrator'")
     .get() as { enabled_skills: string | null } | undefined;
-  if (!orch) return defaultIds.length;
+  if (!orch) {
+    return {
+      totalDefaults: defaultIds.length,
+      insertedCount: insertedIds.length,
+      orchestratorSynced: false,
+    };
+  }
 
-  const current = parseEnabledSkills(orch.enabled_skills);
-  const merged = serialiseEnabledSkills([...current, ...defaultIds]);
-  sqlite
-    .prepare("UPDATE agents SET enabled_skills = ? WHERE key = 'orchestrator'")
-    .run(merged);
-  return defaultIds.length;
+  if (orch.enabled_skills === null) {
+    sqlite
+      .prepare("UPDATE agents SET enabled_skills = ? WHERE key = 'orchestrator'")
+      .run(serialiseEnabledSkills(defaultIds));
+  } else if (insertedIds.length > 0) {
+    const current = parseEnabledSkills(orch.enabled_skills);
+    const merged = serialiseEnabledSkills([...current, ...insertedIds]);
+    sqlite
+      .prepare("UPDATE agents SET enabled_skills = ? WHERE key = 'orchestrator'")
+      .run(merged);
+  }
+
+  return {
+    totalDefaults: defaultIds.length,
+    insertedCount: insertedIds.length,
+    orchestratorSynced: true,
+  };
+}
+
+/**
+ * 0017's work: ensure every built-in DEFAULT_SKILLS entry exists in `skills`
+ * (renaming legacy defaults in place and without overwriting operator edits)
+ * and sync `orchestrator.enabled_skills` while respecting explicitly disabled
+ * rows. Exported for direct unit testing.
+ */
+export function enableDefaultSkillsForTenant(sqlite: BetterSqlite3): number {
+  return syncDefaultSkillsOnSqlite(sqlite).totalDefaults;
 }
 
 /**

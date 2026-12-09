@@ -5,7 +5,12 @@
 // its skills, never its ability to answer.
 import assert from "node:assert/strict";
 
-import { parseEnabledSkills, serialiseEnabledSkills } from "./skills.parse";
+import {
+  MAX_SKILL_DESCRIPTION,
+  parseEnabledSkills,
+  RENAMED_DEFAULT_SKILLS,
+  serialiseEnabledSkills,
+} from "./skills.parse";
 
 let passed = 0;
 function check(name: string, cond: boolean) {
@@ -52,5 +57,7 @@ check(
   "an agent that has never been touched has no skills",
   parseEnabledSkills(null).length === 0,
 );
+check("MAX_SKILL_DESCRIPTION is 300 so built-in descriptions fit without truncation", MAX_SKILL_DESCRIPTION === 300);
+check("legacy rename map covers Money models -> Offer design", RENAMED_DEFAULT_SKILLS["Money models"] === "Offer design");
 
 console.log(`\nskills: ${passed} checks passed`);

@@ -1,10 +1,11 @@
 import "server-only";
 
+import type { Database as BetterSqlite3 } from "better-sqlite3";
 import { asc, eq } from "drizzle-orm";
 
 import { getTenantDbById } from "@/lib/db/tenant";
+import { syncDefaultSkillsOnSqlite } from "@/lib/db/migrations";
 import * as schema from "@/lib/db/schema";
-import { DEFAULT_SKILLS } from "./defaultSkills";
 import {
   MAX_SKILL_BODY,
   MAX_SKILL_DESCRIPTION,
@@ -35,93 +36,52 @@ export interface Skill {
 }
 
 /**
- * Give a tenant the built-in skills it does not have yet.
+ * Per-connection cache of tenant SQLite handles whose default skills +
+ * orchestrator allowlist have already been synced in this process.
  *
- * BY NAME, and only for names that are absent. An operator who edited "Say the
- * thing" keeps their version; one who deleted it deliberately gets it back on
- * the next read, which is the cost of a seeder this simple and is preferable
- * to a table of tombstones. Runs on every list, like the agent catalogue's own
- * seeding, so an existing tenant picks them up without a migration.
- *
- * Seeded but NOT switched on: a skill that turned itself on for every agent
- * the moment it appeared would rewrite prompts nobody asked it to.
+ * Keyed on the underlying `BetterSqlite3` instance via a `WeakSet`, so:
+ * - repeated reads / chat turns on a tenant DB skip seeding scans entirely,
+ * - closed/evicted handles are GC'd automatically with zero memory leaks, and
+ * - every fresh scratch tenant DB in tests gets a new handle and always seeds.
  */
+let seededConnections = new WeakSet<BetterSqlite3>();
+
 /**
- * Built-in skills that were renamed: old name -> new name. Applied before
- * seeding, so a tenant that already had the old copy keeps it (with any edits
- * and its on/off toggles, which are by id) under the new name, instead of
- * getting a second copy alongside it.
+ * Invalidate the default-skills seeding cache (primarily for tests that mutate
+ * SQLite rows directly and want to re-trigger seeding on the same handle).
  */
-const RENAMED_DEFAULTS: Record<string, string> = {
-  "Money models": "Offer design",
-};
+export function resetDefaultSkillsCache(sqlite?: BetterSqlite3): void {
+  if (sqlite) {
+    seededConnections.delete(sqlite);
+  } else {
+    seededConnections = new WeakSet<BetterSqlite3>();
+  }
+}
 
-function seedDefaults(tenantId: number): void {
+function rawSqliteOf(db: ReturnType<typeof getTenantDbById>): BetterSqlite3 {
+  return (db as unknown as { $client: BetterSqlite3 }).$client;
+}
+
+/**
+ * Ensure this tenant has the built-in skills (via the single shared sync in
+ * `@/lib/db/migrations`), at most once per SQLite connection once the
+ * orchestrator row exists.
+ */
+function ensureDefaultSkills(tenantId: number): BetterSqlite3 {
   const db = getTenantDbById(tenantId);
-  for (const [from, to] of Object.entries(RENAMED_DEFAULTS)) {
-    const old = db.select({ id: schema.skills.id }).from(schema.skills).where(eq(schema.skills.name, from)).get();
-    const taken = db.select({ id: schema.skills.id }).from(schema.skills).where(eq(schema.skills.name, to)).get();
-    if (old && !taken) db.update(schema.skills).set({ name: to }).where(eq(schema.skills.id, old.id)).run();
+  const sqlite = rawSqliteOf(db);
+  if (seededConnections.has(sqlite)) return sqlite;
+  const result = syncDefaultSkillsOnSqlite(sqlite);
+  if (result.orchestratorSynced) {
+    seededConnections.add(sqlite);
   }
-  const existingRows = db.select({ id: schema.skills.id, name: schema.skills.name }).from(schema.skills).all();
-  const have = new Set(existingRows.map((r) => r.name));
-  const missing = DEFAULT_SKILLS.filter((d) => !have.has(d.name));
-  let insertedIds: number[] = [];
-  if (missing.length > 0) {
-    const now = new Date();
-    insertedIds = db
-      .insert(schema.skills)
-      .values(
-        missing.map((d) => ({
-          name: d.name,
-          description: d.description,
-          body: d.body,
-          loadMode: d.loadMode,
-          createdAt: now,
-          updatedAt: now,
-        })),
-      )
-      .returning({ id: schema.skills.id })
-      .all()
-      .map((r) => r.id);
-  }
-
-  // Enable built-in skills on Adonis ("orchestrator") automatically:
-  // - If `enabledSkills` is null (brand-new agent row never configured yet),
-  //   enable every built-in skill row so new tenants start with full skills on.
-  // - If `enabledSkills` is already a JSON array (even "[]"), ONLY append
-  //   newly-inserted built-in skill IDs — never turning back on a skill an
-  //   operator explicitly switched off.
-  const orch = db
-    .select({ key: schema.agents.key, enabledSkills: schema.agents.enabledSkills })
-    .from(schema.agents)
-    .where(eq(schema.agents.key, "orchestrator"))
-    .get();
-  if (!orch) return;
-
-  if (orch.enabledSkills === null) {
-    const defaultNames = new Set(DEFAULT_SKILLS.map((d) => d.name));
-    const allIds = [
-      ...existingRows.filter((r) => defaultNames.has(r.name)).map((r) => r.id),
-      ...insertedIds,
-    ];
-    db.update(schema.agents)
-      .set({ enabledSkills: serialiseEnabledSkills(allIds) })
-      .where(eq(schema.agents.key, "orchestrator"))
-      .run();
-  } else if (insertedIds.length > 0) {
-    const current = parseEnabledSkills(orch.enabledSkills);
-    db.update(schema.agents)
-      .set({ enabledSkills: serialiseEnabledSkills([...current, ...insertedIds]) })
-      .where(eq(schema.agents.key, "orchestrator"))
-      .run();
-  }
+  return sqlite;
 }
 
 /** Every skill the tenant has, name-ordered for a stable list. */
 export function listSkills(tenantId: number): Skill[] {
+  ensureDefaultSkills(tenantId);
   const db = getTenantDbById(tenantId);
-  seedDefaults(tenantId);
   return db
     .select()
     .from(schema.skills)
@@ -228,6 +188,84 @@ export function setAgentSkills(tenantId: number, agentKey: string, ids: number[]
     .run();
 }
 
+export interface PromptSkills {
+  bodies: { name: string; body: string }[];
+  menu: { name: string; description: string }[];
+}
+
+/**
+ * Every skill switched on for this agent, whatever its load mode, fetched in a
+ * single SQLite query.
+ *
+ * TOTAL on malformed `agents.enabled_skills`: `json_valid` + `json_type` guard
+ * the `json_each` join so bad/null JSON produces [] instead of throwing while
+ * composing a system prompt. Empty bodies are skipped so the model never gets
+ * an empty heading to interpret.
+ */
+export function enabledSkillsFor(tenantId: number, agentKey: string): Skill[] {
+  const sqlite = ensureDefaultSkills(tenantId);
+  const rows = sqlite
+    .prepare(
+      `SELECT DISTINCT
+         s.id AS id,
+         s.name AS name,
+         s.description AS description,
+         s.body AS body,
+         s.load_mode AS loadMode,
+         s.updated_at AS updatedAt
+       FROM agents a
+       JOIN json_each(
+         CASE
+           WHEN json_valid(a.enabled_skills) AND json_type(a.enabled_skills) = 'array'
+             THEN a.enabled_skills
+           ELSE '[]'
+         END
+       ) je
+       JOIN skills s ON je.type = 'integer' AND je.value > 0 AND je.value = s.id
+       WHERE a.key = ?
+       ORDER BY s.name ASC`,
+    )
+    .all(agentKey) as Array<{
+    id: number;
+    name: string;
+    description: string;
+    body: string;
+    loadMode: string | null;
+    updatedAt: number;
+  }>;
+
+  const out: Skill[] = [];
+  for (const r of rows) {
+    if (!r.body.trim()) continue;
+    out.push({
+      id: r.id,
+      name: r.name,
+      description: r.description,
+      body: r.body,
+      loadMode: parseLoadMode(r.loadMode),
+      updatedAt: new Date(r.updatedAt),
+    });
+  }
+  return out;
+}
+
+/**
+ * Both prompt layers for an agent — always-injected bodies and the on-demand
+ * menu — loaded in a single query and split in memory.
+ */
+export function promptSkillsFor(tenantId: number, agentKey: string): PromptSkills {
+  const bodies: { name: string; body: string }[] = [];
+  const menu: { name: string; description: string }[] = [];
+  for (const s of enabledSkillsFor(tenantId, agentKey)) {
+    if (s.loadMode === "always") {
+      bodies.push({ name: s.name, body: s.body.trim() });
+    } else {
+      menu.push({ name: s.name, description: s.description });
+    }
+  }
+  return { bodies, menu };
+}
+
 /**
  * The bodies of the skills this agent is given, in the order the operator sees
  * them, ready to drop into a system prompt.
@@ -236,23 +274,7 @@ export function setAgentSkills(tenantId: number, agentKey: string, ids: number[]
  * model would have to interpret, which is worse than its absence.
  */
 export function skillBodiesFor(tenantId: number, agentKey: string): { name: string; body: string }[] {
-  return enabledSkillsFor(tenantId, agentKey)
-    .filter((s) => s.loadMode === "always")
-    .map((s) => ({ name: s.name, body: s.body.trim() }));
-}
-
-/** Every skill switched on for this agent, whatever its load mode. */
-export function enabledSkillsFor(tenantId: number, agentKey: string): Skill[] {
-  seedDefaults(tenantId);
-  const db = getTenantDbById(tenantId);
-  const agent = db
-    .select()
-    .from(schema.agents)
-    .where(eq(schema.agents.key, agentKey))
-    .get();
-  const on = new Set(parseEnabledSkills(agent?.enabledSkills));
-  if (on.size === 0) return [];
-  return listSkills(tenantId).filter((s) => on.has(s.id) && s.body.trim());
+  return promptSkillsFor(tenantId, agentKey).bodies;
 }
 
 /**
@@ -263,9 +285,7 @@ export function enabledSkillsFor(tenantId: number, agentKey: string): Skill[] {
  * a job actually needs one.
  */
 export function skillMenuFor(tenantId: number, agentKey: string): { name: string; description: string }[] {
-  return enabledSkillsFor(tenantId, agentKey)
-    .filter((s) => s.loadMode === "onDemand")
-    .map((s) => ({ name: s.name, description: s.description }));
+  return promptSkillsFor(tenantId, agentKey).menu;
 }
 
 /** One skill's body by name, for the load_skill tool. Case-insensitive

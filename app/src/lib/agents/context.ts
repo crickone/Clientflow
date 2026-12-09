@@ -1,5 +1,5 @@
 import "server-only";
-import { skillBodiesFor, skillMenuFor } from "@/lib/agents/skills";
+import { promptSkillsFor } from "@/lib/agents/skills";
 import { availableTypesFor, mapEnabled } from "@/lib/adonisMap/access";
 import { describeMap } from "@/lib/adonisMap/describe";
 import { getAgent } from "@/lib/agents/registry";
@@ -43,14 +43,15 @@ export function composeAgentSystem(
   const base = SPECIALISTS[key]?.basePlaybook ?? "You are a helpful business agent.";
   const custom = (agent?.instructions ?? "").trim();
 
-  // Skills the operator has switched on for THIS agent. Each is a reusable
+  // Skills the operator has switched on for THIS agent, fetched in one query
+  // and split into always-on bodies vs on-demand menu. Each is a reusable
   // block of instructions kept per tenant, so one can serve several agents
   // without being copied into each one's instructions by hand.
   //
   // ABOVE the operator's own instructions, deliberately. A skill is a standing
   // rule; the instructions box is where this operator overrides things for
   // this agent, and the later text is the one that wins an argument.
-  const skills = skillBodiesFor(tenantId, key);
+  const { bodies: skills, menu } = promptSkillsFor(tenantId, key);
   const skillText = skills.length
     ? "\n\n=== SKILLS ===\n" +
       skills.map((s) => `--- ${s.name} ---\n${s.body}`).join("\n\n")
@@ -59,7 +60,6 @@ export function composeAgentSystem(
   // The on-demand ones, as a menu rather than their contents. A name and a
   // line each, against the thousands of tokens a body costs on every message
   // it is not needed for. The agent reads this and calls load_skill.
-  const menu = skillMenuFor(tenantId, key);
   const menuText = menu.length
     ? "\n\n=== AVAILABLE SKILLS ===\n" +
       "Reference material you can read when a job needs it. Call load_skill with the name BEFORE starting that kind of work, not after.\n" +

@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { requireAdminPage, getCurrentMembership } from "@/lib/auth";
 import { AGENT_CATALOG, getAgent, parseDisabledTools } from "@/lib/agents/registry";
-import { listSkills, skillBodiesFor, skillMenuFor, skillTogglesFor } from "@/lib/agents/skills";
+import { listSkills, promptSkillsFor, skillTogglesFor } from "@/lib/agents/skills";
 import { SAFETY_RAILS } from "@/lib/agents/context";
 import { SPECIALISTS } from "@/lib/agents/specialists";
 import { getBusinessContext } from "@/lib/ai/businessContext";
@@ -70,6 +70,8 @@ export default async function AgentDetailPage(
   // runWithTenant(), is correct. `getSchedulingMode()` (@/lib/settings) reads
   // that same ambient tenant the same way; `isDriveConnected(tenantId)` takes
   // an explicit tenantId and has no ambient dependency at all.
+  const { bodies: promptBodies, menu: promptMenu } = promptSkillsFor(tenantId, agent.key);
+
   const layers = {
     base:
       spec?.basePlaybook ??
@@ -80,15 +82,15 @@ export default async function AgentDetailPage(
     // The same composition composeAgentSystem does, so this preview cannot
     // drift from what the agent is actually sent.
     skills: [
-      skillBodiesFor(tenantId, agent.key)
+      promptBodies
         .map((sk) => `--- ${sk.name} ---\n${sk.body}`)
         .join("\n\n"),
       // The on-demand ones reach the model as a menu, so the preview shows
       // the menu. Leaving them out entirely would tell an operator the agent
       // knows nothing about them, which is not true — it can fetch them.
-      skillMenuFor(tenantId, agent.key).length
+      promptMenu.length
         ? "AVAILABLE ON REQUEST (the agent fetches these when a job needs one)\n" +
-          skillMenuFor(tenantId, agent.key)
+          promptMenu
             .map((sk) => `- ${sk.name}: ${sk.description || "(no description)"}`)
             .join("\n")
         : "",

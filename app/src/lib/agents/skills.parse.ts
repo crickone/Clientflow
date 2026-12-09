@@ -58,7 +58,22 @@ export function parseLoadMode(raw: string | null | undefined): SkillLoadMode {
   return raw === "onDemand" ? "onDemand" : "always";
 }
 export const MAX_SKILL_NAME = 80;
-export const MAX_SKILL_DESCRIPTION = 200;
+/**
+ * Raised from 200 to 300 so built-in skill descriptions (e.g. no-ai-slop at
+ * 266 chars and Clinic and wellness compliance at 248 chars) can be edited and
+ * saved without silent truncation.
+ */
+export const MAX_SKILL_DESCRIPTION = 300;
+
+/**
+ * Built-in skills that were renamed: old name -> new name. Applied before
+ * seeding in both migration 0017 and runtime default-skills sync, so a legacy
+ * tenant keeps its existing row (with operator edits and on/off toggles by id)
+ * under the new name instead of getting a duplicate copy alongside it.
+ */
+export const RENAMED_DEFAULT_SKILLS: Readonly<Record<string, string>> = {
+  "Money models": "Offer design",
+};
 
 /**
  * The skill ids an agent is given, from the JSON on its row.
