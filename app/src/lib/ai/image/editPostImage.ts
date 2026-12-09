@@ -1,12 +1,9 @@
 import "server-only";
 
-import crypto from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
 
 import { assertAiAllowed, meterAndChargeFlat } from "@/lib/ai/usage";
-import { processImageUpload } from "@/lib/image/processUpload";
-import { addLibraryAsset, libraryDir } from "@/lib/image/library";
+import { ingestLibraryFile } from "@/lib/image/library";
 import type { ImageLibraryAsset } from "@/lib/db/schema";
 import {
   EDIT_MODEL_ID,
@@ -62,22 +59,18 @@ export async function editPostImage(
   });
 
   const dims = ASPECT_DIMS[input.aspectRatio] ?? ASPECT_DIMS["1:1"];
-  // The model returns PNG; processImageUpload re-encodes to the library's JPEG
-  // exactly as it does for an upload or a generation, so an edited photograph
-  // is the same kind of thing as every other photograph in the library.
-  const { buffer, width, height } = await processImageUpload(bytes, "image/png");
-  const filename = `edited-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.jpg`;
-  fs.writeFileSync(path.join(libraryDir(), filename), buffer);
-
-  const asset = addLibraryAsset({
-    filename,
-    originalName: filename,
+  // The model returns PNG; ingestLibraryFile re-encodes to the library's JPEG
+  // via processImageUpload so an edited photograph is the same format as every
+  // other photograph in the library.
+  const asset = await ingestLibraryFile({
+    buffer: bytes,
     mimeType: "image/jpeg",
-    kind: "image",
-    sizeBytes: buffer.length,
-    width: width ?? dims.width,
-    height: height ?? dims.height,
+    prefix: "edited",
+    optimizeImage: true,
+    width: dims.width,
+    height: dims.height,
     label: `Edited · ${input.instruction.slice(0, 60)}`,
+    tenantId: meter.tenantId,
   });
 
   meterAndChargeFlat(

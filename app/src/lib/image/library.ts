@@ -1,9 +1,22 @@
 import "server-only";
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { db, schema } from "@/lib/db";
-import { desc, eq, inArray } from "drizzle-orm";
+import type { ImageLibraryAsset, LibraryFolder } from "@/lib/db/schema";
+import { runWithTenant } from "@/lib/db/tenant";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import {
+  classifyLibraryExtension,
+  contentDispositionForLibraryFile,
+  mimeTypeForLibraryFile,
+  resolveLibraryUploadPolicy,
+  SUPPORTED_LIBRARY_TYPES_MESSAGE,
+  type LibraryCategory,
+} from "@/lib/image/libraryPolicy";
+import { processImageUpload } from "@/lib/image/processUpload";
+import { probe } from "@/lib/video/ffmpeg";
 
 const LIBRARY_ROOT = path.join(process.cwd(), "data", "image-library");
 
@@ -15,6 +28,19 @@ export class LibraryFolderError extends Error {
   }
 }
 
+export class LibraryPolicyError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/**
+ * @internal Reserved for test fixtures and internal lib/image staging only.
+ * Production code outside lib/image must use ingestLibraryFile() and
+ * resolveOwnedLibraryFile() instead of touching the shared directory directly.
+ */
 export function libraryDir(): string {
   if (!fs.existsSync(LIBRARY_ROOT)) {
     fs.mkdirSync(LIBRARY_ROOT, { recursive: true });
@@ -26,6 +52,13 @@ export function libraryFilePath(filename: string): string {
   // Block path traversal — only accept basenames.
   const safe = path.basename(filename);
   return path.join(libraryDir(), safe);
+}
+
+function isSafePlainFilename(filename: string): boolean {
+  if (!filename || filename.length > 255) return false;
+  if (filename.includes("/") || filename.includes("\\") || filename.includes("\0")) return false;
+  if (filename === "." || filename === "..") return false;
+  return path.basename(filename) === filename;
 }
 
 // ─── Folders ──────────────────────────────────────────────────────────────────
@@ -94,7 +127,7 @@ function assertNoDuplicateSibling(
   }
 }
 
-export function createLibraryFolder(name: string, parentId: number | null = null) {
+export function createLibraryFolder(name: string, parentId: number | null = null): LibraryFolder {
   const clean = normalizeFolderName(name);
   if (parentId != null) {
     const parent = getLibraryFolder(parentId);
@@ -109,6 +142,40 @@ export function createLibraryFolder(name: string, parentId: number | null = null
     .returning()
     .all();
   return row;
+}
+
+/**
+ * Find-or-create a folder by name (case-insensitive within `parentId`, default
+ * top-level). Replaces ad-hoc find-or-create folder logic across callers and
+ * handles duplicate-sibling uniqueness cleanly.
+ */
+export function ensureLibraryFolder(
+  name: string,
+  parentId: number | null = null,
+): LibraryFolder {
+  const clean = normalizeFolderName(name);
+  if (parentId != null) {
+    const parent = getLibraryFolder(parentId);
+    if (!parent) {
+      throw new LibraryFolderError("Parent folder not found.", 404);
+    }
+  }
+  const lower = clean.toLowerCase();
+  const findExisting = () =>
+    listLibraryFolders().find(
+      (f) => f.parentId === parentId && f.name.toLowerCase() === lower,
+    );
+  const existing = findExisting();
+  if (existing) return existing;
+  try {
+    return createLibraryFolder(clean, parentId);
+  } catch (err) {
+    if (err instanceof LibraryFolderError && err.status === 409) {
+      const raced = findExisting();
+      if (raced) return raced;
+    }
+    throw err;
+  }
 }
 
 export function updateLibraryFolder(
@@ -310,4 +377,232 @@ export function deleteLibraryAsset(id: number) {
   db.delete(schema.imageLibraryAssets)
     .where(eq(schema.imageLibraryAssets.id, id))
     .run();
+}
+
+// ─── Unified Ingestion & Ownership Resolution ────────────────────────────────
+
+export type IngestLibraryFileInput = (
+  | { buffer: Buffer; stagedPath?: never }
+  | { stagedPath: string; buffer?: never; moveStaged?: boolean }
+) & {
+  originalName?: string | null;
+  mimeType?: string | null;
+  label?: string | null;
+  folderId?: number | null;
+  /** Optional top-level folder name; ensures the folder exists when folderId is omitted. */
+  folderName?: string | null;
+  /** Filename prefix (defaults to canonical policy prefix: "img" | "vid" | "doc"). */
+  prefix?: string;
+  /** Run processImageUpload on raster images (JPEG/PNG/WebP). Default false. */
+  optimizeImage?: boolean;
+  /** Probe video dimensions via ffprobe when width/height are missing. Default false. */
+  probeVideo?: boolean;
+  width?: number | null;
+  height?: number | null;
+  /** Explicit tenant id; runs DB mutations inside runWithTenant(tenantId, ...) when set. */
+  tenantId?: number;
+};
+
+/**
+ * Canonical single entry point for writing a file into the Media Library.
+ * Enforces the libraryPolicy allow-list (blocking .html, .svg, and unknown
+ * formats), generates a server-owned filename, optionally optimizes raster
+ * images or probes video dimensions, writes the DB row under the right tenant,
+ * and cleans up the file on disk if DB persistence fails.
+ */
+export async function ingestLibraryFile(
+  input: IngestLibraryFileInput,
+): Promise<ImageLibraryAsset> {
+  const spec = resolveLibraryUploadPolicy({
+    filename: input.originalName,
+    mimeType: input.mimeType,
+  });
+  if (!spec) {
+    const label = input.mimeType || input.originalName || "unknown file";
+    throw new LibraryPolicyError(
+      `Unsupported file type: ${label}. Allowed: ${SUPPORTED_LIBRARY_TYPES_MESSAGE}`,
+      400,
+    );
+  }
+
+  const rawPrefix = (input.prefix ?? spec.prefix).replace(/[^a-z0-9_-]/gi, "");
+  const prefix = rawPrefix || spec.prefix;
+  const filename = `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}${spec.ext}`;
+  const dest = path.join(libraryDir(), filename);
+
+  let width: number | null = input.width ?? null;
+  let height: number | null = input.height ?? null;
+  let sizeBytes: number;
+  let written = false;
+
+  try {
+    if ("buffer" in input && input.buffer !== undefined) {
+      let outBuf = input.buffer;
+      if (input.optimizeImage && spec.category === "image") {
+        const processed = await processImageUpload(input.buffer, spec.mimeType);
+        outBuf = processed.buffer;
+        width = processed.width ?? width;
+        height = processed.height ?? height;
+      }
+      fs.writeFileSync(dest, outBuf);
+      written = true;
+      sizeBytes = outBuf.length;
+    } else {
+      const stagedPath = input.stagedPath;
+      if (input.moveStaged !== false) {
+        try {
+          fs.renameSync(stagedPath, dest);
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException)?.code;
+          if (code === "EXDEV") {
+            fs.copyFileSync(stagedPath, dest);
+            fs.rmSync(stagedPath, { force: true });
+          } else {
+            throw err;
+          }
+        }
+      } else {
+        fs.copyFileSync(stagedPath, dest);
+      }
+      written = true;
+      sizeBytes = fs.statSync(dest).size;
+    }
+
+    if (input.probeVideo && spec.category === "video" && (width == null || height == null)) {
+      try {
+        const p = await Promise.race([
+          probe(dest),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("ffprobe timed out")), 30_000).unref(),
+          ),
+        ]);
+        // Phone clips recorded sideways: report dimensions the way they play.
+        const turned = p.rotation === 90 || p.rotation === 270;
+        width = (turned ? p.height : p.width) ?? width;
+        height = (turned ? p.width : p.height) ?? height;
+      } catch {
+        // Non-fatal: unreadable video keeps null/fallback dimensions.
+      }
+    }
+
+    const persistRow = (): ImageLibraryAsset => {
+      let folderId: number | null = input.folderId ?? null;
+      if (folderId == null && input.folderName && input.folderName.trim()) {
+        folderId = ensureLibraryFolder(input.folderName.trim()).id;
+      }
+      return addLibraryAsset({
+        filename,
+        originalName: input.originalName?.trim() || filename,
+        mimeType: spec.mimeType,
+        kind: spec.kind,
+        sizeBytes,
+        width,
+        height,
+        label: input.label == null ? null : input.label.trim() || null,
+        folderId,
+      });
+    };
+
+    return input.tenantId !== undefined
+      ? runWithTenant(input.tenantId, persistRow)
+      : persistRow();
+  } catch (err) {
+    if (written) {
+      try {
+        fs.rmSync(dest, { force: true });
+      } catch {
+        // best effort cleanup
+      }
+    }
+    throw err;
+  }
+}
+
+export interface OwnedLibraryFile {
+  asset: ImageLibraryAsset;
+  filePath: string;
+  existsOnDisk: boolean;
+  mimeType: string;
+  contentDisposition: string;
+  category: LibraryCategory | null;
+}
+
+export interface ResolveOwnedLibraryFileOpts {
+  /**
+   * Explicit tenant id for public/signed routes outside an authenticated user
+   * session (executes lookup inside runWithTenant(tenantId, ...)). When omitted,
+   * uses the active request/bound tenant.
+   */
+  tenantId?: number;
+  /** When true (default), returns null if the file does not exist on disk. */
+  requireDisk?: boolean;
+  /** Optional DB asset kind guard ("image" | "video" | "file"). */
+  kind?: "image" | "video" | "file";
+}
+
+/**
+ * Single tenant-scoped ownership lookup for Media Library files.
+ *
+ * Because the on-disk library directory is shared across tenants, every read or
+ * serve path must verify that the target tenant's own `image_library_assets`
+ * table owns the requested id or plain basename before touching disk.
+ */
+export function resolveOwnedLibraryFile(
+  ref: { id?: number; filename?: string },
+  opts: ResolveOwnedLibraryFileOpts = {},
+): OwnedLibraryFile | null {
+  const hasId = ref.id !== undefined;
+  const hasFilename = ref.filename !== undefined;
+  if (!hasId && !hasFilename) return null;
+
+  if (hasId && (!Number.isInteger(ref.id) || (ref.id as number) <= 0)) {
+    return null;
+  }
+  if (hasFilename && (typeof ref.filename !== "string" || !isSafePlainFilename(ref.filename))) {
+    return null;
+  }
+
+  const query = (): ImageLibraryAsset | null => {
+    const conditions = [];
+    if (hasId) conditions.push(eq(schema.imageLibraryAssets.id, ref.id!));
+    if (hasFilename) conditions.push(eq(schema.imageLibraryAssets.filename, ref.filename!));
+    if (opts.kind) conditions.push(eq(schema.imageLibraryAssets.kind, opts.kind));
+    const whereClause = conditions.length === 1 ? conditions[0] : and(...conditions);
+    return (
+      db
+        .select()
+        .from(schema.imageLibraryAssets)
+        .where(whereClause)
+        .get() ?? null
+    );
+  };
+
+  let asset: ImageLibraryAsset | null;
+  if (opts.tenantId !== undefined) {
+    if (!Number.isInteger(opts.tenantId) || opts.tenantId <= 0) return null;
+    try {
+      asset = runWithTenant(opts.tenantId, query);
+    } catch {
+      return null;
+    }
+  } else {
+    asset = query();
+  }
+
+  if (!asset || !isSafePlainFilename(asset.filename)) return null;
+
+  const filePath = libraryFilePath(asset.filename);
+  const existsOnDisk = fs.existsSync(filePath);
+  if (opts.requireDisk !== false && !existsOnDisk) {
+    return null;
+  }
+
+  return {
+    asset,
+    filePath,
+    existsOnDisk,
+    mimeType: mimeTypeForLibraryFile(asset.filename),
+    contentDisposition: contentDispositionForLibraryFile(asset.filename),
+    category: classifyLibraryExtension(asset.filename),
+  };
 }

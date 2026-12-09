@@ -21,8 +21,8 @@ import {
   setCampaignBudget,
   updateAdDraft,
 } from "@/lib/ads/service";
-import { libraryFilePath, listLibraryAssets } from "@/lib/image/library";
-import { probe } from "@/lib/video/ffmpeg";
+import { listLibraryAssets } from "@/lib/image/library";
+import { listLibraryVideoClips } from "@/lib/video/brollLibrary";
 import { OBJECTIVES, PLATFORM_LABEL, PLATFORMS, conversionDefaultNote, platformsOf, totalDailyBudget, usesCampaignBudget, validateSpec, type AdSpec, type CampaignSpec, type Platforms } from "@/lib/ads/spec";
 import { metaUncountedEvents } from "@/lib/facebook/capi";
 import { listAdAccounts } from "@/lib/facebook/grants";
@@ -505,18 +505,23 @@ export async function listAdCampaignsTool(ctx: ToolContext): Promise<ToolResult>
   return { text: fenceUntrusted(JSON.stringify({ adAccounts, campaigns, ads, socialPosts, libraryPhotos, libraryVideos, offerPages, voucherStoreUrl, metaNotCounting, conversionNote })) };
 }
 
-/** Newest first; duration (seconds) when the file can be read here. */
+/** Newest first; uses the shared cached foldered video-clip catalog from brollLibrary. */
 async function libraryVideosForAds(): Promise<Array<{ id: number; name: string; durationSeconds: number | null; width: number | null; height: number | null; sizeMb: number }>> {
-  const videos = listLibraryAssets().filter((a: { kind?: string | null }) => a.kind === "video").slice(0, 20);
-  // At most three ffprobe runs at once.
-  const durationsOf = await mapLimit(videos, 3, (a) => videoDuration(a.filename));
-  return videos.map((a, i) => ({
-    id: a.id,
-    name: a.label || a.originalName || `Video ${a.id}`,
-    durationSeconds: durationsOf[i],
-    width: a.width ?? null,
-    height: a.height ?? null,
-    sizeMb: Math.round((a.sizeBytes / 1024 / 1024) * 10) / 10,
+  const videos = await listLibraryVideoClips({
+    limit: 20,
+    sort: "newest",
+    includeMissingDisk: true,
+  });
+  return videos.map((v) => ({
+    id: v.id,
+    name: v.rawLabel || v.originalName || `Video ${v.id}`,
+    durationSeconds:
+      v.durationSeconds != null && v.durationSeconds > 0
+        ? Math.round(v.durationSeconds * 10) / 10
+        : null,
+    width: v.width ?? null,
+    height: v.height ?? null,
+    sizeMb: Math.round((v.sizeBytes / 1024 / 1024) * 10) / 10,
   }));
 }
 
@@ -532,25 +537,6 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) =>
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return out;
-}
-
-/** Library files never change, so a duration read once is kept for the process. */
-const durations = new Map<string, number | null>();
-async function videoDuration(filename: string): Promise<number | null> {
-  if (durations.has(filename)) return durations.get(filename)!;
-  let d: number | null = null;
-  try {
-    // ffprobe reads only the header; 15 seconds is plenty, and a stuck run is not waited on.
-    const p = await Promise.race([
-      probe(libraryFilePath(filename)),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("ffprobe timed out")), 15_000).unref()),
-    ]);
-    d = p.durationSeconds > 0 ? Math.round(p.durationSeconds * 10) / 10 : null;
-  } catch {
-    d = null;
-  }
-  durations.set(filename, d);
-  return d;
 }
 
 /** READ */

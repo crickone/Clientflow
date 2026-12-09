@@ -1,18 +1,12 @@
-import fs from "node:fs";
-import path from "node:path";
 import sharp from "sharp";
-import { eq } from "drizzle-orm";
 
-import { getTenantDbById } from "@/lib/db/tenant";
-import { imageLibraryAssets } from "@/lib/db/schema";
-import { libraryFilePath } from "@/lib/image/library";
+import { resolveOwnedLibraryFile } from "@/lib/image/library";
+import { isImageExt } from "@/lib/image/libraryPolicy";
 import { getDesignSystemForTenant } from "@/lib/design/system";
 import { verifyEmailMediaToken } from "@/lib/marketing/emailMediaToken";
 import { mediaSecurityHeaders } from "@/lib/api/mediaSecurityHeaders";
 
 export const dynamic = "force-dynamic";
-
-const ALLOWED_EXT = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif"]);
 
 function parseHexRgb(hex: string): { r: number; g: number; b: number } | null {
   const m = /^#([0-9a-fA-F]{6})$/.exec(hex.trim());
@@ -32,27 +26,23 @@ export async function GET(
   props: { params: Promise<{ token: string }> },
 ) {
   const { token } = await props.params;
-  const claim = verifyEmailMediaToken(decodeURIComponent(token));
-  if (!claim) return new Response("Not found", { status: 404 });
-
-  let asset: { filename: string; kind: string | null } | undefined;
+  let decoded: string;
   try {
-    asset = getTenantDbById(claim.tenantId)
-      .select({ filename: imageLibraryAssets.filename, kind: imageLibraryAssets.kind })
-      .from(imageLibraryAssets)
-      .where(eq(imageLibraryAssets.id, claim.assetId))
-      .get();
+    decoded = decodeURIComponent(token);
   } catch {
     return new Response("Not found", { status: 404 });
   }
-  if (!asset || asset.kind === "video" || asset.kind === "file") {
+  const claim = verifyEmailMediaToken(decoded);
+  if (!claim) return new Response("Not found", { status: 404 });
+
+  const owned = resolveOwnedLibraryFile(
+    { id: claim.assetId },
+    { tenantId: claim.tenantId, kind: "image" },
+  );
+  if (!owned || !isImageExt(owned.asset.filename)) {
     return new Response("Not found", { status: 404 });
   }
-  const ext = path.extname(asset.filename).toLowerCase();
-  if (!ALLOWED_EXT.has(ext)) return new Response("Not found", { status: 404 });
-
-  const filePath = libraryFilePath(asset.filename);
-  if (!fs.existsSync(filePath)) return new Response("Not found", { status: 404 });
+  const filePath = owned.filePath;
 
   try {
     let pipeline = sharp(filePath)

@@ -62,7 +62,6 @@ function ok(name: string, cond: boolean) {
   const spec = requireLocal("./spec") as typeof import("./spec");
   const library = requireLocal("../image/library") as typeof import("../image/library");
   const upload = requireLocal("../image/videoUpload") as typeof import("../image/videoUpload");
-  const { libraryVideoForToken } = requireLocal("../image/libraryVideoServe") as typeof import("../image/libraryVideoServe");
   const { verifyRenderToken } = requireLocal("../social/renderToken") as typeof import("../social/renderToken");
   const { attachmentLine } = requireLocal("../agents/attachmentLine") as typeof import("../agents/attachmentLine");
   const { splitAttachments } = requireLocal("../../components/messaging/chatText") as typeof import("../../components/messaging/chatText");
@@ -121,7 +120,9 @@ function ok(name: string, cond: boolean) {
   // Some dev machines carry an ffprobe build for another CPU; production's
   // runs. Where it cannot run, the size and duration must come back empty.
   const ffprobePath = (requireLocal("ffprobe-static") as { path?: string }).path || "ffprobe";
-  const canProbe = spawnSync(ffprobePath, ["-version"]).status === 0;
+  const canProbe =
+    spawnSync(ffprobePath, ["-version"]).status === 0 ||
+    spawnSync("ffprobe", ["-version"]).status === 0;
 
   // ── Meta, faked ──
   // act_77 is the business's. Campaign 500 is an AdonisAgent campaign (ad set
@@ -315,9 +316,10 @@ function ok(name: string, cond: boolean) {
       const token = decodeURIComponent(up!.body.file_url.split("/api/social/video/")[1]);
       const claim = verifyRenderToken(token);
       ok("link: verifies, naming the library file", claim?.tenantId === tid && claim.filename.startsWith("lib-vid-"));
-      ok("link: serves this business's video", libraryVideoForToken(tid, claim!.filename)?.contentType === "video/mp4");
-      ok("link: not for another business", libraryVideoForToken(otherTid, claim!.filename) === null);
-      ok("link: never a path or a photo", libraryVideoForToken(tid, "lib-../control.db") === null && libraryVideoForToken(tid, `lib-${photo}`) === null);
+      const claimedLibFile = claim!.filename.replace(/^lib-/, "");
+      ok("link: serves this business's video", library.resolveOwnedLibraryFile({ filename: claimedLibFile }, { tenantId: tid, kind: "video" })?.mimeType === "video/mp4");
+      ok("link: not for another business", library.resolveOwnedLibraryFile({ filename: claimedLibFile }, { tenantId: otherTid, kind: "video" }) === null);
+      ok("link: never a path or a photo", library.resolveOwnedLibraryFile({ filename: "../control.db" }, { tenantId: tid, kind: "video" }) === null && library.resolveOwnedLibraryFile({ filename: photo }, { tenantId: tid, kind: "video" }) === null);
       // A Content Studio video ad's link verifies too (it carried "/" and never did).
       const { signRenderToken } = requireLocal("../social/renderToken") as typeof import("../social/renderToken");
       ok("link: Content Studio video ad claim verifies", verifyRenderToken(signRenderToken({ tenantId: tid, filename: "v-12-ad-1x1-1700000000000.mp4" })!)?.filename === "v-12-ad-1x1-1700000000000.mp4");
@@ -486,9 +488,9 @@ function ok(name: string, cond: boolean) {
       const lost = fins.find((f) => f.status === "rejected") as PromiseRejectedResult | undefined;
       if (won) madeFiles.push(library.libraryFilePath(won.value.filename));
       ok("double finish: one row, the other a plain not found", Boolean(won) && lost?.reason instanceof upload.VideoUploadError && lost.reason.status === 404);
-      const open = [1, 2, 3].map(() => upload.startVideoUpload(tid, { name: "b.mp4", type: "video/mp4", size: 10 }).uploadId);
+      const open = Array.from({ length: upload.MAX_OPEN_UPLOADS }, () => upload.startVideoUpload(tid, { name: "b.mp4", type: "video/mp4", size: 10 }).uploadId);
       const capped = (() => { try { upload.startVideoUpload(tid, { name: "c.mp4", type: "video/mp4", size: 10 }); return null; } catch (e) { return e as InstanceType<typeof upload.VideoUploadError>; } })();
-      ok("cap: a fourth open upload refused", capped?.status === 429 && /already uploading/.test(capped.message));
+      ok("cap: an extra open upload beyond limit is refused", capped?.status === 429 && /already uploading/.test(capped.message));
       ok("cap: another business is not counted", Boolean(upload.startVideoUpload(otherTid, { name: "d.mp4", type: "video/mp4", size: 10 }).uploadId));
       const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
       const uploads = path.join(library.libraryDir(), ".uploads");

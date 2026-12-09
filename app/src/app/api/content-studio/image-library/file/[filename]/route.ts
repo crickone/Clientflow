@@ -1,134 +1,32 @@
 import { guard } from "@/lib/api/guard";
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
-import fs from "node:fs";
-import path from "node:path";
-import { Readable } from "node:stream";
-import { db } from "@/lib/db";
-import { imageLibraryAssets } from "@/lib/db/schema";
-import { libraryFilePath } from "@/lib/image/library";
-import { mediaSecurityHeaders } from "@/lib/api/mediaSecurityHeaders";
+import { streamMediaRangeResponse } from "@/lib/api/rangeStream";
+import { resolveOwnedLibraryFile } from "@/lib/image/library";
 
 export const dynamic = "force-dynamic";
-
-const MIME_BY_EXT: Record<string, string> = {
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".webp": "image/webp",
-  ".mp4": "video/mp4",
-  ".mov": "video/quicktime",
-  ".webm": "video/webm",
-  ".m4v": "video/x-m4v",
-  ".mkv": "video/x-matroska",
-  ".pdf": "application/pdf",
-  ".txt": "text/plain",
-  ".csv": "text/csv",
-  ".md": "text/markdown",
-  ".json": "application/json",
-  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-};
-
-/**
- * Documents are sent as a download rather than rendered in the tab. A PDF
- * viewer is one thing, but text/csv/json shown inline is a page the browser
- * renders from bytes somebody uploaded, and attachment disposition removes
- * that question entirely.
- */
-const DOWNLOAD_EXT = new Set([".txt", ".csv", ".md", ".json", ".docx", ".xlsx", ".pptx"]);
-const VIDEO_EXT = new Set([".mp4", ".mov", ".webm", ".m4v", ".mkv"]);
-
-function streamFileRange(filePath: string, start: number, end: number): ReadableStream<Uint8Array> {
-  const nodeStream = fs.createReadStream(filePath, { start, end });
-  return Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
-}
 
 export async function GET(req: Request, props: { params: Promise<{ filename: string }> }) {
   const params = await props.params;
   const __auth = await guard("user");
   if (__auth) return __auth;
-  const filename = decodeURIComponent(params.filename);
-  // Ownership check: the on-disk library dir is shared across tenants (legacy
-  // layout), so serving by filename alone would let one tenant's user fetch
-  // another tenant's upload. Only serve files this tenant's own DB row claims.
-  const owned = db
-    .select({ id: imageLibraryAssets.id })
-    .from(imageLibraryAssets)
-    .where(eq(imageLibraryAssets.filename, filename))
-    .get();
+
+  let filename: string;
+  try {
+    filename = decodeURIComponent(params.filename);
+  } catch {
+    return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });
+  }
+
+  // Ownership check: the on-disk library dir is shared across tenants, so only
+  // serve files claimed by this tenant's own DB row.
+  const owned = resolveOwnedLibraryFile({ filename });
   if (!owned) {
-    return NextResponse.json(
-      { ok: false, error: "Not found." },
-      { status: 404 },
-    );
-  }
-  const filePath = libraryFilePath(filename);
-  if (!fs.existsSync(filePath)) {
-    return NextResponse.json(
-      { ok: false, error: "Not found." },
-      { status: 404 },
-    );
-  }
-  const ext = path.extname(filePath).toLowerCase();
-  const mime = MIME_BY_EXT[ext] ?? "application/octet-stream";
-  const size = fs.statSync(filePath).size;
-
-  // Videos: stream via fs.createReadStream so scrubbing or browsing a large
-  // library never loads entire video files into Node memory.
-  const range = req.headers.get("range");
-  if (VIDEO_EXT.has(ext) && range) {
-    const m = /bytes=(\d*)-(\d*)/.exec(range);
-    const start = m && m[1] ? parseInt(m[1], 10) : 0;
-    const end = m && m[2] ? Math.min(parseInt(m[2], 10), size - 1) : size - 1;
-    if (start >= size || end >= size || start > end) {
-      return new NextResponse(null, {
-        status: 416,
-        headers: { "Content-Range": `bytes */${size}` },
-      });
-    }
-    return new NextResponse(streamFileRange(filePath, start, end), {
-      status: 206,
-      headers: {
-        "Content-Type": mime,
-        "Content-Range": `bytes ${start}-${end}/${size}`,
-        "Accept-Ranges": "bytes",
-        "Content-Length": String(end - start + 1),
-        "Cache-Control": "private, max-age=300",
-        ...mediaSecurityHeaders(),
-      },
-    });
+    return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });
   }
 
-  if (VIDEO_EXT.has(ext) && size > 0) {
-    return new NextResponse(streamFileRange(filePath, 0, size - 1), {
-      status: 200,
-      headers: {
-        "Content-Type": mime,
-        "Content-Length": String(size),
-        "Accept-Ranges": "bytes",
-        "Cache-Control": "private, max-age=300",
-        ...mediaSecurityHeaders(),
-      },
-    });
-  }
-
-  const buf = fs.readFileSync(filePath);
-  return new NextResponse(buf, {
-    status: 200,
-    headers: {
-      "Content-Type": mime,
-      "Cache-Control": "private, max-age=300",
-      ...(VIDEO_EXT.has(ext) ? { "Accept-Ranges": "bytes" } : {}),
-      // A document downloads rather than rendering in the tab. The stored
-      // filename is generated by the upload route (prefix, timestamp, random
-      // hex, allow-listed extension), so it is safe to put in the header —
-      // the uploader's own name never reaches it.
-      ...(DOWNLOAD_EXT.has(ext)
-        ? { "Content-Disposition": `attachment; filename="${path.basename(filePath)}"` }
-        : {}),
-      ...mediaSecurityHeaders(),
-    },
+  return streamMediaRangeResponse(req, owned.filePath, {
+    contentType: owned.mimeType,
+    contentDisposition: owned.contentDisposition,
+    cacheControl: "private, max-age=300",
   });
 }

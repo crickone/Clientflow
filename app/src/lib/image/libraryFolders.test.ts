@@ -15,6 +15,7 @@ import {
   buildFolderPathMap,
   createLibraryFolder,
   deleteLibraryFolder,
+  ensureLibraryFolder,
   getLibraryAsset,
   libraryDir,
   LibraryFolderError,
@@ -54,6 +55,10 @@ const vidPath = path.join(libraryDir(), vidFile);
       const broll = createLibraryFolder("B-roll");
       const hbot = createLibraryFolder("HBOT", broll.id);
       const chamber = createLibraryFolder("Chamber", hbot.id);
+
+      // ensureLibraryFolder finds existing siblings case-insensitively without duplicating.
+      assert.equal(ensureLibraryFolder("b-roll").id, broll.id);
+      assert.equal(ensureLibraryFolder("hbot", broll.id).id, hbot.id);
 
       // Duplicate sibling name (case-insensitive) is blocked.
       assert.throws(

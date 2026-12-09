@@ -3,7 +3,8 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 
-import { getLibraryAsset, libraryFilePath } from "@/lib/image/library";
+import { resolveOwnedLibraryFile } from "@/lib/image/library";
+import { isImageExt, mimeTypeForLibraryFile } from "@/lib/image/libraryPolicy";
 import {
   MAX_UNCOMPRESSED_BYTES,
   readCsv,
@@ -62,7 +63,6 @@ export type ReadLibraryFileOpts = {
 
 const TEXT_EXT = new Set([".txt", ".md", ".json"]);
 const TEXT_MIME = new Set(["text/plain", "text/markdown", "application/json"]);
-const IMAGE_EXT = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif"]);
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -79,8 +79,12 @@ export async function readLibraryFile(
   opts: ReadLibraryFileOpts = {},
 ): Promise<LibraryFileRead> {
   if (!Number.isInteger(id) || id <= 0) return { ok: false, error: NOT_FOUND };
-  const row = getLibraryAsset(id);
-  if (!row) return { ok: false, error: NOT_FOUND };
+  const owned = resolveOwnedLibraryFile(
+    { id },
+    { tenantId: opts.tenantId, requireDisk: false },
+  );
+  if (!owned) return { ok: false, error: NOT_FOUND };
+  const row = owned.asset;
 
   const name = row.originalName;
   const ext = path.extname(row.filename).toLowerCase();
@@ -91,7 +95,7 @@ export async function readLibraryFile(
   }
   if (ext === ".xls" || mime === "application/vnd.ms-excel") return { ok: false, error: OLD_EXCEL };
 
-  const isImage = row.kind === "image" || IMAGE_EXT.has(ext) || mime.startsWith("image/");
+  const isImage = row.kind === "image" || isImageExt(ext) || mime.startsWith("image/");
   const isPdf = ext === ".pdf" || (!ext && mime === "application/pdf");
   const isDocx = ext === ".docx" || (!ext && mime === DOCX_MIME);
   const isPptx = ext === ".pptx" || (!ext && mime === PPTX_MIME);
@@ -103,7 +107,7 @@ export async function readLibraryFile(
     return { ok: false, error: UNSUPPORTED_FILE };
   }
 
-  const file = libraryFilePath(row.filename);
+  const file = owned.filePath;
   let size: number;
   try {
     size = fs.statSync(file).size;
@@ -172,7 +176,7 @@ export async function readLibraryFile(
       const res: MultimodalReadResult = await reader({
         tenantId: opts.tenantId,
         bytes: fs.readFileSync(file),
-        mime: mime || (ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : "image/jpeg"),
+        mime: mime || (isImageExt(ext) ? mimeTypeForLibraryFile(ext) : "image/jpeg"),
         name,
       });
       if (!res.ok) return res;

@@ -6,8 +6,7 @@ import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-import { addLibraryAsset, libraryDir } from "@/lib/image/library";
-import { probe } from "@/lib/video/ffmpeg";
+import { ingestLibraryFile, libraryDir, LibraryPolicyError } from "@/lib/image/library";
 import { checkVideoUpload, VIDEO_CHUNK_MAX_BYTES, type VideoUploadMeta } from "./videoUploadModel";
 
 /**
@@ -210,40 +209,30 @@ async function finishLocked(
   if (!fs.existsSync(part)) throw new VideoUploadError("That upload was not found. Attach the video again.", 404);
   const have = sizeOf(part);
   if (have !== meta.size) throw new VideoUploadError(`The video is not all here yet (${have} of ${meta.size} bytes).`, 409, have);
-  const ext = meta.type === "video/quicktime" ? ".mov" : meta.type === "video/webm" ? ".webm" : ".mp4";
-  const filename = `vid-${Date.now()}-${crypto.randomBytes(4).toString("hex")}${ext}`;
-  const dest = path.join(libraryDir(), filename);
   try {
-    fs.renameSync(part, dest);
-  } catch {
-    throw new VideoUploadError("That upload was not found. Attach the video again.", 404);
+    const asset = await ingestLibraryFile({
+      stagedPath: part,
+      moveStaged: true,
+      originalName: meta.name,
+      mimeType: meta.type,
+      prefix: "vid",
+      probeVideo: true,
+      label: null,
+      folderId,
+      tenantId,
+    });
+    fs.rmSync(metaPath(uploadId), { force: true });
+    return asset;
+  } catch (err) {
+    if (err instanceof LibraryPolicyError) {
+      throw new VideoUploadError(err.message, err.status);
+    }
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "ENOENT") {
+      throw new VideoUploadError("That upload was not found. Attach the video again.", 404);
+    }
+    throw err;
   }
-  fs.rmSync(metaPath(uploadId), { force: true });
-  let width: number | null = null;
-  let height: number | null = null;
-  try {
-    const p = await Promise.race([
-      probe(dest),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("ffprobe timed out")), 30_000).unref()),
-    ]);
-    // A phone clip recorded on its side: report it the way it plays.
-    const turned = p.rotation === 90 || p.rotation === 270;
-    width = turned ? p.height : p.width;
-    height = turned ? p.width : p.height;
-  } catch {
-    // Not readable here; Meta checks it again when an ad uses it.
-  }
-  return addLibraryAsset({
-    filename,
-    originalName: meta.name,
-    mimeType: meta.type,
-    kind: "video",
-    sizeBytes: have,
-    width,
-    height,
-    label: null,
-    folderId,
-  });
 }
 
 /** Check whether a chunked upload belongs to this tenant and has all bytes on disk. */
