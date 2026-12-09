@@ -1,15 +1,13 @@
 import "server-only";
-import { membershipStatusDates, type MembershipStatus } from "@/lib/statusDates";
+import type { MembershipStatus } from "@/lib/statusDates";
 
-import { and, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import {
-  classSessions,
   clientMemberships,
   clients,
   membershipPlans,
-  sessionBookings,
   type MembershipPlan,
 } from "@/lib/db/schema";
 
@@ -20,11 +18,16 @@ import {
   addInterval,
   membershipCycle,
   nextBillingFor,
-  usagePeriod,
   type Interval,
   type PriorityBookingUnit,
   type ProductVisibility,
 } from "@/lib/membershipsModel";
+import {
+  activeMembershipNameByClient,
+  listCreditBookingsInPeriod,
+  resolveMembershipUsage,
+  transitionClientMembershipStatus,
+} from "@/lib/memberships/standing";
 import { todayIso } from "@/lib/timetable";
 
 export interface MembershipInput {
@@ -316,22 +319,7 @@ export function setClientMembershipStatus(
   status: MembershipStatus,
   opts?: MembershipStatusUpdateOpts,
 ) {
-  const prev = db
-    .select({ status: clientMemberships.status })
-    .from(clientMemberships)
-    .where(eq(clientMemberships.id, id))
-    .get();
-  const patch: Partial<typeof clientMemberships.$inferInsert> = {
-    status,
-    ...membershipStatusDates(prev?.status ?? null, status, new Date()),
-  };
-  if (opts && "endDate" in opts) patch.endDate = opts.endDate ?? null;
-  if (opts && "nextBillingDate" in opts) patch.nextBillingDate = opts.nextBillingDate ?? null;
-  if (opts && "notes" in opts) patch.notes = opts.notes ?? null;
-  if (status === "active" && (!opts || !("endDate" in opts))) {
-    patch.endDate = null;
-  }
-  db.update(clientMemberships).set(patch).where(eq(clientMemberships.id, id)).run();
+  transitionClientMembershipStatus(id, status, opts);
 }
 
 // ── purchased membership detail ───────────────────────────────────────────────
@@ -375,54 +363,9 @@ export function getPurchasedMembership(id: number): PurchasedDetail | null {
     .get();
   const plan = cm.membershipId ? getMembership(cm.membershipId) : undefined;
 
-  const cycle = membershipCycle(cm, plan);
-  const billingInterval = cycle?.billingInterval ?? "week";
-  const billingCount = cycle?.billingCount ?? 4;
-  const sessionsQuantity = plan?.sessionsQuantity ?? 1;
-  const unlimitedSessions = plan?.unlimitedSessions ?? false;
-  const syncUsageInterval = plan?.syncUsageInterval ?? true;
-  const usageCycle =
-    plan && plan.syncUsageInterval === false && plan.usageInterval && plan.usageCount
-      ? { billingInterval: plan.usageInterval, billingCount: plan.usageCount }
-      : cycle;
-  const usageInterval = usageCycle?.billingInterval ?? billingInterval;
-  const usageCount = usageCycle?.billingCount ?? billingCount;
-
-  // Current usage period, rolled forward from the start by its usage cycle
-  // (or billing cycle when synced). With no cycle, fall back to the stored date.
   const today = todayIso();
-  let periodStart: string;
-  let periodEnd: string;
-  if (usageCycle) {
-    ({ start: periodStart, end: periodEnd } = usagePeriod(cm.startDate, usageInterval, usageCount, today));
-  } else {
-    periodEnd = cm.nextBillingDate ?? addInterval(cm.startDate, billingInterval, billingCount);
-    const rawStart = addInterval(periodEnd, billingInterval, -billingCount);
-    periodStart = rawStart < cm.startDate ? cm.startDate : rawStart;
-  }
-
-  // Credit usage: the client's non-cancelled credit-bearing bookings in this window.
-  // Free classes (requiresCredit = false) do not consume membership credits.
-  const bookings = db
-    .select({
-      sessionName: classSessions.name,
-      date: classSessions.date,
-      startTime: classSessions.startTime,
-      status: sessionBookings.status,
-    })
-    .from(sessionBookings)
-    .innerJoin(classSessions, eq(classSessions.id, sessionBookings.sessionId))
-    .where(
-      and(
-        eq(sessionBookings.clientId, cm.clientId),
-        ne(sessionBookings.status, "cancelled"),
-        eq(classSessions.requiresCredit, true),
-        gte(classSessions.date, periodStart),
-        lt(classSessions.date, periodEnd),
-      ),
-    )
-    .orderBy(desc(classSessions.date), desc(classSessions.startTime))
-    .all();
+  const usage = resolveMembershipUsage(cm, plan, today);
+  const bookings = listCreditBookingsInPeriod(cm.clientId, usage.periodStart, usage.periodEnd);
 
   return {
     id: cm.id,
@@ -439,15 +382,15 @@ export function getPurchasedMembership(id: number): PurchasedDetail | null {
     stripeStatus: cm.stripeStatus,
     billingMigratedAt: cm.billingMigratedAt,
     notes: cm.notes,
-    billingInterval,
-    billingCount,
-    unlimitedSessions,
-    sessionsQuantity,
-    syncUsageInterval,
-    usageInterval,
-    usageCount,
-    periodStart,
-    periodEnd,
+    billingInterval: usage.billingInterval,
+    billingCount: usage.billingCount,
+    unlimitedSessions: usage.unlimitedSessions,
+    sessionsQuantity: usage.sessionsQuantity,
+    syncUsageInterval: usage.syncUsageInterval,
+    usageInterval: usage.usageInterval,
+    usageCount: usage.usageCount,
+    periodStart: usage.periodStart,
+    periodEnd: usage.periodEnd,
     sessionsUsed: bookings.length,
     bookings,
   };
@@ -464,12 +407,5 @@ export function listAssignableClients() {
 
 /** Active membership names per client (for "Active product" columns elsewhere). */
 export function activeMembershipByClient(): Map<number, string> {
-  const rows = db
-    .select({ clientId: clientMemberships.clientId, name: clientMemberships.membershipName })
-    .from(clientMemberships)
-    .where(ne(clientMemberships.status, "cancelled"))
-    .all();
-  const map = new Map<number, string>();
-  for (const r of rows) if (!map.has(r.clientId)) map.set(r.clientId, r.name);
-  return map;
+  return activeMembershipNameByClient();
 }

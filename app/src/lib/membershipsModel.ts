@@ -105,19 +105,6 @@ export function billingPeriod(
 }
 
 /**
- * The usage allowance period holding `today`: [start, end), used when a plan
- * resets session credits on its own cadence rather than the billing cycle.
- */
-export function usagePeriod(
-  startDate: string,
-  interval: Interval,
-  count: number,
-  today: string,
-): { start: string; end: string } {
-  return billingPeriod(startDate, interval, count, today);
-}
-
-/**
  * The active billing/usage period holding `today`, honoring a shifted stored
  * `nextBillingDate` (e.g. after a freeze/pause or LegitFit migration) while
  * keeping standard unshifted rows anchored to `startDate` so month-ends do not

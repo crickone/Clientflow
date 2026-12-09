@@ -1,26 +1,28 @@
 import "server-only";
 
-import { and, asc, desc, eq, gte, inArray, lt, lte, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, ne } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import {
   classSessions,
-  clientMemberships,
   clientNutritionPlans,
   clientWorkoutPrograms,
-  membershipPlans,
   nutritionPlans,
   sessionBookings,
   workoutPrograms,
 } from "@/lib/db/schema";
 import { addDaysIso, materializeWeek, todayIso, weekStartMonday } from "@/lib/timetable";
 import {
-  addInterval,
-  anchoredUsagePeriod,
   membershipCycle,
   nextBillingFor,
   type Interval,
 } from "@/lib/membershipsModel";
+import {
+  countCreditBookingsInPeriod,
+  DEFAULT_BILLING_CYCLE,
+  resolveClientStanding,
+  resolveMembershipUsage,
+} from "@/lib/memberships/standing";
 import { memberCanSeeClass } from "@/lib/timetableModel";
 import {
   clientBookingEligibility,
@@ -72,81 +74,17 @@ export interface ClientMembershipInfo {
 
 export function clientMembership(clientId: number): ClientMembershipInfo | null {
   const today = todayIso();
-  const candidates = db
-    .select()
-    .from(clientMemberships)
-    .where(
-      and(
-        eq(clientMemberships.clientId, clientId),
-        inArray(clientMemberships.status, ["active", "ending", "frozen"]),
-      ),
-    )
-    .orderBy(desc(clientMemberships.id))
-    .all()
-    .filter((r) => r.status !== "ending" || !r.endDate || r.endDate >= today);
+  const standing = resolveClientStanding(clientId, today);
+  if (!standing.primary) return null;
 
-  if (candidates.length === 0) return null;
+  const { row, plan } = standing.primary;
+  const usage = resolveMembershipUsage(row, plan, today);
+  const sessionsUsed = countCreditBookingsInPeriod(clientId, usage.periodStart, usage.periodEnd);
 
-  // Prefer plans currently in effect (startDate <= today): active -> ending -> future active -> frozen.
-  const rank = (r: (typeof candidates)[number]) => {
-    if (r.status === "active" && r.startDate <= today) return 0;
-    if (r.status === "ending" && r.startDate <= today) return 1;
-    if (r.status === "active") return 2;
-    return 3;
-  };
-  candidates.sort((a, b) => rank(a) - rank(b) || b.id - a.id);
-  const row = candidates[0];
-  const upcomingRow =
-    candidates.find((c) => c.id !== row.id && c.status === "active" && c.startDate > today) ?? null;
-
-  const plan = row.membershipId
-    ? db.select().from(membershipPlans).where(eq(membershipPlans.id, row.membershipId)).get()
+  const upcoming = standing.upcoming;
+  const upcomingCycle = upcoming
+    ? (membershipCycle(upcoming.row, upcoming.plan) ?? DEFAULT_BILLING_CYCLE)
     : null;
-  const upcomingPlan = upcomingRow?.membershipId
-    ? db.select().from(membershipPlans).where(eq(membershipPlans.id, upcomingRow.membershipId)).get()
-    : null;
-  const upcomingCycle = upcomingRow ? membershipCycle(upcomingRow, upcomingPlan) : null;
-
-  const cycle = membershipCycle(row, plan);
-  const billingInterval: Interval = cycle?.billingInterval ?? "month";
-  const billingCount = cycle?.billingCount ?? 1;
-  const usageCycle =
-    plan && plan.syncUsageInterval === false && plan.usageInterval && plan.usageCount
-      ? { billingInterval: plan.usageInterval, billingCount: plan.usageCount }
-      : cycle;
-  const usageInterval = usageCycle?.billingInterval ?? billingInterval;
-  const usageCount = usageCycle?.billingCount ?? billingCount;
-
-  let periodStart: string;
-  let periodEnd: string;
-  if (usageCycle) {
-    ({ start: periodStart, end: periodEnd } = anchoredUsagePeriod(
-      row.startDate,
-      plan?.syncUsageInterval === false ? null : row.nextBillingDate,
-      usageInterval,
-      usageCount,
-      today,
-    ));
-  } else {
-    periodEnd = row.nextBillingDate ?? addInterval(row.startDate, billingInterval, billingCount);
-    const rawStart = addInterval(periodEnd, billingInterval, -billingCount);
-    periodStart = rawStart < row.startDate ? row.startDate : rawStart;
-  }
-
-  const sessionsUsed = db
-    .select({ id: sessionBookings.id })
-    .from(sessionBookings)
-    .innerJoin(classSessions, eq(classSessions.id, sessionBookings.sessionId))
-    .where(
-      and(
-        eq(sessionBookings.clientId, clientId),
-        ne(sessionBookings.status, "cancelled"),
-        eq(classSessions.requiresCredit, true),
-        gte(classSessions.date, periodStart),
-        lt(classSessions.date, periodEnd),
-      ),
-    )
-    .all().length;
 
   return {
     id: row.id,
@@ -157,29 +95,30 @@ export function clientMembership(clientId: number): ClientMembershipInfo | null 
     nextBillingDate: nextBillingFor(row, plan, today),
     endDate: row.endDate,
     category: plan?.category ?? null,
-    billingInterval,
-    billingCount,
-    unlimitedSessions: plan ? plan.unlimitedSessions : true,
-    sessionsQuantity: plan ? plan.sessionsQuantity : 0,
+    billingInterval: usage.billingInterval,
+    billingCount: usage.billingCount,
+    unlimitedSessions: usage.unlimitedSessions,
+    sessionsQuantity: usage.sessionsQuantity,
     sessionsUsed,
-    periodStart,
-    periodEnd,
+    periodStart: usage.periodStart,
+    periodEnd: usage.periodEnd,
     stripeSubscriptionId: row.stripeSubscriptionId,
     stripeStatus: row.stripeStatus,
     billingMigratedAt: row.billingMigratedAt,
-    upcomingMembership: upcomingRow
-      ? {
-          id: upcomingRow.id,
-          name: upcomingRow.membershipName,
-          priceCents: upcomingRow.priceCents,
-          startDate: upcomingRow.startDate,
-          nextBillingDate: nextBillingFor(upcomingRow, upcomingPlan, today),
-          billingInterval: upcomingCycle?.billingInterval ?? "month",
-          billingCount: upcomingCycle?.billingCount ?? 1,
-          stripeSubscriptionId: upcomingRow.stripeSubscriptionId,
-          stripeStatus: upcomingRow.stripeStatus,
-        }
-      : null,
+    upcomingMembership:
+      upcoming && upcomingCycle
+        ? {
+            id: upcoming.row.id,
+            name: upcoming.row.membershipName,
+            priceCents: upcoming.row.priceCents,
+            startDate: upcoming.row.startDate,
+            nextBillingDate: nextBillingFor(upcoming.row, upcoming.plan, today),
+            billingInterval: upcomingCycle.billingInterval,
+            billingCount: upcomingCycle.billingCount,
+            stripeSubscriptionId: upcoming.row.stripeSubscriptionId,
+            stripeStatus: upcoming.row.stripeStatus,
+          }
+        : null,
   };
 }
 

@@ -11,7 +11,12 @@ import {
   membershipPlans,
 } from "@/lib/db/schema";
 import { getConnectFeeBps } from "@/lib/billing/settings";
-import { membershipCycle } from "@/lib/membershipsModel";
+import { membershipCycle, type Interval } from "@/lib/membershipsModel";
+import {
+  DEFAULT_BILLING_CYCLE,
+  isActiveOnStripe,
+  transitionClientMembershipStatus,
+} from "@/lib/memberships/standing";
 import { recordMoney } from "@/lib/money/record";
 import { readTokenPayload, signTokenPayload } from "@/lib/signedToken";
 import {
@@ -21,7 +26,9 @@ import {
   getSubscription,
   listCustomersByEmail,
   type CheckoutSession,
+  type StripeCustomer,
   type StripeInvoice,
+  type StripeResult,
   type StripeSubscription,
 } from "./api";
 import { canTakePayments, getStripeConnection } from "./connection";
@@ -34,6 +41,50 @@ import {
 } from "./membershipsModel";
 
 export const MEMBERSHIP_SWITCH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+// ── injectable Stripe client adapter seam ─────────────────────────────────────
+
+/**
+ * Narrow Stripe Connect surface used by recurring gym-membership billing.
+ * Production calls default to the HTTP adapter backed by `fetch` and
+ * `STRIPE_API_BASE` (`defaultStripeMembershipsAdapter`); tests can pass an
+ * in-memory fake directly through this seam.
+ */
+export interface StripeMembershipsAdapter {
+  listCustomersByEmail(
+    account: string,
+    email: string,
+  ): Promise<StripeResult<{ data: StripeCustomer[] }>>;
+  createCustomer(
+    account: string,
+    params: Record<string, unknown>,
+    idempotencyKey?: string,
+  ): Promise<StripeResult<StripeCustomer>>;
+  createCheckoutSession(
+    account: string,
+    params: Record<string, unknown>,
+    idempotencyKey: string,
+  ): Promise<StripeResult<CheckoutSession>>;
+  createSubscription(
+    account: string,
+    params: Record<string, unknown>,
+    idempotencyKey?: string,
+  ): Promise<StripeResult<StripeSubscription>>;
+  getSubscription(
+    account: string,
+    subscriptionId: string,
+  ): Promise<StripeResult<StripeSubscription>>;
+}
+
+export const defaultStripeMembershipsAdapter: StripeMembershipsAdapter = {
+  listCustomersByEmail,
+  createCustomer,
+  createCheckoutSession,
+  createSubscription,
+  getSubscription,
+};
+
+// ── signed card-switch tokens ─────────────────────────────────────────────────
 
 /** Mint an HMAC-signed token allowing a member to set up their card for one membership. */
 export function signMembershipSwitchToken(
@@ -83,30 +134,65 @@ export function membershipSwitchUrl(
   return `${baseUrl.replace(/\/+$/, "")}/m/${encodeURIComponent(token)}`;
 }
 
-export type SwitchCheckoutResult =
-  | { ok: true; url: string; sessionId: string; trialEnd: number | null; alreadyMigrated: false }
-  | {
-      ok: false;
-      code:
-        | "stripe_not_ready"
-        | "not_found"
-        | "inactive"
-        | "already_migrated"
-        | "invalid_price"
-        | "stripe_error";
-      error: string;
+// ── shared recurring subscription preparation ─────────────────────────────────
+
+export type SubscriptionSetupErrorCode =
+  | "stripe_not_ready"
+  | "not_found"
+  | "inactive"
+  | "already_migrated"
+  | "invalid_price"
+  | "stripe_error";
+
+type SubscriptionSetupFailure = {
+  ok: false;
+  code: SubscriptionSetupErrorCode;
+  error: string;
+};
+
+interface PreparedMembershipRow {
+  id: number;
+  clientId: number;
+  membershipId: number | null;
+  membershipName: string;
+  priceCents: number;
+  status: string;
+  nextBillingDate: string | null;
+  stripeCustomerId: string | null;
+  stripeStatus: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+interface PreparedSubscriptionSetup {
+  accountId: string;
+  row: PreparedMembershipRow;
+  trialEnd: number | null;
+  feePercent: number | undefined;
+  metadata: Record<string, string>;
+  priceData: {
+    currency: "eur";
+    unit_amount: number;
+    product_data: { name: string };
+    recurring: {
+      interval: Interval;
+      interval_count: number;
     };
+  };
+}
 
 /**
- * Create a Stripe Checkout session (mode=subscription) on the business's
- * connected Stripe account to migrate or set up recurring card billing for
- * an existing client membership with zero double-billing.
+ * Shared validation and recurring price/anchor/metadata preparation used by
+ * both Checkout session creation and direct PAN-migrated subscription attach.
  */
-export async function createMembershipSwitchCheckout(
+async function withPreparedSubscription<T>(
   tenantId: number,
   clientMembershipId: number,
-  opts: { successUrl: string; cancelUrl: string; nowMs?: number },
-): Promise<SwitchCheckoutResult> {
+  nowMs: number,
+  work: (setup: PreparedSubscriptionSetup) => Promise<T | SubscriptionSetupFailure>,
+): Promise<T | SubscriptionSetupFailure> {
   const conn = getStripeConnection(tenantId);
   if (!canTakePayments(conn) || !conn) {
     return {
@@ -139,7 +225,7 @@ export async function createMembershipSwitchCheckout(
         planCount: membershipPlans.billingCount,
       })
       .from(clientMemberships)
-      .innerJoin(clients, eq(clients.id, clientMemberships.clientId))
+      .leftJoin(clients, eq(clients.id, clientMemberships.clientId))
       .leftJoin(membershipPlans, eq(membershipPlans.id, clientMemberships.membershipId))
       .where(eq(clientMemberships.id, clientMembershipId))
       .get();
@@ -150,10 +236,7 @@ export async function createMembershipSwitchCheckout(
     if (row.status === "expired" || row.status === "cancelled") {
       return { ok: false, code: "inactive", error: "This membership is no longer active." };
     }
-    if (
-      row.stripeSubscriptionId &&
-      (row.stripeStatus === "active" || row.stripeStatus === "trialing")
-    ) {
+    if (isActiveOnStripe(row)) {
       return {
         ok: false,
         code: "already_migrated",
@@ -168,58 +251,16 @@ export async function createMembershipSwitchCheckout(
       };
     }
 
-    // Reuse or create the Stripe Customer on the connected account.
-    let customerId = row.stripeCustomerId?.trim() || null;
-    const cleanEmail = (row.email ?? "").trim().toLowerCase() || null;
+    const cycle =
+      membershipCycle(row, {
+        billingInterval: row.planInterval,
+        billingCount: row.planCount,
+      }) ?? DEFAULT_BILLING_CYCLE;
 
-    if (!customerId && cleanEmail) {
-      const existing = await listCustomersByEmail(conn.accountId, cleanEmail);
-      if (existing.ok && existing.data.data.length > 0) {
-        customerId = existing.data.data[0]!.id;
-      }
-    }
-
-    if (!customerId) {
-      const fullName = `${row.firstName} ${row.lastName ?? ""}`.trim() || undefined;
-      const phone = row.phone?.trim() || undefined;
-      const created = await createCustomer(
-        conn.accountId,
-        {
-          email: cleanEmail ?? undefined,
-          name: fullName,
-          phone,
-          metadata: {
-            tenant_id: String(tenantId),
-            client_id: String(row.clientId),
-          },
-        },
-        `cust-${tenantId}-${row.clientId}`,
-      );
-      if (!created.ok) {
-        return { ok: false, code: "stripe_error", error: created.error };
-      }
-      customerId = created.data.id;
-    }
-
-    if (customerId !== row.stripeCustomerId) {
-      db.update(clientMemberships)
-        .set({ stripeCustomerId: customerId })
-        .where(eq(clientMemberships.id, row.id))
-        .run();
-    }
-
-    const cycle = membershipCycle(row, {
-      billingInterval: row.planInterval,
-      billingCount: row.planCount,
-    });
-    const billingInterval = cycle?.billingInterval ?? "month";
-    const billingCount = cycle?.billingCount ?? 1;
-
-    const nowMs = opts.nowMs ?? Date.now();
     const trialEnd = computeMigrationTrialEnd(row.nextBillingDate, nowMs);
     const feePercent = applicationFeePercentFromBps(getConnectFeeBps(tenantId));
 
-    const sharedMeta: Record<string, string> = {
+    const metadata: Record<string, string> = {
       kind: "gym_membership",
       tenant_id: String(tenantId),
       client_id: String(row.clientId),
@@ -227,35 +268,129 @@ export async function createMembershipSwitchCheckout(
       ...(row.membershipId ? { membership_plan_id: String(row.membershipId) } : {}),
     };
 
-    const bucket = Math.floor(nowMs / (10 * 60 * 1000));
-    const idempotencyKey = `mswitch-${tenantId}-${row.id}-${bucket}-${trialEnd ?? "now"}`;
+    const priceData = {
+      currency: "eur" as const,
+      unit_amount: row.priceCents,
+      product_data: { name: row.membershipName },
+      recurring: {
+        interval: cycle.billingInterval,
+        interval_count: cycle.billingCount,
+      },
+    };
 
-    const sessionRes = await createCheckoutSession(
-      conn.accountId,
+    return work({
+      accountId: conn.accountId,
+      row,
+      trialEnd,
+      feePercent,
+      metadata,
+      priceData,
+    });
+  });
+}
+
+async function resolveOrCreateStripeCustomer(
+  stripe: StripeMembershipsAdapter,
+  accountId: string,
+  tenantId: number,
+  row: PreparedMembershipRow,
+): Promise<{ ok: true; customerId: string } | SubscriptionSetupFailure> {
+  let customerId = row.stripeCustomerId?.trim() || null;
+  const cleanEmail = (row.email ?? "").trim().toLowerCase() || null;
+
+  if (!customerId && cleanEmail) {
+    const existing = await stripe.listCustomersByEmail(accountId, cleanEmail);
+    if (existing.ok && existing.data.data.length > 0) {
+      customerId = existing.data.data[0]!.id;
+    }
+  }
+
+  if (!customerId) {
+    const fullName = `${row.firstName ?? ""} ${row.lastName ?? ""}`.trim() || undefined;
+    const phone = row.phone?.trim() || undefined;
+    const created = await stripe.createCustomer(
+      accountId,
+      {
+        email: cleanEmail ?? undefined,
+        name: fullName,
+        phone,
+        metadata: {
+          tenant_id: String(tenantId),
+          client_id: String(row.clientId),
+        },
+      },
+      `cust-${tenantId}-${row.clientId}`,
+    );
+    if (!created.ok) {
+      return { ok: false, code: "stripe_error", error: created.error };
+    }
+    customerId = created.data.id;
+  }
+
+  if (customerId !== row.stripeCustomerId) {
+    db.update(clientMemberships)
+      .set({ stripeCustomerId: customerId })
+      .where(eq(clientMemberships.id, row.id))
+      .run();
+  }
+
+  return { ok: true, customerId };
+}
+
+// ── switch checkout & direct subscription attach ──────────────────────────────
+
+export type SwitchCheckoutResult =
+  | { ok: true; url: string; sessionId: string; trialEnd: number | null; alreadyMigrated: false }
+  | SubscriptionSetupFailure;
+
+/**
+ * Create a Stripe Checkout session (mode=subscription) on the business's
+ * connected Stripe account to migrate or set up recurring card billing for
+ * an existing client membership with zero double-billing.
+ */
+export async function createMembershipSwitchCheckout(
+  tenantId: number,
+  clientMembershipId: number,
+  opts: {
+    successUrl: string;
+    cancelUrl: string;
+    nowMs?: number;
+    stripe?: StripeMembershipsAdapter;
+  },
+): Promise<SwitchCheckoutResult> {
+  const nowMs = opts.nowMs ?? Date.now();
+  const stripe = opts.stripe ?? defaultStripeMembershipsAdapter;
+
+  return withPreparedSubscription(tenantId, clientMembershipId, nowMs, async (setup) => {
+    const customerRes = await resolveOrCreateStripeCustomer(
+      stripe,
+      setup.accountId,
+      tenantId,
+      setup.row,
+    );
+    if (!customerRes.ok) return customerRes;
+
+    const bucket = Math.floor(nowMs / (10 * 60 * 1000));
+    const idempotencyKey = `mswitch-${tenantId}-${setup.row.id}-${bucket}-${setup.trialEnd ?? "now"}`;
+
+    const sessionRes = await stripe.createCheckoutSession(
+      setup.accountId,
       {
         mode: "subscription",
-        customer: customerId,
+        customer: customerRes.customerId,
         line_items: [
           {
-            price_data: {
-              currency: "eur",
-              unit_amount: row.priceCents,
-              product_data: { name: row.membershipName },
-              recurring: {
-                interval: billingInterval,
-                interval_count: billingCount,
-              },
-            },
+            price_data: setup.priceData,
             quantity: 1,
           },
         ],
         subscription_data: {
-          ...(trialEnd ? { trial_end: trialEnd } : {}),
-          ...(feePercent !== undefined ? { application_fee_percent: feePercent } : {}),
-          metadata: sharedMeta,
+          ...(setup.trialEnd ? { trial_end: setup.trialEnd } : {}),
+          ...(setup.feePercent !== undefined ? { application_fee_percent: setup.feePercent } : {}),
+          metadata: setup.metadata,
         },
-        metadata: sharedMeta,
-        client_reference_id: String(row.id),
+        metadata: setup.metadata,
+        client_reference_id: String(setup.row.id),
         success_url: opts.successUrl,
         cancel_url: opts.cancelUrl,
       },
@@ -270,10 +405,10 @@ export async function createMembershipSwitchCheckout(
       };
     }
 
-    if (row.stripeStatus !== "active" && row.stripeStatus !== "trialing") {
+    if (setup.row.stripeStatus !== "active" && setup.row.stripeStatus !== "trialing") {
       db.update(clientMemberships)
-        .set({ stripeStatus: row.stripeStatus || "pending_setup" })
-        .where(eq(clientMemberships.id, row.id))
+        .set({ stripeStatus: setup.row.stripeStatus || "pending_setup" })
+        .where(eq(clientMemberships.id, setup.row.id))
         .run();
     }
 
@@ -281,7 +416,7 @@ export async function createMembershipSwitchCheckout(
       ok: true,
       url: sessionRes.data.url,
       sessionId: sessionRes.data.id,
-      trialEnd,
+      trialEnd: setup.trialEnd,
       alreadyMigrated: false,
     };
   });
@@ -289,17 +424,7 @@ export async function createMembershipSwitchCheckout(
 
 export type AttachSubscriptionResult =
   | { ok: true; subscriptionId: string; status: string; trialEnd: number | null }
-  | {
-      ok: false;
-      code:
-        | "stripe_not_ready"
-        | "not_found"
-        | "inactive"
-        | "already_migrated"
-        | "invalid_price"
-        | "stripe_error";
-      error: string;
-    };
+  | SubscriptionSetupFailure;
 
 /**
  * Path A helper (for PAN-migrated Stripe customers whose payment method is
@@ -311,103 +436,24 @@ export async function attachStripeSubscriptionForMigratedCustomer(
   clientMembershipId: number,
   stripeCustomerId: string,
   nowMs = Date.now(),
+  stripe: StripeMembershipsAdapter = defaultStripeMembershipsAdapter,
 ): Promise<AttachSubscriptionResult> {
-  const conn = getStripeConnection(tenantId);
-  if (!canTakePayments(conn) || !conn) {
-    return {
-      ok: false,
-      code: "stripe_not_ready",
-      error: "Online card billing is not enabled yet for this business.",
-    };
-  }
-
-  return runWithTenant(tenantId, async () => {
-    const row = db
-      .select({
-        id: clientMemberships.id,
-        clientId: clientMemberships.clientId,
-        membershipId: clientMemberships.membershipId,
-        membershipName: clientMemberships.membershipName,
-        priceCents: clientMemberships.priceCents,
-        status: clientMemberships.status,
-        nextBillingDate: clientMemberships.nextBillingDate,
-        billingInterval: clientMemberships.billingInterval,
-        billingCount: clientMemberships.billingCount,
-        stripeSubscriptionId: clientMemberships.stripeSubscriptionId,
-        stripeStatus: clientMemberships.stripeStatus,
-        planInterval: membershipPlans.billingInterval,
-        planCount: membershipPlans.billingCount,
-      })
-      .from(clientMemberships)
-      .leftJoin(membershipPlans, eq(membershipPlans.id, clientMemberships.membershipId))
-      .where(eq(clientMemberships.id, clientMembershipId))
-      .get();
-
-    if (!row) {
-      return { ok: false, code: "not_found", error: "Membership not found." };
-    }
-    if (row.status === "expired" || row.status === "cancelled") {
-      return { ok: false, code: "inactive", error: "This membership is no longer active." };
-    }
-    if (
-      row.stripeSubscriptionId &&
-      (row.stripeStatus === "active" || row.stripeStatus === "trialing")
-    ) {
-      return {
-        ok: false,
-        code: "already_migrated",
-        error: "Automatic card renewals are already set up for this membership.",
-      };
-    }
-    if (!Number.isFinite(row.priceCents) || row.priceCents <= 0) {
-      return {
-        ok: false,
-        code: "invalid_price",
-        error: "This membership does not have a billable recurring fee.",
-      };
-    }
-
-    const cycle = membershipCycle(row, {
-      billingInterval: row.planInterval,
-      billingCount: row.planCount,
-    });
-    const billingInterval = cycle?.billingInterval ?? "month";
-    const billingCount = cycle?.billingCount ?? 1;
-
-    const trialEnd = computeMigrationTrialEnd(row.nextBillingDate, nowMs);
-    const feePercent = applicationFeePercentFromBps(getConnectFeeBps(tenantId));
-
-    const sharedMeta: Record<string, string> = {
-      kind: "gym_membership",
-      tenant_id: String(tenantId),
-      client_id: String(row.clientId),
-      client_membership_id: String(row.id),
-      ...(row.membershipId ? { membership_plan_id: String(row.membershipId) } : {}),
-    };
-
-    const subRes = await createSubscription(
-      conn.accountId,
+  return withPreparedSubscription(tenantId, clientMembershipId, nowMs, async (setup) => {
+    const subRes = await stripe.createSubscription(
+      setup.accountId,
       {
         customer: stripeCustomerId,
         items: [
           {
-            price_data: {
-              currency: "eur",
-              unit_amount: row.priceCents,
-              product_data: { name: row.membershipName },
-              recurring: {
-                interval: billingInterval,
-                interval_count: billingCount,
-              },
-            },
+            price_data: setup.priceData,
             quantity: 1,
           },
         ],
-        ...(trialEnd ? { trial_end: trialEnd } : {}),
-        ...(feePercent !== undefined ? { application_fee_percent: feePercent } : {}),
-        metadata: sharedMeta,
+        ...(setup.trialEnd ? { trial_end: setup.trialEnd } : {}),
+        ...(setup.feePercent !== undefined ? { application_fee_percent: setup.feePercent } : {}),
+        metadata: setup.metadata,
       },
-      `msub-migrate-${tenantId}-${row.id}`,
+      `msub-migrate-${tenantId}-${setup.row.id}`,
     );
 
     if (!subRes.ok) {
@@ -415,7 +461,7 @@ export async function attachStripeSubscriptionForMigratedCustomer(
     }
 
     const sub = subRes.data;
-    const stripeStatus = sub.status ?? (trialEnd ? "trialing" : "active");
+    const stripeStatus = sub.status ?? (setup.trialEnd ? "trialing" : "active");
     const periodEndIso = subscriptionPeriodEndIso(sub);
 
     db.update(clientMemberships)
@@ -424,16 +470,16 @@ export async function attachStripeSubscriptionForMigratedCustomer(
         stripeSubscriptionId: sub.id,
         stripeStatus,
         billingMigratedAt: new Date(nowMs),
-        ...(!row.nextBillingDate && periodEndIso ? { nextBillingDate: periodEndIso } : {}),
+        ...(!setup.row.nextBillingDate && periodEndIso ? { nextBillingDate: periodEndIso } : {}),
       })
-      .where(eq(clientMemberships.id, row.id))
+      .where(eq(clientMemberships.id, setup.row.id))
       .run();
 
     return {
       ok: true,
       subscriptionId: sub.id,
       status: stripeStatus,
-      trialEnd,
+      trialEnd: setup.trialEnd,
     };
   });
 }
@@ -487,6 +533,7 @@ export async function handleMembershipCheckoutCompleted(
   accountId: string,
   session: CheckoutSession,
   eventId: string,
+  stripe: StripeMembershipsAdapter = defaultStripeMembershipsAdapter,
 ): Promise<WebhookOutcome> {
   const rawId = session.metadata?.client_membership_id ?? session.client_reference_id;
   const clientMembershipId = rawId ? Number(rawId) : NaN;
@@ -508,7 +555,7 @@ export async function handleMembershipCheckoutCompleted(
 
     let sub: StripeSubscription | null = null;
     if (subId) {
-      const fetched = await getSubscription(accountId, subId);
+      const fetched = await stripe.getSubscription(accountId, subId);
       if (fetched.ok) sub = fetched.data;
     }
 
@@ -564,6 +611,7 @@ export async function handleMembershipInvoicePaid(
   accountId: string,
   invoice: StripeInvoice,
   eventId: string,
+  stripe: StripeMembershipsAdapter = defaultStripeMembershipsAdapter,
 ): Promise<WebhookOutcome> {
   const subId = invoiceSubscriptionId(invoice);
   if (!subId) return { status: "ignored" };
@@ -579,7 +627,7 @@ export async function handleMembershipInvoicePaid(
 
     let nextBillingIso = invoiceLinePeriodEndIso(invoice);
     if (!nextBillingIso) {
-      const fetched = await getSubscription(accountId, subId);
+      const fetched = await stripe.getSubscription(accountId, subId);
       if (fetched.ok) nextBillingIso = subscriptionPeriodEndIso(fetched.data);
     }
     if (!nextBillingIso) {
@@ -605,14 +653,11 @@ export async function handleMembershipInvoicePaid(
       }
 
       const nextStatus = cm.status === "frozen" ? "active" : cm.status;
-      tx.update(clientMemberships)
-        .set({
-          stripeStatus: "active",
-          status: nextStatus,
-          ...(nextBillingIso ? { nextBillingDate: nextBillingIso } : {}),
-        })
-        .where(eq(clientMemberships.id, cm.id))
-        .run();
+      transitionClientMembershipStatus(cm.id, nextStatus, {
+        db: tx,
+        stripeStatus: "active",
+        ...(nextBillingIso ? { nextBillingDate: nextBillingIso } : {}),
+      });
       return true;
     });
 
@@ -669,10 +714,10 @@ export async function handleMembershipInvoiceFailed(
         return false;
       }
 
-      tx.update(clientMemberships)
-        .set({ stripeStatus: "past_due" })
-        .where(eq(clientMemberships.id, cm.id))
-        .run();
+      transitionClientMembershipStatus(cm.id, cm.status, {
+        db: tx,
+        stripeStatus: "past_due",
+      });
       return true;
     });
 
@@ -710,37 +755,44 @@ export async function handleMembershipSubscriptionUpdated(
       }
 
       const periodEndIso = subscriptionPeriodEndIso(sub);
-      const patch: Partial<typeof clientMemberships.$inferInsert> = {
-        stripeStatus: sub.status ?? null,
-      };
-
+      const stripeStatus = sub.status ?? null;
       const isPaused = Boolean(
         sub.pause_collection &&
           (sub.pause_collection.behavior || sub.pause_collection.resumes_at != null),
       );
 
       if (sub.status === "canceled") {
-        patch.status = "cancelled";
-        patch.endedAt = cm.endedAt ?? new Date();
+        transitionClientMembershipStatus(cm.id, "cancelled", {
+          db: tx,
+          stripeStatus: "canceled",
+        });
       } else if (sub.cancel_at_period_end) {
-        patch.status = "ending";
-        patch.endDate = periodEndIso ?? cm.endDate;
+        transitionClientMembershipStatus(cm.id, "ending", {
+          db: tx,
+          stripeStatus,
+          endDate: periodEndIso ?? cm.endDate,
+        });
       } else if (isPaused) {
-        patch.status = "frozen";
         const resumesIso = unixSecToDublinIso(sub.pause_collection?.resumes_at);
-        if (resumesIso) patch.nextBillingDate = resumesIso;
+        transitionClientMembershipStatus(cm.id, "frozen", {
+          db: tx,
+          stripeStatus,
+          ...(resumesIso ? { nextBillingDate: resumesIso } : {}),
+        });
       } else if (sub.status === "active" || sub.status === "trialing") {
-        if (cm.status === "frozen" || cm.status === "ending") {
-          patch.status = "active";
-          patch.endDate = null;
-          patch.endedAt = null;
-        }
-        if (periodEndIso) {
-          patch.nextBillingDate = periodEndIso;
-        }
+        const nextStatus =
+          cm.status === "frozen" || cm.status === "ending" ? "active" : cm.status;
+        transitionClientMembershipStatus(cm.id, nextStatus, {
+          db: tx,
+          stripeStatus,
+          ...(periodEndIso ? { nextBillingDate: periodEndIso } : {}),
+        });
+      } else {
+        transitionClientMembershipStatus(cm.id, cm.status, {
+          db: tx,
+          stripeStatus,
+        });
       }
-
-      tx.update(clientMemberships).set(patch).where(eq(clientMemberships.id, cm.id)).run();
       return true;
     });
 
@@ -777,14 +829,10 @@ export async function handleMembershipSubscriptionDeleted(
         return false;
       }
 
-      tx.update(clientMemberships)
-        .set({
-          status: "cancelled",
-          stripeStatus: "canceled",
-          endedAt: cm.endedAt ?? new Date(),
-        })
-        .where(eq(clientMemberships.id, cm.id))
-        .run();
+      transitionClientMembershipStatus(cm.id, "cancelled", {
+        db: tx,
+        stripeStatus: "canceled",
+      });
       return true;
     });
 

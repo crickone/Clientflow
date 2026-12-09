@@ -6,11 +6,11 @@ import { clientMemberships, clients, membershipPlans, packagePlans, packageTempl
 import { runWithTenant } from "@/lib/db/tenant";
 import { db as scopedDb } from "@/lib/db";
 import { assignMembership as assignMembershipPlan } from "@/lib/memberships";
+import { transitionClientMembershipStatus } from "@/lib/memberships/standing";
 import { assignPackage as assignSessionPackage } from "@/lib/sessionPackages";
 import { createPackage, expiryFromMonths } from "@/lib/packages";
 import { getSchedulingMode } from "@/lib/settings";
 import { recordMoney } from "@/lib/money/record";
-import { membershipStatusDates } from "@/lib/statusDates";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import { iso, eur, clientName, findOneClient, findByTitle, str, paidWords } from "@/lib/agents/toolLookups";
 
@@ -152,10 +152,7 @@ function cancelMembership(ctx: ToolContext, input: Record<string, unknown>): str
   const active = db.select().from(clientMemberships).where(and(...conds)).all();
   if (active.length === 0) return JSON.stringify({ error: `${c.name} has no active membership${term ? ` matching "${term}"` : ""}.` });
   if (active.length > 1) return JSON.stringify({ error: `${c.name} has several active memberships (${active.map((m) => m.membershipName).join(", ")}). Which one?` });
-  db.update(clientMemberships)
-    .set({ status: "cancelled", ...membershipStatusDates(active[0].status, "cancelled", new Date()) })
-    .where(eq(clientMemberships.id, active[0].id))
-    .run();
+  transitionClientMembershipStatus(active[0].id, "cancelled", { db });
   return JSON.stringify({ result: `Cancelled ${c.name}'s "${active[0].membershipName}" membership.` });
 }
 

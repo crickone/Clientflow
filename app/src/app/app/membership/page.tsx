@@ -11,6 +11,7 @@ import { CancelMembership } from "@/components/clientapp/CancelMembership";
 import { businessContact } from "@/lib/agreements";
 import { pendingRequest } from "@/lib/cancellations";
 import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
+import { isActiveOnStripe, needsCardSetup } from "@/lib/memberships/standing";
 import { signMembershipSwitchToken } from "@/lib/stripe/memberships";
 
 export const dynamic = "force-dynamic";
@@ -42,19 +43,21 @@ export default async function ClientMembershipPage() {
   const stripeReady = canTakePayments(getStripeConnection(tenantId));
   const billingTarget =
     m && m.status === "ending" && m.upcomingMembership ? m.upcomingMembership : m;
-  const onStripe = Boolean(
-    billingTarget?.stripeSubscriptionId &&
-      (billingTarget.stripeStatus === "active" || billingTarget.stripeStatus === "trialing"),
-  );
+  const billingTargetStatus = billingTarget === m ? m?.status : "active";
+  const onStripe = Boolean(billingTarget && isActiveOnStripe(billingTarget));
   const isPastDue = billingTarget?.stripeStatus === "past_due";
-  const needsCardSetup = Boolean(
-    billingTarget &&
-      (billingTarget === m ? m.status === "active" || m.status === "frozen" : true) &&
-      !billingTarget.stripeSubscriptionId &&
-      stripeReady,
+  const showCardSetup = Boolean(
+    stripeReady &&
+      billingTarget &&
+      billingTargetStatus &&
+      needsCardSetup({
+        status: billingTargetStatus,
+        stripeSubscriptionId: billingTarget.stripeSubscriptionId,
+        stripeStatus: billingTarget.stripeStatus,
+      }),
   );
   const switchToken =
-    needsCardSetup && billingTarget ? signMembershipSwitchToken(tenantId, billingTarget.id) : null;
+    showCardSetup && billingTarget ? signMembershipSwitchToken(tenantId, billingTarget.id) : null;
   const nextBillingFormatted =
     billingTarget?.nextBillingDate
       ? dayLabel(billingTarget.nextBillingDate, { day: "numeric", month: "long", year: "numeric" })
@@ -155,7 +158,7 @@ export default async function ClientMembershipPage() {
             </Card>
           )}
 
-          {!isPastDue && needsCardSetup && switchToken && billingTarget && (
+          {!isPastDue && showCardSetup && switchToken && billingTarget && (
             <Card style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
                 Confirm your card for automatic renewals

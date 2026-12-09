@@ -9,7 +9,6 @@ import {
   FITNESS_CATEGORIES,
   membershipCycle,
   nextBillingFor,
-  usagePeriod,
 } from "./membershipsModel";
 
 // Rolls forward to the first billing date on or after today.
@@ -58,8 +57,8 @@ assert.equal(addInterval("2026-06-01", "day", 10), "2026-06-11");
 assert.equal(addInterval("2026-02-27", "day", 3), "2026-03-02");
 assert.equal(addInterval("2026-06-10", "day", -5), "2026-06-05");
 assert.equal(currentBillingDate("2026-06-01", "day", 14, "2026-06-20"), "2026-06-29");
-assert.deepEqual(usagePeriod("2026-06-01", "day", 7, "2026-06-10"), { start: "2026-06-08", end: "2026-06-15" });
-assert.deepEqual(usagePeriod("2026-01-10", "week", 1, "2026-01-17"), { start: "2026-01-17", end: "2026-01-24" });
+assert.deepEqual(anchoredUsagePeriod("2026-06-01", null, "day", 7, "2026-06-10"), { start: "2026-06-08", end: "2026-06-15" });
+assert.deepEqual(anchoredUsagePeriod("2026-01-10", null, "week", 1, "2026-01-17"), { start: "2026-01-17", end: "2026-01-24" });
 
 // Frozen memberships return their stored resume billing date; ending memberships return null.
 assert.equal(

@@ -19,6 +19,10 @@ import {
   type MembershipStatusUpdateOpts,
   type PurchasedDetail,
 } from "@/lib/memberships";
+import {
+  evaluateSwitchEmailEligibility,
+  isEligibleForSwitchEmail,
+} from "@/lib/memberships/standing";
 import { formatEur } from "@/lib/offers/model";
 import { logActivity } from "@/lib/queries";
 import type { MembershipStatus } from "@/lib/statusDates";
@@ -159,10 +163,6 @@ function formatLongDate(iso: string | null): string | null {
   });
 }
 
-function isMigratedToStripe(d: { stripeSubscriptionId: string | null; stripeStatus: string | null }): boolean {
-  return Boolean(d.stripeSubscriptionId && (d.stripeStatus === "active" || d.stripeStatus === "trialing"));
-}
-
 export async function createMembershipSwitchLinkAction(
   clientMembershipId: number,
 ): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
@@ -263,11 +263,15 @@ export async function emailMembershipSwitchLinkAction(
 
   const detail = getPurchasedMembership(cmid.data);
   if (!detail) return { ok: false, error: "Membership not found." };
-  if (detail.status !== "active" && detail.status !== "frozen") {
-    return { ok: false, error: "Only active or frozen memberships can receive a card-setup email." };
-  }
-  if (isMigratedToStripe(detail)) {
-    return { ok: false, error: "This membership is already on Stripe automatic billing." };
+  const eligibility = evaluateSwitchEmailEligibility(detail);
+  if (!eligibility.eligible) {
+    if (eligibility.reason === "inactive_status") {
+      return { ok: false, error: "Only active or frozen memberships can receive a card-setup email." };
+    }
+    if (eligibility.reason === "already_on_stripe") {
+      return { ok: false, error: "This membership is already on Stripe automatic billing." };
+    }
+    return { ok: false, error: "This member does not have an email address on file." };
   }
 
   const profile = getBusinessProfile();
@@ -311,12 +315,7 @@ export async function sendBulkMembershipSwitchEmailsAction(
 
   for (const id of uniqueIds) {
     const detail = getPurchasedMembership(id);
-    if (
-      !detail ||
-      (detail.status !== "active" && detail.status !== "frozen") ||
-      Boolean(detail.stripeSubscriptionId) ||
-      !(detail.clientEmail ?? "").trim()
-    ) {
+    if (!detail || !isEligibleForSwitchEmail(detail)) {
       skipped++;
       continue;
     }

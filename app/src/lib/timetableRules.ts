@@ -1,23 +1,19 @@
 import "server-only";
 
-import { and, desc, eq, gte, inArray, lt, ne } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 
 import { dublinToday } from "@/lib/billing/dates";
 import { db } from "@/lib/db";
 import {
-  classSessions,
-  clientMemberships,
-  membershipPlans,
   packagePlans,
   sessionBookings,
   settings,
 } from "@/lib/db/schema";
 import {
-  addInterval,
-  anchoredUsagePeriod,
-  membershipCycle,
-  type Interval,
-} from "@/lib/membershipsModel";
+  countCreditBookingsInPeriod,
+  resolveClientStanding,
+  resolveMembershipUsage,
+} from "@/lib/memberships/standing";
 import { loadLedger } from "@/lib/sessionPackages";
 import { memberCanSeeClass } from "@/lib/timetableModel";
 import {
@@ -83,23 +79,6 @@ export type BookingEligibilityResult =
       error: string;
     };
 
-function countCreditBookingsInWindow(clientId: number, startDate: string, endDate: string): number {
-  return db
-    .select({ id: sessionBookings.id })
-    .from(sessionBookings)
-    .innerJoin(classSessions, eq(classSessions.id, sessionBookings.sessionId))
-    .where(
-      and(
-        eq(sessionBookings.clientId, clientId),
-        ne(sessionBookings.status, "cancelled"),
-        eq(classSessions.requiresCredit, true),
-        gte(classSessions.date, startDate),
-        lt(classSessions.date, endDate),
-      ),
-    )
-    .all().length;
-}
-
 export function clientBookingEligibility(
   clientId: number,
   session: EligibilitySession | null | undefined,
@@ -131,38 +110,9 @@ export function clientBookingEligibility(
   const today = dublinToday(new Date(nowMs));
 
   // 1. Check memberships (active, ending covering session.date, frozen).
-  const memberRows = db
-    .select()
-    .from(clientMemberships)
-    .where(
-      and(
-        eq(clientMemberships.clientId, clientId),
-        inArray(clientMemberships.status, ["active", "ending", "frozen"]),
-      ),
-    )
-    .orderBy(desc(clientMemberships.id))
-    .all();
-
-  const planIds = [...new Set(memberRows.flatMap((m) => (m.membershipId ? [m.membershipId] : [])))];
-  const planMap = new Map(
-    (planIds.length
-      ? db.select().from(membershipPlans).where(inArray(membershipPlans.id, planIds)).all()
-      : []
-    ).map((p) => [p.id, p]),
-  );
-
-  const eligibleMemberships = memberRows
-    .filter(
-      (m) =>
-        (m.status === "active" && m.startDate <= session.date) ||
-        (m.status === "ending" && m.startDate <= session.date && (!m.endDate || m.endDate >= session.date)),
-    )
-    .sort((a, b) => {
-      const rank = (s: string) => (s === "active" ? 0 : 1);
-      return rank(a.status) - rank(b.status) || b.id - a.id;
-    });
-
-  const hasFrozenMembership = memberRows.some((m) => m.status === "frozen");
+  const standing = resolveClientStanding(clientId, session.date);
+  const eligibleMemberships = standing.bookable;
+  const hasFrozenMembership = standing.hasFrozen;
 
   // 2. Check active gym session packages covering session.date.
   const { rows: pkgRows, use: pkgUse } = loadLedger(clientId, db, today);
@@ -212,8 +162,7 @@ export function clientBookingEligibility(
 
   // 3. Check booking window & cutoff (with any priority booking lead time).
   let priorityExtraMinutes = 0;
-  for (const cm of eligibleMemberships) {
-    const plan = cm.membershipId ? planMap.get(cm.membershipId) : undefined;
+  for (const { plan } of eligibleMemberships) {
     if (plan?.priorityBooking) {
       priorityExtraMinutes = Math.max(
         priorityExtraMinutes,
@@ -252,41 +201,17 @@ export function clientBookingEligibility(
   // 5. Credit cap enforcement for credit-bearing classes.
   if (eligibleMemberships.length > 0) {
     let primaryLimit: number | null = null;
-    for (const cm of eligibleMemberships) {
-      const plan = cm.membershipId ? planMap.get(cm.membershipId) : undefined;
-      if (!plan || plan.unlimitedSessions) {
+    for (const { row: cm, plan } of eligibleMemberships) {
+      const usage = resolveMembershipUsage(cm, plan, session.date);
+      if (usage.unlimitedSessions) {
         return { ok: true, alreadyBooked: false, source: "membership" };
       }
 
-      const billingCycle = membershipCycle(cm, plan);
-      const effCycle =
-        plan.syncUsageInterval === false && plan.usageInterval && plan.usageCount
-          ? { billingInterval: plan.usageInterval, billingCount: plan.usageCount }
-          : billingCycle;
-
-      let windowStart: string;
-      let windowEnd: string;
-      if (effCycle) {
-        ({ start: windowStart, end: windowEnd } = anchoredUsagePeriod(
-          cm.startDate,
-          plan.syncUsageInterval === false ? null : cm.nextBillingDate,
-          effCycle.billingInterval,
-          effCycle.billingCount,
-          session.date,
-        ));
-      } else {
-        const fallbackInterval: Interval = "week";
-        const fallbackCount = 4;
-        windowEnd = cm.nextBillingDate ?? addInterval(cm.startDate, fallbackInterval, fallbackCount);
-        const rawStart = addInterval(windowEnd, fallbackInterval, -fallbackCount);
-        windowStart = rawStart < cm.startDate ? cm.startDate : rawStart;
-      }
-
-      const used = countCreditBookingsInWindow(clientId, windowStart, windowEnd);
-      if (used < plan.sessionsQuantity) {
+      const used = countCreditBookingsInPeriod(clientId, usage.periodStart, usage.periodEnd);
+      if (used < usage.sessionsQuantity) {
         return { ok: true, alreadyBooked: false, source: "membership" };
       }
-      if (primaryLimit === null) primaryLimit = plan.sessionsQuantity;
+      if (primaryLimit === null) primaryLimit = usage.sessionsQuantity;
     }
 
     if (eligiblePackages.length > 0) {

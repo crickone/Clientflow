@@ -1,5 +1,6 @@
 import { requireClientPage } from "@/lib/clientAuth";
 import { clientMembership, clientWeek } from "@/lib/clientApp";
+import { isBookableStatus } from "@/lib/memberships/standing";
 import { listClientGymPackages } from "@/lib/sessionPackages";
 import { addDaysIso, todayIso } from "@/lib/timetable";
 import { TimetableClient } from "@/components/clientapp/TimetableClient";
@@ -18,7 +19,7 @@ export default async function ClientTimetablePage(props: { searchParams: Promise
   const activePackages = listClientGymPackages(clientId).filter(
     (p) => p.status === "active" && (p.unlimitedSessions || p.sessionsUsed < p.sessionsTotal),
   );
-  const hasBookableMembership = m !== null && (m.status === "active" || m.status === "ending");
+  const hasBookableMembership = m !== null && isBookableStatus(m.status);
   const hasBookablePackage = activePackages.length > 0;
   const canBook = hasBookableMembership || hasBookablePackage;
   const frozenBlocked = !canBook && m?.status === "frozen";
