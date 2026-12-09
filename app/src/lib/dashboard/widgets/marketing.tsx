@@ -5,11 +5,9 @@ import { kpi } from "@/components/dashboard/views/kpi";
 import { RowList } from "@/components/dashboard/views/RowList";
 import { SeriesChart } from "@/components/dashboard/views/SeriesChart";
 import { TableView } from "@/components/dashboard/views/TableView";
-import { campaignPageViews } from "@/lib/campaigns/panelMetrics";
 import { formatEur } from "@/lib/utils";
 import { blendedTotals, cacCents, roasRatio, sourceLabel } from "../metrics/marketing";
 import {
-  campaignLandingViewsAllTime,
   campaignLandingViewsIn,
   campaignLeadCountsIn,
   campaignsByStatus,
@@ -77,13 +75,12 @@ export const MARKETING_WIDGETS = {
     href: "/marketing/campaigns",
     async load(ctx) {
       return (await scores(ctx)).map(({ campaign: c, score: s }) => {
-        const views = campaignPageViews({ tracked: campaignLandingViewsAllTime(c), legacy: c.landingViews });
-        const conv = pct(s.converts, views);
+        const conv = pct(s.converts, s.landingViews);
         return {
           id: c.id,
           Campaign: c.name,
           Status: c.status === "active" ? "Active" : "Complete",
-          Views: views,
+          Views: s.landingViews,
           Leads: s.leads,
           Customers: s.converts,
           Conversion: conv === null ? null : `${conv}%`,

@@ -12,7 +12,7 @@ import { pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
 import { normalizePhone } from "@/lib/whatsapp/phone";
 import { campaignLeadCount, campaignMoney, campaignWindow, convertMrrCents, offlineConvertIds, type ConvertPayment } from "./campaignMoney";
 import { computeCampaignScoreboard, type Scoreboard } from "./scoreboard";
-import { campaignAdSpend } from "./metaSpend";
+import { campaignAdSpend, type CampaignAdSpend } from "./metaSpend";
 import {
   adSpecsTargetVouchers,
   countAnonymousVoucherBuyers,
@@ -134,7 +134,11 @@ export function campaignLeadScope(campaign: Pick<Campaign, "id" | "name">): SQL 
  * Never throws: if the revenue side fails, the lead count is kept and the
  * money figures are zero.
  */
-export async function gatherCampaignRevenue(campaign: CampaignRef, nowMs = Date.now()): Promise<CampaignRevenue> {
+export async function gatherCampaignRevenue(
+  campaign: CampaignRef,
+  nowMs = Date.now(),
+  usesVoucherStore?: boolean,
+): Promise<CampaignRevenue> {
   // Kept outside the try so a failure on the revenue side still reports the lead count.
   let leadCount = 0;
   try {
@@ -166,7 +170,7 @@ export async function gatherCampaignRevenue(campaign: CampaignRef, nowMs = Date.
     // Campaigns whose linked Meta ads drive straight to the online voucher
     // store (`/vouchers`) sell through `voucher_orders`, not `offer_orders`.
     let anonymousVoucherBuyerCount = 0;
-    if (campaignUsesVoucherStore(campaign.id)) {
+    if (usesVoucherStore ?? campaignUsesVoucherStore(campaign.id)) {
       const vWindow = voucherAttributionWindow(campaign, nowMs);
       const paidVoucherRows = filterVoucherOrdersInWindow(
         db
@@ -275,9 +279,14 @@ export async function gatherCampaignRevenue(campaign: CampaignRef, nowMs = Date.
 export async function getCampaignScoreboard(
   campaign: CampaignRef & Pick<Campaign, "slug" | "adSpendCents">,
   aiBuildCents: number,
+  opts?: {
+    nowMs?: number;
+    adSpendFetcher?: (c: Pick<Campaign, "slug" | "adSpendCents">) => Promise<CampaignAdSpend>;
+  },
 ): Promise<Scoreboard> {
   // Ad spend = what Meta says the campaign's ads spent + any other spend typed in by hand.
-  const [rev, spend] = await Promise.all([gatherCampaignRevenue(campaign), campaignAdSpend(campaign)]);
+  const fetchSpend = opts?.adSpendFetcher ?? campaignAdSpend;
+  const [rev, spend] = await Promise.all([gatherCampaignRevenue(campaign, opts?.nowMs), fetchSpend(campaign)]);
   return computeCampaignScoreboard({
     leads: rev.leads,
     sales: rev.sales,

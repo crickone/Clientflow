@@ -1,12 +1,14 @@
 import "server-only";
 
-import { and, eq, gte, isNotNull, lt, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, gte, isNotNull, lt, lte, notInArray, sql, type SQL } from "drizzle-orm";
 
 import { campaignLeadCount, isSale, type CampaignLeadRow } from "@/lib/campaigns/campaignMoney";
 import { listCampaigns } from "@/lib/campaigns/store";
-import { campaignLeadScope, campaignUsesVoucherStore, getCampaignScoreboard, type CampaignRef } from "@/lib/campaigns/scoreboardData";
-import { voucherAttributionWindow } from "@/lib/campaigns/voucherAttribution";
-import type { Scoreboard } from "@/lib/campaigns/scoreboard";
+import {
+  campaignLeadScope,
+  getCampaignResultsBatch,
+  type CampaignResults,
+} from "@/lib/campaigns/results";
 import { db, schema } from "@/lib/db";
 import type { Campaign } from "@/lib/db/schema";
 import { listCampaignOrders } from "@/lib/offers/store";
@@ -141,96 +143,26 @@ export function campaignLeadsByLabelIn(fromMs: number, toMs: number): { label: s
   return [...out].map(([label, value]) => ({ label, value }));
 }
 
-export type ScoredCampaign = { campaign: CampaignRow; score: Scoreboard };
+export type ScoredCampaign = { campaign: CampaignRow; score: CampaignResults };
 
 /**
- * Active and complete campaigns with their all-time scoreboard. The AI build
- * cost is not part of any dashboard figure (CAC and ROAS use ad spend and
- * revenue only), so it is passed as 0 rather than estimated per campaign.
+ * Active and complete campaigns with their all-time performance snapshot. The
+ * AI build cost is not part of any dashboard figure (CAC and ROAS use ad spend
+ * and revenue only), so it is passed as 0 rather than estimated per campaign.
  */
 export async function scoredCampaigns(): Promise<ScoredCampaign[]> {
   const set = listCampaigns().filter((c) => c.status === "active" || c.status === "complete");
-  return Promise.all(set.map(async (c) => ({ campaign: c, score: await getCampaignScoreboard(c, 0) })));
+  const batch = await getCampaignResultsBatch(set, { aiBuildCents: 0 });
+  return batch.map(({ campaign, results }) => ({ campaign, score: results }));
 }
 
-/** Tracker rows for a campaign slug's landing page (production host path or dev mount path). */
-const landingPath = (slug: string) =>
-  or(eq(schema.sitePageViewsDaily.path, `/c/${slug}`), sql`${schema.sitePageViewsDaily.path} LIKE ${`/site/%/c/${slug}`}`);
-
-const sumViews = (where: SQL | undefined): number =>
-  Number(
-    db
-      .select({ n: sql<number>`coalesce(sum(${schema.sitePageViewsDaily.views}), 0)` })
-      .from(schema.sitePageViewsDaily)
-      .where(where)
-      .get()?.n ?? 0,
-  );
-
-/** Landing-page views in range for a campaign slug (bot-filtered site tracker). */
-export function landingViewsIn(slug: string, fromMs: number, toMs: number): number {
-  const { from, to } = dayRange(fromMs, toMs);
-  return sumViews(and(gte(schema.sitePageViewsDaily.day, from), lte(schema.sitePageViewsDaily.day, to), landingPath(slug)));
-}
-
-/** Every landing-page view the bot-filtered site tracker has counted for a campaign slug. */
-export function landingViewsAllTime(slug: string): number {
-  return sumViews(landingPath(slug));
-}
-
-const voucherStorePath = () =>
-  or(eq(schema.sitePageViewsDaily.path, "/vouchers"), sql`${schema.sitePageViewsDaily.path} LIKE '/site/%/vouchers'`);
-
-/**
- * Tracked page views for a campaign in [fromMs, toMs): its `/c/<slug>` landing
- * page, plus `/vouchers` store views inside the intersection of [fromMs, toMs)
- * and the campaign's flight window whenever its linked Meta ads target `/vouchers`.
- */
-export function campaignLandingViewsIn(
-  campaign: CampaignRef & { slug: string },
-  fromMs: number,
-  toMs: number,
-): number {
-  let views = landingViewsIn(campaign.slug, fromMs, toMs);
-  if (campaignUsesVoucherStore(campaign.id)) {
-    const { from, to } = dayRange(fromMs, toMs);
-    const { startIso, endIso } = voucherAttributionWindow(campaign, toMs);
-    const winFrom = from > startIso ? from : startIso;
-    const winTo = to < endIso ? to : endIso;
-    if (winFrom <= winTo) {
-      views += sumViews(
-        and(
-          gte(schema.sitePageViewsDaily.day, winFrom),
-          lte(schema.sitePageViewsDaily.day, winTo),
-          voucherStorePath(),
-        ),
-      );
-    }
-  }
-  return views;
-}
-
-/**
- * All tracked page views for a campaign: its `/c/<slug>` landing page, plus
- * `/vouchers` store views during its flight window whenever its linked Meta
- * ads send traffic straight to `/vouchers`.
- */
-export function campaignLandingViewsAllTime(
-  campaign: CampaignRef & { slug: string },
-  nowMs = Date.now(),
-): number {
-  let views = landingViewsAllTime(campaign.slug);
-  if (campaignUsesVoucherStore(campaign.id)) {
-    const { startIso, endIso } = voucherAttributionWindow(campaign, nowMs);
-    views += sumViews(
-      and(
-        gte(schema.sitePageViewsDaily.day, startIso),
-        lte(schema.sitePageViewsDaily.day, endIso),
-        voucherStorePath(),
-      ),
-    );
-  }
-  return views;
-}
+// Re-exported for dashboard widgets and marketingQueries tests; canonical
+// implementations live in @/lib/campaigns/results.
+export {
+  campaignLandingViewsIn,
+  landingViewsAllTime,
+  landingViewsIn,
+} from "@/lib/campaigns/results";
 
 /** Unique visitors summed across the tenant's sites, per series bucket. */
 export function visitorsSeries(fromMs: number, toMs: number): { labels: string[]; values: number[]; total: number } {

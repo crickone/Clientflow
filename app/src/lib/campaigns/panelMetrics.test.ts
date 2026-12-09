@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { campaignPageViews, computePanelMetrics } from "./panelMetrics";
+import { campaignPageViews, computeCampaignPerformance, computePanelMetrics } from "./panelMetrics";
 
 const base = { leads: 13, sales: 4, adSpendCents: 10000, upfrontCashCents: 18000, landingViews: 200 };
 
@@ -70,4 +70,33 @@ test("page views: a campaign from before the tracker (tracker 0, old counter > 0
 
 test("page views: nothing counted anywhere is 0", () => {
   assert.equal(campaignPageViews({ tracked: 0, legacy: 0 }), 0);
+});
+
+test("cfaRatioPct and roas share one source of truth (cfaRatioPct === roas * 100)", () => {
+  for (const upfrontCashCents of [0, 6000, 10000, 18000, 33333]) {
+    const perf = computeCampaignPerformance({
+      leads: 13,
+      sales: 4,
+      converts: 3,
+      adSpendCents: 13000,
+      aiBuildCents: 0,
+      upfrontCashCents,
+      mrrCents: 5000,
+      landingViews: 200,
+    });
+    assert.ok(perf.roas !== null);
+    assert.equal(perf.cfaRatioPct, perf.roas * 100);
+  }
+  const zeroSpend = computeCampaignPerformance({
+    leads: 13,
+    sales: 4,
+    converts: 3,
+    adSpendCents: 0,
+    aiBuildCents: 0,
+    upfrontCashCents: 18000,
+    mrrCents: 0,
+    landingViews: 200,
+  });
+  assert.equal(zeroSpend.roas, null);
+  assert.equal(zeroSpend.cfaRatioPct, null);
 });

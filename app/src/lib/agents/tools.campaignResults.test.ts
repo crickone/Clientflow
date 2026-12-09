@@ -1,9 +1,7 @@
 // Run: npm test -- src/lib/agents/tools.campaignResults.test.ts
 //
 // get_campaign_results gives Adonis the figures the campaign page shows, from
-// the same functions the page calls (getCampaignScoreboard, campaignAdSpend,
-// campaignPageViews + landingViewsAllTime, getCampaignEmailMetrics,
-// campaignFollowUpEmailsSent). Checked on a scratch tenant:
+// the canonical getCampaignResults module. Checked on a scratch tenant:
 //   1. it is a read tool: in TOOLS, dispatched by executeTool, not in
 //      WRITE_TOOLS, in a tool category and in Adonis's tool list;
 //   2. leads, sales, cash, ad spend (Meta + other), CAC, ROAS, page views and
@@ -45,12 +43,10 @@ function unfence(text: string) {
   const { getTenantDbById, runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
   const { db, schema } = requireLocal("../db") as typeof import("../db");
   const { eq } = requireLocal("drizzle-orm") as typeof import("drizzle-orm");
-  const { createCampaign, getCampaign, listAssets } = requireLocal("../campaigns/store") as typeof import("../campaigns/store");
+  const { createCampaign, getCampaign } = requireLocal("../campaigns/store") as typeof import("../campaigns/store");
   const { pipelineForCampaign } = requireLocal("../pipeline/pipelineRepo") as typeof import("../pipeline/pipelineRepo");
   const { resolveEntryStageId, resolveStageIdByRole } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
-  const { getCampaignScoreboard } = requireLocal("../campaigns/scoreboardData") as typeof import("../campaigns/scoreboardData");
-  const { campaignAdSpend } = requireLocal("../campaigns/metaSpend") as typeof import("../campaigns/metaSpend");
-  const { getCampaignEmailMetrics, campaignFollowUpEmailsSent } = requireLocal("../campaigns/emailMetrics") as typeof import("../campaigns/emailMetrics");
+  const { getCampaignResults } = requireLocal("../campaigns/results") as typeof import("../campaigns/results");
   const { TOOLS, WRITE_TOOLS, executeTool } = requireLocal("../assistant/tools") as typeof import("../assistant/tools");
   const { TOOL_CATEGORIES } = requireLocal("../assistant/tools") as typeof import("../assistant/tools");
   const { ORCHESTRATOR_SPECIALIST } = requireLocal("./specialists/orchestrator") as typeof import("./specialists/orchestrator");
@@ -109,32 +105,33 @@ function unfence(text: string) {
       db.insert(schema.emailEvents).values([{ campaignId: email.id, sendId: s1.id, event: "delivered" }, { campaignId: email.id, sendId: s1.id, event: "opened" }]).run();
       db.insert(schema.campaignAssets).values({ campaignId: c.id, kind: "email", title: "Announce", status: "approved", externalKind: "email_campaign", externalId: email.id }).run();
 
-      // What the campaign page computes, from the page's own functions.
+      // What the campaign page computes, from the single canonical results module.
       const campaign = getCampaign(c.id)!;
-      const [score, spend] = await Promise.all([getCampaignScoreboard(campaign, 0), campaignAdSpend(campaign)]);
-      const emailStats = getCampaignEmailMetrics(listAssets(c.id));
-      assert.ok(emailStats, "the seeded email has stats");
+      const expected = await getCampaignResults(campaign);
+      assert.ok(expected.email, "the seeded email has stats");
 
       // 2 + 3. The tool returns the same figures.
       const r = unfence((await executeTool("get_campaign_results", { campaignId: c.id }, ctx)).text);
       assert.equal(r.campaign.id, c.id);
-      assert.equal(r.leads, score.leads, "leads as the page shows them");
+      assert.equal(r.leads, expected.leads, "leads as the page shows them");
       assert.equal(r.leads, 2, "the Inbox-only DM row is not a lead");
-      assert.equal(r.sales, score.sales);
-      assert.equal(r.converts, score.converts);
-      assert.equal(r.cashCollectedEur, score.upfrontCashCents / 100, "cash collected as the page shows it");
+      assert.equal(r.sales, expected.sales);
+      assert.equal(r.converts, expected.converts);
+      assert.equal(r.cashCollectedEur, expected.upfrontCashCents / 100, "cash collected as the page shows it");
       assert.equal(r.cashCollectedEur, 60);
-      assert.equal(r.mrrEur, score.mrrCents / 100, "MRR beside cash");
-      assert.equal(r.adSpend.totalEur, spend.totalCents / 100);
+      assert.equal(r.mrrEur, expected.mrrCents / 100, "MRR beside cash");
+      assert.equal(r.adSpend.totalEur, expected.spend.totalCents / 100);
       assert.equal(r.adSpend.otherEur, 40, "the hand-typed other spend");
       assert.equal(r.adSpend.metaEur, 0);
-      assert.equal(r.adSpend.metaNote, spend.metaNote, "why Meta spend could not be read");
-      assert.equal(r.cacEur, score.cacCents === null ? null : score.cacCents / 100);
-      assert.equal(r.roas, score.roas, "ROAS from the scoreboard");
+      assert.equal(r.adSpend.metaNote, expected.spend.metaNote, "why Meta spend could not be read");
+      assert.equal(r.cacEur, expected.cacCents === null ? null : expected.cacCents / 100);
+      assert.equal(r.roas, expected.roas, "ROAS from the scoreboard");
       assert.equal(r.roas, 60 / 40, "ROAS = cash collected / ad spend");
       assert.equal(r.pageViews, 25, "landing views from the site tracker");
-      assert.deepEqual(r.email, emailStats, "email stats from getCampaignEmailMetrics");
-      assert.equal(r.followUpEmailsSent, campaignFollowUpEmailsSent(campaign));
+      assert.equal(r.pageViews, expected.landingViews);
+      assert.deepEqual(r.email, expected.email, "email stats from getCampaignResults");
+      assert.equal(r.followUpEmailsSent, expected.followUpEmailsSent);
+      assert.equal(r.aiBuildCostEur, Math.round(expected.aiBuildCents) / 100);
 
       // 4. By name, and an unknown id.
       const byName = unfence((await executeTool("get_campaign_results", { name: "winter" }, ctx)).text);

@@ -28,11 +28,7 @@ import {
 } from "@/lib/campaigns/store";
 import type { AssetDef, AssetKind, Campaign, CampaignAsset } from "@/lib/campaigns/store";
 import { parseEmailBody, parseGooglePostBody, parseLandingBody, parseSocialBody } from "@/lib/campaigns/assetBody";
-import { getCampaignScoreboard } from "@/lib/campaigns/scoreboardData";
-import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
-import { campaignPageViews, computePanelMetrics } from "@/lib/campaigns/panelMetrics";
-import { campaignFollowUpEmailsSent, getCampaignEmailMetrics } from "@/lib/campaigns/emailMetrics";
-import { campaignLandingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
+import { getCampaignResults } from "@/lib/campaigns/results";
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 
@@ -355,12 +351,11 @@ const eur = (cents: number | null): number | null => (cents === null ? null : Ma
 
 /**
  * READ — a campaign's results, the figures its page (/marketing/campaigns/[id])
- * and the campaigns list show, from the same functions: getCampaignScoreboard
- * (leads, sales, converts, cash, MRR, CAC, ROAS = cash / ad spend),
- * campaignAdSpend (Meta + other), campaignPageViews over landingViewsAllTime,
- * getCampaignEmailMetrics and campaignFollowUpEmailsSent. Fenced as
- * untrusted content like the other read tools: the campaign name is typed
- * by people and metaNote can carry Meta's own error text.
+ * and the campaigns list show, from one canonical `getCampaignResults` call
+ * (leads, sales, converts, cash, MRR, Meta + other ad spend read once, CAC,
+ * ROAS = cash / ad spend, landing page views, email stats, follow-ups, build
+ * cost). Fenced as untrusted content like the other read tools: the campaign
+ * name is typed by people and metaNote can carry Meta's own error text.
  */
 export async function getCampaignResultsTool(_ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
   const resolved = resolveCampaignId(input);
@@ -368,44 +363,34 @@ export async function getCampaignResultsTool(_ctx: ToolContext, input: Record<st
   const campaign = getCampaign(resolved);
   if (!campaign) return { text: JSON.stringify({ error: `No campaign with id ${resolved}.` }) };
 
-  const assets = listAssets(campaign.id);
-  const buildCents = estimateCampaignTotalCents(assets, await getCampaignBuildModel());
-  const [score, spend] = await Promise.all([getCampaignScoreboard(campaign, buildCents), campaignAdSpend(campaign)]);
-  const pageViews = campaignPageViews({ tracked: campaignLandingViewsAllTime(campaign), legacy: campaign.landingViews });
-  const derived = computePanelMetrics({
-    leads: score.leads,
-    sales: score.sales,
-    adSpendCents: score.adSpendCents,
-    upfrontCashCents: score.upfrontCashCents,
-    landingViews: pageViews,
-  });
+  const r = await getCampaignResults(campaign);
 
   return {
     text: fenceUntrusted(JSON.stringify({
       campaign: { id: campaign.id, name: campaign.name, status: campaign.status, startsOn: campaign.startsOn, endsOn: campaign.endsOn },
-      pageViews,
-      leads: score.leads,
-      sales: score.sales,
-      converts: score.converts,
-      conversionRatePct: score.conversionRatePct,
-      cashCollectedEur: eur(score.upfrontCashCents),
-      mrrEur: eur(score.mrrCents),
+      pageViews: r.landingViews,
+      leads: r.leads,
+      sales: r.sales,
+      converts: r.converts,
+      conversionRatePct: r.conversionRatePct,
+      cashCollectedEur: eur(r.upfrontCashCents),
+      mrrEur: eur(r.mrrCents),
       adSpend: {
-        totalEur: eur(spend.totalCents),
-        metaEur: eur(spend.metaCents),
-        metaAds: spend.metaAds,
-        otherEur: eur(spend.otherCents),
-        metaNote: spend.metaNote,
+        totalEur: eur(r.spend.totalCents),
+        metaEur: eur(r.spend.metaCents),
+        metaAds: r.spend.metaAds,
+        otherEur: eur(r.spend.otherCents),
+        metaNote: r.spend.metaNote,
       },
-      cacEur: eur(score.cacCents),
-      roas: score.roas,
-      paidForItself: score.cfaCovered,
-      costPerLeadEur: eur(derived.costPerLeadCents),
-      revenuePerSaleEur: eur(derived.revenuePerSaleCents),
-      viewToLeadPct: derived.viewToLeadPct,
-      email: getCampaignEmailMetrics(assets),
-      followUpEmailsSent: campaignFollowUpEmailsSent(campaign),
-      aiBuildCostEur: eur(buildCents),
+      cacEur: eur(r.cacCents),
+      roas: r.roas,
+      paidForItself: r.cfaCovered,
+      costPerLeadEur: eur(r.costPerLeadCents),
+      revenuePerSaleEur: eur(r.revenuePerSaleCents),
+      viewToLeadPct: r.viewToLeadPct,
+      email: r.email,
+      followUpEmailsSent: r.followUpEmailsSent,
+      aiBuildCostEur: eur(r.aiBuildCents),
       notes:
         "ROAS = cash collected / ad spend; null when there is no ad spend. MRR is shown beside cash and never added in. " +
         "Sales are paid offer orders plus won leads with no order. email is null until a campaign email has been sent.",

@@ -19,10 +19,7 @@ import {
 import type { CampaignAsset } from "@/lib/campaigns/store";
 import { getCampaignBuildModel, campaignModelLabel } from "@/lib/campaigns/buildModel";
 import { estimateCampaignTotalCents, formatCentsEur } from "@/lib/campaigns/costEstimate";
-import { campaignUsesVoucherStore, getCampaignScoreboard } from "@/lib/campaigns/scoreboardData";
-import { campaignPageViews } from "@/lib/campaigns/panelMetrics";
-import { campaignLandingViewsAllTime } from "@/lib/dashboard/metrics/marketingQueries";
-import { campaignAdSpend } from "@/lib/campaigns/metaSpend";
+import { getCampaignResults } from "@/lib/campaigns/results";
 import { getBlogPost } from "@/lib/blog/posts";
 import { isGenericBlogTitle, parseBlogDraft } from "@/lib/blog/blogModel";
 import { getSiteById, listSites } from "@/lib/cms/sites";
@@ -130,13 +127,12 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
   const modelLabel = campaignModelLabel(buildModel);
   const estimateCents = estimateCampaignTotalCents(assets, buildModel);
 
-  // Scoreboard (Campaign Engine Slice 5, Task 4) — CFA/CAC/ROAS for this
-  // campaign's OWN attributed leads/converts, against the ad spend recorded
-  // below. Passes estimateCents straight in as the scoreboard's aiBuildCents
-  // rather than letting getCampaignScoreboard recompute it, so the "AI build
-  // cost" figure shown in the scoreboard can never disagree with the "Est.
-  // build cost" line above — same model, same estimate, one call.
-  const [scoreboard, spend] = await Promise.all([getCampaignScoreboard(campaign, estimateCents), campaignAdSpend(campaign)]);
+  // Complete campaign performance snapshot in one call (single ad-spend read,
+  // revenue, landing views, and voucher-store detection). Passes the already-
+  // loaded assets and estimateCents so the "AI build cost" figure cannot
+  // disagree with the estimate line shown beside it.
+  const scoreboard = await getCampaignResults(campaign, { assets, aiBuildCents: estimateCents });
+  const { spend, usesVoucherStore } = scoreboard;
   // Gated on converts, not on roas/cfaCovered directly: gatherCampaignRevenue
   // reports upfrontCashCents=0 when there are no converts yet, so if
   // ad spend is already set the plain roas/cfaCovered math below would render
@@ -167,7 +163,6 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
   const tenantId = getCurrentMembership()!.tenant.id;
   const sites = await listSites();
   const repSite = sites.find((s) => s.status === "live") ?? sites[0] ?? null;
-  const usesVoucherStore = campaignUsesVoucherStore(campaign.id);
   const voucherStoreUrl = usesVoucherStore ? buildVoucherStoreUrl(sites) : null;
   const hasAnyLandingBody = assets.some((a) => a.kind === "landing_page" && a.body.trim().length > 0);
   const landingPreviewUrl = repSite && hasAnyLandingBody ? `/site/${repSite.slug}/c/${campaign.slug}?preview=1` : null;
@@ -805,7 +800,7 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
         </Card>
         <Card className="ch-kpi">
           <CardLabel>Page views</CardLabel>
-          <CardValue>{campaignPageViews({ tracked: campaignLandingViewsAllTime(campaign), legacy: campaign.landingViews })}</CardValue>
+          <CardValue>{scoreboard.landingViews}</CardValue>
         </Card>
         <Card className="ch-kpi">
           <CardLabel>Enquiries</CardLabel>
