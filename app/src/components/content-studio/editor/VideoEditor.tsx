@@ -23,10 +23,19 @@ import {
   parseVideoEditConfig,
   type VideoEditConfig,
 } from "@/lib/video/styleModel";
+import type { ProjectEditableFields } from "@/lib/video/aiEditModel";
+import { AiEditBar, type AiEditAppliedPayload } from "./AiEditBar";
 import { PreviewStage, type PreviewHandle } from "./PreviewStage";
 import { Timeline } from "./Timeline";
 import { Inspector } from "./Inspector";
 import type { BusinessProfileSummary, Selection } from "./types";
+
+interface UndoEntry {
+  timeline: TimelineDoc;
+  editConfig: VideoEditConfig;
+  fields?: ProjectEditableFields;
+  source?: "ai" | "manual";
+}
 
 interface Props {
   initialProject: VideoProject;
@@ -62,9 +71,7 @@ export function VideoEditor({
   const [transcript, setTranscript] = useState(initialTranscript);
   const [selection, setSelection] = useState<Selection>(null);
   const [playhead, setPlayhead] = useState(0);
-  const [undoStack, setUndoStack] = useState<
-    Array<{ timeline: TimelineDoc; editConfig: VideoEditConfig }>
-  >([]);
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -159,38 +166,150 @@ export function VideoEditor({
     editConfigSnapshotRef.current = editConfig;
   }, [editConfig]);
 
-  const applyChange = useCallback((next: TimelineDoc) => {
-    setUndoStack((s) => [
-      ...s.slice(-49),
-      {
-        timeline: timelineSnapshotRef.current,
-        editConfig: editConfigSnapshotRef.current,
-      },
-    ]);
-    setTimeline(next);
+  const projectFieldsRef = useRef<ProjectEditableFields>({
+    captionFont: initialProject.captionFont,
+    musicFilename: initialProject.musicFilename,
+    musicVolume: initialProject.musicVolume,
+    showIntroOutro: initialProject.showIntroOutro,
+    introDurationSec: initialProject.introDurationSec,
+  });
+  useEffect(() => {
+    projectFieldsRef.current = {
+      captionFont: project.captionFont,
+      musicFilename: project.musicFilename,
+      musicVolume: project.musicVolume,
+      showIntroOutro: project.showIntroOutro,
+      introDurationSec: project.introDurationSec,
+    };
+  }, [
+    project.captionFont,
+    project.musicFilename,
+    project.musicVolume,
+    project.showIntroOutro,
+    project.introDurationSec,
+  ]);
+
+  const undoStackRef = useRef<UndoEntry[]>([]);
+  useEffect(() => {
+    undoStackRef.current = undoStack;
+  }, [undoStack]);
+
+  const pushUndoEntry = useCallback((entry: UndoEntry) => {
+    const next = [...undoStackRef.current.slice(-49), entry];
+    undoStackRef.current = next;
+    setUndoStack(next);
   }, []);
 
-  const applyEditConfigChange = useCallback((next: VideoEditConfig) => {
-    setUndoStack((s) => [
-      ...s.slice(-49),
-      {
+  const applyChange = useCallback(
+    (next: TimelineDoc) => {
+      pushUndoEntry({
         timeline: timelineSnapshotRef.current,
         editConfig: editConfigSnapshotRef.current,
-      },
-    ]);
-    setEditConfig(next);
-  }, []);
+        source: "manual",
+      });
+      setTimeline(next);
+    },
+    [pushUndoEntry],
+  );
+
+  const applyEditConfigChange = useCallback(
+    (next: VideoEditConfig) => {
+      pushUndoEntry({
+        timeline: timelineSnapshotRef.current,
+        editConfig: editConfigSnapshotRef.current,
+        source: "manual",
+      });
+      setEditConfig(next);
+    },
+    [pushUndoEntry],
+  );
+
+  const onApplyAiEdit = useCallback(
+    (payload: AiEditAppliedPayload) => {
+      pushUndoEntry({
+        timeline: timelineSnapshotRef.current,
+        editConfig: editConfigSnapshotRef.current,
+        fields: { ...projectFieldsRef.current },
+        source: "ai",
+      });
+
+      savedTimelineRef.current = JSON.stringify(payload.timeline);
+      savedEditConfigRef.current = JSON.stringify(payload.editConfig);
+      setTimeline(payload.timeline);
+      setEditConfig(payload.editConfig);
+      setSelection(null);
+      setError(null);
+
+      const hasFields = Object.keys(payload.fieldsPatch).length > 0;
+      if (hasFields) {
+        setProject((p) => ({ ...p, ...payload.fieldsPatch }) as VideoProject);
+      }
+
+      fetch(API(projectId), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          timeline: payload.timeline,
+          editConfig: payload.editConfig,
+          ...payload.fieldsPatch,
+        }),
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d && !d.ok) setError(d.error ?? "Couldn't save AI edit.");
+        })
+        .catch(() => {});
+    },
+    [projectId, pushUndoEntry],
+  );
 
   const undo = useCallback(() => {
-    setUndoStack((s) => {
-      if (s.length === 0) return s;
-      const prev = s[s.length - 1];
-      setTimeline(prev.timeline);
-      setEditConfig(prev.editConfig);
-      return s.slice(0, -1);
-    });
+    const stack = undoStackRef.current;
+    if (stack.length === 0) return;
+    const prev = stack[stack.length - 1];
+    const nextStack = stack.slice(0, -1);
+    undoStackRef.current = nextStack;
+    setUndoStack(nextStack);
+
+    savedTimelineRef.current = JSON.stringify(prev.timeline);
+    savedEditConfigRef.current = JSON.stringify(prev.editConfig);
+    setTimeline(prev.timeline);
+    setEditConfig(prev.editConfig);
     setSelection(null);
-  }, []);
+
+    const restoredFields: Partial<ProjectEditableFields> = {};
+    if (prev.fields) {
+      const cur = projectFieldsRef.current;
+      if (prev.fields.captionFont !== cur.captionFont) {
+        restoredFields.captionFont = prev.fields.captionFont;
+      }
+      if (prev.fields.musicFilename !== cur.musicFilename) {
+        restoredFields.musicFilename = prev.fields.musicFilename;
+      }
+      if (prev.fields.musicVolume !== cur.musicVolume) {
+        restoredFields.musicVolume = prev.fields.musicVolume;
+      }
+      if (prev.fields.showIntroOutro !== cur.showIntroOutro) {
+        restoredFields.showIntroOutro = prev.fields.showIntroOutro;
+      }
+      if (prev.fields.introDurationSec !== cur.introDurationSec) {
+        restoredFields.introDurationSec = prev.fields.introDurationSec;
+      }
+      if (Object.keys(restoredFields).length > 0) {
+        setProject((p) => ({ ...p, ...restoredFields }) as VideoProject);
+      }
+    }
+
+    fetch(API(projectId), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        timeline: prev.timeline,
+        editConfig: prev.editConfig,
+        ...restoredFields,
+      }),
+    }).catch(() => {});
+  }, [projectId]);
 
   const onScrub = useCallback((sec: number) => {
     previewRef.current?.seekTo(sec);
@@ -460,6 +579,8 @@ export function VideoEditor({
   }, [projectId, flushTimeline, pollUntilIdle]);
 
   const rendering = ["transcribing", "planning", "rendering", "queued"].includes(project.status);
+  const canUndoAiEdit =
+    undoStack.length > 0 && undoStack[undoStack.length - 1]?.source === "ai";
   const usedBrollIds = new Set(timeline.brollInserts.map((b) => b.brollAssetId));
   const outputUrl =
     project.status === "rendered" && project.outputFilename
@@ -653,6 +774,18 @@ export function VideoEditor({
           <AlertTriangle size={15} /> {error}
         </div>
       )}
+
+      {/* conversational Ask AI to Edit bar */}
+      <AiEditBar
+        projectId={projectId}
+        timeline={timeline}
+        editConfig={editConfig}
+        assets={assets}
+        disabled={busy || rendering}
+        canUndoAiEdit={canUndoAiEdit}
+        onApplyEdit={onApplyAiEdit}
+        onUndoAiEdit={undo}
+      />
 
       {/* preview + inspector */}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(240px, 320px) 1fr", gap: 14, alignItems: "start" }}>
