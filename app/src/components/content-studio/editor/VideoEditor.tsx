@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Undo2, Download, AlertTriangle, Plus, RotateCw, RotateCcw, Loader2, X } from "lucide-react";
+import { toast } from "sonner";
+import { AiVideoTransformDialog, type V2vDialogTarget } from "./AiVideoTransformDialog";
 import { GenerateBrollDialog } from "./GenerateBrollDialog";
 
 import { Button } from "@/components/ui/Button";
@@ -78,6 +80,7 @@ export function VideoEditor({
   const [uploading, setUploading] = useState(false);
   const clipInputRef = useRef<HTMLInputElement | null>(null);
   const [musicTracks, setMusicTracks] = useState<Array<{ filename: string; label: string }>>([]);
+  const [v2vTarget, setV2vTarget] = useState<V2vDialogTarget | null>(null);
 
   const previewRef = useRef<PreviewHandle>(null);
   const mainAsset = assets.find((a) => a.kind === "main") ?? null;
@@ -454,6 +457,49 @@ export function VideoEditor({
     return () => clearInterval(t);
   }, [anyGenerating, refreshAssets]);
 
+  // Notify via toast when any generating AI B-roll or V2V clip finishes.
+  const prevGeneratingRef = useRef<Map<number, string>>(
+    new Map(
+      initialAssets
+        .filter((a) => a.genStatus === "generating")
+        .map((a) => [a.id, a.originalName]),
+    ),
+  );
+  useEffect(() => {
+    const prev = prevGeneratingRef.current;
+    if (prev.size > 0) {
+      for (const a of assets) {
+        if (!prev.has(a.id)) continue;
+        if (a.genStatus === "ready") {
+          toast.success(`${a.originalName} is ready in your B-roll tray.`);
+        } else if (a.genStatus === "failed") {
+          toast.error(
+            `${a.originalName} failed: ${a.genError || "generation error"}`,
+          );
+        }
+      }
+    }
+    prevGeneratingRef.current = new Map(
+      assets
+        .filter((a) => a.genStatus === "generating")
+        .map((a) => [a.id, a.originalName]),
+    );
+  }, [assets]);
+
+  const onOpenV2vSuggestion = useCallback(
+    (s: { assetId: number; prompt: string }) => {
+      const targetAsset = assets.find((a) => a.id === s.assetId) ?? null;
+      const dur = targetAsset?.durationSeconds ?? 5;
+      setV2vTarget({
+        assetId: s.assetId,
+        startSec: 0,
+        endSec: Number(Math.min(dur > 0 ? dur : 5, 5).toFixed(1)),
+        prompt: s.prompt,
+      });
+    },
+    [assets],
+  );
+
   const onRecaption = useCallback(async () => {
     setBusy(true);
     setError(null);
@@ -785,6 +831,21 @@ export function VideoEditor({
         canUndoAiEdit={canUndoAiEdit}
         onApplyEdit={onApplyAiEdit}
         onUndoAiEdit={undo}
+        onOpenV2vSuggestion={onOpenV2vSuggestion}
+      />
+
+      {/* non-destructive AI Video-to-Video transform dialog */}
+      <AiVideoTransformDialog
+        projectId={projectId}
+        assets={assets}
+        target={v2vTarget}
+        onClose={() => setV2vTarget(null)}
+        onQueued={({ sourceName }) => {
+          toast.info(
+            `Transforming ${sourceName} — the new clip will appear in your B-roll tray when ready.`,
+          );
+          void refreshAssets();
+        }}
       />
 
       {/* preview + inspector */}
@@ -813,6 +874,7 @@ export function VideoEditor({
           selection={selection}
           timeline={timeline}
           transcript={transcript}
+          mainAsset={mainAsset}
           brollAssets={brollAssets}
           fields={{
             captionFont: project.captionFont,
@@ -835,6 +897,7 @@ export function VideoEditor({
           onRecaption={onRecaption}
           onResuggestBroll={onResuggestBroll}
           onExport={onExport}
+          onOpenV2v={setV2vTarget}
         />
       </div>
 

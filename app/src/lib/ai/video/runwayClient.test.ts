@@ -10,7 +10,15 @@
 // immediately, not hang and then report a misleading timeout.
 import assert from "node:assert/strict";
 
-import { runwayGenerateVideo, runwayCostCents, runwayRatio, RUNWAY_MODEL_ID } from "./runwayClient";
+import {
+  runwayEditVideo,
+  runwayGenerateVideo,
+  runwayCostCents,
+  runwayRatio,
+  runwayV2vCostCents,
+  RUNWAY_MODEL_ID,
+  RUNWAY_V2V_MODEL_ID,
+} from "./runwayClient";
 
 let passed = 0;
 function ok(name: string, cond: boolean) {
@@ -37,7 +45,7 @@ function strictRunway(opts: { runsBeforeDone?: number; fail?: string } = {}) {
       if (h.get("Authorization") !== "Bearer test-key") return json({ error: "unauthorized" }, 401);
       if (h.get("X-Runway-Version") !== "2024-11-06") return json({ error: "bad version" }, 400);
     }
-    if (url.endsWith("/image_to_video")) {
+    if (url.endsWith("/image_to_video") || url.endsWith("/video_to_video")) {
       seen.body = String(init?.body ?? "");
       return json({ id: "task-1" });
     }
@@ -126,6 +134,73 @@ function strictRunway(opts: { runsBeforeDone?: number; fail?: string } = {}) {
   assert.strictEqual(runwayCostCents(10), 50, "10s costs 50c");
   passed++;
   ok("model id is namespaced to the provider", RUNWAY_MODEL_ID.startsWith("runway:"));
+
+  // ── Gen-4 Aleph Video-to-Video happy path ────────────────────────────────
+  {
+    const { fetchImpl, seen } = strictRunway({ runsBeforeDone: 2 });
+    const bytes = await runwayEditVideo(
+      {
+        videoUri: "https://app.adonisagent.ie/api/social/video/signed-v2v",
+        prompt: "relight with warm golden hour sun",
+        aspectRatio: "9:16",
+        referenceImageDataUris: [
+          "data:image/jpeg;base64,AA==",
+          "data:image/jpeg;base64,BB==",
+        ],
+      },
+      fetchImpl,
+      noWait,
+    );
+    ok("Gen-4 Aleph returns downloaded mp4 bytes", bytes.length === 3);
+    const body = JSON.parse(seen.body ?? "{}") as {
+      model: string;
+      videoUri: string;
+      promptText: string;
+      ratio: string;
+      references?: Array<{ type: string; uri: string }>;
+    };
+    ok("Gen-4 Aleph uses gen4_aleph model", body.model === "gen4_aleph");
+    ok("Gen-4 Aleph sends videoUri", body.videoUri === "https://app.adonisagent.ie/api/social/video/signed-v2v");
+    ok("Gen-4 Aleph sends promptText", body.promptText === "relight with warm golden hour sun");
+    ok("Gen-4 Aleph maps ratio cleanly", body.ratio === "720:1280");
+    ok(
+      "Gen-4 Aleph formats image references",
+      Array.isArray(body.references) &&
+        body.references.length === 2 &&
+        body.references[0].type === "image" &&
+        body.references[0].uri === "data:image/jpeg;base64,AA==",
+    );
+  }
+
+  // ── Gen-4 Aleph FAILED task surfaces Runway's reason ─────────────────────
+  {
+    const { fetchImpl } = strictRunway({ fail: "unsupported video codec" });
+    let message = "";
+    try {
+      await runwayEditVideo(
+        {
+          videoUri: "https://app.adonisagent.ie/api/social/video/signed-v2v",
+          prompt: "clean up background",
+          aspectRatio: "1:1",
+        },
+        fetchImpl,
+        noWait,
+      );
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    }
+    ok("Gen-4 Aleph failed task surfaces Runway's reason", message.includes("unsupported video codec"));
+    ok("Gen-4 Aleph failure does not masquerade as timeout", !message.includes("timed out"));
+  }
+
+  // ── Gen-4 Aleph V2V cost + model id ──────────────────────────────────────
+  assert.strictEqual(runwayV2vCostCents(4), 75, "<=5s Gen-4 Aleph costs 75c");
+  passed++;
+  assert.strictEqual(runwayV2vCostCents(5), 75, "5s Gen-4 Aleph costs 75c");
+  passed++;
+  assert.strictEqual(runwayV2vCostCents(7.5), 150, ">5s Gen-4 Aleph costs 150c");
+  passed++;
+  ok("V2V model id is runway:gen4_aleph-v2v", RUNWAY_V2V_MODEL_ID === "runway:gen4_aleph-v2v");
 
   console.log(`runwayClient.test.ts: all ${passed} assertions passed`);
 })().catch((err) => {

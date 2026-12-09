@@ -11,6 +11,7 @@ import {
   Sliders,
   Volume2,
   Layers,
+  Wand2,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
@@ -25,6 +26,7 @@ import {
   normalizeHexColor,
   type VideoEditConfig,
 } from "@/lib/video/styleModel";
+import type { V2vDialogTarget } from "./AiVideoTransformDialog";
 import type { BusinessProfileSummary, Selection } from "./types";
 
 interface ProjectFields {
@@ -40,6 +42,7 @@ interface Props {
   selection: Selection;
   timeline: TimelineDoc;
   transcript: Transcript;
+  mainAsset?: VideoAsset | null;
   brollAssets: VideoAsset[];
   fields: ProjectFields;
   editConfig: VideoEditConfig;
@@ -56,6 +59,7 @@ interface Props {
   onRecaption: () => void;
   onResuggestBroll: (autoStoryCut?: boolean) => void;
   onExport: () => void;
+  onOpenV2v?: (target: V2vDialogTarget) => void;
 }
 
 const labelStyle: React.CSSProperties = {
@@ -132,8 +136,10 @@ function PanelHint({ children }: { children: React.ReactNode }) {
 function SegmentPanel({
   timeline,
   index,
+  mainAsset,
   onChange,
   onSelect,
+  onOpenV2v,
 }: Props & { index: number }) {
   const seg = timeline.mainSegments[index];
   if (!seg) return null;
@@ -153,6 +159,20 @@ function SegmentPanel({
         <br />
         Length: {len.toFixed(1)}s
       </div>
+      {mainAsset && onOpenV2v && (
+        <Button
+          variant="outline"
+          onClick={() =>
+            onOpenV2v({
+              assetId: mainAsset.id,
+              startSec: seg.sourceStart,
+              endSec: Math.min(seg.sourceEnd, seg.sourceStart + 10),
+            })
+          }
+        >
+          <Wand2 size={13} /> AI Transform Clip
+        </Button>
+      )}
       <div style={{ display: "flex", gap: 8 }}>
         <Button
           variant="outline"
@@ -192,6 +212,7 @@ function BrollPanel({
   brollAssets,
   onChange,
   onSelect,
+  onOpenV2v,
 }: Props & { index: number }) {
   const insert = timeline.brollInserts[index];
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -264,6 +285,23 @@ function BrollPanel({
             }}
           />
         </div>
+      )}
+      {asset && onOpenV2v && (
+        <Button
+          variant="outline"
+          onClick={() =>
+            onOpenV2v({
+              assetId: asset.id,
+              startSec: brollStart,
+              endSec: Math.min(
+                srcDur > 0 ? srcDur : brollStart + Math.max(2, len),
+                brollStart + Math.min(10, Math.max(2, len)),
+              ),
+            })
+          }
+        >
+          <Wand2 size={13} /> AI Transform Clip
+        </Button>
       )}
       <button
         type="button"

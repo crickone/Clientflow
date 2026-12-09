@@ -1,38 +1,54 @@
 import "server-only";
 
+import { falErrorMessage } from "@/lib/ai/falErrors";
+
 /**
- * The ONLY file that talks to fal.ai for VIDEO — the sibling of
+ * The ONLY file that talks to fal.ai for VIDEO -- the sibling of
  * lib/ai/image/falClient.ts, and sanctioned in meteredGuard.test.ts for the
  * same reason: it is a reviewed provider chokepoint whose spend is metered by
- * its orchestrator (lib/ai/video/generateBroll.ts → meterAndChargeFlat), not an
- * escape hatch. Raw fetch on purpose, no SDK dependency.
- *
- * Image-to-video, deliberately: b-roll is generated FROM the client's own gym
- * photos so the footage is actually their business, rather than text-to-video
- * inventing a gym that doesn't exist.
+ * its orchestrators (lib/ai/video/generateBroll.ts and
+ * lib/ai/video/editClipV2V.ts -> meterAndChargeFlat), not an escape hatch.
+ * Raw fetch on purpose, no SDK dependency.
  */
 
-export const VIDEO_MODEL_ID = "fal:kling-2.5-turbo-pro-i2v";
-const FAL_MODEL = "fal-ai/kling-video/v2.5-turbo/pro/image-to-video";
+export const VIDEO_MODEL_ID = "fal:kling-2.6-pro-i2v";
+export const FAL_MODEL = "fal-ai/kling-video/v2.6/pro/image-to-video";
+
+export const FAL_V2V_MODEL_ID = "fal:kling-o1-v2v-edit";
+export const FAL_V2V_MODEL = "fal-ai/kling-video/o1/video-to-video/edit";
 
 /**
- * fal bills this model per second of output ($0.07/s at time of writing), so a
- * clip is a flat unit: 35¢ for 5s, 70¢ for 10s. Priced per generation the same
- * way IMAGE_COST_CENTS prices an image.
+ * Kling 2.6 Pro bills per second of output ($0.07/s without audio, $0.14/s with
+ * native generated audio): 35c for 5s, 70c for 10s (doubled when generateAudio
+ * is enabled). Priced per generation the same way IMAGE_COST_CENTS prices an
+ * image.
  */
 export const VIDEO_COST_CENTS_PER_5S = 35;
-export function videoCostCents(durationSec: 5 | 10): number {
-  return durationSec === 10 ? VIDEO_COST_CENTS_PER_5S * 2 : VIDEO_COST_CENTS_PER_5S;
+export function videoCostCents(durationSec: 5 | 10, generateAudio = false): number {
+  const base = durationSec === 10 ? VIDEO_COST_CENTS_PER_5S * 2 : VIDEO_COST_CENTS_PER_5S;
+  return generateAudio ? base * 2 : base;
 }
 
-import { falErrorMessage } from "@/lib/ai/falErrors";
+/**
+ * Kling O1 Video-to-Video Edit bills ~$0.11/s, rounded cleanly to 5s / 10s
+ * tiers: 55c for <=5s clips, 110c for >5s clips.
+ */
+export const V2V_COST_CENTS_PER_5S = 55;
+export function v2vCostCents(durationSec: number): number {
+  return durationSec > 5 ? V2V_COST_CENTS_PER_5S * 2 : V2V_COST_CENTS_PER_5S;
+}
+
 const QUEUE_BASE = "https://queue.fal.run";
-/** Generation typically lands in 1–3 min; give it 6 before calling it failed. */
+/** Generation typically lands in 1-3 min; give it 6 before calling it failed. */
 const MAX_WAIT_MS = 360_000;
 const POLL_INTERVAL_MS = 5_000;
 
 export function isVideoGenConfigured(): boolean {
   return !!process.env.FAL_KEY?.trim();
+}
+
+export function isFalVideoConfigured(): boolean {
+  return isVideoGenConfigured();
 }
 
 export class VideoGenError extends Error {
@@ -46,9 +62,9 @@ interface QueueSubmitResponse {
   request_id?: string;
   /**
    * fal returns the exact polling URLs. USE THESE rather than building them:
-   * this model's id has a path (…/v2.5-turbo/pro/image-to-video) and a
-   * hand-built `/{model}/requests/{id}/status` does not resolve for it, so
-   * every poll 404s and the job only "fails" when the deadline expires.
+   * models with multi-segment paths do not resolve under hand-built
+   * `/{model}/requests/{id}/status` URLs, which would 404 every poll until
+   * timeout.
    */
   status_url?: string;
   response_url?: string;
@@ -63,45 +79,29 @@ interface VideoResultResponse {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Animate a still photo into a short clip and return the MP4 bytes.
- *
- * The source photo is passed as a base64 data URI rather than a public URL —
- * client gym photos live behind auth on the volume and must never be published
- * to a bucket just to feed a model.
- *
- * Uses fal's QUEUE api (submit → poll → fetch), not the synchronous endpoint the
- * image client uses, because video generation takes minutes. `fetchImpl` is
- * injectable for tests. Throws VideoGenError on any failure; callers map it to
- * a failed asset row.
+ * Shared fal.ai queue runner (submit -> poll status_url -> fetch response_url ->
+ * download MP4 bytes). Used by both Kling 2.6 Pro image-to-video and Kling O1
+ * video-to-video edit so polling resilience and error surfacing stay identical.
  */
-export async function falGenerateVideo(
-  input: {
-    imageBytes: Buffer;
-    imageMime: string;
-    prompt: string;
-    durationSec: 5 | 10;
-  },
-  fetchImpl: typeof fetch = fetch,
-  waiter: (ms: number) => Promise<unknown> = sleep,
+async function runFalVideoQueue(
+  modelPath: string,
+  payload: Record<string, unknown>,
+  fetchImpl: typeof fetch,
+  waiter: (ms: number) => Promise<unknown>,
 ): Promise<Buffer> {
   const key = process.env.FAL_KEY?.trim();
   if (!key) {
     throw new VideoGenError("Video generation isn't configured (FAL_KEY missing).");
   }
   const auth = { Authorization: `Key ${key}` };
-  const dataUri = `data:${input.imageMime};base64,${input.imageBytes.toString("base64")}`;
 
   try {
     // 1. Submit
-    const submitRes = await fetchImpl(`${QUEUE_BASE}/${FAL_MODEL}`, {
+    const submitRes = await fetchImpl(`${QUEUE_BASE}/${modelPath}`, {
       method: "POST",
       headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        prompt: input.prompt,
-        image_url: dataUri,
-        duration: String(input.durationSec),
-      }),
-      signal: AbortSignal.timeout(120_000), // the upload leg carries the photo
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(120_000),
     });
     if (!submitRes.ok) {
       const text = await submitRes.text().catch(() => "");
@@ -112,9 +112,9 @@ export async function falGenerateVideo(
     if (!requestId) throw new VideoGenError("Video API returned no request id.");
     // Prefer the URLs fal handed back; the constructed forms are only a fallback.
     const statusUrl =
-      submitted.status_url ?? `${QUEUE_BASE}/${FAL_MODEL}/requests/${requestId}/status`;
+      submitted.status_url ?? `${QUEUE_BASE}/${modelPath}/requests/${requestId}/status`;
     const resultUrl =
-      submitted.response_url ?? `${QUEUE_BASE}/${FAL_MODEL}/requests/${requestId}`;
+      submitted.response_url ?? `${QUEUE_BASE}/${modelPath}/requests/${requestId}`;
 
     // 2. Poll until COMPLETED (or we give up)
     const deadline = Date.now() + MAX_WAIT_MS;
@@ -133,7 +133,7 @@ export async function falGenerateVideo(
         // just hides the real reason behind a timeout.
         lastError = `${statusRes.status}: ${(await statusRes.text().catch(() => "")).slice(0, 160)}`;
         if (++consecutiveErrors >= 3) {
-          throw new VideoGenError(`Video status check failed — ${lastError}`);
+          throw new VideoGenError(`Video status check failed -- ${lastError}`);
         }
         continue;
       }
@@ -171,4 +171,67 @@ export async function falGenerateVideo(
     const detail = err instanceof Error ? err.message : String(err);
     throw new VideoGenError(`Video generation failed: ${detail}`);
   }
+}
+
+/**
+ * Animate a still photo (or a start-frame -> end-frame photo pair) into a short
+ * clip via Kling v2.6 Pro and return the MP4 bytes.
+ *
+ * Source photos are passed as base64 data URIs rather than public URLs so
+ * client media stays behind auth. Supports optional `tailImageBytes` for
+ * two-photo transitions and optional `generateAudio` for synchronized ambient
+ * sound / SFX.
+ */
+export async function falGenerateVideo(
+  input: {
+    imageBytes: Buffer;
+    imageMime: string;
+    prompt: string;
+    durationSec: 5 | 10;
+    tailImageBytes?: Buffer;
+    tailImageMime?: string;
+    generateAudio?: boolean;
+  },
+  fetchImpl: typeof fetch = fetch,
+  waiter: (ms: number) => Promise<unknown> = sleep,
+): Promise<Buffer> {
+  const dataUri = `data:${input.imageMime};base64,${input.imageBytes.toString("base64")}`;
+  const payload: Record<string, unknown> = {
+    prompt: input.prompt,
+    image_url: dataUri,
+    duration: String(input.durationSec),
+    generate_audio: Boolean(input.generateAudio),
+  };
+  if (input.tailImageBytes && input.tailImageBytes.length > 0) {
+    const tailMime = input.tailImageMime || "image/jpeg";
+    payload.tail_image_url = `data:${tailMime};base64,${input.tailImageBytes.toString("base64")}`;
+  }
+  return runFalVideoQueue(FAL_MODEL, payload, fetchImpl, waiter);
+}
+
+/**
+ * Transform an existing video clip via Kling O1 Video-to-Video Edit and return
+ * the edited MP4 bytes.
+ *
+ * Accepts a short-lived signed `videoUrl`, a natural-language edit prompt
+ * (which may reference attached images via `@Image1`..`@Image4`), optional
+ * reference `imageDataUris` (up to 4), and `keepAudio` (default true).
+ */
+export async function falEditVideo(
+  input: {
+    videoUrl: string;
+    prompt: string;
+    imageDataUris?: string[];
+    keepAudio?: boolean;
+  },
+  fetchImpl: typeof fetch = fetch,
+  waiter: (ms: number) => Promise<unknown> = sleep,
+): Promise<Buffer> {
+  const payload: Record<string, unknown> = {
+    prompt: input.prompt,
+    video_url: input.videoUrl,
+    keep_audio: input.keepAudio ?? true,
+    ...(input.imageDataUris?.length ? { image_urls: input.imageDataUris.slice(0, 4) } : {}),
+  };
+  return runFalVideoQueue(FAL_V2V_MODEL, payload, fetchImpl, waiter);
 }
