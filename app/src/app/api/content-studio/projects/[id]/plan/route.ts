@@ -10,7 +10,7 @@ export const maxDuration = 120;
  * and then triggers the ffmpeg render explicitly via /render with
  * useSavedPlan=true.
  */
-export async function POST(_req: Request, props: { params: Promise<{ id: string }> }) {
+export async function POST(req: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   const __auth = await guard("user");
   if (__auth) return __auth;
@@ -41,6 +41,15 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
       { status: 400 },
     );
   }
-  runPlan(id);
+  let autoStoryCut: boolean | undefined;
+  try {
+    const body = (await req.json()) as { autoStoryCut?: unknown };
+    if (typeof body?.autoStoryCut === "boolean") {
+      autoStoryCut = body.autoStoryCut;
+    }
+  } catch {
+    // Empty or non-JSON body is valid; falls back to stored project setting.
+  }
+  runPlan(id, { autoStoryCut });
   return NextResponse.json({ ok: true });
 }

@@ -5,11 +5,23 @@ import type { Transcript } from "@/lib/ai/transcribe";
 import { getBusinessName, getServicesList } from "@/lib/ai/businessContext";
 import { MODELS } from "@/lib/ai/client";
 import { meteredCreate } from "@/lib/ai/metered";
+import {
+  CAPTION_STYLES,
+  COLOR_GRADES,
+  isCaptionStyleId,
+  isColorGradeId,
+  type CaptionStyleId,
+  type ClipVisionSummary,
+  type ColorGradeId,
+} from "@/lib/video/styleModel";
+import type { VenueType } from "@/lib/vocabulary";
 
 export interface BrollOption {
   assetId: number;
   originalName: string;
   durationSeconds: number;
+  /** Vision-derived description, tags, and action start second when available. */
+  visionSummary?: ClipVisionSummary | null;
 }
 
 export interface CutPlan {
@@ -22,40 +34,78 @@ export interface CutPlan {
     reason: string;
     /**
      * Optional: which second of the B-ROLL SOURCE to start playing from.
-     * Defaults to 0. Lets the operator scrub the b-roll and pick a specific
-     * segment to use rather than always playing the source from t=0.
+     * Defaults to 0 (or seeded from visual action peak).
      */
     brollStartSec?: number;
   }>;
+  /** Optional hook-first, filler/retake-trimmed sentence IDs when autoStoryCut is enabled. */
+  storyOrder?: number[];
+  /** Optional punchy 4-7 word on-screen hook banner title. */
+  suggestedHookTitle?: string;
+  /** Optional colour grade preset recommendation suited to the venue and footage. */
+  suggestedColorGrade?: ColorGradeId;
+  /** Optional caption style preset recommendation. */
+  suggestedCaptionStyle?: CaptionStyleId;
 }
 
-// Video B-roll placement rules. Business identity + services list (venue-aware,
-// from the DB) are prepended at call time — the editor role needs the service
-// context to match B-roll to spoken content, but not the copywriter voice.
-const PLAN_CUT_RULES = `You receive a word-level transcript of a clip (usually a testimonial or explainer from the owner or a customer) and a list of available B-roll clips. Your job: pick the moments in the main video where each B-roll should cut in.
+const VALID_GRADES_LIST = COLOR_GRADES.filter((g) => g.id !== "none")
+  .map((g) => `"${g.id}" (${g.description})`)
+  .join(", ");
 
-Rules:
-- Place B-roll over moments where the spoken content semantically matches the likely visual (use filenames as hints — e.g. "infrared.mp4" likely shows the infrared bed).
-- Each B-roll cutaway should last between 2 and the B-roll's full duration. Do not place a cutaway longer than the B-roll itself.
+const VALID_CAP_STYLES_LIST = CAPTION_STYLES.filter((s) => s.id !== "none")
+  .map((s) => `"${s.id}" (${s.description})`)
+  .join(", ");
+
+function buildPlanRules(autoStoryCut: boolean): string {
+  const storyRule = autoStoryCut
+    ? `- STORY CUT (autoStoryCut enabled): Also return "storyOrder": an ordered array of transcript sentence IDs (integers matching the [id=N] tags) arranged hook-first (strongest attention-grabbing line first), removing false starts, retakes, rambling filler, or weak intros, aiming roughly for the target length. Only use sentence IDs that exist in the transcript; never repeat an ID.\n`
+    : "";
+
+  return `You are an AI post-production director for short-form vertical/square social reels. You receive a timestamped transcript of a talking-head clip and a list of available B-roll clips (with visual descriptions when analysed).
+
+Your job:
+1. Place B-roll cutaways over moments where the spoken words visually match what the B-roll actually shows.
+2. Suggest a punchy 4-7 word on-screen hook title ("suggestedHookTitle") grounded strictly in what the speaker says (plain words, zero emojis, no clickbait hype).
+3. Recommend a fitting colour grade ("suggestedColorGrade") from: ${VALID_GRADES_LIST}.
+4. Recommend a fitting caption style ("suggestedCaptionStyle") from: ${VALID_CAP_STYLES_LIST}.
+${storyRule}
+B-roll placement rules:
+- Use each B-roll's visual summary and tags first (and filename as a secondary hint) to match spoken moments accurately.
+- Each cutaway should last between 2 seconds and the B-roll's remaining duration after brollStartSec. Never exceed the B-roll's duration.
+- When a B-roll provides a visual "bestStartSec", prefer starting the cutaway around that second ("brollStartSec") as long as enough clip duration remains for the cutaway.
 - Do not place cutaways within the first 1.5 seconds (let the speaker's face land first).
 - Do not overlap cutaways. Leave at least 1 second of main-video face time between cutaways.
-- If a B-roll doesn't have an obvious relevant moment, skip it — fewer well-placed cutaways beats forcing a bad one.
-- NEVER reuse the same B-roll twice in the same video. Each brollAssetId may appear at most once in the output. If you must choose, place it at the strongest semantic match.
+- If a B-roll has no clear semantic match, skip it — fewer accurate cutaways beat forcing an unrelated shot.
+- NEVER reuse the same B-roll twice in the same video. Each brollAssetId may appear at most once.
+- NEVER include emojis anywhere in your output.
 - Output ONLY raw JSON, no markdown fences, no preamble. Schema:
 {
   "brollInserts": [
-    { "startSec": number, "endSec": number, "brollAssetId": number, "reason": "short string" }
-  ]
+    { "startSec": number, "endSec": number, "brollAssetId": number, "brollStartSec": number, "reason": "short string" }
+  ],
+  ${autoStoryCut ? '"storyOrder": [number],\n  ' : ""}"suggestedHookTitle": "4-7 word on-screen hook",
+  "suggestedColorGrade": "one of the grade ids above",
+  "suggestedCaptionStyle": "one of the caption style ids above"
 }
 `;
+}
 
 function buildUserPrompt(
   transcript: Transcript,
   broll: BrollOption[],
   toneNotes: string | null,
+  targetSeconds?: number,
+  venueType?: VenueType,
+  autoStoryCut?: boolean,
 ): string {
   const lines: string[] = [];
   lines.push(`Main video duration: ${transcript.durationSeconds.toFixed(2)}s`);
+  if (targetSeconds) {
+    lines.push(`Target reel length: ~${targetSeconds}s`);
+  }
+  if (venueType) {
+    lines.push(`Venue type: ${venueType}`);
+  }
   lines.push(`Language: ${transcript.language}`);
   if (toneNotes) {
     lines.push("");
@@ -63,10 +113,10 @@ function buildUserPrompt(
     lines.push(toneNotes);
   }
   lines.push("");
-  lines.push("Transcript (segment-level with timestamps):");
+  lines.push("Transcript (sentence-level with IDs and timestamps):");
   for (const seg of transcript.segments) {
     lines.push(
-      `[${seg.start.toFixed(2)}-${seg.end.toFixed(2)}] ${seg.text.trim()}`,
+      `[id=${seg.id} ${seg.start.toFixed(2)}-${seg.end.toFixed(2)}] ${seg.text.trim()}`,
     );
   }
   lines.push("");
@@ -75,40 +125,62 @@ function buildUserPrompt(
     lines.push("(none — return empty brollInserts)");
   } else {
     for (const b of broll) {
-      lines.push(
-        `- assetId=${b.assetId}, name="${b.originalName}", duration=${b.durationSeconds.toFixed(2)}s`,
-      );
+      const vs = b.visionSummary;
+      if (vs) {
+        const tagPart = vs.tags.length > 0 ? ` tags=[${vs.tags.join(", ")}]` : "";
+        lines.push(
+          `- assetId=${b.assetId}, name="${b.originalName}", duration=${b.durationSeconds.toFixed(2)}s, bestStartSec=${vs.bestStartSec.toFixed(2)}s${tagPart} | visual: "${vs.summary}"`,
+        );
+      } else {
+        lines.push(
+          `- assetId=${b.assetId}, name="${b.originalName}", duration=${b.durationSeconds.toFixed(2)}s`,
+        );
+      }
     }
   }
   lines.push("");
   lines.push(
-    "Return the JSON plan now. Remember: ONLY the JSON object, nothing else.",
+    autoStoryCut
+      ? "Return the JSON plan (including storyOrder, suggestedHookTitle, suggestedColorGrade, suggestedCaptionStyle, and brollInserts) now. ONLY the JSON object, nothing else."
+      : "Return the JSON plan now. Remember: ONLY the JSON object, nothing else.",
   );
   return lines.join("\n");
+}
+
+function sanitizeHookTitle(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = raw
+    .replace(/^["'\u201c\u201d]+|["'\u201c\u201d]+$/g, "")
+    .replace(/\p{Extended_Pictographic}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+  return cleaned.length >= 3 ? cleaned : undefined;
 }
 
 export async function planCut(input: {
   transcript: Transcript;
   broll: BrollOption[];
   toneNotes: string | null;
-  /** The real current tenant — required so the €25/month AI cap is checked and metered against the right gym. */
+  /** The real current tenant — required so the monthly AI cap is checked and metered against the right business. */
   tenantId: number;
+  /** Desired output length in seconds (used for pacing and story cut). */
+  targetSeconds?: number;
+  /** Venue type ("clinic" | "gym") for grade and pacing direction. */
+  venueType?: VenueType;
+  /** When true, also select and reorder sentences hook-first into `storyOrder`. */
+  autoStoryCut?: boolean;
 }): Promise<CutPlan> {
-  // meteredCreate enforces the monthly AI cap FIRST (before the params thunk
-  // builds the venue-aware system prompt) and records the "video"/opus spend
-  // after. AiCapError propagates to the caller.
+  const autoStoryCut = Boolean(input.autoStoryCut);
+
   const message = await meteredCreate({ tenantId: input.tenantId, agentKey: "video" }, () => {
     const systemPrompt =
-      `You are a short-form video editor for ${getBusinessName()}.\n\n` +
+      `You are a short-form video post-production director for ${getBusinessName()}.\n\n` +
       `Services offered:\n${getServicesList()}\n\n` +
-      PLAN_CUT_RULES;
+      buildPlanRules(autoStoryCut);
 
     return {
       model: MODELS.opus,
-      // A JSON plan: a cut-off one does not parse. Thinking is always on with
-      // Opus 5.5 and counts against max_tokens, so the limit is set well
-      // above the plan's own length. Effort stated rather than defaulted --
-      // Opus 5.5 defaults to `medium` where Opus 5 ran at `high`.
       max_tokens: 8192,
       output_config: { effort: "medium" },
       system: [
@@ -125,6 +197,9 @@ export async function planCut(input: {
             input.transcript,
             input.broll,
             input.toneNotes,
+            input.targetSeconds,
+            input.venueType,
+            autoStoryCut,
           ),
         },
       ],
@@ -137,16 +212,15 @@ export async function planCut(input: {
     .join("\n")
     .trim();
 
-  // Strip code fences if Claude wrapped the JSON despite instructions.
   const stripped = text
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/```\s*$/i, "")
     .trim();
 
-  let parsed: CutPlan;
+  let parsed: Record<string, unknown>;
   try {
-    parsed = JSON.parse(stripped) as CutPlan;
-  } catch (err) {
+    parsed = JSON.parse(stripped) as Record<string, unknown>;
+  } catch {
     throw new Error(
       `Could not parse cut plan as JSON. Got: ${stripped.slice(0, 200)}`,
     );
@@ -159,28 +233,41 @@ export async function planCut(input: {
   // Validate + clamp each insert against asset durations and main duration.
   const brollById = new Map(input.broll.map((b) => [b.assetId, b]));
   const cleaned: CutPlan["brollInserts"] = [];
-  for (const ins of parsed.brollInserts) {
-    const asset = brollById.get(ins.brollAssetId);
+  for (const rawIns of parsed.brollInserts) {
+    if (!rawIns || typeof rawIns !== "object") continue;
+    const ins = rawIns as Record<string, unknown>;
+    const brollAssetId = Number(ins.brollAssetId);
+    const asset = brollById.get(brollAssetId);
     if (!asset) continue;
+
     const start = Math.max(0, Number(ins.startSec));
-    const end = Math.min(
+    const desiredEnd = Math.min(
       input.transcript.durationSeconds,
       Number(ins.endSec),
       start + asset.durationSeconds,
     );
-    if (!(end > start + 0.5)) continue;
+    if (!(desiredEnd > start + 0.5)) continue;
+
+    const insertLen = desiredEnd - start;
+    const maxBrollStart = Math.max(0, asset.durationSeconds - insertLen);
+    const rawSourceStart =
+      typeof ins.brollStartSec === "number" && Number.isFinite(ins.brollStartSec)
+        ? ins.brollStartSec
+        : (asset.visionSummary?.bestStartSec ?? 0);
+    const brollStartSec = Number(
+      Math.max(0, Math.min(rawSourceStart, maxBrollStart)).toFixed(2),
+    );
+
     cleaned.push({
       startSec: Number(start.toFixed(2)),
-      endSec: Number(end.toFixed(2)),
-      brollAssetId: ins.brollAssetId,
-      reason: String(ins.reason || ""),
+      endSec: Number(desiredEnd.toFixed(2)),
+      brollAssetId,
+      reason: String(ins.reason || "").replace(/\p{Extended_Pictographic}/gu, "").trim(),
+      brollStartSec,
     });
   }
 
-  // De-overlap: sort by start, drop any that overlap the previous accepted one.
-  // Also enforce "no B-roll used twice": keep the first occurrence of each
-  // brollAssetId. If Claude returned duplicates despite the system rule, the
-  // second placement is dropped silently.
+  // De-overlap and enforce "no B-roll used twice".
   cleaned.sort((a, b) => a.startSec - b.startSec);
   const final: CutPlan["brollInserts"] = [];
   const usedAssetIds = new Set<number>();
@@ -192,5 +279,37 @@ export async function planCut(input: {
     usedAssetIds.add(ins.brollAssetId);
   }
 
-  return { brollInserts: final };
+  // Optional storyOrder (when autoStoryCut is enabled).
+  let storyOrder: number[] | undefined;
+  if (autoStoryCut && Array.isArray(parsed.storyOrder)) {
+    const validIds = new Set(input.transcript.segments.map((s) => s.id));
+    const seen = new Set<number>();
+    const ids: number[] = [];
+    for (const v of parsed.storyOrder) {
+      const id = Number(v);
+      if (Number.isInteger(id) && validIds.has(id) && !seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+      }
+    }
+    if (ids.length > 0) storyOrder = ids;
+  }
+
+  const suggestedHookTitle = sanitizeHookTitle(parsed.suggestedHookTitle);
+  const suggestedColorGrade =
+    isColorGradeId(parsed.suggestedColorGrade) && parsed.suggestedColorGrade !== "none"
+      ? parsed.suggestedColorGrade
+      : undefined;
+  const suggestedCaptionStyle =
+    isCaptionStyleId(parsed.suggestedCaptionStyle) && parsed.suggestedCaptionStyle !== "none"
+      ? parsed.suggestedCaptionStyle
+      : undefined;
+
+  return {
+    brollInserts: final,
+    ...(storyOrder ? { storyOrder } : {}),
+    ...(suggestedHookTitle ? { suggestedHookTitle } : {}),
+    ...(suggestedColorGrade ? { suggestedColorGrade } : {}),
+    ...(suggestedCaptionStyle ? { suggestedCaptionStyle } : {}),
+  };
 }

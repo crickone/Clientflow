@@ -10,10 +10,27 @@ import { eq, desc } from "drizzle-orm";
 import { probe } from "@/lib/video/ffmpeg";
 import { transcribeVideo, type Transcript } from "@/lib/ai/transcribe";
 import { planCut, type CutPlan } from "@/lib/ai/planCut";
+import { ensureAssetVisionSummaries } from "@/lib/ai/video/analyzeClip";
 import { renderProject } from "@/lib/video/render";
-import { parseTimeline, type MainSegment } from "@/lib/video/timeline";
+import { adSegmentsFromIds } from "@/lib/video/adCut";
+import { synthesizeTimeline } from "@/lib/video/firstCut";
+import {
+  parseTimeline,
+  remapBrollSourceToOutput,
+  type MainSegment,
+  type TimelineDoc,
+} from "@/lib/video/timeline";
+import {
+  DEFAULT_VIDEO_EDIT_CONFIG,
+  parseVideoEditConfig,
+  parseVisionSummary,
+  type ClipVisionSummary,
+  type VideoEditConfig,
+} from "@/lib/video/styleModel";
 import { resolveTrackPath } from "@/lib/video/music";
 import { resolveRasterLogoPath } from "@/lib/branding";
+import { getBusinessProfile } from "@/lib/businessProfile";
+import { getTheme, getVenueType } from "@/lib/settings";
 import { AiCapError } from "@/lib/ai/usage";
 
 /**
@@ -83,6 +100,7 @@ export function createProject(input: CreateProjectInput) {
       // turn it off via the pre-transcribe "First cut" toggle before
       // transcribing. Existing projects keep whatever value they already have.
       autoTrimSilence: true,
+      editConfigJson: JSON.stringify(DEFAULT_VIDEO_EDIT_CONFIG),
       status: "queued",
     })
     .returning()
@@ -164,6 +182,8 @@ export function setStatus(
     error?: string | null;
     transcriptJson?: string | null;
     planJson?: string | null;
+    timelineJson?: string | null;
+    editConfigJson?: string | null;
     outputFilename?: string | null;
   } = {},
 ) {
@@ -177,6 +197,12 @@ export function setStatus(
       ...("planJson" in patch
         ? { planJson: patch.planJson ?? null }
         : {}),
+      ...("timelineJson" in patch
+        ? { timelineJson: patch.timelineJson ?? null }
+        : {}),
+      ...("editConfigJson" in patch
+        ? { editConfigJson: patch.editConfigJson ?? null }
+        : {}),
       ...("outputFilename" in patch
         ? { outputFilename: patch.outputFilename ?? null }
         : {}),
@@ -188,7 +214,8 @@ export function setStatus(
 
 /**
  * Persist user edits made on the project page: transcript fixes, plan edits,
- * or caption font choice. Each field is optional; pass only what changed.
+ * post-production style config, or caption font choice. Each field is optional;
+ * pass only what changed.
  */
 export function updateProjectFields(
   id: number,
@@ -196,6 +223,7 @@ export function updateProjectFields(
     transcriptJson?: string;
     planJson?: string;
     timelineJson?: string;
+    editConfigJson?: string | null;
     captionFont?: string;
     musicFilename?: string | null;
     musicVolume?: number;
@@ -210,6 +238,8 @@ export function updateProjectFields(
   if (patch.planJson !== undefined) update.planJson = patch.planJson;
   if (patch.timelineJson !== undefined)
     update.timelineJson = patch.timelineJson;
+  if (patch.editConfigJson !== undefined)
+    update.editConfigJson = patch.editConfigJson;
   if (patch.captionFont !== undefined) update.captionFont = patch.captionFont;
   if (patch.musicFilename !== undefined)
     update.musicFilename = patch.musicFilename;
@@ -227,11 +257,103 @@ export function updateProjectFields(
 }
 
 /**
- * Run Claude planning only — produce a fresh B-roll plan, save it, and
- * return the project to "transcribed" so the user can review/edit before
- * triggering the (slow) ffmpeg render. Fire-and-forget.
+ * Merge AI director suggestions (hook title, colour grade, caption style,
+ * landscape framing) into the project's edit config WITHOUT clobbering manual
+ * user choices.
  */
-export function runPlan(projectId: number): void {
+function mergeDirectorSuggestions(
+  existingJson: string | null | undefined,
+  plan: CutPlan,
+  mainVision: ClipVisionSummary | null,
+  isInitialPlan: boolean,
+): VideoEditConfig {
+  const current = parseVideoEditConfig(existingJson);
+  const next: VideoEditConfig = { ...current };
+
+  if (!next.hookTitle && plan.suggestedHookTitle) {
+    next.hookTitle = plan.suggestedHookTitle;
+  }
+  if (next.colorGrade === "none" && plan.suggestedColorGrade) {
+    next.colorGrade = plan.suggestedColorGrade;
+  }
+  if (
+    isInitialPlan &&
+    next.captionStyle === DEFAULT_VIDEO_EDIT_CONFIG.captionStyle &&
+    plan.suggestedCaptionStyle
+  ) {
+    next.captionStyle = plan.suggestedCaptionStyle;
+  }
+  if (
+    next.cropOffsetX === 0 &&
+    typeof mainVision?.cropOffsetX === "number" &&
+    Math.abs(mainVision.cropOffsetX) >= 0.15
+  ) {
+    next.cropOffsetX = mainVision.cropOffsetX;
+  }
+  return next;
+}
+
+function buildPlannedTimeline(
+  project: {
+    autoTrimSilence: boolean;
+    targetSeconds: number;
+    timelineJson: string | null;
+  },
+  transcript: Transcript,
+  plan: CutPlan,
+  autoStoryCut: boolean,
+): TimelineDoc {
+  let mainSegments: MainSegment[] | null = null;
+  if (autoStoryCut && plan.storyOrder && plan.storyOrder.length > 0) {
+    const maxSec = Math.max(8, Math.min(180, project.targetSeconds || 45));
+    const storySegs = adSegmentsFromIds(
+      plan.storyOrder,
+      transcript.segments,
+      transcript.words,
+      transcript.durationSeconds,
+      maxSec,
+    );
+    if (storySegs.length > 0) {
+      mainSegments = storySegs;
+    }
+  }
+
+  if (!mainSegments) {
+    const existing = parseTimeline(project.timelineJson);
+    if (existing && existing.mainSegments.length > 0) {
+      mainSegments = existing.mainSegments;
+    } else {
+      mainSegments = synthesizeTimeline(
+        { autoTrimSilence: project.autoTrimSilence, planJson: null },
+        transcript,
+      ).mainSegments;
+    }
+  }
+
+  const brollInserts = remapBrollSourceToOutput(
+    plan.brollInserts.map((b) => ({
+      startSec: b.startSec,
+      endSec: b.endSec,
+      brollAssetId: b.brollAssetId,
+      brollStartSec: b.brollStartSec ?? 0,
+      reason: b.reason ?? "",
+    })),
+    mainSegments,
+  );
+
+  return { mainSegments, brollInserts };
+}
+
+/**
+ * Run Claude post-production director planning: analyse un-summarised clips
+ * with vision, plan B-roll placements + style/hook suggestions (and optional
+ * hook-first story cut), persist plan/timeline/editConfig, and return the
+ * project to "transcribed". Fire-and-forget.
+ */
+export function runPlan(
+  projectId: number,
+  opts: { autoStoryCut?: boolean } = {},
+): void {
   const tenantId = getCurrentTenant().id;
   void runWithTenant(tenantId, async () => {
     try {
@@ -242,23 +364,57 @@ export function runPlan(projectId: number): void {
       }
       const transcript = JSON.parse(project.transcriptJson) as Transcript;
       const assets = getAssets(projectId);
+      const mainAsset = assets.find((a) => a.kind === "main") ?? null;
       const brollAssets = assets.filter(
-        (a) => a.kind === "broll" && !!a.filename && a.genStatus !== "generating" && a.genStatus !== "failed",
+        (a) =>
+          a.kind === "broll" &&
+          !!a.filename &&
+          a.genStatus !== "generating" &&
+          a.genStatus !== "failed",
       );
 
       setStatus(projectId, "planning", { error: null });
+      const summaries = await ensureAssetVisionSummaries(projectId, tenantId);
+      const currentEdit = parseVideoEditConfig(project.editConfigJson);
+      const autoStoryCut =
+        typeof opts.autoStoryCut === "boolean"
+          ? opts.autoStoryCut
+          : Boolean(currentEdit.autoStoryCut);
+
       const plan = await planCut({
         transcript,
         broll: brollAssets.map((b) => ({
           assetId: b.id,
           originalName: b.originalName,
           durationSeconds: b.durationSeconds ?? 0,
+          visionSummary: summaries.get(b.id) ?? parseVisionSummary(b.visionSummary),
         })),
         toneNotes: project.toneNotes ?? null,
         tenantId,
+        targetSeconds: project.targetSeconds,
+        venueType: getVenueType(),
+        autoStoryCut,
       });
+
+      const mainVision = mainAsset
+        ? (summaries.get(mainAsset.id) ?? parseVisionSummary(mainAsset.visionSummary))
+        : null;
+      const mergedEdit = mergeDirectorSuggestions(
+        project.editConfigJson,
+        plan,
+        mainVision,
+        !project.planJson,
+      );
+      if (typeof opts.autoStoryCut === "boolean") {
+        mergedEdit.autoStoryCut = opts.autoStoryCut;
+      }
+
+      const timeline = buildPlannedTimeline(project, transcript, plan, autoStoryCut);
+
       setStatus(projectId, "transcribed", {
         planJson: JSON.stringify(plan),
+        timelineJson: JSON.stringify(timeline),
+        editConfigJson: JSON.stringify(mergedEdit),
         error: null,
       });
     } catch (err) {
@@ -284,34 +440,61 @@ export function runTranscription(projectId: number): void {
       const filePath = path.join(uploadDir(projectId), main.filename);
       const transcript = await transcribeVideo(filePath);
 
-      // "Auto-cut a reel": run the AI b-roll plan BEFORE persisting
-      // transcriptJson. The editor hand-off fires the instant transcriptJson
-      // appears (ProjectDetail polls for it), so exposing the transcript first
-      // would race the plan and the editor would open on an empty timeline.
-      // Instead go transcribing -> planning, run the one metered plan call, then
-      // persist transcript + plan TOGETHER so the hand-off lands on an
-      // already-edited first cut (silence-trim is applied at timeline synthesis
-      // from autoTrimSilence). GUARDED — if planning fails (e.g. the monthly AI
-      // cap is hit) we still save the transcript with no plan; b-roll is then
-      // empty but retriable via "Re-suggest b-roll".
+      // Run the AI director BEFORE persisting transcriptJson so the editor
+      // opens straight onto an already-planned first cut (vision-matched
+      // B-roll, optional hook-first story cut, hook banner + grade suggestion).
+      // Guarded: if planning fails (e.g. AI cap reached), the transcript is
+      // still saved cleanly and planning remains retriable from the editor.
+      const project = getProject(projectId);
       const brollAssets = assets.filter(
-        (a) => a.kind === "broll" && !!a.filename && a.genStatus !== "generating" && a.genStatus !== "failed",
+        (a) =>
+          a.kind === "broll" &&
+          !!a.filename &&
+          a.genStatus !== "generating" &&
+          a.genStatus !== "failed",
       );
       let planJson: string | null = null;
-      if (brollAssets.length > 0) {
+      let timelineJson: string | null = null;
+      let editConfigJson: string | null = null;
+
+      if (project && transcript.segments.length > 0) {
         setStatus(projectId, "planning", { error: null });
         try {
+          const summaries = await ensureAssetVisionSummaries(projectId, tenantId);
+          const currentEdit = parseVideoEditConfig(project.editConfigJson);
+          const autoStoryCut = Boolean(currentEdit.autoStoryCut);
           const plan = await planCut({
             transcript,
             broll: brollAssets.map((b) => ({
               assetId: b.id,
               originalName: b.originalName,
               durationSeconds: b.durationSeconds ?? 0,
+              visionSummary:
+                summaries.get(b.id) ?? parseVisionSummary(b.visionSummary),
             })),
-            toneNotes: getProject(projectId)?.toneNotes ?? null,
+            toneNotes: project.toneNotes ?? null,
             tenantId,
+            targetSeconds: project.targetSeconds,
+            venueType: getVenueType(),
+            autoStoryCut,
           });
           planJson = JSON.stringify(plan);
+          const mainVision =
+            summaries.get(main.id) ?? parseVisionSummary(main.visionSummary);
+          const mergedEdit = mergeDirectorSuggestions(
+            project.editConfigJson,
+            plan,
+            mainVision,
+            true,
+          );
+          editConfigJson = JSON.stringify(mergedEdit);
+          const timeline = buildPlannedTimeline(
+            project,
+            transcript,
+            plan,
+            autoStoryCut,
+          );
+          timelineJson = JSON.stringify(timeline);
         } catch (planErr) {
           logPlanOutcome(projectId, planErr);
         }
@@ -319,6 +502,8 @@ export function runTranscription(projectId: number): void {
       setStatus(projectId, "transcribed", {
         transcriptJson: JSON.stringify(transcript),
         ...(planJson ? { planJson } : {}),
+        ...(timelineJson ? { timelineJson } : {}),
+        ...(editConfigJson ? { editConfigJson } : {}),
         error: null,
       });
     } catch (err) {
@@ -384,15 +569,19 @@ export function runRender(
         setStatus(projectId, "rendering", { error: null });
       } else {
         setStatus(projectId, "planning", { error: null });
+        const summaries = await ensureAssetVisionSummaries(projectId, tenantId);
         plan = await planCut({
           transcript,
           broll: brollAssets.map((b) => ({
             assetId: b.id,
             originalName: b.originalName,
             durationSeconds: b.durationSeconds ?? 0,
+            visionSummary: summaries.get(b.id) ?? parseVisionSummary(b.visionSummary),
           })),
           toneNotes: project.toneNotes ?? null,
           tenantId,
+          targetSeconds: project.targetSeconds,
+          venueType: getVenueType(),
         });
         setStatus(projectId, "rendering", {
           planJson: JSON.stringify(plan),
@@ -412,6 +601,19 @@ export function runRender(
       // manual override is always respected.
       const mainAbsolute = path.join(projectDir, main.filename);
       const mainRotation = main.rotation ?? 0;
+
+      const theme = getTheme();
+      const profile = getBusinessProfile();
+      const editConfig = parseVideoEditConfig(project.editConfigJson);
+      if (editConfig.endCard?.enabled && !editConfig.endCard.contact) {
+        const fallbackContact =
+          profile.phone ||
+          profile.website.replace(/^https?:\/\//, "").replace(/\/$/, "");
+        editConfig.endCard = {
+          ...editConfig.endCard,
+          contact: fallbackContact,
+        };
+      }
 
       await renderProject({
         mainPath: mainAbsolute,
@@ -434,6 +636,10 @@ export function runRender(
         showIntroOutro: project.showIntroOutro,
         logoPath: await resolveRasterLogoPath(),
         introDurationSec: project.introDurationSec,
+        editConfig,
+        brandAccentHex: theme.accent,
+        brandHeadingFont: theme.headingFont,
+        businessName: profile.businessName,
       });
 
       setStatus(projectId, "rendered", {

@@ -1,7 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Sparkles, Download, Trash2, Type, Music, Film } from "lucide-react";
+import {
+  Sparkles,
+  Download,
+  Trash2,
+  Type,
+  Music,
+  Film,
+  Sliders,
+  Volume2,
+  Layers,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
 import type { VideoAsset } from "@/lib/db/schema";
@@ -9,7 +19,13 @@ import type { Transcript } from "@/lib/ai/transcribe";
 import type { TimelineDoc } from "@/lib/video/timeline";
 import { deleteSegment, removeBroll, reorderSegment, updateBroll } from "@/lib/video/timeline";
 import { applySegmentTextEdit } from "@/lib/video/transcriptEdit";
-import type { Selection } from "./types";
+import {
+  CAPTION_STYLES,
+  COLOR_GRADES,
+  normalizeHexColor,
+  type VideoEditConfig,
+} from "@/lib/video/styleModel";
+import type { BusinessProfileSummary, Selection } from "./types";
 
 interface ProjectFields {
   captionFont: string;
@@ -26,15 +42,19 @@ interface Props {
   transcript: Transcript;
   brollAssets: VideoAsset[];
   fields: ProjectFields;
+  editConfig: VideoEditConfig;
+  brandAccentHex: string;
+  businessProfile?: BusinessProfileSummary;
   musicTracks: Array<{ filename: string; label: string }>;
   captionFonts: Array<{ name: string; label: string }>;
   busy: boolean;
   onChange: (next: TimelineDoc) => void;
+  onEditConfigChange: (next: VideoEditConfig) => void;
   onTranscriptChange: (next: Transcript) => void;
   onSelect: (sel: Selection) => void;
   onPatchFields: (patch: Record<string, unknown>) => void;
   onRecaption: () => void;
-  onResuggestBroll: () => void;
+  onResuggestBroll: (autoStoryCut?: boolean) => void;
   onExport: () => void;
 }
 
@@ -46,15 +66,25 @@ const labelStyle: React.CSSProperties = {
   fontWeight: 500,
   marginBottom: 4,
 };
+
 const fieldStyle: React.CSSProperties = {
   width: "100%",
   background: "var(--bg)",
   border: "1px solid var(--hairline)",
   borderRadius: 6,
-  padding: "8px 10px",
+  padding: "7px 10px",
   color: "var(--text-primary)",
   fontSize: 13,
   fontFamily: "inherit",
+};
+
+const sectionCardStyle: React.CSSProperties = {
+  display: "grid",
+  gap: 10,
+  padding: 12,
+  borderRadius: 8,
+  background: "var(--surface-1)",
+  border: "1px solid var(--hairline)",
 };
 
 export function Inspector(props: Props) {
@@ -90,6 +120,7 @@ function PanelTitle({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
 function PanelHint({ children }: { children: React.ReactNode }) {
   return (
     <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginBottom: 12 }}>
@@ -118,7 +149,7 @@ function SegmentPanel({
         </PanelHint>
       </div>
       <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-        Source range: {seg.sourceStart.toFixed(1)}s → {seg.sourceEnd.toFixed(1)}s
+        Source range: {seg.sourceStart.toFixed(1)}s to {seg.sourceEnd.toFixed(1)}s
         <br />
         Length: {len.toFixed(1)}s
       </div>
@@ -128,14 +159,14 @@ function SegmentPanel({
           onClick={() => onChange(reorderSegment(timeline, index, index - 1))}
           disabled={index === 0}
         >
-          ← Move earlier
+          Move earlier
         </Button>
         <Button
           variant="outline"
           onClick={() => onChange(reorderSegment(timeline, index, index + 1))}
           disabled={index === timeline.mainSegments.length - 1}
         >
-          Move later →
+          Move later
         </Button>
       </div>
       {canDelete && (
@@ -187,7 +218,7 @@ function BrollPanel({
     <div style={{ display: "grid", gap: 12 }}>
       <div>
         <PanelTitle>
-          B-roll · {insert.startSec.toFixed(1)}s → {insert.endSec.toFixed(1)}s
+          B-roll · {insert.startSec.toFixed(1)}s to {insert.endSec.toFixed(1)}s
         </PanelTitle>
         <PanelHint>Drag the block on the timeline to move or trim it.</PanelHint>
       </div>
@@ -281,104 +312,578 @@ function CaptionPanel({
 
 function DefaultPanel({
   fields,
+  editConfig,
+  brandAccentHex,
+  businessProfile,
   musicTracks,
   captionFonts,
   busy,
+  onEditConfigChange,
   onPatchFields,
   onRecaption,
   onResuggestBroll,
   onExport,
 }: Props) {
+  const effectiveAccent =
+    normalizeHexColor(editConfig.captionAccentHex) ??
+    normalizeHexColor(brandAccentHex) ??
+    "#ff6a32";
+
+  const patchEdit = (partial: Partial<VideoEditConfig>) => {
+    onEditConfigChange({ ...editConfig, ...partial });
+  };
+
+  const defaultContact =
+    businessProfile?.phone ||
+    (businessProfile?.website
+      ? businessProfile.website.replace(/^https?:\/\//, "").replace(/\/$/, "")
+      : "");
+
+  const toggleLowerThird = (enabled: boolean) => {
+    if (!enabled) {
+      patchEdit({ lowerThird: null });
+      return;
+    }
+    patchEdit({
+      lowerThird: {
+        title: businessProfile?.businessName || "Speaker Name",
+        subtitle: businessProfile?.location || "",
+        startSec: 1.5,
+        durationSec: 4,
+      },
+    });
+  };
+
+  const toggleEndCard = (enabled: boolean) => {
+    if (!enabled) {
+      patchEdit({
+        endCard: editConfig.endCard
+          ? { ...editConfig.endCard, enabled: false }
+          : null,
+      });
+      return;
+    }
+    patchEdit({
+      endCard: {
+        enabled: true,
+        headline:
+          editConfig.endCard?.headline ||
+          businessProfile?.businessName ||
+          "Ready to get started?",
+        cta: editConfig.endCard?.cta || "Book Your Session",
+        contact: editConfig.endCard?.contact || defaultContact,
+        durationSec: editConfig.endCard?.durationSec ?? 3,
+      },
+    });
+  };
+
   return (
-    <div style={{ display: "grid", gap: 16 }}>
+    <div style={{ display: "grid", gap: 14 }}>
       <div>
-        <PanelTitle>Nothing selected</PanelTitle>
-        <PanelHint>Click a clip, b-roll or caption on the timeline to edit it. Or use the actions below.</PanelHint>
+        <PanelTitle>Post-production controls</PanelTitle>
+        <PanelHint>
+          Changes update the live preview immediately. Click a clip, b-roll or caption on the timeline to edit it individually.
+        </PanelHint>
       </div>
 
-      <div style={{ display: "grid", gap: 8 }}>
-        <div style={labelStyle}>AI</div>
-        <Button variant="outline" onClick={onRecaption} disabled={busy}>
-          <Sparkles size={14} /> Re-caption
-        </Button>
-        <Button variant="outline" onClick={onResuggestBroll} disabled={busy}>
-          <Sparkles size={14} /> Re-suggest b-roll
-        </Button>
-      </div>
-
-      <div>
-        <div style={{ ...labelStyle, display: "flex", alignItems: "center", gap: 6 }}>
-          <Type size={12} /> Caption font
+      {/* AI Director */}
+      <div style={sectionCardStyle}>
+        <div style={{ ...labelStyle, marginBottom: 0, display: "flex", alignItems: "center", gap: 6 }}>
+          <Sparkles size={12} /> AI Director
         </div>
-        <select
-          value={fields.captionFont}
-          onChange={(e) => onPatchFields({ captionFont: e.target.value })}
-          style={fieldStyle}
-        >
-          {captionFonts.map((f) => (
-            <option key={f.name} value={f.name}>
-              {f.label}
-            </option>
-          ))}
-        </select>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Button variant="outline" size="sm" onClick={onRecaption} disabled={busy}>
+            <Sparkles size={13} /> Re-caption
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onResuggestBroll(Boolean(editConfig.autoStoryCut))}
+            disabled={busy}
+          >
+            <Sparkles size={13} /> Re-suggest edit &amp; b-roll
+          </Button>
+        </div>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--text-secondary)", cursor: "pointer" }}>
+          <input
+            type="checkbox"
+            checked={Boolean(editConfig.autoStoryCut)}
+            onChange={(e) => patchEdit({ autoStoryCut: e.target.checked })}
+          />
+          AI Story Cut (hook-first + remove retakes on re-plan)
+        </label>
       </div>
 
-      <div>
-        <div style={{ ...labelStyle, display: "flex", alignItems: "center", gap: 6 }}>
-          <Music size={12} /> Background music
+      {/* Look & Framing */}
+      <div style={sectionCardStyle}>
+        <div style={{ ...labelStyle, marginBottom: 0, display: "flex", alignItems: "center", gap: 6 }}>
+          <Sliders size={12} /> Look &amp; Framing
         </div>
-        <select
-          value={fields.musicFilename ?? ""}
-          onChange={(e) => onPatchFields({ musicFilename: e.target.value || null })}
-          style={fieldStyle}
-        >
-          <option value="">No music</option>
-          {musicTracks.map((t) => (
-            <option key={t.filename} value={t.filename}>
-              {t.label}
-            </option>
-          ))}
-        </select>
-        {fields.musicFilename && (
-          <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
-            <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>Vol</span>
+
+        <div>
+          <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginBottom: 6 }}>
+            Colour grade
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 6 }}>
+            {COLOR_GRADES.map((g) => {
+              const active = editConfig.colorGrade === g.id;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  title={g.description}
+                  onClick={() => patchEdit({ colorGrade: g.id })}
+                  style={{
+                    padding: "6px 8px",
+                    borderRadius: 6,
+                    fontSize: 12,
+                    fontWeight: active ? 600 : 500,
+                    textAlign: "left",
+                    cursor: "pointer",
+                    background: active ? "var(--accent-soft, rgba(91,149,255,0.14))" : "var(--bg)",
+                    border: `1px solid ${active ? "var(--accent, #5B95FF)" : "var(--hairline)"}`,
+                    color: active ? "var(--text-primary)" : "var(--text-secondary)",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {g.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gap: 6 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
             <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.02}
-              defaultValue={fields.musicVolume}
-              onPointerUp={(e) => onPatchFields({ musicVolume: Number((e.target as HTMLInputElement).value) })}
-              style={{ flex: 1 }}
+              type="checkbox"
+              checked={editConfig.punchInZoom}
+              onChange={(e) => patchEdit({ punchInZoom: e.target.checked })}
             />
+            Punch-in jump-cut zoom (1.08x on alternating cuts)
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+            <input
+              type="checkbox"
+              checked={editConfig.brollTransition === "dissolve"}
+              onChange={(e) =>
+                patchEdit({ brollTransition: e.target.checked ? "dissolve" : "cut" })
+              }
+            />
+            B-roll smooth dissolve transition
+          </label>
+        </div>
+
+        <div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+            <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+              Horizontal framing ({editConfig.cropOffsetX === 0 ? "Center" : editConfig.cropOffsetX < 0 ? `Left ${Math.abs(Math.round(editConfig.cropOffsetX * 100))}%` : `Right ${Math.round(editConfig.cropOffsetX * 100)}%`})
+            </span>
+            {editConfig.cropOffsetX !== 0 && (
+              <button
+                type="button"
+                onClick={() => patchEdit({ cropOffsetX: 0 })}
+                style={{
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  fontSize: 11,
+                  color: "var(--accent-ink, var(--accent))",
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                Center
+              </button>
+            )}
+          </div>
+          <input
+            type="range"
+            min={-1}
+            max={1}
+            step={0.05}
+            value={editConfig.cropOffsetX}
+            onChange={(e) => patchEdit({ cropOffsetX: Number(e.target.value) })}
+            style={{ width: "100%" }}
+          />
+        </div>
+      </div>
+
+      {/* Captions */}
+      <div style={sectionCardStyle}>
+        <div style={{ ...labelStyle, marginBottom: 0, display: "flex", alignItems: "center", gap: 6 }}>
+          <Type size={12} /> Captions
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {CAPTION_STYLES.map((s) => {
+            const active = editConfig.captionStyle === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                title={s.description}
+                onClick={() => patchEdit({ captionStyle: s.id })}
+                style={{
+                  padding: "5px 9px",
+                  borderRadius: 6,
+                  fontSize: 12,
+                  fontWeight: active ? 600 : 500,
+                  cursor: "pointer",
+                  background: active ? "var(--accent-soft, rgba(91,149,255,0.14))" : "var(--bg)",
+                  border: `1px solid ${active ? "var(--accent, #5B95FF)" : "var(--hairline)"}`,
+                  color: active ? "var(--text-primary)" : "var(--text-secondary)",
+                  fontFamily: "inherit",
+                }}
+              >
+                {s.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {editConfig.captionStyle !== "none" && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8, alignItems: "end" }}>
+            <div>
+              <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginBottom: 4 }}>Font</div>
+              <select
+                value={fields.captionFont}
+                onChange={(e) => onPatchFields({ captionFont: e.target.value })}
+                style={fieldStyle}
+              >
+                {captionFonts.map((f) => (
+                  <option key={f.name} value={f.name}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginBottom: 4 }}>Accent</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <input
+                  type="color"
+                  aria-label="Caption and graphic accent colour"
+                  value={effectiveAccent}
+                  onChange={(e) => patchEdit({ captionAccentHex: e.target.value })}
+                  style={{
+                    width: 34,
+                    height: 33,
+                    padding: 2,
+                    borderRadius: 6,
+                    border: "1px solid var(--hairline)",
+                    background: "var(--bg)",
+                    cursor: "pointer",
+                  }}
+                />
+                {editConfig.captionAccentHex && (
+                  <button
+                    type="button"
+                    onClick={() => patchEdit({ captionAccentHex: null })}
+                    title="Reset to tenant brand accent"
+                    style={{
+                      background: "var(--bg)",
+                      border: "1px solid var(--hairline)",
+                      borderRadius: 6,
+                      padding: "6px 8px",
+                      fontSize: 11,
+                      color: "var(--text-secondary)",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    Brand
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </div>
 
-      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
-        <input
-          type="checkbox"
-          checked={fields.showIntroOutro}
-          onChange={(e) => onPatchFields({ showIntroOutro: e.target.checked })}
-        />
-        <Film size={13} /> Logo intro
-      </label>
-      {fields.showIntroOutro && (
-        <label style={{ display: "block", fontSize: 12, color: "var(--text-secondary)" }}>
-          Intro length · {fields.introDurationSec.toFixed(1)}s
+      {/* Studio Audio */}
+      <div style={sectionCardStyle}>
+        <div style={{ ...labelStyle, marginBottom: 0, display: "flex", alignItems: "center", gap: 6 }}>
+          <Volume2 size={12} /> Studio Audio
+        </div>
+
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
           <input
-            type="range"
-            min={0.5}
-            max={10}
-            step={0.1}
-            defaultValue={fields.introDurationSec}
-            onPointerUp={(e) =>
-              onPatchFields({ introDurationSec: Number((e.target as HTMLInputElement).value) })
-            }
-            style={{ width: "100%", marginTop: 6 }}
+            type="checkbox"
+            checked={editConfig.voiceEnhance}
+            onChange={(e) => patchEdit({ voiceEnhance: e.target.checked })}
           />
+          Voice polish (denoise + broadcast loudness)
         </label>
-      )}
+
+        <div>
+          <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginBottom: 4, display: "flex", alignItems: "center", gap: 5 }}>
+            <Music size={11} /> Background music
+          </div>
+          <select
+            value={fields.musicFilename ?? ""}
+            onChange={(e) => onPatchFields({ musicFilename: e.target.value || null })}
+            style={fieldStyle}
+          >
+            <option value="">No music</option>
+            {musicTracks.map((t) => (
+              <option key={t.filename} value={t.filename}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+          {fields.musicFilename && (
+            <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>Vol</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  defaultValue={fields.musicVolume}
+                  onPointerUp={(e) =>
+                    onPatchFields({ musicVolume: Number((e.target as HTMLInputElement).value) })
+                  }
+                  style={{ flex: 1 }}
+                />
+              </div>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+                <input
+                  type="checkbox"
+                  checked={editConfig.musicAutoDuck}
+                  onChange={(e) => patchEdit({ musicAutoDuck: e.target.checked })}
+                />
+                Auto-duck music under speech
+              </label>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Motion Graphics */}
+      <div style={sectionCardStyle}>
+        <div style={{ ...labelStyle, marginBottom: 0, display: "flex", alignItems: "center", gap: 6 }}>
+          <Layers size={12} /> Motion Graphics
+        </div>
+
+        {/* Hook Title Banner */}
+        <div style={{ display: "grid", gap: 6 }}>
+          <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+            Hook title banner (opening overlay)
+          </div>
+          <input
+            type="text"
+            value={editConfig.hookTitle ?? ""}
+            placeholder="e.g. 3 Recovery Habits That Actually Work"
+            maxLength={120}
+            onChange={(e) =>
+              patchEdit({ hookTitle: e.target.value.trim() ? e.target.value : null })
+            }
+            style={fieldStyle}
+          />
+          {editConfig.hookTitle && (
+            <label style={{ display: "block", fontSize: 11, color: "var(--text-secondary)" }}>
+              Banner duration · {editConfig.hookDurationSec.toFixed(1)}s
+              <input
+                type="range"
+                min={1}
+                max={8}
+                step={0.5}
+                value={editConfig.hookDurationSec}
+                onChange={(e) =>
+                  patchEdit({ hookDurationSec: Number(e.target.value) })
+                }
+                style={{ width: "100%", marginTop: 4 }}
+              />
+            </label>
+          )}
+        </div>
+
+        {/* Lower-third callout */}
+        <div style={{ display: "grid", gap: 6, paddingTop: 6, borderTop: "1px dashed var(--hairline)" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+            <input
+              type="checkbox"
+              checked={Boolean(editConfig.lowerThird)}
+              onChange={(e) => toggleLowerThird(e.target.checked)}
+            />
+            Lower-third callout
+          </label>
+          {editConfig.lowerThird && (
+            <div style={{ display: "grid", gap: 6 }}>
+              <input
+                type="text"
+                value={editConfig.lowerThird.title}
+                placeholder="Speaker or service title"
+                maxLength={80}
+                onChange={(e) =>
+                  patchEdit({
+                    lowerThird: { ...editConfig.lowerThird!, title: e.target.value },
+                  })
+                }
+                style={fieldStyle}
+              />
+              <input
+                type="text"
+                value={editConfig.lowerThird.subtitle ?? ""}
+                placeholder="Role, credential or location (optional)"
+                maxLength={100}
+                onChange={(e) =>
+                  patchEdit({
+                    lowerThird: {
+                      ...editConfig.lowerThird!,
+                      subtitle: e.target.value || undefined,
+                    },
+                  })
+                }
+                style={fieldStyle}
+              />
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <label style={{ fontSize: 11, color: "var(--text-secondary)" }}>
+                  Start (s)
+                  <input
+                    type="number"
+                    min={0}
+                    max={600}
+                    step={0.5}
+                    value={editConfig.lowerThird.startSec}
+                    onChange={(e) =>
+                      patchEdit({
+                        lowerThird: {
+                          ...editConfig.lowerThird!,
+                          startSec: Math.max(0, Number(e.target.value) || 0),
+                        },
+                      })
+                    }
+                    style={{ ...fieldStyle, marginTop: 3 }}
+                  />
+                </label>
+                <label style={{ fontSize: 11, color: "var(--text-secondary)" }}>
+                  Duration (s)
+                  <input
+                    type="number"
+                    min={1}
+                    max={15}
+                    step={0.5}
+                    value={editConfig.lowerThird.durationSec}
+                    onChange={(e) =>
+                      patchEdit({
+                        lowerThird: {
+                          ...editConfig.lowerThird!,
+                          durationSec: Math.max(1, Math.min(15, Number(e.target.value) || 4)),
+                        },
+                      })
+                    }
+                    style={{ ...fieldStyle, marginTop: 3 }}
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Branded CTA End Card */}
+        <div style={{ display: "grid", gap: 6, paddingTop: 6, borderTop: "1px dashed var(--hairline)" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+            <input
+              type="checkbox"
+              checked={Boolean(editConfig.endCard?.enabled)}
+              onChange={(e) => toggleEndCard(e.target.checked)}
+            />
+            Branded CTA end card
+          </label>
+          {editConfig.endCard?.enabled && (
+            <div style={{ display: "grid", gap: 6 }}>
+              <input
+                type="text"
+                value={editConfig.endCard.headline}
+                placeholder="End card headline"
+                maxLength={100}
+                onChange={(e) =>
+                  patchEdit({
+                    endCard: { ...editConfig.endCard!, headline: e.target.value },
+                  })
+                }
+                style={fieldStyle}
+              />
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                <input
+                  type="text"
+                  value={editConfig.endCard.cta}
+                  placeholder="CTA button (e.g. Book Now)"
+                  maxLength={50}
+                  onChange={(e) =>
+                    patchEdit({
+                      endCard: { ...editConfig.endCard!, cta: e.target.value },
+                    })
+                  }
+                  style={fieldStyle}
+                />
+                <input
+                  type="text"
+                  value={editConfig.endCard.contact}
+                  placeholder="Website or phone"
+                  maxLength={100}
+                  onChange={(e) =>
+                    patchEdit({
+                      endCard: { ...editConfig.endCard!, contact: e.target.value },
+                    })
+                  }
+                  style={fieldStyle}
+                />
+              </div>
+              <label style={{ display: "block", fontSize: 11, color: "var(--text-secondary)" }}>
+                End card length · {editConfig.endCard.durationSec.toFixed(1)}s
+                <input
+                  type="range"
+                  min={1.5}
+                  max={6}
+                  step={0.5}
+                  value={editConfig.endCard.durationSec}
+                  onChange={(e) =>
+                    patchEdit({
+                      endCard: {
+                        ...editConfig.endCard!,
+                        durationSec: Number(e.target.value),
+                      },
+                    })
+                  }
+                  style={{ width: "100%", marginTop: 4 }}
+                />
+              </label>
+            </div>
+          )}
+        </div>
+
+        {/* Logo Intro */}
+        <div style={{ display: "grid", gap: 6, paddingTop: 6, borderTop: "1px dashed var(--hairline)" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+            <input
+              type="checkbox"
+              checked={fields.showIntroOutro}
+              onChange={(e) => onPatchFields({ showIntroOutro: e.target.checked })}
+            />
+            <Film size={12} /> Logo intro fade
+          </label>
+          {fields.showIntroOutro && (
+            <label style={{ display: "block", fontSize: 11, color: "var(--text-secondary)" }}>
+              Intro length · {fields.introDurationSec.toFixed(1)}s
+              <input
+                type="range"
+                min={0.5}
+                max={10}
+                step={0.1}
+                defaultValue={fields.introDurationSec}
+                onPointerUp={(e) =>
+                  onPatchFields({ introDurationSec: Number((e.target as HTMLInputElement).value) })
+                }
+                style={{ width: "100%", marginTop: 4 }}
+              />
+            </label>
+          )}
+        </div>
+      </div>
 
       <Button onClick={onExport} disabled={busy}>
         <Download size={14} /> Export MP4
@@ -386,4 +891,3 @@ function DefaultPanel({
     </div>
   );
 }
-

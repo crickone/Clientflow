@@ -6,6 +6,8 @@ import { VideoEditor } from "@/components/content-studio/editor/VideoEditor";
 import { synthesizeTimeline } from "@/lib/video/firstCut";
 import { parseTimeline } from "@/lib/video/timeline";
 import { CAPTION_FONTS } from "@/lib/video/captions";
+import { getBusinessProfile } from "@/lib/businessProfile";
+import { getTheme } from "@/lib/settings";
 import type { Transcript } from "@/lib/ai/transcribe";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +18,14 @@ export default async function VideoProjectPage(props: { params: Promise<{ id: st
   const project = getProject(id);
   if (!project) notFound();
   const assets = getAssets(id);
+  const theme = getTheme();
+  const profile = getBusinessProfile();
+  const businessProfile = {
+    businessName: profile.businessName,
+    phone: profile.phone,
+    website: profile.website,
+    location: profile.location,
+  };
 
   // Once a transcript exists, the project enters the CapCut-style editor.
   // Before that (uploading / transcribing), keep the original status flow.
@@ -32,10 +42,19 @@ export default async function VideoProjectPage(props: { params: Promise<{ id: st
         timelinePersisted={!!persisted}
         transcript={transcript}
         captionFonts={CAPTION_FONTS.map((f) => ({ name: f.name, label: f.label }))}
+        brandAccentHex={theme.accent}
+        businessProfile={businessProfile}
       />
     );
   } else {
-    body = <ProjectDetail initialProject={project} initialAssets={assets} />;
+    body = (
+      <ProjectDetail
+        initialProject={project}
+        initialAssets={assets}
+        brandAccentHex={theme.accent}
+        businessProfile={businessProfile}
+      />
+    );
   }
 
   return (

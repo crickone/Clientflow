@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import type { VideoAsset, VideoProject } from "@/lib/db/schema";
+import { parseVideoEditConfig } from "@/lib/video/styleModel";
+import type { BusinessProfileSummary } from "@/components/content-studio/editor/types";
 
 interface PlanInsert {
   startSec: number;
@@ -73,6 +75,8 @@ export function ProjectDetail({
 }: {
   initialProject: VideoProject;
   initialAssets: VideoAsset[];
+  brandAccentHex?: string;
+  businessProfile?: BusinessProfileSummary;
 }) {
   const [project, setProject] = useState(initialProject);
   const [assets, setAssets] = useState(initialAssets);
@@ -194,8 +198,11 @@ export function ProjectDetail({
     setBusy(true);
     setEditError(null);
     try {
+      const editConfig = parseVideoEditConfig(project.editConfigJson);
       await fetch(`/api/content-studio/projects/${project.id}/plan`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ autoStoryCut: Boolean(editConfig.autoStoryCut) }),
       });
       await refreshProject();
     } finally {
@@ -259,6 +266,20 @@ export function ProjectDetail({
 
   async function toggleTrim() {
     await patchProject({ autoTrimSilence: !project.autoTrimSilence });
+  }
+
+  const editConfig = useMemo(
+    () => parseVideoEditConfig(project.editConfigJson),
+    [project.editConfigJson],
+  );
+
+  async function toggleAutoStoryCut() {
+    await patchProject({
+      editConfig: {
+        ...editConfig,
+        autoStoryCut: !editConfig.autoStoryCut,
+      },
+    });
   }
 
   const status = STATUS_COPY[project.status];
@@ -424,14 +445,24 @@ export function ProjectDetail({
       </div>
 
       <Section title="First cut">
-        <ToggleRow
-          icon={<Scissors size={14} />}
-          label="Auto-trim silences"
-          hint="Cuts long pauses down to a natural ~0.2s in the first cut, before you open the editor. You can still fine-tune every clip afterwards."
-          checked={!!project.autoTrimSilence}
-          onChange={toggleTrim}
-          disabled={busy}
-        />
+        <div style={{ display: "grid", gap: 10 }}>
+          <ToggleRow
+            icon={<Scissors size={14} />}
+            label="Auto-trim silences"
+            hint="Cuts long pauses down to a natural ~0.2s in the first cut, before you open the editor. You can still fine-tune every clip afterwards."
+            checked={!!project.autoTrimSilence}
+            onChange={toggleTrim}
+            disabled={busy}
+          />
+          <ToggleRow
+            icon={<Sparkles size={14} />}
+            label="AI Story Cut (hook-first + remove mistakes)"
+            hint="Lets the AI director open on your strongest line and cut retakes or rambling filler to fit your target length."
+            checked={Boolean(editConfig.autoStoryCut)}
+            onChange={toggleAutoStoryCut}
+            disabled={busy}
+          />
+        </div>
       </Section>
 
       {project.status === "rendered" && project.outputFilename && (

@@ -21,6 +21,8 @@ export interface ProbeResult {
    * filter at render time so the orientation can't get stripped.
    */
   rotation: number;
+  /** Whether the container includes at least one audio stream. */
+  hasAudio?: boolean;
 }
 
 /**
@@ -36,7 +38,7 @@ export function normaliseRotation(raw: number): number {
   return Math.round(positive / 90) * 90 % 360;
 }
 
-export async function probe(filePath: string): Promise<ProbeResult> {
+function runFfprobe(bin: string, filePath: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const args = [
       "-v",
@@ -47,7 +49,7 @@ export async function probe(filePath: string): Promise<ProbeResult> {
       "-show_streams",
       filePath,
     ];
-    const child = spawn(ffprobePath, args);
+    const child = spawn(bin, args);
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d) => (stdout += d.toString()));
@@ -58,63 +60,95 @@ export async function probe(filePath: string): Promise<ProbeResult> {
         reject(new Error(`ffprobe exited ${code}: ${stderr}`));
         return;
       }
-      try {
-        const parsed = JSON.parse(stdout) as {
-          format?: { duration?: string };
-          streams?: Array<{
-            codec_type?: string;
-            width?: number;
-            height?: number;
-            tags?: { rotate?: string | number };
-            side_data_list?: Array<{ rotation?: number | string }>;
-          }>;
-        };
-        const duration = parsed.format?.duration
-          ? Number(parsed.format.duration)
-          : 0;
-        const video = parsed.streams?.find((s) => s.codec_type === "video");
-
-        // Detect display rotation, normalised to ONE convention across the app:
-        // `rotation` is always the CLOCKWISE degrees needed to bring the stored
-        // raster upright (what transposeFor() in render.ts expects, and what the
-        // operator/AI rotation controls mean).
-        //
-        // The two metadata sources use OPPOSITE conventions, so they can't share
-        // a code path:
-        //   - side_data_list[].rotation is av_display_rotation_get(), documented
-        //     as the COUNTER-clockwise angle of the transform. ffmpeg's own
-        //     autorotate negates it (theta = -rotation) before choosing a
-        //     transpose, so we must negate it too. An iPhone portrait clip
-        //     reports -90 and needs transpose=1 (clockwise 90) => 90.
-        //   - tags.rotate (legacy containers) is ALREADY that negated value, so
-        //     it is used as-is.
-        // Without the negation a phone clip came out 180 degrees from correct;
-        // side_data wins whenever present, and modern ffprobe emits it for
-        // essentially all phone footage, so that was the branch actually firing.
-        let rotation = 0;
-        if (video?.side_data_list) {
-          const entry = video.side_data_list.find(
-            (d) => d.rotation !== undefined && d.rotation !== null,
-          );
-          if (entry?.rotation !== undefined) {
-            rotation = normaliseRotation(-Number(entry.rotation));
-          }
-        }
-        if (rotation === 0 && video?.tags?.rotate !== undefined) {
-          rotation = normaliseRotation(Number(video.tags.rotate));
-        }
-
-        resolve({
-          durationSeconds: Number.isFinite(duration) ? duration : 0,
-          width: video?.width ?? null,
-          height: video?.height ?? null,
-          rotation,
-        });
-      } catch (err) {
-        reject(err);
-      }
+      resolve(stdout);
     });
   });
+}
+
+export async function probe(filePath: string): Promise<ProbeResult> {
+  let stdout: string;
+  try {
+    stdout = await runFfprobe(ffprobePath, filePath);
+  } catch (err) {
+    // ffprobe-static's darwin/arm64 package ships an x86_64 binary that fails
+    // with EBADARCH (-86) on Apple Silicon without Rosetta. Fall back to a
+    // native `ffprobe` on PATH when the bundled binary cannot spawn.
+    if (ffprobePath !== "ffprobe") {
+      stdout = await runFfprobe("ffprobe", filePath);
+    } else {
+      throw err;
+    }
+  }
+  const parsed = JSON.parse(stdout) as {
+    format?: { duration?: string };
+    streams?: Array<{
+      codec_type?: string;
+      width?: number;
+      height?: number;
+      tags?: { rotate?: string | number };
+      side_data_list?: Array<{ rotation?: number | string }>;
+    }>;
+  };
+  const duration = parsed.format?.duration ? Number(parsed.format.duration) : 0;
+  const video = parsed.streams?.find((s) => s.codec_type === "video");
+  const audio = parsed.streams?.find((s) => s.codec_type === "audio");
+
+  // Detect display rotation, normalised to ONE convention across the app:
+  // `rotation` is always the CLOCKWISE degrees needed to bring the stored
+  // raster upright (what transposeFor() in render.ts expects, and what the
+  // operator/AI rotation controls mean).
+  //
+  // The two metadata sources use OPPOSITE conventions, so they can't share
+  // a code path:
+  //   - side_data_list[].rotation is av_display_rotation_get(), documented
+  //     as the COUNTER-clockwise angle of the transform. ffmpeg's own
+  //     autorotate negates it (theta = -rotation) before choosing a
+  //     transpose, so we must negate it too. An iPhone portrait clip
+  //     reports -90 and needs transpose=1 (clockwise 90) => 90.
+  //   - tags.rotate (legacy containers) is ALREADY that negated value, so
+  //     it is used as-is.
+  let rotation = 0;
+  if (video?.side_data_list) {
+    const entry = video.side_data_list.find(
+      (d) => d.rotation !== undefined && d.rotation !== null,
+    );
+    if (entry?.rotation !== undefined) {
+      rotation = normaliseRotation(-Number(entry.rotation));
+    }
+  }
+  if (rotation === 0 && video?.tags?.rotate !== undefined) {
+    rotation = normaliseRotation(Number(video.tags.rotate));
+  }
+
+  return {
+    durationSeconds: Number.isFinite(duration) ? duration : 0,
+    width: video?.width ?? null,
+    height: video?.height ?? null,
+    rotation,
+    hasAudio: Boolean(audio),
+  };
+}
+
+/**
+ * Check whether a media file contains an audio stream. Uses `probe()` first,
+ * falling back to `ffmpeg -hide_banner -i` stream inspection if ffprobe is
+ * unavailable. Fail-soft to false.
+ */
+export async function hasAudioStream(filePath: string): Promise<boolean> {
+  try {
+    const info = await probe(filePath);
+    return Boolean(info.hasAudio);
+  } catch {
+    return new Promise((resolve) => {
+      const child = spawn(ffmpegPath, ["-hide_banner", "-i", filePath]);
+      let stderr = "";
+      child.stderr.on("data", (d) => (stderr += d.toString()));
+      child.on("error", () => resolve(false));
+      child.on("close", () => {
+        resolve(/Stream #\d+:\d+[^\n]*Audio:/i.test(stderr));
+      });
+    });
+  }
 }
 
 /**

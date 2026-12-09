@@ -5,18 +5,15 @@ import path from "node:path";
 import type { TranscriptWord } from "@/lib/ai/transcribe";
 import {
   configFor,
+  groupBroadcastLines,
   groupIntoPhrases,
   type AspectRatio,
   type CaptionConfig,
   type CaptionPhrase,
 } from "@/lib/video/captionPhrases";
+import { hexToAssBgr, type CaptionStyleId } from "@/lib/video/styleModel";
 
-/**
- * Caption fill colours in ASS's &HBBGGRR order (NOT RGB).
- * Base = white; highlight = the brand orange #ff6a32 → BB=32, GG=6a, RR=ff.
- */
 const BASE_COLOUR = "&H00FFFFFF&";
-const HIGHLIGHT_COLOUR = "&H00326AFF&";
 
 // Re-exported so existing server importers (render.ts, cards.ts) are unchanged.
 export { configFor };
@@ -27,40 +24,66 @@ export interface CaptionFont {
   name: string;
   /** Label shown in the UI dropdown. */
   label: string;
-  /** Filename inside FONTS_DIR (when null, the font is a system font). */
+  /** Filename inside FONTS_DIR (or PUBLIC_FONTS_DIR when sourceDir === "public"), or null for system font. */
   file: string | null;
+  /** Optional sibling weight files to stage alongside `file`. */
+  extraFiles?: string[];
+  /** Directory root for bundled font files (defaults to "app"). */
+  sourceDir?: "app" | "public";
 }
 
 /**
  * Source of bundled font files copied into the work directory before render
  * so libass can find them via the `fontsdir` option.
  */
-export const FONTS_DIR = path.join(
-  process.cwd(),
-  "src",
-  "app",
-  "fonts",
-);
+export const FONTS_DIR = path.join(process.cwd(), "src", "app", "fonts");
+
+/** Public fonts directory holding static TTF weights (e.g. Inter). */
+export const PUBLIC_FONTS_DIR = path.join(process.cwd(), "public", "fonts");
 
 /**
- * The font picker exposed to the user. System fonts (Arial Black, Impact)
- * are resolved by libass from the OS; bundled fonts are copied alongside
- * captions.ass at render time.
+ * The font picker exposed to the user. System fonts (Arial Black, Impact,
+ * Helvetica Neue, Georgia) are resolved by libass from the OS; bundled
+ * TTF/OTF fonts are copied alongside captions.ass at render time.
  */
 export const CAPTION_FONTS: CaptionFont[] = [
   { name: "Arial Black", label: "Arial Black (default)", file: null },
   { name: "Impact", label: "Impact", file: null },
-  { name: "Nebula", label: "Nebula (brand)", file: "Nebula-Regular.otf" },
+  { name: "Helvetica Neue", label: "Helvetica Neue", file: null },
+  { name: "Georgia", label: "Georgia (Editorial)", file: null },
+  {
+    name: "Inter",
+    label: "Inter (Clean Sans)",
+    file: "Inter-700.ttf",
+    extraFiles: ["Inter-400.ttf", "Inter-500.ttf", "Inter-600.ttf"],
+    sourceDir: "public",
+  },
+  {
+    name: "Clash Display Variable",
+    label: "Clash Display (Modern)",
+    file: "ClashDisplay-Variable.ttf",
+    sourceDir: "app",
+  },
+  { name: "Nebula", label: "Nebula (Brand)", file: "Nebula-Regular.otf", sourceDir: "app" },
   {
     name: "Nebula Hollow",
-    label: "Nebula Hollow (brand outline)",
+    label: "Nebula Hollow (Outline)",
     file: "Nebula-Hollow.otf",
+    sourceDir: "app",
   },
 ];
 
 export function findFont(name: string | null | undefined): CaptionFont {
   if (!name) return CAPTION_FONTS[0];
   return CAPTION_FONTS.find((f) => f.name === name) ?? CAPTION_FONTS[0];
+}
+
+/** Return absolute paths to every bundled font file that should be staged into `workDir`. */
+export function captionFontSourcePaths(font: CaptionFont): string[] {
+  if (!font.file) return [];
+  const root = font.sourceDir === "public" ? PUBLIC_FONTS_DIR : FONTS_DIR;
+  const files = [font.file, ...(font.extraFiles ?? [])];
+  return files.map((f) => path.join(root, f));
 }
 
 function toAssTime(seconds: number): string {
@@ -76,8 +99,6 @@ function toAssTime(seconds: number): string {
 }
 
 function escapeAssText(input: string): string {
-  // ASS uses { } for override tags. Escape any literal braces; also remove
-  // newlines which would terminate the line.
   return input
     .replace(/\\/g, "\\\\")
     .replace(/\{/g, "\\{")
@@ -86,98 +107,170 @@ function escapeAssText(input: string): string {
     .trim();
 }
 
+export interface BuildAssOptions {
+  style?: CaptionStyleId;
+  accentHex?: string | null;
+}
+
+function styleDefinitionLine(
+  style: CaptionStyleId,
+  fontName: string,
+  cfg: CaptionConfig,
+): { styleName: string; line: string } {
+  switch (style) {
+    case "editorial_minimal": {
+      const size = Math.round(cfg.fontSize * 0.64);
+      const marginV = Math.round(cfg.marginVBottom * 0.72);
+      return {
+        styleName: "Editorial",
+        line: `Style: Editorial,${fontName},${size},&H00FFFFFF,&H00FFFFFF,&H50000000,&H96000000,0,0,0,0,100,100,1.5,0,1,2.5,3,2,60,60,${marginV},1`,
+      };
+    }
+    case "pill_box": {
+      const size = Math.round(cfg.fontSize * 0.84);
+      // BorderStyle=3 draws an opaque box behind the text using OutlineColour/BackColour
+      // with padding controlled by Outline.
+      return {
+        styleName: "Pill",
+        line: `Style: Pill,${fontName},${size},&H00FFFFFF,&H00FFFFFF,&H70000000,&H70000000,1,0,0,0,100,100,0,0,3,10,0,2,50,50,${cfg.marginVBottom},1`,
+      };
+    }
+    case "clean_lower": {
+      const size = Math.round(cfg.fontSize * 0.56);
+      const marginV = Math.round(cfg.marginVBottom * 0.45);
+      return {
+        styleName: "Lower",
+        line: `Style: Lower,${fontName},${size},&H00FFFFFF,&H00FFFFFF,&H60000000,&H60000000,0,0,0,0,100,100,0.5,0,3,10,0,2,70,70,${marginV},1`,
+      };
+    }
+    case "bold_highlight":
+    case "none":
+    default:
+      return {
+        styleName: "Pop",
+        line: `Style: Pop,${fontName},${cfg.fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,8,2,2,40,40,${cfg.marginVBottom},1`,
+      };
+  }
+}
+
 /**
- * Group consecutive Whisper words into 2–3-word "phrases" so captions read
- * as short bursts instead of single words flashing one at a time. A new
- * phrase starts when:
- *   - the running chunk already has the target number of words, OR
- *   - there's a clear pause (gap >= 350ms) between the previous word and
- *     the current one, OR
- *   - the previous word ended in sentence-final punctuation (. ! ?), which
- *     gives the caption a natural breath.
- */
-/**
- * Build a kinetic caption track: one ASS Dialogue per 2–3 word phrase,
- * each one pops in then settles. Phrases are displayed in ALL CAPS.
+ * Build an ASS subtitle track in the chosen caption style, coloured with the
+ * tenant's live brand accent (or user override) rather than a hardcoded hue.
  *
- * Word timings come straight from Whisper (or the user's edited transcript).
- * Each phrase shows from its first word's start until just before the next
- * phrase begins (with a 200ms minimum so very short phrases don't flash).
+ * Styles:
+ * - `bold_highlight`: ALL CAPS pop-in with active-word accent scale pop.
+ * - `editorial_minimal`: Sentence case, refined lighter weight, gentle accent tint.
+ * - `pill_box`: Dark translucent box (`BorderStyle=3`, `Outline=10`), ALL CAPS, accent pop.
+ * - `clean_lower`: Compact lower-third 1-2 line broadcast subtitle bar.
+ * - `none`: Valid empty-dialogue ASS document.
  */
 export function buildAssCaptions(
   words: TranscriptWord[],
   cfg: CaptionConfig,
   fontName: string = "Arial Black",
+  opts: BuildAssOptions = {},
 ): string {
+  const style: CaptionStyleId = opts.style ?? "bold_highlight";
+  const accentAss = hexToAssBgr(opts.accentHex, "#ff6a32");
+  const { styleName, line: styleLine } = styleDefinitionLine(style, fontName, cfg);
+
   const header = [
     "[Script Info]",
     "ScriptType: v4.00+",
     `PlayResX: ${cfg.width}`,
     `PlayResY: ${cfg.height}`,
-    // WrapStyle 0 = smart wrapping. If a phrase is still too wide after our
-    // character cap (e.g. one very long word + a short one), libass will
-    // break it across two lines rather than running off the screen.
     "WrapStyle: 0",
     "ScaledBorderAndShadow: yes",
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    // Bright white fill, thick black outline, centered (Alignment=2 = bottom-center)
-    `Style: Pop,${fontName},${cfg.fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,8,2,2,40,40,${cfg.marginVBottom},1`,
+    styleLine,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
   ];
 
-  // Animation tags: pop-in from 80% scale to 110% then 100%, plus quick fade.
-  const popTags =
-    "{\\fad(40,60)\\fscx80\\fscy80\\t(0,80,\\fscx112\\fscy112)\\t(80,180,\\fscx100\\fscy100)}";
+  if (style === "none") {
+    return [...header, ""].join("\n");
+  }
 
-  const phrases = groupIntoPhrases(words);
+  const phrases =
+    style === "clean_lower" ? groupBroadcastLines(words) : groupIntoPhrases(words);
   const events: string[] = [];
+
   for (let i = 0; i < phrases.length; i++) {
     const p = phrases[i];
     const next = phrases[i + 1];
     const start = p.start;
     const naturalEnd = next ? next.start : p.end + 0.25;
-    const minEnd = start + 0.2;
-    const end = Math.max(naturalEnd, minEnd);
-    const text = escapeAssText(p.text).toUpperCase();
-    if (!text) continue;
+    const end = Math.max(naturalEnd, start + 0.2);
+
+    const rawText = escapeAssText(p.text);
+    if (!rawText) continue;
+
+    let prefix = "";
+    let body = "";
+    if (style === "bold_highlight") {
+      prefix =
+        "{\\fad(40,60)\\fscx80\\fscy80\\t(0,80,\\fscx112\\fscy112)\\t(80,180,\\fscx100\\fscy100)}";
+      body = buildWordHighlightBody(p, start, accentAss, {
+        uppercase: true,
+        scalePop: true,
+      });
+    } else if (style === "pill_box") {
+      prefix = "{\\fad(50,50)}";
+      body = buildWordHighlightBody(p, start, accentAss, {
+        uppercase: true,
+        scalePop: false,
+      });
+    } else if (style === "editorial_minimal") {
+      prefix = "{\\fad(90,90)}";
+      body = buildWordHighlightBody(p, start, accentAss, {
+        uppercase: false,
+        scalePop: false,
+      });
+    } else {
+      // clean_lower: calm broadcast lower-third bar, sentence case, no flash.
+      prefix = "{\\fad(60,60)}";
+      body = rawText;
+    }
+
     events.push(
-      `Dialogue: 0,${toAssTime(start)},${toAssTime(end)},Pop,,0,0,0,,${popTags}${buildWordHighlightBody(p, start)}`,
+      `Dialogue: 0,${toAssTime(start)},${toAssTime(end)},${styleName},,0,0,0,,${prefix}${body}`,
     );
   }
 
   return [...header, ...events, ""].join("\n");
 }
 
-/**
- * The phrase body with the word currently being spoken highlighted — the
- * "word pop" look modern short-form captions use (CapCut/Submagic style).
- *
- * Each word is emitted with its own colour override, switched with `\t`
- * transforms relative to the Dialogue's start: the word turns the accent colour
- * (and scales up a touch) at its Whisper start time, then returns to white when
- * it finishes. Because every word carries its own timing, the highlight tracks
- * the speech exactly. Falls back to the plain uppercase phrase when a phrase has
- * no word timings.
- */
-function buildWordHighlightBody(phrase: CaptionPhrase, dialogueStart: number): string {
+function buildWordHighlightBody(
+  phrase: CaptionPhrase,
+  dialogueStart: number,
+  accentAss: string,
+  opts: { uppercase: boolean; scalePop: boolean },
+): string {
+  const formatWord = (s: string) => {
+    const escaped = escapeAssText(s);
+    return opts.uppercase ? escaped.toUpperCase() : escaped;
+  };
   if (!phrase.words || phrase.words.length === 0) {
-    return escapeAssText(phrase.text).toUpperCase();
+    return formatWord(phrase.text);
   }
-  // ms offsets from the Dialogue start, which is what \t() is relative to.
   const off = (t: number) => Math.max(0, Math.round((t - dialogueStart) * 1000));
   const parts = phrase.words.map((w) => {
-    const word = escapeAssText(w.text).toUpperCase();
+    const word = formatWord(w.text);
     if (!word) return "";
     const on = off(w.start);
     const done = Math.max(on + 60, off(w.end));
-    // Highlight in, then back to the base fill. \1c = primary (fill) colour.
+    if (opts.scalePop) {
+      return (
+        `{\\t(${on},${on + 60},\\1c${accentAss}\\fscx118\\fscy118)` +
+        `\\t(${done},${done + 80},\\1c${BASE_COLOUR}\\fscx100\\fscy100)}${word}`
+      );
+    }
     return (
-      `{\\t(${on},${on + 60},\\1c${HIGHLIGHT_COLOUR}\\fscx118\\fscy118)` +
-      `\\t(${done},${done + 80},\\1c${BASE_COLOUR}\\fscx100\\fscy100)}${word}`
+      `{\\t(${on},${on + 50},\\1c${accentAss})` +
+      `\\t(${done},${done + 70},\\1c${BASE_COLOUR})}${word}`
     );
   });
   return parts.filter(Boolean).join(" ");

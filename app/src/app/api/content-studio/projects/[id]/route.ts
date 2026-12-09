@@ -7,6 +7,7 @@ import {
 } from "@/lib/video/projects";
 import { CAPTION_FONTS } from "@/lib/video/captions";
 import { listTracks } from "@/lib/video/music";
+import { normalizeVideoEditConfig } from "@/lib/video/styleModel";
 import { computeKeepRanges, DEFAULT_TRIM_CONFIG } from "@/lib/video/trim";
 
 export const dynamic = "force-dynamic";
@@ -124,6 +125,7 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
     autoTrimSilence?: boolean;
     showIntroOutro?: boolean;
     introDurationSec?: number;
+    editConfig?: unknown;
   };
   try {
     body = await req.json();
@@ -138,6 +140,7 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
     transcriptJson?: string;
     planJson?: string;
     timelineJson?: string;
+    editConfigJson?: string;
     captionFont?: string;
     musicFilename?: string | null;
     musicVolume?: number;
@@ -382,6 +385,18 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
       );
     }
     patch.introDurationSec = v;
+  }
+
+  if (body.editConfig !== undefined) {
+    if (body.editConfig !== null && typeof body.editConfig !== "object") {
+      return NextResponse.json(
+        { ok: false, error: "editConfig must be an object." },
+        { status: 400 },
+      );
+    }
+    patch.editConfigJson = JSON.stringify(
+      normalizeVideoEditConfig(body.editConfig),
+    );
   }
 
   if (Object.keys(patch).length === 0) {

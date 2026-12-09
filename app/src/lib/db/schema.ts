@@ -1243,6 +1243,11 @@ export const videoProjects = sqliteTable("video_projects", {
     .notNull()
     .default(false),
   introDurationSec: real("intro_duration_sec").notNull().default(1.6),
+  /**
+   * JSON-serialised post-production style, audio, caption, framing and motion
+   * graphics config (see `@/lib/video/styleModel`). Null on legacy projects.
+   */
+  editConfigJson: text("edit_config_json"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(unixepoch() * 1000)`),
@@ -1294,6 +1299,12 @@ export const videoAssets = sqliteTable("video_assets", {
   genPrompt: text("gen_prompt"),
   /** Why generation failed, for the retry affordance. */
   genError: text("gen_error"),
+  /** Vision summary JSON: `{ summary, tags, bestStartSec, cropOffsetX? }`. */
+  visionSummary: text("vision_summary"),
+  /** Parent asset ID for non-destructive video-to-video edits. */
+  sourceAssetId: integer("source_asset_id"),
+  /** Generative video provider id (e.g. runway_gen4, runway_aleph, fal_kling_26, fal_kling_o1). */
+  genProvider: text("gen_provider"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(unixepoch() * 1000)`),

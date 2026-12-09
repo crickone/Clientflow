@@ -18,10 +18,15 @@ import {
   splitSegment,
 } from "@/lib/video/timeline";
 import type { AspectRatio } from "@/lib/video/captionPhrases";
+import { parseTimeline } from "@/lib/video/timeline";
+import {
+  parseVideoEditConfig,
+  type VideoEditConfig,
+} from "@/lib/video/styleModel";
 import { PreviewStage, type PreviewHandle } from "./PreviewStage";
 import { Timeline } from "./Timeline";
 import { Inspector } from "./Inspector";
-import type { Selection } from "./types";
+import type { BusinessProfileSummary, Selection } from "./types";
 
 interface Props {
   initialProject: VideoProject;
@@ -31,6 +36,8 @@ interface Props {
   timelinePersisted: boolean;
   transcript: Transcript;
   captionFonts: Array<{ name: string; label: string }>;
+  brandAccentHex?: string;
+  businessProfile?: BusinessProfileSummary;
 }
 
 const API = (id: number) => `/api/content-studio/projects/${id}`;
@@ -42,15 +49,22 @@ export function VideoEditor({
   timelinePersisted,
   transcript: initialTranscript,
   captionFonts,
+  brandAccentHex = "#ff6a32",
+  businessProfile,
 }: Props) {
   const projectId = initialProject.id;
   const [project, setProject] = useState(initialProject);
   const [assets, setAssets] = useState(initialAssets);
   const [timeline, setTimeline] = useState<TimelineDoc>(initialTimeline);
+  const [editConfig, setEditConfig] = useState<VideoEditConfig>(() =>
+    parseVideoEditConfig(initialProject.editConfigJson),
+  );
   const [transcript, setTranscript] = useState(initialTranscript);
   const [selection, setSelection] = useState<Selection>(null);
   const [playhead, setPlayhead] = useState(0);
-  const [undoStack, setUndoStack] = useState<TimelineDoc[]>([]);
+  const [undoStack, setUndoStack] = useState<
+    Array<{ timeline: TimelineDoc; editConfig: VideoEditConfig }>
+  >([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -102,6 +116,23 @@ export function VideoEditor({
     return () => clearTimeout(t);
   }, [timeline, projectId]);
 
+  const savedEditConfigRef = useRef(
+    JSON.stringify(parseVideoEditConfig(initialProject.editConfigJson)),
+  );
+  useEffect(() => {
+    const json = JSON.stringify(editConfig);
+    if (json === savedEditConfigRef.current) return;
+    const t = setTimeout(() => {
+      savedEditConfigRef.current = json;
+      fetch(API(projectId), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ editConfig }),
+      }).catch(() => {});
+    }, 500);
+    return () => clearTimeout(t);
+  }, [editConfig, projectId]);
+
   const savedTranscriptRef = useRef(JSON.stringify(initialTranscript));
   useEffect(() => {
     const json = JSON.stringify(transcript);
@@ -118,21 +149,44 @@ export function VideoEditor({
   }, [transcript, projectId]);
 
   // ── edit + undo ──────────────────────────────────────────────────────────
-  const applyChange = useCallback((next: TimelineDoc) => {
-    setUndoStack((s) => [...s.slice(-49), timelineSnapshotRef.current]);
-    setTimeline(next);
-  }, []);
-  // keep a ref of the latest timeline so undo can snapshot the pre-change value
   const timelineSnapshotRef = useRef(timeline);
   useEffect(() => {
     timelineSnapshotRef.current = timeline;
   }, [timeline]);
 
+  const editConfigSnapshotRef = useRef(editConfig);
+  useEffect(() => {
+    editConfigSnapshotRef.current = editConfig;
+  }, [editConfig]);
+
+  const applyChange = useCallback((next: TimelineDoc) => {
+    setUndoStack((s) => [
+      ...s.slice(-49),
+      {
+        timeline: timelineSnapshotRef.current,
+        editConfig: editConfigSnapshotRef.current,
+      },
+    ]);
+    setTimeline(next);
+  }, []);
+
+  const applyEditConfigChange = useCallback((next: VideoEditConfig) => {
+    setUndoStack((s) => [
+      ...s.slice(-49),
+      {
+        timeline: timelineSnapshotRef.current,
+        editConfig: editConfigSnapshotRef.current,
+      },
+    ]);
+    setEditConfig(next);
+  }, []);
+
   const undo = useCallback(() => {
     setUndoStack((s) => {
       if (s.length === 0) return s;
       const prev = s[s.length - 1];
-      setTimeline(prev);
+      setTimeline(prev.timeline);
+      setEditConfig(prev.editConfig);
       return s.slice(0, -1);
     });
     setSelection(null);
@@ -204,10 +258,14 @@ export function VideoEditor({
 
   const flushTimeline = useCallback(async () => {
     savedTimelineRef.current = JSON.stringify(timelineSnapshotRef.current);
+    savedEditConfigRef.current = JSON.stringify(editConfigSnapshotRef.current);
     await fetch(API(projectId), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ timeline: timelineSnapshotRef.current }),
+      body: JSON.stringify({
+        timeline: timelineSnapshotRef.current,
+        editConfig: editConfigSnapshotRef.current,
+      }),
     });
   }, [projectId]);
 
@@ -288,32 +346,52 @@ export function VideoEditor({
     }
   }, [projectId, pollUntilIdle]);
 
-  const onResuggestBroll = useCallback(async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await fetch(`${API(projectId)}/plan`, { method: "POST" });
-      await pollUntilIdle();
-      // pull the new plan into the timeline (output coords)
-      const d = await fetch(API(projectId)).then((r) => r.json());
-      if (d?.ok && d.project.planJson) {
-        try {
-          const plan = JSON.parse(d.project.planJson) as {
-            brollInserts: TimelineDoc["brollInserts"];
-          };
-          const doc = timelineSnapshotRef.current;
-          // The fresh plan is in main-SOURCE coords; remap onto our edited
-          // output timeline so cutaways land correctly after trims/reorders.
-          applyChange({
-            ...doc,
-            brollInserts: remapBrollSourceToOutput(plan.brollInserts ?? [], doc.mainSegments),
-          });
-        } catch {}
+  const onResuggestBroll = useCallback(
+    async (autoStoryCut?: boolean) => {
+      setBusy(true);
+      setError(null);
+      try {
+        await fetch(`${API(projectId)}/plan`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            typeof autoStoryCut === "boolean" ? { autoStoryCut } : {},
+          ),
+        });
+        await pollUntilIdle();
+        const d = await fetch(API(projectId)).then((r) => r.json());
+        if (d?.ok) {
+          if (d.project.editConfigJson) {
+            const nextCfg = parseVideoEditConfig(d.project.editConfigJson);
+            savedEditConfigRef.current = JSON.stringify(nextCfg);
+            setEditConfig(nextCfg);
+          }
+          const serverTimeline = parseTimeline(d.project.timelineJson);
+          if (autoStoryCut && serverTimeline && serverTimeline.mainSegments.length > 0) {
+            savedTimelineRef.current = JSON.stringify(serverTimeline);
+            applyChange(serverTimeline);
+          } else if (d.project.planJson) {
+            try {
+              const plan = JSON.parse(d.project.planJson) as {
+                brollInserts: TimelineDoc["brollInserts"];
+              };
+              const doc = timelineSnapshotRef.current;
+              applyChange({
+                ...doc,
+                brollInserts: remapBrollSourceToOutput(
+                  plan.brollInserts ?? [],
+                  doc.mainSegments,
+                ),
+              });
+            } catch {}
+          }
+        }
+      } finally {
+        setBusy(false);
       }
-    } finally {
-      setBusy(false);
-    }
-  }, [projectId, pollUntilIdle, applyChange]);
+    },
+    [projectId, pollUntilIdle, applyChange],
+  );
 
   /**
    * Add clips to this project — from a drag-and-drop onto the editor or the
@@ -592,6 +670,9 @@ export function VideoEditor({
               : null
           }
           musicVolume={project.musicVolume}
+          editConfig={editConfig}
+          brandAccentHex={brandAccentHex}
+          businessName={businessProfile?.businessName}
           onPlayheadChange={setPlayhead}
         />
         <Inspector
@@ -607,10 +688,14 @@ export function VideoEditor({
             showIntroOutro: project.showIntroOutro,
             introDurationSec: project.introDurationSec,
           }}
+          editConfig={editConfig}
+          brandAccentHex={brandAccentHex}
+          businessProfile={businessProfile}
           musicTracks={musicTracks}
           captionFonts={captionFonts}
           busy={busy}
           onChange={applyChange}
+          onEditConfigChange={applyEditConfigChange}
           onTranscriptChange={setTranscript}
           onSelect={setSelection}
           onPatchFields={onPatchFields}

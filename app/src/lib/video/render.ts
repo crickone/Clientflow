@@ -1,6 +1,7 @@
 import "server-only";
 
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import ffmpegStatic from "ffmpeg-static";
@@ -8,12 +9,26 @@ import ffmpegStatic from "ffmpeg-static";
 import type { AspectRatio, CaptionConfig } from "@/lib/video/captions";
 import {
   buildAssCaptions,
+  captionFontSourcePaths,
   configFor,
   findFont,
-  FONTS_DIR,
 } from "@/lib/video/captions";
 import type { CutPlan } from "@/lib/ai/planCut";
 import type { Transcript } from "@/lib/ai/transcribe";
+import { hasAudioStream } from "@/lib/video/ffmpeg";
+import {
+  renderBrandedEndCardPng,
+  renderHookBannerPng,
+  renderLowerThirdPng,
+} from "@/lib/video/overlays";
+import {
+  cropXExpression,
+  findColorGrade,
+  normalizeVideoEditConfig,
+  segmentZoomFactor,
+  voiceEnhanceFilterChain,
+  type VideoEditConfig,
+} from "@/lib/video/styleModel";
 import {
   buildTimeRemap,
   computeKeepRanges,
@@ -22,12 +37,10 @@ import {
   selectExpr,
 } from "@/lib/video/trim";
 import {
-  layoutSegments,
   outputDuration,
   remapWordsThroughSegments,
   type MainSegment,
 } from "@/lib/video/timeline";
-import { ensureCards, getCardPaths } from "@/lib/video/cards";
 
 const ffmpegPath: string = (ffmpegStatic as unknown as string) || "ffmpeg";
 
@@ -61,12 +74,20 @@ export interface RenderInput {
   mainSegments?: MainSegment[];
   /** Cut long silences to a short pause. Legacy path when no `mainSegments`. */
   autoTrimSilence?: boolean;
-  /** Bookend the reel with Renova intro + outro cards. */
+  /** Bookend the reel with logo intro overlay. */
   showIntroOutro?: boolean;
-  /** Path to the business logo image (PNG/JPG). Used for the intro fade-in. */
+  /** Path to the business logo image (PNG/JPG). Used for intro and end card. */
   logoPath?: string | null;
   /** Total seconds the logo is visible at the start (fade + hold + fade). */
   introDurationSec?: number | null;
+  /** Post-production look, audio, caption style, framing and graphics config. */
+  editConfig?: VideoEditConfig | null;
+  /** Tenant live brand accent hex (e.g. "#5B95FF") used for captions and graphics. */
+  brandAccentHex?: string | null;
+  /** Tenant heading font id or family name used for Satori motion graphics. */
+  brandHeadingFont?: string | null;
+  /** Tenant business name used as fallback on the branded CTA end card. */
+  businessName?: string | null;
 }
 
 /**
@@ -82,315 +103,662 @@ function transposeFor(rotation: number | undefined): string {
 }
 
 /**
- * Render the final MP4: main video scaled/cropped to target ratio, B-roll
- * cutaways overlaid at the planned times, kinetic word-by-word captions
- * burned in via libass. Optionally trims silences and bookends the result
- * with branded intro / outro cards.
+ * Scale-to-cover + crop chain supporting optional punch-in zoom and horizontal
+ * framing bias (`cropXExpr`). Scale target is rounded to even dimensions so
+ * `yuv420p` encoders never fail on odd dimensions.
+ */
+function scaleCropChain(
+  width: number,
+  height: number,
+  zoom: number,
+  cropXExpr: string,
+): string {
+  const sw = Math.ceil((width * zoom) / 2) * 2;
+  const sh = Math.ceil((height * zoom) / 2) * 2;
+  return `scale=${sw}:${sh}:force_original_aspect_ratio=increase,crop=${width}:${height}:${cropXExpr}:(ih-${height})/2,setsar=1,fps=30`;
+}
+
+/**
+ * Render the final MP4: main video scaled/cropped to target ratio with
+ * optional jump-cut punch-in zoom, horizontal framing bias, colour grade,
+ * B-roll cutaways (cut or alpha dissolve), brand-aware multi-style captions,
+ * Satori PNG motion graphics (hook banner, lower-third, optional CTA end card),
+ * and broadcast audio polish with sidechain music auto-ducking.
+ *
+ * Uses zero `drawtext` filters (Railway Linux `ffmpeg-static` 7.0.2 omits it).
  */
 export async function renderProject(input: RenderInput): Promise<void> {
   const cfg = configFor(input.aspectRatio);
   const font = findFont(input.captionFont);
+  const edit = normalizeVideoEditConfig(input.editConfig);
+  const accentHex = edit.captionAccentHex ?? input.brandAccentHex ?? "#ff6a32";
+  const gradeFilter = findColorGrade(edit.colorGrade).ffmpegFilter;
+  const cropX = cropXExpression(edit.cropOffsetX);
+  const runId = crypto.randomBytes(4).toString("hex");
+  const tempFiles: string[] = [];
 
-  if (font.file) {
-    const src = path.join(FONTS_DIR, font.file);
-    const dst = path.join(input.workDir, font.file);
-    if (fs.existsSync(src)) {
+  try {
+    // Stage any bundled font files alongside captions.ass so libass resolves them.
+    for (const src of captionFontSourcePaths(font)) {
+      if (fs.existsSync(src)) {
+        const dst = path.join(input.workDir, path.basename(src));
+        try {
+          fs.copyFileSync(src, dst);
+        } catch (err) {
+          console.warn(`[render] could not stage font ${path.basename(src)}:`, err);
+        }
+      }
+    }
+
+    // ── Main-track planning ─────────────────────────────────────────────
+    const segments =
+      input.mainSegments && input.mainSegments.length > 0
+        ? input.mainSegments
+        : null;
+    const trimming = !segments && !!input.autoTrimSilence;
+    const keepRanges = trimming
+      ? computeKeepRanges(
+          input.transcript.words,
+          input.transcript.durationSeconds,
+          DEFAULT_TRIM_CONFIG,
+        )
+      : [
+          {
+            start: 0,
+            end: Math.max(input.transcript.durationSeconds || 1, 1),
+          },
+        ];
+    const remap = buildTimeRemap(keepRanges);
+    const effectiveDuration = segments
+      ? Math.max(outputDuration(segments), 0.5)
+      : trimming
+        ? Math.max(remap.newDuration, 0.5)
+        : Math.max(input.transcript.durationSeconds || 1, 0.5);
+
+    const renderWords = segments
+      ? remapWordsThroughSegments(input.transcript.words, segments)
+      : trimming
+        ? remapWords(input.transcript.words, remap)
+        : input.transcript.words;
+
+    let assPath: string | null = null;
+    if (edit.captionStyle !== "none") {
+      const ass = buildAssCaptions(renderWords, cfg, font.name, {
+        style: edit.captionStyle,
+        accentHex,
+      });
+      assPath = path.join(input.workDir, "captions.ass");
+      fs.writeFileSync(assPath, ass, "utf8");
+    }
+
+    const mainHasAudio = await hasAudioStream(input.mainPath);
+
+    // ── Pre-render Satori PNG motion graphics (never drawtext) ──────────
+    let hookPngPath: string | null = null;
+    const hookDur = edit.hookTitle
+      ? Math.min(edit.hookDurationSec, Math.max(0.8, effectiveDuration))
+      : 0;
+    if (edit.hookTitle && hookDur > 0.4) {
+      const png = await renderHookBannerPng({
+        title: edit.hookTitle,
+        accentHex,
+        width: cfg.width,
+        height: cfg.height,
+        headingFont: input.brandHeadingFont,
+      });
+      hookPngPath = path.join(input.workDir, `overlay-hook-${runId}.png`);
+      fs.writeFileSync(hookPngPath, png);
+      tempFiles.push(hookPngPath);
+    }
+
+    let ltPngPath: string | null = null;
+    let ltStart = 0;
+    let ltDur = 0;
+    if (edit.lowerThird && edit.lowerThird.title) {
+      ltStart = Math.max(
+        0,
+        Math.min(edit.lowerThird.startSec, Math.max(0, effectiveDuration - 0.5)),
+      );
+      ltDur = Math.min(
+        edit.lowerThird.durationSec,
+        Math.max(0, effectiveDuration - ltStart),
+      );
+      if (ltDur >= 0.4) {
+        const png = await renderLowerThirdPng({
+          title: edit.lowerThird.title,
+          subtitle: edit.lowerThird.subtitle,
+          accentHex,
+          width: cfg.width,
+          height: cfg.height,
+          headingFont: input.brandHeadingFont,
+        });
+        ltPngPath = path.join(input.workDir, `overlay-lt-${runId}.png`);
+        fs.writeFileSync(ltPngPath, png);
+        tempFiles.push(ltPngPath);
+      }
+    }
+
+    // ── Inputs ──────────────────────────────────────────────────────────
+    const ffArgs: string[] = ["-y"];
+    let nextInputIdx = 0;
+    const addInput = (...args: string[]): number => {
+      const idx = nextInputIdx++;
+      ffArgs.push(...args);
+      return idx;
+    };
+
+    // Main input is always index 0. -noautorotate disables ffmpeg's silent
+    // rotation pass so transposeFor() is the single source of truth.
+    addInput("-noautorotate", "-i", input.mainPath);
+
+    const brollByAssetId = new Map(
+      input.brollAssets.map((b) => [b.assetId, b]),
+    );
+    const inserts: Array<{
+      inputIndex: number;
+      startSec: number;
+      endSec: number;
+      rotation: number;
+      sourceStart: number;
+    }> = [];
+    for (const ins of input.plan.brollInserts) {
+      const asset = brollByAssetId.get(ins.brollAssetId);
+      if (!asset) continue;
+      const startSec = ins.startSec;
+      const endSec = ins.endSec;
+      if (endSec - startSec < 0.4) continue;
+      const sourceStart = Math.max(0, ins.brollStartSec ?? 0);
+      const inputIndex =
+        sourceStart > 0
+          ? addInput(
+              "-noautorotate",
+              "-ss",
+              sourceStart.toFixed(3),
+              "-i",
+              asset.filePath,
+            )
+          : addInput("-noautorotate", "-i", asset.filePath);
+      inserts.push({
+        inputIndex,
+        startSec,
+        endSec,
+        rotation: asset.rotation ?? 0,
+        sourceStart,
+      });
+    }
+
+    let musicInputIndex: number | null = null;
+    if (input.musicPath && fs.existsSync(input.musicPath)) {
+      musicInputIndex = addInput("-stream_loop", "-1", "-i", input.musicPath);
+    }
+
+    let nullAudioInputIndex: number | null = null;
+    if (!mainHasAudio && musicInputIndex === null) {
+      nullAudioInputIndex = addInput(
+        "-f",
+        "lavfi",
+        "-t",
+        effectiveDuration.toFixed(3),
+        "-i",
+        "anullsrc=channel_layout=stereo:sample_rate=44100",
+      );
+    }
+
+    let logoInputIndex: number | null = null;
+    const wantsLogoIntro =
+      !!input.showIntroOutro &&
+      !!input.logoPath &&
+      fs.existsSync(input.logoPath);
+    const introDuration = Math.max(
+      0.5,
+      Math.min(10, Number(input.introDurationSec ?? 1.6)),
+    );
+    if (wantsLogoIntro) {
+      logoInputIndex = addInput(
+        "-loop",
+        "1",
+        "-framerate",
+        "30",
+        "-t",
+        (introDuration + 0.1).toFixed(2),
+        "-i",
+        input.logoPath as string,
+      );
+    }
+
+    let hookInputIndex: number | null = null;
+    if (hookPngPath) {
+      hookInputIndex = addInput(
+        "-loop",
+        "1",
+        "-framerate",
+        "30",
+        "-t",
+        (hookDur + 0.1).toFixed(2),
+        "-i",
+        hookPngPath,
+      );
+    }
+
+    let lowerThirdInputIndex: number | null = null;
+    if (ltPngPath) {
+      lowerThirdInputIndex = addInput(
+        "-loop",
+        "1",
+        "-framerate",
+        "30",
+        "-t",
+        (ltDur + 0.1).toFixed(2),
+        "-i",
+        ltPngPath,
+      );
+    }
+
+    // ── Filter graph: video ─────────────────────────────────────────────
+    const mainTranspose = transposeFor(input.mainRotation);
+    const filters: string[] = [];
+
+    if (segments) {
+      const usePunchIn = edit.punchInZoom && segments.length > 1;
+      if (segments.length === 1) {
+        const s = segments[0];
+        filters.push(
+          `[0:v]trim=start=${s.sourceStart.toFixed(3)}:end=${s.sourceEnd.toFixed(
+            3,
+          )},setpts=PTS-STARTPTS,${mainTranspose}${scaleCropChain(
+            cfg.width,
+            cfg.height,
+            1.0,
+            cropX,
+          )}${gradeFilter ? `,${gradeFilter}` : ""}[main]`,
+        );
+      } else if (usePunchIn) {
+        const vins = segments.map((_, i) => `[vin${i}]`).join("");
+        filters.push(`[0:v]split=${segments.length}${vins}`);
+        const vlabels: string[] = [];
+        segments.forEach((s, i) => {
+          const zoom = segmentZoomFactor(i, edit.punchInZoom, segments.length);
+          filters.push(
+            `[vin${i}]trim=start=${s.sourceStart.toFixed(
+              3,
+            )}:end=${s.sourceEnd.toFixed(
+              3,
+            )},setpts=PTS-STARTPTS,${mainTranspose}${scaleCropChain(
+              cfg.width,
+              cfg.height,
+              zoom,
+              cropX,
+            )}[sv${i}]`,
+          );
+          vlabels.push(`[sv${i}]`);
+        });
+        if (gradeFilter) {
+          filters.push(
+            `${vlabels.join("")}concat=n=${segments.length}:v=1:a=0[catv]`,
+          );
+          filters.push(`[catv]${gradeFilter}[main]`);
+        } else {
+          filters.push(
+            `${vlabels.join("")}concat=n=${segments.length}:v=1:a=0[main]`,
+          );
+        }
+      } else {
+        const vins = segments.map((_, i) => `[vin${i}]`).join("");
+        filters.push(`[0:v]split=${segments.length}${vins}`);
+        const vlabels: string[] = [];
+        segments.forEach((s, i) => {
+          filters.push(
+            `[vin${i}]trim=start=${s.sourceStart.toFixed(
+              3,
+            )}:end=${s.sourceEnd.toFixed(3)},setpts=PTS-STARTPTS[sv${i}]`,
+          );
+          vlabels.push(`[sv${i}]`);
+        });
+        filters.push(
+          `${vlabels.join("")}concat=n=${segments.length}:v=1:a=0[catv]`,
+        );
+        filters.push(
+          `[catv]${mainTranspose}${scaleCropChain(
+            cfg.width,
+            cfg.height,
+            1.0,
+            cropX,
+          )}${gradeFilter ? `,${gradeFilter}` : ""}[main]`,
+        );
+      }
+    } else if (trimming) {
+      filters.push(
+        `[0:v]select='${selectExpr(keepRanges)}',setpts=N/FRAME_RATE/TB,${mainTranspose}${scaleCropChain(
+          cfg.width,
+          cfg.height,
+          1.0,
+          cropX,
+        )}${gradeFilter ? `,${gradeFilter}` : ""}[main]`,
+      );
+    } else {
+      filters.push(
+        `[0:v]${mainTranspose}${scaleCropChain(
+          cfg.width,
+          cfg.height,
+          1.0,
+          cropX,
+        )}${gradeFilter ? `,${gradeFilter}` : ""}[main]`,
+      );
+    }
+
+    for (const ins of inserts) {
+      const brollTranspose = transposeFor(ins.rotation);
+      const dur = Math.max(0.4, ins.endSec - ins.startSec);
+      const base =
+        `[${ins.inputIndex}:v]${brollTranspose}${scaleCropChain(
+          cfg.width,
+          cfg.height,
+          1.0,
+          "(iw-ow)/2",
+        )}${gradeFilter ? `,${gradeFilter}` : ""}` +
+        `,trim=duration=${dur.toFixed(3)},setpts=PTS-STARTPTS`;
+
+      if (edit.brollTransition === "dissolve") {
+        const fadeD = Math.min(0.25, dur / 3);
+        const fadeOutSt = Math.max(0, dur - fadeD);
+        filters.push(
+          `${base},format=yuva420p,` +
+            `fade=t=in:st=0:d=${fadeD.toFixed(3)}:alpha=1,` +
+            `fade=t=out:st=${fadeOutSt.toFixed(3)}:d=${fadeD.toFixed(3)}:alpha=1,` +
+            `setpts=PTS-STARTPTS+${ins.startSec.toFixed(3)}/TB[b${ins.inputIndex}]`,
+        );
+      } else {
+        filters.push(
+          `${base},setpts=PTS-STARTPTS+${ins.startSec.toFixed(3)}/TB[b${ins.inputIndex}]`,
+        );
+      }
+    }
+
+    let currentVideo = "main";
+    for (let i = 0; i < inserts.length; i++) {
+      const ins = inserts[i];
+      const out = i === inserts.length - 1 ? "premerge" : `m${i + 1}`;
+      filters.push(
+        `[${currentVideo}][b${ins.inputIndex}]overlay=enable='between(t,${ins.startSec.toFixed(
+          3,
+        )},${ins.endSec.toFixed(3)})':eof_action=pass[${out}]`,
+      );
+      currentVideo = out;
+    }
+
+    if (assPath) {
+      const assPathForFilter = escapeFilterPath(assPath);
+      filters.push(
+        `[${currentVideo}]subtitles='${assPathForFilter}':fontsdir='${escapeFilterPath(
+          path.dirname(assPath),
+        )}'[v_cap]`,
+      );
+      currentVideo = "v_cap";
+    }
+
+    if (hookInputIndex !== null) {
+      const fadeD = Math.min(0.3, hookDur / 3);
+      const fadeOutSt = Math.max(0, hookDur - fadeD);
+      filters.push(
+        `[${hookInputIndex}:v]format=rgba,` +
+          `fade=t=in:st=0:d=${fadeD.toFixed(3)}:alpha=1,` +
+          `fade=t=out:st=${fadeOutSt.toFixed(3)}:d=${fadeD.toFixed(3)}:alpha=1[hook_anim]`,
+      );
+      filters.push(
+        `[${currentVideo}][hook_anim]overlay=x=0:y=0:enable='between(t,0,${hookDur.toFixed(
+          3,
+        )})':eof_action=pass[v_hook]`,
+      );
+      currentVideo = "v_hook";
+    }
+
+    if (lowerThirdInputIndex !== null) {
+      const fadeD = Math.min(0.3, ltDur / 3);
+      const fadeOutSt = Math.max(0, ltDur - fadeD);
+      filters.push(
+        `[${lowerThirdInputIndex}:v]format=rgba,` +
+          `fade=t=in:st=0:d=${fadeD.toFixed(3)}:alpha=1,` +
+          `fade=t=out:st=${fadeOutSt.toFixed(3)}:d=${fadeD.toFixed(3)}:alpha=1,` +
+          `setpts=PTS-STARTPTS+${ltStart.toFixed(3)}/TB[lt_anim]`,
+      );
+      filters.push(
+        `[${currentVideo}][lt_anim]overlay=x=0:y=0:enable='between(t,${ltStart.toFixed(
+          3,
+        )},${(ltStart + ltDur).toFixed(3)})':eof_action=pass[v_lt]`,
+      );
+      currentVideo = "v_lt";
+    }
+
+    if (wantsLogoIntro && logoInputIndex !== null) {
+      const fadeIn = Math.min(0.45, Math.max(0.15, introDuration * 0.22));
+      const fadeOutStart = Math.max(0, introDuration - fadeIn);
+      const logoWidth = Math.round(cfg.width * 0.55);
+      filters.push(
+        `[${logoInputIndex}:v]format=rgba,scale=${logoWidth}:-1:flags=lanczos,` +
+          `fade=t=in:st=0:d=${fadeIn.toFixed(2)}:alpha=1,` +
+          `fade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeIn.toFixed(2)}:alpha=1[logo_anim]`,
+      );
+      filters.push(
+        `[${currentVideo}][logo_anim]overlay=x=(W-w)/2:y=(H-h)/2:enable='between(t,0,${introDuration.toFixed(
+          2,
+        )})':eof_action=pass[v_logo]`,
+      );
+      currentVideo = "v_logo";
+    }
+
+    // ── Filter graph: audio ─────────────────────────────────────────────
+    let audioMapArg: string;
+    const rawVol =
+      typeof input.musicVolume === "number" ? input.musicVolume : 0.2;
+    const musicVol = Math.max(0, Math.min(1, rawVol));
+    const musicFadeOutStart = Math.max(0, effectiveDuration - 1);
+
+    if (mainHasAudio) {
+      let voiceLabel = "[0:a]";
+      if (segments) {
+        if (segments.length === 1) {
+          const s = segments[0];
+          filters.push(
+            `[0:a]atrim=start=${s.sourceStart.toFixed(
+              3,
+            )}:end=${s.sourceEnd.toFixed(3)},asetpts=PTS-STARTPTS[main_audio]`,
+          );
+        } else {
+          const ains = segments.map((_, i) => `[ain${i}]`).join("");
+          filters.push(`[0:a]asplit=${segments.length}${ains}`);
+          const alabels: string[] = [];
+          segments.forEach((s, i) => {
+            filters.push(
+              `[ain${i}]atrim=start=${s.sourceStart.toFixed(
+                3,
+              )}:end=${s.sourceEnd.toFixed(3)},asetpts=PTS-STARTPTS[sa${i}]`,
+            );
+            alabels.push(`[sa${i}]`);
+          });
+          filters.push(
+            `${alabels.join("")}concat=n=${segments.length}:v=0:a=1[main_audio]`,
+          );
+        }
+        voiceLabel = "[main_audio]";
+      } else if (trimming) {
+        filters.push(
+          `[0:a]aselect='${selectExpr(keepRanges)}',asetpts=N/SR/TB[main_audio]`,
+        );
+        voiceLabel = "[main_audio]";
+      }
+
+      if (edit.voiceEnhance) {
+        filters.push(`${voiceLabel}${voiceEnhanceFilterChain()}[voice_clean]`);
+        voiceLabel = "[voice_clean]";
+      }
+
+      if (musicInputIndex !== null) {
+        filters.push(
+          `[${musicInputIndex}:a]atrim=duration=${effectiveDuration.toFixed(
+            3,
+          )},asetpts=PTS-STARTPTS,volume=${musicVol.toFixed(
+            3,
+          )},afade=t=in:st=0:d=0.5,afade=t=out:st=${musicFadeOutStart.toFixed(
+            3,
+          )}:d=1[mus_raw]`,
+        );
+        if (edit.musicAutoDuck) {
+          filters.push(
+            `${voiceLabel}aresample=44100,aformat=channel_layouts=stereo,asplit=2[v_mix][v_sc]`,
+          );
+          filters.push(
+            `[mus_raw]aresample=44100,aformat=channel_layouts=stereo[mus_sc]`,
+          );
+          filters.push(
+            `[mus_sc][v_sc]sidechaincompress=threshold=0.04:ratio=6:attack=40:release=350:makeup=1[mus_ducked]`,
+          );
+          filters.push(
+            `[v_mix][mus_ducked]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]`,
+          );
+        } else {
+          filters.push(
+            `${voiceLabel}aresample=44100,aformat=channel_layouts=stereo[v_mix]`,
+          );
+          filters.push(
+            `[mus_raw]aresample=44100,aformat=channel_layouts=stereo[mus_norm]`,
+          );
+          filters.push(
+            `[v_mix][mus_norm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]`,
+          );
+        }
+        audioMapArg = "[aout]";
+      } else {
+        audioMapArg = voiceLabel === "[0:a]" ? "0:a?" : voiceLabel;
+      }
+    } else if (musicInputIndex !== null) {
+      filters.push(
+        `[${musicInputIndex}:a]atrim=duration=${effectiveDuration.toFixed(
+          3,
+        )},asetpts=PTS-STARTPTS,volume=${musicVol.toFixed(
+          3,
+        )},afade=t=in:st=0:d=0.5,afade=t=out:st=${musicFadeOutStart.toFixed(
+          3,
+        )}:d=1[aout]`,
+      );
+      audioMapArg = "[aout]";
+    } else {
+      audioMapArg = `${nullAudioInputIndex}:a`;
+    }
+
+    const wantsEndCard = Boolean(
+      edit.endCard?.enabled &&
+        (edit.endCard.headline ||
+          edit.endCard.cta ||
+          edit.endCard.contact ||
+          input.businessName),
+    );
+    const bodyOutputPath = wantsEndCard
+      ? path.join(input.workDir, `body-${runId}.mp4`)
+      : input.outputPath;
+    if (wantsEndCard) tempFiles.push(bodyOutputPath);
+
+    ffArgs.push("-filter_complex", filters.join(";"));
+    ffArgs.push("-map", `[${currentVideo}]`);
+    ffArgs.push("-map", audioMapArg);
+    ffArgs.push(
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "22",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "128k",
+      "-movflags",
+      "+faststart",
+      "-shortest",
+      bodyOutputPath,
+    );
+
+    await runFfmpeg(ffArgs, input.workDir);
+
+    if (wantsEndCard && edit.endCard) {
+      const endCardPngPath = path.join(input.workDir, `end-card-${runId}.png`);
+      const endCardMp4Path = path.join(input.workDir, `end-card-${runId}.mp4`);
+      tempFiles.push(endCardPngPath, endCardMp4Path);
+
+      const png = await renderBrandedEndCardPng({
+        businessName: input.businessName,
+        headline: edit.endCard.headline,
+        cta: edit.endCard.cta,
+        contact: edit.endCard.contact,
+        accentHex,
+        logoPath: input.logoPath,
+        width: cfg.width,
+        height: cfg.height,
+        headingFont: input.brandHeadingFont,
+      });
+      fs.writeFileSync(endCardPngPath, png);
+
+      const endDur = edit.endCard.durationSec;
+      const fadeD = Math.min(0.35, endDur / 4);
+      await runFfmpeg(
+        [
+          "-y",
+          "-loop",
+          "1",
+          "-framerate",
+          "30",
+          "-t",
+          endDur.toFixed(2),
+          "-i",
+          endCardPngPath,
+          "-f",
+          "lavfi",
+          "-t",
+          endDur.toFixed(2),
+          "-i",
+          "anullsrc=channel_layout=stereo:sample_rate=44100",
+          "-vf",
+          `fps=30,setsar=1,format=yuv420p,fade=t=in:st=0:d=${fadeD.toFixed(2)}`,
+          "-c:v",
+          "libx264",
+          "-preset",
+          "veryfast",
+          "-crf",
+          "22",
+          "-pix_fmt",
+          "yuv420p",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          "-shortest",
+          endCardMp4Path,
+        ],
+        input.workDir,
+      );
+
+      await concatWithEndCard({
+        body: bodyOutputPath,
+        endCard: endCardMp4Path,
+        output: input.outputPath,
+        workDir: input.workDir,
+      });
+    }
+  } finally {
+    for (const f of tempFiles) {
       try {
-        fs.copyFileSync(src, dst);
-      } catch (err) {
-        console.warn(`[render] could not stage font ${font.file}:`, err);
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      } catch {
+        // Best-effort temp cleanup.
       }
     }
   }
-
-  // ── Main-track planning ───────────────────────────────────────────────
-  // Two paths:
-  //  • SEGMENTING (new): an explicit ordered segment list from the editor.
-  //    We split the source into those slices and concat them — this supports
-  //    reordering, which the legacy `select` expression cannot express.
-  //  • LEGACY: auto-trim silence via a single keep-range `select`, or the
-  //    untouched full clip. Kept for back-compat / projects without a timeline.
-  const segments =
-    input.mainSegments && input.mainSegments.length > 0
-      ? input.mainSegments
-      : null;
-  const trimming = !segments && !!input.autoTrimSilence;
-  const keepRanges = trimming
-    ? computeKeepRanges(
-        input.transcript.words,
-        input.transcript.durationSeconds,
-        DEFAULT_TRIM_CONFIG,
-      )
-    : [
-        {
-          start: 0,
-          end: Math.max(input.transcript.durationSeconds || 1, 1),
-        },
-      ];
-  const remap = buildTimeRemap(keepRanges);
-  const effectiveDuration = segments
-    ? Math.max(outputDuration(segments), 1)
-    : trimming
-      ? remap.newDuration
-      : Math.max(input.transcript.durationSeconds || 1, 1);
-
-  const renderWords = segments
-    ? remapWordsThroughSegments(input.transcript.words, segments)
-    : trimming
-      ? remapWords(input.transcript.words, remap)
-      : input.transcript.words;
-
-  const ass = buildAssCaptions(renderWords, cfg, font.name);
-  const assPath = path.join(input.workDir, "captions.ass");
-  fs.writeFileSync(assPath, ass, "utf8");
-
-  // ── Inputs ─────────────────────────────────────────────────────────────
-  // -noautorotate before each video input disables ffmpeg's silent rotation
-  // pass so our explicit transpose=... filter is the single source of truth.
-  // Without this, ffmpeg can double-rotate (or strip rotation through the
-  // filter graph) and we end up with sideways output.
-  const ffArgs: string[] = ["-y", "-noautorotate", "-i", input.mainPath];
-  const brollByAssetId = new Map(
-    input.brollAssets.map((b) => [b.assetId, b]),
-  );
-  const inserts: Array<{
-    inputIndex: number;
-    startSec: number;
-    endSec: number;
-    rotation: number;
-    /** Where to start playing in the b-roll source (defaults to 0). */
-    sourceStart: number;
-  }> = [];
-  for (const ins of input.plan.brollInserts) {
-    const asset = brollByAssetId.get(ins.brollAssetId);
-    if (!asset) continue;
-    // Plan times are already in output-timeline coordinates (the timeline
-    // editor shows the trimmed duration when auto-trim is on). Don't remap.
-    const startSec = ins.startSec;
-    const endSec = ins.endSec;
-    if (endSec - startSec < 0.4) continue;
-    const inputIndex = inserts.length + 1;
-    const sourceStart = Math.max(0, ins.brollStartSec ?? 0);
-    // Input-level seek (-ss before -i) — far more reliable than a 'trim'
-    // filter for picking which segment of the b-roll source to use, and
-    // avoids decoding everything before the offset.
-    if (sourceStart > 0) {
-      ffArgs.push(
-        "-noautorotate",
-        "-ss",
-        sourceStart.toFixed(3),
-        "-i",
-        asset.filePath,
-      );
-    } else {
-      ffArgs.push("-noautorotate", "-i", asset.filePath);
-    }
-    inserts.push({
-      inputIndex,
-      startSec,
-      endSec,
-      rotation: asset.rotation ?? 0,
-      sourceStart,
-    });
-  }
-
-  let musicInputIndex: number | null = null;
-  if (input.musicPath && fs.existsSync(input.musicPath)) {
-    musicInputIndex = inserts.length + 1;
-    ffArgs.push("-i", input.musicPath);
-  }
-
-  let logoInputIndex: number | null = null;
-  const wantsLogoIntro =
-    !!input.showIntroOutro &&
-    !!input.logoPath &&
-    fs.existsSync(input.logoPath);
-  const introDuration = Math.max(
-    0.5,
-    Math.min(10, Number(input.introDurationSec ?? 1.6)),
-  );
-  if (wantsLogoIntro) {
-    logoInputIndex =
-      (musicInputIndex !== null
-        ? musicInputIndex
-        : inserts.length) + 1;
-    // `-loop 1` turns the still image into a continuous video stream so the
-    // fade filter has multiple frames to animate over. `-t` caps it so the
-    // looped input doesn't outlive the overlay window.
-    ffArgs.push(
-      "-loop",
-      "1",
-      "-framerate",
-      "30",
-      "-t",
-      (introDuration + 0.1).toFixed(2),
-      "-i",
-      input.logoPath as string,
-    );
-  }
-
-  // ── Filter graph: video ────────────────────────────────────────────────
-  const mainTranspose = transposeFor(input.mainRotation);
-  const filters: string[] = [];
-  if (segments) {
-    // Split each segment out of the source, then concat in timeline order.
-    // Scaling/cropping happens AFTER the concat so it runs once on the joined
-    // stream. All slices come from the same input, so resolution/SAR match.
-    // A filter input pad ([0:v]) can only be consumed once, so we `split` it
-    // into one branch per segment first.
-    const vins = segments.map((_, i) => `[vin${i}]`).join("");
-    filters.push(`[0:v]split=${segments.length}${vins}`);
-    const vlabels: string[] = [];
-    segments.forEach((s, i) => {
-      filters.push(
-        `[vin${i}]trim=start=${s.sourceStart.toFixed(3)}:end=${s.sourceEnd.toFixed(
-          3,
-        )},setpts=PTS-STARTPTS[sv${i}]`,
-      );
-      vlabels.push(`[sv${i}]`);
-    });
-    filters.push(
-      `${vlabels.join("")}concat=n=${segments.length}:v=1:a=0[catv]`,
-    );
-    filters.push(
-      `[catv]${mainTranspose}scale=${cfg.width}:${cfg.height}:force_original_aspect_ratio=increase,crop=${cfg.width}:${cfg.height},setsar=1,fps=30[main]`,
-    );
-  } else if (trimming) {
-    filters.push(
-      `[0:v]select='${selectExpr(keepRanges)}',setpts=N/FRAME_RATE/TB,${mainTranspose}scale=${cfg.width}:${cfg.height}:force_original_aspect_ratio=increase,crop=${cfg.width}:${cfg.height},setsar=1,fps=30[main]`,
-    );
-  } else {
-    filters.push(
-      `[0:v]${mainTranspose}scale=${cfg.width}:${cfg.height}:force_original_aspect_ratio=increase,crop=${cfg.width}:${cfg.height},setsar=1,fps=30[main]`,
-    );
-  }
-  for (const ins of inserts) {
-    const brollTranspose = transposeFor(ins.rotation);
-    // The source offset is already applied via -ss on the input (see above),
-    // so the input stream's PTS already starts from the scrubbed-to point.
-    // setpts at the end positions it at the right moment in the main timeline.
-    filters.push(
-      `[${ins.inputIndex}:v]${brollTranspose}scale=${cfg.width}:${cfg.height}:force_original_aspect_ratio=increase,crop=${cfg.width}:${cfg.height},setsar=1,fps=30,setpts=PTS-STARTPTS+${ins.startSec.toFixed(3)}/TB[b${ins.inputIndex}]`,
-    );
-  }
-  let lastLabel = "main";
-  for (let i = 0; i < inserts.length; i++) {
-    const ins = inserts[i];
-    const out = i === inserts.length - 1 ? "premerge" : `m${i + 1}`;
-    filters.push(
-      `[${lastLabel}][b${ins.inputIndex}]overlay=enable='between(t,${ins.startSec.toFixed(3)},${ins.endSec.toFixed(3)})':eof_action=pass[${out}]`,
-    );
-    lastLabel = out;
-  }
-  const sourceForCaptions = inserts.length === 0 ? "main" : "premerge";
-
-  const assPathForFilter = escapeFilterPath(assPath);
-  const captionedLabel = wantsLogoIntro ? "captioned" : "vout";
-  filters.push(
-    `[${sourceForCaptions}]subtitles='${assPathForFilter}':fontsdir='${escapeFilterPath(
-      path.dirname(assPath),
-    )}'[${captionedLabel}]`,
-  );
-
-  // Logo intro: fade the brand mark in over the first frames of the actual
-  // footage, hold briefly, fade out. No standalone card → no dead frame.
-  if (wantsLogoIntro && logoInputIndex !== null) {
-    // Fades scale with total duration but stay snappy. For a 1.6s intro
-    // that's 0.35s in / 0.9s hold / 0.35s out; for a 3s intro it's 0.4s in
-    // / 2.2s hold / 0.4s out.
-    const fadeIn = Math.min(0.45, Math.max(0.15, introDuration * 0.22));
-    const fadeOutStart = Math.max(0, introDuration - fadeIn);
-    const logoWidth = Math.round(cfg.width * 0.55);
-    filters.push(
-      `[${logoInputIndex}:v]format=rgba,scale=${logoWidth}:-1:flags=lanczos,` +
-        `fade=t=in:st=0:d=${fadeIn.toFixed(2)}:alpha=1,` +
-        `fade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeIn.toFixed(2)}:alpha=1[logo_anim]`,
-    );
-    filters.push(
-      `[captioned][logo_anim]overlay=x=(W-w)/2:y=(H-h)/2:enable='between(t,0,${introDuration.toFixed(2)})':eof_action=pass[vout]`,
-    );
-  }
-
-  // ── Filter graph: audio ────────────────────────────────────────────────
-  // [main_audio] is the speaker's audio, cut/reordered to match the video.
-  // When music is present we mix it on top → [aout].
-  if (segments) {
-    const ains = segments.map((_, i) => `[ain${i}]`).join("");
-    filters.push(`[0:a]asplit=${segments.length}${ains}`);
-    const alabels: string[] = [];
-    segments.forEach((s, i) => {
-      filters.push(
-        `[ain${i}]atrim=start=${s.sourceStart.toFixed(3)}:end=${s.sourceEnd.toFixed(
-          3,
-        )},asetpts=PTS-STARTPTS[sa${i}]`,
-      );
-      alabels.push(`[sa${i}]`);
-    });
-    filters.push(
-      `${alabels.join("")}concat=n=${segments.length}:v=0:a=1[main_audio]`,
-    );
-  } else if (trimming) {
-    filters.push(
-      `[0:a]aselect='${selectExpr(keepRanges)}',asetpts=N/SR/TB[main_audio]`,
-    );
-  }
-  const hasMainAudioLabel = !!segments || trimming;
-  const voiceLabel = hasMainAudioLabel ? "[main_audio]" : "[0:a]";
-  let audioMapArg = hasMainAudioLabel ? "[main_audio]" : "0:a?";
-
-  if (musicInputIndex !== null) {
-    const fadeOutStart = Math.max(0, effectiveDuration - 1);
-    const rawVol =
-      typeof input.musicVolume === "number" ? input.musicVolume : 0.2;
-    const vol = Math.max(0, Math.min(1, rawVol));
-    filters.push(
-      `[${musicInputIndex}:a]atrim=duration=${effectiveDuration.toFixed(
-        2,
-      )},asetpts=PTS-STARTPTS,volume=${vol.toFixed(
-        3,
-      )},afade=t=in:st=0:d=0.5,afade=t=out:st=${fadeOutStart.toFixed(
-        2,
-      )}:d=1[mus]`,
-    );
-    filters.push(
-      `${voiceLabel}[mus]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]`,
-    );
-    audioMapArg = "[aout]";
-  }
-
-  ffArgs.push("-filter_complex", filters.join(";"));
-  ffArgs.push("-map", "[vout]");
-  ffArgs.push("-map", audioMapArg);
-  ffArgs.push(
-    "-c:v",
-    "libx264",
-    "-preset",
-    "veryfast",
-    "-crf",
-    "22",
-    "-pix_fmt",
-    "yuv420p",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "128k",
-    "-movflags",
-    "+faststart",
-    "-shortest",
-  );
-
-  // The body filter graph already includes the optional logo fade-in
-  // (controlled by wantsLogoIntro / input.showIntroOutro). The outro card
-  // has been intentionally removed — videos end on the last frame of the
-  // main content instead of a Renova card.
-  ffArgs.push(input.outputPath);
-
-  await runFfmpeg(ffArgs, input.workDir);
 }
 
-async function concatWithOutro(args: {
+async function concatWithEndCard(args: {
   body: string;
-  outro: string;
+  endCard: string;
   output: string;
   workDir: string;
 }): Promise<void> {
@@ -399,9 +767,11 @@ async function concatWithOutro(args: {
     "-i",
     args.body,
     "-i",
-    args.outro,
+    args.endCard,
     "-filter_complex",
-    "[0:v:0][0:a:0][1:v:0][1:a:0]concat=n=2:v=1:a=1[v][a]",
+    "[0:v]fps=30,setsar=1,format=yuv420p[v0];[1:v]fps=30,setsar=1,format=yuv420p[v1];" +
+      "[0:a]aresample=44100,aformat=channel_layouts=stereo[a0];[1:a]aresample=44100,aformat=channel_layouts=stereo[a1];" +
+      "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]",
     "-map",
     "[v]",
     "-map",
@@ -431,9 +801,6 @@ function escapeFilterPath(p: string): string {
 
 function runFfmpeg(args: string[], cwd: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    // Log the full command so the operator can see exactly what filters are
-    // being applied — handy when an edit (e.g. trim / transpose) doesn't seem
-    // to take effect in the rendered output.
     console.log(
       "[render] ffmpeg",
       args

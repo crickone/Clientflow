@@ -18,22 +18,28 @@ import type { TimelineDoc } from "@/lib/video/timeline";
 import { layoutSegments, mapOutputToSource, outputDuration } from "@/lib/video/timeline";
 import {
   activePhrase,
+  broadcastLinesForDisplay,
   configFor,
   phrasesForDisplay,
   type AspectRatio,
 } from "@/lib/video/captionPhrases";
 import { coverFitStyle } from "@/lib/video/rotationStyle";
+import {
+  DEFAULT_VIDEO_EDIT_CONFIG,
+  cropObjectPosition,
+  findColorGrade,
+  normalizeHexColor,
+  segmentZoomFactor,
+  type VideoEditConfig,
+} from "@/lib/video/styleModel";
 
 /**
- * The caption font stored on the project is a human name from CAPTION_FONTS
- * ("Nebula", "Nebula Hollow"). The brand fonts are self-hosted by next/font
- * under hashed families reachable only via their CSS vars, so the raw names
- * don't resolve in the browser and silently fall back to Arial. Map the known
- * brand fonts to their CSS var; OS fonts (Arial Black / Impact) pass through.
- * The ffmpeg render matches by the OTF's internal family name and is already
- * correct — this is a preview-only fidelity fix.
+ * Map bundled caption font names to their next/font CSS vars so browser
+ * preview matches the fonts staged for libass at render time.
  */
 const CAPTION_FONT_CSS: Record<string, string> = {
+  Inter: "var(--font-inter)",
+  "Clash Display Variable": "var(--font-clash)",
   Nebula: "var(--font-nebula)",
   "Nebula Hollow": "var(--font-heading-hollow)",
 };
@@ -42,44 +48,16 @@ function captionFontFamily(name: string | null | undefined): string {
   return CAPTION_FONT_CSS[name] ?? name;
 }
 
-/**
- * How much the PREVIEW still has to rotate, in CSS — the DELTA between the
- * asset's effective `rotation` and the `metaRotation` the browser has already
- * applied for us.
- *
- * The <video> is served the raw uploaded file, and browsers honour an mp4's own
- * display matrix, so phone footage arrives on screen already upright. Handing
- * `coverFitStyle` the full `rotation` would turn it a second time (and, on a
- * quarter turn, crop the frame — that helper pre-sizes with swapped width/height
- * and the video is `objectFit: cover`). The RENDERER uses the full `rotation`
- * instead, because it opts out of the matrix with `-noautorotate` (render.ts)
- * and transposes everything itself.
- *
- * So: an untouched phone clip → 0 (browser did it all). A sideways-shot clip
- * with no metadata but an operator/AI rotation → the full rotation. An operator
- * override on a phone clip → just the difference.
- */
 function previewRotation(
   asset: VideoAsset | null | undefined,
   browserRotated?: boolean,
 ): number {
   const rotation = asset?.rotation ?? 0;
-  // `metaRotation` is only recorded for clips uploaded after it was introduced.
-  // For older rows it's 0 even when the file DOES carry a matrix, which would
-  // double-rotate them forever. So trust what the browser actually did: if it
-  // reports the frame with width/height swapped relative to the stored
-  // dimensions, it has already applied a quarter turn — and since `rotation`
-  // was seeded from that same metadata, the remaining delta is zero.
   const metaRotation =
     asset?.metaRotation || (browserRotated ? rotation : 0);
   return (((rotation - metaRotation) % 360) + 360) % 360;
 }
 
-/**
- * Did the browser auto-rotate this clip? True when the dimensions it reports
- * are the transpose of the ones we probed on upload. `null` until the element
- * has loaded metadata (or when we have nothing to compare against).
- */
 function detectBrowserRotated(
   el: HTMLVideoElement | null,
   asset: VideoAsset | null | undefined,
@@ -91,6 +69,17 @@ function detectBrowserRotated(
   const storedLandscape = w > h;
   const shownLandscape = el.videoWidth > el.videoHeight;
   return storedLandscape !== shownLandscape;
+}
+
+function windowAlpha(t: number, start: number, duration: number, maxFade: number): number {
+  if (duration <= 0) return 0;
+  const end = start + duration;
+  if (t < start || t > end) return 0;
+  const fade = Math.min(maxFade, duration / 3);
+  if (fade <= 0) return 1;
+  const into = t - start;
+  const remain = end - t;
+  return Math.max(0, Math.min(1, Math.min(into / fade, remain / fade)));
 }
 
 /** Imperative API so a parent timeline can scrub/play the preview. */
@@ -112,6 +101,12 @@ interface Props {
   /** URL for the background music track, or null. */
   musicSrc?: string | null;
   musicVolume?: number;
+  /** Live post-production look, framing, caption style, and motion graphics config. */
+  editConfig?: VideoEditConfig;
+  /** Tenant brand accent hex (e.g. "#5B95FF") used for captions and overlays. */
+  brandAccentHex?: string;
+  /** Optional tenant business name for end-card fallback display. */
+  businessName?: string;
   /** Fires as the output playhead moves (so a parent timeline can follow). */
   onPlayheadChange?: (outputSec: number) => void;
   onPlayingChange?: (playing: boolean) => void;
@@ -136,11 +131,25 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
     captionFont,
     musicSrc,
     musicVolume = 0.2,
+    editConfig,
+    brandAccentHex = "#ff6a32",
     onPlayheadChange,
     onPlayingChange,
   },
   ref,
 ) {
+  const edit = editConfig ?? DEFAULT_VIDEO_EDIT_CONFIG;
+  const effectiveAccent =
+    normalizeHexColor(edit.captionAccentHex) ??
+    normalizeHexColor(brandAccentHex) ??
+    "#ff6a32";
+  const grade = useMemo(() => findColorGrade(edit.colorGrade), [edit.colorGrade]);
+  const videoFilter = grade.cssFilter !== "none" ? grade.cssFilter : undefined;
+  const objectPos = useMemo(
+    () => cropObjectPosition(edit.cropOffsetX),
+    [edit.cropOffsetX],
+  );
+
   const mainAsset = useMemo(
     () => assets.find((a) => a.kind === "main") ?? null,
     [assets],
@@ -154,10 +163,9 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
   const laid = useMemo(() => layoutSegments(segments), [segments]);
   const total = useMemo(() => outputDuration(segments), [segments]);
 
-  // Captions, re-timed onto the output timeline (preview = approximation).
+  // Captions re-timed onto the output timeline, matching the chosen captionStyle.
   const phrases = useMemo(() => {
-    // remap words → output coords using the same midpoint rule as the renderer
-    // (kept local to avoid importing the server caption builder)
+    if (edit.captionStyle === "none") return [];
     const out: TranscriptWord[] = [];
     for (const w of words) {
       const mid = (w.start + w.end) / 2;
@@ -172,8 +180,13 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
       });
     }
     out.sort((a, b) => a.start - b.start);
-    return phrasesForDisplay(out);
-  }, [words, laid]);
+    if (edit.captionStyle === "clean_lower") {
+      return broadcastLinesForDisplay(out);
+    }
+    const uppercase =
+      edit.captionStyle === "bold_highlight" || edit.captionStyle === "pill_box";
+    return phrasesForDisplay(out, { uppercase });
+  }, [words, laid, edit.captionStyle]);
 
   const cfg = useMemo(() => configFor(aspectRatio), [aspectRatio]);
 
@@ -182,7 +195,6 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
   const brollVideoRef = useRef<HTMLVideoElement | null>(null);
   const musicRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
-  /** Which output-order segment the main video is currently playing. */
   const segIndexRef = useRef(0);
 
   const [wrapperSize, setWrapperSize] = useState<{ w: number; h: number } | null>(
@@ -210,14 +222,13 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
     [onPlayheadChange],
   );
 
-  // Set once the <video> reports its dimensions — see detectBrowserRotated.
   const [mainBrowserRotated, setMainBrowserRotated] = useState<boolean | null>(null);
   useEffect(() => {
-    setMainBrowserRotated(null); // re-detect when the clip changes
+    setMainBrowserRotated(null);
   }, [mainAsset?.id]);
   const mainRotation = previewRotation(mainAsset, mainBrowserRotated ?? undefined);
 
-  // ── active b-roll at the current playhead ────────────────────────────────
+  // Active B-roll at the current playhead
   const activeInsert = useMemo(() => {
     for (let i = 0; i < timeline.brollInserts.length; i++) {
       const ins = timeline.brollInserts[i];
@@ -232,7 +243,6 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
     ? `/api/content-studio/projects/${projectId}/assets/${activeBroll.id}/file`
     : null;
 
-  // Keep the b-roll frame in sync with the playhead.
   useEffect(() => {
     const el = brollVideoRef.current;
     if (!el || !activeInsert) return;
@@ -256,7 +266,6 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
     else el.pause();
   }, [activeInsert, playing]);
 
-  // ── core seek: position the main <video> for an output time ──────────────
   const applySeek = useCallback(
     (outputSec: number) => {
       const v = mainVideoRef.current;
@@ -281,7 +290,6 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
     [segments, total, emitPlayhead],
   );
 
-  // ── playback loop: advance across segment boundaries ─────────────────────
   const tick = useCallback(() => {
     const v = mainVideoRef.current;
     if (!v) return;
@@ -291,7 +299,6 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
       stopLoopAndPause();
       return;
     }
-    // Crossed the end of the current segment → jump to the next one.
     if (v.currentTime >= seg.sourceEnd - SEEK_EPSILON) {
       idx += 1;
       if (idx >= laid.length) {
@@ -333,10 +340,8 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
   const doPlay = useCallback(() => {
     const v = mainVideoRef.current;
     if (!v || total <= 0) return;
-    // Restart from the top if we're parked at the end.
     const startAt = playhead >= total - SEEK_EPSILON ? 0 : playhead;
     if (startAt !== playhead) applySeek(0);
-    // Make sure we're positioned inside the current segment.
     const pos = mapOutputToSource(segments, Math.min(startAt, total));
     if (pos) {
       segIndexRef.current = pos.segmentIndex;
@@ -390,10 +395,9 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
     else doPlay();
   }, [playing, doPlay, doPause]);
 
-  // spacebar = play/pause
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.code === "Space" && !(e.target as HTMLElement)?.closest("input,textarea")) {
+      if (e.code === "Space" && !(e.target as HTMLElement)?.closest("input,textarea,select")) {
         e.preventDefault();
         togglePlay();
       }
@@ -406,11 +410,209 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
     ? `/api/content-studio/projects/${projectId}/assets/${mainAsset.id}/file`
     : null;
   const outAspect = aspectRatio === "1:1" ? "1 / 1" : "9 / 16";
-  const caption = activePhrase(phrases, playhead);
+  const caption =
+    edit.captionStyle === "none" ? null : activePhrase(phrases, playhead);
 
-  // Caption placement as a fraction of frame height, mirroring the ASS margins.
+  const currentSegIdx = mapOutputToSource(segments, playhead)?.segmentIndex ?? 0;
+  const mainZoom = segmentZoomFactor(currentSegIdx, edit.punchInZoom, segments.length);
+
+  const brollOpacity = activeInsert
+    ? edit.brollTransition === "dissolve"
+      ? windowAlpha(
+          playhead,
+          activeInsert.ins.startSec,
+          activeInsert.ins.endSec - activeInsert.ins.startSec,
+          0.25,
+        )
+      : 1
+    : 0;
+
+  const hookOpacity = edit.hookTitle
+    ? windowAlpha(playhead, 0, edit.hookDurationSec, 0.3)
+    : 0;
+
+  const ltOpacity =
+    edit.lowerThird && edit.lowerThird.title
+      ? windowAlpha(
+          playhead,
+          edit.lowerThird.startSec,
+          edit.lowerThird.durationSec,
+          0.3,
+        )
+      : 0;
+
   const capBottomPct = (cfg.marginVBottom / cfg.height) * 100;
-  const capFontVw = (cfg.fontSize / cfg.width) * 100; // % of preview width
+  const capFontVw = (cfg.fontSize / cfg.width) * 100;
+  const isPortrait = aspectRatio === "9:16";
+
+  const renderCaption = () => {
+    if (!caption || edit.captionStyle === "none") return null;
+    const fontFamily = `${captionFontFamily(captionFont)}, Arial, sans-serif`;
+
+    if (edit.captionStyle === "editorial_minimal") {
+      return (
+        <div
+          style={{
+            position: "absolute",
+            left: "8%",
+            right: "8%",
+            bottom: `${capBottomPct * 0.72}%`,
+            textAlign: "center",
+            pointerEvents: "none",
+            fontFamily,
+            fontWeight: 500,
+            fontSize: `${(capFontVw * 0.64).toFixed(2)}cqw`,
+            lineHeight: 1.2,
+            letterSpacing: "0.015em",
+            color: "#fff",
+            textShadow: "0 2px 10px rgba(0,0,0,0.85), 0 1px 2px rgba(0,0,0,0.9)",
+          }}
+        >
+          {caption.words && caption.words.length > 0
+            ? caption.words.map((w, i) => {
+                const live = playhead >= w.start && playhead < w.end;
+                return (
+                  <span
+                    key={`${w.start}-${i}`}
+                    style={{
+                      color: live ? effectiveAccent : "#fff",
+                      transition: "color 0.08s linear",
+                    }}
+                  >
+                    {w.text}
+                    {i < caption.words.length - 1 ? " " : ""}
+                  </span>
+                );
+              })
+            : caption.text}
+        </div>
+      );
+    }
+
+    if (edit.captionStyle === "pill_box") {
+      return (
+        <div
+          style={{
+            position: "absolute",
+            left: "7%",
+            right: "7%",
+            bottom: `${capBottomPct}%`,
+            display: "flex",
+            justifyContent: "center",
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              background: "rgba(0, 0, 0, 0.62)",
+              padding: "0.22em 0.48em",
+              borderRadius: "0.22em",
+              textAlign: "center",
+              fontFamily,
+              fontWeight: 800,
+              fontSize: `${(capFontVw * 0.84).toFixed(2)}cqw`,
+              lineHeight: 1.12,
+              textTransform: "uppercase",
+              color: "#fff",
+            }}
+          >
+            {caption.words && caption.words.length > 0
+              ? caption.words.map((w, i) => {
+                  const live = playhead >= w.start && playhead < w.end;
+                  return (
+                    <span
+                      key={`${w.start}-${i}`}
+                      style={{
+                        color: live ? effectiveAccent : "#fff",
+                        transition: "color 0.06s linear",
+                      }}
+                    >
+                      {w.text}
+                      {i < caption.words.length - 1 ? " " : ""}
+                    </span>
+                  );
+                })
+              : caption.text}
+          </div>
+        </div>
+      );
+    }
+
+    if (edit.captionStyle === "clean_lower") {
+      return (
+        <div
+          style={{
+            position: "absolute",
+            left: "7%",
+            right: "7%",
+            bottom: `${capBottomPct * 0.45}%`,
+            display: "flex",
+            justifyContent: "center",
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              background: "rgba(0, 0, 0, 0.72)",
+              padding: "0.24em 0.56em",
+              borderRadius: 4,
+              textAlign: "center",
+              fontFamily,
+              fontWeight: 500,
+              fontSize: `${(capFontVw * 0.56).toFixed(2)}cqw`,
+              lineHeight: 1.24,
+              color: "#fff",
+            }}
+          >
+            {caption.text}
+          </div>
+        </div>
+      );
+    }
+
+    // bold_highlight (default)
+    return (
+      <div
+        style={{
+          position: "absolute",
+          left: "6%",
+          right: "6%",
+          bottom: `${capBottomPct}%`,
+          textAlign: "center",
+          pointerEvents: "none",
+          fontFamily,
+          fontWeight: 900,
+          fontSize: `${capFontVw}cqw`,
+          lineHeight: 1.05,
+          color: "#fff",
+          textTransform: "uppercase",
+          textShadow:
+            "0 0 6px #000, 2px 2px 0 #000, -2px 2px 0 #000, 2px -2px 0 #000, -2px -2px 0 #000",
+          WebkitTextStroke: "1px #000",
+        }}
+      >
+        {caption.words && caption.words.length > 0
+          ? caption.words.map((w, i) => {
+              const live = playhead >= w.start && playhead < w.end;
+              return (
+                <span
+                  key={`${w.start}-${i}`}
+                  style={{
+                    color: live ? effectiveAccent : "#fff",
+                    display: "inline-block",
+                    transform: live ? "scale(1.08)" : "none",
+                    transition: "color 0.06s linear, transform 0.06s linear",
+                  }}
+                >
+                  {w.text}
+                  {i < caption.words.length - 1 ? "\u00a0" : ""}
+                </span>
+              );
+            })
+          : caption.text}
+      </div>
+    );
+  };
 
   return (
     <div style={{ display: "grid", gap: 10, justifyItems: "center" }}>
@@ -429,20 +631,35 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
         }}
       >
         {mainSrc ? (
-          <video
-            ref={mainVideoRef}
-            src={mainSrc}
-            playsInline
-            preload="auto"
-            onLoadedMetadata={(e) => {
-              setMainBrowserRotated(
-                detectBrowserRotated(e.currentTarget, mainAsset),
-              );
-              applySeek(playhead);
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              transform: mainZoom > 1 ? `scale(${mainZoom})` : undefined,
+              transformOrigin: "center center",
+              transition: "transform 0.08s linear",
             }}
-            onEnded={() => stopLoopAndPause()}
-            style={{ display: "block", ...coverFitStyle(mainRotation, wrapperSize) }}
-          />
+          >
+            <video
+              ref={mainVideoRef}
+              src={mainSrc}
+              playsInline
+              preload="auto"
+              onLoadedMetadata={(e) => {
+                setMainBrowserRotated(
+                  detectBrowserRotated(e.currentTarget, mainAsset),
+                );
+                applySeek(playhead);
+              }}
+              onEnded={() => stopLoopAndPause()}
+              style={{
+                display: "block",
+                ...coverFitStyle(mainRotation, wrapperSize),
+                objectPosition: objectPos,
+                filter: videoFilter,
+              }}
+            />
+          </div>
         ) : (
           <div
             style={{
@@ -458,9 +675,21 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
           </div>
         )}
 
-        {/* B-roll overlay (covers the frame during a cutaway) */}
+        {/* B-roll overlay (supports cut or smooth dissolve) */}
         {activeBrollSrc && (
-          <div style={{ position: "absolute", inset: 0, background: "#000" }}>
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                edit.brollTransition === "dissolve" ? "transparent" : "#000",
+              opacity: brollOpacity,
+              transition:
+                edit.brollTransition === "dissolve"
+                  ? "opacity 0.08s linear"
+                  : undefined,
+            }}
+          >
             <video
               ref={brollVideoRef}
               key={activeBroll?.id}
@@ -471,53 +700,140 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
               style={{
                 display: "block",
                 ...coverFitStyle(previewRotation(activeBroll), wrapperSize),
+                filter: videoFilter,
               }}
             />
           </div>
         )}
 
         {/* Caption overlay */}
-        {caption && (
+        {renderCaption()}
+
+        {/* Hook Title Banner live preview */}
+        {edit.hookTitle && hookOpacity > 0.01 && (
+          <div
+            style={{
+              position: "absolute",
+              top: isPortrait ? "11.5%" : "8.5%",
+              left: "7%",
+              right: "7%",
+              display: "flex",
+              justifyContent: "center",
+              pointerEvents: "none",
+              opacity: hookOpacity,
+              transition: "opacity 0.08s linear",
+            }}
+          >
+            <div
+              style={{
+                maxWidth: "100%",
+                background: "rgba(10, 12, 16, 0.86)",
+                border: "1px solid rgba(255, 255, 255, 0.16)",
+                borderRadius: "2.2cqw",
+                padding: "2.6cqw 4.2cqw",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: "1.6cqw",
+              }}
+            >
+              <span
+                style={{
+                  display: "block",
+                  width: "8.5cqw",
+                  height: "0.7cqw",
+                  minHeight: 2,
+                  borderRadius: 999,
+                  background: effectiveAccent,
+                }}
+              />
+              <span
+                style={{
+                  color: "#fff",
+                  fontWeight: 700,
+                  fontSize:
+                    edit.hookTitle.length > 42
+                      ? "4.0cqw"
+                      : edit.hookTitle.length > 26
+                        ? "4.8cqw"
+                        : "5.4cqw",
+                  lineHeight: 1.14,
+                  letterSpacing: "-0.015em",
+                  textAlign: "center",
+                }}
+              >
+                {edit.hookTitle}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Lower-Third Callout live preview */}
+        {edit.lowerThird && edit.lowerThird.title && ltOpacity > 0.01 && (
           <div
             style={{
               position: "absolute",
               left: "6%",
-              right: "6%",
-              bottom: `${capBottomPct}%`,
-              textAlign: "center",
+              right: "16%",
+              bottom: isPortrait ? "30%" : "25%",
+              display: "flex",
+              justifyContent: "flex-start",
               pointerEvents: "none",
-              fontFamily: `${captionFontFamily(captionFont)}, Arial, sans-serif`,
-              fontWeight: 900,
-              fontSize: `${capFontVw}cqw`,
-              lineHeight: 1.05,
-              color: "#fff",
-              textTransform: "uppercase",
-              textShadow:
-                "0 0 6px #000, 2px 2px 0 #000, -2px 2px 0 #000, 2px -2px 0 #000, -2px -2px 0 #000",
-              WebkitTextStroke: "1px #000",
+              opacity: ltOpacity,
+              transition: "opacity 0.08s linear",
             }}
           >
-            {/* Word-pop: the word being spoken lights up in the accent colour,
-                matching the burned-in ASS captions (captions.ts). */}
-            {caption.words && caption.words.length > 0
-              ? caption.words.map((w, i) => {
-                  const live = playhead >= w.start && playhead < w.end;
-                  return (
-                    <span
-                      key={`${w.start}-${i}`}
-                      style={{
-                        color: live ? "#ff6a32" : "#fff",
-                        display: "inline-block",
-                        transform: live ? "scale(1.08)" : "none",
-                        transition: "color 0.06s linear, transform 0.06s linear",
-                      }}
-                    >
-                      {w.text}
-                      {i < caption.words.length - 1 ? " " : ""}
-                    </span>
-                  );
-                })
-              : caption.text}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "stretch",
+                background: "rgba(10, 12, 16, 0.88)",
+                border: "1px solid rgba(255, 255, 255, 0.14)",
+                borderRadius: "1.6cqw",
+                overflow: "hidden",
+              }}
+            >
+              <span
+                style={{
+                  display: "block",
+                  width: "1cqw",
+                  minWidth: 3,
+                  background: effectiveAccent,
+                  flexShrink: 0,
+                }}
+              />
+              <div
+                style={{
+                  padding: "1.8cqw 2.8cqw",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.5cqw",
+                }}
+              >
+                <span
+                  style={{
+                    color: "#fff",
+                    fontWeight: 700,
+                    fontSize: "3.6cqw",
+                    lineHeight: 1.18,
+                  }}
+                >
+                  {edit.lowerThird.title}
+                </span>
+                {edit.lowerThird.subtitle && (
+                  <span
+                    style={{
+                      color: "rgba(242, 244, 247, 0.8)",
+                      fontWeight: 500,
+                      fontSize: "2.5cqw",
+                      lineHeight: 1.25,
+                    }}
+                  >
+                    {edit.lowerThird.subtitle}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -527,7 +843,7 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
       )}
 
       {/* Transport */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
         <TransportButton title="Back to start" onClick={() => applySeek(0)}>
           <SkipBack size={15} />
         </TransportButton>
@@ -549,6 +865,19 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
           {fmt(playhead)}{" "}
           <span style={{ color: "var(--text-tertiary)" }}>/ {fmt(total)}</span>
         </div>
+        {edit.endCard?.enabled && (
+          <span
+            style={{
+              fontSize: 11,
+              color: "var(--text-tertiary)",
+              border: "1px solid var(--hairline)",
+              borderRadius: 999,
+              padding: "2px 8px",
+            }}
+          >
+            +{edit.endCard.durationSec.toFixed(0)}s end card
+          </span>
+        )}
       </div>
     </div>
   );

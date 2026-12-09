@@ -1345,6 +1345,7 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       status TEXT NOT NULL DEFAULT 'queued',
       error TEXT,
       transcript_json TEXT,
+      edit_config_json TEXT,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
       updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
@@ -1361,6 +1362,9 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       width INTEGER,
       height INTEGER,
       rotation INTEGER NOT NULL DEFAULT 0,
+      vision_summary TEXT,
+      source_asset_id INTEGER,
+      gen_provider TEXT,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
 
@@ -1929,6 +1933,15 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       if (!genCols.some((c) => c.name === "gen_error")) {
         sqlite.exec("ALTER TABLE video_assets ADD COLUMN gen_error TEXT");
       }
+      if (!genCols.some((c) => c.name === "vision_summary")) {
+        sqlite.exec("ALTER TABLE video_assets ADD COLUMN vision_summary TEXT");
+      }
+      if (!genCols.some((c) => c.name === "source_asset_id")) {
+        sqlite.exec("ALTER TABLE video_assets ADD COLUMN source_asset_id INTEGER");
+      }
+      if (!genCols.some((c) => c.name === "gen_provider")) {
+        sqlite.exec("ALTER TABLE video_assets ADD COLUMN gen_provider TEXT");
+      }
     }
   } catch (err) {
     console.error("[db] video_assets gen_* migration failed:", err);
@@ -2207,6 +2220,9 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     }
     if (!cols.find((c) => c.name === "timeline_json")) {
       sqlite.exec("ALTER TABLE video_projects ADD COLUMN timeline_json TEXT");
+    }
+    if (!cols.find((c) => c.name === "edit_config_json")) {
+      sqlite.exec("ALTER TABLE video_projects ADD COLUMN edit_config_json TEXT");
     }
   } catch (err) {
     console.error("[db] video_projects render-cols migration failed:", err);
