@@ -10,29 +10,19 @@ import { meteredCreate } from "@/lib/ai/metered";
 import { AiCapError } from "@/lib/ai/usage";
 import { getBusinessProfile, type BusinessProfile } from "@/lib/businessProfile";
 import type { OutreachCampaign, OutreachProspect } from "@/lib/db/schema";
-import { runWithConcurrency } from "@/lib/jobs/queueModel";
 import { normalizeEmail } from "./model";
+import { canDraftProspect } from "./state";
 import {
   getOutreachCampaign,
   getOutreachProspect,
   isSuppressed,
-  listOutreachProspects,
   saveDraftMessages,
   type DraftMessageStepInput,
   type OutreachProspectStatus,
 } from "./store";
 
-const DRAFT_CONCURRENCY = 3;
+export const DRAFT_CONCURRENCY = 3;
 const DRAFT_MAX_TOKENS = 5000;
-
-const NON_DRAFTABLE_PROSPECT_STATUSES = new Set<string>([
-  "sending",
-  "sent",
-  "replied",
-  "promoted",
-  "unsubscribed",
-  "bounced",
-]);
 
 const OUTREACH_DRAFT_SCHEMA = {
   type: "object",
@@ -63,20 +53,12 @@ const PLACEHOLDER_PATTERNS: readonly RegExp[] = [
 
 export type DraftProspectResult =
   | { ok: true; steps: number }
-  | { ok: false; error: string };
-
-export interface BatchDraftResult {
-  drafted: number;
-  skipped: number;
-  errors: string[];
-}
-
-export interface BatchDraftOptions {
-  /** Include email-ready "discovered" prospects in addition to "selected". Defaults to false. */
-  includeDiscovered?: boolean;
-  /** Optional allowlist of prospect IDs within the campaign. */
-  prospectIds?: readonly number[];
-}
+  | {
+      ok: false;
+      error: string;
+      stateChanged?: boolean;
+      aiCapReached?: boolean;
+    };
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -313,15 +295,26 @@ function buildUserPrompt(args: {
   ].join("\n");
 }
 
-function checkProspectDraftable(
+export function checkProspectDraftable(
   campaignId: number,
   prospect: OutreachProspect,
 ): string | null {
   if (prospect.campaignId !== campaignId) {
     return "Prospect does not belong to this campaign.";
   }
-  if (NON_DRAFTABLE_PROSPECT_STATUSES.has(prospect.status)) {
+  if (prospect.status === "skipped") {
+    return "Cannot draft emails for a skipped prospect. Restore the prospect first.";
+  }
+  if (
+    !canDraftProspect(prospect.status, {
+      allowDrafted: true,
+      allowApproved: true,
+    })
+  ) {
     return `Cannot draft emails for prospect in status "${prospect.status}".`;
+  }
+  if (prospect.channel !== "email") {
+    return "Prospect is not on the email outreach channel.";
   }
   const email = normalizeEmail(prospect.email);
   if (!email) {
@@ -333,16 +326,12 @@ function checkProspectDraftable(
   return null;
 }
 
-type InternalDraftResult =
-  | { ok: true; steps: number }
-  | { ok: false; error: string; stateChanged?: boolean };
-
 async function draftProspectInternal(
   campaign: OutreachCampaign,
   prospect: OutreachProspect,
   tenantId: number,
   allowedStatuses?: ReadonlySet<string>,
-): Promise<InternalDraftResult> {
+): Promise<DraftProspectResult> {
   const ineligibleReason = checkProspectDraftable(campaign.id, prospect);
   if (ineligibleReason) {
     return { ok: false, error: ineligibleReason };
@@ -467,10 +456,10 @@ export async function draftEmailsForProspect(
       tenantId,
       allowedStatuses,
     );
-    return res.ok ? { ok: true, steps: res.steps } : { ok: false, error: res.error };
+    return res;
   } catch (err) {
     if (err instanceof AiCapError) {
-      return { ok: false, error: err.message };
+      return { ok: false, error: err.message, aiCapReached: true };
     }
     console.error(
       `[outreach/draft] draftEmailsForProspect(${campaignId}, ${prospectId}) failed:`,
@@ -478,107 +467,4 @@ export async function draftEmailsForProspect(
     );
     return { ok: false, error: errorMessage(err) };
   }
-}
-
-/**
- * Draft sequences for all "selected" prospects in a campaign (or optionally
- * also email-ready "discovered" prospects) with bounded concurrency (3).
- * Catches `AiCapError` cleanly so remaining calls stop without throwing.
- */
-export async function draftEmailsForSelectedProspects(
-  campaignId: number,
-  tenantId: number,
-  opts?: BatchDraftOptions,
-): Promise<BatchDraftResult> {
-  const campaign = getOutreachCampaign(campaignId);
-  if (!campaign) {
-    return { drafted: 0, skipped: 0, errors: ["Outreach campaign not found."] };
-  }
-
-  if (opts?.prospectIds !== undefined && opts.prospectIds.length === 0) {
-    return { drafted: 0, skipped: 0, errors: [] };
-  }
-
-  const targetStatuses: OutreachProspectStatus[] = opts?.includeDiscovered
-    ? ["selected", "discovered"]
-    : ["selected"];
-  const targetStatusSet = new Set<string>(targetStatuses);
-
-  const idAllowlist =
-    opts?.prospectIds !== undefined ? new Set(opts.prospectIds) : null;
-
-  const candidates = listOutreachProspects(campaignId, {
-    status: targetStatuses,
-  }).filter((p) => !idAllowlist || idAllowlist.has(p.id));
-
-  let drafted = 0;
-  let skipped = 0;
-  const errors: string[] = [];
-
-  const eligible: OutreachProspect[] = [];
-  for (const prospect of candidates) {
-    const ineligible = checkProspectDraftable(campaignId, prospect);
-    if (ineligible) {
-      skipped++;
-      continue;
-    }
-    eligible.push(prospect);
-  }
-
-  let capError: string | null = null;
-  let capRecorded = false;
-
-  await runWithConcurrency(eligible, DRAFT_CONCURRENCY, async (prospect) => {
-    if (capError) {
-      skipped++;
-      return;
-    }
-
-    const fresh = getOutreachProspect(prospect.id);
-    if (
-      !fresh ||
-      fresh.campaignId !== campaign.id ||
-      !targetStatusSet.has(fresh.status) ||
-      checkProspectDraftable(campaign.id, fresh) !== null
-    ) {
-      skipped++;
-      return;
-    }
-
-    try {
-      const res = await draftProspectInternal(
-        campaign,
-        fresh,
-        tenantId,
-        targetStatusSet,
-      );
-      if (res.ok) {
-        drafted++;
-      } else if (res.stateChanged) {
-        skipped++;
-      } else {
-        skipped++;
-        errors.push(`${fresh.businessName}: ${res.error}`);
-      }
-    } catch (err) {
-      if (err instanceof AiCapError) {
-        capError = err.message;
-        if (!capRecorded) {
-          capRecorded = true;
-          errors.push(capError);
-        }
-        skipped++;
-        return;
-      }
-      const message = errorMessage(err);
-      console.error(
-        `[outreach/draft] batch draft failed for prospect ${fresh.id}:`,
-        err,
-      );
-      skipped++;
-      errors.push(`${fresh.businessName}: ${message}`);
-    }
-  });
-
-  return { drafted, skipped, errors };
 }

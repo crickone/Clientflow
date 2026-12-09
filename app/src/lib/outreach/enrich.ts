@@ -13,6 +13,10 @@ import {
   type WebsiteIntel,
 } from "./model";
 import {
+  isContactedOrTerminalStatus,
+  isInitialEnrichableProspectStatus,
+} from "./state";
+import {
   cancelPendingProspectMessages,
   getOutreachProspect,
   isSuppressed,
@@ -33,21 +37,6 @@ const USER_AGENT = "AdonisAgent/1.0 (+https://adonisagent.ie)";
 const ACCEPT_HEADER = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1";
 
 const REDIRECT_STATUSES = new Set<number>([301, 302, 303, 307, 308]);
-
-const INITIAL_ENRICHABLE_STATUSES = new Set<string>([
-  "discovered",
-  "selected",
-  "call_list",
-]);
-
-const PROTECTED_STATUSES = new Set<string>([
-  "sending",
-  "sent",
-  "replied",
-  "promoted",
-  "unsubscribed",
-  "bounced",
-]);
 
 export type SafeFetchResult =
   | { ok: true; html: string; finalUrl: string }
@@ -359,8 +348,8 @@ async function enrichProspectInternal(
     };
   }
 
-  const isProtected = PROTECTED_STATUSES.has(prospect.status);
-  const isInitial = INITIAL_ENRICHABLE_STATUSES.has(prospect.status);
+  const isProtected = isContactedOrTerminalStatus(prospect.status);
+  const isInitial = isInitialEnrichableProspectStatus(prospect.status);
   const currentChannel = toChannel(prospect.channel);
 
   const websiteUrl = prospect.websiteUrl?.trim() ?? "";
@@ -686,7 +675,7 @@ export async function enrichPendingProspectsForCampaign(
   const pending = listOutreachProspects(campaignId, { enrichStatus: "pending" })
     .filter(
       (prospect) =>
-        !PROTECTED_STATUSES.has(prospect.status) &&
+        !isContactedOrTerminalStatus(prospect.status) &&
         prospect.status !== "skipped",
     )
     .slice(0, maxItems);

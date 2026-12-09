@@ -46,7 +46,11 @@ import {
   normalizeEmail,
   renderOutreachEmail,
 } from "./model";
-import { promoteProspectToCrm } from "./promote";
+import {
+  canSendToProspect,
+  isTerminalProspectStatus,
+  shouldCancelQueuedForProspect,
+} from "./state";
 import {
   addSuppression,
   cancelPendingProspectMessages,
@@ -62,6 +66,7 @@ import {
   updateOutreachProspect,
 } from "./store";
 import { signOutreachUnsubscribeToken } from "./token";
+import { markProspectRepliedAndPromote } from "./workflows";
 
 export type OutreachSendResult =
   | { ok: true; id: string; threadId?: string | null }
@@ -83,21 +88,6 @@ export interface OutreachTickResult {
   sent: number;
   pausedCampaigns: number;
 }
-
-const ELIGIBLE_SEND_PROSPECT_STATUSES = new Set<string>([
-  "approved",
-  "sending",
-  "sent",
-]);
-
-const INELIGIBLE_CANCEL_PROSPECT_STATUSES = new Set<string>([
-  "skipped",
-  "replied",
-  "promoted",
-  "unsubscribed",
-  "bounced",
-  "call_list",
-]);
 
 const OUTREACH_INBOX_SYNC_MIN_GAP_MS = 5 * 60 * 1000;
 const COMPLETED_PROSPECT_REPLY_WINDOW_MS = 30 * 86_400_000;
@@ -680,20 +670,17 @@ async function processOutreachReplies(
 
     // kind === "human_reply"
     const replyAtMs = msg.internalDate ? msg.internalDate.getTime() : nowMs;
-    cancelPendingProspectMessages(prospect.id, "Recipient replied.");
-    updateOutreachProspect(prospect.id, {
-      status: "replied",
-      repliedAt: replyAtMs,
-    });
     const replySnippet = extractReplySnippet(msg.snippet, bodyText);
-    const promo = await promoteProspectToCrm(prospect.id, {
-      reason: "email_reply",
+    const promo = await markProspectRepliedAndPromote(prospect.id, {
+      repliedAtMs: replyAtMs,
+      cancelReason: "Recipient replied.",
+      promotionReason: "email_reply",
       replySnippet,
       actor: "automation",
     });
     if (!promo.ok) {
       console.error(
-        `[outreach/runner] promoteProspectToCrm(${prospect.id}) failed: ${promo.error}`,
+        `[outreach/runner] markProspectRepliedAndPromote(${prospect.id}) failed: ${promo.error}`,
       );
     }
     repliesHandled++;
@@ -807,18 +794,13 @@ async function dispatchDueOutreachMessages(
           prospect.id,
           "Recipient email or domain is suppressed.",
         );
-        if (
-          prospect.status !== "bounced" &&
-          prospect.status !== "unsubscribed" &&
-          prospect.status !== "replied" &&
-          prospect.status !== "promoted"
-        ) {
+        if (!isTerminalProspectStatus(prospect.status)) {
           updateOutreachProspect(prospect.id, { status: "unsubscribed" });
         }
         continue;
       }
 
-      if (INELIGIBLE_CANCEL_PROSPECT_STATUSES.has(prospect.status)) {
+      if (shouldCancelQueuedForProspect(prospect.status)) {
         cancelPendingProspectMessages(
           prospect.id,
           `Prospect is in status "${prospect.status}".`,
@@ -826,7 +808,7 @@ async function dispatchDueOutreachMessages(
         continue;
       }
 
-      if (!ELIGIBLE_SEND_PROSPECT_STATUSES.has(prospect.status)) {
+      if (!canSendToProspect(prospect.status)) {
         continue;
       }
 
@@ -896,8 +878,7 @@ async function dispatchDueOutreachMessages(
             freshProspect.websiteDomain,
           );
           const stillEligible =
-            ELIGIBLE_SEND_PROSPECT_STATUSES.has(freshProspect.status) &&
-            !nowSuppressed;
+            canSendToProspect(freshProspect.status) && !nowSuppressed;
 
           if (stillEligible) {
             const nextPromoted = promoteNextFollowUp(
@@ -919,8 +900,7 @@ async function dispatchDueOutreachMessages(
             }
             updateOutreachProspect(prospect.id, {
               lastContactedAt: nowMs,
-              ...(nowSuppressed &&
-              ELIGIBLE_SEND_PROSPECT_STATUSES.has(freshProspect.status)
+              ...(nowSuppressed && canSendToProspect(freshProspect.status)
                 ? { status: "unsubscribed" as const }
                 : {}),
             });

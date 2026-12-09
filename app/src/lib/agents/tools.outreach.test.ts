@@ -597,6 +597,40 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(msgs[0]!.status, "queued", "step 1 remains queued after mid-flight approval");
     });
 
+    // 3g. Q4=A: "skipped" prospects are rejected by draft_outreach_emails even with explicit prospectIds & forceRedraft.
+    let pSkippedToolId = 0;
+    await runWithTenant(tid, () => {
+      pSkippedToolId = store.upsertOutreachProspect({
+        campaignId: campAId,
+        placeId: "pl_skipped_tool",
+        businessName: "Skipped Tool Firm",
+        email: "hr@skippedtool.ie",
+        websiteUrl: "https://skippedtool.ie",
+        channel: "email",
+        status: "skipped",
+        enrichStatus: "enriched",
+      }).prospect.id;
+    });
+    const skippedToolRes = JSON.parse(
+      (
+        await tools.executeTool(
+          "draft_outreach_emails",
+          {
+            campaignId: campAId,
+            prospectIds: [pSkippedToolId],
+            forceRedraft: true,
+          },
+          ctx,
+        )
+      ).text,
+    ) as { drafted: number; skipped: number };
+    assert.equal(skippedToolRes.drafted, 0, "skipped prospect must never be drafted");
+    assert.equal(skippedToolRes.skipped, 1);
+    await runWithTenant(tid, () => {
+      assert.equal(store.getOutreachProspect(pSkippedToolId)!.status, "skipped");
+      assert.equal(store.listProspectMessages(pSkippedToolId).length, 0);
+    });
+
     // ── 4. list_outreach_campaigns matches getOutreachHubStats() ────────────
     const hubStats = await runWithTenant(tid, () => store.getOutreachHubStats());
     const listed = JSON.parse(

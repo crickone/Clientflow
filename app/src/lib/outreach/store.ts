@@ -32,6 +32,17 @@ import {
   normalizeEmail,
   suppressionKeysForEmail,
 } from "./model";
+import {
+  CONTACTED_OR_TERMINAL_STATUSES,
+  PENDING_MESSAGE_STATUSES,
+  SELECTABLE_PROSPECT_STATUSES,
+  SKIPPABLE_PROSPECT_STATUSES,
+  canApproveProspectStatus,
+  canDraftProspect,
+  isContactedOrTerminalStatus,
+  isEmailSequenceBlockedStatus,
+  isPendingMessageStatus,
+} from "./state";
 
 export type OutreachCampaignStatus = "draft" | "active" | "paused" | "complete";
 export type OutreachProspectChannel = "email" | "call";
@@ -75,27 +86,6 @@ export interface OutreachSocialLinks {
 }
 
 const MAX_KEYWORDS_PER_CAMPAIGN = OUTREACH_MAX_KEYWORDS;
-const PRIOR_CONTACTED_STATUSES: readonly OutreachProspectStatus[] = [
-  "sent",
-  "sending",
-  "replied",
-  "promoted",
-  "unsubscribed",
-  "bounced",
-];
-const PENDING_MESSAGE_STATUSES: readonly OutreachMessageStatus[] = [
-  "draft",
-  "approved",
-  "queued",
-];
-const TERMINAL_OR_SENT_PROSPECT_STATUSES = new Set<string>([
-  "sending",
-  "sent",
-  "replied",
-  "promoted",
-  "unsubscribed",
-  "bounced",
-]);
 
 type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type DbExecutor = typeof db | DbTx;
@@ -252,11 +242,23 @@ export function updateOutreachCampaign(
     updatedAt: Date.now(),
   };
   if (patch.name !== undefined) set.name = patch.name.trim();
+  let locationChanged = false;
   if (patch.locationQuery !== undefined) {
-    set.locationQuery = patch.locationQuery.trim();
+    const nextLocation = patch.locationQuery.trim();
+    set.locationQuery = nextLocation;
+    locationChanged =
+      nextLocation.toLowerCase() !==
+      existing.locationQuery.trim().toLowerCase();
   }
-  if (patch.lat !== undefined) set.lat = patch.lat;
-  if (patch.lng !== undefined) set.lng = patch.lng;
+  const hasExplicitCoords =
+    patch.lat !== undefined && patch.lng !== undefined;
+  if (locationChanged && !hasExplicitCoords) {
+    set.lat = null;
+    set.lng = null;
+  } else {
+    if (patch.lat !== undefined) set.lat = patch.lat;
+    if (patch.lng !== undefined) set.lng = patch.lng;
+  }
   if (patch.radiusKm !== undefined) {
     set.radiusKm = clampInt(patch.radiusKm, 1, 50, existing.radiusKm);
   }
@@ -616,7 +618,7 @@ export function updateOutreachProspect(
   );
 }
 
-/** Move eligible never-contacted discovered/skipped prospects to "selected". */
+/** Move eligible never-contacted "discovered" prospects to "selected". */
 export function selectOutreachProspects(
   prospectIds: readonly number[],
 ): number {
@@ -629,7 +631,7 @@ export function selectOutreachProspects(
     .where(
       and(
         inArray(schema.outreachProspects.id, ids),
-        inArray(schema.outreachProspects.status, ["discovered", "skipped"]),
+        inArray(schema.outreachProspects.status, [...SELECTABLE_PROSPECT_STATUSES]),
         isNull(schema.outreachProspects.lastContactedAt),
       ),
     )
@@ -652,13 +654,7 @@ export function skipOutreachProspects(
       .where(
         and(
           inArray(schema.outreachProspects.id, ids),
-          inArray(schema.outreachProspects.status, [
-            "discovered",
-            "selected",
-            "drafted",
-            "approved",
-            "call_list",
-          ]),
+          inArray(schema.outreachProspects.status, [...SKIPPABLE_PROSPECT_STATUSES]),
         ),
       )
       .returning({ id: schema.outreachProspects.id })
@@ -685,7 +681,7 @@ export function listPriorContactedKeys(excludeCampaignId?: number): {
 } {
   const contactedCond = or(
     isNotNull(schema.outreachProspects.lastContactedAt),
-    inArray(schema.outreachProspects.status, [...PRIOR_CONTACTED_STATUSES]),
+    inArray(schema.outreachProspects.status, [...CONTACTED_OR_TERMINAL_STATUSES]),
   );
 
   const whereCond =
@@ -789,6 +785,21 @@ export function saveDraftMessages(
         `Prospect ${prospectId} not found in campaign ${campaignId}.`,
       );
     }
+    if (prospect.status === "skipped") {
+      throw new Error(
+        "Cannot draft emails for a skipped prospect. Restore the prospect first.",
+      );
+    }
+    if (
+      !canDraftProspect(prospect.status, {
+        allowDrafted: true,
+        allowApproved: true,
+      })
+    ) {
+      throw new Error(
+        `Cannot save draft messages for prospect in status "${prospect.status}".`,
+      );
+    }
 
     const dedupedByStep = new Map<number, DraftMessageStepInput>();
     for (const item of steps) {
@@ -854,7 +865,7 @@ export function saveDraftMessages(
 
     if (
       dedupedByStep.size > 0 &&
-      !TERMINAL_OR_SENT_PROSPECT_STATUSES.has(prospect.status)
+      !isContactedOrTerminalStatus(prospect.status)
     ) {
       tx.update(schema.outreachProspects)
         .set({ status: "drafted", updatedAt: nowMs })
@@ -892,18 +903,30 @@ export function listCampaignMessages(
     .all();
 }
 
+export function getOutreachMessage(id: number): OutreachMessage | null {
+  return (
+    db
+      .select()
+      .from(schema.outreachMessages)
+      .where(eq(schema.outreachMessages.id, id))
+      .get() ?? null
+  );
+}
+
 export function listProspectMessages(prospectId: number): OutreachMessage[] {
   return listProspectMessagesTx(db, prospectId);
 }
 
 /**
- * Edit an unsent message's subject or body. Any edited approved/queued message
- * reverts to "draft" (and reverts an "approved" prospect to "drafted") so no
+ * Edit an unsent message's subject or body under canonical state guards.
+ * Rejects non-pending messages (sent/cancelled/failed) and prospects in
+ * email-sequence-blocked statuses. Any edited approved/queued message reverts
+ * to "draft" (and reverts an "approved" prospect to "drafted") so no
  * unreviewed edit can ever be sent without re-approval.
  */
 export function updateMessageDraft(
   messageId: number,
-  patch: { subject?: string; bodyText?: string },
+  patch: { subject?: string; bodyText?: string; campaignId?: number },
   nowMs = Date.now(),
 ): OutreachMessage | null {
   return db.transaction((tx) => {
@@ -913,8 +936,41 @@ export function updateMessageDraft(
       .where(eq(schema.outreachMessages.id, messageId))
       .get();
     if (!existing) return null;
-    if (existing.status === "sent") {
-      throw new Error("Cannot edit a message that has already been sent.");
+    if (
+      patch.campaignId !== undefined &&
+      existing.campaignId !== patch.campaignId
+    ) {
+      return null;
+    }
+    if (!isPendingMessageStatus(existing.status)) {
+      throw new Error(`Cannot edit a message in status "${existing.status}".`);
+    }
+
+    const prospect = tx
+      .select()
+      .from(schema.outreachProspects)
+      .where(eq(schema.outreachProspects.id, existing.prospectId))
+      .get();
+    if (
+      !prospect ||
+      (patch.campaignId !== undefined &&
+        prospect.campaignId !== patch.campaignId) ||
+      isEmailSequenceBlockedStatus(prospect.status)
+    ) {
+      throw new Error(
+        "Cannot edit drafts for a skipped, call-list, replied, promoted, or suppressed prospect.",
+      );
+    }
+
+    const nextSubject =
+      patch.subject !== undefined ? patch.subject.trim() : undefined;
+    if (nextSubject !== undefined && !nextSubject) {
+      throw new Error("Subject line cannot be empty.");
+    }
+    const nextBodyText =
+      patch.bodyText !== undefined ? patch.bodyText.trim() : undefined;
+    if (nextBodyText !== undefined && !nextBodyText) {
+      throw new Error("Email body cannot be empty.");
     }
 
     const wasApprovedOrQueued =
@@ -923,12 +979,8 @@ export function updateMessageDraft(
     const updated = tx
       .update(schema.outreachMessages)
       .set({
-        ...(patch.subject !== undefined
-          ? { subject: patch.subject.trim() }
-          : {}),
-        ...(patch.bodyText !== undefined
-          ? { bodyText: patch.bodyText.trim() }
-          : {}),
+        ...(nextSubject !== undefined ? { subject: nextSubject } : {}),
+        ...(nextBodyText !== undefined ? { bodyText: nextBodyText } : {}),
         ...(wasApprovedOrQueued ? { status: "draft", scheduledFor: null } : {}),
         updatedAt: nowMs,
       })
@@ -1001,13 +1053,7 @@ function approveProspectMessagesTx(
   if (isSuppressedInDb(tx, email, prospect.websiteDomain)) {
     throw new Error("Prospect email or domain is on the suppression list.");
   }
-  if (
-    prospect.status === "unsubscribed" ||
-    prospect.status === "bounced" ||
-    prospect.status === "skipped" ||
-    prospect.status === "replied" ||
-    prospect.status === "promoted"
-  ) {
+  if (!canApproveProspectStatus(prospect.status)) {
     throw new Error(
       `Cannot approve messages for prospect in status "${prospect.status}".`,
     );
@@ -1067,7 +1113,7 @@ function approveProspectMessagesTx(
     }
   }
 
-  if (!TERMINAL_OR_SENT_PROSPECT_STATUSES.has(prospect.status)) {
+  if (!isContactedOrTerminalStatus(prospect.status)) {
     tx.update(schema.outreachProspects)
       .set({ status: "approved", updatedAt: nowMs })
       .where(eq(schema.outreachProspects.id, prospect.id))
