@@ -3,8 +3,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { getAssets, getProject } from "@/lib/video/projects";
 import { ProjectDetail } from "@/components/content-studio/ProjectDetail";
 import { VideoEditor } from "@/components/content-studio/editor/VideoEditor";
-import { synthesizeTimeline } from "@/lib/video/firstCut";
-import { parseTimeline } from "@/lib/video/timeline";
+import { parseTimeline, resolveProjectTimeline } from "@/lib/video/timeline";
 import { CAPTION_FONTS } from "@/lib/video/captions";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getTheme } from "@/lib/settings";
@@ -33,13 +32,13 @@ export default async function VideoProjectPage(props: { params: Promise<{ id: st
   if (project.transcriptJson) {
     const transcript = JSON.parse(project.transcriptJson) as Transcript;
     const persisted = parseTimeline(project.timelineJson);
-    const timeline = persisted ?? synthesizeTimeline(project, transcript);
+    const timeline = resolveProjectTimeline(project, transcript);
     body = (
       <VideoEditor
         initialProject={project}
         initialAssets={assets}
         initialTimeline={timeline}
-        timelinePersisted={!!persisted}
+        timelinePersisted={Boolean(persisted && persisted.mainSegments.length > 0)}
         transcript={transcript}
         captionFonts={CAPTION_FONTS.map((f) => ({ name: f.name, label: f.label }))}
         brandAccentHex={theme.accent}

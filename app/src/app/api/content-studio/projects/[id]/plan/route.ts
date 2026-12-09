@@ -1,6 +1,6 @@
 import { guard } from "@/lib/api/guard";
 import { NextResponse } from "next/server";
-import { getProject, runPlan } from "@/lib/video/projects";
+import { canPlanProject, getProject, runPlan } from "@/lib/video/projects";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -10,7 +10,10 @@ export const maxDuration = 120;
  * and then triggers the ffmpeg render explicitly via /render with
  * useSavedPlan=true.
  */
-export async function POST(req: Request, props: { params: Promise<{ id: string }> }) {
+export async function POST(
+  req: Request,
+  props: { params: Promise<{ id: string }> },
+) {
   const params = await props.params;
   const __auth = await guard("user");
   if (__auth) return __auth;
@@ -22,23 +25,11 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
       { status: 404 },
     );
   }
-  if (
-    project.status !== "transcribed" &&
-    project.status !== "rendered" &&
-    project.status !== "failed"
-  ) {
+  const check = canPlanProject(project);
+  if (!check.ok) {
     return NextResponse.json(
-      {
-        ok: false,
-        error: `Cannot plan from status "${project.status}".`,
-      },
-      { status: 409 },
-    );
-  }
-  if (!project.transcriptJson) {
-    return NextResponse.json(
-      { ok: false, error: "Project has no transcript yet." },
-      { status: 400 },
+      { ok: false, error: check.error },
+      { status: check.status },
     );
   }
   let autoStoryCut: boolean | undefined;

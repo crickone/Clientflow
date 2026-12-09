@@ -1,10 +1,8 @@
 import "server-only";
 
-import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import ffmpegStatic from "ffmpeg-static";
 
 import type { AspectRatio, CaptionConfig } from "@/lib/video/captions";
 import {
@@ -15,7 +13,13 @@ import {
 } from "@/lib/video/captions";
 import type { CutPlan } from "@/lib/ai/planCut";
 import type { Transcript } from "@/lib/ai/transcribe";
-import { hasAudioStream, probe } from "@/lib/video/ffmpeg";
+import {
+  ffmpegPath,
+  hasAudioStream,
+  probe,
+  runFfmpeg,
+  transposeFor,
+} from "@/lib/video/ffmpeg";
 import {
   renderBrandedEndCardPng,
   renderHookBannerPng,
@@ -41,8 +45,6 @@ import {
   remapWordsThroughSegments,
   type MainSegment,
 } from "@/lib/video/timeline";
-
-const ffmpegPath: string = (ffmpegStatic as unknown as string) || "ffmpeg";
 
 export interface RenderInput {
   mainPath: string;
@@ -88,18 +90,6 @@ export interface RenderInput {
   brandHeadingFont?: string | null;
   /** Tenant business name used as fallback on the branded CTA end card. */
   businessName?: string | null;
-}
-
-/**
- * Map a clockwise display rotation (0/90/180/270) to an ffmpeg filter
- * fragment that brings the frame upright. Returns an empty string for 0.
- */
-function transposeFor(rotation: number | undefined): string {
-  const r = ((Number(rotation) || 0) % 360 + 360) % 360;
-  if (r === 90) return "transpose=1,";
-  if (r === 180) return "transpose=1,transpose=1,";
-  if (r === 270) return "transpose=2,";
-  return "";
 }
 
 /**
@@ -695,64 +685,25 @@ export async function renderProject(input: RenderInput): Promise<void> {
       bodyOutputPath,
     );
 
-    await runFfmpeg(ffArgs, input.workDir);
+    await runFfmpeg(ffArgs, { cwd: input.workDir, logPrefix: "[render]" });
 
     if (wantsEndCard && edit.endCard) {
-      const endCardPngPath = path.join(input.workDir, `end-card-${runId}.png`);
       const endCardMp4Path = path.join(input.workDir, `end-card-${runId}.mp4`);
-      tempFiles.push(endCardPngPath, endCardMp4Path);
+      tempFiles.push(endCardMp4Path);
 
-      const png = await renderBrandedEndCardPng({
+      await renderBrandedEndCardClip({
+        aspectRatio: input.aspectRatio,
+        outputPath: endCardMp4Path,
+        workDir: input.workDir,
         businessName: input.businessName,
         headline: edit.endCard.headline,
         cta: edit.endCard.cta,
         contact: edit.endCard.contact,
         accentHex,
         logoPath: input.logoPath,
-        width: cfg.width,
-        height: cfg.height,
         headingFont: input.brandHeadingFont,
+        durationSec: edit.endCard.durationSec,
       });
-      fs.writeFileSync(endCardPngPath, png);
-
-      const endDur = edit.endCard.durationSec;
-      const fadeD = Math.min(0.35, endDur / 4);
-      await runFfmpeg(
-        [
-          "-y",
-          "-loop",
-          "1",
-          "-framerate",
-          "30",
-          "-t",
-          endDur.toFixed(2),
-          "-i",
-          endCardPngPath,
-          "-f",
-          "lavfi",
-          "-t",
-          endDur.toFixed(2),
-          "-i",
-          "anullsrc=channel_layout=stereo:sample_rate=44100",
-          "-vf",
-          `fps=30,setsar=1,format=yuv420p,fade=t=in:st=0:d=${fadeD.toFixed(2)}`,
-          "-c:v",
-          "libx264",
-          "-preset",
-          "veryfast",
-          "-crf",
-          "22",
-          "-pix_fmt",
-          "yuv420p",
-          "-c:a",
-          "aac",
-          "-b:a",
-          "128k",
-          "-shortest",
-          endCardMp4Path,
-        ],
-        input.workDir,
-      );
 
       await concatWithEndCard({
         body: bodyOutputPath,
@@ -772,7 +723,93 @@ export async function renderProject(input: RenderInput): Promise<void> {
   }
 }
 
-async function concatWithEndCard(args: {
+export interface BrandedEndCardClipInput {
+  aspectRatio: AspectRatio;
+  outputPath: string;
+  workDir: string;
+  businessName?: string | null;
+  headline: string;
+  cta: string;
+  contact: string;
+  accentHex?: string | null;
+  logoPath?: string | null;
+  headingFont?: string | null;
+  durationSec?: number;
+}
+
+/**
+ * Render a Satori-composited dark luxury branded CTA end-card MP4 clip (with
+ * silent stereo audio and gentle fade-in). Uses zero FFmpeg `drawtext` filters
+ * so it runs cleanly on Railway Linux `ffmpeg-static` 7.0.2.
+ */
+export async function renderBrandedEndCardClip(
+  args: BrandedEndCardClipInput,
+): Promise<void> {
+  const cfg = configFor(args.aspectRatio);
+  const runId = crypto.randomBytes(4).toString("hex");
+  const pngPath = path.join(args.workDir, `end-card-${runId}.png`);
+  const endDur = Math.max(1, Math.min(8, args.durationSec ?? 3));
+  const fadeD = Math.min(0.35, endDur / 4);
+  try {
+    const png = await renderBrandedEndCardPng({
+      businessName: args.businessName,
+      headline: args.headline,
+      cta: args.cta,
+      contact: args.contact,
+      accentHex: args.accentHex,
+      logoPath: args.logoPath,
+      width: cfg.width,
+      height: cfg.height,
+      headingFont: args.headingFont,
+    });
+    fs.writeFileSync(pngPath, png);
+
+    await runFfmpeg(
+      [
+        "-y",
+        "-loop",
+        "1",
+        "-framerate",
+        "30",
+        "-t",
+        endDur.toFixed(2),
+        "-i",
+        pngPath,
+        "-f",
+        "lavfi",
+        "-t",
+        endDur.toFixed(2),
+        "-i",
+        "anullsrc=channel_layout=stereo:sample_rate=44100",
+        "-vf",
+        `fps=30,setsar=1,format=yuv420p,fade=t=in:st=0:d=${fadeD.toFixed(2)}`,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "22",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-shortest",
+        args.outputPath,
+      ],
+      { cwd: args.workDir, logPrefix: "[render]" },
+    );
+  } finally {
+    try {
+      if (fs.existsSync(pngPath)) fs.unlinkSync(pngPath);
+    } catch {
+      // Best-effort temp cleanup.
+    }
+  }
+}
+
+export async function concatWithEndCard(args: {
   body: string;
   endCard: string;
   output: string;
@@ -827,45 +864,12 @@ async function concatWithEndCard(args: {
     "+faststart",
     args.output,
   ];
-  await runFfmpeg(ff, args.workDir);
+  await runFfmpeg(ff, { cwd: args.workDir, logPrefix: "[render]" });
 }
 
 function escapeFilterPath(p: string): string {
   return p.replace(/\\/g, "/").replace(/:/g, "\\:");
 }
 
-function runFfmpeg(args: string[], cwd: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    console.log(
-      "[render] ffmpeg",
-      args
-        .map((a) =>
-          a.includes(" ") || a.includes(";") || a.includes("[") ? `"${a}"` : a,
-        )
-        .join(" "),
-    );
-    const child = spawn(ffmpegPath, args, { cwd });
-    let stderrTail = "";
-    child.stderr.on("data", (d) => {
-      stderrTail += d.toString();
-      if (stderrTail.length > 4000) {
-        stderrTail = stderrTail.slice(-4000);
-      }
-    });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code !== 0) {
-        reject(
-          new Error(
-            `ffmpeg exited ${code}.\nLast stderr:\n${stderrTail.slice(-1500)}`,
-          ),
-        );
-        return;
-      }
-      resolve();
-    });
-  });
-}
-
-export { runFfmpeg, ffmpegPath };
+export { runFfmpeg, ffmpegPath, renderBrandedEndCardPng };
 export type { CaptionConfig };

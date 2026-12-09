@@ -3,8 +3,7 @@ import { NextResponse } from "next/server";
 import { guard } from "@/lib/api/guard";
 import { getCurrentTenant } from "@/lib/db/tenant";
 import { AiCapError, assertAiAllowed } from "@/lib/ai/usage";
-import { createProject } from "@/lib/video/projects";
-import { saveClips } from "@/lib/video/saveClips";
+import { createProjectWithClips } from "@/lib/video/projects";
 import { AD_GOALS, parseBrief } from "@/lib/ads/adCopy";
 import { createAdCreative } from "@/lib/ads/creatives";
 import { queueVideoAd } from "@/lib/ads/videoAds";
@@ -48,11 +47,22 @@ export async function POST(req: Request) {
   const broll = form.getAll("broll").filter((v): v is File => v instanceof File && v.size > 0);
 
   const name = titleFrom(brief.offer, 80) || "Video ad";
-  const project = createProject({ name: `Ad: ${name}`, aspectRatio: "9:16", targetSeconds: seconds, toneNotes: "Paid ad" });
+  let project;
   try {
-    await saveClips(project.id, tenantId, { main, broll, libraryBroll: [] });
+    project = await createProjectWithClips(
+      {
+        name: `Ad: ${name}`,
+        aspectRatio: "9:16",
+        targetSeconds: seconds,
+        toneNotes: "Paid ad",
+      },
+      { main, broll, libraryBroll: [] },
+    );
   } catch (err) {
-    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Could not save the clip." }, { status: 500 });
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : "Could not save the clip." },
+      { status: 500 },
+    );
   }
   const ad = createAdCreative({ name, kind: "video", brief, videoProjectId: project.id });
   queueVideoAd(tenantId, ad.id);

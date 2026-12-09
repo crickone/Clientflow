@@ -1,5 +1,7 @@
-import "server-only";
-
+/**
+ * Pure silence-trimming and time-remapping math. Shared by the browser-safe
+ * timeline model and the server FFmpeg renderer.
+ */
 import type { TranscriptWord } from "@/lib/ai/transcribe";
 
 export interface TimeRange {

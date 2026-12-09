@@ -1,35 +1,29 @@
 import "server-only";
 
 import { runWithTenant } from "@/lib/db/tenant";
-import { getBusinessProfile } from "@/lib/businessProfile";
-import { getVenueType } from "@/lib/settings";
 import { getLibraryAsset } from "@/lib/image/library";
 import { listClips } from "@/lib/video/brollLibrary";
 import {
-  createProject,
+  applyConversationalAiEdit,
+  canEditProject,
+  canPlanProject,
+  canRenderProject,
+  canTranscribeProject,
+  createProjectWithClips,
   getAssets,
   getProject,
   listProjects,
   runPlan,
   runRender,
   runTranscription,
-  updateProjectFields,
 } from "@/lib/video/projects";
-import { copyLibraryClipIntoProject, saveClips } from "@/lib/video/saveClips";
-import { listTracks } from "@/lib/video/music";
-import { CAPTION_FONTS } from "@/lib/video/captions";
-import { synthesizeTimeline } from "@/lib/video/firstCut";
+import { filterReadyAssets } from "@/lib/video/readyAssets";
+import { copyLibraryClipIntoProject } from "@/lib/video/saveClips";
 import {
-  DEFAULT_VIDEO_EDIT_CONFIG,
   parseVideoEditConfig,
   parseVisionSummary,
 } from "@/lib/video/styleModel";
 import { outputDuration, parseTimeline } from "@/lib/video/timeline";
-import {
-  applyAiVideoEditPlan,
-  type ProjectEditableFields,
-} from "@/lib/video/aiEditModel";
-import { runAiVideoEdit } from "@/lib/ai/video/aiEditDirector";
 import type { Transcript } from "@/lib/ai/transcribe";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
@@ -257,7 +251,7 @@ async function listVideoProjectsTool(
     const all = listProjects().slice(0, limit);
     return all.map((p) => {
       const assets = getAssets(p.id);
-      const brollCount = assets.filter((a) => a.kind === "broll").length;
+      const brollCount = filterReadyAssets(assets, "broll").length;
       const edit = parseVideoEditConfig(p.editConfigJson);
       const tl = parseTimeline(p.timelineJson);
       return {
@@ -444,32 +438,29 @@ async function createVideoProjectTool(
       for (const m of matched) explicitBroll.push(m.filename);
     }
 
-    const project = createProject({
-      name,
-      aspectRatio,
-      targetSeconds,
-      toneNotes,
-    });
-
-    if (!autoPickLibraryBroll) {
-      updateProjectFields(project.id, {
-        editConfigJson: JSON.stringify({
-          ...DEFAULT_VIDEO_EDIT_CONFIG,
-          autoPickLibraryBroll: false,
-        }),
-      });
-    }
-
+    let project;
     try {
-      await saveClips(project.id, ctx.tenantId, {
-        libraryMain: mainFilename,
-        broll: [],
-        libraryBroll: explicitBroll,
-      });
+      project = await createProjectWithClips(
+        {
+          name,
+          aspectRatio,
+          targetSeconds,
+          toneNotes,
+          autoPickLibraryBroll,
+        },
+        {
+          libraryMain: mainFilename,
+          broll: [],
+          libraryBroll: explicitBroll,
+        },
+      );
     } catch (err) {
       return {
         text: JSON.stringify({
-          error: err instanceof Error ? err.message : "Failed to copy clips into project.",
+          error:
+            err instanceof Error
+              ? err.message
+              : "Failed to copy clips into project.",
         }),
       };
     }
@@ -507,18 +498,13 @@ async function editVideoProjectTool(
   return runWithTenant(ctx.tenantId, async () => {
     const project = getProject(projectId);
     if (!project) {
-      return { text: JSON.stringify({ error: `Video project #${projectId} not found.` }) };
-    }
-    if (
-      project.status === "transcribing" ||
-      project.status === "planning" ||
-      project.status === "rendering"
-    ) {
       return {
-        text: JSON.stringify({
-          error: `Video project #${projectId} is currently "${project.status}". Wait for that step to finish before editing.`,
-        }),
+        text: JSON.stringify({ error: `Video project #${projectId} not found.` }),
       };
+    }
+    const editCheck = canEditProject(project);
+    if (!editCheck.ok) {
+      return { text: JSON.stringify({ error: editCheck.error }) };
     }
     if (!project.transcriptJson) {
       return {
@@ -531,119 +517,52 @@ async function editVideoProjectTool(
     const addedFromFolder: string[] = [];
     const folderQuery = String(input.addBrollFromFolder || "").trim().toLowerCase();
     if (folderQuery) {
-      const existingNames = new Set(getAssets(projectId).map((a) => a.originalName.toLowerCase()));
+      const existingNames = new Set(
+        getAssets(projectId).map((a) => a.originalName.toLowerCase()),
+      );
       const clips = await listClips();
       const matched = clips
         .filter((c) => {
           if (existingNames.has(c.label.toLowerCase())) return false;
           const cat = (c.category || "").toLowerCase();
-          return cat.includes(folderQuery) || c.label.toLowerCase().includes(folderQuery);
+          return (
+            cat.includes(folderQuery) ||
+            c.label.toLowerCase().includes(folderQuery)
+          );
         })
         .slice(0, 6);
       for (const m of matched) {
-        const id = await copyLibraryClipIntoProject(projectId, ctx.tenantId, m.filename, "broll");
+        const id = await copyLibraryClipIntoProject(
+          projectId,
+          ctx.tenantId,
+          m.filename,
+          "broll",
+        );
         if (id != null) addedFromFolder.push(m.label);
       }
     }
 
-    let transcript: Transcript;
-    try {
-      transcript = JSON.parse(project.transcriptJson) as Transcript;
-    } catch {
-      return { text: JSON.stringify({ error: "Stored transcript is unreadable." }) };
+    const result = await applyConversationalAiEdit(projectId, instruction, {
+      persist: true,
+    });
+
+    if (!result.ok) {
+      return { text: JSON.stringify({ error: result.error }) };
     }
-
-    const assets = getAssets(projectId);
-    const mainAsset = assets.find((a) => a.kind === "main") ?? null;
-    const brollAssets = assets.filter(
-      (a) =>
-        a.kind === "broll" &&
-        !!a.filename &&
-        a.genStatus !== "generating" &&
-        a.genStatus !== "failed",
-    );
-    const timeline =
-      parseTimeline(project.timelineJson) ?? synthesizeTimeline(project, transcript);
-    const editConfig = parseVideoEditConfig(project.editConfigJson);
-    const fields: ProjectEditableFields = {
-      captionFont: project.captionFont,
-      musicFilename: project.musicFilename,
-      musicVolume: project.musicVolume,
-      showIntroOutro: project.showIntroOutro,
-      introDurationSec: project.introDurationSec,
-    };
-
-    const profile = getBusinessProfile();
-    const businessContact = [profile.website, profile.phone].filter(Boolean).join(" · ");
-    const musicTracks = listTracks().map((t) => ({ filename: t.filename, label: t.label }));
-
-    const aiResult = await runAiVideoEdit({
-      tenantId: ctx.tenantId,
-      instruction,
-      transcript,
-      timeline,
-      editConfig,
-      fields,
-      mainAsset: mainAsset
-        ? {
-            assetId: mainAsset.id,
-            originalName: mainAsset.originalName,
-            durationSeconds: mainAsset.durationSeconds ?? transcript.durationSeconds,
-          }
-        : null,
-      brollAssets: brollAssets.map((b) => ({
-        assetId: b.id,
-        originalName: b.originalName,
-        durationSeconds: b.durationSeconds ?? 0,
-        visionSummary: parseVisionSummary(b.visionSummary),
-      })),
-      businessName: profile.businessName || "Your Studio",
-      businessContact,
-      musicTracks,
-      venueType: getVenueType(),
-    });
-
-    if (!aiResult.ok) {
-      return { text: JSON.stringify({ error: aiResult.error }) };
-    }
-
-    const applied = applyAiVideoEditPlan({
-      plan: aiResult.plan,
-      transcript,
-      currentTimeline: timeline,
-      currentEditConfig: editConfig,
-      currentFields: fields,
-      mainDurationSec: mainAsset?.durationSeconds ?? transcript.durationSeconds,
-      mainAssetId: mainAsset?.id ?? null,
-      validBrollAssets: brollAssets.map((b) => {
-        const vs = parseVisionSummary(b.visionSummary);
-        return {
-          id: b.id,
-          durationSeconds: b.durationSeconds ?? 0,
-          ...(vs ? { bestStartSec: vs.bestStartSec } : {}),
-        };
-      }),
-      validCaptionFonts: CAPTION_FONTS.map((f) => f.name),
-      validMusicFilenames: musicTracks.map((t) => t.filename),
-    });
-
-    updateProjectFields(projectId, {
-      timelineJson: JSON.stringify(applied.timeline),
-      editConfigJson: JSON.stringify(applied.editConfig),
-      ...applied.fieldsPatch,
-    });
 
     return {
       text: JSON.stringify({
         ok: true,
         projectId,
-        summary: aiResult.plan.summary,
-        appliedChanges: applied.appliedChanges,
+        summary: result.summary,
+        appliedChanges: result.appliedChanges,
         addedFromFolder,
-        timelineDurationSec: Number(outputDuration(applied.timeline.mainSegments).toFixed(2)),
-        brollCutawaysCount: applied.timeline.brollInserts.length,
-        editConfig: applied.editConfig,
-        v2vSuggestion: applied.v2vSuggestion,
+        timelineDurationSec: Number(
+          outputDuration(result.timeline.mainSegments).toFixed(2),
+        ),
+        brollCutawaysCount: result.timeline.brollInserts.length,
+        editConfig: result.editConfig,
+        v2vSuggestion: result.v2vSuggestion,
         editorUrl: projectUrl(projectId),
         note: "Edits are saved to the project timeline. Call render_video_project when ready to export the final MP4.",
       }),
@@ -666,21 +585,16 @@ async function replanVideoProjectTool(
   return runWithTenant(ctx.tenantId, () => {
     const project = getProject(projectId);
     if (!project) {
-      return { text: JSON.stringify({ error: `Video project #${projectId} not found.` }) };
-    }
-    if (
-      project.status === "transcribing" ||
-      project.status === "planning" ||
-      project.status === "rendering"
-    ) {
       return {
-        text: JSON.stringify({
-          error: `Video project #${projectId} is already "${project.status}". Wait for that step to finish.`,
-        }),
+        text: JSON.stringify({ error: `Video project #${projectId} not found.` }),
       };
     }
 
     if (retranscribe) {
+      const check = canTranscribeProject(project);
+      if (!check.ok) {
+        return { text: JSON.stringify({ error: check.error }) };
+      }
       runTranscription(projectId);
       return {
         text: JSON.stringify({
@@ -693,12 +607,13 @@ async function replanVideoProjectTool(
       };
     }
 
-    if (!project.transcriptJson) {
-      return {
-        text: JSON.stringify({
-          error: "Project has no transcript yet. Call replan_video_project with retranscribe: true.",
-        }),
-      };
+    const check = canPlanProject(project);
+    if (!check.ok) {
+      const error =
+        !project.transcriptJson && check.status === 400
+          ? "Project has no transcript yet. Call replan_video_project with retranscribe: true."
+          : check.error;
+      return { text: JSON.stringify({ error }) };
     }
 
     runPlan(projectId, { autoStoryCut });
@@ -726,18 +641,13 @@ async function renderVideoProjectTool(
   return runWithTenant(ctx.tenantId, () => {
     const project = getProject(projectId);
     if (!project) {
-      return { text: JSON.stringify({ error: `Video project #${projectId} not found.` }) };
-    }
-    if (
-      project.status === "transcribing" ||
-      project.status === "planning" ||
-      project.status === "rendering"
-    ) {
       return {
-        text: JSON.stringify({
-          error: `Video project #${projectId} is currently "${project.status}". Wait until it finishes before rendering.`,
-        }),
+        text: JSON.stringify({ error: `Video project #${projectId} not found.` }),
       };
+    }
+    const check = canRenderProject(project);
+    if (!check.ok) {
+      return { text: JSON.stringify({ error: check.error }) };
     }
     runRender(projectId);
     return {

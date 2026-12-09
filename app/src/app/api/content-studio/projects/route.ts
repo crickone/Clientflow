@@ -1,14 +1,11 @@
 import { guard } from "@/lib/api/guard";
 import { NextResponse } from "next/server";
 import {
-  createProject,
+  createProjectWithClips,
   listProjects,
   runTranscription,
-  updateProjectFields,
 } from "@/lib/video/projects";
-import { saveClips } from "@/lib/video/saveClips";
 import { resolveLibraryClip } from "@/lib/video/brollLibrary";
-import { DEFAULT_VIDEO_EDIT_CONFIG } from "@/lib/video/styleModel";
 import { hasCompletedStagedVideoUpload } from "@/lib/image/videoUpload";
 import { getCurrentTenant } from "@/lib/db/tenant";
 
@@ -128,35 +125,29 @@ export async function POST(req: Request) {
     );
   }
 
-  const project = createProject({
-    name,
-    aspectRatio,
-    targetSeconds: Number.isFinite(targetSeconds) ? targetSeconds : 45,
-    toneNotes,
-  });
-
+  let project;
   try {
-    await saveClips(project.id, tenantId, {
-      main: mainFile,
-      stagedMain: mainFile ? null : stagedMain,
-      libraryMain: mainFile || stagedMain ? null : libraryMain,
-      broll,
-      stagedBroll,
-      libraryBroll,
-    });
+    project = await createProjectWithClips(
+      {
+        name,
+        aspectRatio,
+        targetSeconds: Number.isFinite(targetSeconds) ? targetSeconds : 45,
+        toneNotes,
+        autoPickLibraryBroll,
+      },
+      {
+        main: mainFile,
+        stagedMain: mainFile ? null : stagedMain,
+        libraryMain: mainFile || stagedMain ? null : libraryMain,
+        broll,
+        stagedBroll,
+        libraryBroll,
+      },
+    );
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to save uploads.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
-  }
-
-  if (!autoPickLibraryBroll) {
-    updateProjectFields(project.id, {
-      editConfigJson: JSON.stringify({
-        ...DEFAULT_VIDEO_EDIT_CONFIG,
-        autoPickLibraryBroll: false,
-      }),
-    });
   }
 
   runTranscription(project.id);

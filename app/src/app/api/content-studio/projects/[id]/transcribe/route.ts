@@ -1,10 +1,17 @@
 import { guard } from "@/lib/api/guard";
 import { NextResponse } from "next/server";
-import { getProject, runTranscription } from "@/lib/video/projects";
+import {
+  canTranscribeProject,
+  getProject,
+  runTranscription,
+} from "@/lib/video/projects";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(_req: Request, props: { params: Promise<{ id: string }> }) {
+export async function POST(
+  _req: Request,
+  props: { params: Promise<{ id: string }> },
+) {
   const params = await props.params;
   const __auth = await guard("user");
   if (__auth) return __auth;
@@ -16,10 +23,11 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
       { status: 404 },
     );
   }
-  if (project.status === "transcribing") {
+  const check = canTranscribeProject(project);
+  if (!check.ok) {
     return NextResponse.json(
-      { ok: false, error: "Already transcribing." },
-      { status: 409 },
+      { ok: false, error: check.error },
+      { status: check.status },
     );
   }
   runTranscription(id);

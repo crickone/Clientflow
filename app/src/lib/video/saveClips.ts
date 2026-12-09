@@ -4,12 +4,19 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
-import { addAsset, ensureUploadDir, probe } from "@/lib/video/projects";
+import { addAsset, ensureUploadDir } from "@/lib/video/projects";
+import { probe } from "@/lib/video/ffmpeg";
 import { resolveLibraryClip } from "@/lib/video/brollLibrary";
 import { detectOrientation, mayBeShotSideways } from "@/lib/video/orientation";
 import { consumeStagedVideoUpload } from "@/lib/image/videoUpload";
 
-async function registerProbedAsset(params: {
+/**
+ * Single canonical probed-clip ingestion helper: probes a clip already stored
+ * on disk inside a project's upload directory, runs sideways-orientation
+ * detection for main clips with no rotation metadata, and inserts the
+ * `video_assets` row. Returns the created asset ID.
+ */
+export async function ingestClipIntoProject(params: {
   projectId: number;
   tenantId: number;
   kind: "main" | "broll";
@@ -79,7 +86,7 @@ export async function copyLibraryClipIntoProject(
   fs.copyFileSync(resolved.path, dest);
 
   const stat = fs.statSync(dest);
-  return registerProbedAsset({
+  return ingestClipIntoProject({
     projectId,
     tenantId,
     kind,
@@ -88,6 +95,35 @@ export async function copyLibraryClipIntoProject(
     originalName: resolved.label,
     mimeType: resolved.mimeType,
     sizeBytes: stat.size,
+  });
+}
+
+/**
+ * Write a directly uploaded `File` into a project's upload directory, probe
+ * its duration/dimensions/rotation, run sideways-orientation detection on main
+ * clips, and insert its `video_assets` row. Returns the created asset ID.
+ */
+export async function addUploadedAssetToProject(
+  projectId: number,
+  tenantId: number,
+  file: File,
+  kind: "main" | "broll" = "broll",
+): Promise<number> {
+  const dir = ensureUploadDir(projectId);
+  const ext = path.extname(file.name) || ".mp4";
+  const filename = `${kind}-${crypto.randomBytes(4).toString("hex")}${ext}`;
+  const dest = path.join(dir, filename);
+  const buf = Buffer.from(await file.arrayBuffer());
+  fs.writeFileSync(dest, buf);
+  return ingestClipIntoProject({
+    projectId,
+    tenantId,
+    kind,
+    filename,
+    dest,
+    originalName: file.name,
+    mimeType: file.type || "video/mp4",
+    sizeBytes: buf.length,
   });
 }
 
@@ -103,7 +139,7 @@ export async function importStagedClipIntoProject(
 ): Promise<number> {
   const dir = ensureUploadDir(projectId);
   const moved = await consumeStagedVideoUpload(tenantId, uploadId, dir, kind);
-  return registerProbedAsset({
+  return ingestClipIntoProject({
     projectId,
     tenantId,
     kind,
@@ -117,7 +153,8 @@ export async function importStagedClipIntoProject(
 
 /**
  * Saving clips into a video project: direct upload, chunked staged upload, or
- * copy of clips from the studio's Media Library. Shared by the video page and video ads.
+ * copy of clips from the studio's Media Library. Shared by the video page,
+ * Adonis chat, and video ads.
  */
 export async function saveClips(
   projectId: number,
@@ -131,28 +168,10 @@ export async function saveClips(
     libraryBroll: string[];
   },
 ): Promise<void> {
-  const dir = ensureUploadDir(projectId);
-
-  async function persist(file: File, kind: "main" | "broll") {
-    const ext = path.extname(file.name) || ".mp4";
-    const filename = `${kind}-${crypto.randomBytes(4).toString("hex")}${ext}`;
-    const dest = path.join(dir, filename);
-    const buf = Buffer.from(await file.arrayBuffer());
-    fs.writeFileSync(dest, buf);
-    await registerProbedAsset({
-      projectId,
-      tenantId,
-      kind,
-      filename,
-      dest,
-      originalName: file.name,
-      mimeType: file.type || "video/mp4",
-      sizeBytes: buf.length,
-    });
-  }
+  ensureUploadDir(projectId);
 
   if (files.main) {
-    await persist(files.main, "main");
+    await addUploadedAssetToProject(projectId, tenantId, files.main, "main");
   } else if (files.stagedMain) {
     await importStagedClipIntoProject(projectId, tenantId, files.stagedMain, "main");
   } else if (files.libraryMain) {
@@ -169,7 +188,9 @@ export async function saveClips(
     throw new Error("Main video is required.");
   }
 
-  for (const file of files.broll) await persist(file, "broll");
+  for (const file of files.broll) {
+    await addUploadedAssetToProject(projectId, tenantId, file, "broll");
+  }
   for (const uploadId of files.stagedBroll ?? []) {
     await importStagedClipIntoProject(projectId, tenantId, uploadId, "broll");
   }

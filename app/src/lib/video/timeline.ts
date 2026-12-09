@@ -4,12 +4,13 @@
  * timeline the viewer sees.
  *
  * This module is intentionally environment-agnostic (no `server-only`, no
- * ffmpeg/trim imports) so the browser preview engine and the server renderer
- * share exactly the same math. Anything that needs ffmpeg/silence-detection
- * (e.g. synthesizing the first cut) lives in `firstCut.ts` instead.
+ * ffmpeg/Node imports) so the browser preview engine and the server renderer
+ * share exactly the same geometry and first-cut synthesis math.
  */
 
-import type { TranscriptWord } from "@/lib/ai/transcribe";
+import type { Transcript, TranscriptWord } from "@/lib/ai/transcribe";
+import type { CutPlan } from "@/lib/ai/planCut";
+import { computeKeepRanges, DEFAULT_TRIM_CONFIG } from "@/lib/video/trim";
 
 /** One slice of the main source clip. `mainSegments` in order = "the cut". */
 export interface MainSegment {
@@ -331,4 +332,77 @@ export function parseTimeline(json: string | null | undefined): TimelineDoc | nu
   } catch {
     return null;
   }
+}
+
+export interface ProjectTimelineSource {
+  timelineJson?: string | null;
+  autoTrimSilence: boolean;
+  planJson: string | null;
+}
+
+/**
+ * Build the initial editable timeline for a project ("the AI first cut"):
+ *  - mainSegments = the auto-trim keep-ranges baked into visible, editable
+ *    segments (or one full-length segment when auto-trim is off),
+ *  - brollInserts = the saved Claude plan (already in output coords).
+ *
+ * This is also the back-compat path: legacy projects with no timelineJson get
+ * one synthesized on open/render so nothing breaks.
+ */
+export function synthesizeTimeline(
+  project: {
+    autoTrimSilence: boolean;
+    planJson: string | null;
+  },
+  transcript: Transcript,
+): TimelineDoc {
+  const duration = Math.max(transcript.durationSeconds || 1, 1);
+
+  let mainSegments: MainSegment[];
+  if (project.autoTrimSilence) {
+    const ranges = computeKeepRanges(
+      transcript.words,
+      duration,
+      DEFAULT_TRIM_CONFIG,
+    );
+    mainSegments = ranges.map((r) => ({ sourceStart: r.start, sourceEnd: r.end }));
+  } else {
+    mainSegments = [fullClipSegment(duration)];
+  }
+
+  let brollInserts: TimelineBrollInsert[] = [];
+  if (project.planJson) {
+    try {
+      const plan = JSON.parse(project.planJson) as CutPlan;
+      if (Array.isArray(plan.brollInserts)) {
+        brollInserts = plan.brollInserts.map((b) => ({
+          startSec: b.startSec,
+          endSec: b.endSec,
+          brollAssetId: b.brollAssetId,
+          brollStartSec: b.brollStartSec ?? 0,
+          reason: b.reason ?? "",
+        }));
+      }
+    } catch {
+      // Malformed plan -> start with no cutaways.
+    }
+  }
+
+  return { mainSegments, brollInserts };
+}
+
+/**
+ * Resolve the effective editable timeline for a project: returns the parsed
+ * `timelineJson` when present and non-empty, or synthesizes a fallback
+ * first-cut timeline from `transcript`, `autoTrimSilence`, and legacy `planJson`.
+ */
+export function resolveProjectTimeline(
+  project: ProjectTimelineSource,
+  transcript: Transcript,
+): TimelineDoc {
+  const persisted = parseTimeline(project.timelineJson);
+  if (persisted && persisted.mainSegments.length > 0) {
+    return persisted;
+  }
+  return synthesizeTimeline(project, transcript);
 }
