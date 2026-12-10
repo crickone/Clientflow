@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { requireUser, getCurrentMembership } from "@/lib/auth";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getClinicBrief, getGymDashboard, getNeedsAttention } from "@/lib/dashboard";
@@ -19,6 +20,34 @@ import { parseBriefItems } from "@/lib/dashboard/briefItems";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+const BRIEF_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes when live data hash is unchanged
+const BRIEF_CACHE_MAX_ENTRIES = 200;
+type BriefCacheEntry = { items: ReturnType<typeof parseBriefItems>; expiresAt: number };
+const briefCache = new Map<string, BriefCacheEntry>();
+
+function briefCacheKey(tenantId: number, mode: string, dataJson: string): string {
+  const digest = crypto.createHash("sha256").update(dataJson).digest("hex").slice(0, 16);
+  return `${tenantId}:${mode}:${digest}`;
+}
+
+function readCachedBrief(key: string, now = Date.now()): ReturnType<typeof parseBriefItems> | null {
+  const hit = briefCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= now) {
+    briefCache.delete(key);
+    return null;
+  }
+  return hit.items;
+}
+
+function writeCachedBrief(key: string, items: ReturnType<typeof parseBriefItems>, now = Date.now()): void {
+  if (briefCache.size >= BRIEF_CACHE_MAX_ENTRIES) {
+    const oldest = briefCache.keys().next().value;
+    if (oldest) briefCache.delete(oldest);
+  }
+  briefCache.set(key, { items, expiresAt: now + BRIEF_CACHE_TTL_MS });
+}
 
 /**
  * Today's priorities for the dashboard: up to three action items chosen and
@@ -105,18 +134,18 @@ export async function GET() {
       ? briefData({ ...common, mode, gym: getGymDashboard() })
       : briefData({ ...common, mode, clinic: await getClinicBrief() });
 
+  const dataJson = JSON.stringify(data, null, 2);
+  const cacheKey = briefCacheKey(tenantId, mode, dataJson);
+  const cachedItems = readCachedBrief(cacheKey);
+  if (cachedItems) {
+    return Response.json({ items: cachedItems });
+  }
+
   try {
-    // meteredCreate re-checks the cap and records the "brief"/opus spend; the
+    // meteredCreate re-checks the cap and records the "brief"/sonnet spend; the
     // explicit assertAiAllowed above is the fast-path 429 that avoids the Gmail
     // sync + dashboard aggregation for an already-capped tenant.
-    const res = await meteredCreate({ tenantId, agentKey: "brief" }, () => ({
-      model: MODELS.opus,
-      // Up to three short items. Thinking is always on with Opus 5.5 and counts
-      // against max_tokens, so leave room; choosing from numbers in hand is `low` work.
-      // Set explicitly: Opus 5.5 would otherwise default to `medium`.
-      max_tokens: 2000,
-      output_config: { effort: "low" },
-      system: `You pick TODAY'S PRIORITIES for the owner of ${business}, a ${mode === "timetable" ? "gym/studio" : "clinic"}: what is worth acting on today, shown as cards on their dashboard.
+    const systemPrompt = `You pick TODAY'S PRIORITIES for the owner of ${business}, a ${mode === "timetable" ? "gym/studio" : "clinic"}: what is worth acting on today, shown as cards on their dashboard.
 Return ONLY a JSON array of 0 to 3 items, most important first:
 [{"kind": "...", "title": "...", "detail": "..."}]
 - kind is one of: "leads" (new leads to contact), "messages" (unread or unanswered messages, and Google reviews with no reply), "schedule" (today's or this week's bookings/classes), "members" (members to check on), "money" (revenue or payments), "campaign" (an upcoming date to promote).
@@ -124,11 +153,19 @@ Return ONLY a JSON array of 0 to 3 items, most important first:
 - detail: one plain sentence of at most 8 words that adds something the title doesn't say, e.g. "Not contacted yet.", "Autumn Reset offer is ready to promote." Never restate the title. If there is nothing to add, use "".
 - Only include something the owner can act on today. Use only the numbers given; never invent data. Skip anything that is 0 or empty.
 - Plain words. No advice phrases ("it's a good time to", "will go a long way", "worth a look"), no exclamation marks, no emoji.
-- If nothing needs action, return [].`,
-      messages: [{ role: "user", content: `Today's live data:\n${JSON.stringify(data, null, 2)}` }],
+- If nothing needs action, return [].`;
+
+    const res = await meteredCreate({ tenantId, agentKey: "brief" }, () => ({
+      model: MODELS.sonnet,
+      max_tokens: 1500,
+      output_config: { effort: "low" },
+      system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
+      messages: [{ role: "user", content: `Today's live data:\n${dataJson}` }],
     }));
     const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
-    return Response.json({ items: parseBriefItems(text, mode === "timetable" ? "timetable" : "appointments") });
+    const items = parseBriefItems(text, mode === "timetable" ? "timetable" : "appointments");
+    writeCachedBrief(cacheKey, items);
+    return Response.json({ items });
   } catch {
     return Response.json({ items: [] });
   }

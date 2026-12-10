@@ -65,13 +65,27 @@ function fakeStream(
 
 (async () => {
   const client = getAnthropic();
-  const calls: { model: string; messages: unknown[]; thinking?: unknown; headers?: Record<string, string> }[] = [];
+  const calls: {
+    model: string;
+    system?: unknown;
+    tools?: unknown[];
+    messages: unknown[];
+    thinking?: unknown;
+    headers?: Record<string, string>;
+  }[] = [];
   let nextStream: ReturnType<typeof fakeStream> | null = null;
   (client.messages as unknown as { stream: unknown }).stream = (
-    params: { model: string; messages: unknown[]; thinking?: unknown },
+    params: { model: string; system?: unknown; tools?: unknown[]; messages: unknown[]; thinking?: unknown },
     options?: { headers?: Record<string, string> },
   ) => {
-    calls.push({ model: params.model, messages: [...params.messages], thinking: params.thinking, headers: options?.headers });
+    calls.push({
+      model: params.model,
+      system: params.system,
+      tools: params.tools ? [...params.tools] : undefined,
+      messages: [...params.messages],
+      thinking: params.thinking,
+      headers: options?.headers,
+    });
     if (!nextStream) throw new Error("anthropic.test.ts: fakeStream not primed before this call");
     return nextStream;
   };
@@ -189,10 +203,13 @@ function fakeStream(
   );
   assert.deepEqual(
     sentMessages[2],
-    { role: "user", content: [{ type: "tool_result", tool_use_id: "tu_1", content: "42" }] },
-    "a toolResults message with no providerRaw is reconstructed into a single tool_result block, matching what the pre-MP1 loop always built fresh here too",
+    {
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "tu_1", content: "42", cache_control: { type: "ephemeral" } }],
+    },
+    "the final user toolResults message is reconstructed with an ephemeral cache breakpoint on its last block",
   );
-  assert.equal(sentMessages[0].content, "do it", "a plain user NeutralMessage is sent as a raw string, not a 1-element content-block array");
+  assert.equal(sentMessages[0].content, "do it", "an earlier plain user NeutralMessage stays a raw string");
 
   // ════════════════════════════════════════════════════════════════════
   // 5. Reconstruction path: an assistant NeutralMessage with NO providerRaw
@@ -260,6 +277,80 @@ function fakeStream(
   const haiku = calls[calls.length - 1];
   assert.equal(haiku.thinking, undefined, "Haiku is sent no thinking field");
   assert.equal(haiku.headers, undefined, "and no beta header");
+
+  // ════════════════════════════════════════════════════════════════════
+  // 7. Prompt caching breakpoints: last tool, static system prefix (split
+  //    ahead of dynamic === CURRENT SCREEN CONTEXT === so navigating pages
+  //    doesn't bust the system cache), and final user message — non-mutating
+  //    and capped at <= 3 breakpoints total (Anthropic max is 4).
+  // ════════════════════════════════════════════════════════════════════
+  const inputTools = [
+    { name: "tool_a", description: "A", input_schema: { type: "object" as const, properties: {} } },
+    { name: "tool_b", description: "B", input_schema: { type: "object" as const, properties: {} } },
+  ];
+  const systemWithScreen =
+    "Static playbook + business context\n\n=== CURRENT SCREEN CONTEXT ===\nClient #42\n\n=== NON-NEGOTIABLE RULES ===";
+  nextStream = fakeStream(["cached"], {
+    content: [{ type: "text", text: "cached" }],
+    stop_reason: "end_turn",
+    usage: { input_tokens: 12, output_tokens: 4, cache_read_input_tokens: 50000 },
+  });
+  await provider.streamTurn({
+    model: "claude-opus-5-5",
+    system: systemWithScreen,
+    tools: inputTools,
+    messages: [
+      { role: "user", content: "first turn" },
+      { role: "assistant", content: "answer" },
+      { role: "user", content: "follow up" },
+    ],
+    maxTokens: 1000,
+  });
+  const cachedCall = calls[calls.length - 1];
+  const cachedTools = cachedCall.tools as { name: string; cache_control?: unknown }[];
+  assert.equal(cachedTools[0].cache_control, undefined, "only the last tool carries cache_control");
+  assert.deepEqual(cachedTools[1].cache_control, { type: "ephemeral" }, "last tool gets ephemeral cache_control");
+  assert.equal(
+    (inputTools[1] as { cache_control?: unknown }).cache_control,
+    undefined,
+    "caller's tools array and objects are never mutated",
+  );
+  assert.deepEqual(
+    cachedCall.system,
+    [
+      { type: "text", text: "Static playbook + business context", cache_control: { type: "ephemeral" } },
+      { type: "text", text: "\n\n=== CURRENT SCREEN CONTEXT ===\nClient #42\n\n=== NON-NEGOTIABLE RULES ===" },
+    ],
+    "dynamic screen context is split into a trailing uncached system block",
+  );
+  const cachedMsgs = cachedCall.messages as { role: string; content: unknown }[];
+  assert.equal(cachedMsgs[0].content, "first turn", "earlier user turn stays plain string without cache_control");
+  assert.deepEqual(
+    cachedMsgs[2].content,
+    [{ type: "text", text: "follow up", cache_control: { type: "ephemeral" } }],
+    "final user message gets ephemeral cache_control",
+  );
+
+  // Without dynamic screen context, the entire system string is one cached block.
+  nextStream = fakeStream(["ok"], { content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
+  await provider.streamTurn({
+    model: "claude-opus-5-5",
+    system: "Static only prompt",
+    tools: [],
+    messages: [{ role: "user", content: "" }],
+    maxTokens: 100,
+  });
+  const staticOnlyCall = calls[calls.length - 1];
+  assert.deepEqual(
+    staticOnlyCall.system,
+    [{ type: "text", text: "Static only prompt", cache_control: { type: "ephemeral" } }],
+    "static-only system becomes one cached text block",
+  );
+  assert.equal(
+    (staticOnlyCall.messages[0] as { content: unknown }).content,
+    "",
+    "empty user text is never wrapped into an invalid empty cached text block",
+  );
 
   console.log("ai/providers/anthropic.test.ts: all assertions passed");
 })();

@@ -49,6 +49,8 @@ import type { ModelProvider, NeutralMessage, ProviderTurnResult, StreamTurnArgs 
  */
 const PROGRESS_UPDATES_MODELS: ReadonlySet<string> = new Set(["claude-sonnet-5-5", "claude-opus-5-5"]);
 const PROGRESS_UPDATES_BETA = "thinking-display-updates-2026-08-18";
+const EPHEMERAL_CACHE = { type: "ephemeral" as const };
+const DYNAMIC_SYSTEM_MARKER = "\n\n=== CURRENT SCREEN CONTEXT ===";
 
 export class AnthropicProvider implements ModelProvider {
   async streamTurn(args: StreamTurnArgs): Promise<ProviderTurnResult> {
@@ -62,7 +64,15 @@ export class AnthropicProvider implements ModelProvider {
     // on this interface for a future provider to use if it wants to).
     const { model, system, tools, messages, maxTokens, onText } = args;
 
-    const wireMessages: Anthropic.MessageParam[] = messages.map(toWireMessage);
+    // Prompt caching (up to 3 ephemeral breakpoints — well under Anthropic's 4-block limit):
+    //   1. Last tool schema: caches all 123 tool definitions (~33k tokens) across turns/chats.
+    //   2. Static system prefix: caches playbook + business context + skills (~21k tokens),
+    //      splitting off dynamic per-screen Copilot context so page switches don't bust it.
+    //   3. Last user/tool-result turn: caches growing conversation & tool results incrementally
+    //      across multi-step agent loops and follow-up turns within the 5-minute TTL.
+    const wireTools = withToolCacheBreakpoint(tools);
+    const wireSystem = withSystemCacheBreakpoint(system);
+    const wireMessages = withMessageCacheBreakpoint(messages.map(toWireMessage));
 
     const progressUpdates = PROGRESS_UPDATES_MODELS.has(model);
     const stream = getAnthropic().messages.stream(
@@ -71,8 +81,8 @@ export class AnthropicProvider implements ModelProvider {
         // Full nutrition/workout plans serialise to large tool inputs; 4096 was
         // truncating them mid-JSON, which failed and made the model retry.
         max_tokens: maxTokens,
-        system,
-        tools,
+        ...(wireSystem !== undefined ? { system: wireSystem } : {}),
+        tools: wireTools,
         messages: wireMessages,
         ...(progressUpdates
           ? { thinking: { type: "adaptive", display: "updates" } as unknown as Anthropic.ThinkingConfigParam }
@@ -158,4 +168,75 @@ function toWireMessage(m: NeutralMessage): Anthropic.MessageParam {
   // array), matching exactly how every caller's seed/history messages have
   // always been shaped.
   return { role: "user", content: m.content };
+}
+
+/** Non-mutating: attach an ephemeral cache breakpoint to the last tool definition. */
+function withToolCacheBreakpoint(tools: Anthropic.Tool[]): Anthropic.Tool[] {
+  if (tools.length === 0) return tools;
+  const last = tools[tools.length - 1];
+  return [...tools.slice(0, -1), { ...last, cache_control: EPHEMERAL_CACHE }];
+}
+
+/**
+ * Convert `system` into structured text blocks with an ephemeral cache breakpoint
+ * on the static prefix. If ambient Copilot screen context is present, split it
+ * into a trailing uncached block so navigating between pages never busts the
+ * static ~21k-token system prompt cache.
+ */
+function withSystemCacheBreakpoint(system: string): Anthropic.TextBlockParam[] | undefined {
+  if (!system) return undefined;
+  const splitIdx = system.indexOf(DYNAMIC_SYSTEM_MARKER);
+  if (splitIdx > 0) {
+    const staticPart = system.slice(0, splitIdx);
+    const dynamicPart = system.slice(splitIdx);
+    return [
+      { type: "text", text: staticPart, cache_control: EPHEMERAL_CACHE },
+      { type: "text", text: dynamicPart },
+    ];
+  }
+  return [{ type: "text", text: system, cache_control: EPHEMERAL_CACHE }];
+}
+
+/**
+ * Non-mutating: place one ephemeral cache breakpoint on the final user message
+ * (either its plain text or its last tool_result/content block). Assistant
+ * `providerRaw` arrays are never touched or cloned, preserving exact reference
+ * fidelity for Anthropic thinking/tool-use replay.
+ */
+function withMessageCacheBreakpoint(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
+  let targetIdx = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === "user") {
+      targetIdx = i;
+      break;
+    }
+  }
+  if (targetIdx < 0) return messages;
+
+  const target = messages[targetIdx];
+  let updated: Anthropic.MessageParam | null = null;
+  if (typeof target.content === "string") {
+    if (target.content.length > 0) {
+      updated = {
+        role: "user",
+        content: [{ type: "text", text: target.content, cache_control: EPHEMERAL_CACHE }],
+      };
+    }
+  } else if (Array.isArray(target.content) && target.content.length > 0) {
+    const lastIdx = target.content.length - 1;
+    const lastBlock = target.content[lastIdx];
+    if (lastBlock && typeof lastBlock === "object" && "type" in lastBlock) {
+      const clonedBlocks = target.content.slice();
+      clonedBlocks[lastIdx] = {
+        ...lastBlock,
+        cache_control: EPHEMERAL_CACHE,
+      } as Anthropic.ContentBlockParam;
+      updated = { role: "user", content: clonedBlocks };
+    }
+  }
+
+  if (!updated) return messages;
+  const next = messages.slice();
+  next[targetIdx] = updated;
+  return next;
 }

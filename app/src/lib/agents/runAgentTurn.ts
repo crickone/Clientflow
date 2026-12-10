@@ -97,6 +97,20 @@ export interface RunAgentTurnArgs {
  * AnthropicProvider's actual wire request byte-for-byte what this function
  * used to send directly.
  */
+/**
+ * Hard safety ceiling on any single tool result placed into the conversation
+ * history (~6k tokens). Built-in skills max out at ~11k chars so `load_skill`
+ * is never clipped, while unbounded list dumps can no longer bloat every
+ * subsequent turn by 20k+ tokens.
+ */
+export const MAX_TOOL_RESULT_CHARS = 24_000;
+
+export function boundToolResultText(text: string, limit = MAX_TOOL_RESULT_CHARS): string {
+  if (text.length <= limit) return text;
+  const omitted = text.length - limit;
+  return `${text.slice(0, limit)}\n\n... [${omitted} chars omitted to stay within context budget; narrow the filter or inspect specific IDs if you need more.]`;
+}
+
 export async function runAgentTurn(
   args: RunAgentTurnArgs,
 ): Promise<{ text: string; pendingWrites: PendingWrite[]; artifacts: ToolArtifact[] }> {
@@ -219,7 +233,7 @@ export async function runAgentTurn(
               onText?.(note);
             }
           }
-          toolResults.push({ toolCallId: call.id, content: tr.text });
+          toolResults.push({ toolCallId: call.id, content: boundToolResultText(tr.text) });
         }
       }
       if (pendingWrites.length > 0) break; // wait for the caller to approve/cancel

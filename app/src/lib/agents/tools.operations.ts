@@ -203,6 +203,8 @@ export function listNoShowsTool(ctx: ToolContext, input: Record<string, unknown>
  * visitsByClient) also counts attended classes, so the two can differ for a
  * client who also comes to classes.
  */
+const MAX_LAPSED_MEMBERS_RETURNED = 50;
+
 export async function listLapsedMembersTool(ctx: ToolContext, _input: Record<string, unknown>): Promise<ToolResult> {
   const today = iso(new Date());
   const mode = getSchedulingMode();
@@ -211,20 +213,30 @@ export async function listLapsedMembersTool(ctx: ToolContext, _input: Record<str
     const rows = clientActivity({ from: activityCutoff().cutoffIso, today, status: "inactive" });
     const db = tdb(ctx);
     const contactMap = new Map(db.select().from(clients).all().map((c) => [c.id, c]));
+    const mapped = rows
+      .map((r) => {
+        const c = contactMap.get(r.clientId);
+        return {
+          clientId: r.clientId,
+          clientName: r.name,
+          lastSessionDate: r.lastSessionDate,
+          phone: c?.phone ?? null,
+          email: c?.email ?? null,
+        };
+      })
+      .sort((a, b) => (b.lastSessionDate ?? "").localeCompare(a.lastSessionDate ?? ""));
+    const withPhoneCount = mapped.filter((r) => Boolean(r.phone?.trim())).length;
+    const withEmailCount = mapped.filter((r) => Boolean(r.email?.trim())).length;
+    const capped = mapped.slice(0, MAX_LAPSED_MEMBERS_RETURNED);
     return {
       text: JSON.stringify({
         mode,
-        count: rows.length,
-        lapsedMembers: rows.map((r) => {
-          const c = contactMap.get(r.clientId);
-          return {
-            clientId: r.clientId,
-            clientName: r.name,
-            lastSessionDate: r.lastSessionDate,
-            phone: c?.phone ?? null,
-            email: c?.email ?? null,
-          };
-        }),
+        count: mapped.length,
+        returned: capped.length,
+        truncated: mapped.length > capped.length,
+        withPhoneCount,
+        withEmailCount,
+        lapsedMembers: capped,
       }),
     };
   }
@@ -238,17 +250,27 @@ export async function listLapsedMembersTool(ctx: ToolContext, _input: Record<str
     .groupBy(appointments.clientId)
     .all();
   const lastVisitMap = new Map(lastVisitRows.map((r) => [r.clientId, r.lastVisit]));
+  const mapped = inactive
+    .map((c) => ({
+      clientId: c.id,
+      clientName: clientName(c),
+      lastVisitDate: lastVisitMap.get(c.id) ?? null,
+      phone: c.phone,
+      email: c.email,
+    }))
+    .sort((a, b) => (b.lastVisitDate ?? "").localeCompare(a.lastVisitDate ?? ""));
+  const withPhoneCount = mapped.filter((r) => Boolean(r.phone?.trim())).length;
+  const withEmailCount = mapped.filter((r) => Boolean(r.email?.trim())).length;
+  const capped = mapped.slice(0, MAX_LAPSED_MEMBERS_RETURNED);
   return {
     text: JSON.stringify({
       mode,
-      count: inactive.length,
-      lapsedMembers: inactive.map((c) => ({
-        clientId: c.id,
-        clientName: clientName(c),
-        lastVisitDate: lastVisitMap.get(c.id) ?? null,
-        phone: c.phone,
-        email: c.email,
-      })),
+      count: mapped.length,
+      returned: capped.length,
+      truncated: mapped.length > capped.length,
+      withPhoneCount,
+      withEmailCount,
+      lapsedMembers: capped,
     }),
   };
 }

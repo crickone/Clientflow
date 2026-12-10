@@ -116,7 +116,7 @@ const requireLocal = createRequire(import.meta.url);
   // pipeline_stages), same as tools.sales.test.ts.
   const { resolveEntryStageIdOnConn } =
     requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
-  const { runAgentTurn } =
+  const { runAgentTurn, boundToolResultText, MAX_TOOL_RESULT_CHARS } =
     requireLocal("./runAgentTurn") as typeof import("./runAgentTurn");
   const { MODELS } =
     requireLocal("../ai/client") as typeof import("../ai/client");
@@ -539,6 +539,46 @@ const requireLocal = createRequire(import.meta.url);
     );
     assert.equal(deepCalls.length, 10, "default maxTurns allows > 8 turns (14)");
     assert.equal(deepResult.text, "Finished turn 10.");
+
+    // ════════════════════════════════════════════════════════════════════
+    // 3c. Oversized tool results are bounded before being appended to convo
+    //     so a single huge list dump cannot inflate every subsequent turn.
+    // ════════════════════════════════════════════════════════════════════
+    assert.equal(boundToolResultText("short"), "short", "short tool results pass through unchanged");
+    const huge = "x".repeat(MAX_TOOL_RESULT_CHARS + 5000);
+    const bounded = boundToolResultText(huge);
+    assert.ok(bounded.length < huge.length, "oversized tool result is truncated");
+    assert.ok(bounded.includes("5000 chars omitted"), "omitted character count is surfaced to the model");
+
+    const { provider: hugeProvider, calls: hugeCalls } = makeFakeProvider([
+      {
+        textDeltas: [],
+        toolCalls: [{ id: "tu_huge", name: "business_overview", input: {} }],
+        stopReason: "tool_use",
+        usage: { inputTokens: 10, outputTokens: 5 },
+      },
+      {
+        textDeltas: ["Got it."],
+        stopReason: "end",
+        usage: { inputTokens: 20, outputTokens: 5 },
+      },
+    ]);
+    await runWithTenant(tid, () =>
+      runAgentTurn({
+        provider: hugeProvider,
+        tenantId: tid,
+        agentKey: "sales",
+        model: MODELS.sonnet,
+        system: "You are a test agent.",
+        tools: [],
+        messages: [{ role: "user", content: "overview" }],
+        toolExecutor: async () => ({ text: huge }),
+      }),
+    );
+    const hugeToolResult =
+      (hugeCalls[1]?.messages[2] as { toolResults?: { content: string }[] } | undefined)?.toolResults?.[0]?.content ?? "";
+    assert.ok(hugeToolResult.length < huge.length, "runAgentTurn caps oversized tool output before next model call");
+    assert.ok(hugeToolResult.includes("5000 chars omitted"), "runAgentTurn preserves truncation notice");
 
     // ════════════════════════════════════════════════════════════════════
     // 4. assertUnderCap gates BEFORE the first model call; AiCapError

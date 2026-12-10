@@ -3,7 +3,8 @@ import "server-only";
 import path from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 
-import { getAnthropic, MODELS } from "@/lib/ai/client";
+import { MODELS } from "@/lib/ai/client";
+import { meteredCreate } from "@/lib/ai/metered";
 import { getProvider, type ModelProvider, type NeutralMessage } from "@/lib/ai/providers";
 import { assertAiAllowed, meterAndCharge } from "@/lib/ai/usage";
 
@@ -77,40 +78,35 @@ async function defaultInspectImage(args: {
   mimeType: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
   question: string;
 }): Promise<string> {
-  const client = getAnthropic();
   const visionModel = MODELS.sonnet;
-  const res = await client.messages.create({
-    model: visionModel,
-    max_tokens: 900,
-    messages: [
-      {
-        role: "user",
-        content: [
-          {
-            type: "image",
-            source: {
-              type: "base64",
-              media_type: args.mimeType,
-              data: Buffer.from(args.bytes).toString("base64"),
+  const res = await meteredCreate(
+    { tenantId: args.tenantId, agentKey: args.agentKey },
+    () => ({
+      model: visionModel,
+      max_tokens: 900,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "image",
+              source: {
+                type: "base64",
+                media_type: args.mimeType,
+                data: Buffer.from(args.bytes).toString("base64"),
+              },
             },
-          },
-          {
-            type: "text",
-            text:
-              args.question.trim() ||
-              "Inspect this rendered frame or screenshot critically. Report layout, typography readability, contrast, clipping/overlap issues, brand alignment, and any concrete defects to fix.",
-          },
-        ],
-      },
-    ],
-  });
-
-  meterAndCharge(args.tenantId, args.agentKey, visionModel, {
-    inputTokens: res.usage.input_tokens,
-    outputTokens: res.usage.output_tokens,
-    cacheReadTokens: res.usage.cache_read_input_tokens ?? 0,
-    cacheCreateTokens: res.usage.cache_creation_input_tokens ?? 0,
-  });
+            {
+              type: "text",
+              text:
+                args.question.trim() ||
+                "Inspect this rendered frame or screenshot critically. Report layout, typography readability, contrast, clipping/overlap issues, brand alignment, and any concrete defects to fix.",
+            },
+          ],
+        },
+      ],
+    }),
+  );
 
   const text = res.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")

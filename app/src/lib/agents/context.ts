@@ -89,14 +89,16 @@ export function composeAgentSystem(
     skillText,
     menuText,
     custom ? "\n\n=== OPERATOR INSTRUCTIONS (from the Agents tab) ===\n" + custom : "",
-    // Live screen record context from the ambient Copilot drawer — always strictly before SAFETY_RAILS.
-    formatScreenContextSection(opts?.screenContext),
     // Today's date. Without it the model guessed the year (a "Black Friday
-    // 2025" campaign in 2026). Safety rails stay last, by design.
+    // 2025" campaign in 2026). Kept above per-screen context so everything up
+    // through OUTPUT_STYLE stays a single cacheable prefix across page changes.
     "\n\n=== TODAY ===\n" +
       new Date().toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Dublin" }) +
       " (Irish time). Use this for every date and year you write.",
     OUTPUT_STYLE,
+    // Live screen record context from the ambient Copilot drawer — always strictly before SAFETY_RAILS
+    // and placed after the static prefix so AnthropicProvider can cache everything above it.
+    formatScreenContextSection(opts?.screenContext),
     SAFETY_RAILS,
   ].join("");
 }

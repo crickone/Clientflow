@@ -340,6 +340,33 @@ const requireLocal = createRequire(import.meta.url);
       "a direct clientId is also resolved and reaches the same send attempt",
     );
 
+    // ── list_lapsed_members caps returned rows at 50 while preserving full totals ──
+    runWithTenant(tid, () => setSchedulingMode("appointments"));
+    for (let i = 0; i < 60; i++) {
+      db.insert(clients)
+        .values({
+          firstName: `Lapsed${i}`,
+          lastName: "Bulk",
+          phone: `085100${String(i).padStart(4, "0")}`,
+          email: i % 2 === 0 ? `lapsed${i}@example.com` : null,
+        })
+        .run();
+    }
+    const cappedPayload = JSON.parse((await runWithTenant(tid, async () => listLapsedMembersTool(ctx, {}))).text) as {
+      count: number;
+      returned: number;
+      truncated: boolean;
+      withPhoneCount: number;
+      withEmailCount: number;
+      lapsedMembers: unknown[];
+    };
+    assert.ok(cappedPayload.count >= 60, "count reports full total of lapsed clients");
+    assert.equal(cappedPayload.returned, 50, "returned reports capped row count");
+    assert.equal(cappedPayload.lapsedMembers.length, 50, "lapsedMembers array is capped at 50 rows");
+    assert.equal(cappedPayload.truncated, true, "truncated flag is true when count exceeds 50");
+    assert.ok(cappedPayload.withPhoneCount >= 60, "withPhoneCount summarizes full cohort");
+    assert.ok(cappedPayload.withEmailCount >= 30, "withEmailCount summarizes full cohort");
+
     console.log("tools.operations.test.ts: all assertions passed");
   } finally {
     cleanup();
