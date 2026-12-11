@@ -110,22 +110,29 @@ export const MODEL_CATALOG: ModelChoice[] = [
     note: "OpenAI flagship — top-tier reasoning, premium price.",
   },
   {
-    // Unchanged on 2026-10-01: OpenRouter lists no Gemini Pro newer than
-    // this (only the 3.5-3.8 Flash line), so it is still the current pick.
-    //
-    // Google's current flagship "Pro" tier — still shipping under "-preview"
-    // naming (Gemini 2.5 Pro spent months the same way before the suffix was
-    // dropped); there is no non-preview "gemini-3.1-pro" id yet, so this is
-    // the current best flagship pick. OpenRouter's listed price is the BASE
-    // (<200K prompt tokens) tier — see the matching PRICING entry in
-    // @/lib/ai/client for the >200K-token pricing caveat this flat model
-    // can't represent. Verified live against openrouter.ai/api/v1/models on
-    // 2026-08-09.
+    // Google Gemini 4 Neon (November 2026), routed via OpenRouter's stable
+    // `google/gemini-4-neon` id (NOT the moving `~google/gemini-neon-latest`
+    // alias or `:batch`). 1M-token context, implicit context caching ($0.15/M),
+    // and frontier tool-use/reasoning speed. Verified live against
+    // openrouter.ai/api/v1/models and Google Gemini docs on 2026-12-11 -- see
+    // the matching PRICING entry in @/lib/ai/client.
+    id: "openrouter:google/gemini-4-neon",
+    label: "Gemini 4 Neon",
+    provider: "openrouter",
+    needsOpenRouter: true,
+    note: "Google frontier — 1M-token context, fast agentic tool use, implicit caching.",
+  },
+  {
+    // Google's Gemini 3.1 Pro preview slot — retained alongside Gemini 4 Neon
+    // as the lower-cost ($2/$12 vs $3/$15) Google Pro option. OpenRouter's
+    // listed price is the BASE (<200K prompt tokens) tier -- see the matching
+    // PRICING entry in @/lib/ai/client for the >200K-token pricing caveat.
+    // Verified live against openrouter.ai/api/v1/models on 2026-12-11.
     id: "openrouter:google/gemini-3.1-pro-preview",
     label: "Gemini 3.1 Pro",
     provider: "openrouter",
     needsOpenRouter: true,
-    note: "Google flagship — huge 1M-token context, mid-premium price.",
+    note: "Google Pro — huge 1M-token context, mid-premium price.",
   },
 ];
 

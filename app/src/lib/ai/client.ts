@@ -85,6 +85,11 @@ export const PRICING: Record<string, { inCents: number; outCents: number }> = {
   "openrouter:qwen/qwen3.8-flash": { inCents: 15, outCents: 47 },
   "openrouter:z-ai/glm-5.3": { inCents: 24, outCents: 339 },
   "openrouter:openai/gpt-6.1-sol": { inCents: 200, outCents: 1000 },
+  // Google Gemini 4 Neon (November 2026): $3.00 in / $15.00 out per 1M tokens
+  // (implicit cache reads $0.15/M = 0.05x, conservatively metered at 0.1x by
+  // estCostCents like Opus 5.5). Sourced live from openrouter.ai/api/v1/models
+  // and Google Gemini Developer API pricing docs on 2026-12-11.
+  "openrouter:google/gemini-4-neon": { inCents: 300, outCents: 1500 },
   // Unchanged on 2026-10-01: no newer Gemini Pro is served.
   // OpenRouter Gemini 3.1 Pro Preview (Google's current flagship "Pro" tier
   // — see the matching catalog comment for why it's still "-preview" naming

@@ -52,11 +52,29 @@ export type OpenAITool = { type: "function"; function: { name: string; descripti
 
 type OpenAIToolCallWire = { id: string; type: "function"; function: { name: string; arguments: string } };
 
+export type OpenAIReasoningDetail = {
+  type?: string;
+  id?: string | null;
+  index?: number;
+  format?: string;
+  text?: string;
+  summary?: string;
+  data?: string;
+  signature?: string;
+  [key: string]: unknown;
+};
+
 /** The exact shape stashed on `NeutralMessage.providerRaw` for an assistant turn — see the file doc comment's FIDELITY note. */
 export type OpenAIAssistantMessage = {
   role: "assistant";
   content: string | null;
   tool_calls?: OpenAIToolCallWire[];
+  /**
+   * Preserved verbatim for reasoning models (notably Gemini 3/4 via OpenRouter,
+   * which attach encrypted `thought_signature` entries here and 400 on the next
+   * tool-call turn if they are stripped). Omitted when absent.
+   */
+  reasoning_details?: OpenAIReasoningDetail[];
 };
 
 export type OpenAIWireMessage =
@@ -70,13 +88,19 @@ interface OpenAIStreamChunk {
     delta?: {
       content?: string;
       tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[];
+      reasoning_details?: OpenAIReasoningDetail[];
     };
     finish_reason?: string | null;
   }[];
   // Present on OpenRouter's final chunk when the request body asked for
   // `usage: { include: true }` (see streamTurn below). `cost` is OpenRouter's
   // actual USD spend for this call — see the note where it's read below.
-  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } | null;
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    prompt_tokens_details?: { cached_tokens?: number } | null;
+    cost?: number;
+  } | null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -184,12 +208,42 @@ function safeJsonParse(raw: string): Record<string, unknown> {
  * into one entry per index, then emitted in index order regardless of the
  * order fragments for DIFFERENT calls interleave in.
  */
+function mergeReasoningDetails(
+  acc: OpenAIReasoningDetail[],
+  incoming: OpenAIReasoningDetail[],
+): void {
+  for (const item of incoming) {
+    if (!item || typeof item !== "object") continue;
+    const match = acc.find(
+      (existing) =>
+        item.index !== undefined &&
+        existing.index === item.index &&
+        existing.type === item.type &&
+        (item.id === undefined || existing.id === undefined || existing.id === item.id),
+    );
+    if (!match) {
+      acc.push({ ...item });
+      continue;
+    }
+    for (const [k, v] of Object.entries(item)) {
+      if (v === undefined) continue;
+      if ((k === "text" || k === "summary" || k === "data") && typeof v === "string") {
+        const prev = typeof match[k] === "string" ? (match[k] as string) : "";
+        match[k] = prev + v;
+      } else {
+        match[k] = v;
+      }
+    }
+  }
+}
+
 export async function parseOpenRouterStream(
   lines: AsyncIterable<string> | Iterable<string>,
   onText?: (delta: string) => void,
 ): Promise<ProviderTurnResult> {
   let text = "";
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
+  const reasoningDetails: OpenAIReasoningDetail[] = [];
   let finishReason: string | null | undefined;
   let usage: OpenAIStreamChunk["usage"];
 
@@ -211,6 +265,9 @@ export async function parseOpenRouterStream(
       text += choice.delta.content;
       onText?.(choice.delta.content);
     }
+    if (Array.isArray(choice?.delta?.reasoning_details) && choice.delta.reasoning_details.length > 0) {
+      mergeReasoningDetails(reasoningDetails, choice.delta.reasoning_details);
+    }
     for (const tc of choice?.delta?.tool_calls ?? []) {
       const idx = tc.index ?? 0;
       const entry = calls.get(idx) ?? { id: "", name: "", arguments: "" };
@@ -222,10 +279,10 @@ export async function parseOpenRouterStream(
     if (choice?.finish_reason) finishReason = choice.finish_reason;
     // OpenRouter's final chunk (once `usage: { include: true }` was requested
     // in the request body — see streamTurn) carries `{prompt_tokens,
-    // completion_tokens, cost}`. `cost` — OpenRouter's actual USD spend for
-    // this call — is captured here as part of `usage` but not propagated
-    // into the return value below: `ProviderTurnResult` (MP1's shape, left
-    // unchanged by this task per its brief) has no field for it yet.
+    // completion_tokens, prompt_tokens_details, cost}`. `cost` — OpenRouter's
+    // actual USD spend for this call — is captured here as part of `usage` but
+    // not propagated into the return value below: `ProviderTurnResult` (MP1's
+    // shape) has no field for it yet.
     // TODO(MP3): wire real OpenRouter cost into metering instead of the
     // token-count estimate `recordUsage` uses today.
     if (chunk.usage) usage = chunk.usage;
@@ -246,15 +303,19 @@ export async function parseOpenRouterStream(
           })),
         }
       : {}),
+    ...(reasoningDetails.length > 0 ? { reasoning_details: reasoningDetails } : {}),
   };
+
+  const promptTokens = usage?.prompt_tokens ?? 0;
+  const cachedTokens = Math.min(promptTokens, Math.max(0, usage?.prompt_tokens_details?.cached_tokens ?? 0));
 
   return {
     text,
     toolCalls,
     usage: {
-      inputTokens: usage?.prompt_tokens ?? 0,
+      inputTokens: Math.max(0, promptTokens - cachedTokens),
       outputTokens: usage?.completion_tokens ?? 0,
-      cacheReadTokens: 0,
+      cacheReadTokens: cachedTokens,
       cacheCreateTokens: 0,
     },
     stopReason: finishReason === "tool_calls" ? "tool_use" : finishReason === "length" ? "max_tokens" : "end",

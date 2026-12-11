@@ -140,6 +140,7 @@ ok(
     "openrouter:qwen/qwen3.8-flash": { inCents: 15, outCents: 47 },
     "openrouter:z-ai/glm-5.3": { inCents: 24, outCents: 339 },
     "openrouter:openai/gpt-6.1-sol": { inCents: 200, outCents: 1000 },
+    "openrouter:google/gemini-4-neon": { inCents: 300, outCents: 1500 },
     "openrouter:google/gemini-3.1-pro-preview": { inCents: 200, outCents: 1200 },
   };
   for (const [id, expected] of Object.entries(newModelRates)) {

@@ -30,7 +30,7 @@ function ok(name: string, cond: boolean) {
 // match) without ever surfacing as an error.
 {
   const ids = MODEL_CATALOG.map((m) => m.id);
-  ok("MODEL_CATALOG has exactly 8 entries (2 Anthropic + 6 OpenRouter)", ids.length === 8);
+  ok("MODEL_CATALOG has exactly 9 entries (2 Anthropic + 7 OpenRouter)", ids.length === 9);
   ok("every MODEL_CATALOG id is unique", new Set(ids).size === ids.length);
 }
 
@@ -81,7 +81,7 @@ ok("no catalog id contains the substring 'fable' (case-insensitive)", !/fable/i.
 // added to the catalog is covered automatically.
 {
   const openRouterEntries = MODEL_CATALOG.filter((m) => m.provider === "openrouter");
-  ok("exactly six openrouter-provider entries in the catalog", openRouterEntries.length === 6);
+  ok("exactly seven openrouter-provider entries in the catalog", openRouterEntries.length === 7);
   for (const entry of openRouterEntries) {
     ok(`${entry.id}: needsOpenRouter is true`, entry.needsOpenRouter === true);
     ok(`${entry.id}: id carries the "openrouter:" prefix`, entry.id.startsWith("openrouter:"));
@@ -102,6 +102,7 @@ ok("no catalog id contains the substring 'fable' (case-insensitive)", !/fable/i.
     "openrouter:qwen/qwen3.8-flash": "Qwen 3.8 Flash",
     "openrouter:z-ai/glm-5.3": "GLM 5.3",
     "openrouter:openai/gpt-6.1-sol": "GPT-6.1 Sol",
+    "openrouter:google/gemini-4-neon": "Gemini 4 Neon",
     "openrouter:google/gemini-3.1-pro-preview": "Gemini 3.1 Pro",
   };
   for (const [id, label] of Object.entries(expectedLabels)) {

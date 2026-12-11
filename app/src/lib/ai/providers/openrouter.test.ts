@@ -422,5 +422,68 @@ async function* toAsyncIterable<T>(items: T[]): AsyncGenerator<T> {
     }
   }
 
+  // Gemini 3/4 via OpenRouter: streamed `reasoning_details` (including
+  // encrypted thought_signature blocks) are merged by (type, index) and
+  // preserved verbatim on assistantRaw so multi-step tool calls echo them
+  // back without 400 errors; implicit cache hits in `prompt_tokens_details`
+  // split `inputTokens` vs `cacheReadTokens` cleanly.
+  {
+    const chunks = [
+      `data: ${JSON.stringify({
+        choices: [
+          {
+            delta: {
+              reasoning_details: [{ type: "reasoning.text", index: 0, text: "Checking " }],
+            },
+          },
+        ],
+      })}`,
+      `data: ${JSON.stringify({
+        choices: [
+          {
+            delta: {
+              reasoning_details: [
+                { type: "reasoning.text", index: 0, text: "calendar..." },
+                { type: "reasoning.encrypted", id: "sig_1", index: 1, data: "base64-thought-sig", format: "google-gemini-v1" },
+              ],
+              tool_calls: [{ index: 0, id: "call_gem_1", function: { name: "list_bookings", arguments: '{"days":7}' } }],
+            },
+            finish_reason: "tool_calls",
+          },
+        ],
+      })}`,
+      `data: ${JSON.stringify({
+        choices: [],
+        usage: { prompt_tokens: 60000, completion_tokens: 400, prompt_tokens_details: { cached_tokens: 54000 } },
+      })}`,
+      "data: [DONE]",
+    ];
+    const result = await parseOpenRouterStream(chunks);
+    assert.deepEqual(
+      result.usage,
+      { inputTokens: 6000, outputTokens: 400, cacheReadTokens: 54000, cacheCreateTokens: 0 },
+      "prompt_tokens_details.cached_tokens splits cached vs uncached input tokens accurately",
+    );
+    assert.deepEqual(
+      result.assistantRaw,
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [{ id: "call_gem_1", type: "function", function: { name: "list_bookings", arguments: '{"days":7}' } }],
+        reasoning_details: [
+          { type: "reasoning.text", index: 0, text: "Checking calendar..." },
+          { type: "reasoning.encrypted", id: "sig_1", index: 1, data: "base64-thought-sig", format: "google-gemini-v1" },
+        ],
+      },
+      "streamed reasoning_details merge cleanly and survive on assistantRaw",
+    );
+    const replayed = toOpenAIMessages("sys", [
+      { role: "user", content: "what's on?" },
+      { role: "assistant", content: "", toolCalls: result.toolCalls, providerRaw: result.assistantRaw },
+      { role: "user", content: "", toolResults: [{ toolCallId: "call_gem_1", content: "[]" }] },
+    ]);
+    assert.equal(replayed[2], result.assistantRaw, "reasoning_details round-trip verbatim through toOpenAIMessages");
+  }
+
   console.log("ai/providers/openrouter.test.ts: all assertions passed");
 })();

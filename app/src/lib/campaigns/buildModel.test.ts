@@ -28,6 +28,8 @@ test("resolveCampaignBuildModel / isCampaignBuildModelId: catalog OpenRouter ids
   assert.equal(isCampaignBuildModelId("openrouter:z-ai/glm-5.3"), true);
   assert.equal(isCampaignBuildModelId("openrouter:openai/gpt-6.1-sol"), true);
   assert.equal(resolveCampaignBuildModel("openrouter:openai/gpt-6.1-sol"), "openrouter:openai/gpt-6.1-sol");
+  assert.equal(isCampaignBuildModelId("openrouter:google/gemini-4-neon"), true);
+  assert.equal(resolveCampaignBuildModel("openrouter:google/gemini-4-neon"), "openrouter:google/gemini-4-neon");
   // A superseded id is no longer offered; migration 0009 moves a stored one
   // onto its successor before this ever reads it.
   assert.equal(isCampaignBuildModelId("openrouter:z-ai/glm-5.2"), false);
