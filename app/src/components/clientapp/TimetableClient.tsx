@@ -6,7 +6,9 @@ import { Check, ChevronLeft, ChevronRight, Lock } from "lucide-react";
 import { toast } from "sonner";
 
 import { Card, dayLabel } from "@/components/clientapp/ui";
+import { UsualWeekCard } from "@/components/clientapp/UsualWeekCard";
 import { bookClassAction, cancelClassAction } from "@/app/app/actions";
+import type { UsualSlot } from "@/lib/clientapp/usualWeekModel";
 
 interface ClientClass {
   id: number;
@@ -43,6 +45,9 @@ export function TimetableClient({
   canBook,
   frozenBlocked = false,
   creditSummary = null,
+  usualSlots = [],
+  usualCreditsLeft = null,
+  usualHasLastWeekMatch = false,
 }: {
   weekStart: string;
   today: string;
@@ -52,6 +57,9 @@ export function TimetableClient({
   canBook: boolean;
   frozenBlocked?: boolean;
   creditSummary?: string | null;
+  usualSlots?: UsualSlot[];
+  usualCreditsLeft?: number | null;
+  usualHasLastWeekMatch?: boolean;
 }) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<number | null>(null);
@@ -123,6 +131,16 @@ export function TimetableClient({
           <ChevronRight size={15} style={{ color: "var(--text-tertiary)" }} />
         </div>
       ) : null}
+
+      {canBook && usualSlots.length > 0 && (
+        <UsualWeekCard
+          slots={usualSlots}
+          creditsLeft={usualCreditsLeft}
+          hasLastWeekMatch={usualHasLastWeekMatch}
+          todayIso={today}
+          compact
+        />
+      )}
 
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <button onClick={() => go(prevWeek)} aria-label="Previous week" style={navBtn}><ChevronLeft size={18} /></button>

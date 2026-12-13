@@ -231,7 +231,7 @@ export default async function RootLayout({
     // activated, members see a friendly "paused" screen instead of the app.
     // /app/login stays reachable so login never loops; past_due keeps access
     // (only the owner is nudged, via the staff-side banner).
-    const isBareClientAuth = pathname === "/app/login" || pathname === "/app/reset";
+    const isBareClientAuth = pathname === "/app/login" || pathname === "/app/reset" || pathname === "/app/rebook";
     if (!isBareClientAuth) {
       const clientSession = getClientSession();
       if (clientSession) {

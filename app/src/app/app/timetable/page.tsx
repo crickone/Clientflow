@@ -1,5 +1,6 @@
 import { requireClientPage } from "@/lib/clientAuth";
 import { clientMembership, clientWeek } from "@/lib/clientApp";
+import { usualWeekSuggestions } from "@/lib/clientapp/usualWeek";
 import { isBookableStatus } from "@/lib/memberships/standing";
 import { listClientGymPackages } from "@/lib/sessionPackages";
 import { addDaysIso, todayIso } from "@/lib/timetable";
@@ -49,16 +50,22 @@ export default async function ClientTimetablePage(props: { searchParams: Promise
       : `${pkgRemaining} session ${pkgRemaining === 1 ? "credit" : "credits"} remaining`;
   }
 
+  const today = todayIso();
+  const usual = canBook ? usualWeekSuggestions(clientId) : { slots: [], creditsLeft: null, hasLastWeekMatch: false };
+
   return (
     <TimetableClient
       weekStart={weekStart}
-      today={todayIso()}
+      today={today}
       prevWeek={addDaysIso(weekStart, -7)}
       nextWeek={addDaysIso(weekStart, 7)}
       classes={classes}
       canBook={canBook}
       frozenBlocked={frozenBlocked}
       creditSummary={creditSummary}
+      usualSlots={usual.slots}
+      usualCreditsLeft={usual.creditsLeft}
+      usualHasLastWeekMatch={usual.hasLastWeekMatch}
     />
   );
 }

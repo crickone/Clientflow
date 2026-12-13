@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireUser } from "@/lib/auth";
+import { getCurrentTenant } from "@/lib/db/tenant";
 import {
   deleteExercise,
   ExerciseOwnershipError,
@@ -21,6 +22,8 @@ import {
   type ToggleWorkoutResult,
   type WorkoutTarget,
 } from "@/lib/exercisePlaylist";
+import { generateWorkoutFromPrompt } from "@/lib/workoutVoice";
+import type { WorkoutInput } from "@/lib/workoutModel";
 import { searchExerciseVideo } from "@/lib/youtube";
 
 const schema = z.object({
@@ -218,4 +221,26 @@ export async function toggleExerciseInProgramDayAction(raw: unknown): Promise<To
   revalidatePath("/workout");
   revalidatePath(`/workout/${res.programId}`);
   return { ok: true, ...res };
+}
+
+export type VoiceWorkoutActionResult =
+  | { ok: true; draft: WorkoutInput; matchedLibraryCount: number; matchedVideoCount: number }
+  | { ok: false; error: string };
+
+/** Generate a structured workout grounded in the Exercise Library from voice or text. */
+export async function generateVoiceWorkoutAction(prompt: string): Promise<VoiceWorkoutActionResult> {
+  await requireUser();
+  const parsed = z.string().trim().min(4, "Describe the workout first.").max(2000).safeParse(prompt);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Describe the workout first." };
+  }
+  const tenantId = getCurrentTenant().id;
+  const res = await generateWorkoutFromPrompt(tenantId, parsed.data);
+  if (!res.ok) return res;
+  return {
+    ok: true,
+    draft: res.result.draft,
+    matchedLibraryCount: res.result.matchedLibraryCount,
+    matchedVideoCount: res.result.matchedVideoCount,
+  };
 }

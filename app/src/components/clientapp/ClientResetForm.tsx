@@ -51,7 +51,7 @@ export function ClientResetForm({
         return;
       }
       toast.success("Password saved — welcome in.");
-      router.replace("/app");
+      router.replace("/app?welcome=1");
       router.refresh();
     } catch {
       setError("Something went wrong. Please try again.");

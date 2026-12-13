@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireUser } from "@/lib/auth";
+import { getCurrentTenant } from "@/lib/db/tenant";
+import { sendMissedClassRecovery, type SendRecoveryResult } from "@/lib/classes/missedRecovery";
 import { setBookingStatus } from "@/lib/timetable";
 
 const idSchema = z.coerce.number().int().positive();
@@ -32,4 +34,15 @@ export async function cancelBookingAction(bookingId: number) {
   if (!id.success) return;
   setBookingStatus(id.data, "cancelled");
   revalidate();
+}
+
+/** Coach-triggered 1-tap rebook prompt for a no-show or cancelled booking. */
+export async function sendMissedRecoveryAction(bookingId: number): Promise<SendRecoveryResult> {
+  await requireUser();
+  const id = idSchema.safeParse(bookingId);
+  if (!id.success) return { ok: false, error: "Invalid booking." };
+  const tenantId = getCurrentTenant().id;
+  const res = await sendMissedClassRecovery(tenantId, id.data, { allowResend: true });
+  revalidate();
+  return res;
 }

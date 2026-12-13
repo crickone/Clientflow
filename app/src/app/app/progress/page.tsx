@@ -101,6 +101,8 @@ export default async function ProgressPage() {
 
       {strip.length > 0 && <StatStrip items={strip} />}
 
+      <QuietRow href="/app/recap" label="Monthly recap card" value="Shareable" icon="chevron" />
+
       {milestone && <MilestoneShareCard summary={milestone} />}
 
       {hasStrength ? (

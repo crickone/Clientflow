@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Trash2, X } from "lucide-react";
+import { Check, RotateCcw, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Input } from "@/components/ui/Input";
 import { Tooltip } from "@/components/ui/Tooltip";
 import type { BookingRow } from "@/lib/attendance";
-import { cancelBookingAction, setAttendanceAction } from "@/app/attendance/actions";
+import { cancelBookingAction, sendMissedRecoveryAction, setAttendanceAction } from "@/app/attendance/actions";
 
 function fmtDate(iso: string) {
   return new Date(`${iso}T00:00:00`).toLocaleDateString("en-IE", {
@@ -74,6 +75,15 @@ export function BookingsTable({
     start(async () => {
       await cancelBookingAction(bookingId);
       router.refresh();
+    });
+  const sendRebook = (bookingId: number) =>
+    start(async () => {
+      const res = await sendMissedRecoveryAction(bookingId);
+      if (res.ok) {
+        toast.success(`1-tap rebook sent via ${res.channel === "whatsapp" ? "WhatsApp" : "email"} (${res.replacementLabel}).`);
+      } else {
+        toast.error(res.error);
+      }
     });
 
   return (
@@ -148,6 +158,34 @@ export function BookingsTable({
                     <StatusBadge status={r.status} />
                   </div>
                   <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", alignItems: "center" }}>
+                    {(r.status === "no_show" || r.status === "cancelled") && (
+                      <Tooltip label="Send 1-tap rebook prompt for next open class">
+                        <button
+                          type="button"
+                          onClick={() => sendRebook(r.bookingId)}
+                          disabled={pending}
+                          aria-label="Send 1-tap rebook prompt"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "4px 8px",
+                            borderRadius: 6,
+                            border: "1px solid var(--hairline)",
+                            background: "var(--surface-2)",
+                            color: "var(--text-primary)",
+                            fontSize: 11.5,
+                            fontWeight: 500,
+                            cursor: pending ? "not-allowed" : "pointer",
+                            opacity: pending ? 0.5 : 1,
+                            fontFamily: "inherit",
+                          }}
+                        >
+                          <RotateCcw size={11.5} />
+                          <span>Rebook</span>
+                        </button>
+                      </Tooltip>
+                    )}
                     {!cancelled ? (
                       <>
                         <AttButton

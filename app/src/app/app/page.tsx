@@ -1,10 +1,20 @@
+import Link from "next/link";
 import { and, eq } from "drizzle-orm";
+import { ChevronRight, Sparkles } from "lucide-react";
 
 import { memberCheckin } from "@/lib/checkins";
 import { db } from "@/lib/db";
 import { packages } from "@/lib/db/schema";
 import { buildBiometricRecommendations } from "@/lib/clientapp/biometricCoach";
 import { BiometricActionsCard } from "@/components/clientapp/BiometricActionsCard";
+import { DayOneWelcomeCard } from "@/components/clientapp/home/DayOneWelcomeCard";
+import { UsualWeekCard } from "@/components/clientapp/UsualWeekCard";
+import { monthlyRecapTeaser } from "@/lib/clientapp/monthlyRecap";
+import { usualWeekSuggestions } from "@/lib/clientapp/usualWeek";
+import { businessContact } from "@/lib/agreements";
+import { isModuleOn } from "@/lib/features";
+import { getFeatureFlagsForTenant, getSchedulingModeForTenant } from "@/lib/settings";
+import { assignedNutritionPlans, assignedWorkoutPrograms, clientDashboard } from "@/lib/clientApp";
 import { memberHabits } from "@/lib/habits";
 import { WEEKDAYS } from "@/lib/memberChoicesModel";
 
@@ -23,9 +33,7 @@ import { memberSeesPrograms } from "@/lib/programs/access";
 import { enrolmentCounts, liveEnrolment, planFor, programWeek } from "@/lib/programs/enrolments";
 import { sessionCount, weekLabel } from "@/lib/programs/planner";
 import { kgToUnit } from "@/lib/programs/units";
-import { clientDashboard } from "@/lib/clientApp";
 import { dayLabel } from "@/components/clientapp/ui";
-import { getSchedulingModeForTenant } from "@/lib/settings";
 import { todayIso } from "@/lib/timetable";
 import { mealsForDay } from "@/lib/meals";
 import { dayTotals } from "@/lib/mealsModel";
@@ -35,8 +43,11 @@ import { openSession } from "@/lib/workoutLog";
 
 export const dynamic = "force-dynamic";
 
-/** Home: today's session, four quick buttons and your strength. Membership, goal, body scans, cycle and notifications live on Profile. */
-export default async function ClientHome() {
+/** Home: Day 1 welcome, usual-week 1-tap rebook, today's session, monthly recap teaser, four quick buttons and your strength. */
+export default async function ClientHome(props: {
+  searchParams?: Promise<{ welcome?: string }>;
+}) {
+  const searchParams = props.searchParams ? await props.searchParams : {};
   const { clientId, client, tenantId } = requireClientPage();
   const programsVisible = memberSeesPrograms({ tenantId, client, clientId });
   const d = clientDashboard(clientId);
@@ -112,13 +123,77 @@ export default async function ClientHome() {
       totalSessions: p.totalSessions,
       expiryDate: p.expiryDate,
     }));
+  const todayDate = todayIso();
+  const cFlags = getFeatureFlagsForTenant(tenantId);
+  const schedulingMode = getSchedulingModeForTenant(tenantId);
+  const showClasses = isModuleOn(cFlags, "timetable") && schedulingMode === "timetable";
+
   const actionCues = buildBiometricRecommendations({
     readiness,
     packages: activePkgs,
-    hasBookedToday: Boolean(next && next.date === todayIso()),
-    todayIso: todayIso(),
-    schedulingMode: getSchedulingModeForTenant(tenantId),
+    hasBookedToday: Boolean(next && next.date === todayDate),
+    todayIso: todayDate,
+    schedulingMode,
   });
+
+  // Magic Moment #1: Day 1 Welcome Card (explicit ?welcome=1 right after password setup,
+  // or first-time member with zero sessions/bookings yet).
+  const justActivated = searchParams.welcome === "1";
+  const isFreshMember =
+    justActivated || (d.totalAttended === 0 && t.totalWorkouts === 0 && d.upcomingCount === 0);
+  let welcomeCard: {
+    readyItems: string[];
+    primaryAction: { label: string; href: string };
+    secondaryAction: { label: string; href: string } | null;
+  } | null = null;
+
+  if (isFreshMember) {
+    const readyItems: string[] = [];
+    if (d.membership) {
+      readyItems.push(
+        d.membership.unlimitedSessions
+          ? `${d.membership.name} · Unlimited classes`
+          : `${d.membership.name} · ${Math.max(0, d.membership.sessionsQuantity - d.membership.sessionsUsed)} sessions ready`,
+      );
+    } else if (activePkgs.length > 0) {
+      const totalLeft = activePkgs.reduce((sum, p) => sum + p.remainingSessions, 0);
+      readyItems.push(`${activePkgs[0].name} · ${totalLeft} ${totalLeft === 1 ? "session" : "sessions"} ready`);
+    }
+    const wkPlans = assignedWorkoutPrograms(clientId);
+    if (wkPlans.length > 0) {
+      readyItems.push(`Workout plan ready: ${wkPlans[0].title}`);
+    } else if (diy) {
+      readyItems.push(`Program ready: ${diy.template.name}`);
+    }
+    const nutPlans = assignedNutritionPlans(clientId);
+    if (nutPlans.length > 0) {
+      readyItems.push(`Nutrition plan ready: ${nutPlans[0].title}`);
+    }
+    if (next && nextWhen) {
+      readyItems.push(`First class booked: ${next.name} (${nextWhen})`);
+    }
+
+    const primaryAction =
+      showClasses && !next
+        ? { label: "Book your first class", href: "/app/timetable" }
+        : hero && (hero.kind === "program" || hero.kind === "plan")
+          ? { label: "Start Day 1", href: hero.kind === "program" ? "/app/programs/mine" : "/app/workouts" }
+          : { label: "Set your goal", href: "/app/goal" };
+
+    const secondaryAction =
+      primaryAction.href !== "/app/goal"
+        ? { label: "Set your nutrition & training goal", href: "/app/goal" }
+        : { label: "View your plan & credits", href: "/app/membership" };
+
+    welcomeCard = { readyItems: readyItems.slice(0, 3), primaryAction, secondaryAction };
+  }
+
+  // Magic Moment #3: One-tap "Same as last week" rebooking (timetable tenants only).
+  const usual = showClasses ? usualWeekSuggestions(clientId, now) : { slots: [], creditsLeft: null, hasLastWeekMatch: false };
+
+  // Magic Moment #5: Monthly "Wrapped" recap teaser (when member has real activity).
+  const recapTeaser = monthlyRecapTeaser(clientId, now);
+
   const dateLine = new Date(now).toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Dublin" });
 
   return (
@@ -127,6 +202,27 @@ export default async function ClientHome() {
         <div className="pk-greet-date">{dateLine}</div>
         <h1 className="pk-greet-title">{greeting(dublinHour(now), client.firstName)}</h1>
       </header>
+
+      {welcomeCard && (
+        <DayOneWelcomeCard
+          storageKey={`adonis_welcome_seen:${tenantId}:${clientId}`}
+          businessName={businessContact().name}
+          firstName={client.firstName ?? ""}
+          justActivated={justActivated}
+          readyItems={welcomeCard.readyItems}
+          primaryAction={welcomeCard.primaryAction}
+          secondaryAction={welcomeCard.secondaryAction}
+        />
+      )}
+
+      {usual.slots.length > 0 && (
+        <UsualWeekCard
+          slots={usual.slots}
+          creditsLeft={usual.creditsLeft}
+          hasLastWeekMatch={usual.hasLastWeekMatch}
+          todayIso={todayDate}
+        />
+      )}
 
       {hero && (
         <HomeHero
@@ -138,6 +234,29 @@ export default async function ClientHome() {
       )}
 
       <HomeTiles tiles={tiles} />
+
+      {recapTeaser && (
+        <Link
+          href={`/app/recap?month=${encodeURIComponent(recapTeaser.monthKey)}`}
+          className="pk-recap-teaser"
+        >
+          <span className="pk-recap-teaser-icon" aria-hidden>
+            <Sparkles size={16} />
+          </span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--accent-ink)", fontFamily: "var(--font-mono), monospace" }}>
+              {recapTeaser.shortMonth} RECAP
+            </div>
+            <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--text-primary)", marginTop: 1 }}>
+              {recapTeaser.headline}
+            </div>
+            <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+              Tap to view &amp; share your monthly story card
+            </div>
+          </div>
+          <ChevronRight size={17} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
+        </Link>
+      )}
 
       {readiness && (
         <ReadinessRingCard

@@ -64,6 +64,41 @@ export async function bookClassAction(sessionId: number): Promise<BookResult> {
   return res.ok ? { ok: true } : res;
 }
 
+export type UsualWeekBookResult =
+  | { ok: true; bookedIds: number[]; failed: Array<{ sessionId: number; error: string }> }
+  | { ok: false; error: string };
+
+/**
+ * One-tap "Same as last week" batch booking: runs every selected session
+ * through the exact same canonical `bookClientAsMember` credit/capacity rules.
+ */
+export async function bookUsualWeekAction(sessionIds: number[]): Promise<UsualWeekBookResult> {
+  const { clientId } = requireClient();
+  const parsed = z.array(idSchema).min(1, "Select at least one class.").max(7).safeParse(sessionIds);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid classes." };
+
+  const uniqueIds = [...new Set(parsed.data)];
+  const bookedIds: number[] = [];
+  const failed: Array<{ sessionId: number; error: string }> = [];
+
+  for (const sid of uniqueIds) {
+    const res = bookClientAsMember(sid, clientId);
+    if (res.ok) {
+      bookedIds.push(sid);
+      if (res.newBooking) {
+        notifyClassBooked(sid, clientId, `booking:${sid}:${clientId}:${Date.now()}`);
+      }
+    } else {
+      failed.push({ sessionId: sid, error: res.error });
+    }
+  }
+
+  revalidatePath("/app/timetable");
+  revalidatePath("/app");
+  revalidatePath("/app/membership");
+  return { ok: true, bookedIds, failed };
+}
+
 export async function cancelClassAction(sessionId: number): Promise<BookResult> {
   const { clientId } = requireClient();
   const p = idSchema.safeParse(sessionId);

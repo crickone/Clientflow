@@ -11,6 +11,7 @@ import {
   ChevronUp,
   Dumbbell,
   ListPlus,
+  Mic,
   Pencil,
   Play,
   Plus,
@@ -26,6 +27,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Reveal, RevealGroup } from "@/components/motion/Reveal";
 import { Sheet, SheetContent } from "@/components/ui/Sheet";
 import { Input, Label, Textarea } from "@/components/ui/Input";
+import { VoiceWorkoutModal } from "@/components/workout/VoiceWorkoutModal";
 import {
   bulkFindExerciseVideosAction,
   deleteExerciseAction,
@@ -71,6 +73,7 @@ export function ExerciseLibraryView({
   const router = useRouter();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [editing, setEditing] = useState<ExerciseLibRow | null>(null);
   const [bulking, startBulk] = useTransition();
 
@@ -389,6 +392,13 @@ export function ExerciseLibraryView({
               <Sparkles size={15} /> {bulking ? "Finding…" : `Auto-find ${missingCount} video${missingCount === 1 ? "" : "s"}`}
             </Button>
           )}
+          <Button
+            variant="outline"
+            onClick={() => setVoiceOpen(true)}
+            title="Speak or type a brief to build a workout from your exercise library"
+          >
+            <Mic size={15} /> Speak workout
+          </Button>
           <Button
             variant={dockOpen ? "secondary" : "outline"}
             onClick={() => (dockOpen ? setDockOpen(false) : openQuickWorkoutDock())}
@@ -740,6 +750,13 @@ export function ExerciseLibraryView({
         editing={editing}
         onClose={() => setOpen(false)}
         onSaved={() => { setOpen(false); router.refresh(); }}
+      />
+
+      <VoiceWorkoutModal
+        open={voiceOpen}
+        onOpenChange={setVoiceOpen}
+        exercises={exercises}
+        onSavedWorkout={(w) => setWorkouts((list) => [w, ...list])}
       />
     </div>
   );

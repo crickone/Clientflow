@@ -225,6 +225,7 @@ function handle(req: NextRequest, scriptPolicy: string | null) {
   if (
     pathname === "/app/login" ||
     pathname === "/app/reset" ||
+    pathname === "/app/rebook" ||
     pathname.startsWith("/app/pwa/") || // "Add to home screen" manifest + icon, read before sign-in
     pathname.startsWith("/api/client-auth/")
   ) {

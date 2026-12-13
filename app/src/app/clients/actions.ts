@@ -146,7 +146,7 @@ export async function createClientAction(
 
   await fireTrigger("new_client_created", id);
   revalidatePath("/clients");
-  redirect(`/clients/${id}`);
+  redirect(`/clients/${id}?new=1`);
 }
 
 export async function updateClientAction(

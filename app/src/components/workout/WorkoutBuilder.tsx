@@ -7,7 +7,7 @@ import { DraftNotice, DraftSaved } from "@/components/workout/DraftNotice";
 import { QuickAddExercise } from "@/components/workout/QuickAddExercise";
 import { useCallback, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Dumbbell, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Dumbbell, Mic, Play, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -15,6 +15,7 @@ import { Sheet, SheetContent } from "@/components/ui/Sheet";
 import { Input, Label, Textarea } from "@/components/ui/Input";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { ExercisePreviewModal } from "@/components/workout/ExercisePreviewModal";
+import { VoiceWorkoutModal } from "@/components/workout/VoiceWorkoutModal";
 import { saveWorkoutAction } from "@/app/workout/workouts/actions";
 import {
   blankExercise,
@@ -35,6 +36,7 @@ export function WorkoutBuilder({ initial, exercises, draftKey }: { initial: Work
   const [tagsText, setTagsText] = useState(initial.tags.join(", "));
   const [pickerSection, setPickerSection] = useState<Section | null>(null);
   const [preview, setPreview] = useState<ExerciseLibRow | null>(null);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [saving, start] = useTransition();
 
   const volume = dayVolume(workout);
@@ -79,14 +81,38 @@ export function WorkoutBuilder({ initial, exercises, draftKey }: { initial: Work
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <DraftNotice restoredAt={draft.restoredAt} onDiscard={draft.discard} />
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <Button variant="ghost" size="icon" onClick={() => router.push("/workout/workouts")} aria-label="Back">
           <ArrowLeft size={16} />
         </Button>
         <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 24, textTransform: "uppercase" }}>
           {initial.id ? "Edit" : "Create a"} Workout
         </h1>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          style={{ marginLeft: "auto" }}
+          onClick={() => setVoiceOpen(true)}
+        >
+          <Mic size={14} /> Speak workout
+        </Button>
       </div>
+
+      <VoiceWorkoutModal
+        open={voiceOpen}
+        onOpenChange={setVoiceOpen}
+        exercises={exercises}
+        onApplyDraft={(d) => {
+          setWorkout((prev) => ({
+            ...prev,
+            name: d.name,
+            instructions: d.instructions,
+            exercises: d.exercises,
+          }));
+          setTagsText(d.tags.join(", "));
+        }}
+      />
 
       <div style={card}>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>

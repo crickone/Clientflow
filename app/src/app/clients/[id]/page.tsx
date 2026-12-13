@@ -89,6 +89,7 @@ import { listClientGymPackages } from "@/lib/sessionPackages";
 import { listMemberships } from "@/lib/memberships";
 import { todayIso } from "@/lib/timetable";
 import { ClientAssignMembership } from "@/components/clients/ClientAssignMembership";
+import { ClientOnboardingStrip } from "@/components/clients/ClientOnboardingStrip";
 import { dailyTarget, mealCount, mealsBetween, targetSource } from "@/lib/meals";
 import { weekOf } from "@/lib/mealsModel";
 import { parseMedia } from "@/lib/inbox/mediaModel";
@@ -99,7 +100,7 @@ export const dynamic = "force-dynamic";
 export default async function ClientProfile(
   props: {
     params: Promise<{ id: string }>;
-    searchParams?: Promise<{ tab?: string; week?: string }>;
+    searchParams?: Promise<{ tab?: string; week?: string; new?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
@@ -233,6 +234,15 @@ export default async function ClientProfile(
         : activeMembership.name;
   const defaultTab = searchParams?.tab && TAB_KEYS.has(searchParams.tab) ? searchParams.tab : "journey";
 
+  const justCreated = searchParams?.new === "1";
+  const createdRecently =
+    client.createdAt instanceof Date
+      ? Date.now() - client.createdAt.getTime() < 48 * 60 * 60 * 1000
+      : false;
+  const showOnboardingStrip =
+    justCreated ||
+    (createdRecently && (!activeMembership || assignedWk.length === 0 || bookingRows.length === 0));
+
   return (
     <div className="app-page cp">
       <Link href="/clients" className="cp-back">
@@ -293,6 +303,35 @@ export default async function ClientProfile(
           />
         </div>
       </header>
+
+      {showOnboardingStrip && (
+        <ClientOnboardingStrip
+          clientId={id}
+          clientName={`${client.firstName} ${client.lastName}`.trim()}
+          clientEmail={client.email}
+          justCreated={justCreated}
+          today={todayIso()}
+          clientAppOn={clientAppOn}
+          hasAppLogin={Boolean(clientLogin?.isActive)}
+          appLoginStatusLabel={
+            clientLogin?.lastLoginAt
+              ? "App active"
+              : clientLogin?.mustChangePassword
+                ? "App invite sent"
+                : "App login ready"
+          }
+          hasMembership={Boolean(activeMembership)}
+          membershipLabel={activeMembership ? activeMembershipLabel : null}
+          plans={assignablePlans}
+          workoutOn={workoutOn}
+          hasProgram={assignedWk.length > 0 || Boolean(programPanel?.live)}
+          programLabel={assignedWk[0]?.title ?? programPanel?.live?.name ?? null}
+          programs={availWk.map((w) => ({ id: w.id, title: w.title }))}
+          hasBooking={bookingRows.length > 0}
+          bookHref={schedulingMode === "appointments" ? `/appointments/new?client=${id}` : "/timetable"}
+          bookLabel={schedulingMode === "appointments" ? "Book intro session" : "Book intro class"}
+        />
+      )}
 
       <div className="cp-grid">
       <Tabs defaultValue={defaultTab} className="cp-main">
