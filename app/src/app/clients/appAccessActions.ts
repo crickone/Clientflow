@@ -1,8 +1,7 @@
 "use server";
 
-import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
 import { getCurrentMembership, requireAdmin, requireUser } from "@/lib/auth";
@@ -16,79 +15,81 @@ import {
   getClientLogin,
   removeClientLogin,
   resetClientPassword,
-  getClientPasswordHash,
-  restoreClientPasswordHash,
   setClientLoginActive,
   unassignNutrition,
   unassignWorkout,
   type LoginResult,
 } from "@/lib/clientAccess";
-import { sendClientAppInvite } from "@/lib/clientPasswordReset";
-import {
-  isEmailConfigured,
-  renderEmailShell,
-  sendEmail,
-  textToParagraphs,
-  escapeHtml,
-} from "@/lib/email";
-import { getAppBaseUrl } from "@/lib/appUrl";
-import { clientAppBaseUrl } from "@/lib/clientAppHost";
-import { getBusinessProfile } from "@/lib/businessProfile";
-import { getTheme } from "@/lib/settings";
+import { sendClientAppInvite, sendClientPasswordLink } from "@/lib/clientPasswordReset";
+import { hasEmailApiKey, isEmailConfigured } from "@/lib/email";
+import { logActivity } from "@/lib/queries";
 import { fireTrigger } from "@/lib/automations";
 
 const id = z.coerce.number().int().positive();
 
 /**
- * Email the client a one-tap link to the mobile app, with their login email and a
- * freshly-issued temporary password (they can change it after signing in).
+ * Email the member a branded single-use link to create or reset their app
+ * password (`/app/reset?token=...`). If they don't have a credential yet but
+ * have an email on file, provisions their credential first. Never overwrites
+ * a working password before they open the link, and falls back to the platform
+ * sender if the tenant's own mailbox isn't connected.
  */
-export async function sendClientLoginEmailAction(clientId: number): Promise<LoginResult> {
+export async function sendClientLoginEmailAction(
+  clientId: number,
+  overrideEmail?: string,
+): Promise<LoginResult & { email?: string }> {
   await requireUser();
+  const membership = getCurrentMembership();
+  if (!membership) return { ok: false, error: "Not signed in." };
+  const tenantId = membership.tenant.id;
   const cid = id.parse(clientId);
-  const login = getClientLogin(cid);
-  if (!login) return { ok: false, error: "Enable the client's app login first." };
-  if (!isEmailConfigured()) {
+
+  if (!isEmailConfigured() && !hasEmailApiKey()) {
     return { ok: false, error: "Email isn't set up yet — connect Gmail or Resend in Settings → Email." };
   }
 
-  const temp = "cf-" + crypto.randomBytes(4).toString("hex");
-  // Kept so a failed send can put the old password back: otherwise the member
-  // is locked out with a password nobody was told.
-  const previousHash = getClientPasswordHash(cid);
-  const reset = resetClientPassword(cid, temp);
-  if (!reset.ok) return reset;
+  let login = getClientLogin(cid);
+  let mode: "invite" | "staff_reset" = "staff_reset";
 
-  const business = getBusinessProfile().businessName;
-  const accent = getTheme().accent;
-  const membership = getCurrentMembership();
-  const link = `${membership ? clientAppBaseUrl(membership.tenant.id) : getAppBaseUrl()}/app/login`;
-  const bodyHtml = `
-    ${textToParagraphs(`Hi, here's your access to the ${business} app — where you'll find your plans, book classes, and track your progress.`)}
-    <p style="margin:0 0 22px;">
-      <a href="${link}" style="display:inline-block;background:${accent};color:#0a0a0c;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:8px;font-size:14px;">Open the app</a>
-    </p>
-    <table role="presentation" cellpadding="0" cellspacing="0" style="font-size:14px;color:#374151;margin:0 0 16px;">
-      <tr><td style="padding:2px 12px 2px 0;color:#6b7280;">Link</td><td><a href="${link}" style="color:#374151;">${link}</a></td></tr>
-      <tr><td style="padding:2px 12px 2px 0;color:#6b7280;">Email</td><td><strong>${escapeHtml(login.email)}</strong></td></tr>
-      <tr><td style="padding:2px 12px 2px 0;color:#6b7280;">Temporary password</td><td><strong>${temp}</strong></td></tr>
-    </table>
-    <p style="margin:0;font-size:13px;color:#6b7280;">You can change your password after signing in.</p>`;
-  const html = renderEmailShell({
-    businessName: business,
-    accent,
-    heading: `Your ${business} app`,
-    bodyHtml,
-    footer: `Sent by ${business}. If you didn't expect this, you can ignore it.`,
-  });
-
-  const res = await sendEmail({ to: login.email, subject: `Your ${business} app login`, html });
-  if (!res.ok) {
-    if (previousHash) restoreClientPasswordHash(cid, previousHash);
-    return { ok: false, error: `${res.error} The password was not changed.` };
+  if (!login) {
+    const client = db.select({ email: clients.email }).from(clients).where(eq(clients.id, cid)).get();
+    const targetEmail = (overrideEmail ?? client?.email ?? "").trim().toLowerCase();
+    if (!targetEmail.includes("@")) {
+      return { ok: false, error: "Add a valid email address for this member first." };
+    }
+    const cred = createClientCredential(tenantId, cid, targetEmail);
+    if (!cred.ok) {
+      return {
+        ok: false,
+        error: cred.reason === "email-taken" ? "That email is already used by another login." : "Enter a valid email.",
+      };
+    }
+    login = getClientLogin(cid);
+    mode = "invite";
+  } else {
+    if (!login.isActive) {
+      setClientLoginActive(cid, true);
+    }
+    if (login.mustChangePassword && !login.lastLoginAt) {
+      mode = "invite";
+    }
   }
+
+  if (!login) return { ok: false, error: "Could not create app login." };
+
+  const res = await sendClientPasswordLink(tenantId, login.id, login.email, mode);
+  if (!res.ok) {
+    return { ok: false, error: res.error };
+  }
+  await logActivity(
+    "client.app_invite",
+    mode === "invite"
+      ? `App password setup email sent to ${login.email}`
+      : `App password reset link emailed to ${login.email}`,
+    { clientId: cid },
+  );
   revalidatePath(`/clients/${cid}`);
-  return { ok: true };
+  return { ok: true, email: login.email };
 }
 
 /**
@@ -104,7 +105,7 @@ export async function bulkInviteMembersAction(
   const m = getCurrentMembership();
   if (!m) return { ok: false, error: "Not signed in." };
   const tenantId = m.tenant.id;
-  if (!isEmailConfigured()) {
+  if (!isEmailConfigured() && !hasEmailApiKey()) {
     return { ok: false, error: "Email isn't set up yet — connect Gmail or Resend in Settings → Email." };
   }
 

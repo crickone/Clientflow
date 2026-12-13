@@ -5,12 +5,14 @@ import { and, asc, desc, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { authDb } from "@/lib/db/control";
-import { getCurrentTenant } from "@/lib/db/tenant";
+import { getCurrentTenant, getTenantById, getTenantDbById } from "@/lib/db/tenant";
 import {
   clientCredentials,
   clientNutritionPlans,
+  clientPasswordResets,
   clientSessions,
   clientWorkoutPrograms,
+  clients,
   nutritionPlans,
   workoutPrograms,
 } from "@/lib/db/schema";
@@ -19,8 +21,10 @@ import { hashPassword } from "@/lib/auth";
 // ── client app login (control plane, scoped to current tenant) ────────────────
 
 export interface ClientLoginInfo {
+  id: number;
   email: string;
   isActive: boolean;
+  mustChangePassword: boolean;
   lastLoginAt: number | null;
 }
 
@@ -32,7 +36,48 @@ export function getClientLogin(clientId: number): ClientLoginInfo | null {
     .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
     .get();
   if (!c) return null;
-  return { email: c.email, isActive: c.isActive, lastLoginAt: c.lastLoginAt?.getTime() ?? null };
+  return {
+    id: c.id,
+    email: c.email,
+    isActive: c.isActive,
+    mustChangePassword: Boolean(c.mustChangePassword),
+    lastLoginAt: c.lastLoginAt?.getTime() ?? null,
+  };
+}
+
+/** Delete a single credential along with its sessions and reset tokens. */
+function purgeCredentialById(credentialId: number): void {
+  authDb.delete(clientSessions).where(eq(clientSessions.credentialId, credentialId)).run();
+  authDb.delete(clientPasswordResets).where(eq(clientPasswordResets.credentialId, credentialId)).run();
+  authDb.delete(clientCredentials).where(eq(clientCredentials.id, credentialId)).run();
+}
+
+/**
+ * If an existing credential with the same email belongs to a client row that
+ * was already deleted from its tenant DB, purge that stale orphan so a freshly
+ * created member with the same email isn't blocked.
+ */
+function purgeIfOrphaned(existing: { id: number; tenantId: number; clientId: number }): boolean {
+  const tenant = getTenantById(existing.tenantId);
+  if (!tenant) {
+    purgeCredentialById(existing.id);
+    return true;
+  }
+  try {
+    const tdb = getTenantDbById(existing.tenantId);
+    const stillThere = tdb
+      .select({ id: clients.id })
+      .from(clients)
+      .where(eq(clients.id, existing.clientId))
+      .get();
+    if (!stillThere) {
+      purgeCredentialById(existing.id);
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 export type LoginResult = { ok: true } | { ok: false; error: string };
@@ -63,19 +108,26 @@ export function enableClientLogin(clientId: number, email: string, password: str
   const normEmail = email.trim().toLowerCase();
   if (!normEmail.includes("@")) return { ok: false, error: "Enter a valid email." };
   if (password.length < 6) return { ok: false, error: "Password must be at least 6 characters." };
-  const existing = authDb.select().from(clientCredentials).where(eq(clientCredentials.email, normEmail)).get();
+  let existing = authDb.select().from(clientCredentials).where(eq(clientCredentials.email, normEmail)).get();
   if (existing && !(existing.tenantId === tenantId && existing.clientId === clientId)) {
-    return { ok: false, error: "That email is already used by another login." };
+    if (purgeIfOrphaned(existing)) {
+      existing = undefined;
+    } else {
+      return { ok: false, error: "That email is already used by another login." };
+    }
   }
   const passwordHash = hashPassword(password);
   if (existing) {
     authDb
       .update(clientCredentials)
-      .set({ passwordHash, isActive: true, tenantId, clientId })
+      .set({ passwordHash, isActive: true, mustChangePassword: false, tenantId, clientId })
       .where(eq(clientCredentials.id, existing.id))
       .run();
   } else {
-    authDb.insert(clientCredentials).values({ email: normEmail, passwordHash, tenantId, clientId, isActive: true }).run();
+    authDb
+      .insert(clientCredentials)
+      .values({ email: normEmail, passwordHash, tenantId, clientId, isActive: true, mustChangePassword: false })
+      .run();
   }
   return { ok: true };
 }
@@ -115,7 +167,9 @@ export function createClientCredential(
     .from(clientCredentials)
     .where(eq(clientCredentials.email, normEmail))
     .get();
-  if (existingEmail) return { ok: false, reason: "email-taken" };
+  if (existingEmail && !purgeIfOrphaned(existingEmail)) {
+    return { ok: false, reason: "email-taken" };
+  }
 
   const tempPassword = "cf-" + crypto.randomBytes(24).toString("hex");
   const [row] = authDb
@@ -138,7 +192,7 @@ export function resetClientPassword(clientId: number, password: string): LoginRe
   if (password.length < 6) return { ok: false, error: "Password must be at least 6 characters." };
   authDb
     .update(clientCredentials)
-    .set({ passwordHash: hashPassword(password) })
+    .set({ passwordHash: hashPassword(password), mustChangePassword: false })
     .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
     .run();
   // Revoke every existing app session for this client's credential(s). An
@@ -177,10 +231,12 @@ export function setClientLoginActive(clientId: number, active: boolean) {
 
 export function removeClientLogin(clientId: number) {
   const tenantId = getCurrentTenant().id;
-  authDb
-    .delete(clientCredentials)
+  const creds = authDb
+    .select({ id: clientCredentials.id })
+    .from(clientCredentials)
     .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
-    .run();
+    .all();
+  for (const c of creds) purgeCredentialById(c.id);
 }
 
 // ── plan / program assignment (tenant DB) ─────────────────────────────────────

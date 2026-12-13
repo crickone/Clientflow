@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Dumbbell, KeyRound, Plus, Salad, Send, Smartphone, Trash2, X } from "lucide-react";
@@ -25,6 +25,7 @@ import {
 interface LoginInfo {
   email: string;
   isActive: boolean;
+  mustChangePassword?: boolean;
   lastLoginAt: number | null;
 }
 interface Item {
@@ -126,18 +127,37 @@ function LoginCard({ clientId, clientEmail, login }: { clientId: number; clientE
   const [pending, start] = useTransition();
   const confirm = useConfirm();
   const [email, setEmail] = useState(clientEmail ?? "");
-  const [password, setPassword] = useState(genPassword());
+  // Generate client-side after mount so SSR and client never mismatch on random bytes.
+  const [password, setPassword] = useState("");
+  const [manualSetup, setManualSetup] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [newPass, setNewPass] = useState("");
   // The password just saved, shown until dismissed so it can be passed on exactly.
   const [savedPass, setSavedPass] = useState<string | null>(null);
 
+  useEffect(() => {
+    setPassword((prev) => prev || genPassword());
+  }, []);
+
   const enable = () =>
     start(async () => {
-      const res = await enableClientLoginAction(clientId, email, password);
+      const chosen = password || genPassword();
+      const res = await enableClientLoginAction(clientId, email, chosen);
       if (res.ok) {
         toast.success("App login enabled.");
-        setSavedPass(password);
+        setSavedPass(chosen);
+        setManualSetup(false);
+        router.refresh();
+      } else toast.error(res.error);
+    });
+  const inviteByEmail = () =>
+    start(async () => {
+      const target = email.trim();
+      if (!target.includes("@")) return void toast.error("Enter a valid email address first.");
+      const res = await sendClientLoginEmailAction(clientId, target);
+      if (res.ok) {
+        toast.success(`Password setup link emailed to ${res.email ?? target}.`);
+        setSavedPass(null);
         router.refresh();
       } else toast.error(res.error);
     });
@@ -147,10 +167,11 @@ function LoginCard({ clientId, clientEmail, login }: { clientId: number; clientE
       if (pass.length < 6) return void toast.error("Password must be at least 6 characters.");
       const res = await resetClientPasswordAction(clientId, pass);
       if (res.ok) {
-        toast.success("Password reset.");
+        toast.success("Password updated.");
         setSavedPass(pass);
         setResetting(false);
         setNewPass("");
+        router.refresh();
       } else toast.error(res.error);
     });
   const toggle = () =>
@@ -168,18 +189,20 @@ function LoginCard({ clientId, clientEmail, login }: { clientId: number; clientE
   const sendLogin = () =>
     start(async () => {
       const sure = await confirm({
-        title: "Email a new password?",
-        body: `This sets a new password and emails it to ${login!.email}. Any password set before stops working.`,
-        confirmLabel: "Set and email",
+        title: "Email password setup link?",
+        body: `We'll email ${login!.email} a single-use link to set a new password and sign straight into the app.`,
+        confirmLabel: "Send link",
       });
       if (!sure) return;
       const res = await sendClientLoginEmailAction(clientId);
       if (res.ok) {
-        toast.success(`New password emailed to ${login!.email}`);
+        toast.success(`Password link emailed to ${res.email ?? login!.email}.`);
         setSavedPass(null);
         router.refresh();
       } else toast.error(res.error);
     });
+
+  const awaitingPassword = Boolean(login?.isActive && login?.mustChangePassword && !login?.lastLoginAt);
 
   return (
     <div style={card} className="ca-login">
@@ -187,25 +210,41 @@ function LoginCard({ clientId, clientEmail, login }: { clientId: number; clientE
       {!login ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-            Give this client access to the mobile app. Share the email + password below — they can change it later.
+            Email this member a link to create their own password and sign straight into the mobile app, or set a password for them manually.
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div style={{ display: "grid", gridTemplateColumns: manualSetup ? "1fr 1fr" : "1fr", gap: 12 }}>
             <div>
               <Label htmlFor="cl-email" srOnly>Login email</Label>
               <Input id="cl-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Login email" />
             </div>
-            <div>
-              <Label htmlFor="cl-pass" srOnly>Temporary password</Label>
-              <div style={{ display: "flex", gap: 6 }}>
-                <Input id="cl-pass" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Temporary password" {...passwordFieldProps} />
-                <Button variant="outline" size="sm" onClick={() => setPassword(genPassword())} type="button">New</Button>
+            {manualSetup && (
+              <div>
+                <Label htmlFor="cl-pass" srOnly>Temporary password</Label>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <Input id="cl-pass" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (min 6 chars)" {...passwordFieldProps} />
+                  <Button variant="outline" size="sm" onClick={() => setPassword(genPassword())} type="button">New</Button>
+                </div>
               </div>
-            </div>
+            )}
           </div>
-          <div>
-            <Button onClick={enable} disabled={pending}>
-              <KeyRound size={14} /> {pending ? "Enabling…" : "Enable app login"}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <Button onClick={inviteByEmail} disabled={pending || !email.trim()}>
+              <Send size={14} /> {pending ? "Sending…" : "Email password setup link"}
             </Button>
+            {manualSetup ? (
+              <>
+                <Button variant="outline" onClick={enable} disabled={pending}>
+                  <KeyRound size={14} /> {pending ? "Enabling…" : "Save manual password"}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setManualSetup(false)} disabled={pending}>
+                  Cancel
+                </Button>
+              </>
+            ) : (
+              <Button variant="outline" onClick={() => setManualSetup(true)} disabled={pending}>
+                <KeyRound size={14} /> Set password manually
+              </Button>
+            )}
           </div>
         </div>
       ) : (
@@ -213,11 +252,15 @@ function LoginCard({ clientId, clientEmail, login }: { clientId: number; clientE
           {savedPass && <SavedPassword email={login.email} password={savedPass} onDismiss={() => setSavedPass(null)} />}
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontFamily: "var(--font-mono), monospace" }}>{login.email}</div>
-            <Badge tone={login.isActive ? "green" : "neutral"}>
-              {login.isActive ? "Active" : "Disabled"}
+            <Badge tone={!login.isActive ? "neutral" : awaitingPassword ? "amber" : "green"}>
+              {!login.isActive ? "Disabled" : awaitingPassword ? "Awaiting password" : "Active"}
             </Badge>
             <span style={{ fontSize: 12, color: "var(--text-tertiary)", marginLeft: "auto" }}>
-              {login.lastLoginAt ? `Last login ${new Date(login.lastLoginAt).toLocaleDateString("en-IE", { day: "2-digit", month: "short", year: "numeric" })}` : "Never signed in"}
+              {login.lastLoginAt
+                ? `Last login ${new Date(login.lastLoginAt).toLocaleDateString("en-IE", { day: "2-digit", month: "short", year: "numeric" })}`
+                : awaitingPassword
+                  ? "Invite emailed"
+                  : "Never signed in"}
             </span>
           </div>
 
@@ -234,10 +277,10 @@ function LoginCard({ clientId, clientEmail, login }: { clientId: number; clientE
           ) : (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <Button size="sm" onClick={sendLogin} disabled={pending}>
-                <Send size={13} /> {pending ? "Sending…" : "Email a new password"}
+                <Send size={13} /> {pending ? "Sending…" : awaitingPassword ? "Resend setup link" : "Email password link"}
               </Button>
               <Button size="sm" variant="outline" onClick={() => { setNewPass(""); setResetting(true); }}>
-                <KeyRound size={13} /> Reset password
+                <KeyRound size={13} /> Set password
               </Button>
               <Button size="sm" variant="outline" onClick={toggle} disabled={pending}>
                 {login.isActive ? "Disable" : "Enable"}

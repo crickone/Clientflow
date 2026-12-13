@@ -2,7 +2,7 @@
 
 import { useFormStatus } from "react-dom";
 import { useActionState } from "react";
-import { Stethoscope } from "lucide-react";
+import { Smartphone, Stethoscope } from "lucide-react";
 import type { Client } from "@/lib/db/schema";
 import { Button } from "@/components/ui/Button";
 import { FieldError, Input, Label, Textarea } from "@/components/ui/Input";
@@ -18,9 +18,11 @@ interface Props {
   client?: Client;
   /** The Programs module is on: offer coach guided or DIY when adding a member. */
   showTrainingMode?: boolean;
+  /** The Client app module is on: auto-email a create-password invite on creation. */
+  clientAppOn?: boolean;
 }
 
-export function ClientForm({ client, showTrainingMode = false }: Props) {
+export function ClientForm({ client, showTrainingMode = false, clientAppOn = false }: Props) {
   const action = client
     ? updateClientAction.bind(null, client.id)
     : createClientAction;
@@ -112,6 +114,45 @@ export function ClientForm({ client, showTrainingMode = false }: Props) {
               </span>
             </label>
           </div>
+        </Card>
+      )}
+
+      {!client && clientAppOn && (
+        <Card>
+          <CardLabel
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <Smartphone size={13} />
+            Client app access
+          </CardLabel>
+          <input type="hidden" name="sendAppInvitePresent" value="1" />
+          <label
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 12,
+              cursor: "pointer",
+            }}
+          >
+            <input
+              type="checkbox"
+              name="sendAppInvite"
+              defaultChecked
+              style={{ marginTop: 2 }}
+            />
+            <div>
+              <div style={{ color: "var(--text-primary)", fontWeight: 500, fontSize: 14 }}>
+                Email link to create their app password
+              </div>
+              <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 2 }}>
+                When an email address is entered, we&apos;ll create their app login and email them a link to set their password and sign straight in.
+              </div>
+            </div>
+          </label>
         </Card>
       )}
 

@@ -23,9 +23,20 @@ const requireLocal = createRequire(import.meta.url);
 
 (async () => {
   const { controlSqlite } = requireLocal("./db/control") as typeof import("./db/control");
-  const { getTenantDbById, runWithTenant } = requireLocal("./db/tenant") as typeof import("./db/tenant");
-  const { enableClientLogin, resetClientPassword, getClientPasswordHash, restoreClientPasswordHash } = requireLocal("./clientAccess") as typeof import("./clientAccess");
+  const { getTenantDbById, isClientAppPathname, runWithTenant } = requireLocal("./db/tenant") as typeof import("./db/tenant");
+  const {
+    createClientCredential,
+    enableClientLogin,
+    getClientLogin,
+    removeClientLogin,
+    resetClientPassword,
+    getClientPasswordHash,
+    restoreClientPasswordHash,
+  } = requireLocal("./clientAccess") as typeof import("./clientAccess");
+  const { completeClientReset, createClientResetToken, verifyResetToken } = requireLocal("./clientPasswordReset") as typeof import("./clientPasswordReset");
   const { loginClient } = requireLocal("./clientAuth") as typeof import("./clientAuth");
+  const { clients } = requireLocal("./db/schema") as typeof import("./db/schema");
+  const { eq } = requireLocal("drizzle-orm") as typeof import("drizzle-orm");
 
   const slugs = ["client-password-test-a", "client-password-test-b"];
   const email = "password-test-member@local.test";
@@ -75,9 +86,46 @@ const requireLocal = createRequire(import.meta.url);
       ok("restored: the earlier password signs in again", loginClient(email, "Welcome1") !== null);
       ok("restored: the temp no longer does", loginClient(email, "cf-temp123") === null);
       ok("no login: null hash", getClientPasswordHash(999) === null);
+
+      // Client-app pathname routing guard (prevents coach cookie from hijacking /app).
+      ok("/app is client-app route", isClientAppPathname("/app") === true);
+      ok("/app/login is client-app route", isClientAppPathname("/app/login") === true);
+      ok("/api/app/doc is client-app route", isClientAppPathname("/api/app/doc") === true);
+      ok("/api/client-auth/login is client-app route", isClientAppPathname("/api/client-auth/login") === true);
+      ok("/appointments is NOT client-app route", isClientAppPathname("/appointments") === false);
+      ok("/clients is NOT client-app route", isClientAppPathname("/clients") === false);
+      ok("/ is NOT client-app route", isClientAppPathname("/") === false);
+
+      // Invite token -> verify -> completeClientReset returns session + clears mustChangePassword.
+      const tdb = getTenantDbById(ta);
+      const c1 = tdb.insert(clients).values({ firstName: "First", lastName: "Member", phone: "0851111111", email: "invite-flow@local.test" }).returning({ id: clients.id }).get();
+      const cred = createClientCredential(ta, c1.id, "invite-flow@local.test");
+      ok("invite credential created", cred.ok && cred.created);
+      if (cred.ok) {
+        const infoBefore = getClientLogin(c1.id);
+        ok("mustChangePassword starts true", infoBefore?.mustChangePassword === true);
+        const tok = createClientResetToken(cred.credentialId);
+        const view = verifyResetToken(tok);
+        ok("verify token includes tenantId", view.status === "valid" && view.tenantId === ta && view.email === "invite-flow@local.test");
+        const done = completeClientReset(tok, "MyNewPass9");
+        ok("completeClientReset returns session for auto-login", done.ok && done.session.tenantId === ta && done.session.clientId === c1.id && done.session.credentialId === cred.credentialId);
+        ok("new password signs in", loginClient("invite-flow@local.test", "MyNewPass9") !== null);
+        const infoAfter = getClientLogin(c1.id);
+        ok("mustChangePassword cleared after reset", infoAfter?.mustChangePassword === false);
+        ok("token cannot be reused", !completeClientReset(tok, "AnotherPass1").ok);
+
+        // Orphaned credential cleanup: deleting client row lets a new client reuse the email.
+        tdb.delete(clients).where(eq(clients.id, c1.id)).run();
+        const c2 = tdb.insert(clients).values({ firstName: "Second", lastName: "Member", phone: "0852222222", email: "invite-flow@local.test" }).returning({ id: clients.id }).get();
+        const reused = createClientCredential(ta, c2.id, "invite-flow@local.test");
+        ok("orphaned credential auto-purged so new client can use same email", reused.ok && reused.created);
+        removeClientLogin(c2.id);
+        ok("removeClientLogin removes credential cleanly", getClientLogin(c2.id) === null);
+      }
     });
     ok("other business's login untouched", loginClient(other, "otherpass1") !== null);
   } finally {
+    controlSqlite.prepare("DELETE FROM client_credentials WHERE email = ?").run("invite-flow@local.test");
     cleanup();
   }
   console.log(`clientAccess.password.test.ts: all ${passed} assertions passed`);

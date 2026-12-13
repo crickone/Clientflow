@@ -4,12 +4,16 @@ import crypto from "node:crypto";
 import { and, eq, isNull, lt } from "drizzle-orm";
 
 import { authDb } from "@/lib/db/control";
+import { runWithTenant } from "@/lib/db/tenant";
 import { clientCredentials, clientPasswordResets, clientSessions } from "@/lib/db/schema";
 import { hashPassword } from "@/lib/auth";
+import type { ClientSessionInfo } from "@/lib/clientAuth";
 import { clientAppBaseUrl } from "@/lib/clientAppHost";
 import {
+  isEmailConfiguredForTenant,
   renderEmailShell,
   sendEmailForTenant,
+  sendPlatformEmail,
   textToParagraphs,
   type SendResult,
 } from "@/lib/email";
@@ -27,7 +31,8 @@ import { tokenKey } from "@/lib/security/tokenKey";
  * still emails from the correct business.
  */
 
-const RESET_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours — forgot-password
+const RESET_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours — self-service forgot-password
+const STAFF_RESET_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days — coach-sent password link
 const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days — first-password onboarding
 
 function newToken(): string {
@@ -57,7 +62,7 @@ export function createClientResetToken(credentialId: number, ttlMs = RESET_TTL_M
 }
 
 export type ResetTokenView =
-  | { status: "valid"; email: string; businessName: string }
+  | { status: "valid"; email: string; businessName: string; tenantId: number }
   | { status: "expired" | "used" | "invalid" };
 
 /** Resolve a token for the /app/reset page. Never throws. */
@@ -80,15 +85,16 @@ export function verifyResetToken(token: string): ResetTokenView {
     status: "valid",
     email: cred.email,
     businessName: getBusinessProfileForTenant(cred.tenantId).businessName,
+    tenantId: cred.tenantId,
   };
 }
 
-export type ResetResult = { ok: true } | { ok: false; error: string };
+export type ResetResult = { ok: true; session: ClientSessionInfo } | { ok: false; error: string };
 
 /**
  * Set a new password from a token: single-use + expiry enforced. Clears
- * must_change_password and (re)activates the login. The token is the bearer of
- * authority here (no session required).
+ * must_change_password and returns the verified ClientSessionInfo so the caller
+ * can sign the member straight into the app without a second login screen.
  */
 export function completeClientReset(token: string, newPassword: string): ResetResult {
   if (typeof newPassword !== "string" || newPassword.length < 6) {
@@ -110,7 +116,12 @@ export function completeClientReset(token: string, newPassword: string): ResetRe
   // the token and refuse — admin revocation stays durable against a pending
   // link, and we never flip isActive back on.
   const cred = authDb
-    .select({ isActive: clientCredentials.isActive })
+    .select({
+      id: clientCredentials.id,
+      tenantId: clientCredentials.tenantId,
+      clientId: clientCredentials.clientId,
+      isActive: clientCredentials.isActive,
+    })
     .from(clientCredentials)
     .where(eq(clientCredentials.id, row.credentialId))
     .get();
@@ -128,7 +139,7 @@ export function completeClientReset(token: string, newPassword: string): ResetRe
       // Only the password + first-login flag change — never isActive (the
       // credential is already active; a reset must not reactivate a disabled one).
       .update(clientCredentials)
-      .set({ passwordHash: hashPassword(newPassword), mustChangePassword: false })
+      .set({ passwordHash: hashPassword(newPassword), mustChangePassword: false, lastLoginAt: new Date() })
       .where(eq(clientCredentials.id, row.credentialId))
       .run();
     tx
@@ -146,7 +157,14 @@ export function completeClientReset(token: string, newPassword: string): ResetRe
       .where(eq(clientSessions.credentialId, row.credentialId))
       .run();
   });
-  return { ok: true };
+  return {
+    ok: true,
+    session: {
+      credentialId: cred.id,
+      tenantId: cred.tenantId,
+      clientId: cred.clientId,
+    },
+  };
 }
 
 /**
@@ -174,8 +192,8 @@ export async function requestClientReset(email: string): Promise<{ ok: true }> {
 }
 
 /**
- * Bulk-invite entrypoint: mint an onboarding token for an existing credential
- * and email the "set your password" link. Explicit tenant (the authed admin's).
+ * Bulk-invite & new-member onboarding entrypoint: mint a 14-day token for an
+ * existing credential and email the "create your password" link.
  */
 export async function sendClientAppInvite(
   tenantId: number,
@@ -186,28 +204,62 @@ export async function sendClientAppInvite(
   return sendClientResetEmail(tenantId, email, token, "invite");
 }
 
+/**
+ * Coach-initiated password link (from a member's profile): mints a 7-day
+ * single-use link so the member chooses their own password and signs straight
+ * in, without overwriting their current password before they open the email.
+ */
+export async function sendClientPasswordLink(
+  tenantId: number,
+  credentialId: number,
+  email: string,
+  mode: "invite" | "staff_reset" = "staff_reset",
+): Promise<SendResult> {
+  const ttl = mode === "invite" ? INVITE_TTL_MS : STAFF_RESET_TTL_MS;
+  const token = createClientResetToken(credentialId, ttl);
+  return sendClientResetEmail(tenantId, email, token, mode);
+}
+
 async function sendClientResetEmail(
   tenantId: number,
   email: string,
   token: string,
-  mode: "reset" | "invite",
+  mode: "reset" | "invite" | "staff_reset",
 ): Promise<SendResult> {
-  const business = getBusinessProfileForTenant(tenantId).businessName;
+  const profile = getBusinessProfileForTenant(tenantId);
+  const business = profile.businessName;
   const accent = getThemeForTenant(tenantId).accent;
   // The business's own domain once it's live, so members get used to one address.
   const link = `${clientAppBaseUrl(tenantId)}/app/reset?token=${encodeURIComponent(token)}`;
 
-  const heading = mode === "invite" ? `Your ${business} app` : `Reset your password`;
+  const heading =
+    mode === "invite"
+      ? `Welcome to the ${business} app`
+      : mode === "staff_reset"
+        ? `Set a new password`
+        : `Reset your password`;
   const intro =
     mode === "invite"
-      ? `You've been invited to the ${business} app — where you'll find your plans, book classes, and track your progress. Set a password to get started.`
-      : `We received a request to reset the password for your ${business} app account.`;
-  const cta = mode === "invite" ? "Set your password" : "Reset password";
+      ? `Your ${business} app account is ready — where you'll find your plans, book classes, and track your progress. Create a password below to get straight in.`
+      : mode === "staff_reset"
+        ? `${business} sent you a link to set a new password for your app account. Once you save it, you'll be signed straight in.`
+        : `We received a request to reset the password for your ${business} app account.`;
+  const cta =
+    mode === "invite"
+      ? "Create your password"
+      : mode === "staff_reset"
+        ? "Set new password"
+        : "Reset password";
   const expiryNote =
     mode === "invite"
       ? "This link expires in 14 days."
-      : "This link expires in 2 hours. If you didn't request this, you can safely ignore this email.";
-  const subject = mode === "invite" ? `Your ${business} app login` : `Reset your ${business} password`;
+      : mode === "staff_reset"
+        ? "This link expires in 7 days. If you didn't expect this, you can safely ignore this email."
+        : "This link expires in 2 hours. If you didn't request this, you can safely ignore this email.";
+  const subject =
+    mode === "invite"
+      ? `Set up your ${business} app login`
+      : `Set a new ${business} app password`;
 
   const bodyHtml = `
     ${textToParagraphs(intro)}
@@ -216,14 +268,31 @@ async function sendClientResetEmail(
     </p>
     <p style="margin:0;font-size:13px;color:#6b7280;">Or paste this link into your browser:<br/><span style="color:#6b7280;word-break:break-all;">${link}</span></p>
     <p style="margin:16px 0 0;font-size:13px;color:#6b7280;">${expiryNote}</p>`;
-  const html = renderEmailShell({
-    businessName: business,
-    accent,
-    heading,
-    bodyHtml,
-    footer: `Sent by ${business}.`,
+  const html = runWithTenant(tenantId, () =>
+    renderEmailShell({
+      businessName: business,
+      accent,
+      heading,
+      bodyHtml,
+      footer: `Sent by ${business}.`,
+    }),
+  );
+
+  // Try the business's own connected mailbox first; if none is configured or
+  // delivery fails (e.g. expired Gmail OAuth or unreachable SMTP), fall back to
+  // AdonisAgent's verified platform sender so password links never silently fail.
+  if (isEmailConfiguredForTenant(tenantId)) {
+    const primary = await sendEmailForTenant(tenantId, { to: email, subject, html });
+    if (primary.ok) return primary;
+    console.warn(`[clientPasswordReset] tenant ${tenantId} email failed (${primary.error}); falling back to platform sender`);
+  }
+  return sendPlatformEmail({
+    to: email,
+    subject,
+    html,
+    fromName: business,
+    replyTo: profile.email || undefined,
   });
-  return sendEmailForTenant(tenantId, { to: email, subject, html });
 }
 
 /** Housekeeping: drop expired, unused tokens (safe to call from schedulers). */

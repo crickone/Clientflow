@@ -5,8 +5,8 @@ import { headers, type UnsafeUnwrappedHeaders } from "next/headers";
 import {
   completeClientReset,
   requestClientReset,
-  type ResetResult,
 } from "@/lib/clientPasswordReset";
+import { createClientSession } from "@/lib/clientAuth";
 import { rateLimit } from "@/lib/rateLimit";
 
 /** Best-effort client IP from the proxy header (see lib/rateLimit clientIp). */
@@ -34,10 +34,16 @@ export async function requestClientResetAction(email: string): Promise<{ ok: tru
   return { ok: true };
 }
 
-/** Set a new password from a reset/invite token. The token is the authority. */
+/**
+ * Set a new password from a reset/invite token and immediately sign the member
+ * into the client app so they land straight on /app without a redundant login.
+ */
 export async function completeClientResetAction(
   token: string,
   password: string,
-): Promise<ResetResult> {
-  return completeClientReset(String(token ?? ""), String(password ?? ""));
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const res = completeClientReset(String(token ?? ""), String(password ?? ""));
+  if (!res.ok) return res;
+  await createClientSession(res.session);
+  return { ok: true };
 }

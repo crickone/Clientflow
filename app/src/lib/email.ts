@@ -95,7 +95,7 @@ export function getEmailProviderForTenant(tenantId: number): EmailProvider {
     // fall through
   }
   try {
-    if (hasEmailApiKey() && getEmailSender().fromEmail) return "resend";
+    if (hasEmailApiKey() && getEmailSenderForTenant(tenantId).fromEmail) return "resend";
   } catch {
     // fall through
   }

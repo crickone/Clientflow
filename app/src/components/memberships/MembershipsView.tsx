@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   Calendar,
@@ -16,6 +16,8 @@ import {
   Send,
   Trash2,
   UserPlus,
+  Users,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -131,6 +133,7 @@ function fmtDate(iso: string | null) {
 }
 
 const STATUS_TABS = [
+  { key: "live", label: "Current" },
   { key: "all", label: "All" },
   { key: "active", label: "Active" },
   { key: "frozen", label: "Frozen" },
@@ -138,6 +141,10 @@ const STATUS_TABS = [
   { key: "expired", label: "Expired" },
   { key: "cancelled", label: "Cancelled" },
 ] as const;
+
+function isLiveStatus(status: string): boolean {
+  return status === "active" || status === "frozen" || status === "ending";
+}
 
 const BILLING_FILTERS = [
   { key: "all", label: "All billing" },
@@ -191,11 +198,17 @@ export function MembershipsView({
   isAdmin?: boolean;
 }) {
   const router = useRouter();
+  const purchasedSectionRef = useRef<HTMLDivElement | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<CatalogItem | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState<string>("all");
+  const hasLivePurchased = useMemo(
+    () => purchased.some((r) => isLiveStatus(r.status)),
+    [purchased],
+  );
+  const [status, setStatus] = useState<string>(hasLivePurchased ? "live" : "all");
+  const [planFilter, setPlanFilter] = useState<string>("all");
   const [billingFilter, setBillingFilter] = useState<BillingFilter>("all");
   const [confirmBulk, setConfirmBulk] = useState(false);
   const [bulkPending, startBulk] = useTransition();
@@ -226,25 +239,47 @@ export function MembershipsView({
     };
   }, [purchased]);
 
+  const planOptions = useMemo(() => {
+    const byName = new Map<string, { key: string; label: string; live: number; total: number }>();
+    for (const c of catalog) {
+      byName.set(c.name, { key: c.name, label: c.name, live: 0, total: 0 });
+    }
+    for (const r of purchased) {
+      const cur = byName.get(r.membershipName) ?? { key: r.membershipName, label: r.membershipName, live: 0, total: 0 };
+      cur.total += 1;
+      if (isLiveStatus(r.status)) cur.live += 1;
+      byName.set(r.membershipName, cur);
+    }
+    return [...byName.values()].sort((a, b) => b.live - a.live || a.label.localeCompare(b.label));
+  }, [catalog, purchased]);
+
   const statusCounts = useMemo(() => {
+    const base = planFilter === "all" ? purchased : purchased.filter((r) => r.membershipName === planFilter);
     const counts: Record<string, number> = {
-      all: purchased.length,
+      live: 0,
+      all: base.length,
       active: 0,
       frozen: 0,
       ending: 0,
       expired: 0,
       cancelled: 0,
     };
-    for (const r of purchased) {
+    for (const r of base) {
       counts[r.status] = (counts[r.status] ?? 0) + 1;
+      if (isLiveStatus(r.status)) counts.live += 1;
     }
     return counts;
-  }, [purchased]);
+  }, [purchased, planFilter]);
 
   const filtered = useMemo(() => {
     const query = q.trim().toLowerCase();
     return purchased
-      .filter((r) => (status === "all" ? true : r.status === status))
+      .filter((r) => (planFilter === "all" ? true : r.membershipName === planFilter))
+      .filter((r) => {
+        if (status === "all") return true;
+        if (status === "live") return isLiveStatus(r.status);
+        return r.status === status;
+      })
       .filter((r) => {
         if (billingFilter === "needs_card") return isNeedsCard(r);
         if (billingFilter === "on_stripe") return isOnActiveStripe(r);
@@ -255,7 +290,19 @@ export function MembershipsView({
           ? r.clientName.toLowerCase().includes(query) || r.membershipName.toLowerCase().includes(query)
           : true,
       );
-  }, [purchased, q, status, billingFilter]);
+  }, [purchased, q, status, billingFilter, planFilter]);
+
+  const filterByPlan = (planName: string) => {
+    const next = planFilter === planName ? "all" : planName;
+    setPlanFilter(next);
+    if (next !== "all") {
+      const hasLiveInPlan = purchased.some((r) => r.membershipName === next && isLiveStatus(r.status));
+      setStatus(hasLiveInPlan ? "live" : "all");
+      requestAnimationFrame(() => {
+        purchasedSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+  };
 
   const sendBulkEmails = () =>
     startBulk(async () => {
@@ -311,9 +358,28 @@ export function MembershipsView({
               gap: 14,
             }}
           >
-            {catalog.map((m) => (
+            {catalog.map((m) => {
+              const selected = planFilter === m.name;
+              const liveTotal = m.activePayments + (m.frozenCount ?? 0) + (m.endingCount ?? 0);
+              return (
               <Reveal key={m.id}>
-                <button onClick={() => openEdit(m)} style={{ ...card, width: "100%", height: "100%" }}>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openEdit(m)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openEdit(m);
+                    }
+                  }}
+                  style={{
+                    ...card,
+                    width: "100%",
+                    height: "100%",
+                    borderColor: selected ? "var(--accent)" : "var(--hairline)",
+                  }}
+                >
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
                     <div style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)" }}>{m.name}</div>
                     <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 18 }}>
@@ -338,7 +404,10 @@ export function MembershipsView({
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
+                      gap: 8,
+                      flexWrap: "wrap",
                       marginTop: 14,
+                      paddingRight: 18,
                     }}
                   >
                     {m.forSale ? (
@@ -346,29 +415,101 @@ export function MembershipsView({
                     ) : (
                       <Badge tone="neutral">Not for sale</Badge>
                     )}
-                    <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
-                      {plural(m.activePayments, "active member")}
-                      {m.frozenCount ? ` · ${m.frozenCount} frozen` : ""}
-                      {m.endingCount ? ` · ${m.endingCount} ending` : ""}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        filterByPlan(m.name);
+                      }}
+                      title={selected ? "Show all plans" : `Show members on ${m.name}`}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        padding: "4px 9px",
+                        borderRadius: 999,
+                        border: `1px solid ${selected ? "var(--accent)" : "var(--hairline)"}`,
+                        background: selected ? "var(--accent-soft)" : "var(--surface-2)",
+                        color: selected ? "var(--accent-ink)" : liveTotal > 0 ? "var(--text-primary)" : "var(--text-tertiary)",
+                        fontSize: 11.5,
+                        fontWeight: 500,
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      <Users size={11.5} />
+                      <span>
+                        {plural(m.activePayments, "active")}
+                        {m.frozenCount ? ` · ${m.frozenCount} frozen` : ""}
+                        {m.endingCount ? ` · ${m.endingCount} ending` : ""}
+                      </span>
+                    </button>
                   </div>
                   <ChevronRight
                     size={16}
                     style={{ position: "absolute", right: 12, bottom: 12, color: "var(--text-tertiary)" }}
                   />
-                </button>
+                </div>
               </Reveal>
-            ))}
+              );
+            })}
           </RevealGroup>
         )}
       </div>
 
       {/* purchased */}
-      <div>
+      <div ref={purchasedSectionRef}>
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
-          <h3 style={sectionTitle}>Purchased memberships</h3>
+          <h3 style={sectionTitle}>Members on plans</h3>
           <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{filtered.length}</span>
+          {planFilter !== "all" && (
+            <button
+              type="button"
+              onClick={() => setPlanFilter("all")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "4px 10px",
+                borderRadius: 999,
+                border: "1px solid var(--accent)",
+                background: "var(--accent-soft)",
+                color: "var(--accent-ink)",
+                fontSize: 12,
+                fontWeight: 500,
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              <span>{planFilter}</span>
+              <X size={12} />
+            </button>
+          )}
           <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {planOptions.length > 1 && (
+              <select
+                aria-label="Filter by membership plan"
+                value={planFilter}
+                onChange={(e) => setPlanFilter(e.target.value)}
+                style={{
+                  background: "var(--field-bg)",
+                  border: "1px solid var(--field-border)",
+                  borderRadius: "var(--radius-field)",
+                  padding: "8px 12px",
+                  color: "var(--text-primary)",
+                  fontSize: 13,
+                  fontFamily: "inherit",
+                  maxWidth: 220,
+                }}
+              >
+                <option value="all">All plans</option>
+                {planOptions.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.label} ({p.live})
+                  </option>
+                ))}
+              </select>
+            )}
             <div style={{ width: 220 }}>
               <Input
                 value={q}
@@ -609,7 +750,13 @@ function PurchasedRow({
           {r.clientName}
         </Link>
       </div>
-      <div style={clip}>{r.membershipName}</div>
+      <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+        <span style={{ ...clip, color: "var(--text-primary)", fontWeight: 500 }}>{r.membershipName}</span>
+        <span style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+          {euros(r.priceCents)}
+          {r.billingInterval && r.billingCount ? ` / ${durationLabel({ billingCount: r.billingCount, billingInterval: r.billingInterval })}` : ""}
+        </span>
+      </div>
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <StatusBadge status={r.status} />
         <BillingBadge

@@ -112,10 +112,29 @@ export function directoryFacts(nowMs: number = Date.now(), h: TenantDb = ambient
     else candidates.set(clientId, [c]);
   };
 
-  for (const m of h.all<{ id: number; clientId: number; name: string }>(sql`
-    SELECT id, client_id AS clientId, membership_name AS name FROM client_memberships WHERE status = 'active'
+  for (const m of h.all<{
+    id: number;
+    clientId: number;
+    name: string;
+    status: "active" | "ending" | "frozen";
+    endDate: string | null;
+    nextBillingDate: string | null;
+  }>(sql`
+    SELECT id, client_id AS clientId, membership_name AS name, status,
+           end_date AS endDate, next_billing_date AS nextBillingDate
+      FROM client_memberships
+     WHERE status IN ('active', 'ending', 'frozen')
+       AND (status != 'ending' OR end_date IS NULL OR end_date >= ${today})
   `)) {
-    add(Number(m.clientId), { kind: "membership", id: Number(m.id), name: m.name, endDate: null, left: null });
+    add(Number(m.clientId), {
+      kind: "membership",
+      id: Number(m.id),
+      name: m.name,
+      endDate: m.status === "ending" ? m.endDate : null,
+      left: null,
+      membershipStatus: m.status,
+      resumesDate: m.status === "frozen" ? m.nextBillingDate : null,
+    });
   }
 
   // Class packages: the packages ledger decides status and sessions used (booked classes held).

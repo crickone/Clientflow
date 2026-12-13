@@ -114,6 +114,8 @@ export async function assignMembershipAction(
   }
   const res = assignMembership({ membershipId: mid.data, clientId: cid.data, startDate: date.data });
   revalidate();
+  revalidatePath(`/clients/${cid.data}`);
+  revalidatePath("/clients");
   return res;
 }
 
@@ -150,8 +152,11 @@ export async function setClientMembershipStatusAction(
           ...("notes" in opts ? { notes: parsedOpts.data.notes || null } : {}),
         }
       : undefined;
+  const existing = getPurchasedMembership(cmid.data);
   setClientMembershipStatus(cmid.data, st.data, cleanOpts);
   revalidate();
+  if (existing) revalidatePath(`/clients/${existing.clientId}`);
+  revalidatePath("/clients");
 }
 
 function formatLongDate(iso: string | null): string | null {

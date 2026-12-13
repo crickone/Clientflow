@@ -8,7 +8,7 @@ import {
 } from "drizzle-orm/better-sqlite3";
 import { and, eq } from "drizzle-orm";
 import { cache } from "react";
-import { cookies, type UnsafeUnwrappedCookies } from "next/headers";
+import { cookies, headers, type UnsafeUnwrappedCookies, type UnsafeUnwrappedHeaders } from "next/headers";
 import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
@@ -310,12 +310,55 @@ export function resolveSessionTenant(
 }
 
 /**
+ * True when a request targets the member-facing mobile app (`/app`, `/app/*`,
+ * `/api/app/*`, `/api/client-auth/*`). On these routes the client session
+ * cookie MUST win over any staff `clientflow_session` cookie in the same
+ * browser — otherwise a coach signed into another tenant who opens `/app/login`
+ * or `/app` to test a member gets routed to the coach's tenant DB instead of
+ * the member's.
+ */
+export function isClientAppPathname(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  return (
+    pathname === "/app" ||
+    pathname.startsWith("/app/") ||
+    pathname.startsWith("/api/app/") ||
+    pathname.startsWith("/api/client-auth/")
+  );
+}
+
+function readRequestPathname(): string | null {
+  try {
+    return (/* @next-codemod-ignore sync request access still works in Next 15 (dev warning only); making this helper and its callers async is a separate migration */
+    headers() as unknown as UnsafeUnwrappedHeaders).get("x-pathname");
+  } catch {
+    return null;
+  }
+}
+
+function resolveClientSessionTenant(clientToken: string | undefined): schema.Tenant | null {
+  if (!clientToken) return null;
+  const cs = controlDb
+    .select({ tenantId: schema.clientSessions.tenantId, expiresAt: schema.clientSessions.expiresAt })
+    .from(schema.clientSessions)
+    .where(eq(schema.clientSessions.id, tokenKey(clientToken)))
+    .get();
+  if (cs && cs.expiresAt.getTime() > Date.now()) {
+    const t = getTenantById(cs.tenantId);
+    if (t && t.isActive) return t;
+  }
+  return null;
+}
+
+/**
  * The current request's tenant, or NULL when none is resolvable — never a
- * default. Resolution order: runWithTenant context → coach session (with live
- * membership + tenant.isActive validation) → client-app session (with
- * tenant.isActive validation). Chrome that legitimately renders without a
- * tenant (login, select-account, invite pages) uses this and branches on null;
- * data paths use getCurrentTenant() below, which throws instead.
+ * default. Resolution order: runWithTenant context -> on member-app routes
+ * (`/app*`, `/api/app/*`) ONLY the client-app session cookie -> on staff
+ * routes, coach session (with live membership + tenant.isActive validation)
+ * then client-app session (with tenant.isActive validation). Chrome that
+ * legitimately renders without a tenant (login, select-account, invite pages)
+ * uses this and branches on null; data paths use getCurrentTenant() below,
+ * which throws instead.
  */
 export const resolveCurrentTenant = cache((): schema.Tenant | null => {
   // A detached job bound via runWithTenant wins over cookie resolution.
@@ -326,10 +369,10 @@ export const resolveCurrentTenant = cache((): schema.Tenant | null => {
     throw new Error(`[tenant] runWithTenant: unknown tenant id ${ctxTenantId}`);
   }
 
-  let token: string | undefined;
+  let cookieStore: UnsafeUnwrappedCookies;
   try {
-    token = (/* @next-codemod-ignore sync request access still works in Next 15 (dev warning only); making this helper and its callers async is a separate migration */
-    cookies() as unknown as UnsafeUnwrappedCookies).get(SESSION_COOKIE)?.value;
+    cookieStore = (/* @next-codemod-ignore sync request access still works in Next 15 (dev warning only); making this helper and its callers async is a separate migration */
+    cookies() as unknown as UnsafeUnwrappedCookies);
   } catch {
     // cookies() throws only outside a request scope — a detached background job.
     // Had it bound a tenant via runWithTenant we'd have returned above, so
@@ -347,6 +390,12 @@ export const resolveCurrentTenant = cache((): schema.Tenant | null => {
     return null;
   }
 
+  const pathname = readRequestPathname();
+  if (isClientAppPathname(pathname)) {
+    return resolveClientSessionTenant(cookieStore.get(CLIENT_SESSION_COOKIE)?.value);
+  }
+
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (token) {
     const row = controlDb
       .select({
@@ -368,28 +417,8 @@ export const resolveCurrentTenant = cache((): schema.Tenant | null => {
     }
   }
 
-  // Client mobile app: resolve tenant from the client session cookie so the
-  // per-request `db` proxy points at the signed-in client's tenant DB.
-  let clientToken: string | undefined;
-  try {
-    clientToken = (/* @next-codemod-ignore sync request access still works in Next 15 (dev warning only); making this helper and its callers async is a separate migration */
-    cookies() as unknown as UnsafeUnwrappedCookies).get(CLIENT_SESSION_COOKIE)?.value;
-  } catch {
-    clientToken = undefined;
-  }
-  if (clientToken) {
-    const cs = controlDb
-      .select({ tenantId: schema.clientSessions.tenantId, expiresAt: schema.clientSessions.expiresAt })
-      .from(schema.clientSessions)
-      .where(eq(schema.clientSessions.id, tokenKey(clientToken)))
-      .get();
-    if (cs && cs.expiresAt.getTime() > Date.now()) {
-      const t = getTenantById(cs.tenantId);
-      if (t && t.isActive) return t;
-    }
-  }
-
-  return null;
+  // Client mobile app fallback when pathname header wasn't populated (e.g. direct call).
+  return resolveClientSessionTenant(cookieStore.get(CLIENT_SESSION_COOKIE)?.value);
 });
 
 /**

@@ -45,6 +45,13 @@ assert.equal(pickPlan([], today), null);
 assert.equal(pickPlan([pack(1, "2026-12-04"), membership], today)?.name, "Unlimited monthly", "a membership wins over a package");
 assert.equal(pickPlan([membership, { ...membership, id: 9, name: "Annual" }], today)?.name, "Annual", "the newest membership");
 assert.equal(pickPlan([membership], today)?.state, "active", "a membership has no end date, so it is active");
+// Frozen & ending memberships still appear (never hidden as "No membership"), ranked active > ending > frozen.
+const frozenMem: PlanCandidate = { kind: "membership", id: 10, name: "3x per week", endDate: null, left: null, membershipStatus: "frozen", resumesDate: "2026-12-10" };
+const endingMem: PlanCandidate = { kind: "membership", id: 11, name: "2x per week", endDate: "2026-12-15", left: null, membershipStatus: "ending" };
+assert.equal(pickPlan([frozenMem], today)?.state, "frozen");
+assert.equal(endsText(pickPlan([frozenMem], today)!, today), "Frozen · resumes Thu 10 Dec");
+assert.equal(pickPlan([frozenMem, endingMem], today)?.name, "2x per week", "ending membership beats frozen");
+assert.equal(pickPlan([frozenMem, endingMem, membership], today)?.name, "Unlimited monthly", "active beats ending & frozen");
 // Otherwise the package that ends soonest; no end date comes last.
 assert.equal(pickPlan([pack(1, null), pack(2, "2027-06-01"), pack(3, "2027-02-01")], today)?.id, 3);
 // Ending soon: within 30 days (the Plans expiring tile's window).

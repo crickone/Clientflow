@@ -13,7 +13,7 @@ import type { Vocab, VenueType } from "@/lib/vocabulary";
  */
 export const ENDING_SOON_DAYS = 30;
 
-/** One plan a person holds now: an active membership, or a package with sessions left. */
+/** One plan a person holds now: an active/ending/frozen membership, or a package with sessions left. */
 export interface PlanCandidate {
   kind: "membership" | "package";
   /** Row id, newest wins a tie. */
@@ -23,12 +23,16 @@ export interface PlanCandidate {
   endDate: string | null;
   /** Sessions still to book on a package; null for a membership or an unlimited package. */
   left: number | null;
+  /** Explicit status when known on a membership ("active" | "ending" | "frozen"). */
+  membershipStatus?: "active" | "ending" | "frozen";
+  /** Resume date for a frozen membership (YYYY-MM-DD), when known. */
+  resumesDate?: string | null;
 }
 
-export type PlanState = "active" | "ending";
+export type PlanState = "active" | "ending" | "frozen";
 
 export interface DirectoryPlan extends PlanCandidate {
-  /** "ending" when the end date is within ENDING_SOON_DAYS. */
+  /** "frozen" for a paused membership; "ending" when ending or within ENDING_SOON_DAYS. */
   state: PlanState;
 }
 
@@ -58,15 +62,26 @@ export function addDaysIso(iso: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
+function membershipStatusRank(s: PlanCandidate["membershipStatus"]): number {
+  if (!s || s === "active") return 0;
+  if (s === "ending") return 1;
+  return 2; // frozen
+}
+
 /**
- * The plan the list shows for one person. An active membership comes first
- * (the newest if there are two). Otherwise the package that ends soonest,
- * since that is the one to act on; packages with no end date come last.
+ * The plan the list shows for one person. A live membership comes first
+ * (active -> ending -> frozen; newest wins a tie). Otherwise the package that
+ * ends soonest, since that is the one to act on; packages with no end date
+ * come last.
  */
 export function pickPlan(candidates: readonly PlanCandidate[], todayIso: string): DirectoryPlan | null {
   if (candidates.length === 0) return null;
   const sorted = [...candidates].sort((a, b) => {
     if (a.kind !== b.kind) return a.kind === "membership" ? -1 : 1;
+    if (a.kind === "membership") {
+      const rankDiff = membershipStatusRank(a.membershipStatus) - membershipStatusRank(b.membershipStatus);
+      if (rankDiff !== 0) return rankDiff;
+    }
     if (a.kind === "package" && a.endDate !== b.endDate) {
       if (a.endDate === null) return 1;
       if (b.endDate === null) return -1;
@@ -75,6 +90,12 @@ export function pickPlan(candidates: readonly PlanCandidate[], todayIso: string)
     return b.id - a.id;
   });
   const p = sorted[0];
+  if (p.kind === "membership" && p.membershipStatus === "frozen") {
+    return { ...p, state: "frozen" };
+  }
+  if (p.kind === "membership" && p.membershipStatus === "ending") {
+    return { ...p, state: "ending" };
+  }
   const soon = addDaysIso(todayIso, ENDING_SOON_DAYS);
   return { ...p, state: p.endDate !== null && p.endDate <= soon ? "ending" : "active" };
 }
@@ -174,9 +195,17 @@ export function phoneLastLine(v: DirectoryVisit | null, todayIso: string, labels
   return `${labels.lastVerb} ${when}${relative && v.name ? `, ${v.name}` : ""}`;
 }
 
-/** "Ends Fri 4 Dec" for a plan ending soon. */
+/** "Ends Fri 4 Dec" for a plan ending soon, or "Frozen" / "Frozen · resumes ..." for a paused membership. */
 export function endsText(plan: DirectoryPlan, todayIso: string): string | null {
-  if (plan.state !== "ending" || !plan.endDate) return null;
+  if (plan.state === "frozen") {
+    if (plan.resumesDate) {
+      const day = dayLabel(plan.resumesDate, todayIso);
+      return `Frozen · resumes ${day === "Today" || day === "Tomorrow" ? day.toLowerCase() : day}`;
+    }
+    return "Frozen";
+  }
+  if (plan.state !== "ending") return null;
+  if (!plan.endDate) return "Ending";
   const day = dayLabel(plan.endDate, todayIso);
   return `Ends ${day === "Today" || day === "Tomorrow" ? day.toLowerCase() : day}`;
 }

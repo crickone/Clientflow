@@ -1,7 +1,9 @@
-import { getChromeLogoSrc } from "@/lib/branding";
+import { getChromeLogoSrc, getChromeLogoSrcForTenant } from "@/lib/branding";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { resolveCurrentTenant } from "@/lib/db/tenant";
 import { verifyResetToken } from "@/lib/clientPasswordReset";
+import { getThemeForTenant } from "@/lib/settings";
+import { DEFAULT_HEADING_FONT, themeCss } from "@/lib/theme";
 import { ClientResetForm, ClientResetMessage } from "@/components/clientapp/ClientResetForm";
 
 export const dynamic = "force-dynamic";
@@ -34,14 +36,19 @@ export default async function ClientResetPage(
   const view = verifyResetToken(token);
   if (view.status === "valid") {
     // The link resolves the tenant + business itself, so show that business's
-    // name/logo rather than whatever the current host resolves to.
+    // name, logo, and colours rather than whatever the current host resolves to.
+    const tokenLogo = getChromeLogoSrcForTenant(view.tenantId);
+    const tokenTheme = themeCss({ ...getThemeForTenant(view.tenantId), headingFont: DEFAULT_HEADING_FONT });
     return (
-      <ClientResetForm
-        logoSrc={logoSrc}
-        businessName={view.businessName}
-        token={token}
-        email={view.email}
-      />
+      <>
+        <style id="reset-tenant-theme" dangerouslySetInnerHTML={{ __html: tokenTheme }} />
+        <ClientResetForm
+          logoSrc={tokenLogo}
+          businessName={view.businessName}
+          token={token}
+          email={view.email}
+        />
+      </>
     );
   }
 

@@ -86,6 +86,9 @@ import { ClientJourney } from "@/components/clients/ClientJourney";
 import { getClientJourney } from "@/lib/clientJourney";
 import { classBookingsFor } from "@/lib/clientVisits";
 import { listClientGymPackages } from "@/lib/sessionPackages";
+import { listMemberships } from "@/lib/memberships";
+import { todayIso } from "@/lib/timetable";
+import { ClientAssignMembership } from "@/components/clients/ClientAssignMembership";
 import { dailyTarget, mealCount, mealsBetween, targetSource } from "@/lib/meals";
 import { weekOf } from "@/lib/mealsModel";
 import { parseMedia } from "@/lib/inbox/mediaModel";
@@ -136,7 +139,17 @@ export default async function ClientProfile(
   // Gym side: class bookings, memberships and class packages.
   const classBookings = classBookingsFor(id);
   const classesAttended = classBookings.filter((b) => b.status === "attended");
-  const memberships = listClientMemberships(id);
+  const memberships = [...listClientMemberships(id)].sort((a, b) => {
+    const rank = (s: string) => (s === "active" ? 0 : s === "ending" ? 1 : s === "frozen" ? 2 : 3);
+    return rank(a.status) - rank(b.status) || b.startDate.localeCompare(a.startDate) || b.id - a.id;
+  });
+  const assignablePlans = listMemberships().map((p) => ({
+    id: p.id,
+    name: p.name,
+    priceCents: p.priceCents,
+    billingCount: p.billingCount,
+    billingInterval: p.billingInterval,
+  }));
   const gymPackages = listClientGymPackages(id);
   const bookingRows = [
     ...appointments.map((a) => ({ key: `a${a.id}`, date: a.date, time: a.startTime, appt: a, klass: null })),
@@ -196,8 +209,28 @@ export default async function ClientProfile(
   const nutSource = showNutrition ? targetSource(id) : null;
 
   const lastSeen = stats.lastVisit ? formatDate(stats.lastVisit) : null;
-  const appState = !clientLogin ? "No app login" : !clientLogin.isActive ? "App disabled" : clientLogin.lastLoginAt ? `In the app ${relativeDay(clientLogin.lastLoginAt)}` : "Never opened the app";
-  const appTone = clientLogin?.isActive && clientLogin.lastLoginAt ? "green" : "neutral";
+  const appState = !clientLogin
+    ? "No app login"
+    : !clientLogin.isActive
+      ? "App disabled"
+      : clientLogin.lastLoginAt
+        ? `In the app ${relativeDay(clientLogin.lastLoginAt)}`
+        : clientLogin.mustChangePassword
+          ? "App invite sent"
+          : "Never opened the app";
+  const appTone = clientLogin?.isActive && clientLogin.lastLoginAt ? "green" : clientLogin?.isActive && clientLogin.mustChangePassword ? "amber" : "neutral";
+  const activeMembershipTone = !activeMembership
+    ? "neutral"
+    : activeMembership.status === "active"
+      ? "green"
+      : "amber";
+  const activeMembershipLabel = !activeMembership
+    ? "No membership"
+    : activeMembership.status === "frozen"
+      ? `${activeMembership.name} (Frozen)`
+      : activeMembership.status === "ending"
+        ? `${activeMembership.name} (Ending)`
+        : activeMembership.name;
   const defaultTab = searchParams?.tab && TAB_KEYS.has(searchParams.tab) ? searchParams.tab : "journey";
 
   return (
@@ -221,7 +254,7 @@ export default async function ClientProfile(
               {lastSeen ? ` · last in ${lastSeen}` : " · not in yet"}
             </p>
             <div className="cp-chips">
-              <Badge tone={activeMembership ? "green" : "neutral"}>{activeMembership ? activeMembership.name : "No membership"}</Badge>
+              <Badge tone={activeMembershipTone}>{activeMembershipLabel}</Badge>
               <Badge tone={appTone}>{appState}</Badge>
               {clientGoal && <Badge tone="neutral">Goal: {GOAL_BY_KEY[clientGoal.goal.goal].label}</Badge>}
               {agreements.on && <Badge tone={agreedAll ? "green" : "neutral"}>{agreedAll ? "Agreed to terms" : "Terms not agreed"}</Badge>}
@@ -527,6 +560,26 @@ export default async function ClientProfile(
         </TabsContent>
 
         <TabsContent value="packages">
+          {assignablePlans.length > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 14, flexWrap: "wrap" }}>
+              <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+                {activeMembership
+                  ? `Current plan: ${activeMembershipLabel}`
+                  : `No active ${vocab.plan.toLowerCase()} yet.`}
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Link href="/memberships" style={{ fontSize: 12.5, color: "var(--text-tertiary)", textDecoration: "none" }}>
+                  Manage all plans →
+                </Link>
+                <ClientAssignMembership
+                  clientId={id}
+                  clientName={`${client.firstName} ${client.lastName}`.trim()}
+                  plans={assignablePlans}
+                  today={todayIso()}
+                />
+              </div>
+            </div>
+          )}
           {planCount === 0 ? (
             <Empty message={`No ${vocab.plans.toLowerCase()} purchased.`} />
           ) : (
@@ -939,7 +992,7 @@ export default async function ClientProfile(
             )}
             <div>
               <dt>Membership</dt>
-              <dd>{activeMembership ? `${activeMembership.name}, ${formatEur(activeMembership.priceCents / 100)}` : "None"}</dd>
+              <dd>{activeMembership ? `${activeMembershipLabel}, ${formatEur(activeMembership.priceCents / 100)}` : "None"}</dd>
             </div>
             {clientGoal && (
               <div>

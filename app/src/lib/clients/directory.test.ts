@@ -101,6 +101,10 @@ const s = h.makeScratchTenant("client-directory-test");
       book(classPack, klass(day(2), "07:00", "Strength"), "booked");
       const cancelledMember = person();
       db.insert(schema.clientMemberships).values({ clientId: cancelledMember, membershipName: "Old membership", priceCents: 5000, startDate: day(-200), status: "cancelled" }).run();
+      const frozenMember = person();
+      db.insert(schema.clientMemberships).values({ clientId: frozenMember, membershipName: "Paused 3x", priceCents: 9900, startDate: day(-90), nextBillingDate: day(14), status: "frozen" }).run();
+      const endingMember = person();
+      db.insert(schema.clientMemberships).values({ clientId: endingMember, membershipName: "Ending 2x", priceCents: 7900, startDate: day(-60), endDate: day(12), status: "ending" }).run();
 
       // A new business's ledger counts classes from the day it was set up; these
       // test classes are dated before that, so count every booking.
@@ -144,6 +148,8 @@ const s = h.makeScratchTenant("client-directory-test");
       const cp = f(classPack).plan;
       ok(cp?.kind === "package" && cp.name === "10 class pack" && cp.left === 8, "class pack: attended and booked classes are used");
       ok(f(cancelledMember).plan === null, "a cancelled membership is not a current plan");
+      ok(f(frozenMember).plan?.name === "Paused 3x" && f(frozenMember).plan?.state === "frozen", "a frozen membership is surfaced cleanly");
+      ok(f(endingMember).plan?.name === "Ending 2x" && f(endingMember).plan?.state === "ending" && f(endingMember).plan?.endDate === day(12), "an ending membership in force is surfaced cleanly");
 
       // Nobody who attended a class reads as never visited.
       const attendedRows = db.select().from(schema.sessionBookings).where(eq(schema.sessionBookings.status, "attended")).all();

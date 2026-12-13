@@ -13,6 +13,14 @@ import {
   setExerciseVideoUrl,
   type ExerciseLibInput,
 } from "@/lib/exerciseLibrary";
+import {
+  quickCreateWorkout,
+  toggleExerciseInProgramDay,
+  toggleExerciseInWorkout,
+  type ToggleProgramDayResult,
+  type ToggleWorkoutResult,
+  type WorkoutTarget,
+} from "@/lib/exercisePlaylist";
 import { searchExerciseVideo } from "@/lib/youtube";
 
 const schema = z.object({
@@ -125,4 +133,89 @@ export async function deleteExerciseAction(id: number) {
     throw err;
   }
   revalidatePath("/workout/exercises");
+}
+
+const sectionSchema = z.enum(["warmup", "workout", "cooldown"]).default("workout");
+
+const quickWorkoutSchema = z.object({
+  name: z.string().trim().min(1, "Give the workout a name.").max(200),
+  items: z
+    .array(
+      z.object({
+        exerciseId: z.coerce.number().int().positive(),
+        section: sectionSchema.optional(),
+      }),
+    )
+    .max(200)
+    .default([]),
+});
+
+export type QuickWorkoutActionResult =
+  | { ok: true; workout: WorkoutTarget }
+  | { ok: false; error: string };
+
+export async function quickCreateWorkoutAction(raw: unknown): Promise<QuickWorkoutActionResult> {
+  await requireUser();
+  const parsed = quickWorkoutSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid workout." };
+  }
+  const workout = quickCreateWorkout(parsed.data.name, parsed.data.items);
+  revalidatePath("/workout/exercises");
+  revalidatePath("/workout/workouts");
+  return { ok: true, workout };
+}
+
+const toggleWorkoutSchema = z.object({
+  workoutId: z.coerce.number().int().positive(),
+  exerciseId: z.coerce.number().int().positive(),
+  section: sectionSchema.optional(),
+});
+
+export type ToggleWorkoutActionResult =
+  | ({ ok: true } & ToggleWorkoutResult)
+  | { ok: false; error: string };
+
+export async function toggleExerciseInWorkoutAction(raw: unknown): Promise<ToggleWorkoutActionResult> {
+  await requireUser();
+  const parsed = toggleWorkoutSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid request." };
+  }
+  const res = toggleExerciseInWorkout(parsed.data.workoutId, parsed.data.exerciseId, parsed.data.section);
+  if (!res) return { ok: false, error: "Workout or exercise not found." };
+  revalidatePath("/workout/exercises");
+  revalidatePath("/workout/workouts");
+  revalidatePath(`/workout/workouts/${res.workoutId}`);
+  return { ok: true, ...res };
+}
+
+const toggleProgramDaySchema = z.object({
+  programId: z.coerce.number().int().positive(),
+  dayId: z.coerce.number().int().positive().nullable().optional(),
+  exerciseId: z.coerce.number().int().positive(),
+  section: sectionSchema.optional(),
+});
+
+export type ToggleProgramDayActionResult =
+  | ({ ok: true } & ToggleProgramDayResult)
+  | { ok: false; error: string };
+
+export async function toggleExerciseInProgramDayAction(raw: unknown): Promise<ToggleProgramDayActionResult> {
+  await requireUser();
+  const parsed = toggleProgramDaySchema.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid request." };
+  }
+  const res = toggleExerciseInProgramDay(
+    parsed.data.programId,
+    parsed.data.dayId ?? null,
+    parsed.data.exerciseId,
+    parsed.data.section,
+  );
+  if (!res) return { ok: false, error: "Program day or exercise not found." };
+  revalidatePath("/workout/exercises");
+  revalidatePath("/workout");
+  revalidatePath(`/workout/${res.programId}`);
+  return { ok: true, ...res };
 }

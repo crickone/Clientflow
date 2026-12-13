@@ -261,6 +261,20 @@ export function listPurchased(opts: { status?: string; q?: string }): PurchasedR
     };
   });
 
+  const statusOrder = (s: string): number => {
+    if (s === "active") return 0;
+    if (s === "ending") return 1;
+    if (s === "frozen") return 2;
+    if (s === "expired") return 3;
+    return 4;
+  };
+  out.sort(
+    (a, b) =>
+      statusOrder(a.status) - statusOrder(b.status) ||
+      b.startDate.localeCompare(a.startDate) ||
+      b.id - a.id,
+  );
+
   const q = opts.q?.trim().toLowerCase();
   if (q) {
     out = out.filter(

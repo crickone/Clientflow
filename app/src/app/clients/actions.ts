@@ -10,6 +10,10 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { clients, type Client } from "@/lib/db/schema";
+import { createClientCredential, removeClientLogin } from "@/lib/clientAccess";
+import { sendClientAppInvite } from "@/lib/clientPasswordReset";
+import { isModuleOn } from "@/lib/features";
+import { getFeatureFlagsForTenant } from "@/lib/settings";
 import { clientName, findOrCreateClient, findSameClient, insertClient } from "@/lib/people/clients";
 import { sharedContact } from "@/lib/people/samePersonModel";
 import { logActivity } from "@/lib/queries";
@@ -110,6 +114,7 @@ export async function createClientAction(
     const field = sharedContact({ email: v.email || null, phone: v.phone }, same) === "email" ? "email" : "phone";
     return { ok: false, errors: { [field]: `${clientName(same)} is already a client.` }, message: `${clientName(same)} is already a client.`, clientId: same.id };
   }
+  const tenantId = getCurrentTenant().id;
   // Nobody here is this person (just looked), so no second lookup.
   const made = insertClient({
     firstName: v.firstName,
@@ -122,13 +127,23 @@ export async function createClientAction(
     emergencyContactName: v.emergencyContactName || null,
     emergencyContactPhone: v.emergencyContactPhone || null,
     gdprConsent: v.gdprConsent ?? false,
-    trainingMode: formData.get("trainingMode") === "diy" && programsOn(getCurrentTenant().id) ? "diy" : "coach",
+    trainingMode: formData.get("trainingMode") === "diy" && programsOn(tenantId) ? "diy" : "coach",
   });
 
   const id = made.id;
   await logActivity("client.new", `New client added: ${v.firstName} ${v.lastName}`, {
     clientId: id,
   });
+
+  // When the client app is enabled and the member has an email, automatically
+  // create their login and email them a link to set their password (unless the
+  // coach explicitly unticked the invite box on the form).
+  const sendInvitePresent = formData.get("sendAppInvitePresent") === "1";
+  const wantsInvite = !sendInvitePresent || formData.get("sendAppInvite") === "on";
+  if (wantsInvite && v.email) {
+    await maybeSendNewMemberAppInvite(tenantId, id, v.email);
+  }
+
   await fireTrigger("new_client_created", id);
   revalidatePath("/clients");
   redirect(`/clients/${id}`);
@@ -199,6 +214,7 @@ export async function quickAddClientAction(formData: FormData): Promise<Client &
   });
   const same = findSameClient({ firstName: parsed.firstName, email: parsed.email || null, phone: parsed.phone });
   if (same) return { ...same, alreadyClient: `${clientName(same)} is already a client.` };
+  const tenantId = getCurrentTenant().id;
   const { client: created } = findOrCreateClient({
     firstName: parsed.firstName,
     lastName: parsed.lastName,
@@ -208,15 +224,45 @@ export async function quickAddClientAction(formData: FormData): Promise<Client &
   await logActivity("client.new", `New client added: ${parsed.firstName} ${parsed.lastName}`, {
     clientId: created.id,
   });
+  if (parsed.email) {
+    await maybeSendNewMemberAppInvite(tenantId, created.id, parsed.email);
+  }
   await fireTrigger("new_client_created", created.id);
   revalidatePath("/clients");
   revalidatePath("/packages/new");
   return created;
 }
 
+async function maybeSendNewMemberAppInvite(
+  tenantId: number,
+  clientId: number,
+  email: string,
+): Promise<void> {
+  const cleanEmail = email.trim();
+  if (!cleanEmail.includes("@")) return;
+  if (!isModuleOn(getFeatureFlagsForTenant(tenantId), "client_app")) return;
+  try {
+    const cred = createClientCredential(tenantId, clientId, cleanEmail);
+    if (!cred.ok || !cred.created) return;
+    const sent = await sendClientAppInvite(tenantId, cred.credentialId, cleanEmail);
+    if (sent.ok) {
+      await logActivity("client.app_invite", `App password setup email sent to ${cleanEmail}`, {
+        clientId,
+      });
+    } else {
+      console.warn(`[clients] auto app invite failed for client #${clientId}: ${sent.error}`);
+    }
+  } catch (err) {
+    console.warn(`[clients] auto app invite error for client #${clientId}:`, err);
+  }
+}
+
 export async function deleteClientAction(id: number) {
   await requireAdmin();
   forgetImportedPerson({ clientId: id });
+  // Remove control-plane client app credentials, sessions, and reset tokens so
+  // deleted members never leave orphaned logins or block re-creation with the same email.
+  removeClientLogin(id);
   db.delete(clients).where(eq(clients.id, id)).run();
   // Their payments went with them: the receipts stay, marked void (lib/receipts).
   voidReceiptsForClient(db, id);

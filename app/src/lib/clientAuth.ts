@@ -6,8 +6,8 @@ import { cookies, type UnsafeUnwrappedCookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { eq, lt } from "drizzle-orm";
 
-import { db } from "@/lib/db";
 import { authDb, CLIENT_SESSION_COOKIE } from "@/lib/db/control";
+import { getTenantDbById } from "@/lib/db/tenant";
 import { clientAppHost } from "@/lib/clientAppHost";
 import { clientCredentials, clientSessions, clients, type Client } from "@/lib/db/schema";
 import { hashPassword, verifyPassword } from "@/lib/auth";
@@ -84,14 +84,15 @@ export interface CurrentClient {
   client: Client;
 }
 
-/** Resolve the signed-in client's row from their tenant DB (db proxy resolves it). */
+/** Resolve the signed-in client's row directly from their own session's tenant DB. */
 export function getCurrentClient(): CurrentClient | null {
   const s = getClientSession();
   if (!s) return null;
   // On a business's own domain only that business's members are signed in.
   const onHost = clientAppHost();
   if (onHost && onHost.tenantId !== s.tenantId) return null;
-  const client = db.select().from(clients).where(eq(clients.id, s.clientId)).get();
+  const tenantDb = getTenantDbById(s.tenantId);
+  const client = tenantDb.select().from(clients).where(eq(clients.id, s.clientId)).get();
   if (!client) return null;
   return { clientId: s.clientId, tenantId: s.tenantId, client };
 }

@@ -50,8 +50,9 @@ export function ClientResetForm({
         setError(res.error);
         return;
       }
-      toast.success("Password set — you can sign in now.");
-      router.replace("/app/login");
+      toast.success("Password saved — welcome in.");
+      router.replace("/app");
+      router.refresh();
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
