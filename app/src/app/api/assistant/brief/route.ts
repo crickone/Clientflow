@@ -15,7 +15,7 @@ import { runWithTenant } from "@/lib/db/tenant";
 import { getCampaignRadar } from "@/lib/marketing/campaignRadar";
 import { MODELS } from "@/lib/ai/client";
 import { assertAiAllowed, AiCapError } from "@/lib/ai/usage";
-import { meteredCreate } from "@/lib/ai/metered";
+import { meteredBudgetText } from "@/lib/ai/metered";
 import { parseBriefItems } from "@/lib/dashboard/briefItems";
 
 export const dynamic = "force-dynamic";
@@ -155,15 +155,13 @@ Return ONLY a JSON array of 0 to 3 items, most important first:
 - Plain words. No advice phrases ("it's a good time to", "will go a long way", "worth a look"), no exclamation marks, no emoji.
 - If nothing needs action, return [].`;
 
-    const res = await meteredCreate({ tenantId, agentKey: "brief" }, () => ({
-      model: MODELS.sonnet,
-      max_tokens: 1500,
-      output_config: { effort: "low" },
-      system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content: `Today's live data:\n${dataJson}` }],
+    const res = await meteredBudgetText({ tenantId, agentKey: "brief" }, () => ({
+      fallbackModel: MODELS.sonnet,
+      maxTokens: 1500,
+      system: systemPrompt,
+      prompt: `Today's live data:\n${dataJson}`,
     }));
-    const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
-    const items = parseBriefItems(text, mode === "timetable" ? "timetable" : "appointments");
+    const items = parseBriefItems(res.text, mode === "timetable" ? "timetable" : "appointments");
     writeCachedBrief(cacheKey, items);
     return Response.json({ items });
   } catch {

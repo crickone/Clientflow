@@ -6,7 +6,7 @@
 // capped, errors, or returns unparseable output — see getCampaignRadar.
 import "server-only";
 import { upcomingDates, type CalDate } from "./seasonalCalendar";
-import { meteredCreate } from "@/lib/ai/metered";
+import { meteredBudgetText } from "@/lib/ai/metered";
 import { CONTENT_MODEL } from "@/lib/ai/client";
 
 export interface RadarSuggestion {
@@ -104,20 +104,20 @@ export async function getCampaignRadar(
     // calls buildParams() synchronously, not via await (see its JSDoc: "gate
     // BEFORE any per-call work"), so a capped tenant now throws AiCapError
     // before this thunk — and its DB reads — ever run.
-    const res = await meteredCreate({ tenantId, agentKey: "marketing" }, () => {
+    const res = await meteredBudgetText({ tenantId, agentKey: "marketing" }, () => {
       const ctx = getBusinessContext();
       return {
-        model: CONTENT_MODEL,
-        max_tokens: 500,
+        fallbackModel: CONTENT_MODEL,
+        maxTokens: 600,
         system:
           "You are a marketing strategist for this business. Using ONLY the business context, " +
           "suggest a short seasonal campaign for each upcoming date. Obey every rule in the context " +
           "(no prices, no guarantees, no invented results). Reply with STRICT JSON only: " +
           '{"<dateId>":{"name":"<=6 words","hook":"one sentence"}}. No prose.',
-        messages: [{ role: "user", content: `BUSINESS CONTEXT:\n${ctx}\n\nUPCOMING DATES:\n${list}` }],
+        prompt: `BUSINESS CONTEXT:\n${ctx}\n\nUPCOMING DATES:\n${list}`,
       };
     });
-    const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+    const text = res.text;
     const jsonStart = text.indexOf("{");
     const jsonEnd = text.lastIndexOf("}");
     if (jsonStart >= 0 && jsonEnd > jsonStart) {

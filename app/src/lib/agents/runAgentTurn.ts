@@ -5,6 +5,12 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { executeTool, freezeToolInput, isWriteTool, summarizeToolAction, type ToolArtifact } from "@/lib/assistant/tools";
 import { assertAiAllowed, meterAndCharge } from "@/lib/ai/usage";
 import { getProvider, type ModelProvider, type NeutralMessage } from "@/lib/ai/providers";
+import {
+  ENABLE_TOOL_PACK_NAME,
+  applyEnableToolPack,
+  detectRelevantPacks,
+  partitionToolsForTurn,
+} from "./toolPacks";
 
 /**
  * One write tool call collected instead of executed. Same `{ name, input,
@@ -137,6 +143,11 @@ export async function runAgentTurn(
   assertAiAllowed(tenantId);
 
   const convo: NeutralMessage[] = messages.map((m) => ({ role: m.role, content: m.content }));
+  const enabledPacks = detectRelevantPacks(messages);
+  let partition = partitionToolsForTurn(tools, enabledPacks);
+  // Keep `turnSystem` stable across every loop iteration so prompt caching is
+  // never busted if `enable_tool_pack` unlocks extra tools mid-turn.
+  const turnSystem = partition.promptNote ? `${system}${partition.promptNote}` : system;
   let fullText = "";
   const pendingWrites: PendingWrite[] = [];
   const artifacts: ToolArtifact[] = [];
@@ -149,7 +160,14 @@ export async function runAgentTurn(
     // it (every paid AI call is metered). The signal only stops the NEXT
     // call from starting. A caller that must stop showing words at once
     // (the chat's Stop) stops listening instead; see conversation.ts `drive`.
-    const r = await provider.streamTurn({ model, system, tools, messages: convo, maxTokens, onText });
+    const r = await provider.streamTurn({
+      model,
+      system: turnSystem,
+      tools: partition.activeTools,
+      messages: convo,
+      maxTokens,
+      onText,
+    });
     meterAndCharge(tenantId, agentKey, model, r.usage);
     convo.push({ role: "assistant", content: r.text, toolCalls: r.toolCalls, providerRaw: r.assistantRaw });
     fullText += r.text;
@@ -178,7 +196,14 @@ export async function runAgentTurn(
       // fire `onTool`.
       for (let idx = 0; idx < r.toolCalls.length; idx++) {
         const call = r.toolCalls[idx];
-        if (!isWriteTool(call.name)) {
+        if (call.name === ENABLE_TOOL_PACK_NAME) {
+          onTool?.(call.name);
+          const unlocked = applyEnableToolPack(tools, enabledPacks, call.input);
+          if (unlocked.newlyUnlocked.length > 0) {
+            partition = partitionToolsForTurn(tools, enabledPacks);
+          }
+          readTasks.set(idx, Promise.resolve({ text: unlocked.text }));
+        } else if (!isWriteTool(call.name)) {
           onTool?.(call.name);
           // Pass this loop's `model` as `callerModel` so a tool that runs a
           // nested loop without its own agent record could inherit THIS agent's

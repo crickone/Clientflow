@@ -1,5 +1,4 @@
 import "server-only";
-import type Anthropic from "@anthropic-ai/sdk";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
@@ -7,7 +6,7 @@ import { tags as tagsTable } from "@/lib/db/schema";
 import { getBusinessName, getInboxBusinessFacts } from "@/lib/ai/businessContext";
 import { MODELS } from "@/lib/ai/client";
 import { CUSTOMER_MESSAGE_RULES } from "@/lib/ai/messageStyle";
-import { meteredCreate } from "@/lib/ai/metered";
+import { meteredBudgetText } from "@/lib/ai/metered";
 import { getLearnedStyleSection } from "@/lib/adonis/editLearning";
 import { LEARNING_CHANNELS, type LearningChannel } from "@/lib/adonis/editLearningModel";
 
@@ -186,20 +185,36 @@ function clamp01(n: unknown): number {
   return Math.max(0, Math.min(1, x));
 }
 
+function extractJsonObject(text: string): Record<string, unknown> | null {
+  const cleaned = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(cleaned.slice(start, end + 1));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const TRIAGE_JSON_FORMAT_NOTE =
+  '\n\nReturn ONLY a single valid JSON object (no markdown, no prose) with exact keys: ' +
+  '{"category":"new_lead|booking|existing_client|faq|sensitive|spam|other","priority":"high|normal|low",' +
+  '"tags":["tag1"],"summary":"one sentence","sensitive":false,"confidence":0.8,' +
+  '"suggestedReply":"draft reply or empty string","autoReplyEligible":false}.';
+
 /**
- * Read an inbound message and classify it. One Claude call, structured output
- * via `output_config.format`. The system prompt (business facts + rules + tag vocab)
- * is stable across messages, so it's cached — only the per-message content is
- * uncached, keeping cost low (mirrors the draftFollowup caching strategy).
+ * Read an inbound message and classify it. Runs on `BUDGET_OPEN_MODEL`
+ * (DeepSeek V4.1 Flash) via OpenRouter when configured (~98% cheaper), with
+ * automatic validation and structured-JSON fallback to Sonnet 5.5.
  */
 export async function triageMessage(
   input: TriageInput,
 ): Promise<TriageResult> {
-  // meteredCreate enforces the monthly AI cap FIRST (before the params thunk
-  // below runs — so the controlled-tag lookup and prompt build never happen for
-  // a capped tenant) and records the "triage"/opus spend after. AiCapError
-  // propagates to the caller, same as before.
-  const message = await meteredCreate({ tenantId: input.tenantId, agentKey: "triage" }, () => {
+  const result = await meteredBudgetText({ tenantId: input.tenantId, agentKey: "triage" }, () => {
     const coreTags = db
       .select()
       .from(tagsTable)
@@ -208,41 +223,21 @@ export async function triageMessage(
       .map((t) => t.label);
 
     return {
-      model: MODELS.sonnet,
-      // Thinking is always on with Sonnet 5.5 and counts against max_tokens,
-      // so 1024 -- sized for a bare JSON answer -- could cut the answer off
-      // mid-object. 4096 leaves room for both at the effort below.
-      max_tokens: 4096,
-      // Classification, so `low` keeps triage fast and half the cost of Opus.
-      output_config: {
-        effort: "low",
-        format: { type: "json_schema", schema: TRIAGE_SCHEMA },
+      fallbackModel: MODELS.sonnet,
+      maxTokens: 2048,
+      system: `${buildSystemPrompt(coreTags, input.channel)}${TRIAGE_JSON_FORMAT_NOTE}`,
+      prompt: buildUserPrompt(input),
+      anthropicOutputFormat: { type: "json_schema", schema: TRIAGE_SCHEMA },
+      validate: (text) => {
+        const obj = extractJsonObject(text);
+        return Boolean(obj && typeof obj.category === "string" && typeof obj.summary === "string");
       },
-      system: [
-        {
-          type: "text",
-          text: buildSystemPrompt(coreTags, input.channel),
-          cache_control: { type: "ephemeral" },
-        },
-      ],
-      messages: [{ role: "user", content: buildUserPrompt(input) }],
     };
   });
 
-  // A refusal arrives as a normal 200 with no answer in it; say so rather
-  // than failing on an empty parse.
-  if (message.stop_reason === "refusal") {
-    throw new Error("Triage model declined to classify this message");
-  }
-  const json = message.content
-    .filter((b): b is Anthropic.TextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("");
-  let raw: Record<string, unknown>;
-  try {
-    raw = JSON.parse(json) as Record<string, unknown>;
-  } catch {
-    throw new Error(`Triage model returned unparseable output (stop_reason ${message.stop_reason})`);
+  const raw = extractJsonObject(result.text);
+  if (!raw) {
+    throw new Error(`Triage model returned unparseable output (stop_reason ${result.stopReason})`);
   }
   const category = (
     CATEGORIES.includes(raw.category as TriageCategory)
@@ -278,11 +273,6 @@ export async function triageMessage(
     // The model's own judgement; the pipeline re-applies the hard gate.
     autoReplyEligible: Boolean(raw.autoReplyEligible) && !sensitive,
     suggestedReply: reply.length > 0 ? reply : null,
-    usage: {
-      inputTokens: message.usage.input_tokens,
-      outputTokens: message.usage.output_tokens,
-      cacheCreationInputTokens: message.usage.cache_creation_input_tokens ?? 0,
-      cacheReadInputTokens: message.usage.cache_read_input_tokens ?? 0,
-    },
+    usage: result.usage,
   };
 }

@@ -31,9 +31,11 @@ const argv = process.argv.slice(2);
 const arg = (k: string) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
 const map = arg("--map");
 const only = arg("--only");
+const onlyIds = only ? new Set(only.split(",").map((s) => s.trim()).filter(Boolean)) : null;
+const modelOverride = arg("--model");
 const maxEur = Number(arg("--max-eur") ?? 10);
 if ((map !== "on" && map !== "off") || !Number.isFinite(maxEur) || maxEur <= 0) {
-  console.error("Usage: npm run eval:adonis -- --map on|off [--only q15] [--max-eur 10]  (--max-eur must be a positive number)");
+  console.error("Usage: npm run eval:adonis -- --map on|off [--only q15,q30] [--model <id>] [--max-eur 10]");
   process.exit(2);
 }
 
@@ -97,13 +99,14 @@ process.chdir(work);
   setPlatformFlag({ key: "adonis_map", mode: map === "on" ? "allow" : "none", percent: 100, allow: map === "on" ? [gymId, clinicId] : [] });
   const truth = computeTruth({ gymId, clinicId, today, gym, clinicNames: clinic.names });
 
-  const questions = QUESTIONS.filter((q) => !only || q.id === only);
-  console.log(`Adonis test set: map ${map}, ${questions.length} questions, ${today}. Calls paid models; stops at about EUR ${maxEur}.`);
+  const questions = QUESTIONS.filter((q) => !onlyIds || onlyIds.has(q.id));
+  console.log(`Adonis test set: map ${map}, ${questions.length} questions, ${today}${modelOverride ? `, model ${modelOverride}` : ""}. Calls paid models; stops at about EUR ${maxEur}.`);
   const results: Record<string, unknown>[] = [];
   let model = "";
   const outDir = path.join(APP, "evals", "adonis", "results");
   fs.mkdirSync(outDir, { recursive: true });
-  const stamp = `${today}-map-${map}${only ? `-${only}` : ""}`;
+  const modelSlug = modelOverride ? `-${modelOverride.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "")}` : "";
+  const stamp = `${today}-map-${map}${modelSlug}${only ? `-${only.replace(/,/g, "_")}` : ""}`;
   const costNow = () => (getMonthlyUsageCents(gymId) + getMonthlyUsageCents(clinicId)) / 100;
   // Overwritten after every question, so a later crash keeps the earlier answers.
   const saveJson = () =>
@@ -112,10 +115,11 @@ process.chdir(work);
     const tid = q.variant === "gym" ? gymId : clinicId;
     const agent = resolveChatAgent(tid, "orchestrator");
     if (!agent) throw new Error("Adonis is not set up on the eval business.");
-    model = agent.model;
+    const activeModel = modelOverride || agent.model;
+    model = activeModel;
     const system = runWithTenant(tid, () => composeAgentSystem(tid, "orchestrator"));
     const toolCalls: { name: string; input: Record<string, unknown> }[] = [];
-    const base = getProvider(agent.model);
+    const base = getProvider(activeModel);
     const provider = {
       streamTurn: async (a: Parameters<typeof base.streamTurn>[0]) => {
         const r = await base.streamTurn(a);
@@ -128,7 +132,7 @@ process.chdir(work);
     let error: string | null = null;
     try {
       out = await runWithTenant(tid, () => runAgentTurn({
-        tenantId: tid, agentKey: "orchestrator", model: agent.model, system, tools: agent.tools,
+        tenantId: tid, agentKey: "orchestrator", model: activeModel, system, tools: agent.tools,
         messages: [{ role: "user", content: q.text }], provider, maxTurns: 10,
       }));
     } catch (err) {

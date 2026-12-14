@@ -2,9 +2,9 @@ import "server-only";
 
 import type Anthropic from "@anthropic-ai/sdk";
 
-import { getAnthropic } from "./client";
+import { BUDGET_OPEN_MODEL, MODELS, getAnthropic, hasOpenRouterKey, supportsAdaptiveThinking } from "./client";
 import { getProvider } from "./providers";
-import { assertAiAllowed, meterAndCharge, meterAndChargeFlat } from "./usage";
+import { AiCapError, assertAiAllowed, meterAndCharge, meterAndChargeFlat } from "./usage";
 
 /**
  * The ONE metered path for a one-shot (non-streaming) Anthropic call.
@@ -148,6 +148,127 @@ export async function meteredComplete(
   });
   meterAndCharge(meter.tenantId, meter.agentKey, args.model, result.usage);
   return result.text;
+}
+
+export interface BudgetTextInput {
+  system: string;
+  prompt: string;
+  maxTokens: number;
+  /** Native Anthropic model used when OpenRouter is unconfigured or transiently fails. Default: Sonnet 5.5. */
+  fallbackModel?: string;
+  /** Optional Anthropic structured-output JSON schema (used on fallback path). */
+  anthropicOutputFormat?: { type: "json_schema"; schema: Record<string, unknown> };
+  /** Optional validator (e.g. JSON parse check); if OpenRouter output fails validation, falls back cleanly to Anthropic. */
+  validate?: (text: string) => boolean;
+}
+
+export interface BudgetTextResult {
+  text: string;
+  model: string;
+  stopReason: string | null;
+  usage: {
+    inputTokens: number;
+    outputTokens: number;
+    cacheCreationInputTokens: number;
+    cacheReadInputTokens: number;
+  };
+}
+
+/**
+ * Low-cost one-shot completion for background & structured jobs:
+ * 1. Gates via `assertAiAllowed` BEFORE running `buildInput()` (no DB reads for capped tenants).
+ * 2. Runs `BUDGET_OPEN_MODEL` (DeepSeek V4.1 Flash at $0.03/$0.50 per 1M) via OpenRouter when configured.
+ * 3. If OpenRouter is unconfigured, transiently errors, or fails `validate`, falls back seamlessly
+ *    to native Anthropic (`fallbackModel`, default Sonnet 5.5) with prompt caching.
+ */
+export async function meteredBudgetText(
+  meter: MeterContext,
+  buildInput: () => BudgetTextInput,
+): Promise<BudgetTextResult> {
+  assertAiAllowed(meter.tenantId);
+  const cfg = buildInput();
+  const fallbackModel = cfg.fallbackModel ?? MODELS.sonnet;
+
+  if (hasOpenRouterKey()) {
+    try {
+      const res = await getProvider(BUDGET_OPEN_MODEL).streamTurn({
+        model: BUDGET_OPEN_MODEL,
+        system: cfg.system,
+        tools: [],
+        messages: [{ role: "user", content: cfg.prompt }],
+        maxTokens: cfg.maxTokens,
+      });
+      meterAndCharge(meter.tenantId, meter.agentKey, BUDGET_OPEN_MODEL, res.usage);
+      const trimmed = res.text.trim();
+      if (trimmed && (!cfg.validate || cfg.validate(trimmed))) {
+        return {
+          text: trimmed,
+          model: BUDGET_OPEN_MODEL,
+          stopReason: res.stopReason,
+          usage: {
+            inputTokens: res.usage.inputTokens,
+            outputTokens: res.usage.outputTokens,
+            cacheCreationInputTokens: res.usage.cacheCreateTokens ?? 0,
+            cacheReadInputTokens: res.usage.cacheReadTokens ?? 0,
+          },
+        };
+      }
+      console.warn(`[ai-budget] ${meter.agentKey}: OpenRouter output empty or failed validation; falling back to ${fallbackModel}`);
+    } catch (err) {
+      if (err instanceof AiCapError) throw err;
+      console.warn(`[ai-budget] ${meter.agentKey}: OpenRouter call failed, falling back to ${fallbackModel}:`, err);
+    }
+  }
+
+  const outputConfig: Record<string, unknown> = {};
+  if (supportsAdaptiveThinking(fallbackModel)) outputConfig.effort = "low";
+  if (cfg.anthropicOutputFormat) outputConfig.format = cfg.anthropicOutputFormat;
+
+  const message = await meteredCreate(meter, () => ({
+    model: fallbackModel,
+    max_tokens: cfg.maxTokens,
+    ...(Object.keys(outputConfig).length > 0 ? { output_config: outputConfig } : {}),
+    system: [{ type: "text", text: cfg.system, cache_control: { type: "ephemeral" } }],
+    messages: [{ role: "user", content: cfg.prompt }],
+  }) as Anthropic.MessageCreateParamsNonStreaming);
+
+  if (message.stop_reason === "refusal") {
+    throw new Error(`Model declined request (${meter.agentKey})`);
+  }
+  const text = message.content
+    .filter((b): b is Anthropic.TextBlock => b.type === "text")
+    .map((b) => b.text)
+    .join("\n")
+    .trim();
+
+  return {
+    text,
+    model: fallbackModel,
+    stopReason: message.stop_reason,
+    usage: {
+      inputTokens: message.usage.input_tokens,
+      outputTokens: message.usage.output_tokens,
+      cacheCreationInputTokens: message.usage.cache_creation_input_tokens ?? 0,
+      cacheReadInputTokens: message.usage.cache_read_input_tokens ?? 0,
+    },
+  };
+}
+
+/** Fail-soft wrapper around `meteredBudgetText` — never throws, returns `fallback` on any cap/network/parse error. */
+export async function meteredBudgetFailSoft<T>(
+  meter: MeterContext,
+  buildInput: () => BudgetTextInput,
+  parseText: (text: string) => T,
+  fallback: T,
+  logTag: string,
+): Promise<T> {
+  try {
+    const res = await meteredBudgetText(meter, buildInput);
+    return parseText(res.text);
+  } catch (err) {
+    console.error(`[${logTag}] fallback:`, err);
+    return fallback;
+  }
 }
 
 /**

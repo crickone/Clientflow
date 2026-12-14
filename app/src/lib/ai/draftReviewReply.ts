@@ -1,10 +1,9 @@
 import "server-only";
-import type Anthropic from "@anthropic-ai/sdk";
 
 import { getBusinessContext } from "@/lib/ai/businessContext";
 import { CUSTOMER_MESSAGE_RULES } from "@/lib/ai/messageStyle";
 import { MODELS } from "@/lib/ai/client";
-import { meteredCreate } from "@/lib/ai/metered";
+import { meteredBudgetText } from "@/lib/ai/metered";
 import { getLearnedStyleSection } from "@/lib/adonis/editLearning";
 
 /**
@@ -33,23 +32,11 @@ export async function draftReviewReply(input: {
   rating: number;
   comment: string;
 }): Promise<string> {
-  const message = await meteredCreate({ tenantId: input.tenantId, agentKey: "inbox" }, () => ({
-    model: MODELS.sonnet,
-    // Public and permanent, so `medium` effort; thinking counts against max_tokens.
-    max_tokens: 4096,
-    thinking: { type: "adaptive" },
-    output_config: { effort: "medium" },
-    system: [{ type: "text", text: `${getBusinessContext()}\n\n${RULES}\n\n${CUSTOMER_MESSAGE_RULES}${getLearnedStyleSection("google_review")}`, cache_control: { type: "ephemeral" } }],
-    messages: [
-      {
-        role: "user",
-        content: `Reviewer: ${input.reviewer}\nRating: ${input.rating} out of 5\nReview: ${input.comment || "(no written comment, rating only)"}\n\nDraft the reply.`,
-      },
-    ],
+  const result = await meteredBudgetText({ tenantId: input.tenantId, agentKey: "inbox" }, () => ({
+    fallbackModel: MODELS.sonnet,
+    maxTokens: 1024,
+    system: `${getBusinessContext()}\n\n${RULES}\n\n${CUSTOMER_MESSAGE_RULES}${getLearnedStyleSection("google_review")}`,
+    prompt: `Reviewer: ${input.reviewer}\nRating: ${input.rating} out of 5\nReview: ${input.comment || "(no written comment, rating only)"}\n\nDraft the reply.`,
   }));
-  return message.content
-    .filter((b): b is Anthropic.TextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("\n")
-    .trim();
+  return result.text;
 }

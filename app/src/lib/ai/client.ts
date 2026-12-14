@@ -38,6 +38,30 @@ export const DEFAULT_AGENT_MODEL: ModelTier = "sonnet";
  */
 export const CONTENT_MODEL: string = MODELS.sonnet;
 
+/**
+ * Low-cost OpenRouter default for high-frequency background & structured jobs
+ * (inbox triage, follow-up & review drafts, daily priorities brief, campaign
+ * radar, post ideas, research summaries, workout spreadsheet import).
+ * Benchmarked live on app/src/lib/adonisMap/evals: DeepSeek V4.1 Flash
+ * ($0.03/$0.50 per 1M) beat both Qwen 3.8 Flash and Kimi K2.6 on score,
+ * latency, and cost (~95-98% cheaper than Sonnet/Opus).
+ */
+export const BUDGET_OPEN_MODEL = "openrouter:deepseek/deepseek-v4.1-flash";
+
+/** True when OpenRouter is configured in this runtime. */
+export function hasOpenRouterKey(): boolean {
+  return Boolean(process.env.OPENROUTER_API_KEY?.trim());
+}
+
+/**
+ * Resolve the lowest-cost model for background jobs: uses `BUDGET_OPEN_MODEL`
+ * whenever `OPENROUTER_API_KEY` is configured (production), falling back to
+ * `fallback` in local dev/CI where only `ANTHROPIC_API_KEY` is present.
+ */
+export function resolveBudgetModel(fallback: string = MODELS.haiku): string {
+  return hasOpenRouterKey() ? BUDGET_OPEN_MODEL : fallback;
+}
+
 /** Adaptive thinking is supported only on native Claude Sonnet 5.5 and Opus 5.5 (not Haiku 4.5 or OpenRouter). */
 export function supportsAdaptiveThinking(model: string): boolean {
   return /^claude-(sonnet|opus)-5-5/.test(model);

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { CONTENT_MODEL } from "@/lib/ai/client";
-import { meteredCreateFailSoft } from "@/lib/ai/metered";
+import { meteredBudgetFailSoft } from "@/lib/ai/metered";
 import { getCurrentTenant } from "@/lib/db/tenant";
 import {
   listCompetitors,
@@ -171,13 +171,13 @@ export async function competitorThemes(competitorId: number): Promise<string> {
 
   const tenantId = getCurrentTenant().id;
 
-  return meteredCreateFailSoft(
+  return meteredBudgetFailSoft(
     { tenantId, agentKey: AGENT_KEY },
     () => ({
-      model: CONTENT_MODEL,
-      max_tokens: 300,
+      fallbackModel: CONTENT_MODEL,
+      maxTokens: 300,
       system: buildThemesSystemPrompt(),
-      messages: [{ role: "user", content: buildThemesUserPrompt(reviews) }],
+      prompt: buildThemesUserPrompt(reviews),
     }),
     (text) => {
       const themes = parseThemeLines(text);
@@ -415,13 +415,13 @@ export async function landscapeSummary(): Promise<string> {
 
   const tenantId = getCurrentTenant().id;
 
-  return meteredCreateFailSoft(
+  return meteredBudgetFailSoft(
     { tenantId, agentKey: AGENT_KEY },
     () => ({
-      model: CONTENT_MODEL,
-      max_tokens: 400,
+      fallbackModel: CONTENT_MODEL,
+      maxTokens: 400,
       system: buildLandscapeSystemPrompt(digest),
-      messages: [{ role: "user", content: buildLandscapeUserPrompt(digest) }],
+      prompt: buildLandscapeUserPrompt(digest),
     }),
     (text) => (text.length > 0 ? text : buildLandscapeFallback(digest)),
     buildLandscapeFallback(digest),
@@ -504,13 +504,13 @@ export async function adAngle(competitorId: number): Promise<string> {
 
   const tenantId = getCurrentTenant().id;
 
-  return meteredCreateFailSoft(
+  return meteredBudgetFailSoft(
     { tenantId, agentKey: AGENT_KEY },
     () => ({
-      model: CONTENT_MODEL,
-      max_tokens: 200,
+      fallbackModel: CONTENT_MODEL,
+      maxTokens: 200,
       system: buildAdAngleSystemPrompt(),
-      messages: [{ role: "user", content: buildAdAngleUserPrompt(ads) }],
+      prompt: buildAdAngleUserPrompt(ads),
     }),
     (text) => {
       if (text.length === 0) return buildAdAngleFallback(ads);

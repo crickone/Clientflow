@@ -121,6 +121,34 @@ mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
           return fallback;
         }
       },
+      meteredBudgetFailSoft: async (
+        meter: unknown,
+        buildInput: () => { system: string; prompt: string; maxTokens: number; fallbackModel?: string },
+        parseText: (text: string) => unknown,
+        fallback: unknown,
+        logTag: string,
+      ) => {
+        try {
+          const message = (await dispatch(meter, () => {
+            const cfg = buildInput();
+            return {
+              model: cfg.fallbackModel ?? "claude-sonnet-5-5",
+              max_tokens: cfg.maxTokens,
+              system: cfg.system,
+              messages: [{ role: "user", content: cfg.prompt }],
+            };
+          })) as { content: { type: string; text?: string }[] };
+          const text = message.content
+            .filter((b) => b.type === "text")
+            .map((b) => b.text ?? "")
+            .join("\n")
+            .trim();
+          return parseText(text);
+        } catch (err) {
+          console.error(`[${logTag}] fallback:`, err);
+          return fallback;
+        }
+      },
     };
   }
   return realLoad.call(this, request, ...rest);

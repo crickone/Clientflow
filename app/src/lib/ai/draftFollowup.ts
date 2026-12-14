@@ -1,11 +1,10 @@
 import "server-only";
-import type Anthropic from "@anthropic-ai/sdk";
 import type { Lead, LeadMessage } from "@/lib/db/schema";
 import { getCustomerReplyContext } from "@/lib/ai/businessContext";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { CUSTOMER_MESSAGE_RULES, signOffRule } from "@/lib/ai/messageStyle";
 import { MODELS } from "@/lib/ai/client";
-import { meteredCreate } from "@/lib/ai/metered";
+import { meteredBudgetText } from "@/lib/ai/metered";
 import { getLearnedStyleSection } from "@/lib/adonis/editLearning";
 
 /**
@@ -99,45 +98,15 @@ export async function draftFollowup({
   history,
   tenantId,
 }: DraftInput): Promise<DraftResult> {
-  // meteredCreate enforces the monthly AI cap FIRST — before the params thunk
-  // runs, so a capped tenant never burns a token (nor the business-context DB
-  // reads buildSystemPrompt pulls in) even in a misconfigured environment — and
-  // records the "followup"/opus spend after. AiCapError propagates to the caller.
-  const message = await meteredCreate({ tenantId, agentKey: "followup" }, () => ({
-    model: MODELS.sonnet,
-    // A message that goes out under the business's name, so `medium` effort on
-    // Sonnet 5.5 keeps tone crisp at half the cost of Opus for background scans.
-    max_tokens: 4096,
-    thinking: { type: "adaptive" },
-    output_config: { effort: "medium" },
-    system: [
-      {
-        type: "text",
-        text: buildSystemPrompt(),
-        cache_control: { type: "ephemeral" },
-      },
-    ],
-    messages: [
-      {
-        role: "user",
-        content: buildUserPrompt(lead, history),
-      },
-    ],
+  const result = await meteredBudgetText({ tenantId, agentKey: "followup" }, () => ({
+    fallbackModel: MODELS.sonnet,
+    maxTokens: 1024,
+    system: buildSystemPrompt(),
+    prompt: buildUserPrompt(lead, history),
   }));
 
-  const text = message.content
-    .filter((b): b is Anthropic.TextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("\n")
-    .trim();
-
   return {
-    text,
-    usage: {
-      inputTokens: message.usage.input_tokens,
-      outputTokens: message.usage.output_tokens,
-      cacheCreationInputTokens: message.usage.cache_creation_input_tokens ?? 0,
-      cacheReadInputTokens: message.usage.cache_read_input_tokens ?? 0,
-    },
+    text: result.text,
+    usage: result.usage,
   };
 }

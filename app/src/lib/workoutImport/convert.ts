@@ -3,10 +3,8 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 
-import type Anthropic from "@anthropic-ai/sdk";
-
 import { MODELS } from "@/lib/ai/client";
-import { meteredCreate } from "@/lib/ai/metered";
+import { meteredBudgetText } from "@/lib/ai/metered";
 import { AiCapError } from "@/lib/ai/usage";
 import { getCurrentTenant } from "@/lib/db/tenant";
 import { listExercises } from "@/lib/exerciseLibrary";
@@ -33,22 +31,16 @@ const OLD_EXCEL = "That is an old Excel file (.xls). Save it as .xlsx from Excel
 const refusal = (kind: string) => `I can read spreadsheets (.xlsx, .csv) and text files, not ${kind} files yet.`;
 const REFUSE_KINDS: Record<string, string> = { ".pdf": "PDF", ".doc": "Word", ".docx": "Word", ".ppt": "PowerPoint", ".pptx": "PowerPoint" };
 
-/** Sonnet 5.5 through the metered chokepoint (gate, call, meter); text blocks joined, with the stop reason. */
+/** Low-cost routed completion (DeepSeek V4.1 Flash -> Sonnet fallback) through the metered chokepoint. */
 export function meteredWorkoutComplete(tenantId: number): Complete {
   return async ({ system, user, maxTokens }) => {
-    // meteredCreate applies withThinkingHeadroom and the cap gate itself.
-    const message = await meteredCreate({ tenantId, agentKey: AGENT_KEY }, () => ({
-      model: MODELS.sonnet,
-      max_tokens: maxTokens,
+    const res = await meteredBudgetText({ tenantId, agentKey: AGENT_KEY }, () => ({
+      fallbackModel: MODELS.sonnet,
+      maxTokens,
       system,
-      messages: [{ role: "user", content: user }],
+      prompt: user,
     }));
-    const text = message.content
-      .filter((b): b is Anthropic.TextBlock => b.type === "text")
-      .map((b) => b.text)
-      .join("\n");
-    // The stop reason lets the converter tell a cut-off reply from a bad one.
-    return { text, stopReason: message.stop_reason };
+    return { text: res.text, stopReason: res.stopReason };
   };
 }
 

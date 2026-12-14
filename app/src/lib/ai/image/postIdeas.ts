@@ -1,7 +1,7 @@
 import "server-only";
 
 import { CONTENT_MODEL } from "@/lib/ai/client";
-import { meteredCreateFailSoft } from "@/lib/ai/metered";
+import { meteredBudgetText } from "@/lib/ai/metered";
 import { getBusinessContext } from "@/lib/ai/businessContext";
 
 /**
@@ -267,15 +267,10 @@ export async function generatePostIdeas(
   const ask = Math.min(n + OVERDRAW, 12);
   const angles = pickAngles(ask);
 
-  return meteredCreateFailSoft<PostIdea[]>(
-    { tenantId, agentKey: "content" },
-    () => ({
-      model: CONTENT_MODEL,
-      // Several in-depth ideas is a lot of text; 2000 truncated the JSON
-      // mid-array and lost every idea. Room to finish the OVERDRAWN batch,
-      // plus the salvage pass. A ceiling, not a charge — a typical reply is a
-      // fraction of this and is metered on what it actually used.
-      max_tokens: 8000,
+  try {
+    const res = await meteredBudgetText({ tenantId, agentKey: "content" }, () => ({
+      fallbackModel: CONTENT_MODEL,
+      maxTokens: 6000,
       system:
         `${getBusinessContext()}\n\n` +
         "You are proposing social post ideas for this business.\n\n" +
@@ -305,40 +300,33 @@ export async function generatePostIdeas(
         `with exactly ${ask} ideas. "hook" is a single line the operator could use as the ` +
         `post topic. "teaches" is what the reader learns. "basis" is the established ` +
         `principle it rests on. Omit "needsSource" when nothing needs looking up.`,
-      messages: [
-        {
-          role: "user",
-          content:
-            `Give me ${ask} in-depth post ideas, spread across the content pillars.\n\n` +
-            "Write one idea for each of these angles, in order. The angle sets the SHAPE " +
-            "of the post; you choose the subject:\n" +
-            angles.map((a, i) => `${i + 1}. ${a}`).join("\n") +
-            (avoid.length
-              ? "\n\nALREADY PROPOSED — do not suggest any of these again, and do not " +
-                "suggest a rephrasing, a narrower slice or a mirror image of one. If an " +
-                "angle only leads you back to something on this list, take the angle " +
-                "somewhere genuinely new instead:\n" +
-                avoid.map((h) => `- ${h}`).join("\n")
-              : ""),
-        },
-      ],
-    }),
-    (text) => {
-      const parsed = extractIdeaObjects(text)
-        .map((r) => coerce(r))
-        .filter((x): x is PostIdea => x !== null);
-      const kept = dedupeIdeas(parsed, avoid, n);
-      // An empty batch reaches the operator as "No ideas came back" with no
-      // reason; say which step lost them (no reply text, unparseable reply, or
-      // every idea filtered as a repeat of the avoid list).
-      if (kept.length === 0) {
-        console.warn(
-          `[post-ideas] empty batch for tenant ${tenantId}: reply ${text.length} chars, ${parsed.length} parsed, ${avoid.length} hooks to avoid; reply starts: ${JSON.stringify(text.slice(0, 200))}`,
-        );
-      }
-      return kept;
-    },
-    [],
-    "post-ideas",
-  );
+      prompt:
+        `Give me ${ask} in-depth post ideas, spread across the content pillars.\n\n` +
+        "Write one idea for each of these angles, in order. The angle sets the SHAPE " +
+        "of the post; you choose the subject:\n" +
+        angles.map((a, i) => `${i + 1}. ${a}`).join("\n") +
+        (avoid.length
+          ? "\n\nALREADY PROPOSED — do not suggest any of these again, and do not " +
+            "suggest a rephrasing, a narrower slice or a mirror image of one. If an " +
+            "angle only leads you back to something on this list, take the angle " +
+            "somewhere genuinely new instead:\n" +
+            avoid.map((h) => `- ${h}`).join("\n")
+          : ""),
+      validate: (text) => extractIdeaObjects(text).length > 0,
+    }));
+
+    const parsed = extractIdeaObjects(res.text)
+      .map((r) => coerce(r))
+      .filter((x): x is PostIdea => x !== null);
+    const kept = dedupeIdeas(parsed, avoid, n);
+    if (kept.length === 0) {
+      console.warn(
+        `[post-ideas] empty batch for tenant ${tenantId}: reply ${res.text.length} chars, ${parsed.length} parsed, ${avoid.length} hooks to avoid; reply starts: ${JSON.stringify(res.text.slice(0, 200))}`,
+      );
+    }
+    return kept;
+  } catch (err) {
+    console.error("[post-ideas] fallback:", err);
+    return [];
+  }
 }
