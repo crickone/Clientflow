@@ -34,7 +34,7 @@ export async function draftReviewReply(input: {
   comment: string;
 }): Promise<string> {
   const message = await meteredCreate({ tenantId: input.tenantId, agentKey: "inbox" }, () => ({
-    model: MODELS.opus,
+    model: MODELS.sonnet,
     // Public and permanent, so `medium` effort; thinking counts against max_tokens.
     max_tokens: 4096,
     thinking: { type: "adaptive" },

@@ -305,7 +305,11 @@ export function recordCreditSpend(
   if (!Number.isInteger(cents) || cents <= 0) {
     throw new Error("Spend amount must be a positive whole number of cents.");
   }
-  mutateBalance(tenantId, -cents, "send", { campaignId, note: actor });
+  const next = mutateBalance(tenantId, -cents, "send", { campaignId, note: actor });
+  const cfg = getAutoTopup(tenantId);
+  if (cfg.enabled && cfg.amountCents > 0 && next <= cfg.thresholdCents) {
+    void import("@/lib/billing/creditTopup").then((m) => m.triggerAutoTopupIfNeeded(tenantId, "email", next));
+  }
 }
 
 /** A tenant's ledger, newest first. */

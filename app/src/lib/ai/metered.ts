@@ -4,7 +4,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 
 import { getAnthropic } from "./client";
 import { getProvider } from "./providers";
-import { assertAiAllowed, meterAndCharge } from "./usage";
+import { assertAiAllowed, meterAndCharge, meterAndChargeFlat } from "./usage";
 
 /**
  * The ONE metered path for a one-shot (non-streaming) Anthropic call.
@@ -66,6 +66,15 @@ function usageFromMessage(u: Anthropic.Message["usage"]) {
  * swallow (best-effort ones like alt-text) them, the same choice they already
  * made around their inline call.
  */
+function meterWebSearchSurcharge(meter: MeterContext, u: Anthropic.Message["usage"]): void {
+  const serverTool = (u as { server_tool_use?: { web_search_requests?: number } }).server_tool_use;
+  const searches = typeof serverTool?.web_search_requests === "number" ? Math.floor(serverTool.web_search_requests) : 0;
+  // Anthropic web_search_20250305 costs $10 per 1,000 searches (1c per search).
+  if (searches > 0) {
+    meterAndChargeFlat(meter.tenantId, meter.agentKey, "anthropic:web-search", searches);
+  }
+}
+
 export async function meteredCreate(
   meter: MeterContext,
   buildParams: () => Anthropic.MessageCreateParamsNonStreaming,
@@ -77,6 +86,7 @@ export async function meteredCreate(
     console.warn(`[ai] ${params.model} used all ${params.max_tokens} tokens without writing an answer (${meter.agentKey})`);
   }
   meterAndCharge(meter.tenantId, meter.agentKey, params.model, usageFromMessage(message.usage));
+  meterWebSearchSurcharge(meter, message.usage);
   return message;
 }
 
@@ -103,6 +113,7 @@ export async function meteredCreateStreamed(
   const params = buildParams();
   const message = await getAnthropic().messages.stream(params).finalMessage();
   meterAndCharge(meter.tenantId, meter.agentKey, params.model, usageFromMessage(message.usage));
+  meterWebSearchSurcharge(meter, message.usage);
   return message;
 }
 

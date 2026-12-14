@@ -6,7 +6,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { MODELS } from "@/lib/ai/client";
 import { meteredCreate } from "@/lib/ai/metered";
 import { getProvider, type ModelProvider, type NeutralMessage } from "@/lib/ai/providers";
-import { assertAiAllowed, meterAndCharge } from "@/lib/ai/usage";
+import { assertAiAllowed, meterAndCharge, meterAndChargeFlat } from "@/lib/ai/usage";
 
 import { createE2bSandboxFactory } from "./e2bClient";
 import { exportSandboxFile } from "./export";
@@ -269,12 +269,14 @@ export async function runSandboxTask(
   }
 
   let sandbox: SandboxHandle | null = null;
+  let sandboxStartedAt: number | null = null;
   let stagedFiles: StagedFileRecord[] = [];
   const exportedFiles: SandboxExportedFile[] = [];
   let turnsUsed = 0;
 
   try {
     sandbox = await sandboxFactory({ timeoutMs: deadlineMs });
+    sandboxStartedAt = Date.now();
     await sandbox.runCommand("mkdir -p /workspace/out /workspace/work", {
       cwd: "/workspace",
       timeoutMs: 15_000,
@@ -315,6 +317,9 @@ export async function runSandboxTask(
       if (Date.now() > deadlineAt) {
         timedOut = true;
         break;
+      }
+      if (!deps.skipBilling && turn > 0) {
+        assertAiAllowed(input.tenantId);
       }
 
       turnsUsed = turn + 1;
@@ -411,6 +416,15 @@ export async function runSandboxTask(
       error: message,
     };
   } finally {
+    if (!deps.skipBilling && sandboxStartedAt !== null) {
+      const elapsedMs = Math.max(0, Date.now() - sandboxStartedAt);
+      const computeCents = Math.max(1, Math.ceil(elapsedMs / 60_000));
+      try {
+        meterAndChargeFlat(input.tenantId, agentKey, "e2b:sandbox", computeCents);
+      } catch (meterErr) {
+        console.error("[sandbox] failed to record E2B compute usage:", meterErr);
+      }
+    }
     if (sandbox) {
       try {
         await sandbox.kill();

@@ -43,6 +43,7 @@ const PUBLIC_API_PREFIXES = [
   "/api/messages/attachments/public/", // files sent on Instagram, which Meta fetches by URL: signed 15-minute link, verified inside the route handler (the upload route beside it stays staff-only)
   "/api/stripe/webhook", // Stripe Connect events (payments on businesses' accounts) — Stripe-Signature-verified inside the route handler
   "/api/billing/stripe-return", // Stripe SaaS billing capture return — verified directly against Stripe Checkout Session + session_ref inside the route handler
+  "/api/billing/credits/return", // Stripe self-serve credit top-up return — verified directly against Stripe Checkout Session + ref inside the route handler
   "/api/offers/checkout", // landing-page Buy button → Stripe Checkout; signed-token-verified inside the route handler, rate-limited
   "/api/voucher-store/checkout", // the voucher store's Pay button → Stripe Checkout; signed-token-verified inside the route handler, rate-limited
   "/api/outreach/unsubscribe", // public corporate-outreach unsubscribe endpoint — verifies a signed HMAC token (lib/outreach/token.ts) with no session cookie

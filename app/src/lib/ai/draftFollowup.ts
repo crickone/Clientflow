@@ -104,12 +104,9 @@ export async function draftFollowup({
   // reads buildSystemPrompt pulls in) even in a misconfigured environment — and
   // records the "followup"/opus spend after. AiCapError propagates to the caller.
   const message = await meteredCreate({ tenantId, agentKey: "followup" }, () => ({
-    model: MODELS.opus,
-    // A message that goes out under the business's name, so `medium` rather
-    // than `low` -- and stated, because Opus 5.5 defaults to `medium` where
-    // Opus 5 ran at `high`, and a silent default is not a decision. Thinking
-    // counts against max_tokens, which is why the limit is well above the
-    // length of a follow-up.
+    model: MODELS.sonnet,
+    // A message that goes out under the business's name, so `medium` effort on
+    // Sonnet 5.5 keeps tone crisp at half the cost of Opus for background scans.
     max_tokens: 4096,
     thinking: { type: "adaptive" },
     output_config: { effort: "medium" },

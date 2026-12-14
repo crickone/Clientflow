@@ -74,7 +74,18 @@ export function recordVoiceSpend(tenantId: number, cents: number, note?: string 
   if (!Number.isInteger(cents) || cents <= 0) {
     throw new Error("Spend amount must be a positive whole number of cents.");
   }
-  return ledger.mutate(tenantId, -cents, "usage", { note: note ?? null });
+  const next = ledger.mutate(tenantId, -cents, "usage", { note: note ?? null });
+  const cfg = controlSqlite
+    .prepare(
+      "SELECT auto_topup_enabled, auto_topup_threshold_cents, auto_topup_amount_cents FROM voice_credits WHERE tenant_id = ?",
+    )
+    .get(tenantId) as
+    | { auto_topup_enabled: number; auto_topup_threshold_cents: number; auto_topup_amount_cents: number }
+    | undefined;
+  if (cfg?.auto_topup_enabled && cfg.auto_topup_amount_cents > 0 && next <= cfg.auto_topup_threshold_cents) {
+    void import("@/lib/billing/creditTopup").then((m) => m.triggerAutoTopupIfNeeded(tenantId, "voice", next));
+  }
+  return next;
 }
 
 /** Platform-admin kill switch — blocks all voice for a tenant independent of balance (abuse/compliance/a complaint). */

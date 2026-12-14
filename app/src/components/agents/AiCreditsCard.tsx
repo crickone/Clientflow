@@ -1,5 +1,6 @@
 import { Card } from "@/components/ui/Card";
 import type { AiLedgerRow } from "@/lib/ai/creditsLedger";
+import { CreditTopupButtons } from "./CreditTopupButtons";
 
 /**
  * Read-only AI-credits widget on the Agents overview: how much of the free
@@ -57,26 +58,29 @@ export function AiCreditsCard({
         />
       </div>
 
-      <div>
-        <div
-          style={{
-            fontSize: 11,
-            color: "var(--text-tertiary)",
-            textTransform: "uppercase",
-            letterSpacing: "0.05em",
-            marginBottom: 4,
-          }}
-        >
-          Credit balance
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
+        <div>
+          <div
+            style={{
+              fontSize: 11,
+              color: "var(--text-tertiary)",
+              textTransform: "uppercase",
+              letterSpacing: "0.05em",
+              marginBottom: 4,
+            }}
+          >
+            Credit balance
+          </div>
+          <div style={{ fontSize: 22, fontWeight: 600, color: balanceCents < 0 ? NEGATIVE : "var(--text-primary)" }}>
+            {eur(balanceCents)}
+          </div>
         </div>
-        <div style={{ fontSize: 22, fontWeight: 600, color: balanceCents < 0 ? NEGATIVE : "var(--text-primary)" }}>
-          {eur(balanceCents)}
-        </div>
+        <CreditTopupButtons product="ai" returnPath="/agents" />
       </div>
 
       <p style={{ margin: 0, fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
         Your first {eur(freeTrancheCents)} of AI usage each month is free. Beyond that, it draws down prepaid credits
-        {overTranche && balanceCents <= 0 ? ". You have none left. Ask AdonisAgent to add more." : "."}
+        {overTranche && balanceCents <= 0 ? " — top up above to continue immediately (VAT added at checkout)." : " (VAT added at checkout)."}
       </p>
 
       {ledger.length > 0 && (

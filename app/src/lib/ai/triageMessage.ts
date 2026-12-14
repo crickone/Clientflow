@@ -208,15 +208,12 @@ export async function triageMessage(
       .map((t) => t.label);
 
     return {
-      model: MODELS.opus,
-      // Thinking is always on with Opus 5.5 and counts against max_tokens,
+      model: MODELS.sonnet,
+      // Thinking is always on with Sonnet 5.5 and counts against max_tokens,
       // so 1024 -- sized for a bare JSON answer -- could cut the answer off
       // mid-object. 4096 leaves room for both at the effort below.
       max_tokens: 4096,
-      // Classification, so `low`: the guide's starting point for this kind
-      // of call, and the nearest thing to how the forced-tool call ran
-      // before. Set explicitly because Opus 5.5 would otherwise default to
-      // `medium`.
+      // Classification, so `low` keeps triage fast and half the cost of Opus.
       output_config: {
         effort: "low",
         format: { type: "json_schema", schema: TRIAGE_SCHEMA },

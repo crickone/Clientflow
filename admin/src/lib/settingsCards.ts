@@ -14,6 +14,7 @@ export interface PlatformSettings {
   voicePricePerMinuteCents: number;
   voiceIncludedMinutes: number;
   voiceTrialMinutes: number;
+  connectFeeBps?: number;
   provider: string;
 }
 
@@ -33,7 +34,7 @@ export interface SettingsField {
   hint?: string;
 }
 
-export type CardId = "plan" | "email" | "ai" | "voice";
+export type CardId = "plan" | "connect" | "email" | "ai" | "voice";
 
 export interface SettingsCard {
   id: CardId;
@@ -50,6 +51,21 @@ export const SETTINGS_CARDS: SettingsCard[] = [
     fields: [
       { name: "monthlyPrice", key: "monthlyPriceCents", label: "Monthly price (EUR)", kind: "eur" },
       { name: "vatRate", key: "vatRateBp", label: "VAT rate (%)", kind: "pct", max: 100 },
+    ],
+  },
+  {
+    id: "connect",
+    title: "Stripe Connect fee",
+    saveLabel: "Save fee",
+    fields: [
+      {
+        name: "connectFee",
+        key: "connectFeeBps",
+        label: "Platform application fee (%)",
+        kind: "pct",
+        max: 15,
+        hint: "Retained on business Offers, Gift Vouchers and Gym Memberships processed through Stripe Connect (0% = business keeps 100% minus Stripe's fee).",
+      },
     ],
   },
   {
@@ -91,8 +107,9 @@ export function isCardId(v: unknown): v is CardId {
 
 /** What goes in the input: the saved value in the unit the operator types. */
 export function displayValue(field: SettingsField, saved: PlatformSettings): string {
-  const n = saved[field.key];
-  if (!Number.isFinite(n)) return "";
+  const raw = saved[field.key];
+  const n = raw === undefined && field.key === "connectFeeBps" ? 0 : raw;
+  if (typeof n !== "number" || !Number.isFinite(n)) return "";
   return field.kind === "int" ? String(n) : (n / 100).toFixed(2);
 }
 
@@ -133,6 +150,7 @@ export function mergeForSave(
     voicePricePerMinuteCents: current.voicePricePerMinuteCents,
     voiceIncludedMinutes: current.voiceIncludedMinutes,
     voiceTrialMinutes: current.voiceTrialMinutes,
+    connectFeeBps: current.connectFeeBps ?? 0,
     ...patch,
   };
 }

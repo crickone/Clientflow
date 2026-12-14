@@ -38,6 +38,11 @@ export const DEFAULT_AGENT_MODEL: ModelTier = "sonnet";
  */
 export const CONTENT_MODEL: string = MODELS.sonnet;
 
+/** Adaptive thinking is supported only on native Claude Sonnet 5.5 and Opus 5.5 (not Haiku 4.5 or OpenRouter). */
+export function supportsAdaptiveThinking(model: string): boolean {
+  return /^claude-(sonnet|opus)-5-5/.test(model);
+}
+
 /**
  * List price in CENTS per 1,000,000 tokens.
  *
@@ -58,10 +63,10 @@ export const CONTENT_MODEL: string = MODELS.sonnet;
  * safe side of a spend cap; left as is rather than adding a per-model cache
  * rate this table has never carried.
  */
-export const PRICING: Record<string, { inCents: number; outCents: number }> = {
+export const PRICING: Record<string, { inCents: number; outCents: number; cacheReadMult?: number }> = {
   [MODELS.haiku]: { inCents: 100, outCents: 500 },
   [MODELS.sonnet]: { inCents: 200, outCents: 1000 },
-  [MODELS.opus]: { inCents: 400, outCents: 2000 },
+  [MODELS.opus]: { inCents: 400, outCents: 2000, cacheReadMult: 0.05 },
   // Superseded, still answered by the API; priced so an un-migrated agent
   // meters correctly rather than silently at the fallback rate.
   "claude-haiku-4-5-20251001": { inCents: 100, outCents: 500 },
@@ -89,7 +94,7 @@ export const PRICING: Record<string, { inCents: number; outCents: number }> = {
   // (implicit cache reads $0.15/M = 0.05x, conservatively metered at 0.1x by
   // estCostCents like Opus 5.5). Sourced live from openrouter.ai/api/v1/models
   // and Google Gemini Developer API pricing docs on 2026-12-11.
-  "openrouter:google/gemini-4-neon": { inCents: 300, outCents: 1500 },
+  "openrouter:google/gemini-4-neon": { inCents: 300, outCents: 1500, cacheReadMult: 0.05 },
   // Unchanged on 2026-10-01: no newer Gemini Pro is served.
   // OpenRouter Gemini 3.1 Pro Preview (Google's current flagship "Pro" tier
   // — see the matching catalog comment for why it's still "-preview" naming
@@ -159,16 +164,22 @@ export interface Usage {
   outputTokens: number;
   cacheReadTokens?: number;
   cacheCreateTokens?: number;
+  /** Exact provider-billed cost in USD cents when reported (e.g. OpenRouter `usage.cost * 100`). */
+  exactCostCents?: number;
 }
 
-/** Estimated spend in cents. Cache read = 0.1x input; cache write = 1.25x input. */
+/** Estimated spend in cents. Uses exact provider cost when reported; else token table. */
 export function estCostCents(model: string, u: Usage): number {
+  if (typeof u.exactCostCents === "number" && Number.isFinite(u.exactCostCents) && u.exactCostCents >= 0) {
+    return u.exactCostCents;
+  }
   const p = PRICING[model] ?? PRICING[MODELS.sonnet];
+  const cacheReadMult = p.cacheReadMult ?? 0.1;
   const perM = (tokens: number, centsPerM: number) => (tokens / 1_000_000) * centsPerM;
   return (
     perM(u.inputTokens, p.inCents) +
     perM(u.outputTokens, p.outCents) +
-    perM(u.cacheReadTokens ?? 0, p.inCents * 0.1) +
+    perM(u.cacheReadTokens ?? 0, p.inCents * cacheReadMult) +
     perM(u.cacheCreateTokens ?? 0, p.inCents * 1.25)
   );
 }

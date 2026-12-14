@@ -175,8 +175,8 @@ async function* toAsyncIterable<T>(items: T[]): AsyncGenerator<T> {
     assert.equal(result.stopReason, "tool_use", 'finish_reason "tool_calls" -> "tool_use"');
     assert.deepEqual(
       result.usage,
-      { inputTokens: 50, outputTokens: 20, cacheReadTokens: 0, cacheCreateTokens: 0 },
-      "usage maps prompt_tokens/completion_tokens; cache fields are always 0 for OpenRouter",
+      { inputTokens: 50, outputTokens: 20, cacheReadTokens: 0, cacheCreateTokens: 0, exactCostCents: 0.041 },
+      "usage maps prompt_tokens/completion_tokens and exact OpenRouter USD cost in cents",
     );
     assert.deepEqual(
       result.assistantRaw,

@@ -2,7 +2,7 @@ import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
 
 import { getBusinessContext } from "@/lib/ai/businessContext";
-import { CONTENT_MODEL } from "@/lib/ai/client";
+import { CONTENT_MODEL, supportsAdaptiveThinking } from "@/lib/ai/client";
 import { meteredCreate, meteredComplete, type MeterContext } from "@/lib/ai/metered";
 import { draftBlogPost } from "@/lib/ai/draftBlog";
 import { generateCarouselSlides } from "@/lib/ai/generateCarousel";
@@ -215,7 +215,7 @@ async function generateRaw(
   const message = await meteredCreate(meter, () => ({
     model,
     max_tokens: 4096,
-    thinking: { type: "adaptive" },
+    ...(supportsAdaptiveThinking(model) ? { thinking: { type: "adaptive" as const } } : {}),
     system: [
       {
         type: "text",

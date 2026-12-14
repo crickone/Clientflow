@@ -41,6 +41,8 @@ export interface ProviderUsage {
   outputTokens: number;
   cacheReadTokens: number;
   cacheCreateTokens: number;
+  /** Exact provider-billed cost in USD cents when reported (e.g. OpenRouter `usage.cost * 100`). */
+  exactCostCents?: number;
 }
 
 export interface ProviderTurnResult {

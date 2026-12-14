@@ -308,6 +308,10 @@ export async function parseOpenRouterStream(
 
   const promptTokens = usage?.prompt_tokens ?? 0;
   const cachedTokens = Math.min(promptTokens, Math.max(0, usage?.prompt_tokens_details?.cached_tokens ?? 0));
+  const exactCostCents =
+    typeof usage?.cost === "number" && Number.isFinite(usage.cost) && usage.cost >= 0
+      ? usage.cost * 100
+      : undefined;
 
   return {
     text,
@@ -317,6 +321,7 @@ export async function parseOpenRouterStream(
       outputTokens: usage?.completion_tokens ?? 0,
       cacheReadTokens: cachedTokens,
       cacheCreateTokens: 0,
+      ...(exactCostCents !== undefined ? { exactCostCents } : {}),
     },
     stopReason: finishReason === "tool_calls" ? "tool_use" : finishReason === "length" ? "max_tokens" : "end",
     assistantRaw,

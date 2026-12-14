@@ -34,6 +34,7 @@ const SANCTIONED = new Set([
   "src/lib/ai/image/falClient.ts", // falGenerateImage(): the one fal.ai call site (flat-cost images; metered via generatePostImage)
   "src/lib/ai/video/falVideoClient.ts", // falGenerateVideo(): the one fal.ai VIDEO call site (flat-cost clips; metered via generateBroll)
   "src/lib/ai/image/openaiImageClient.ts", // openaiEditImage(): the one OpenAI image-EDIT call site (token-costed; metered via editPostImage)
+  "src/lib/ai/transcribe.ts", // transcribeVideo(): gated + flat-metered fal.ai Scribe v2 / Whisper video transcription chokepoint
 ]);
 
 // Raw-SDK-access signatures that must not appear outside SANCTIONED files.

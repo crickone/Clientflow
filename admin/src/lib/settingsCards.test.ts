@@ -5,7 +5,8 @@ import { SETTINGS_CARDS, displayValue, mergeForSave, parseCard, type PlatformSet
 
 const saved: PlatformSettings = {
   monthlyPriceCents: 24900, vatRateBp: 2300, emailCreditPricePer1000Cents: 150, emailIncludedPerMonth: 5000,
-  aiCreditMarginBp: 3000, voicePricePerMinuteCents: 45, voiceIncludedMinutes: 60, voiceTrialMinutes: 10, provider: "dev",
+  aiCreditMarginBp: 3000, voicePricePerMinuteCents: 45, voiceIncludedMinutes: 60, voiceTrialMinutes: 10,
+  connectFeeBps: 150, provider: "stripe",
 };
 
 // Every saved number belongs to exactly one card, so none is lost.
@@ -27,7 +28,12 @@ const body = mergeForSave(saved, (parseCard("ai", { aiMargin: "35" }) as { patch
 assert.deepEqual(body, {
   monthlyPriceCents: 24900, vatRateBp: 2300, emailCreditPricePer1000Cents: 150, emailIncludedPerMonth: 5000,
   aiCreditMarginBp: 3500, voicePricePerMinuteCents: 45, voiceIncludedMinutes: 60, voiceTrialMinutes: 10,
+  connectFeeBps: 150,
 });
+
+// Connect fee card: percentage → basis points, ceiling 15%.
+assert.deepEqual(parseCard("connect", { connectFee: "1.5" }), { ok: true, patch: { connectFeeBps: 150 } });
+assert.equal(parseCard("connect", { connectFee: "16" }).ok, false);
 
 // Validation.
 assert.equal(parseCard("plan", { monthlyPrice: "-1", vatRate: "23" }).ok, false);

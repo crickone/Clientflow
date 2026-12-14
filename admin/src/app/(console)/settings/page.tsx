@@ -27,7 +27,7 @@ export default async function SettingsPage(
             <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Payment provider</span>
             <div style={{ fontSize: 13.5 }}>{s.provider}</div>
             <p style={{ margin: 0, fontSize: 12, color: "var(--text-tertiary)" }}>
-              CreatePay/Cardstream lands here when credentials arrive.
+              Active SaaS billing gateway configured via PAYMENT_PROVIDER.
             </p>
           </div>
         </div>

@@ -30,6 +30,12 @@ const FEATURES: Record<string, string> = {
   media: "Image descriptions",
   transcribe: "Voice notes",
   meals: "Meal logging",
+  custom_routine: "Scheduled routines",
+  learning: "Style learning",
+  files: "File reading",
+  email_design: "Email designs",
+  "workout-voice": "Voice workouts",
+  "workout-import": "Workout imports",
 };
 
 export function featureOf(agentKey: string): string {

@@ -11,7 +11,7 @@
  */
 import assert from "node:assert/strict";
 
-import { MODELS, PRICING, estCostCents } from "./client";
+import { MODELS, PRICING, estCostCents, supportsAdaptiveThinking } from "./client";
 import { MODEL_CATALOG } from "./modelCatalog";
 
 let passed = 0;
@@ -135,12 +135,12 @@ ok(
 // live from openrouter.ai/api/v1/models on 2026-10-01 (Gemini on
 // 2026-08-09, unchanged since) -- see modelCatalog.ts's per-entry comments.
 {
-  const newModelRates: Record<string, { inCents: number; outCents: number }> = {
+  const newModelRates: Record<string, { inCents: number; outCents: number; cacheReadMult?: number }> = {
     "openrouter:moonshotai/kimi-k2.6": { inCents: 44, outCents: 183 },
     "openrouter:qwen/qwen3.8-flash": { inCents: 15, outCents: 47 },
     "openrouter:z-ai/glm-5.3": { inCents: 24, outCents: 339 },
     "openrouter:openai/gpt-6.1-sol": { inCents: 200, outCents: 1000 },
-    "openrouter:google/gemini-4-neon": { inCents: 300, outCents: 1500 },
+    "openrouter:google/gemini-4-neon": { inCents: 300, outCents: 1500, cacheReadMult: 0.05 },
     "openrouter:google/gemini-3.1-pro-preview": { inCents: 200, outCents: 1200 },
   };
   for (const [id, expected] of Object.entries(newModelRates)) {
@@ -152,6 +152,42 @@ ok(
       expected.inCents + expected.outCents,
     );
   }
+}
+
+// Cache-read 0.05x rate on Opus 5.5 + Gemini 4 Neon, OpenRouter exactCostCents
+// pass-through, and adaptive thinking capability guard.
+{
+  check(
+    "1M cache-read tokens on opus 5.5 costs 20c (0.05x input price)",
+    estCostCents(MODELS.opus, { inputTokens: 0, outputTokens: 0, cacheReadTokens: 1_000_000 }),
+    20,
+  );
+  check(
+    "1M cache-read tokens on gemini-4-neon costs 15c (0.05x input price)",
+    estCostCents("openrouter:google/gemini-4-neon", {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 1_000_000,
+    }),
+    15,
+  );
+  check(
+    "exactCostCents from OpenRouter overrides token-table estimate",
+    estCostCents("openrouter:google/gemini-4-neon", {
+      inputTokens: 1_000_000,
+      outputTokens: 1_000_000,
+      exactCostCents: 42.5,
+    }),
+    42.5,
+  );
+  check("supportsAdaptiveThinking true for opus 5.5", supportsAdaptiveThinking(MODELS.opus), true);
+  check("supportsAdaptiveThinking true for sonnet 5.5", supportsAdaptiveThinking(MODELS.sonnet), true);
+  check("supportsAdaptiveThinking false for haiku 4.5", supportsAdaptiveThinking(MODELS.haiku), false);
+  check(
+    "supportsAdaptiveThinking false for openrouter models",
+    supportsAdaptiveThinking("openrouter:google/gemini-4-neon"),
+    false,
+  );
 }
 
 // MP4 coverage guard: every MODEL_CATALOG id must have a dedicated PRICING

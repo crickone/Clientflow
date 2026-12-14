@@ -7,7 +7,9 @@ import crypto from "node:crypto";
 import OpenAI from "openai";
 
 import { db, schema } from "@/lib/db";
+import { getCurrentTenant } from "@/lib/db/tenant";
 import { getBusinessProfile } from "@/lib/businessProfile";
+import { assertAiAllowed, meterAndChargeFlat } from "@/lib/ai/usage";
 import { extractAudio, probe } from "@/lib/video/ffmpeg";
 import {
   buildTenantKeyterms,
@@ -178,7 +180,31 @@ async function transcribeWithWhisper(
  * studio's business profile & service keyterms for top accuracy on local place
  * names, accents, and therapy terms, with automatic fallback to prompted Whisper.
  */
-export async function transcribeVideo(videoPath: string): Promise<Transcript> {
+/** Estimate transcription cost in whole cents (min 1c): Scribe v2 ~1c/min, Whisper ~0.6c/min. */
+function transcriptionCostCents(durationSeconds: number, rateCentsPerMin: number): number {
+  const mins = Math.max(0, durationSeconds) / 60;
+  return Math.max(1, Math.ceil(mins * rateCentsPerMin));
+}
+
+function resolveAmbientTenantId(explicit?: number): number | null {
+  if (typeof explicit === "number" && Number.isFinite(explicit)) return explicit;
+  try {
+    return getCurrentTenant().id;
+  } catch {
+    return null;
+  }
+}
+
+export async function transcribeVideo(
+  videoPath: string,
+  opts: { tenantId?: number; agentKey?: string } = {},
+): Promise<Transcript> {
+  const tenantId = resolveAmbientTenantId(opts.tenantId);
+  const agentKey = opts.agentKey ?? "video";
+  if (tenantId !== null) {
+    assertAiAllowed(tenantId);
+  }
+
   const tmpDir = fs.mkdtempSync(
     path.join(os.tmpdir(), "renova-transcribe-"),
   );
@@ -200,9 +226,28 @@ export async function transcribeVideo(videoPath: string): Promise<Transcript> {
 
     const keyterms = loadCurrentTenantKeyterms();
     const scribe = await transcribeWithScribeV2(audioPath, durationSeconds, keyterms);
-    if (scribe) return scribe;
+    if (scribe) {
+      if (tenantId !== null) {
+        meterAndChargeFlat(
+          tenantId,
+          agentKey,
+          "fal:elevenlabs-scribe-v2",
+          transcriptionCostCents(scribe.durationSeconds || durationSeconds, 1.0),
+        );
+      }
+      return scribe;
+    }
 
-    return await transcribeWithWhisper(audioPath, keyterms);
+    const whisper = await transcribeWithWhisper(audioPath, keyterms);
+    if (tenantId !== null) {
+      meterAndChargeFlat(
+        tenantId,
+        agentKey,
+        "openai:whisper-1",
+        transcriptionCostCents(whisper.durationSeconds || durationSeconds, 0.6),
+      );
+    }
+    return whisper;
   } finally {
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });

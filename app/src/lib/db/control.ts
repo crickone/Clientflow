@@ -507,6 +507,20 @@ export function ensureControlTables() {
       created_at  INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
 
+    -- Self-serve prepaid credit top-up checkouts (AI, email, voice). Each ref
+    -- transitions pending -> complete atomically once Stripe confirms payment,
+    -- guaranteeing a browser refresh can never double-credit a tenant.
+    CREATE TABLE IF NOT EXISTS credit_topup_sessions (
+      ref         TEXT PRIMARY KEY,
+      tenant_id   INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      product     TEXT NOT NULL CHECK (product IN ('ai','email','voice')),
+      net_cents   INTEGER NOT NULL,
+      gross_cents INTEGER NOT NULL,
+      status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','complete','failed')),
+      gateway_ref TEXT,
+      created_at  INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
+
     -- Per-tenant API keys for server-to-server integrations (Zapier/Make/etc.).
     -- The raw key is shown to the admin ONCE at creation; we persist only its
     -- sha256 hash (key_hash) so a DB leak can't reveal usable keys. key_prefix

@@ -218,7 +218,12 @@ export function recordAiSpend(tenantId: number, cents: number, note?: string | n
   if (!Number.isInteger(cents) || cents <= 0) {
     throw new Error("Spend amount must be a positive whole number of cents.");
   }
-  return mutateBalance(tenantId, -cents, "usage", { note: note ?? null });
+  const next = mutateBalance(tenantId, -cents, "usage", { note: note ?? null });
+  const cfg = getAiAutoTopup(tenantId);
+  if (cfg.enabled && cfg.amountCents > 0 && next <= cfg.thresholdCents) {
+    void import("@/lib/billing/creditTopup").then((m) => m.triggerAutoTopupIfNeeded(tenantId, "ai", next));
+  }
+  return next;
 }
 
 /** A tenant's AI-credit ledger, newest first. */
