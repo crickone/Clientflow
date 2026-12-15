@@ -1,7 +1,15 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { CheckCircle2, Circle, RotateCcw, XCircle } from "lucide-react";
+import { useState, useTransition, type ReactNode } from "react";
+import {
+  CheckCircle2,
+  Circle,
+  MoreHorizontal,
+  RotateCcw,
+  Trash2,
+  UserX,
+  XCircle,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -9,6 +17,13 @@ import {
   DialogTrigger,
   DialogClose,
 } from "@/components/ui/Dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/DropdownMenu";
 import { Button } from "@/components/ui/Button";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { Label, Textarea } from "@/components/ui/Input";
@@ -28,6 +43,8 @@ interface Props {
   packageNames: Map<number, string>;
   /** Package already attached to this booking's payment row, if booked on a package. */
   linkedPackageId?: number | null;
+  /** Optional Reschedule button/dialog rendered inline beside primary actions. */
+  rescheduleSlot?: ReactNode;
 }
 
 export function StatusActions({
@@ -36,6 +53,7 @@ export function StatusActions({
   activePackages,
   packageNames,
   linkedPackageId = null,
+  rescheduleSlot,
 }: Props) {
   const [pending, start] = useTransition();
   const confirm = useConfirm();
@@ -47,7 +65,12 @@ export function StatusActions({
       let res = await updateStatusAction(appointmentId, next);
       // A soft refusal (turnaround into a block-out or past closing, or a full daily limit): staff may put it back anyway.
       if (!res.ok && "canOverride" in res && res.canOverride) {
-        const anyway = await confirm({ title: "Book anyway?", body: res.error, confirmLabel: "Book anyway", cancelLabel: "Go back" });
+        const anyway = await confirm({
+          title: "Book anyway?",
+          body: res.error,
+          confirmLabel: "Book anyway",
+          cancelLabel: "Go back",
+        });
         if (!anyway) return;
         res = await updateStatusAction(appointmentId, next, true);
       }
@@ -60,7 +83,14 @@ export function StatusActions({
   }
 
   async function remove() {
-    if (!(await confirm({ title: `Delete this ${vocab.booking.toLowerCase()}?`, body: "This cannot be undone.", destructive: true }))) return;
+    if (
+      !(await confirm({
+        title: `Delete this ${vocab.booking.toLowerCase()}?`,
+        body: "This cannot be undone.",
+        destructive: true,
+      }))
+    )
+      return;
     start(async () => {
       await deleteAppointmentAction(appointmentId);
     });
@@ -86,9 +116,41 @@ export function StatusActions({
     });
   }
 
+  async function markNoShow() {
+    if (status === "completed") {
+      const ok = await confirm({
+        title: "Mark as no-show?",
+        body: `This will remove the logged session and refund any ${vocab.plan.toLowerCase()} credit used so the ${vocab.member.toLowerCase()} can rebook.`,
+        confirmLabel: "Mark no-show",
+        cancelLabel: "Keep completed",
+      });
+      if (!ok) return;
+    }
+    update("no_show");
+  }
+
+  async function cancelBooking() {
+    const body =
+      status === "completed"
+        ? `This will remove the logged session and refund any ${vocab.plan.toLowerCase()} credit used.`
+        : undefined;
+    if (
+      await confirm({
+        title: `Cancel this ${vocab.booking.toLowerCase()}?`,
+        body,
+        confirmLabel: "Cancel booking",
+        cancelLabel: "Keep",
+      })
+    ) {
+      update("cancelled");
+    }
+  }
+
+  const isActive = status === "scheduled" || status === "confirmed";
+
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-      {status !== "confirmed" && status !== "completed" && (
+    <div style={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+      {status === "scheduled" && (
         <Button
           variant="secondary"
           size="sm"
@@ -99,7 +161,22 @@ export function StatusActions({
           Confirm
         </Button>
       )}
-      {status !== "completed" && (
+
+      {status === "cancelled" && (
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={pending}
+          onClick={() => update("scheduled")}
+        >
+          <RotateCcw size={14} />
+          Restore
+        </Button>
+      )}
+
+      {rescheduleSlot}
+
+      {(isActive || status === "no_show") && (
         <Dialog open={openComplete} onOpenChange={setOpenComplete}>
           <DialogTrigger asChild>
             <Button size="sm" disabled={pending}>
@@ -121,53 +198,7 @@ export function StatusActions({
           </DialogContent>
         </Dialog>
       )}
-      {status !== "no_show" && (
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={pending}
-          onClick={async () => {
-            if (status === "completed") {
-              const ok = await confirm({
-                title: "Mark as no-show?",
-                body: `This will remove the logged session and refund any ${vocab.plan.toLowerCase()} credit used so the ${vocab.member.toLowerCase()} can rebook.`,
-                confirmLabel: "Mark no-show",
-                cancelLabel: "Keep completed",
-              });
-              if (!ok) return;
-            }
-            update("no_show");
-          }}
-        >
-          No-show
-        </Button>
-      )}
-      {status !== "cancelled" && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={pending}
-          onClick={async () => {
-            const body =
-              status === "completed"
-                ? `This will remove the logged session and refund any ${vocab.plan.toLowerCase()} credit used.`
-                : undefined;
-            if (
-              await confirm({
-                title: `Cancel this ${vocab.booking.toLowerCase()}?`,
-                body,
-                confirmLabel: "Cancel booking",
-                cancelLabel: "Keep",
-              })
-            ) {
-              update("cancelled");
-            }
-          }}
-        >
-          <XCircle size={14} />
-          Cancel
-        </Button>
-      )}
+
       {status === "completed" && (
         <Button
           variant="outline"
@@ -179,15 +210,45 @@ export function StatusActions({
           Undo completion
         </Button>
       )}
-      <Button
-        variant="ghost"
-        size="sm"
-        disabled={pending}
-        onClick={remove}
-        style={{ color: "#dc2626" }}
-      >
-        Delete
-      </Button>
+
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            aria-label="More booking actions"
+            style={{ padding: "0 9px" }}
+          >
+            <MoreHorizontal size={15} />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {status === "no_show" && (
+            <DropdownMenuItem onSelect={() => update("confirmed")}>
+              <Circle size={14} />
+              Mark confirmed
+            </DropdownMenuItem>
+          )}
+          {status !== "no_show" && status !== "cancelled" && (
+            <DropdownMenuItem onSelect={markNoShow}>
+              <UserX size={14} />
+              Mark no-show
+            </DropdownMenuItem>
+          )}
+          {status !== "cancelled" && (
+            <DropdownMenuItem onSelect={cancelBooking}>
+              <XCircle size={14} />
+              Cancel {vocab.booking.toLowerCase()}
+            </DropdownMenuItem>
+          )}
+          {status !== "cancelled" && <DropdownMenuSeparator />}
+          <DropdownMenuItem destructive onSelect={remove}>
+            <Trash2 size={14} />
+            Delete {vocab.booking.toLowerCase()}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }
