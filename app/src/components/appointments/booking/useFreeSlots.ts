@@ -22,7 +22,12 @@ export type FreeSlotsState =
   | { status: "error" };
 
 /** The day's start times for this length and these treatments. Idle until both are known. */
-export function useFreeSlots(date: string, durationMinutes: number, therapyIds: number[]): FreeSlotsState {
+export function useFreeSlots(
+  date: string,
+  durationMinutes: number,
+  therapyIds: number[],
+  excludeAppointmentId?: number,
+): FreeSlotsState {
   const [state, setState] = useState<FreeSlotsState>({ status: "idle" });
   const ids = therapyIds.join(",");
 
@@ -34,6 +39,9 @@ export function useFreeSlots(date: string, durationMinutes: number, therapyIds: 
     const ctrl = new AbortController();
     setState({ status: "loading" });
     const qs = new URLSearchParams({ date, duration: String(durationMinutes), therapyIds: ids });
+    if (excludeAppointmentId && excludeAppointmentId > 0) {
+      qs.set("excludeAppointmentId", String(excludeAppointmentId));
+    }
     fetch(`/api/appointments/free-slots?${qs.toString()}`, { signal: ctrl.signal })
       .then((r) => r.json())
       .then((d: FreeSlotsDay | { ok: false }) => setState(d.ok ? { status: "ready", day: d } : { status: "error" }))
@@ -41,7 +49,7 @@ export function useFreeSlots(date: string, durationMinutes: number, therapyIds: 
         if (!ctrl.signal.aborted) setState({ status: "error" });
       });
     return () => ctrl.abort();
-  }, [date, durationMinutes, ids]);
+  }, [date, durationMinutes, ids, excludeAppointmentId]);
 
   return state;
 }

@@ -8,7 +8,11 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { appointments, sessions } from "@/lib/db/schema";
-import { deleteAppointment, transitionAppointmentStatus } from "@/lib/appointments/lifecycle";
+import {
+  deleteAppointment,
+  rescheduleAppointment,
+  transitionAppointmentStatus,
+} from "@/lib/appointments/lifecycle";
 import type { BookingStatus } from "@/lib/appointments/book";
 
 function revalidateAppointmentPaths(id: number, clientId?: number | null) {
@@ -142,6 +146,49 @@ export async function saveSessionNotesAction(input: {
   revalidatePath(`/appointments/${appt.id}`);
   revalidatePath(`/clients/${appt.clientId}`);
   return { ok: true };
+}
+
+const rescheduleSchema = z.object({
+  appointmentId: z.coerce.number().int().positive(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date."),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/, "Pick a valid start time."),
+  override: z.boolean().optional(),
+});
+
+export async function rescheduleAppointmentAction(input: {
+  appointmentId: number;
+  date: string;
+  startTime: string;
+  override?: boolean;
+}): Promise<
+  | { ok: true; date: string; startTime: string; endTime: string }
+  | { ok: false; error: string; canOverride?: true }
+> {
+  await requireUser();
+  const parsed = rescheduleSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid date or time." };
+  }
+
+  const res = await rescheduleAppointment({
+    appointmentId: parsed.data.appointmentId,
+    date: parsed.data.date,
+    startTime: parsed.data.startTime,
+    override: parsed.data.override === true,
+  });
+  if (!res.ok) {
+    return res.canOverride
+      ? { ok: false, error: res.error, canOverride: true }
+      : { ok: false, error: res.error };
+  }
+
+  revalidateAppointmentPaths(res.appointment.id, res.appointment.clientId);
+  return {
+    ok: true,
+    date: res.appointment.date,
+    startTime: res.appointment.startTime,
+    endTime: res.endTime,
+  };
 }
 
 export async function deleteAppointmentAction(id: number) {

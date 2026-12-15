@@ -6,7 +6,15 @@ import { Card, CardLabel } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { StatusActions } from "@/components/appointments/StatusActions";
+import { RescheduleDialog } from "@/components/appointments/RescheduleDialog";
 import { AppointmentNotesCard } from "@/components/appointments/AppointmentNotesCard";
+import { appointmentDurationMinutes } from "@/lib/appointments/lifecycle";
+import { dublinDay } from "@/lib/cashModel";
+import { dayWindow } from "@/lib/schedule";
+import { blockOutsForDate } from "@/lib/scheduling/bookingRulesRepo";
+import { parseBlockTherapyIds } from "@/lib/scheduling/blockOutsModel";
+import { STRIP_DAYS, dayStrip, stripStart } from "@/lib/booking/slotModel";
+import { blocksCoverDay } from "@/lib/scheduling/bookingRules";
 import {
   getAppointment,
   getTherapyMap,
@@ -75,6 +83,19 @@ export default async function AppointmentDetail(
     ]),
   );
 
+  const canReschedule = appt.status !== "cancelled" && appt.status !== "completed";
+  const durationMinutes = appointmentDurationMinutes(appt.startTime, appt.endTime);
+  const dublinToday = dublinDay(Date.now());
+  const rescheduleStrip = canReschedule
+    ? dayStrip(stripStart(dublinToday, appt.date, STRIP_DAYS), STRIP_DAYS, (d) => {
+        const win = dayWindow(d);
+        const wholeClinicBlocks = blockOutsForDate(d).filter(
+          (b) => parseBlockTherapyIds(b.therapyIds).length === 0,
+        );
+        return win.closed || blocksCoverDay(win.open, win.close, wholeClinicBlocks);
+      })
+    : [];
+
   return (
     <div className="app-page">
       <PageHeader
@@ -82,6 +103,20 @@ export default async function AppointmentDetail(
         eyebrow={`${vocab.booking} #${appt.id}`}
         title={`${formatDate(appt.date)}`}
         subtitle={`${formatTime(appt.startTime)} — ${formatTime(appt.endTime)}`}
+        actions={
+          canReschedule ? (
+            <RescheduleDialog
+              appointmentId={appt.id}
+              currentDate={appt.date}
+              currentStartTime={appt.startTime}
+              currentEndTime={appt.endTime}
+              durationMinutes={durationMinutes}
+              therapyIds={therapyIds}
+              clientName={client ? `${client.firstName} ${client.lastName}`.trim() : null}
+              strip={rescheduleStrip}
+            />
+          ) : undefined
+        }
       />
 
       <div

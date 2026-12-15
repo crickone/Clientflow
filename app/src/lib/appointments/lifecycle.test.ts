@@ -213,7 +213,7 @@ async function main() {
       deleteAppointment(pkgBook2.id);
       assert.equal(db.select().from(schema.packages).where(eq(schema.packages.id, pkg.id)).get()!.sessionsUsed, 0, "deleting completed appt refunds package credit");
 
-      // 7. Rescheduling moves active booking and refuses completed/cancelled bookings
+      // 7. Rescheduling moves active booking (including overlapping same-day shifts), restores no_show -> scheduled, and refuses completed/cancelled
       const moved = await rescheduleAppointment({ appointmentId: unpaid.id, date: date2, startTime: "14:00" });
       assert.equal(moved.ok, true);
       if (moved.ok) {
@@ -221,6 +221,17 @@ async function main() {
         assert.equal(moved.appointment.startTime, "14:00");
         assert.equal(moved.endTime, "14:30");
       }
+      const shifted = await rescheduleAppointment({ appointmentId: unpaid.id, date: date2, startTime: "14:15" });
+      assert.equal(shifted.ok, true, "same-day overlapping shift excludes the booking itself");
+      if (shifted.ok) assert.equal(shifted.endTime, "14:45");
+
+      await transitionAppointmentStatus({ appointmentId: unpaid.id, status: "no_show" });
+      const reopenedMove = await rescheduleAppointment({ appointmentId: unpaid.id, date: date2, startTime: "15:00" });
+      assert.equal(reopenedMove.ok, true);
+      if (reopenedMove.ok) {
+        assert.equal(reopenedMove.appointment.status, "scheduled", "rescheduling a no_show restores status to scheduled");
+      }
+
       const badMove = await rescheduleAppointment({ appointmentId: pkgBook.id, date: date2, startTime: "15:00" });
       assert.equal(badMove.ok, false, "cannot reschedule cancelled appointment");
     });

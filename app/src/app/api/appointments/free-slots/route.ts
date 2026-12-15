@@ -37,6 +37,9 @@ export async function GET(req: NextRequest) {
     .split(",")
     .map((s) => Number(s.trim()))
     .filter((n) => Number.isInteger(n) && n > 0);
+  const excludeRaw = Number(sp.get("excludeAppointmentId") ?? "");
+  const excludeAppointmentId =
+    Number.isInteger(excludeRaw) && excludeRaw > 0 ? excludeRaw : undefined;
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return NextResponse.json({ ok: false, error: "Give the date as YYYY-MM-DD." }, { status: 400 });
@@ -46,7 +49,7 @@ export async function GET(req: NextRequest) {
   }
 
   const plan = dayPlan(date);
-  const day = offer(plan, { therapyIds, durationMinutes: duration });
+  const day = offer(plan, { therapyIds, durationMinutes: duration, excludeAppointmentId });
   const slots = day.times.map((t) => {
     if (t.free) return { time: t.time, free: true };
     // A soft refusal (turnaround into a block-out or past closing, or a full

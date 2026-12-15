@@ -246,8 +246,17 @@ export async function rescheduleAppointment(
 
   const endTime = addMinutesToHm(input.startTime, dur);
   const now = new Date();
+  const reopenFromNoShow = appt.status === "no_show";
   db.update(appointments)
-    .set({ date: input.date, startTime: input.startTime, endTime, updatedAt: now })
+    .set({
+      date: input.date,
+      startTime: input.startTime,
+      endTime,
+      updatedAt: now,
+      ...(reopenFromNoShow
+        ? { status: "scheduled" as const, ...appointmentStatusDates("no_show", "scheduled", now) }
+        : {}),
+    })
     .where(eq(appointments.id, appt.id))
     .run();
 
