@@ -24,7 +24,7 @@ import {
   resolveClientStanding,
   resolveMembershipUsage,
 } from "@/lib/memberships/standing";
-import { listClientGymPackages, type ClientGymPackageView } from "@/lib/sessionPackages";
+import { listClientGymPackages } from "@/lib/sessionPackages";
 import { listMemberUpcomingClasses } from "@/lib/clientapp/memberBooking";
 import {
   clientBookingEligibility,
@@ -128,7 +128,7 @@ export function clientMembership(clientId: number): ClientMembershipInfo | null 
 
 export interface MemberBookingStanding {
   membership: ClientMembershipInfo | null;
-  activePackages: ClientGymPackageView[];
+  activePackages: ReturnType<typeof listClientGymPackages>;
   canBook: boolean;
   frozenBlocked: boolean;
   /** Null when unlimited; non-negative integer when credit-capped. */

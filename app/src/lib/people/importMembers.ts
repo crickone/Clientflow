@@ -2,7 +2,9 @@ import "server-only";
 
 import { eq } from "drizzle-orm";
 
-import { saveEntityCustomFields, type CustomFieldInput } from "@/lib/customFields/store";
+import { saveEntityCustomFields } from "@/lib/customFields/store";
+
+type CustomFieldEntry = Parameters<typeof saveEntityCustomFields>[2][number];
 import { db } from "@/lib/db";
 import { membershipPlans } from "@/lib/db/schema";
 import { MAX_IMPORT_ROWS, dedupeKey } from "@/lib/memberImport";
@@ -41,7 +43,7 @@ export interface MemberImportRow {
   membershipPlan: string | null;
   /** Whether the membership in the source export is currently active (default true). */
   membershipActive?: boolean;
-  customFields?: CustomFieldInput[];
+  customFields?: CustomFieldEntry[];
 }
 
 export interface ImportMembersOptions {

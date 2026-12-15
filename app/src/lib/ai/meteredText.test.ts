@@ -26,7 +26,7 @@ function makeAnthropicMessage(
       server_tool_use: null,
       service_tier: null,
     },
-  };
+  } as unknown as Anthropic.Message;
 }
 
 (async () => {
@@ -37,7 +37,7 @@ function makeAnthropicMessage(
     let thunkRan = false;
     const deps: MeteredTextDeps = {
       assertAllowed: () => {
-        throw new AiCapError(999, 2500, 2500);
+        throw new AiCapError("Monthly AI allowance reached");
       },
       charge: () => {
         throw new Error("charge must not run when blocked");
@@ -67,8 +67,8 @@ function makeAnthropicMessage(
       getProvider: () => ({
         streamTurn: async (req) => ({
           text: `  reply from ${req.model}  `,
-          toolUses: [],
-          stopReason: "end_turn",
+          toolCalls: [],
+          stopReason: "end",
           usage: { inputTokens: 321, outputTokens: 89, cacheReadTokens: 12, cacheCreateTokens: 0 },
         }),
       }),
@@ -153,9 +153,9 @@ function makeAnthropicMessage(
       getProvider: () => ({
         streamTurn: async () => ({
           text: "not valid json",
-          toolUses: [],
-          stopReason: "end_turn",
-          usage: { inputTokens: 50, outputTokens: 10 },
+          toolCalls: [],
+          stopReason: "end",
+          usage: { inputTokens: 50, outputTokens: 10, cacheReadTokens: 0, cacheCreateTokens: 0 },
         }),
       }),
       createAnthropic: async () => makeAnthropicMessage('{"ok":true}'),

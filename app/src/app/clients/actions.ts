@@ -138,7 +138,7 @@ export async function createClientAction(
   const sendInvitePresent = formData.get("sendAppInvitePresent") === "1";
   const wantsInvite = !sendInvitePresent || formData.get("sendAppInvite") === "on";
   if (wantsInvite && v.email) {
-    await maybeSendNewMemberAppInvite(tenantId, id, v.email);
+    await maybeAutoInviteNewClient({ tenantId, clientId: id, email: v.email });
   }
 
   await fireTrigger("new_client_created", id);
