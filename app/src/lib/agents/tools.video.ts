@@ -91,7 +91,7 @@ export const VIDEO_TOOLS: ToolDefinition[] = [
   defineTool({
     name: "create_video_project",
     description:
-      "Create a new Content Studio video project from a video already in the studio's Media Library (either by libraryAssetId from a chat attachment like [Attached to the library: ... — video #id] or by libraryFilename from list_video_library_clips). Automatically runs ElevenLabs Scribe v2 transcription, auto-matches studio B-roll from library folders (unless specific brollFilenames/brollFolder are supplied or autoPickLibraryBroll is false), vision analysis, and AI cut planning in the background.",
+      "Create a new Content Studio video project from a SPOKEN / talking-to-camera video in the Media Library (either by libraryAssetId from a chat attachment or libraryFilename from list_video_library_clips). Automatically transcribes speech, matches studio B-roll from library folders, and plans cuts in the background. Do NOT use this for silent B-roll-only reels (use run_sandbox_task with sourceFolder instead, as transcription requires spoken audio).",
     inputSchema: {
       type: "object",
       properties: {
@@ -356,15 +356,25 @@ async function listVideoLibraryClipsTool(
 
     const byFolder = new Map<
       string,
-      Array<{ filename: string; label: string; durationSeconds: number | null }>
+      Array<{
+        assetId: number | null;
+        filename: string;
+        label: string;
+        durationSeconds: number | null;
+        width: number | null;
+        height: number | null;
+      }>
     >();
     for (const c of filtered) {
       const key = c.category || "Unfiled";
       const list = byFolder.get(key) ?? [];
       list.push({
+        assetId: c.assetId ?? null,
         filename: c.filename,
         label: c.label,
         durationSeconds: c.durationSeconds,
+        width: c.width,
+        height: c.height,
       });
       byFolder.set(key, list);
     }
@@ -372,7 +382,7 @@ async function listVideoLibraryClipsTool(
     const folders = [...byFolder.entries()].map(([folder, items]) => ({
       folder,
       clipCount: items.length,
-      sampleClips: items.slice(0, 12),
+      sampleClips: items.slice(0, 20),
     }));
 
     return {
@@ -470,13 +480,14 @@ async function createVideoProjectTool(
     return {
       text: JSON.stringify({
         ok: true,
+        result: `Started video project "${project.name}"${explicitBroll.length > 0 ? ` with ${explicitBroll.length} B-roll clips` : ""} — transcribing and planning cuts now.`,
         projectId: project.id,
         name: project.name,
         status: "transcribing",
         attachedBrollCount: explicitBroll.length,
         autoMatchLibraryBroll: explicitBroll.length === 0 && autoPickLibraryBroll,
         editorUrl: projectUrl(project.id),
-        note: "ElevenLabs Scribe v2 transcription, B-roll matching, and AI cut planning are running in the background (~30-60s). Call get_video_project to check progress.",
+        note: "Transcription, B-roll matching, and cut planning are running in the background (~30-60s). Call get_video_project to check progress.",
       }),
     };
   });
@@ -553,6 +564,7 @@ async function editVideoProjectTool(
     return {
       text: JSON.stringify({
         ok: true,
+        result: result.summary || `Updated video project #${projectId}.`,
         projectId,
         summary: result.summary,
         appliedChanges: result.appliedChanges,
@@ -599,10 +611,11 @@ async function replanVideoProjectTool(
       return {
         text: JSON.stringify({
           ok: true,
+          result: `Re-transcribing and re-planning video project #${projectId}.`,
           projectId,
           status: "transcribing",
           editorUrl: projectUrl(projectId),
-          note: "Re-transcribing with ElevenLabs Scribe v2 + tenant keyterms and re-planning B-roll in the background (~30-60s).",
+          note: "Re-transcribing and re-planning B-roll in the background (~30-60s).",
         }),
       };
     }
@@ -611,7 +624,7 @@ async function replanVideoProjectTool(
     if (!check.ok) {
       const error =
         !project.transcriptJson && check.status === 400
-          ? "Project has no transcript yet. Call replan_video_project with retranscribe: true."
+          ? "This clip has no spoken transcript yet — re-transcribe if it has speech, or use a motion-graphics B-roll reel instead."
           : check.error;
       return { text: JSON.stringify({ error }) };
     }
@@ -620,11 +633,12 @@ async function replanVideoProjectTool(
     return {
       text: JSON.stringify({
         ok: true,
+        result: `Re-planning B-roll and cuts for video project #${projectId}.`,
         projectId,
         status: "planning",
         autoStoryCut: autoStoryCut ?? false,
         editorUrl: projectUrl(projectId),
-        note: "AI B-roll matching and cut planning are running in the background (~20-45s). Call get_video_project to inspect the finished plan.",
+        note: "B-roll matching and cut planning are running in the background (~20-45s). Call get_video_project to inspect the finished plan.",
       }),
     };
   });
@@ -653,6 +667,7 @@ async function renderVideoProjectTool(
     return {
       text: JSON.stringify({
         ok: true,
+        result: `Started rendering "${project.name}" — your finished MP4 will be ready shortly.`,
         projectId,
         status: "rendering",
         editorUrl: projectUrl(projectId),

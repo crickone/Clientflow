@@ -201,6 +201,41 @@ const requireLocal = createRequire(import.meta.url);
     assert.equal(failOutcome.ok, false);
     assert.ok(failOutcome.error?.includes("Unexpected extra provider turn"));
     assert.equal(failingSbx.getKilled(), 1, "sandbox.kill() MUST run even on exception");
+
+    // 4. Exhausting maxTurns mid-tool-loop with 0 exported files returns ok:false (never a mid-thought false success)
+    const capSbx = makeFakeSandbox();
+    const endlessToolProvider = makeSequenceProvider([
+      {
+        text: "Panel 3 contrast looks weak, checking again.",
+        toolCalls: [{ id: "c1", name: "sandbox_list_files", input: { path: "/workspace" } }],
+        stopReason: "tool_use",
+        usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0, cacheCreateTokens: 0 },
+      },
+      {
+        text: "Still checking panel 3.",
+        toolCalls: [{ id: "c2", name: "sandbox_list_files", input: { path: "/workspace" } }],
+        stopReason: "tool_use",
+        usage: { inputTokens: 120, outputTokens: 20, cacheReadTokens: 0, cacheCreateTokens: 0 },
+      },
+    ]);
+    const capOutcome = await runSandboxTask(
+      {
+        tenantId,
+        model: "claude-sonnet-5-5",
+        title: "Stuck QA Video",
+        goal: "Build a reel",
+      },
+      {
+        sandboxFactory: async () => capSbx.handle,
+        provider: endlessToolProvider,
+        maxTurns: 2,
+        skipBilling: true,
+      },
+    );
+    assert.equal(capOutcome.ok, false, "exhausting maxTurns with 0 exports must fail honestly");
+    assert.ok(capOutcome.error?.includes("2-step limit"));
+    assert.equal(capOutcome.exportedFiles.length, 0);
+    assert.equal(capSbx.getKilled(), 1);
   });
 
   console.log("sandbox runner tests passed");

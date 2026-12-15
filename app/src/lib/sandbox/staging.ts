@@ -12,7 +12,13 @@ import {
   getVenueType,
 } from "@/lib/settings";
 import { resolveLogoPathForTenant } from "@/lib/branding";
-import { resolveOwnedLibraryFile } from "@/lib/image/library";
+import {
+  buildFolderPathMap,
+  libraryFilePath,
+  listLibraryAssets,
+  resolveOwnedLibraryFile,
+} from "@/lib/image/library";
+import { parseClipCategory } from "@/lib/video/brollLibrary";
 import { getAssets, getProject, uploadDir } from "@/lib/video/projects";
 import { filterReadyAssets } from "@/lib/video/readyAssets";
 
@@ -25,6 +31,10 @@ export const MAX_STAGED_TOTAL_BYTES = 500 * 1024 * 1024; // 500 MB
 export interface StageWorkspaceArgs {
   tenantId: number;
   libraryAssetIds?: number[];
+  /** Optional Media Library folder/category substring (e.g. "Infrared", "HBOT") to stage matching clips automatically. */
+  sourceFolder?: string;
+  /** Optional explicit Media Library filenames to stage. */
+  libraryFilenames?: string[];
   projectId?: number;
 }
 
@@ -83,25 +93,32 @@ export async function stageTenantWorkspace(
       diskPath: string;
       label: string | null;
     }> = [];
-    for (const id of uniqueLibraryIds) {
-      const owned = resolveOwnedLibraryFile({ id }, { requireDisk: false });
+    const addedIds = new Set<number>();
+
+    const tryAddOwned = (
+      owned: ReturnType<typeof resolveOwnedLibraryFile>,
+      missingLabel: string,
+    ) => {
+      if (libraryItems.length >= MAX_STAGED_ASSETS) return;
       if (!owned) {
-        warnings.push(`Library asset #${id} was not found for this business and was skipped.`);
-        continue;
+        warnings.push(`${missingLabel} was not found for this business and was skipped.`);
+        return;
       }
+      if (addedIds.has(owned.asset.id)) return;
       if (!owned.existsOnDisk) {
-        warnings.push(`Library asset #${id} (${owned.asset.originalName}) is missing on disk and was skipped.`);
-        continue;
+        warnings.push(`Library asset #${owned.asset.id} (${owned.asset.originalName}) is missing on disk and was skipped.`);
+        return;
       }
       try {
         if (!fs.statSync(owned.filePath).isFile()) {
-          warnings.push(`Library asset #${id} (${owned.asset.originalName}) is not a readable file and was skipped.`);
-          continue;
+          warnings.push(`Library asset #${owned.asset.id} (${owned.asset.originalName}) is not a readable file and was skipped.`);
+          return;
         }
       } catch {
-        warnings.push(`Library asset #${id} (${owned.asset.originalName}) is missing on disk and was skipped.`);
-        continue;
+        warnings.push(`Library asset #${owned.asset.id} (${owned.asset.originalName}) is missing on disk and was skipped.`);
+        return;
       }
+      addedIds.add(owned.asset.id);
       libraryItems.push({
         id: owned.asset.id,
         originalName: owned.asset.originalName,
@@ -109,6 +126,70 @@ export async function stageTenantWorkspace(
         diskPath: owned.filePath,
         label: owned.asset.label,
       });
+    };
+
+    for (const id of uniqueLibraryIds) {
+      tryAddOwned(resolveOwnedLibraryFile({ id }, { requireDisk: false }), `Library asset #${id}`);
+    }
+
+    // Stage explicitly named library files (from list_video_library_clips)
+    for (const rawName of args.libraryFilenames ?? []) {
+      if (libraryItems.length >= MAX_STAGED_ASSETS) break;
+      const safeName = path.basename(String(rawName ?? "").trim());
+      if (!safeName) continue;
+      tryAddOwned(
+        resolveOwnedLibraryFile({ filename: safeName }, { requireDisk: false }),
+        `Library file "${safeName}"`,
+      );
+    }
+
+    // Stage matching video/image clips from a named Media Library folder (e.g. "Infrared", "B-roll / HBOT")
+    const folderQuery = (args.sourceFolder ?? "").trim().toLowerCase();
+    if (folderQuery && libraryItems.length < MAX_STAGED_ASSETS) {
+      const folderPaths = buildFolderPathMap();
+      const allAssets = listLibraryAssets();
+      const matched = allAssets
+        .filter((a) => {
+          if (addedIds.has(a.id)) return false;
+          if (a.kind !== "video" && a.kind !== "image") return false;
+          const folderPath = (a.folderId != null ? folderPaths.get(a.folderId) ?? "" : "").toLowerCase();
+          const label = (a.label ?? a.originalName ?? "").toLowerCase();
+          const cat = (parseClipCategory(a.label ?? "") ?? "").toLowerCase();
+          return (
+            folderPath.includes(folderQuery) ||
+            cat.includes(folderQuery) ||
+            label.includes(folderQuery)
+          );
+        })
+        .sort((a, b) => {
+          // Prefer video clips first when building reels, then natural numeric label order
+          if (a.kind !== b.kind) return a.kind === "video" ? -1 : 1;
+          const la = a.label?.trim() || a.originalName;
+          const lb = b.label?.trim() || b.originalName;
+          return la.localeCompare(lb, undefined, { numeric: true });
+        });
+
+      if (matched.length === 0) {
+        warnings.push(`No Media Library clips matched folder "${args.sourceFolder}".`);
+      }
+
+      for (const a of matched) {
+        if (libraryItems.length >= MAX_STAGED_ASSETS) break;
+        const full = libraryFilePath(a.filename);
+        try {
+          if (!fs.statSync(full).isFile()) continue;
+        } catch {
+          continue;
+        }
+        addedIds.add(a.id);
+        libraryItems.push({
+          id: a.id,
+          originalName: a.originalName,
+          mimeType: a.mimeType,
+          diskPath: full,
+          label: a.label,
+        });
+      }
     }
 
     let projectBundle: {
@@ -236,7 +317,9 @@ export async function stageTenantWorkspace(
       );
       continue;
     }
-    const safeName = sanitizeBasename(item.originalName, `asset-${item.id}.bin`);
+    const ext = path.extname(item.originalName) || path.extname(item.diskPath) || ".bin";
+    const baseLabel = item.label?.trim() ? `${item.label.trim()}${ext}` : item.originalName;
+    const safeName = sanitizeBasename(baseLabel, `asset-${item.id}${ext}`);
     const dest = `/workspace/input/${item.id}-${safeName}`;
     const bytes = fs.readFileSync(item.diskPath);
     await sandbox.writeFileBytes(dest, bytes);
@@ -244,6 +327,7 @@ export async function stageTenantWorkspace(
     stagedFiles.push({
       sandboxPath: dest,
       originalName: item.originalName,
+      label: item.label,
       source: "library",
       mimeType: item.mimeType,
       sizeBytes: bytes.byteLength,

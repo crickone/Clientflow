@@ -22,8 +22,8 @@ import type {
   StagedFileRecord,
 } from "./types";
 
-const DEFAULT_MAX_TURNS = 25;
-const DEFAULT_DEADLINE_MS = 10 * 60 * 1000; // 10 minutes
+const DEFAULT_MAX_TURNS = 45;
+const DEFAULT_DEADLINE_MS = 12 * 60 * 1000; // 12 minutes
 const DEFAULT_CMD_TIMEOUT_SEC = 120;
 const MIN_CMD_TIMEOUT_SEC = 5;
 const MAX_CMD_TIMEOUT_SEC = 300;
@@ -230,14 +230,15 @@ function buildInnerSystemPrompt(input: SandboxTaskInput, staged: StagedFileRecor
     skillList,
     "",
     "Strict engineering & quality rules:",
-    "1. Read /workspace/brand/brand.json and /workspace/input/MANIFEST.json first when branding or staged media matters.",
+    "1. Brand details and staged files are listed in the initial prompt (and also saved in /workspace/brand/brand.json and /workspace/input/MANIFEST.json) — do NOT waste turns re-reading them unless you need extra fields.",
     skillHints.length > 0
-      ? `2. Read these requested skills FIRST before building: ${skillHints.map((s) => `/skills/${s}/SKILL.md`).join(", ")}.`
+      ? `2. Read these requested skills FIRST before building: ${skillHints.map((s) => `/skills/${s}/SKILL.md`).join(", ")} (batch reads in parallel in a single turn).`
       : "2. If a task involves HyperFrames, Remotion, FFmpeg, or video analysis, read the matching /skills/<name>/SKILL.md first.",
-    "3. For HyperFrames videos, run `node /skills/hyperframes/scripts/plugin-cli.mjs check --json` (or `hyperframes check --json`) and fix all errors before rendering. For visual deliverables (videos, reels, thumbnails, Playwright captures, charts), extract 2-3 representative frames/screenshots and inspect them with sandbox_inspect_image before exporting.",
-    "4. Never invent prices, medical claims, cures, or fake testimonials. Use real brand identity and real staged assets.",
-    "5. Always call sandbox_export_file for every deliverable you want the operator to receive. Anything left only in /workspace is deleted when the microVM shuts down.",
-    "6. Keep your final summary concise and factual: list exported filenames, key metrics (resolution, duration, file size), and any caveats.",
+    "3. Be turn-efficient: probe all staged clips in ONE bash command, write complete files cleanly, and for visual QA stitch 3–4 key frames (hook, middle, end card) into ONE contact-sheet PNG and call sandbox_inspect_image ONCE (fix any real contrast/clipping defect, re-verify once if needed, then export — never loop endlessly on minor tweaks).",
+    "4. For HyperFrames videos, run `node /skills/hyperframes/scripts/plugin-cli.mjs check --json` (or `hyperframes check --json`) and fix all errors before rendering.",
+    "5. Never invent prices, medical claims, cures, or fake testimonials. Use real brand identity and real staged assets.",
+    "6. MANDATORY: Always call sandbox_export_file for every finished deliverable (e.g. /workspace/out/reel.mp4) BEFORE ending. Anything left only in /workspace is deleted when the microVM shuts down.",
+    "7. Keep your final summary concise, plain-English, and factual (no internal /workspace paths or technical jargon): describe what was built, resolution/duration, and any caveats.",
     "",
     `Staged files count: ${staged.length}.`,
   ].join("\n");
@@ -285,12 +286,31 @@ export async function runSandboxTask(
     const staged = await stageFn(sandbox, {
       tenantId: input.tenantId,
       libraryAssetIds: input.libraryAssetIds,
+      sourceFolder: input.sourceFolder,
+      libraryFilenames: input.libraryFilenames,
       projectId: input.projectId,
     });
     stagedFiles = staged.stagedFiles;
 
     const provider = deps.provider ?? getProvider(input.model);
     const system = buildInnerSystemPrompt(input, stagedFiles);
+    const stagedList = stagedFiles
+      .filter((f) => f.source !== "brand")
+      .map(
+        (f) =>
+          `- ${f.sandboxPath} (${f.label || f.originalName}, ${(f.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`,
+      )
+      .join("\n");
+    const brandBlock = [
+      "Staged brand summary (full details in /workspace/brand/brand.json):",
+      `- Business: ${staged.brandSummary.businessName}`,
+      `- Colours: background ${staged.brandSummary.bg}, accent ${staged.brandSummary.accent}`,
+      `- Fonts: heading ${staged.brandSummary.headingFont}, body ${staged.brandSummary.bodyFont}`,
+      `- Logo: ${staged.brandSummary.logoSandboxPath ?? "(none)"}`,
+    ].join("\n");
+    const mediaBlock = stagedList
+      ? `Staged media files (ready to use immediately):\n${stagedList}`
+      : "Staged media files: none.";
     const warningBlock =
       staged.warnings.length > 0
         ? `\n\nStaging notes:\n${staged.warnings.map((w) => `- ${w}`).join("\n")}`
@@ -299,6 +319,10 @@ export async function runSandboxTask(
       `Task: ${input.title}`,
       "",
       input.goal,
+      "",
+      brandBlock,
+      "",
+      mediaBlock,
       warningBlock,
     ]
       .join("\n")
@@ -308,6 +332,7 @@ export async function runSandboxTask(
     const deadlineAt = Date.now() + deadlineMs;
     let finalText = "";
     let timedOut = false;
+    let endedNaturally = false;
 
     for (let turn = 0; turn < maxTurns; turn++) {
       if (deps.signal?.aborted) {
@@ -346,6 +371,7 @@ export async function runSandboxTask(
       }
 
       if (r.stopReason !== "tool_use" || r.toolCalls.length === 0) {
+        endedNaturally = true;
         break;
       }
 
@@ -371,6 +397,17 @@ export async function runSandboxTask(
         toolResults.push({ toolCallId: call.id, content: resultText });
       }
 
+      const turnsLeft = maxTurns - turnsUsed;
+      if (exportedFiles.length === 0 && toolResults.length > 0) {
+        if (turnsLeft === 6) {
+          toolResults[toolResults.length - 1]!.content +=
+            "\n\n[Budget notice: 6 turns remaining. Finish rendering and call sandbox_export_file soon so your deliverable is saved.]";
+        } else if (turnsLeft === 2) {
+          toolResults[toolResults.length - 1]!.content +=
+            "\n\n[FINAL WARNING: 2 turns left. Render immediately if needed and call sandbox_export_file RIGHT NOW before the session ends.]";
+        }
+      }
+
       messages.push({ role: "user", content: "", toolResults });
       if (timedOut) break;
     }
@@ -380,13 +417,27 @@ export async function runSandboxTask(
         ok: exportedFiles.length > 0,
         sandboxId: sandbox.sandboxId,
         summary:
-          finalText ||
-          `Sandbox job reached the ${Math.round(deadlineMs / 60_000)}-minute limit (${exportedFiles.length} file(s) exported).`,
+          exportedFiles.length > 0
+            ? `Exported ${exportedFiles.length} file(s) before reaching the time limit.`
+            : `The video job reached the ${Math.round(deadlineMs / 60_000)}-minute time limit before exporting.`,
         turnsUsed,
         stagedFiles,
         exportedFiles,
         artifacts: exportedFiles.map((e) => e.artifact),
         error: "Sandbox job timed out.",
+      };
+    }
+
+    if (!endedNaturally && exportedFiles.length === 0) {
+      return {
+        ok: false,
+        sandboxId: sandbox.sandboxId,
+        summary: "The job ran out of steps before exporting a final file.",
+        turnsUsed,
+        stagedFiles,
+        exportedFiles,
+        artifacts: [],
+        error: `Reached the ${maxTurns}-step limit without exporting a file.`,
       };
     }
 

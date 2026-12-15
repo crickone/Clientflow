@@ -117,9 +117,16 @@ const byName = new Map(VIDEO_TOOLS.map((t) => [t.name, t]));
 
     const libA = JSON.parse(
       unfence(await byName.get("list_video_library_clips")!.run(ctxA, { folder: "hbot" })),
-    ) as { totalClips: number; folders: Array<{ folder: string; clipCount: number }> };
+    ) as {
+      totalClips: number;
+      folders: Array<{ folder: string; clipCount: number; sampleClips: Array<{ assetId: number; label: string }> }>;
+    };
     assert.equal(libA.totalClips, 1);
     assert.equal(libA.folders[0].folder, "B-roll / HBOT");
+    assert.ok(
+      typeof libA.folders[0].sampleClips[0]?.assetId === "number" && libA.folders[0].sampleClips[0].assetId > 0,
+      "list_video_library_clips must expose numeric assetId for direct staging",
+    );
 
     // 3) Tenant B is strictly isolated
     const listB = JSON.parse(unfence(await byName.get("list_video_projects")!.run(ctxB, {}))) as {

@@ -48,6 +48,10 @@ export interface SandboxTaskInput {
   goal: string;
   skills?: string[];
   libraryAssetIds?: number[];
+  /** Optional Media Library folder or category name (e.g. "Infrared", "B-roll / HBOT") to auto-stage up to 12 clips. */
+  sourceFolder?: string;
+  /** Optional explicit Media Library filenames to stage into /workspace/input/. */
+  libraryFilenames?: string[];
   projectId?: number;
   saveToLibrary?: boolean;
   libraryFolder?: string;
@@ -56,6 +60,7 @@ export interface SandboxTaskInput {
 export interface StagedFileRecord {
   sandboxPath: string;
   originalName: string;
+  label?: string | null;
   source: "brand" | "library" | "project";
   mimeType?: string;
   sizeBytes: number;

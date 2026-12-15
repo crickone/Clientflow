@@ -22,6 +22,18 @@ function cleanIntIds(raw: unknown): number[] {
   return out;
 }
 
+function cleanFilenames(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const x of raw) {
+    if (typeof x !== "string") continue;
+    const trimmed = x.trim();
+    if (trimmed && !out.includes(trimmed)) out.push(trimmed);
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
 function cleanSkillList(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const out: string[] = [];
@@ -65,6 +77,11 @@ export async function runSandboxTaskTool(
 
   const skills = cleanSkillList(input.skills);
   const libraryAssetIds = cleanIntIds(input.libraryAssetIds);
+  const sourceFolder =
+    typeof input.sourceFolder === "string" && input.sourceFolder.trim()
+      ? input.sourceFolder.trim().slice(0, 80)
+      : undefined;
+  const libraryFilenames = cleanFilenames(input.libraryFilenames);
   const projectIdRaw = Number(input.projectId);
   const projectId =
     Number.isInteger(projectIdRaw) && projectIdRaw > 0 ? projectIdRaw : undefined;
@@ -84,6 +101,8 @@ export async function runSandboxTaskTool(
       goal,
       skills,
       libraryAssetIds,
+      sourceFolder,
+      libraryFilenames,
       projectId,
       saveToLibrary,
       libraryFolder,
@@ -95,18 +114,20 @@ export async function runSandboxTaskTool(
   if (outcome.ok) {
     lines.push(outcome.summary);
   } else {
-    lines.push(`Sandbox job "${title}" did not complete cleanly: ${outcome.error ?? outcome.summary}`);
+    lines.push(`Could not finish "${title}": ${outcome.error ?? outcome.summary}`);
   }
 
   if (outcome.exportedFiles.length > 0) {
     lines.push("");
-    lines.push("Exported files:");
+    lines.push("Ready to download:");
     for (const f of outcome.exportedFiles) {
-      const sizeKb = (f.sizeBytes / 1024).toFixed(1);
+      const sizeMb = f.sizeBytes >= 1024 * 1024
+        ? `${(f.sizeBytes / (1024 * 1024)).toFixed(1)} MB`
+        : `${(f.sizeBytes / 1024).toFixed(1)} KB`;
       const libPart = f.libraryAssetId
-        ? ` — saved to Media Library (${f.libraryFolderName}, asset #${f.libraryAssetId})`
+        ? ` — saved to Media Library (${f.libraryFolderName})`
         : "";
-      lines.push(`- ${f.label} (${f.filename}, ${sizeKb} KB)${libPart}`);
+      lines.push(`- ${f.label} (${sizeMb})${libPart}`);
     }
   }
 
@@ -158,7 +179,16 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
         libraryAssetIds: {
           type: "array",
           items: { type: "integer" },
-          description: "Optional Media Library asset IDs (max 12) from this business to stage into /workspace/input/.",
+          description: "Optional Media Library asset IDs (max 12, returned by list_video_library_clips or chat attachments) to stage into /workspace/input/.",
+        },
+        sourceFolder: {
+          type: "string",
+          description: "Optional Media Library folder/category name (e.g. 'Infrared', 'HBOT', 'Massage') to automatically stage up to 12 studio clips into /workspace/input/ — easiest way to stage a whole B-roll folder.",
+        },
+        libraryFilenames: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional explicit Media Library filenames (from list_video_library_clips) to stage into /workspace/input/.",
         },
         projectId: {
           type: "integer",
@@ -181,13 +211,17 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
       label: "Run sandbox task",
       chatOnly: true,
       summarize: ({ v, input }) => {
-        const title = v("title") || "Sandbox Studio task";
+        const title = v("title") || "Create custom media";
         const skills = cleanSkillList(input.skills);
         const ids = cleanIntIds(input.libraryAssetIds);
+        const files = cleanFilenames(input.libraryFilenames);
+        const folder = v("sourceFolder");
         const proj = Number(input.projectId);
         const extras: string[] = [];
+        if (folder) extras.push(`folder: ${folder}`);
         if (skills.length > 0) extras.push(`skills: ${skills.join(", ")}`);
         if (ids.length > 0) extras.push(`${ids.length} library file${ids.length === 1 ? "" : "s"}`);
+        else if (files.length > 0) extras.push(`${files.length} library file${files.length === 1 ? "" : "s"}`);
         if (Number.isInteger(proj) && proj > 0) extras.push(`video project #${proj}`);
         return extras.length > 0 ? `${title} (${extras.join("; ")})` : title;
       },

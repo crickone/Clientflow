@@ -218,6 +218,16 @@ const requireLocal = createRequire(import.meta.url);
         result.warnings.some((w) => w.includes("Library asset #999999 was not found")),
         "missing library asset produces warning",
       );
+
+      // Staging by sourceFolder automatically pulls matching library clips without numeric IDs
+      const folderSbx = makeFakeSandbox();
+      const folderRes = await stageTenantWorkspace(folderSbx.handle, {
+        tenantId,
+        sourceFolder: "hero",
+      });
+      const folderLib = folderRes.stagedFiles.filter((f) => f.source === "library");
+      assert.equal(folderLib.length, 1, "sourceFolder stages matching library asset automatically");
+      assert.equal(folderLib[0].libraryAssetId, libraryAssetId);
     } finally {
       if (createdLibId !== null) {
         runWithTenant(tenantId, () => deleteLibraryAsset(createdLibId!));

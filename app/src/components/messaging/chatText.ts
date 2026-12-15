@@ -23,9 +23,10 @@
  */
 export function humanResult(text: string): string {
   try {
-    const parsed = JSON.parse(text) as { result?: unknown; error?: unknown };
+    const parsed = JSON.parse(text) as { result?: unknown; error?: unknown; note?: unknown };
     if (typeof parsed?.result === "string" && parsed.result.trim()) return parsed.result.trim();
     if (typeof parsed?.error === "string" && parsed.error.trim()) return parsed.error.trim();
+    if (typeof parsed?.note === "string" && parsed.note.trim()) return parsed.note.trim();
   } catch {
     // Not JSON — a tool that returns prose. Show it.
   }

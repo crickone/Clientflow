@@ -185,16 +185,15 @@ A post that breaks none of these and teaches nothing has still failed. These rul
   {
     name: "Sandbox Studio (Motion Graphics, Browser & Code)",
     description:
-      "Use BEFORE proposing run_sandbox_task for custom animated motion graphics (HyperFrames/Remotion), visual video frame analysis, batch FFmpeg edits, live Playwright browser audits, or Python PDFs/charts.",
+      "Use BEFORE proposing run_sandbox_task for custom animated motion graphics (HyperFrames/Remotion), B-roll + text reels, visual video frame analysis, batch FFmpeg edits, live Playwright browser audits, or Python PDFs/charts.",
     loadMode: "onDemand",
     body: `HOW TO USE THIS HERE
-- Call list_sandbox_skills when you want to verify what runtimes and /skills/ playbooks exist inside the isolated E2B microVM before proposing run_sandbox_task.
-- Choose the right engine for the job:
-  - Use Content Studio Videos (create_video_project / edit_video_project / render_video_project) for fast talking-head + B-roll reels with ElevenLabs Scribe captions.
-  - Use run_sandbox_task when the operator needs custom animated motion graphics built from scratch (HyperFrames HTML/GSAP -> MP4 or Remotion), visual shot-by-shot video analysis (ffmpeg-analyse-video), splitting a long video into multiple clips or reframing with FFmpeg, inspecting/screenshotting a live webpage with Playwright Chromium, or generating custom charts, spreadsheets, or PDF reports with Python/Node.
-- Always stage real studio assets first: call list_video_library_clips or list_video_projects if the job uses existing studio footage, and pass the exact libraryAssetIds or projectId into run_sandbox_task so the microVM works with real brand media instead of generic placeholders.
-- Write a clear, specific goal for run_sandbox_task: state aspect ratio (e.g. 1080x1920 9:16), target duration, exact approved copy/facts, desired visual style, and which /skills/ playbooks to load (e.g. ["hyperframes"] or ["ffmpeg-analyse-video"]).
-- Remember that run_sandbox_task is a single Approve card: once approved, the microVM executes autonomously, inspects frames visually before exporting, saves outputs to the studio's Media Library + chat download cards, and destroys itself cleanly.`,
+- Choose the right engine automatically (never explain internal engines or mention "Sandbox Studio", "microVM", or "E2B" to the operator):
+  - Use run_sandbox_task when building a B-roll + on-screen text reel (no talking-to-camera voiceover attached), custom animated motion graphics from scratch (HyperFrames HTML/GSAP -> MP4 or Remotion), visual shot-by-shot video analysis (ffmpeg-analyse-video), splitting/reframing videos with FFmpeg, inspecting/screenshotting a live webpage with Playwright Chromium, or generating custom charts, spreadsheets, or PDF reports.
+  - Use Content Studio Videos (create_video_project / edit_video_project / render_video_project) ONLY when there is a spoken talking-to-camera clip that needs speech transcription and captions.
+- Always stage real studio footage effortlessly: call list_video_library_clips first, then pass \`sourceFolder\` (e.g. "Infrared", "HBOT", "Massage") — or specific \`libraryAssetIds\` / \`projectId\` — directly into run_sandbox_task. Never ask the operator for asset IDs or filenames.
+- Write a crisp, decisive creative brief in \`goal\`: aspect ratio (e.g. 1080x1920 9:16), target duration (30-35s), exact approved on-screen copy lines, brand colours/logo from the brand kit, visual pacing, and skills (e.g. ["hyperframes", "ffmpeg", "better-typography"]).
+- Keep your chat message to the operator short and plain-English: show the proposed on-screen lines and let them click Approve in one tap.`,
   },
   {
     name: "brainstorming",

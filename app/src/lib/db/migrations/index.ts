@@ -452,6 +452,25 @@ export const TENANT_MIGRATIONS: Migration[] = [
       enableDefaultSkillsForTenant(sqlite);
     },
   },
+  {
+    id: "0018-refresh-sandbox-video-skill",
+    description:
+      "Refresh the built-in 'Sandbox Studio (Motion Graphics, Browser & Code)' skill body on existing tenants that still hold the original seeded text (detected by the legacy 'isolated E2B microVM' phrase) so Adonis uses sourceFolder staging and plain-English replies without overwriting operator edits.",
+    up: (sqlite) => {
+      const target = DEFAULT_SKILLS.find(
+        (s) => s.name === "Sandbox Studio (Motion Graphics, Browser & Code)",
+      );
+      if (!target) return;
+      const row = sqlite
+        .prepare("SELECT id, body FROM skills WHERE name = ?")
+        .get(target.name) as { id: number; body: string } | undefined;
+      if (!row) return;
+      if (!row.body.includes("isolated E2B microVM")) return;
+      sqlite
+        .prepare("UPDATE skills SET description = ?, body = ?, updated_at = ? WHERE id = ?")
+        .run(target.description, target.body, Date.now(), row.id);
+    },
+  },
 ];
 
 export interface DefaultSkillsSyncResult {
