@@ -6,8 +6,8 @@ import { z } from "zod";
 
 import { requireClient } from "@/lib/clientAuth";
 import { assignedWorkoutProgramDetail } from "@/lib/clientApp";
-import { bookClientAsMember, cancelClientBookingAsMember } from "@/lib/timetable";
-import { notifyClassBooked } from "@/lib/notifications/notify";
+import { bookMemberClass, bookMemberClasses } from "@/lib/clientapp/memberBooking";
+import { cancelClientBookingAsMember } from "@/lib/timetable";
 import { setScanConsent } from "@/lib/inbody/scans";
 import { acceptDocs, businessContact, saveWelcome } from "@/lib/agreements";
 import { recordConsent } from "@/lib/marketingConsent";
@@ -55,9 +55,7 @@ export async function bookClassAction(sessionId: number): Promise<BookResult> {
   const { clientId } = requireClient();
   const p = idSchema.safeParse(sessionId);
   if (!p.success) return { ok: false, error: "Invalid class." };
-  const res = bookClientAsMember(p.data, clientId);
-  // Tell the team about a new booking (not a repeat tap on one already held).
-  if (res.ok && res.newBooking) notifyClassBooked(p.data, clientId, `booking:${p.data}:${clientId}:${Date.now()}`);
+  const res = bookMemberClass(clientId, p.data);
   revalidatePath("/app/timetable");
   revalidatePath("/app");
   revalidatePath("/app/membership");
@@ -70,28 +68,14 @@ export type UsualWeekBookResult =
 
 /**
  * One-tap "Same as last week" batch booking: runs every selected session
- * through the exact same canonical `bookClientAsMember` credit/capacity rules.
+ * through the canonical `bookMemberClasses` seam.
  */
 export async function bookUsualWeekAction(sessionIds: number[]): Promise<UsualWeekBookResult> {
   const { clientId } = requireClient();
   const parsed = z.array(idSchema).min(1, "Select at least one class.").max(7).safeParse(sessionIds);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid classes." };
 
-  const uniqueIds = [...new Set(parsed.data)];
-  const bookedIds: number[] = [];
-  const failed: Array<{ sessionId: number; error: string }> = [];
-
-  for (const sid of uniqueIds) {
-    const res = bookClientAsMember(sid, clientId);
-    if (res.ok) {
-      bookedIds.push(sid);
-      if (res.newBooking) {
-        notifyClassBooked(sid, clientId, `booking:${sid}:${clientId}:${Date.now()}`);
-      }
-    } else {
-      failed.push({ sessionId: sid, error: res.error });
-    }
-  }
+  const { bookedIds, failed } = bookMemberClasses(clientId, parsed.data);
 
   revalidatePath("/app/timetable");
   revalidatePath("/app");

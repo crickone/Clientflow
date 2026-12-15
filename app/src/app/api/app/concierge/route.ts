@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { and, eq } from "drizzle-orm";
 
 import { businessContact } from "@/lib/agreements";
-import { clientDashboard, clientMembership } from "@/lib/clientApp";
+import { clientDashboard } from "@/lib/clientApp";
 import { getCurrentClient } from "@/lib/clientAuth";
 import { answerMemberConcierge } from "@/lib/clientapp/conciergeModel";
 import { db } from "@/lib/db";
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
 
   const { clientId, tenantId, client } = current;
   const dash = clientDashboard(clientId);
-  const mem = clientMembership(clientId);
+  const mem = dash.membership;
 
   const pkgRows = db
     .select()

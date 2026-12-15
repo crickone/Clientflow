@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, gte, inArray, lte, ne } from "drizzle-orm";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import {
@@ -11,7 +11,7 @@ import {
   sessionBookings,
   workoutPrograms,
 } from "@/lib/db/schema";
-import { addDaysIso, materializeWeek, todayIso, weekStartMonday } from "@/lib/timetable";
+import { addDaysIso, todayIso, weekStartMonday } from "@/lib/timetable";
 import {
   membershipCycle,
   nextBillingFor,
@@ -20,10 +20,12 @@ import {
 import {
   countCreditBookingsInPeriod,
   DEFAULT_BILLING_CYCLE,
+  isBookableStatus,
   resolveClientStanding,
   resolveMembershipUsage,
 } from "@/lib/memberships/standing";
-import { memberCanSeeClass } from "@/lib/timetableModel";
+import { listClientGymPackages, type ClientGymPackageView } from "@/lib/sessionPackages";
+import { listMemberUpcomingClasses } from "@/lib/clientapp/memberBooking";
 import {
   clientBookingEligibility,
   type BookingEligibilityResult,
@@ -122,6 +124,76 @@ export function clientMembership(clientId: number): ClientMembershipInfo | null 
   };
 }
 
+// ── booking standing (membership + gym packages + credits) ────────────────────
+
+export interface MemberBookingStanding {
+  membership: ClientMembershipInfo | null;
+  activePackages: ClientGymPackageView[];
+  canBook: boolean;
+  frozenBlocked: boolean;
+  /** Null when unlimited; non-negative integer when credit-capped. */
+  creditsLeft: number | null;
+  creditSummary: string | null;
+}
+
+/** Resolve a member's combined membership + gym-package booking standing once. */
+export function memberBookingStanding(clientId: number): MemberBookingStanding {
+  const membership = clientMembership(clientId);
+  const activePackages = listClientGymPackages(clientId).filter(
+    (p) => p.status === "active" && (p.unlimitedSessions || p.sessionsUsed < p.sessionsTotal),
+  );
+  const hasBookableMembership = membership !== null && isBookableStatus(membership.status);
+  const hasBookablePackage = activePackages.length > 0;
+  const canBook = hasBookableMembership || hasBookablePackage;
+  const frozenBlocked = !canBook && membership?.status === "frozen";
+
+  const pkgUnlimited = activePackages.some((p) => p.unlimitedSessions);
+  const pkgRemaining = activePackages.reduce(
+    (sum, p) => sum + Math.max(0, p.sessionsTotal - p.sessionsUsed),
+    0,
+  );
+
+  const hasUnlimited =
+    (hasBookableMembership && Boolean(membership?.unlimitedSessions)) || pkgUnlimited;
+
+  let creditsLeft: number | null = null;
+  if (!hasUnlimited) {
+    const memLeft =
+      hasBookableMembership && membership
+        ? Math.max(0, membership.sessionsQuantity - membership.sessionsUsed)
+        : 0;
+    creditsLeft = memLeft + pkgRemaining;
+  }
+
+  let creditSummary: string | null = null;
+  if (hasBookableMembership && membership) {
+    if (membership.unlimitedSessions) {
+      creditSummary = `${membership.name} · Unlimited sessions`;
+    } else {
+      const left = Math.max(0, membership.sessionsQuantity - membership.sessionsUsed);
+      const baseText = `${left} of ${membership.sessionsQuantity} sessions left this period`;
+      creditSummary = hasBookablePackage
+        ? pkgUnlimited
+          ? `${baseText} (+ unlimited package)`
+          : `${baseText} (+ ${pkgRemaining} package ${pkgRemaining === 1 ? "credit" : "credits"})`
+        : baseText;
+    }
+  } else if (hasBookablePackage) {
+    creditSummary = pkgUnlimited
+      ? "Active package · Unlimited sessions"
+      : `${pkgRemaining} session ${pkgRemaining === 1 ? "credit" : "credits"} remaining`;
+  }
+
+  return {
+    membership,
+    activePackages,
+    canBook,
+    frozenBlocked,
+    creditsLeft,
+    creditSummary,
+  };
+}
+
 // ── timetable (week) ───────────────────────────────────────────────────────────
 
 export interface ClientClass {
@@ -140,61 +212,15 @@ export interface ClientClass {
   requiresCredit: boolean;
 }
 
-function filledMap(sessionIds: number[]): Map<number, number> {
-  const m = new Map<number, number>();
-  if (!sessionIds.length) return m;
-  const rows = db
-    .select({ sessionId: sessionBookings.sessionId, id: sessionBookings.id })
-    .from(sessionBookings)
-    .where(and(inArray(sessionBookings.sessionId, sessionIds), ne(sessionBookings.status, "cancelled")))
-    .all();
-  for (const r of rows) m.set(r.sessionId, (m.get(r.sessionId) ?? 0) + 1);
-  return m;
-}
-
 export function clientWeek(clientId: number, weekStartIso: string): { weekStart: string; classes: ClientClass[] } {
   const weekStart = weekStartMonday(weekStartIso);
-  materializeWeek(weekStart);
   const end = addDaysIso(weekStart, 6);
-  const sessions = db
-    .select()
-    .from(classSessions)
-    .where(and(gte(classSessions.date, weekStart), lte(classSessions.date, end)))
-    .orderBy(asc(classSessions.date), asc(classSessions.startTime))
-    .all()
-    // Private classes are staff only.
-    .filter((s) => memberCanSeeClass(s.visibility));
-  const ids = sessions.map((s) => s.id);
-  const filled = filledMap(ids);
-  const myBookings = ids.length
-    ? new Set(
-        db
-          .select({ sessionId: sessionBookings.sessionId })
-          .from(sessionBookings)
-          .where(and(eq(sessionBookings.clientId, clientId), inArray(sessionBookings.sessionId, ids), ne(sessionBookings.status, "cancelled")))
-          .all()
-          .map((r) => r.sessionId),
-      )
-    : new Set<number>();
-
-  return {
-    weekStart,
-    classes: sessions.map((s) => ({
-      id: s.id,
-      date: s.date,
-      name: s.name,
-      startTime: s.startTime,
-      endTime: s.endTime,
-      location: s.location,
-      instructor: s.instructor,
-      color: s.color,
-      capacity: s.capacity,
-      filled: filled.get(s.id) ?? 0,
-      booked: myBookings.has(s.id),
-      status: s.status,
-      requiresCredit: s.requiresCredit,
-    })),
-  };
+  const classes = listMemberUpcomingClasses(clientId, {
+    startDate: weekStart,
+    endDate: end,
+    status: "all",
+  }).map(({ visibility: _v, ...rest }) => rest);
+  return { weekStart, classes };
 }
 
 // ── bookings (my classes / attendance) ─────────────────────────────────────────

@@ -67,3 +67,6 @@ The one control-plane module that owns client-app accounts (`lib/clientapp/ident
 
 ## Member import
 The one bulk-import module shared by both the spreadsheet wizard and platform migration presets (`lib/people/importMembers.ts`, over shared CSV/name parsers in `lib/memberImport.ts`): `Same person` deduplication, the blank-first-name household guard (filling contact blanks only, never notes, custom fields, or plans), 500-row chunked transactions, custom field persistence, and idempotent membership linking delegated through `assignMembership` (`Member standing`) for both new and matched existing members.
+
+## Member class booking
+The one module shared by the member timetable, one-tap "Same as last week" suggestions, and missed-class recovery (`lib/clientapp/memberBooking.ts`, paired with `memberBookingStanding` in `lib/clientApp.ts` and a delivery adapter in `lib/classes/missedRecovery.ts`): range week materialization, visibility and eligibility filtering, live occupancy and booked flags, combined membership-plus-package credit standing, and canonical single/batch booking with team notification.

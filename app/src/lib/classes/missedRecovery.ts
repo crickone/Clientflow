@@ -1,12 +1,13 @@
 import "server-only";
 
-import { and, asc, eq, gte, inArray, lte, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { runWithTenant } from "@/lib/db/tenant";
 import { automationLog, classSessions, clients, sessionBookings } from "@/lib/db/schema";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { clientAppBaseUrl } from "@/lib/clientAppHost";
+import { bookMemberClass, listMemberUpcomingClasses } from "@/lib/clientapp/memberBooking";
 import { dublinHHMM } from "@/lib/classes/classRowState";
 import { sendReply } from "@/lib/chat";
 import {
@@ -18,7 +19,6 @@ import {
   textToParagraphs,
 } from "@/lib/email";
 import { isModuleOn } from "@/lib/features";
-import { notifyClassBooked } from "@/lib/notifications/notify";
 import { logActivity } from "@/lib/queries";
 import {
   getFeatureFlagsForTenant,
@@ -28,9 +28,7 @@ import {
   setKey,
 } from "@/lib/settings";
 import { readTokenPayload, signTokenPayload } from "@/lib/signedToken";
-import { addDaysIso, bookClientAsMember, materializeWeek, todayIso, weekStartMonday } from "@/lib/timetable";
-import { memberCanSeeClass } from "@/lib/timetableModel";
-import { clientBookingEligibility } from "@/lib/timetableRules";
+import { addDaysIso, todayIso } from "@/lib/timetable";
 import { isWhatsAppConfiguredForTenant } from "@/lib/whatsapp/config";
 import {
   buildRecoveryMessage,
@@ -38,6 +36,41 @@ import {
   isMissedRecoveryDue,
   type ReplacementPick,
 } from "./missedRecoveryModel";
+
+/** Injectable delivery seam for missed-class recovery (WhatsApp primary, email fallback). */
+export interface RecoveryDeliveryAdapter {
+  canWhatsApp: (tenantId: number) => boolean;
+  sendWhatsApp: (tenantId: number, clientId: number, text: string) => Promise<void>;
+  sendEmail: (
+    tenantId: number,
+    message: { to: string; subject: string; html: string; fromName: string; replyTo?: string },
+  ) => Promise<{ ok: true; id?: string } | { ok: false; error: string }>;
+}
+
+export const defaultRecoveryDeliveryAdapter: RecoveryDeliveryAdapter = {
+  canWhatsApp: (tenantId) => isWhatsAppConfiguredForTenant(tenantId),
+  sendWhatsApp: async (_tenantId, clientId, text) => {
+    await sendReply({
+      to: { type: "client", id: clientId },
+      on: "whatsapp",
+      text,
+      by: "automation",
+    });
+  },
+  sendEmail: async (tenantId, message) => {
+    let res = isEmailConfiguredForTenant(tenantId)
+      ? await sendEmailForTenant(tenantId, {
+          to: message.to,
+          subject: message.subject,
+          html: message.html,
+        })
+      : { ok: false as const, error: "not_configured" };
+    if (!res.ok) {
+      res = await sendPlatformEmail(message);
+    }
+    return res;
+  },
+};
 
 const SETTING_KEY = "missed_class_recovery_enabled";
 const TRIGGER_KEY = "missed_class_recovery";
@@ -174,11 +207,12 @@ export function executeOneTapRebook(token: string): OneTapRebookResult {
     if (!session || session.status !== "scheduled") {
       return { ok: false as const, error: "That class is no longer available." };
     }
-    const res = bookClientAsMember(claim.sid, claim.cid);
+    const res = bookMemberClass(claim.cid, claim.sid, {
+      notifyKey: `recovery-rebook:${claim.bid}:${claim.sid}`,
+    });
     if (!res.ok) return { ok: false as const, error: res.error };
 
     if (res.newBooking) {
-      notifyClassBooked(claim.sid, claim.cid, `recovery-rebook:${claim.bid}:${claim.sid}`);
       void logActivity(
         "class.missed_recovery_rebooked",
         `Member rebooked into ${session.name} (${session.date} ${session.startTime.slice(0, 5)}) via 1-tap missed-class prompt`,
@@ -203,65 +237,26 @@ function findEligibleReplacement(
   nowHHMM: string,
 ): ReplacementPick | null {
   const tomorrow = addDaysIso(today, 1);
-  materializeWeek(weekStartMonday(today));
-  materializeWeek(weekStartMonday(tomorrow));
+  const eligibleCandidates = listMemberUpcomingClasses(clientId, {
+    startDate: today,
+    endDate: tomorrow,
+    status: "scheduled",
+    requireEligible: true,
+  }).map((s) => ({
+    id: s.id,
+    name: s.name,
+    date: s.date,
+    startTime: s.startTime,
+    endTime: s.endTime,
+    instructor: s.instructor,
+    location: s.location,
+    capacity: s.capacity,
+    filled: s.filled,
+    alreadyBooked: s.booked,
+    status: s.status,
+  }));
 
-  const sessions = db
-    .select()
-    .from(classSessions)
-    .where(
-      and(
-        eq(classSessions.status, "scheduled"),
-        gte(classSessions.date, today),
-        lte(classSessions.date, tomorrow),
-      ),
-    )
-    .orderBy(asc(classSessions.date), asc(classSessions.startTime))
-    .all()
-    .filter((s) => memberCanSeeClass(s.visibility));
-
-  if (sessions.length === 0) return null;
-
-  const ids = sessions.map((s) => s.id);
-  const bookings = db
-    .select({ sessionId: sessionBookings.sessionId, clientId: sessionBookings.clientId })
-    .from(sessionBookings)
-    .where(and(inArray(sessionBookings.sessionId, ids), ne(sessionBookings.status, "cancelled")))
-    .all();
-
-  const filled = new Map<number, number>();
-  const mySet = new Set<number>();
-  for (const b of bookings) {
-    filled.set(b.sessionId, (filled.get(b.sessionId) ?? 0) + 1);
-    if (b.clientId === clientId) mySet.add(b.sessionId);
-  }
-
-  // Only pass sessions the member is actually eligible to book under their plan.
-  const eligibleCandidates = sessions
-    .filter(
-      (s) =>
-        clientBookingEligibility(clientId, {
-          id: s.id,
-          date: s.date,
-          startTime: s.startTime,
-          status: s.status,
-          requiresCredit: s.requiresCredit,
-          visibility: s.visibility,
-        }).ok,
-    )
-    .map((s) => ({
-      id: s.id,
-      name: s.name,
-      date: s.date,
-      startTime: s.startTime,
-      endTime: s.endTime,
-      instructor: s.instructor,
-      location: s.location,
-      capacity: s.capacity,
-      filled: filled.get(s.id) ?? 0,
-      alreadyBooked: mySet.has(s.id),
-      status: s.status,
-    }));
+  if (eligibleCandidates.length === 0) return null;
 
   return findReplacementClass({
     missed,
@@ -283,9 +278,10 @@ export type SendRecoveryResult =
 export async function sendMissedClassRecovery(
   tenantId: number,
   bookingId: number,
-  opts?: { allowResend?: boolean; nowMs?: number },
+  opts?: { allowResend?: boolean; nowMs?: number; delivery?: RecoveryDeliveryAdapter },
 ): Promise<SendRecoveryResult> {
   const nowMs = opts?.nowMs ?? Date.now();
+  const delivery = opts?.delivery ?? defaultRecoveryDeliveryAdapter;
   const dedupeKey = `booking:${bookingId}`;
 
   if (!opts?.allowResend) {
@@ -363,14 +359,9 @@ export async function sendMissedClassRecovery(
   const replacementLabel = `${replacement.sameDay ? "Today" : "Tomorrow"} ${replacement.startTime} · ${replacement.name}`;
 
   // Prefer WhatsApp if configured and the member has a phone; otherwise email.
-  if (row.phone && row.phone.trim().length >= 5 && isWhatsAppConfiguredForTenant(tenantId)) {
+  if (row.phone && row.phone.trim().length >= 5 && delivery.canWhatsApp(tenantId)) {
     try {
-      await sendReply({
-        to: { type: "client", id: row.clientId },
-        on: "whatsapp",
-        text: copy.text,
-        by: "automation",
-      });
+      await delivery.sendWhatsApp(tenantId, row.clientId, copy.text);
       db.insert(automationLog)
         .values({
           triggerKey: TRIGGER_KEY,
@@ -408,18 +399,13 @@ export async function sendMissedClassRecovery(
       }),
     );
 
-    let res = isEmailConfiguredForTenant(tenantId)
-      ? await sendEmailForTenant(tenantId, { to: row.email, subject: copy.subject, html })
-      : { ok: false as const, error: "not_configured" };
-    if (!res.ok) {
-      res = await sendPlatformEmail({
-        to: row.email,
-        subject: copy.subject,
-        html,
-        fromName: businessName,
-        replyTo: profile.email || undefined,
-      });
-    }
+    const res = await delivery.sendEmail(tenantId, {
+      to: row.email,
+      subject: copy.subject,
+      html,
+      fromName: businessName,
+      replyTo: profile.email || undefined,
+    });
     db.insert(automationLog)
       .values({
         triggerKey: TRIGGER_KEY,
@@ -449,6 +435,7 @@ export async function sendMissedClassRecovery(
 export async function dispatchMissedClassRecovery(
   tenantId: number,
   nowMs: number = Date.now(),
+  delivery?: RecoveryDeliveryAdapter,
 ): Promise<number> {
   if (getSchedulingModeForTenant(tenantId) !== "timetable") return 0;
   if (!isModuleOn(getFeatureFlagsForTenant(tenantId), "timetable")) return 0;
@@ -477,7 +464,7 @@ export async function dispatchMissedClassRecovery(
     if (!isMissedRecoveryDue({ sessionDate: c.sessionDate, sessionStartTime: c.startTime, nowMs })) {
       continue;
     }
-    const res = await sendMissedClassRecovery(tenantId, c.bookingId, { nowMs });
+    const res = await sendMissedClassRecovery(tenantId, c.bookingId, { nowMs, delivery });
     if (res.ok) sent += 1;
   }
   return sent;

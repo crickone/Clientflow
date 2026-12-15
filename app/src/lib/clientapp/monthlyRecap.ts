@@ -81,10 +81,11 @@ export function buildMonthlyRecap(
   clientId: number,
   requestedMonth?: string | null,
   nowMs: number = Date.now(),
+  precomputedActiveMonths?: string[],
 ): MonthlyRecap {
   const today = dateKey(nowMs);
   const currentMonthKey = today.slice(0, 7);
-  const activeMonths = memberActiveMonths(clientId, currentMonthKey);
+  const activeMonths = precomputedActiveMonths ?? memberActiveMonths(clientId, currentMonthKey);
   const monthKey = isValidMonthKey(requestedMonth)
     ? requestedMonth
     : pickDefaultRecapMonth(today, activeMonths);
@@ -347,7 +348,7 @@ export function monthlyRecapTeaser(
   if (activeMonths.length === 0) return null;
 
   const targetMonth = pickDefaultRecapMonth(today, activeMonths);
-  const recap = buildMonthlyRecap(clientId, targetMonth, nowMs);
+  const recap = buildMonthlyRecap(clientId, targetMonth, nowMs, activeMonths);
   if (recap.totalSessions === 0 && recap.mealsLoggedDays === 0) return null;
 
   return {
