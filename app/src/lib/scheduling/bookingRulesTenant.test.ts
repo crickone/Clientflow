@@ -27,7 +27,7 @@ import * as schema from "@/lib/db/schema";
 import { makeScratchTenant } from "@/lib/leadFlows/testing/harness";
 import { setKey } from "@/lib/settings";
 import { bookAppointment } from "@/lib/appointments/book";
-import { reopenCheck } from "@/lib/appointments/reopen";
+import { reopenCheck } from "@/lib/appointments/lifecycle";
 
 import { findFreeSlots } from "./availability";
 import { bookConsultation } from "./bookConsultation";

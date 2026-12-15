@@ -52,3 +52,6 @@ The one module that computes a campaign's complete performance snapshot in one r
 
 ## Agent skills
 The one module that syncs, renames, stores, and loads built-in and custom skills for Adonis (`lib/agents/skills.ts` + one sandbox skill manifest): idempotent once-per-tenant seeding that honours operator off-toggles, one prompt read returning always-on bodies and the on-demand menu, and a unified 300-character description ceiling across built-ins and the editor.
+
+## Appointment lifecycle
+The one module every appointment write passes through (`lib/appointments/book.ts` + `lib/appointments/lifecycle.ts` + `lib/appointments/complete.ts`): paid, prepaid-package, voucher, and pay-at-clinic (`unpaid`) bookings with atomic `Same person` lead conversion, rescheduling, status transitions (reopening under `Booking rules`, completing with session logs and receipts, reverting completed sessions with package-credit refunds), and credit-safe deletion. Diary actions, Chat Smart Actions, and Adonis tools all call through this seam.

@@ -4,6 +4,7 @@ import { recordBookingCancelled } from "@/lib/money/record";
 import { check } from "@/lib/scheduling/bookingRules";
 import { dayPlan } from "@/lib/scheduling/bookingRulesRepo";
 import { bookAppointment } from "@/lib/appointments/book";
+import { rescheduleAppointment as moveAppointment, transitionAppointmentStatus } from "@/lib/appointments/lifecycle";
 import { usablePackages } from "@/lib/packageBalance";
 import { perSessionValue } from "@/lib/packageBalanceModel";
 import { and, eq, gte, lte, ne } from "drizzle-orm";
@@ -289,7 +290,7 @@ function findClientAppointment(db: ReturnType<typeof tdb>, clientId: number, dat
   return db.select().from(appointments).where(and(...conds)).limit(6).all();
 }
 
-function cancelAppointment(ctx: ToolContext, input: Record<string, unknown>): string {
+async function cancelAppointment(ctx: ToolContext, input: Record<string, unknown>): Promise<string> {
   const db = tdb(ctx);
   const c = findOneClient(db, String(input.clientName || ""));
   if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}".` });
@@ -299,16 +300,18 @@ function cancelAppointment(ctx: ToolContext, input: Record<string, unknown>): st
   const found = findClientAppointment(db, c.id, date, input.startTime ? String(input.startTime) : undefined);
   if (found.length === 0) return JSON.stringify({ error: `No appointment for ${c.name} on ${date}.` });
   if (found.length > 1) return JSON.stringify({ error: `${c.name} has several appointments on ${date} (${found.map((a) => a.startTime).join(", ")}). Specify the time.` });
-  db.update(appointments)
-    .set({ status: "cancelled", updatedAt: new Date(), ...appointmentStatusDates(found[0].status, "cancelled", new Date()) })
-    .where(eq(appointments.id, found[0].id))
-    .run();
-  // The payment the booking recorded goes with it (lib/money/record.ts).
-  if (found[0].status !== "cancelled") recordBookingCancelled(found[0].id);
+  const res = await runWithTenant(ctx.tenantId, () =>
+    transitionAppointmentStatus({
+      appointmentId: found[0].id,
+      status: "cancelled",
+      activityMessage: `Cancelled ${c.name}'s appointment on ${date} at ${found[0].startTime}`,
+    }),
+  );
+  if (!res.ok) return JSON.stringify({ error: res.error });
   return JSON.stringify({ result: `Cancelled ${c.name}'s appointment on ${date} at ${found[0].startTime}.` });
 }
 
-function rescheduleAppointment(ctx: ToolContext, input: Record<string, unknown>): string {
+async function rescheduleAppointment(ctx: ToolContext, input: Record<string, unknown>): Promise<string> {
   const db = tdb(ctx);
   const c = findOneClient(db, String(input.clientName || ""));
   if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}".` });
@@ -322,25 +325,16 @@ function rescheduleAppointment(ctx: ToolContext, input: Record<string, unknown>)
   const newDate = /^\d{4}-\d{2}-\d{2}$/.test(String(input.newDate || "")) ? String(input.newDate) : appt.date;
   const newStart = /^\d{2}:\d{2}$/.test(String(input.newStartTime || "")) ? String(input.newStartTime) : appt.startTime;
   if (newDate === appt.date && newStart === appt.startTime) return JSON.stringify({ error: "Give a new date or time to move it to." });
-  const dur = Math.max(5, minutesBetween(appt.startTime, appt.endTime) || 60);
-  let therapyIds: number[] = [];
-  try {
-    const parsed = JSON.parse(appt.therapyIds ?? "[]");
-    if (Array.isArray(parsed)) therapyIds = parsed.map(Number).filter((n) => Number.isInteger(n) && n > 0);
-  } catch {
-    // An unreadable list checks as no treatments.
-  }
-  // Only a new start time is held to the treatment's start times; moving the day keeps the booked time.
-  const slot = runWithTenant(ctx.tenantId, () =>
-    check(dayPlan(newDate), {
-      start: newStart,
-      durationMinutes: dur,
-      therapyIds,
-      excludeAppointmentId: appt.id,
+  const res = await runWithTenant(ctx.tenantId, () =>
+    moveAppointment({
+      appointmentId: appt.id,
+      date: newDate,
+      startTime: newStart,
+      // Only a new start time is held to the treatment's start times; moving the day keeps the booked time.
       enforceGrid: newStart !== appt.startTime,
+      activityMessage: `Moved ${c.name}'s appointment to ${newDate} at ${newStart}`,
     }),
   );
-  if (!slot.ok) return JSON.stringify({ error: `Cannot move it to ${newDate} at ${newStart}: ${slot.reason}` });
-  db.update(appointments).set({ date: newDate, startTime: newStart, endTime: addMinutes(newStart, dur) }).where(eq(appointments.id, appt.id)).run();
+  if (!res.ok) return JSON.stringify({ error: `Cannot move it to ${newDate} at ${newStart}: ${res.error}` });
   return JSON.stringify({ result: `Moved ${c.name}'s appointment to ${newDate} at ${newStart}.` });
 }

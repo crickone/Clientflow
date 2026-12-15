@@ -61,7 +61,7 @@ const NOW = new Date("2030-01-09T12:00:00Z");
   const { dayPlan } = await import("./bookingRulesRepo");
   const { findFreeSlots } = await import("./availability");
   const { saveDayLimit, saveDayLimitFromForm } = await import("./dayLimitRepo");
-  const { reopenCheck } = await import("@/lib/appointments/reopen");
+  const { reopenCheck } = await import("@/lib/appointments/lifecycle");
   const { GET } = await import("@/app/api/appointments/free-slots/route");
   const route = async (date: string, duration: number, ids: number[]) => {
     const res = await GET({ nextUrl: new URL(`http://localhost/api/appointments/free-slots?date=${date}&duration=${duration}&therapyIds=${ids.join(",")}`) } as never);

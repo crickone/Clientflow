@@ -3,7 +3,8 @@ import "server-only";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { appointments, clients, packages, packageTemplates } from "@/lib/db/schema";
+import { appointments, clients, leads, packages, packageTemplates } from "@/lib/db/schema";
+import { copyLeadCustomFieldsToClient } from "@/lib/customFields/store";
 import { packageRefusal, perSessionValue } from "@/lib/packageBalanceModel";
 import { bookedByPackage } from "@/lib/packageBalance";
 import { voucherUseAtBooking } from "@/lib/vouchers/redeem";
@@ -16,7 +17,8 @@ import { onAppointmentBooked } from "@/lib/pipeline/stage";
 import { fireTrigger } from "@/lib/automations";
 import { createPackage, expiryFromMonths } from "@/lib/packages";
 import { formatDate } from "@/lib/utils";
-import { findOrCreateClient } from "@/lib/people/clients";
+import { clientName, findOrCreateClient, findSameClient } from "@/lib/people/clients";
+import { firstNameKey } from "@/lib/people/samePersonModel";
 import { recordCompletedSessionRows } from "@/lib/appointments/complete";
 
 /**
@@ -37,7 +39,7 @@ import { recordCompletedSessionRows } from "@/lib/appointments/complete";
  * Runs on the ambient tenant db (inside a request, or runWithTenant).
  */
 
-export type BookingPaymentMethod = "cash" | "card" | "package" | "voucher" | "bank_transfer";
+export type BookingPaymentMethod = "unpaid" | "cash" | "card" | "package" | "voucher" | "bank_transfer";
 export type BookingStatus = "scheduled" | "confirmed" | "completed" | "cancelled" | "no_show";
 
 export interface NewPackageAtBooking {
@@ -51,8 +53,10 @@ export interface NewPackageAtBooking {
 }
 
 export interface BookAppointmentInput {
-  /** An existing client, or a walk-in below. */
+  /** An existing client, a lead to convert atomically, or a walk-in below. */
   clientId?: number | null;
+  /** Convert/link this lead cleanly after slot checks pass (with Same person household guard). */
+  leadId?: number | null;
   walkIn?: { firstName?: string; lastName?: string; email?: string; phone?: string } | null;
   date: string;
   startTime: string;
@@ -111,7 +115,7 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
   const therapyIds = input.therapyIds.filter((n) => Number.isFinite(n) && n > 0);
   if (therapyIds.length === 0) return { ok: false, error: "Select at least one therapy.", status: 400 };
   const walkInFirstName = input.walkIn?.firstName;
-  if (!input.clientId && !walkInFirstName) {
+  if (!input.clientId && !input.leadId && !walkInFirstName) {
     return { ok: false, error: "Pick a client or enter a walk-in name.", status: 400 };
   }
 
@@ -150,12 +154,56 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
     packageSessionValue = perSessionValue(pkg);
   }
 
-  // Resolve client (existing or walk-in) only after the slot is valid.
+  // Pre-validate lead household guard before any DB writes so a nameless lead
+  // sharing a household phone/email never lands on someone else's record.
+  const leadRow = !input.clientId && input.leadId
+    ? db.select().from(leads).where(eq(leads.id, input.leadId)).get()
+    : undefined;
+  if (!input.clientId && input.leadId && !leadRow) {
+    return { ok: false, error: "Lead not found.", status: 400 };
+  }
+  if (leadRow && leadRow.clientId == null && !firstNameKey(leadRow.firstName)) {
+    const named = findSameClient({ firstName: null, email: leadRow.email, phone: leadRow.phone });
+    if (named && firstNameKey(named.firstName)) {
+      return {
+        ok: false,
+        error: `Add this person's first name before booking — their contact details match ${clientName(named)}.`,
+        status: 409,
+      };
+    }
+  }
+
+  // Resolve client (existing, lead conversion, or walk-in) only after the slot & package checks pass.
   let resolvedClientId: number;
   let createdWalkInId: number | null = null;
+  let createdClientLabel: string | null = null;
+  let linkedLeadFromNull = false;
   let createdPackageId: number | null = null;
   if (input.clientId) {
     resolvedClientId = input.clientId;
+  } else if (leadRow) {
+    if (leadRow.clientId != null) {
+      resolvedClientId = leadRow.clientId;
+    } else {
+      const made = findOrCreateClient({
+        firstName: (leadRow.firstName ?? "").trim() || "Unknown",
+        lastName: (leadRow.lastName ?? "").trim() || "—",
+        email: (leadRow.email ?? "").trim() || null,
+        phone: (leadRow.phone ?? "").trim() || "—",
+      });
+      resolvedClientId = made.client.id;
+      if (made.created) {
+        createdWalkInId = resolvedClientId;
+        createdClientLabel = `${made.client.firstName} ${made.client.lastName}`.trim();
+      }
+      db.update(leads).set({ clientId: resolvedClientId, updatedAt: new Date() }).where(eq(leads.id, leadRow.id)).run();
+      linkedLeadFromNull = true;
+      try {
+        copyLeadCustomFieldsToClient(leadRow.id, resolvedClientId, "lead_copy");
+      } catch (err) {
+        console.error("[appointments] lead custom field copy failed:", err);
+      }
+    }
   } else {
     // A walk-in who is already a client (same email or phone and a compatible
     // first name, lib/people) is booked on their record, not a second one.
@@ -166,13 +214,17 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
       phone: (input.walkIn?.phone ?? "").trim() || "—",
     });
     resolvedClientId = walkIn.client.id;
-    if (walkIn.created) createdWalkInId = resolvedClientId;
+    if (walkIn.created) {
+      createdWalkInId = resolvedClientId;
+      createdClientLabel = `${walkInFirstName} ${input.walkIn?.lastName ?? ""}`.trim();
+    }
   }
 
   // Tear down everything written so far and return the error.
   const rollback = (apptId: number | null, error: string): BookAppointmentResult => {
     if (apptId != null) db.delete(appointments).where(eq(appointments.id, apptId)).run();
     if (createdPackageId != null) db.delete(packages).where(eq(packages.id, createdPackageId)).run();
+    if (linkedLeadFromNull && leadRow) db.update(leads).set({ clientId: null }).where(eq(leads.id, leadRow.id)).run();
     if (createdWalkInId != null) db.delete(clients).where(eq(clients.id, createdWalkInId)).run();
     return { ok: false, error, status: 400 };
   };
@@ -251,46 +303,54 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
     voucher = plan.use;
   }
 
-  // The booking's money (lib/money/record.ts): the package sold with it, then
-  // the voucher use, or (no voucher, or a paper voucher with no code, the old
-  // desk path) a single payment row for the full session. Its receipts are
-  // issued now and emailed when the appointment is marked completed, never at
-  // booking. The booking's own entries and lead move come first.
-  const recorded = await recordMoney(
-    {
-      kind: "booking",
-      clientId: resolvedClientId,
+  const runAfterWrite = async () => {
+    if (createdWalkInId != null) {
+      await logActivity(
+        "client.new",
+        leadRow
+          ? `Client created from lead during booking: ${createdClientLabel ?? ""}`.trim()
+          : `Walk-in added during booking: ${createdClientLabel ?? ""}`.trim(),
+        { clientId: createdWalkInId, walkIn: !leadRow },
+      );
+      void fireTrigger("new_client_created", createdWalkInId);
+    }
+    await logActivity("appointment.new", `Appointment booked for ${input.date} ${input.startTime}`, {
       appointmentId: apptId,
-      packageSale,
-      voucher,
-      payment: voucher
-        ? null
-        : { amountEur: input.paymentMethod === "package" ? 0 : input.totalPriceEur, method: input.paymentMethod, packageId },
-    },
-    {
-      afterWrite: async () => {
-        if (createdWalkInId != null) {
-          await logActivity(
-            "client.new",
-            `Walk-in added during booking: ${walkInFirstName} ${input.walkIn?.lastName ?? ""}`.trim(),
-            { clientId: createdWalkInId, walkIn: true },
-          );
-          void fireTrigger("new_client_created", createdWalkInId);
-        }
-        await logActivity("appointment.new", `Appointment booked for ${input.date} ${input.startTime}`, {
-          appointmentId: apptId,
-          clientId: resolvedClientId,
-        });
-        // Pipeline: advance the originating lead (no-op for walk-ins / non-lead clients).
-        try {
-          onAppointmentBooked(resolvedClientId, status);
-        } catch (err) {
-          console.error("[pipeline] booking hook failed:", err);
-        }
+      clientId: resolvedClientId,
+    });
+    // Pipeline: advance the originating lead (no-op for walk-ins / non-lead clients).
+    try {
+      onAppointmentBooked(resolvedClientId, status);
+    } catch (err) {
+      console.error("[pipeline] booking hook failed:", err);
+    }
+  };
+
+  // Pay-at-clinic ("unpaid") bookings skip Money recording until payment is taken
+  // at arrival, while running the exact same activity & pipeline hooks.
+  if (input.paymentMethod === "unpaid") {
+    await runAfterWrite();
+  } else {
+    // The booking's money (lib/money/record.ts): the package sold with it, then
+    // the voucher use, or (no voucher, or a paper voucher with no code, the old
+    // desk path) a single payment row for the full session. Its receipts are
+    // issued now and emailed when the appointment is marked completed, never at
+    // booking. The booking's own entries and lead move come first.
+    const recorded = await recordMoney(
+      {
+        kind: "booking",
+        clientId: resolvedClientId,
+        appointmentId: apptId,
+        packageSale,
+        voucher,
+        payment: voucher
+          ? null
+          : { amountEur: input.paymentMethod === "package" ? 0 : input.totalPriceEur, method: input.paymentMethod, packageId },
       },
-    },
-  );
-  if (!recorded.ok) return rollback(apptId, recorded.error);
+      { afterWrite: runAfterWrite },
+    );
+    if (!recorded.ok) return rollback(apptId, recorded.error);
+  }
 
   // If the booking was created already marked completed (e.g. logging a past
   // or walk-in session), write its session logs and deduct any package credit
