@@ -1675,14 +1675,38 @@ a {
    soon (the attention colour), or none. On a phone the table becomes two lines
    per person (name and plan, then last attended) on hairline dividers, and the
    whole line opens the person. */
-.mdir-bar { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin-bottom: 18px; }
+.mdir-bar { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin-bottom: 12px; }
 .mdir-search { flex: 1 1 260px; max-width: 440px; min-width: 0; }
 .mdir-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-.mdir-chip { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius-field); background: var(--surface-2); color: var(--text-secondary); font-size: 13.5px; white-space: nowrap; text-decoration: none; transition: background-color 0.15s var(--ease), color 0.15s var(--ease); }
+.mdir-chip { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border: 1px solid transparent; border-radius: var(--radius-field); background: var(--surface-2); color: var(--text-secondary); font-size: 13.5px; white-space: nowrap; text-decoration: none; transition: background-color 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease); }
 .mdir-chip:hover { color: var(--text-primary); }
 .mdir-chip[aria-current="page"] { background: var(--bg); border-color: var(--hairline-strong); color: var(--text-primary); font-weight: 500; }
 .mdir-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mdir-chip-count { margin-left: 7px; padding: 1px 6px; border-radius: 999px; background: var(--warning-soft); color: var(--warning); font: 500 11px/1.4 var(--font-mono), ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.mdir-chip-count--muted { background: var(--surface-1); color: var(--text-tertiary); }
+.mdir-facets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+.mdir-facets-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mdir-divider { width: 1px; height: 20px; background: var(--hairline); margin: 0 2px; }
+.mdir-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 11px; border: 1px solid var(--hairline); border-radius: 999px; background: transparent; color: var(--text-secondary); font-size: 12.5px; font-weight: 500; white-space: nowrap; text-decoration: none; transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease); }
+.mdir-pill:hover { border-color: var(--hairline-strong); color: var(--text-primary); background: var(--surface-1); }
+.mdir-pill--on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 48%, transparent); color: var(--accent-ink); }
+.mdir-pill--on:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.mdir-pill--warn.mdir-pill--on { background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning) 48%, transparent); color: var(--warning); }
+.mdir-pill-num { font: 500 11px/1 var(--font-mono), ui-monospace, monospace; font-variant-numeric: tabular-nums; opacity: 0.72; }
+.mdir-select { min-height: 32px; padding: 0 26px 0 11px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface-1); color: var(--text-secondary); font-size: 12.5px; font-family: inherit; font-weight: 500; cursor: pointer; max-width: 220px; transition: border-color 0.15s var(--ease), color 0.15s var(--ease); }
+.mdir-select:hover { border-color: var(--hairline-strong); color: var(--text-primary); }
+.mdir-select--on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 48%, transparent); color: var(--accent-ink); }
+.mdir-facets-end { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-tertiary); }
+.mdir-summary { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mdir-summary strong { color: var(--text-secondary); font-weight: 600; }
+.mdir-reset { display: inline-flex; align-items: center; gap: 4px; color: var(--text-secondary); text-decoration: none; font-size: 12.5px; font-weight: 500; padding: 4px 8px; border-radius: var(--radius); transition: color 0.15s var(--ease), background-color 0.15s var(--ease); }
+.mdir-reset:hover { color: var(--text-primary); background: var(--surface-2); }
+.mdir-sort-btn { display: inline-flex; align-items: center; gap: 5px; color: inherit; text-decoration: none; font: inherit; letter-spacing: inherit; text-transform: inherit; transition: color 0.15s var(--ease); }
+.mdir-sort-btn:hover { color: var(--text-primary); }
+.mdir-sort-btn.is-active { color: var(--text-primary); }
+.mdir-sort-idle { opacity: 0.35; transition: opacity 0.15s var(--ease); }
+.mdir-sort-btn:hover .mdir-sort-idle { opacity: 0.85; }
+@media (max-width: 640px) { .mdir-divider { display: none; } .mdir-facets-end { margin-left: 0; width: 100%; justify-content: space-between; } }
 .mdir-risk-ok { font-size: 13px; color: var(--text-tertiary); }
 .mdir-risk-cell { display: flex; flex-direction: column; gap: 3px; min-width: 170px; }
 .mdir-risk-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ClientSearch } from "@/components/clients/ClientSearch";
 import { ClientsToolbar } from "@/components/clients/ClientsToolbar";
-import { FilterTabs } from "@/components/clients/FilterTabs";
+import { DirectoryFacets, FilterTabs, SortableColumnHead } from "@/components/clients/FilterTabs";
 import { PeopleTabs } from "@/components/clients/PeopleTabs";
 import { listClients } from "@/lib/queries";
 import { dublinDay } from "@/lib/cashModel";
@@ -14,15 +14,22 @@ import { buildCheckInPrompt, computeClientChurnMap } from "@/lib/retention/clien
 import type { ChurnRiskAssessment } from "@/lib/retention/outcomeAndChurn";
 import {
   NO_FACTS,
+  countDirectoryFacets,
   directoryLabels,
   endsText,
   filterByActivity,
+  filterByFacets,
   lastText,
   leftText,
   nextText,
+  parseBookingFilter,
   parseDirectoryFilter,
+  parseDirectorySort,
+  parsePlanFilter,
+  parseSortDir,
   phoneLastLine,
   phonePlanText,
+  sortDirectoryRows,
   type DirectoryLabels,
   type DirectoryPlan,
   type DirectoryVisit,
@@ -34,7 +41,15 @@ import { getVocab } from "@/lib/vocabulary";
 export const dynamic = "force-dynamic";
 
 interface Props {
-  searchParams: Promise<{ q?: string; filter?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    filter?: string;
+    plan?: string;
+    planName?: string;
+    booking?: string;
+    sort?: string;
+    dir?: string;
+  }>;
 }
 
 /**
@@ -49,6 +64,10 @@ export default async function ClientsPage(props: Props) {
   const vocab = getVocab(venue);
   const labels = directoryLabels(venue, vocab);
   const filter = parseDirectoryFilter(searchParams.filter);
+  const planFilter = parsePlanFilter(searchParams.plan);
+  const planNameFilter = (searchParams.planName ?? "").trim();
+  const bookingFilter = parseBookingFilter(searchParams.booking);
+  const sortKey = parseDirectorySort(searchParams.sort);
   const q = searchParams.q ?? "";
 
   const nowMs = Date.now();
@@ -61,21 +80,37 @@ export default async function ClientsPage(props: Props) {
 
   const facts = everyone.length ? directoryFacts(nowMs) : new Map();
   const churnMap = everyone.length ? computeClientChurnMap(everyone, facts, nowMs) : new Map<number, ChurnRiskAssessment>();
+  const riskScores = new Map<number, number>();
   // Flag active or plan-holding members scoring medium or high churn risk.
   const atRiskIds = new Set<number>();
+  let totalWithPlan = 0;
   for (const id of everyone) {
+    if (facts.get(id)?.plan) totalWithPlan++;
     const r = churnMap.get(id);
-    if (r && (r.band === "high" || r.band === "medium") && (activeIds.has(id) || facts.get(id)?.plan)) {
-      atRiskIds.add(id);
+    if (r) {
+      riskScores.set(id, r.score);
+      if ((r.band === "high" || r.band === "medium") && (activeIds.has(id) || facts.get(id)?.plan)) {
+        atRiskIds.add(id);
+      }
     }
   }
   const atRiskCount = atRiskIds.size;
 
-  const filtered = filterByActivity(await listClients({ q }), activeIds, filter, atRiskIds);
-  const list =
-    filter === "at-risk"
-      ? [...filtered].sort((a, b) => (churnMap.get(b.id)?.score ?? 0) - (churnMap.get(a.id)?.score ?? 0))
+  const activitySlice = filterByActivity(await listClients({ q }), activeIds, filter, atRiskIds);
+  const facetCounts = countDirectoryFacets(activitySlice, facts);
+  const filtered = filterByFacets(activitySlice, facts, {
+    plan: planFilter,
+    planName: planNameFilter || null,
+    booking: bookingFilter,
+  });
+
+  const list = sortKey
+    ? sortDirectoryRows(filtered, facts, riskScores, sortKey, parseSortDir(searchParams.dir, sortKey))
+    : filter === "at-risk"
+      ? sortDirectoryRows(filtered, facts, riskScores, "risk", "desc")
       : filtered;
+  const hasNarrowingFilter =
+    Boolean(q) || planFilter !== "all" || Boolean(planNameFilter) || bookingFilter !== "all";
   const addLabel = `Add ${vocab.member.toLowerCase()}`;
   const isAdmin = getCurrentMembership()?.role === "admin";
 
@@ -89,6 +124,7 @@ export default async function ClientsPage(props: Props) {
           {everyone.length > 0 && (
             <div className="dash-date dash-date--under mdir-count">
               {activeCount} active
+              {totalWithPlan > 0 ? <> &middot; {totalWithPlan} with {vocab.plan.toLowerCase()}</> : null}
               {atRiskCount > 0 ? <> &middot; {atRiskCount} at risk</> : null}
               {" "}&middot; {lapsedCount} lapsed
             </div>
@@ -99,15 +135,33 @@ export default async function ClientsPage(props: Props) {
 
       <div className="mdir-bar">
         <ClientSearch />
-        <FilterTabs atRiskCount={atRiskCount} />
+        <FilterTabs
+          atRiskCount={atRiskCount}
+          counts={{
+            active: activeCount,
+            atRisk: atRiskCount,
+            lapsed: lapsedCount,
+            all: everyone.length,
+          }}
+        />
       </div>
+
+      {everyone.length > 0 && (
+        <DirectoryFacets
+          planSingular={vocab.plan}
+          planPlural={vocab.plans}
+          counts={facetCounts}
+          shownCount={list.length}
+          sliceTotal={activitySlice.length}
+        />
+      )}
 
       {list.length === 0 ? (
         <EmptyState
           icon={<Users size={32} strokeWidth={1.4} />}
           title={
-            q
-              ? "No matches"
+            hasNarrowingFilter
+              ? `No matching ${vocab.members.toLowerCase()}`
               : filter === "at-risk"
                 ? `No at-risk ${vocab.members.toLowerCase()}`
                 : filter !== "all" && everyone.length > 0
@@ -115,8 +169,8 @@ export default async function ClientsPage(props: Props) {
                   : `No ${vocab.members.toLowerCase()} yet`
           }
           message={
-            q
-              ? "Try a different search term."
+            hasNarrowingFilter
+              ? "Try clearing one of the active filters or searching a different name."
               : filter === "at-risk"
                 ? "Everyone with an active plan or recent visit is keeping steady cadence."
                 : filter !== "all" && everyone.length > 0
@@ -124,13 +178,19 @@ export default async function ClientsPage(props: Props) {
                   : `Add your first ${vocab.member.toLowerCase()} to start tracking sessions.`
           }
           action={
-            !q && everyone.length === 0 && (
-              <Link href="/clients/new">
-                <Button>
-                  <Plus size={15} />
-                  {addLabel}
-                </Button>
+            hasNarrowingFilter ? (
+              <Link href={filter === "all" ? "/clients" : `/clients?filter=${filter}`}>
+                <Button variant="secondary">Clear filters</Button>
               </Link>
+            ) : (
+              everyone.length === 0 && (
+                <Link href="/clients/new">
+                  <Button>
+                    <Plus size={15} />
+                    {addLabel}
+                  </Button>
+                </Link>
+              )
             )
           }
         />
@@ -139,11 +199,11 @@ export default async function ClientsPage(props: Props) {
           <table className="dt mdir-table">
             <thead>
               <tr>
-                <th>{labels.person}</th>
-                <th>{labels.plan}</th>
-                <th>{labels.last}</th>
-                <th>{labels.next}</th>
-                <th>Retention</th>
+                <th><SortableColumnHead sortKey="name" label={labels.person} /></th>
+                <th><SortableColumnHead sortKey="plan" label={labels.plan} /></th>
+                <th><SortableColumnHead sortKey="last" label={labels.last} /></th>
+                <th><SortableColumnHead sortKey="next" label={labels.next} /></th>
+                <th><SortableColumnHead sortKey="risk" label="Retention" /></th>
               </tr>
             </thead>
             <tbody>

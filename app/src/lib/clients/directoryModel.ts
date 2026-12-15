@@ -110,6 +110,47 @@ export function parseDirectoryFilter(v: string | undefined | null): DirectoryFil
   return "all";
 }
 
+/** Secondary plan filter: anyone with an active plan, without one, or expiring/low on credits. */
+export type DirectoryPlanFilter = "all" | "has" | "none" | "ending";
+
+export function parsePlanFilter(v: string | undefined | null): DirectoryPlanFilter {
+  if (v === "has" || v === "none" || v === "ending") return v;
+  return "all";
+}
+
+/** Secondary booking filter: has an upcoming booking or none booked. */
+export type DirectoryBookingFilter = "all" | "upcoming" | "none";
+
+export function parseBookingFilter(v: string | undefined | null): DirectoryBookingFilter {
+  if (v === "upcoming" || v === "none") return v;
+  return "all";
+}
+
+export type DirectorySortKey = "name" | "plan" | "last" | "next" | "risk";
+export type DirectorySortDir = "asc" | "desc";
+
+export function parseDirectorySort(v: string | undefined | null): DirectorySortKey | null {
+  if (v === "name" || v === "plan" || v === "last" || v === "next" || v === "risk") return v;
+  return null;
+}
+
+export function defaultSortDir(key: DirectorySortKey): DirectorySortDir {
+  if (key === "last" || key === "risk") return "desc";
+  return "asc";
+}
+
+export function parseSortDir(v: string | undefined | null, key: DirectorySortKey): DirectorySortDir {
+  if (v === "asc" || v === "desc") return v;
+  return defaultSortDir(key);
+}
+
+/** True when a plan is ending soon, frozen, or down to its last 2 sessions. */
+export function isPlanEndingOrLow(plan: DirectoryPlan | null): boolean {
+  if (!plan) return false;
+  if (plan.state === "ending" || plan.state === "frozen") return true;
+  return plan.left !== null && plan.left <= 2;
+}
+
 /**
  * Active = the shared activity rule (lib/clientVisits activeClientIds: a
  * visit, booking, payment or live membership in the last 90 days). Lapsed is
@@ -126,6 +167,143 @@ export function filterByActivity<T extends { id: number }>(
     return atRiskIds ? rows.filter((r) => atRiskIds.has(r.id)) : [];
   }
   return rows.filter((r) => (filter === "active" ? activeIds.has(r.id) : !activeIds.has(r.id)));
+}
+
+export interface DirectoryFacetOptions {
+  plan?: DirectoryPlanFilter;
+  planName?: string | null;
+  booking?: DirectoryBookingFilter;
+}
+
+/** Filter a slice of clients by plan status, specific plan name, and upcoming booking status. */
+export function filterByFacets<T extends { id: number }>(
+  rows: readonly T[],
+  facts: ReadonlyMap<number, DirectoryFacts>,
+  opts: DirectoryFacetOptions,
+): T[] {
+  const planFilter = opts.plan ?? "all";
+  const planName = (opts.planName ?? "").trim().toLowerCase();
+  const bookingFilter = opts.booking ?? "all";
+
+  if (planFilter === "all" && !planName && bookingFilter === "all") {
+    return [...rows];
+  }
+
+  return rows.filter((r) => {
+    const f = facts.get(r.id) ?? NO_FACTS;
+    if (planFilter === "has" && !f.plan) return false;
+    if (planFilter === "none" && f.plan !== null) return false;
+    if (planFilter === "ending" && !isPlanEndingOrLow(f.plan)) return false;
+    if (planName && (f.plan?.name.trim().toLowerCase() ?? "") !== planName) return false;
+    if (bookingFilter === "upcoming" && !f.next) return false;
+    if (bookingFilter === "none" && f.next !== null) return false;
+    return true;
+  });
+}
+
+export interface DirectoryFacetCounts {
+  withPlan: number;
+  withoutPlan: number;
+  endingOrLow: number;
+  booked: number;
+  notBooked: number;
+  planNames: Array<{ name: string; count: number }>;
+}
+
+/** Compute live pill counts and distinct active plan names for a slice of clients. */
+export function countDirectoryFacets<T extends { id: number }>(
+  rows: readonly T[],
+  facts: ReadonlyMap<number, DirectoryFacts>,
+): DirectoryFacetCounts {
+  let withPlan = 0;
+  let withoutPlan = 0;
+  let endingOrLow = 0;
+  let booked = 0;
+  let notBooked = 0;
+  const nameCounts = new Map<string, { display: string; count: number }>();
+
+  for (const r of rows) {
+    const f = facts.get(r.id) ?? NO_FACTS;
+    if (f.plan) {
+      withPlan++;
+      if (isPlanEndingOrLow(f.plan)) endingOrLow++;
+      const trimmed = f.plan.name.trim();
+      const key = trimmed.toLowerCase();
+      if (key) {
+        const prev = nameCounts.get(key);
+        if (prev) prev.count++;
+        else nameCounts.set(key, { display: trimmed, count: 1 });
+      }
+    } else {
+      withoutPlan++;
+    }
+    if (f.next) booked++;
+    else notBooked++;
+  }
+
+  const planNames = [...nameCounts.values()]
+    .sort((a, b) => b.count - a.count || a.display.localeCompare(b.display))
+    .map((p) => ({ name: p.display, count: p.count }));
+
+  return { withPlan, withoutPlan, endingOrLow, booked, notBooked, planNames };
+}
+
+/** Sort directory rows cleanly with null values always pushed to the bottom. */
+export function sortDirectoryRows<T extends { id: number; firstName: string; lastName?: string | null }>(
+  rows: readonly T[],
+  facts: ReadonlyMap<number, DirectoryFacts>,
+  riskScores: ReadonlyMap<number, number>,
+  key: DirectorySortKey,
+  dir: DirectorySortDir,
+): T[] {
+  const mult = dir === "asc" ? 1 : -1;
+  const fullName = (r: T) => `${r.firstName} ${r.lastName ?? ""}`.trim().toLowerCase();
+  const visitStamp = (v: DirectoryVisit | null) => (v ? `${v.date} ${v.time}` : null);
+
+  return [...rows].sort((a, b) => {
+    const fa = facts.get(a.id) ?? NO_FACTS;
+    const fb = facts.get(b.id) ?? NO_FACTS;
+
+    if (key === "name") {
+      return fullName(a).localeCompare(fullName(b)) * mult;
+    }
+    if (key === "plan") {
+      const pa = fa.plan;
+      const pb = fb.plan;
+      if (!pa && !pb) return fullName(a).localeCompare(fullName(b));
+      if (!pa) return 1;
+      if (!pb) return -1;
+      const cmp = pa.name.localeCompare(pb.name);
+      if (cmp !== 0) return cmp * mult;
+      const la = pa.left ?? Number.POSITIVE_INFINITY;
+      const lb = pb.left ?? Number.POSITIVE_INFINITY;
+      if (la !== lb) return (la - lb) * mult;
+      return fullName(a).localeCompare(fullName(b));
+    }
+    if (key === "last") {
+      const sa = visitStamp(fa.last);
+      const sb = visitStamp(fb.last);
+      if (!sa && !sb) return fullName(a).localeCompare(fullName(b));
+      if (!sa) return 1;
+      if (!sb) return -1;
+      const cmp = sa.localeCompare(sb);
+      return cmp !== 0 ? cmp * mult : fullName(a).localeCompare(fullName(b));
+    }
+    if (key === "next") {
+      const sa = visitStamp(fa.next);
+      const sb = visitStamp(fb.next);
+      if (!sa && !sb) return fullName(a).localeCompare(fullName(b));
+      if (!sa) return 1;
+      if (!sb) return -1;
+      const cmp = sa.localeCompare(sb);
+      return cmp !== 0 ? cmp * mult : fullName(a).localeCompare(fullName(b));
+    }
+    // risk
+    const ra = riskScores.get(a.id) ?? 0;
+    const rb = riskScores.get(b.id) ?? 0;
+    if (ra !== rb) return (ra - rb) * mult;
+    return fullName(a).localeCompare(fullName(b));
+  });
 }
 
 export interface DirectoryLabels {

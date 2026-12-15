@@ -7,17 +7,24 @@ import assert from "node:assert/strict";
 import { VOCAB } from "../vocabulary";
 import {
   addDaysIso,
+  countDirectoryFacets,
   dayLabel,
   directoryLabels,
   endsText,
   filterByActivity,
+  filterByFacets,
   lastText,
   leftText,
   nextText,
+  parseBookingFilter,
   parseDirectoryFilter,
+  parseDirectorySort,
+  parsePlanFilter,
   phoneLastLine,
   phonePlanText,
   pickPlan,
+  sortDirectoryRows,
+  type DirectoryFacts,
   type PlanCandidate,
 } from "./directoryModel";
 
@@ -98,5 +105,81 @@ assert.equal(phonePlanText(ending, today, gym), "Ends Fri 4 Dec");
 assert.equal(phonePlanText(pickPlan([pack(1, "2027-06-01")], today), today, gym), "4 left");
 assert.equal(phonePlanText(pickPlan([membership], today), today, gym), "Unlimited monthly");
 assert.equal(phonePlanText(null, today, gym), "No membership");
+
+// Facet filters (plan, planName, booking) + counts + sorting.
+assert.equal(parsePlanFilter("has"), "has");
+assert.equal(parsePlanFilter("none"), "none");
+assert.equal(parsePlanFilter("ending"), "ending");
+assert.equal(parsePlanFilter("nope"), "all");
+assert.equal(parseBookingFilter("upcoming"), "upcoming");
+assert.equal(parseBookingFilter("none"), "none");
+assert.equal(parseBookingFilter(undefined), "all");
+assert.equal(parseDirectorySort("plan"), "plan");
+assert.equal(parseDirectorySort("unknown"), null);
+
+const samplePeople = [
+  { id: 1, firstName: "Claire", lastName: "McCarthy" },
+  { id: 2, firstName: "Peggy", lastName: "Lahart" },
+  { id: 3, firstName: "Sean", lastName: "Nugent" },
+  { id: 4, firstName: "Ineta", lastName: "Maher" },
+];
+const sampleFacts = new Map<number, DirectoryFacts>([
+  [1, { plan: null, last: { kind: "appointment", id: 10, date: "2026-12-01", time: "16:00", name: "HBOT" }, next: null }],
+  [
+    2,
+    {
+      plan: { kind: "package", id: 1, name: "Infrared 10 Pack", endDate: "2027-06-01", left: 6, state: "active" },
+      last: { kind: "appointment", id: 11, date: "2026-12-01", time: "18:10", name: "Infrared" },
+      next: { kind: "appointment", id: 21, date: "2026-12-04", time: "12:30", name: "Infrared" },
+    },
+  ],
+  [
+    3,
+    {
+      plan: { kind: "package", id: 2, name: "Infrared 5 Pack", endDate: "2027-06-01", left: 2, state: "active" },
+      last: null,
+      next: null,
+    },
+  ],
+  [
+    4,
+    {
+      plan: { kind: "package", id: 3, name: "HBOT 5 Pack", endDate: "2026-12-10", left: 3, state: "ending" },
+      last: { kind: "appointment", id: 12, date: "2026-11-30", time: "14:00", name: "HBOT" },
+      next: { kind: "appointment", id: 22, date: "2026-12-02", time: "11:00", name: "HBOT" },
+    },
+  ],
+]);
+
+assert.deepEqual(filterByFacets(samplePeople, sampleFacts, { plan: "has" }).map((r) => r.id), [2, 3, 4]);
+assert.deepEqual(filterByFacets(samplePeople, sampleFacts, { plan: "none" }).map((r) => r.id), [1]);
+assert.deepEqual(filterByFacets(samplePeople, sampleFacts, { plan: "ending" }).map((r) => r.id), [3, 4], "low <=2 left or ending state");
+assert.deepEqual(filterByFacets(samplePeople, sampleFacts, { plan: "has", booking: "none" }).map((r) => r.id), [3], "composable: has package + not booked");
+assert.deepEqual(filterByFacets(samplePeople, sampleFacts, { planName: "HBOT 5 Pack" }).map((r) => r.id), [4]);
+
+const facetCounts = countDirectoryFacets(samplePeople, sampleFacts);
+assert.equal(facetCounts.withPlan, 3);
+assert.equal(facetCounts.withoutPlan, 1);
+assert.equal(facetCounts.endingOrLow, 2);
+assert.equal(facetCounts.booked, 2);
+assert.equal(facetCounts.notBooked, 2);
+assert.equal(facetCounts.planNames.length, 3);
+
+// Sorting pushes nulls to the bottom regardless of direction.
+assert.deepEqual(
+  sortDirectoryRows(samplePeople, sampleFacts, new Map(), "plan", "asc").map((r) => r.id),
+  [4, 2, 3, 1],
+  "plan asc: HBOT 5 Pack -> Infrared 10 Pack -> Infrared 5 Pack -> No package last",
+);
+assert.deepEqual(
+  sortDirectoryRows(samplePeople, sampleFacts, new Map(), "next", "asc").map((r) => r.id),
+  [4, 2, 1, 3],
+  "next asc: soonest upcoming booking first, unbooked last",
+);
+assert.deepEqual(
+  sortDirectoryRows(samplePeople, sampleFacts, new Map(), "last", "desc").map((r) => r.id),
+  [2, 1, 4, 3],
+  "last desc: most recent visit first, never last",
+);
 
 console.log("directory model: ok");
