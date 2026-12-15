@@ -409,9 +409,14 @@ export function suggestCustomFieldColumns(
 
 // ── row projection + validation ───────────────────────────────────────────────
 
-function splitFullName(full: string): { firstName: string; lastName: string } {
-  const trimmed = full.replace(/\s+/g, " ").trim();
+/** Split "Aoife O'Connor" or "O'Connor, Aoife" cleanly into first & last name. */
+export function splitFullName(full: string): { firstName: string; lastName: string } {
+  const trimmed = (full ?? "").replace(/\s+/g, " ").trim();
   if (!trimmed) return { firstName: "", lastName: "" };
+  if (trimmed.includes(",")) {
+    const [last, first] = trimmed.split(",", 2).map((s) => s.trim());
+    return { firstName: first || last, lastName: first ? last : "" };
+  }
   const idx = trimmed.indexOf(" ");
   if (idx === -1) return { firstName: trimmed, lastName: "" };
   return {

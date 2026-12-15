@@ -132,6 +132,59 @@ try {
   const afterClear = store.getEntityCustomFields("client", client.id, {}, tdb);
   assert.equal(afterClear.find((f) => f.key === "pain_scale"), undefined);
 
+  // 5. Same person guard: a household member sharing email/phone with a DIFFERENT first name
+  //    must NOT bleed lead custom fields onto the other person's client profile, while the
+  //    same person's unlinked lead (even with local vs E.164 phone format) DOES merge.
+  const partnerLead = tdb
+    .insert(schema.leads)
+    .values({
+      source: "facebook",
+      firstName: "Marcus",
+      lastName: "Briselden",
+      email: "abigail@example.com",
+      phone: "0857687220",
+      status: "new",
+    })
+    .returning()
+    .get();
+  store.saveEntityCustomFieldMap(
+    "lead",
+    partnerLead.id,
+    { partner_only_note: "marcus private knee note" },
+    "facebook",
+    tdb,
+  );
+  const abigailSameLead = tdb
+    .insert(schema.leads)
+    .values({
+      source: "facebook",
+      firstName: "Abigail",
+      lastName: "Briselden",
+      email: null,
+      phone: "085 768 7220",
+      status: "new",
+    })
+    .returning()
+    .get();
+  store.saveEntityCustomFieldMap(
+    "lead",
+    abigailSameLead.id,
+    { preferred_time: "mornings" },
+    "facebook",
+    tdb,
+  );
+  const merged = store.getClientCustomFieldsWithLeads(client.id, { includeSensitive: true }, tdb);
+  assert.equal(
+    merged.find((f) => f.key === "partner_only_note"),
+    undefined,
+    "different-first-name household member lead must not bleed into client custom fields",
+  );
+  assert.equal(
+    merged.find((f) => f.key === "preferred_time")?.value,
+    "mornings",
+    "same-person unlinked lead matched via normalized phone merges cleanly",
+  );
+
   console.log("customFields/store.test.ts: all assertions passed");
 } finally {
   sqlite.close();

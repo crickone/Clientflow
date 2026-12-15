@@ -64,3 +64,6 @@ The one pure model registry (`lib/ai/modelRegistry.ts`) holding every Anthropic 
 
 ## Client identity
 The one control-plane module that owns client-app accounts (`lib/clientapp/identity.ts`, with HTTP cookie/session helpers in `lib/clientAuth.ts`): credential lifecycle, single-helper session revocation, orphan-credential detection and auto-purge, custom-domain tenant and live-client verification before stamping login time, single-use password reset tokens (never reactivating disabled logins on self-service reset), and staff/bulk/auto-invite workflows behind an injectable mail adapter that rolls back freshly minted credentials on delivery failure. Tenant nutrition/workout plan assignments live in `lib/clientApp.ts`.
+
+## Member import
+The one bulk-import module shared by both the spreadsheet wizard and platform migration presets (`lib/people/importMembers.ts`, over shared CSV/name parsers in `lib/memberImport.ts`): `Same person` deduplication, the blank-first-name household guard (filling contact blanks only, never notes, custom fields, or plans), 500-row chunked transactions, custom field persistence, and idempotent membership linking delegated through `assignMembership` (`Member standing`) for both new and matched existing members.

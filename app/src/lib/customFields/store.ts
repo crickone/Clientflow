@@ -11,6 +11,7 @@ import {
   type CustomField,
 } from "@/lib/db/schema";
 import type { TenantDb } from "@/lib/db/tenant";
+import { emailKey, isSamePerson, phoneTail } from "@/lib/people/samePersonModel";
 import {
   cleanCustomFieldValue,
   humanizeFieldLabel,
@@ -411,11 +412,34 @@ export function getClientCustomFieldsWithLeads(
   const own = getEntityCustomFields("client", clientId, { includeSensitive, includeArchived }, q);
   const byFieldId = new Map<number, CustomFieldWithValue>(own.map((r) => [r.fieldId, r]));
 
-  const client = q.select({ email: clients.email, phone: clients.phone }).from(clients).where(eq(clients.id, clientId)).get();
+  const client = q
+    .select({ firstName: clients.firstName, email: clients.email, phone: clients.phone })
+    .from(clients)
+    .where(eq(clients.id, clientId))
+    .get();
   const match = [eq(leads.clientId, clientId)];
-  if (client?.email) match.push(sql`lower(${leads.email}) = ${client.email.toLowerCase()}`);
-  if (client?.phone) match.push(eq(leads.phone, client.phone));
-  const linkedLeads = q.select({ id: leads.id }).from(leads).where(or(...match)).all();
+  const eKey = emailKey(client?.email);
+  const pTail = phoneTail(client?.phone);
+  if (eKey) match.push(sql`lower(trim(${leads.email})) = ${eKey}`);
+  if (pTail) {
+    match.push(
+      sql`replace(replace(replace(replace(replace(coalesce(${leads.phone}, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '.', '') like ${`%${pTail}`}`,
+    );
+  }
+  const candidates = q
+    .select({
+      id: leads.id,
+      clientId: leads.clientId,
+      firstName: leads.firstName,
+      email: leads.email,
+      phone: leads.phone,
+    })
+    .from(leads)
+    .where(or(...match))
+    .all();
+  const linkedLeads = candidates.filter(
+    (l) => l.clientId === clientId || (client != null && isSamePerson(client, l)),
+  );
 
   if (linkedLeads.length > 0) {
     const leadIds = linkedLeads.map((l) => l.id);

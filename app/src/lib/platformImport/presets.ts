@@ -2,8 +2,11 @@ import {
   EMAIL_RE,
   normalizeDate,
   parseCsv,
+  splitFullName,
   type ParsedCsv,
 } from "@/lib/memberImport";
+
+export { splitFullName };
 
 export type MigrationPlatformId = "mindbody" | "glofox" | "cliniko" | "teamup";
 
@@ -187,22 +190,6 @@ function findCol(headers: string[], synonyms: string[]): number | undefined {
     if (partial >= 0) return partial;
   }
   return undefined;
-}
-
-/** Split "Aoife O'Connor" or "O'Connor, Aoife" cleanly into first & last name. */
-export function splitFullName(full: string): { firstName: string; lastName: string } {
-  const trimmed = (full ?? "").trim().replace(/\s+/g, " ");
-  if (!trimmed) return { firstName: "", lastName: "" };
-  if (trimmed.includes(",")) {
-    const [last, first] = trimmed.split(",", 2).map((s) => s.trim());
-    return { firstName: first || last, lastName: first ? last : "" };
-  }
-  const idx = trimmed.indexOf(" ");
-  if (idx < 0) return { firstName: trimmed, lastName: "" };
-  return {
-    firstName: trimmed.slice(0, idx).trim(),
-    lastName: trimmed.slice(idx + 1).trim(),
-  };
 }
 
 export interface PlatformImportRow {
