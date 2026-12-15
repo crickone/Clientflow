@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { sendClientWhatsAppAction } from "@/app/clients/actions";
 import { ConversationThread, type ThreadMessage } from "./ConversationThread";
+import { SmartActionsBar } from "./SmartActionsBar";
 import { failedFilesNote, type SendOutcome } from "./attachmentsModel";
 
 export function ClientConversation({
@@ -18,6 +19,7 @@ export function ClientConversation({
   initialMessages: ThreadMessage[];
 }) {
   const [messages, setMessages] = useState<ThreadMessage[]>(initialMessages);
+  const [seedText, setSeedText] = useState<string | undefined>(undefined);
   const [pending, start] = useTransition();
   const router = useRouter();
 
@@ -79,6 +81,15 @@ export function ClientConversation({
       canSend={hasPhone}
       sending={pending}
       onSend={handleSend}
+      seedText={seedText}
+      aboveComposer={
+        <SmartActionsBar
+          kind="client"
+          contactId={clientId}
+          messageSignal={messages.length}
+          onDraftReply={(reply) => setSeedText(reply)}
+        />
+      }
       emptyHint="No messages yet. Send a WhatsApp to start the conversation."
     />
   );

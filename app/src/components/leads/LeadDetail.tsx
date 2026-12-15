@@ -41,6 +41,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input, Textarea } from "@/components/ui/Input";
 import { MessageBody } from "@/components/messaging/MessageBody";
 import { AttachButton, AttachmentTray, DropHint } from "@/components/messaging/AttachmentTray";
+import { SmartActionsBar } from "@/components/messaging/SmartActionsBar";
 import { useAttachments } from "@/components/messaging/useAttachments";
 import { failedFilesNote } from "@/components/messaging/attachmentsModel";
 import type { StageRecord } from "@/lib/pipeline/roles";
@@ -851,6 +852,18 @@ export function LeadDetail({
                 <label htmlFor={`lv-subject-${lead.id}`}>Subject</label>
                 <Input id={`lv-subject-${lead.id}`} value={emailSubject} onChange={(e) => setEmailSubject(e.target.value)} />
               </div>
+            )}
+            {schedulingMode === "appointments" && (
+              <SmartActionsBar
+                kind="lead"
+                contactId={lead.id}
+                messageSignal={messages.length}
+                onDraftReply={(reply) => {
+                  if (channel === "note") setChannel(lead.phone ? "whatsapp" : "email");
+                  setText(reply);
+                  boxRef.current?.focus();
+                }}
+              />
             )}
             <div className="lv-box at-dropzone" {...att.dropProps}>
               <DropHint att={att} />

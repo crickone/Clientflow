@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
 import { ConversationThread, type ThreadMessage } from "@/components/messaging/ConversationThread";
+import { SmartActionsBar } from "@/components/messaging/SmartActionsBar";
 import { loadThreadAction, retriageAction, sendInboxMessageAction } from "@/app/communication/actions";
 import type { ConversationDetail } from "@/lib/conversation";
 import { failedFilesNote, type SendOutcome } from "@/components/messaging/attachmentsModel";
@@ -194,6 +195,17 @@ export function ConversationReader({
         channelLabel={channelLabel}
         note={detail.replyNote}
         noteLink={detail.replyLink ?? null}
+        aboveComposer={
+          <SmartActionsBar
+            kind={kind}
+            contactId={contactId}
+            messageSignal={detail.messages.length}
+            onDraftReply={(reply) => {
+              setSeedText(reply);
+              composer.current?.focus();
+            }}
+          />
+        }
         emptyHint={
           detail.canReply
             ? `No messages yet. Send a ${channelLabel} message to start the conversation.`

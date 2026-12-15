@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Send } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
@@ -60,6 +60,7 @@ export function ConversationThread({
   noteLink,
   fill = false,
   composerRef,
+  aboveComposer,
 }: {
   messages: ThreadMessage[];
   canSend: boolean;
@@ -82,6 +83,8 @@ export function ConversationThread({
   fill?: boolean;
   /** Lets the inbox focus the composer from a keyboard shortcut. */
   composerRef?: Ref<HTMLTextAreaElement>;
+  /** Optional contextual strip (e.g. SmartActionsBar) rendered right above the composer. */
+  aboveComposer?: ReactNode;
 }) {
   const [text, setText] = useState("");
   const att = useAttachments({ disabled: !canSend });
@@ -209,6 +212,8 @@ export function ConversationThread({
           })
         )}
       </div>
+
+      {aboveComposer}
 
       <div className="at-dropzone" {...att.dropProps} style={{ borderTop: "1px solid var(--hairline)", padding: 12, display: "grid", gap: 8 }}>
         <DropHint att={att} />
