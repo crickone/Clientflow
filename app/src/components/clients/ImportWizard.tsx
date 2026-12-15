@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, FileUp, Send, Upload } from "lucide-react";
+import { CheckCircle2, FileUp, Send, ShieldAlert, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -13,11 +13,13 @@ import {
   mapRow,
   normalizeDate,
   parseCsv,
+  suggestCustomFieldColumns,
   suggestMapping,
   validateRow,
   FIELD_LABELS,
   MEMBER_FIELDS,
   type ColumnMapping,
+  type CustomFieldColumnMapping,
   type MemberField,
   type ParsedCsv,
 } from "@/lib/memberImport";
@@ -46,6 +48,8 @@ export function ImportWizard({
   const [csvText, setCsvText] = useState("");
   const [parsed, setParsed] = useState<ParsedCsv | null>(null);
   const [mapping, setMapping] = useState<ColumnMapping>({});
+  const [customFields, setCustomFields] = useState<CustomFieldColumnMapping[]>([]);
+  const [parsingFile, setParsingFile] = useState(false);
   const [createMemberships, setCreateMemberships] = useState(true);
   const [importing, startImport] = useTransition();
   const [inviting, startInvite] = useTransition();
@@ -53,19 +57,52 @@ export function ImportWizard({
 
   const hasPlans = availablePlans.length > 0;
 
+  const applyParsed = (name: string, text: string, p: ParsedCsv) => {
+    const suggested = suggestMapping(p.headers);
+    setFileName(name);
+    setCsvText(text);
+    setParsed(p);
+    setMapping(suggested);
+    setCustomFields(suggestCustomFieldColumns(p.headers, suggested, p.rows));
+    setStep(2);
+  };
+
   const onFile = async (file: File | undefined) => {
     if (!file) return;
+    const isExcel = /\.(xlsx|xls|xlsm|xlsb|ods)$/i.test(file.name);
+    if (isExcel) {
+      setParsingFile(true);
+      try {
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/clients/import/parse", { method: "POST", body: fd });
+        const data = (await res.json()) as
+          | { ok: true; headers: string[]; rows: string[][]; delimiter: string; csvText: string }
+          | { ok: false; error: string };
+        if (!res.ok || !data.ok) {
+          toast.error(!data.ok ? data.error : "Couldn't read that spreadsheet.");
+          return;
+        }
+        applyParsed(file.name, data.csvText, {
+          headers: data.headers,
+          rows: data.rows,
+          delimiter: data.delimiter,
+        });
+      } catch {
+        toast.error("Couldn't upload that spreadsheet for parsing.");
+      } finally {
+        setParsingFile(false);
+      }
+      return;
+    }
+
     const text = await file.text();
     const p = parseCsv(text);
     if (p.headers.length === 0 || p.rows.length === 0) {
       toast.error("Couldn't read any rows from that file.");
       return;
     }
-    setFileName(file.name);
-    setCsvText(text);
-    setParsed(p);
-    setMapping(suggestMapping(p.headers));
-    setStep(2);
+    applyParsed(file.name, text, p);
   };
 
   const setField = (field: MemberField, value: string) =>
@@ -73,11 +110,23 @@ export function ImportWizard({
       const next = { ...prev };
       if (value === "") delete next[field];
       else next[field] = Number(value);
+      if (parsed) {
+        setCustomFields((prevCf) => {
+          const prevByCol = new Map(prevCf.map((c) => [c.colIndex, c]));
+          return suggestCustomFieldColumns(parsed.headers, next, parsed.rows).map(
+            (c) => prevByCol.get(c.colIndex) ?? c,
+          );
+        });
+      }
       return next;
     });
 
-  const nameMapped = mapping.firstName !== undefined || mapping.lastName !== undefined;
+  const updateCustomCol = (colIndex: number, patch: Partial<CustomFieldColumnMapping>) =>
+    setCustomFields((prev) => prev.map((c) => (c.colIndex === colIndex ? { ...c, ...patch } : c)));
+
+  const nameMapped = mapping.fullName !== undefined || mapping.firstName !== undefined || mapping.lastName !== undefined;
   const contactMapped = mapping.email !== undefined || mapping.phone !== undefined;
+  const activeCustomFields = customFields.filter((c) => c.include && c.label.trim());
 
   // ── preview: validate + match people by the import's own rule (lib/people/importPreview) ──
   const preview = useMemo(() => {
@@ -108,7 +157,7 @@ export function ImportWizard({
 
   const runImport = () =>
     startImport(async () => {
-      const res = await importMembersAction({ csvText, mapping, createMemberships });
+      const res = await importMembersAction({ csvText, mapping, createMemberships, customFields: activeCustomFields });
       if (!res.ok) {
         toast.error(res.error);
         return;
@@ -149,16 +198,15 @@ export function ImportWizard({
           >
             <FileUp size={28} color="var(--accent)" />
             <div style={{ fontSize: 15, color: "var(--text-primary)", fontWeight: 500 }}>
-              Drop a CSV here, or click to choose
+              {parsingFile ? "Reading spreadsheet…" : "Drop a CSV or Excel file here, or click to choose"}
             </div>
             <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", textAlign: "center", maxWidth: 460, lineHeight: 1.5 }}>
-              Exports from Mindbody, Glofox, LegitFit, TeamUp and most gym software work. Comma, tab
-              or semicolon separated. We&apos;ll map the columns in the next step.
+              Supports .csv, .xls, and .xlsx exports from Mindbody, Glofox, LegitFit, TeamUp, or Facebook lead forms. Extra columns can be saved automatically as custom fields.
             </div>
             <input
               ref={fileInput}
               type="file"
-              accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
+              accept=".csv,.tsv,.txt,.xls,.xlsx,text/csv,text/tab-separated-values,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               hidden
               onChange={(e) => onFile(e.target.files?.[0])}
             />
@@ -197,7 +245,73 @@ export function ImportWizard({
             ))}
           </div>
 
-          {!nameMapped && <Warn>Map at least a first or last name column to continue.</Warn>}
+          {customFields.length > 0 && (
+            <div style={{ borderTop: "1px solid var(--hairline)", marginTop: 16, paddingTop: 14 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>
+                Extra columns → Custom fields
+              </div>
+              <p style={{ ...hint, marginTop: 2, marginBottom: 10 }}>
+                Tick any extra columns (such as lead-form questions) to save them as dynamic custom fields on each profile. Placeholder text like &ldquo;Type here&rdquo; is skipped automatically.
+              </p>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {customFields.map((cf) => (
+                  <div
+                    key={cf.colIndex}
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "auto 1fr auto",
+                      gap: 10,
+                      alignItems: "center",
+                      padding: "8px 10px",
+                      borderRadius: 8,
+                      border: "1px solid var(--hairline)",
+                      background: cf.include ? "var(--surface-2)" : "transparent",
+                      opacity: cf.include ? 1 : 0.65,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={cf.include}
+                      onChange={(e) => updateCustomCol(cf.colIndex, { include: e.target.checked })}
+                      aria-label={`Include ${cf.label}`}
+                    />
+                    <input
+                      type="text"
+                      value={cf.label}
+                      disabled={!cf.include}
+                      onChange={(e) => updateCustomCol(cf.colIndex, { label: e.target.value })}
+                      style={{
+                        ...select,
+                        padding: "6px 10px",
+                        fontSize: 13,
+                      }}
+                    />
+                    <label
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        fontSize: 12,
+                        color: cf.sensitive ? "var(--text-primary)" : "var(--text-tertiary)",
+                        whiteSpace: "nowrap",
+                      }}
+                      title="Staff-only fields are hidden from Adonis AI and outbound messages"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={cf.sensitive}
+                        disabled={!cf.include}
+                        onChange={(e) => updateCustomCol(cf.colIndex, { sensitive: e.target.checked })}
+                      />
+                      <ShieldAlert size={13} /> Staff only
+                    </label>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {!nameMapped && <Warn>Map at least a name column to continue.</Warn>}
           {nameMapped && !contactMapped && (
             <Warn>No email or phone mapped — those members won&apos;t be reachable, but you can still import them.</Warn>
           )}
@@ -222,6 +336,9 @@ export function ImportWizard({
             <Stat tone="muted" label={`${preview.nExisting} already a ${memberWord}`} />
             {preview.nRepeat > 0 && <Stat tone="muted" label={`${preview.nRepeat} repeated in the file`} />}
             <Stat tone="bad" label={`${preview.nInvalid} invalid`} />
+            {activeCustomFields.length > 0 && (
+              <Stat tone="accent" label={`${activeCustomFields.length} custom field${activeCustomFields.length === 1 ? "" : "s"}`} />
+            )}
             {createMemberships && hasPlans && <Stat tone="accent" label={`${preview.nPlans} membership match`} />}
           </div>
           <p style={hint}>
@@ -287,6 +404,7 @@ export function ImportWizard({
             <Stat tone="muted" label={`${result.duplicates} duplicates skipped`} />
             <Stat tone="bad" label={`${result.invalid} invalid skipped`} />
             {result.membershipsLinked > 0 && <Stat tone="accent" label={`${result.membershipsLinked} memberships linked`} />}
+            {result.customFieldsSaved > 0 && <Stat tone="accent" label={`${result.customFieldsSaved} custom field values saved`} />}
           </div>
 
           <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 14, marginTop: 6 }}>

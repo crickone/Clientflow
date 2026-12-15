@@ -15,6 +15,7 @@ import { fireTrigger } from "@/lib/automations";
 import { logActivity } from "@/lib/queries";
 import { enquiryArrived } from "@/lib/leads/intake";
 import { clientName as personClientName, findOrCreateClient, findSameClient } from "@/lib/people/clients";
+import { getPublicClientCustomFields } from "@/lib/customFields/store";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import { iso, eur, clientName, findOneClient, str } from "@/lib/agents/toolLookups";
 
@@ -140,10 +141,12 @@ function getClient(ctx: ToolContext, name: string): string {
     // What create_appointment can pay with by default: sessions left once booked ones are held.
     const prepaid = runWithTenant(ctx.tenantId, () => usablePackages(c.id, today));
     const appts = db.select().from(appointments).where(and(eq(appointments.clientId, c.id), gte(appointments.date, today), ne(appointments.status, "cancelled"))).orderBy(appointments.date).limit(5).all();
+    const publicCustomFields = getPublicClientCustomFields(c.id, db);
     return {
       name: clientName(c),
       email: c.email,
       phone: c.phone,
+      ...(Object.keys(publicCustomFields).length > 0 ? { customFields: publicCustomFields } : {}),
       recentPayments: pays.map((p) => ({ amount: eur(p.amountEur), method: p.paymentMethod, at: p.createdAt.toISOString().slice(0, 10) })),
       upcomingAppointments: appts.map((a) => ({ date: a.date, time: a.startTime })),
       prepaidSessions: prepaid.map((p) => ({ treatment: treatmentName.get(p.therapyId) ?? `#${p.therapyId}`, package: p.packageName, left: p.available, useBy: p.expiryDate })),

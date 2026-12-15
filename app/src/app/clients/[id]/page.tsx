@@ -40,6 +40,8 @@ import { isModuleOn } from "@/lib/features";
 import { getVocab } from "@/lib/vocabulary";
 import { conversationThread } from "@/lib/conversation";
 import { ClientConversation } from "@/components/messaging/ClientConversation";
+import { CustomFieldsCard } from "@/components/people/CustomFieldsCard";
+import { getClientCustomFieldsWithLeads, listCustomFields } from "@/lib/customFields/store";
 import {
   assignedNutrition,
   assignedWorkouts,
@@ -180,6 +182,8 @@ export default async function ClientProfile(
   const activeMembership = clientMembership(id);
   const agreements = clientAgreementView(id);
   const memberForms = clientForms(id);
+  const customFieldValues = getClientCustomFieldsWithLeads(id);
+  const allCustomFields = listCustomFields();
   const habitView = clientHabitView(id);
   const cycleView = coachCycleView(id);
   const tenantIdForDevices = membership?.tenant.id ?? 0;
@@ -1078,6 +1082,13 @@ export default async function ClientProfile(
             )}
           </Card>
         )}
+
+        <CustomFieldsCard
+          entityType="client"
+          entityId={id}
+          values={customFieldValues}
+          allFields={allCustomFields}
+        />
 
         {imported && <GhlImportCard person={imported} />}
       </aside>

@@ -9,6 +9,7 @@ import { clientMemberships, membershipPlans } from "@/lib/db/schema";
 import { addInterval } from "@/lib/memberships";
 import { logActivity } from "@/lib/queries";
 import { clientIndex, fillClientBlanks, insertClient } from "@/lib/people/clients";
+import { saveEntityCustomFields } from "@/lib/customFields/store";
 import {
   dedupeKey,
   MAX_IMPORT_ROWS,
@@ -17,6 +18,7 @@ import {
   parseCsv,
   validateRow,
   type ColumnMapping,
+  type CustomFieldColumnMapping,
 } from "@/lib/memberImport";
 
 export interface ImportResult {
@@ -26,6 +28,7 @@ export interface ImportResult {
   invalid: number;
   updated: number;
   membershipsLinked: number;
+  customFieldsSaved: number;
 }
 
 const MAX_ROWS = MAX_IMPORT_ROWS;
@@ -45,20 +48,24 @@ export async function importMembersAction(input: {
   csvText: string;
   mapping: ColumnMapping;
   createMemberships: boolean;
+  customFields?: CustomFieldColumnMapping[];
 }): Promise<ImportResult | { ok: false; error: string }> {
   await requireAdmin();
 
   const csvText = String(input?.csvText ?? "");
   const mapping = (input?.mapping ?? {}) as ColumnMapping;
   const createMemberships = Boolean(input?.createMemberships);
+  const customFieldCols = (input?.customFields ?? []).filter(
+    (c) => c && c.include && typeof c.colIndex === "number" && c.label?.trim(),
+  );
 
-  const { rows } = parseCsv(csvText);
+  const { headers, rows } = parseCsv(csvText);
   if (rows.length === 0) return { ok: false, error: "No rows to import." };
   if (rows.length > MAX_ROWS) {
     return { ok: false, error: `That file has too many rows (max ${MAX_ROWS.toLocaleString()}).` };
   }
-  if (mapping.firstName === undefined && mapping.lastName === undefined) {
-    return { ok: false, error: "Map at least a first or last name column." };
+  if (mapping.fullName === undefined && mapping.firstName === undefined && mapping.lastName === undefined) {
+    return { ok: false, error: "Map at least a name column." };
   }
 
   // Existing clients, loaded once (current tenant). A row that is the same
@@ -78,6 +85,15 @@ export async function importMembersAction(input: {
   let invalid = 0;
   let updated = 0;
   let membershipsLinked = 0;
+  let customFieldsSaved = 0;
+
+  const customEntriesFor = (row: string[]) =>
+    customFieldCols.map((col) => ({
+      keyOrLabel: headers[col.colIndex] || col.label,
+      label: col.label.trim(),
+      value: row[col.colIndex] ?? "",
+      sensitive: Boolean(col.sensitive),
+    }));
 
   // One row. Rows are written in transactions of IMPORT_CHUNK (one commit
   // per chunk, so a big file takes seconds instead of a commit per row).
@@ -102,10 +118,15 @@ export async function importMembersAction(input: {
     if (same) {
       // A row with no first name matched on contact details alone: it may be
       // someone else in the household, so it fills contact details only, never
-      // the client's name or notes.
+      // the client's name, notes, or custom fields.
       const fill = m.firstName ? draft : { email: draft.email, phone: draft.phone };
       const { client, filled } = fillClientBlanks(same, fill);
-      if (filled) {
+      const cfWritten =
+        m.firstName && customFieldCols.length > 0
+          ? saveEntityCustomFields("client", client.id, customEntriesFor(row), "import")
+          : 0;
+      customFieldsSaved += cfWritten;
+      if (filled || cfWritten > 0) {
         updated++;
         index.replace(client);
       } else {
@@ -122,6 +143,9 @@ export async function importMembersAction(input: {
     });
     inserted++;
     index.add(created);
+    if (customFieldCols.length > 0) {
+      customFieldsSaved += saveEntityCustomFields("client", created.id, customEntriesFor(row), "import");
+    }
 
     if (createMemberships && m.membershipPlan) {
       const plan = planByName.get(m.membershipPlan.trim().toLowerCase());
@@ -151,7 +175,11 @@ export async function importMembersAction(input: {
     });
   }
 
-  await logActivity("clients.import", `Imported ${inserted} member${inserted === 1 ? "" : "s"} from CSV${updated ? `, ${updated} updated` : ""}`);
+  await logActivity(
+    "clients.import",
+    `Imported ${inserted} member${inserted === 1 ? "" : "s"} from spreadsheet${updated ? `, ${updated} updated` : ""}${customFieldsSaved ? `, ${customFieldsSaved} custom field values saved` : ""}`,
+  );
   revalidatePath("/clients");
-  return { ok: true, inserted, duplicates, invalid, updated, membershipsLinked };
+  revalidatePath("/settings/custom-fields");
+  return { ok: true, inserted, duplicates, invalid, updated, membershipsLinked, customFieldsSaved };
 }

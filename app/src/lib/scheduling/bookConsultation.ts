@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { appointments, leads } from "@/lib/db/schema";
 import { clientName, findOrCreateClient, findSameClient } from "@/lib/people/clients";
+import { copyLeadCustomFieldsToClient } from "@/lib/customFields/store";
 import { firstNameKey } from "@/lib/people/samePersonModel";
 import { appointmentStatusDates } from "@/lib/statusDates";
 import { onAppointmentBooked } from "@/lib/pipeline/stage";
@@ -113,6 +114,7 @@ export function bookConsultation(input: BookInput): BookResult {
         clientId = made.client.id;
         createdClient = made.created;
         tx.update(leads).set({ clientId, updatedAt: new Date() }).where(eq(leads.id, lead.id)).run();
+        copyLeadCustomFieldsToClient(lead.id, clientId, "lead_copy", tx);
       }
 
       const appt = tx

@@ -3970,6 +3970,32 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     );
     CREATE INDEX IF NOT EXISTS idx_outreach_suppressions_email ON outreach_suppressions(email);
     CREATE INDEX IF NOT EXISTS idx_outreach_suppressions_domain ON outreach_suppressions(domain);
+
+    CREATE TABLE IF NOT EXISTS custom_fields (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      key TEXT NOT NULL UNIQUE,
+      label TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'manual',
+      sensitive INTEGER NOT NULL DEFAULT 0,
+      archived INTEGER NOT NULL DEFAULT 0,
+      position INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_custom_fields_key ON custom_fields(key);
+
+    CREATE TABLE IF NOT EXISTS custom_field_values (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_type TEXT NOT NULL,
+      entity_id INTEGER NOT NULL,
+      field_id INTEGER NOT NULL REFERENCES custom_fields(id) ON DELETE CASCADE,
+      value TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'manual',
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_custom_field_values_entity_field ON custom_field_values(entity_type, entity_id, field_id);
+    CREATE INDEX IF NOT EXISTS idx_custom_field_values_entity ON custom_field_values(entity_type, entity_id);
+    CREATE INDEX IF NOT EXISTS idx_custom_field_values_field ON custom_field_values(field_id);
   `);
 
   // Membership, package, and class parity columns for existing tenant DBs.

@@ -27,6 +27,9 @@ import {
   type UpsertLeadResult,
 } from "@/lib/leads";
 import { firstNamesCompatible, type PersonKeys } from "@/lib/people/samePersonModel";
+import { findSameClient } from "@/lib/people/clients";
+import { extractRawPayloadAnswers } from "@/lib/customFields/model";
+import { copyLeadCustomFieldsToClient, saveEntityCustomFieldMap } from "@/lib/customFields/store";
 import { defaultPipelineId, pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
 import { reopenLostLead } from "@/lib/pipeline/stage";
 import type { StageActor } from "@/lib/pipeline/stageEvents";
@@ -211,7 +214,37 @@ export async function enquiryArrived(e: Enquiry): Promise<EnquiryResult> {
   let reopened = res.reopened;
 
   // The buyer's card is theirs: linked to the client the order was made for.
-  if (e.channel === "online_order") db.update(leads).set({ clientId: e.client.id }).where(eq(leads.id, lead.id)).run();
+  if (e.channel === "online_order") {
+    db.update(leads).set({ clientId: e.client.id }).where(eq(leads.id, lead.id)).run();
+    try {
+      copyLeadCustomFieldsToClient(lead.id, e.client.id, "lead_copy");
+    } catch (err) {
+      console.error(`[intake] lead #${lead.id}: custom field copy to client #${e.client.id} failed:`, err);
+    }
+  }
+
+  // Dynamically capture any custom lead form questions (e.g. Meta Lead Ads
+  // `field_data` -> `raw.answers`) as tenant custom fields on the lead, and
+  // mirror them onto a linked or matching existing client without overwriting
+  // manual staff edits. Never throws: the lead is already saved.
+  const formAnswers = extractRawPayloadAnswers(e.raw);
+  if (Object.keys(formAnswers).length > 0) {
+    try {
+      const cfSource = isLeadAdSource(e, input) ? "facebook" : "import";
+      const written = saveEntityCustomFieldMap("lead", lead.id, formAnswers, cfSource);
+      if (written > 0) {
+        const targetClientId =
+          lead.clientId ??
+          findSameClient({ firstName: lead.firstName, email: lead.email, phone: lead.phone })?.id ??
+          null;
+        if (targetClientId != null) {
+          copyLeadCustomFieldsToClient(lead.id, targetClientId, cfSource === "facebook" ? "facebook" : "lead_copy");
+        }
+      }
+    } catch (err) {
+      console.error(`[intake] lead #${lead.id}: custom field capture failed:`, err);
+    }
+  }
   if (e.channel === "website_form" && !created && !samePerson) {
     // The same form again (the same contact key): nothing the visitor typed
     // is lost, and a card the business wrote off is put back on the board
@@ -380,6 +413,11 @@ function buyerCardOnBoard(e: Extract<Enquiry, { channel: "online_order" }>): Enq
     .set({ clientId, notes: already.notes ? `${already.notes}\n${note}` : note, updatedAt: new Date() })
     .where(eq(leads.id, already.id))
     .run();
+  try {
+    copyLeadCustomFieldsToClient(already.id, clientId, "lead_copy");
+  } catch (err) {
+    console.error(`[intake] lead #${already.id}: custom field copy to client #${clientId} failed:`, err);
+  }
   // A buyer who had only written to the Inbox is a customer now: on the board.
   if (already.inboxOnly) addToPipeline(already.id, "system");
   return { lead: getLead(already.id)!, outcome: "same_person" };

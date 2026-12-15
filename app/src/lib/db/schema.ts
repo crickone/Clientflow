@@ -4502,3 +4502,55 @@ export type OutreachCampaign = typeof outreachCampaigns.$inferSelect;
 export type OutreachProspect = typeof outreachProspects.$inferSelect;
 export type OutreachMessage = typeof outreachMessages.$inferSelect;
 export type OutreachSuppression = typeof outreachSuppressions.$inferSelect;
+
+// ── Dynamic custom fields (Facebook Lead Ads, spreadsheet imports, manual) ───
+// Tenant-scoped field registry + polymorphic values for leads and clients.
+// `sensitive = true` ("Staff only") fields are excluded from Adonis AI tools,
+// Adonis Map, and outbound messages.
+
+export const customFields = sqliteTable(
+  "custom_fields",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    key: text("key").notNull().unique(),
+    label: text("label").notNull(),
+    source: text("source", { enum: ["facebook", "import", "manual"] }).notNull().default("manual"),
+    sensitive: integer("sensitive", { mode: "boolean" }).notNull().default(false),
+    archived: integer("archived", { mode: "boolean" }).notNull().default(false),
+    position: integer("position").notNull().default(0),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => ({
+    keyUnique: uniqueIndex("uq_custom_fields_key").on(t.key),
+  }),
+);
+
+export const customFieldValues = sqliteTable(
+  "custom_field_values",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    entityType: text("entity_type", { enum: ["lead", "client"] }).notNull(),
+    entityId: integer("entity_id").notNull(),
+    fieldId: integer("field_id")
+      .notNull()
+      .references(() => customFields.id, { onDelete: "cascade" }),
+    value: text("value").notNull(),
+    source: text("source", { enum: ["facebook", "import", "manual", "lead_copy"] }).notNull().default("manual"),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => ({
+    entityFieldUnique: uniqueIndex("uq_custom_field_values_entity_field").on(t.entityType, t.entityId, t.fieldId),
+    entityIdx: index("idx_custom_field_values_entity").on(t.entityType, t.entityId),
+    fieldIdx: index("idx_custom_field_values_field").on(t.fieldId),
+  }),
+);
+
+export type CustomField = typeof customFields.$inferSelect;
+export type CustomFieldValue = typeof customFieldValues.$inferSelect;

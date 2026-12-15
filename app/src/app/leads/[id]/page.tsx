@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
 import { LeadDetail } from "@/components/leads/LeadDetail";
+import { CustomFieldsCard } from "@/components/people/CustomFieldsCard";
 import { GhlImportCard } from "@/components/people/GhlImportCard";
 import { PersonLinksCard } from "@/components/people/PersonLinksCard";
+import { getEntityCustomFields, listCustomFields } from "@/lib/customFields/store";
 import { mapEnabled } from "@/lib/adonisMap/access";
 import { personLinksForLead } from "@/lib/adonisMap/decisions";
 import { getCurrentMembership } from "@/lib/auth";
@@ -52,6 +54,8 @@ export default async function LeadDetailPage(
   }));
   const personLinks = membership && mapEnabled(membership.tenant.id) ? personLinksForLead(membership.tenant.id, id) : null;
   const imported = getImportedPerson({ leadId: id });
+  const customFieldValues = getEntityCustomFields("lead", id);
+  const allCustomFields = listCustomFields();
   const showLinks = !!personLinks && (personLinks.linked.length > 0 || personLinks.reviews.length > 0);
   const activity = leadActivity(lead);
 
@@ -71,6 +75,12 @@ export default async function LeadDetailPage(
         initialChannel={sp.reply === "whatsapp" ? "whatsapp" : undefined}
         extras={
           <>
+            <CustomFieldsCard
+              entityType="lead"
+              entityId={id}
+              values={customFieldValues}
+              allFields={allCustomFields}
+            />
             {showLinks && personLinks && <PersonLinksCard linked={personLinks.linked} reviews={personLinks.reviews} />}
             {imported && <GhlImportCard person={imported} leadId={id} isAdmin={membership?.role === "admin"} />}
           </>

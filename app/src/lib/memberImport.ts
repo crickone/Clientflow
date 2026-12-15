@@ -7,10 +7,13 @@
  * the plain tsx runner. Everything here is a pure function.
  */
 
+import { cleanCustomFieldValue, humanizeFieldLabel, isLikelySensitiveField, normalizeFieldKey } from "./customFields/model";
+
 // ── field model ───────────────────────────────────────────────────────────────
 
-/** The AdonisAgent fields a CSV column can be mapped onto. */
+/** The AdonisAgent fields a CSV/spreadsheet column can be mapped onto. */
 export type MemberField =
+  | "fullName"
   | "firstName"
   | "lastName"
   | "email"
@@ -20,6 +23,7 @@ export type MemberField =
   | "notes";
 
 export const MEMBER_FIELDS: MemberField[] = [
+  "fullName",
   "firstName",
   "lastName",
   "email",
@@ -30,6 +34,7 @@ export const MEMBER_FIELDS: MemberField[] = [
 ];
 
 export const FIELD_LABELS: Record<MemberField, string> = {
+  fullName: "Full name",
   firstName: "First name",
   lastName: "Last name",
   email: "Email",
@@ -38,6 +43,14 @@ export const FIELD_LABELS: Record<MemberField, string> = {
   membershipPlan: "Membership plan",
   notes: "Notes",
 };
+
+/** Configuration for an extra spreadsheet column saved as a tenant custom field. */
+export interface CustomFieldColumnMapping {
+  colIndex: number;
+  label: string;
+  sensitive: boolean;
+  include: boolean;
+}
 
 /** A single CSV row projected onto the AdonisAgent field model. */
 export interface MappedRow {
@@ -140,18 +153,58 @@ export interface ParsedCsv {
 }
 
 /**
+ * Detect the real header row index in a sheet that may begin with report title
+ * banners (e.g. row 0 = ["Clients\nOptimal Health...", "", ""], row 1 = blank,
+ * row 2 = ["Name", "E-mail", "Phone", ...]).
+ */
+export function detectHeaderRowIndex(records: string[][]): number {
+  if (records.length <= 1) return 0;
+  const nonEmptyCount = (r: string[]) => r.filter((c) => String(c ?? "").trim() !== "").length;
+  // If row 0 already has 2+ populated cells, treat it as the header row.
+  if (nonEmptyCount(records[0]) >= 2) return 0;
+
+  const limit = Math.min(records.length, 10);
+  let bestIdx = 0;
+  let bestScore = -1;
+  for (let i = 0; i < limit; i++) {
+    const row = records[i];
+    const count = nonEmptyCount(row);
+    if (count < 2) continue;
+    const mapped = suggestMapping(row.map((c) => String(c ?? "").trim()));
+    const matchCount = Object.keys(mapped).length;
+    const score = matchCount * 100 + count;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+/**
+ * Normalize raw 2D tabular rows (from CSV or Excel) into `{ headers, rows }`,
+ * skipping report title banners and fully blank rows.
+ */
+export function normalizeTabularRows(rawRows: string[][], delimiter = ","): ParsedCsv {
+  const cleaned = rawRows
+    .map((r) => r.map((c) => String(c ?? "")))
+    .filter((r) => r.some((c) => c.trim() !== ""));
+  if (cleaned.length === 0) return { headers: [], rows: [], delimiter };
+  const headerIdx = detectHeaderRowIndex(cleaned);
+  const header = cleaned[headerIdx].map((h) => h.trim());
+  const rows = cleaned.slice(headerIdx + 1);
+  return { headers: header, rows, delimiter };
+}
+
+/**
  * Parse a CSV/TSV/semicolon file into `{ headers, rows }`. Sniffs the delimiter,
- * strips a UTF-8 BOM, and drops fully-blank records (e.g. a trailing newline).
+ * strips a UTF-8 BOM, skips banner rows, and drops fully-blank records.
  */
 export function parseCsv(text: string): ParsedCsv {
-  const clean = (text ?? "").replace(/^﻿/, "");
+  const clean = (text ?? "").replace(/^\uFEFF/, "");
   const delimiter = detectDelimiter(clean);
-  const records = parseRecords(clean, delimiter).filter((r) =>
-    r.some((c) => c.trim() !== ""),
-  );
-  if (records.length === 0) return { headers: [], rows: [], delimiter };
-  const [header, ...rows] = records;
-  return { headers: header.map((h) => h.trim()), rows, delimiter };
+  const records = parseRecords(clean, delimiter);
+  return normalizeTabularRows(records, delimiter);
 }
 
 // ── mapping auto-suggestion (competitor header names) ─────────────────────────
@@ -164,6 +217,15 @@ const norm = (s: string) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
  * Phone" and "mobile_phone" both collapse to "mobilephone".
  */
 const SYNONYMS: Record<MemberField, string[]> = {
+  fullName: [
+    "name",
+    "full name",
+    "fullname",
+    "client name",
+    "member name",
+    "contact name",
+    "customer name",
+  ],
   firstName: [
     "first name",
     "firstname",
@@ -302,22 +364,86 @@ export function suggestColumns<F extends string>(
 
 /** Best-effort auto-map of a member export's columns (suggestColumns over the member synonyms). */
 export function suggestMapping(headers: string[]): ColumnMapping {
-  return suggestColumns(headers, MEMBER_FIELDS, SYNONYMS);
+  const withoutFullName = MEMBER_FIELDS.filter((f) => f !== "fullName");
+  const base = suggestColumns(headers, withoutFullName, SYNONYMS);
+  if (base.firstName !== undefined || base.lastName !== undefined) return base;
+  const full = suggestColumns(headers, ["fullName"], { fullName: SYNONYMS.fullName }, { exactOnly: ["name"] });
+  if (full.fullName !== undefined) {
+    const used = new Set(Object.values(base));
+    if (!used.has(full.fullName)) {
+      return { ...base, fullName: full.fullName };
+    }
+  }
+  return base;
+}
+
+/**
+ * Suggest dynamic custom field definitions for any columns not mapped onto a
+ * built-in `MemberField`. Pre-checks columns that carry at least one non-placeholder value.
+ */
+export function suggestCustomFieldColumns(
+  headers: string[],
+  mapping: ColumnMapping,
+  rows: string[][],
+): CustomFieldColumnMapping[] {
+  const usedCols = new Set(
+    Object.values(mapping).filter((v): v is number => typeof v === "number"),
+  );
+  const sampleRows = rows.slice(0, 200);
+  const out: CustomFieldColumnMapping[] = [];
+  for (let i = 0; i < headers.length; i++) {
+    if (usedCols.has(i)) continue;
+    const rawHeader = (headers[i] ?? "").trim();
+    if (!rawHeader || !normalizeFieldKey(rawHeader)) continue;
+    const label = humanizeFieldLabel(rawHeader);
+    const hasValue = sampleRows.some((r) => cleanCustomFieldValue(r[i]) !== null);
+    out.push({
+      colIndex: i,
+      label,
+      sensitive: isLikelySensitiveField(`${rawHeader} ${label}`),
+      include: hasValue,
+    });
+  }
+  return out;
 }
 
 // ── row projection + validation ───────────────────────────────────────────────
 
-/** Project a raw CSV row onto the field model using a column mapping. */
+function splitFullName(full: string): { firstName: string; lastName: string } {
+  const trimmed = full.replace(/\s+/g, " ").trim();
+  if (!trimmed) return { firstName: "", lastName: "" };
+  const idx = trimmed.indexOf(" ");
+  if (idx === -1) return { firstName: trimmed, lastName: "" };
+  return {
+    firstName: trimmed.slice(0, idx).trim(),
+    lastName: trimmed.slice(idx + 1).trim(),
+  };
+}
+
+/** Strip leading Excel text-escape apostrophes (e.g. `'+353873362655` -> `+353873362655`). */
+export function cleanSpreadsheetPhone(raw: string): string {
+  return (raw ?? "").trim().replace(/^'+/, "").trim();
+}
+
+/** Project a raw CSV/spreadsheet row onto the field model using a column mapping. */
 export function mapRow(row: string[], mapping: ColumnMapping): MappedRow {
   const at = (field: MemberField) => {
     const i = mapping[field];
     return i === undefined ? "" : (row[i] ?? "").trim();
   };
+  let firstName = at("firstName");
+  let lastName = at("lastName");
+  const fullName = at("fullName");
+  if (!firstName && !lastName && fullName) {
+    const split = splitFullName(fullName);
+    firstName = split.firstName;
+    lastName = split.lastName;
+  }
   return {
-    firstName: at("firstName"),
-    lastName: at("lastName"),
+    firstName,
+    lastName,
     email: at("email"),
-    phone: at("phone"),
+    phone: cleanSpreadsheetPhone(at("phone")),
     joinDate: at("joinDate"),
     membershipPlan: at("membershipPlan"),
     notes: at("notes"),
