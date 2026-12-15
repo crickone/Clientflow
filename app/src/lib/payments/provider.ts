@@ -10,10 +10,18 @@ export interface CaptureStart {
   sessionRef: string;
 }
 
+export type OneOffCheckoutStart =
+  | { ok: true; redirectUrl: string }
+  | { ok: false; error: string };
+
+export type OneOffCheckoutVerification =
+  | { ok: true; gatewayRef: string }
+  | { ok: false };
+
 /**
- * Gateway abstraction. Card capture is HOSTED (we redirect the payer to the
- * provider's page and get a token back — no PAN ever touches this codebase).
- * Recurring charges are merchant-initiated (Continuous Authority) on the token.
+ * Gateway abstraction. Card capture and one-off top-ups are HOSTED (we redirect
+ * the payer to the provider's page — no PAN ever touches this codebase).
+ * Recurring charges and auto-topups are merchant-initiated on the stored token.
  */
 export interface PaymentProvider {
   name: "dev" | "stripe" | "cardstream";
@@ -25,6 +33,21 @@ export interface PaymentProvider {
     /** Caller-generated capture_sessions.ref — the provider round-trips it. */
     sessionRef: string;
   }): Promise<CaptureStart>;
+  createOneOffCheckout(opts: {
+    tenantId: number;
+    amountCents: number;
+    name: string;
+    description: string;
+    ref: string;
+    /** May contain `{CHECKOUT_SESSION_ID}` placeholder for the provider to fill. */
+    successUrl: string;
+    cancelUrl: string;
+    metadata?: Record<string, string>;
+  }): Promise<OneOffCheckoutStart>;
+  verifyOneOffCheckout(opts: {
+    sessionId: string;
+    expectedRef: string;
+  }): Promise<OneOffCheckoutVerification>;
   chargeToken(opts: {
     token: string;
     amountCents: number;
@@ -43,7 +66,6 @@ import { resolvePaymentProviderName } from "./stripeProviderModel";
  * - `PAYMENT_PROVIDER=stripe` -> Stripe Checkout + off-session PaymentIntents.
  * - `PAYMENT_PROVIDER=dev` -> deterministic local dev mock.
  * - Unset -> Stripe in production when `STRIPE_SECRET_KEY` is configured, else dev.
- * - CreatePay/Cardstream can be added as an optional adapter later.
  */
 export function getPaymentProvider(): PaymentProvider {
   const which = resolvePaymentProviderName({

@@ -1,8 +1,9 @@
 import "server-only";
 
+import { getAppBaseUrl } from "@/lib/appUrl";
 import { formEncode } from "@/lib/stripe/encode";
 import type { CaptureOutcome } from "@/lib/billing/capture";
-import type { ChargeResult, PaymentProvider } from "./provider";
+import type { ChargeResult, OneOffCheckoutStart, OneOffCheckoutVerification, PaymentProvider } from "./provider";
 import {
   buildStripeCaptureParams,
   classifyStripeChargeError,
@@ -16,7 +17,7 @@ function stripeBase(): string {
 }
 
 function appOrigin(): string {
-  return (process.env.APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+  return getAppBaseUrl().replace(/\/+$/, "");
 }
 
 function platformStripeKey(): string {
@@ -163,6 +164,66 @@ export const stripeProvider: PaymentProvider = {
     }
 
     return { redirectUrl: session.data.url, sessionRef };
+  },
+
+  async createOneOffCheckout({
+    tenantId,
+    amountCents,
+    name,
+    description,
+    ref,
+    successUrl,
+    cancelUrl,
+    metadata,
+  }): Promise<OneOffCheckoutStart> {
+    const res = await stripeCall<StripeCheckoutSession>("/checkout/sessions", {
+      method: "POST",
+      idempotencyKey: `credit-topup-${ref}`,
+      params: {
+        mode: "payment",
+        payment_method_types: ["card"],
+        line_items: [
+          {
+            quantity: 1,
+            price_data: {
+              currency: "eur",
+              unit_amount: amountCents,
+              product_data: { name, description },
+            },
+          },
+        ],
+        client_reference_id: ref,
+        metadata: {
+          tenant_id: String(tenantId),
+          session_ref: ref,
+          ...(metadata ?? {}),
+        },
+        success_url: successUrl,
+        cancel_url: cancelUrl,
+      },
+    });
+    if (!res.ok || !res.data.url) {
+      return { ok: false, error: res.ok ? "Stripe did not return a checkout URL." : (res.error.message ?? "Stripe error") };
+    }
+    return { ok: true, redirectUrl: res.data.url };
+  },
+
+  async verifyOneOffCheckout({ sessionId, expectedRef }): Promise<OneOffCheckoutVerification> {
+    if (!sessionId.startsWith("cs_")) return { ok: false };
+    const verified = await stripeCall<StripeCheckoutSession>(
+      `/checkout/sessions/${encodeURIComponent(sessionId)}`,
+    );
+    if (
+      !verified.ok ||
+      verified.data.status !== "complete" ||
+      verified.data.payment_status !== "paid" ||
+      (verified.data.metadata?.session_ref && verified.data.metadata.session_ref !== expectedRef)
+    ) {
+      return { ok: false };
+    }
+    const pi = verified.data.payment_intent;
+    const gatewayRef = (typeof pi === "string" ? pi : pi?.id) || verified.data.id;
+    return { ok: true, gatewayRef };
   },
 
   async chargeToken({ token, amountCents, currency, invoiceRef }): Promise<ChargeResult> {

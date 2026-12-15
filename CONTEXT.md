@@ -55,3 +55,6 @@ The one module that syncs, renames, stores, and loads built-in and custom skills
 
 ## Appointment lifecycle
 The one module every appointment write passes through (`lib/appointments/book.ts` + `lib/appointments/lifecycle.ts` + `lib/appointments/complete.ts`): paid, prepaid-package, voucher, and pay-at-clinic (`unpaid`) bookings with atomic `Same person` lead conversion, rescheduling, status transitions (reopening under `Booking rules`, completing with session logs and receipts, reverting completed sessions with package-credit refunds), and credit-safe deletion. Diary actions, Chat Smart Actions, and Adonis tools all call through this seam.
+
+## Prepaid credits
+The one ledger and top-up module shared across AI, Email, and Voice prepaid balances (`lib/billing/prepaidLedger.ts` + `lib/billing/creditTopup.ts`): atomic balance mutations with audit rows, positive-cent validation, auto-topup configuration and single-read threshold triggers without circular imports, admin suspension kill-switches, and hosted one-off Checkout and off-session auto-topups routed uniformly through the `PaymentProvider` seam (`stripeProvider` in production, `devProvider` or a mock adapter in tests).

@@ -3,41 +3,38 @@ import "server-only";
 import { controlSqlite } from "@/lib/db/control";
 
 /**
- * The prepaid-credit balance mechanism, in ONE place.
+ * Deep Prepaid Credits Ledger module.
  *
- * Three products now sell prepaid credits — email sends (@/lib/email/credits),
- * AI usage (@/lib/ai/creditsLedger) and voice minutes (@/lib/voice/credits) —
- * and the first two were near-identical hand-rolled copies of the same
- * money-safety invariant. This module is that invariant, extracted at the
- * third instance rather than cloned a third time:
- *
- *   every balance change is ONE controlSqlite.transaction() that reads the
- *   current balance, computes the new one, guards it, writes it, and inserts
- *   exactly one ledger row carrying that same balance_after_cents
- *
- * SQLite serialises writers (busy_timeout, see db/control.ts), so two
- * concurrent spends can't interleave their read-compute-write; a throw
- * anywhere inside rolls the whole thing back, leaving no partial write and no
- * orphan ledger row.
- *
- * What each product keeps for itself: its own public API (unchanged — every
- * existing call site and test still calls grantCredits/recordCreditSpend/
- * grantAiCredits/… exactly as before), its own error type, its own
- * pricing/tranche rules, its own auto-topup + suspension columns. Only the
- * balance+ledger write is shared, because that is the only part where a
- * divergence between the three would be a MONEY bug rather than a product
- * difference.
- *
- * The two axes on which the three legitimately differ, both parameters here:
- *   - `allowNegative` — email/voice know a spend's cost BEFORE doing the work
- *     and refuse up front, so their balance must never go below zero; AI only
- *     learns the cost after the tokens are burned, so its last call is allowed
- *     to overshoot into a small debt that blocks the next one.
- *   - `ledgerExtras`  — email's ledger carries a campaign_id; the others have
- *     no such foreign context.
+ * Three products sell prepaid credits — email sends (@/lib/email/credits),
+ * AI usage (@/lib/ai/creditsLedger), and voice minutes (@/lib/voice/credits).
+ * This module owns every shared money-safety and control-plane invariant once:
+ *   - Atomic read -> compute -> guard -> balance write + audit ledger row
+ *   - Positive-cent grant & spend validation
+ *   - Auto-topup config get/set + single-read threshold notification (via a
+ *     registered hook, avoiding circular imports with creditTopup)
+ *   - Admin suspension kill-switch get/set
+ *   - Newest-first audit ledger listing
  */
 
-/** Identifier guard: table/column names are interpolated into SQL below. They're module-level literals at every call site, never user input — this just makes that structural fact enforced rather than assumed. */
+export type CreditProduct = "ai" | "email" | "voice";
+
+export interface AutoTopupConfig {
+  enabled: boolean;
+  thresholdCents: number;
+  amountCents: number;
+}
+
+export interface PrepaidLedgerRow {
+  id: number;
+  tenantId: number;
+  deltaCents: number;
+  reason: string;
+  balanceAfterCents: number;
+  note: string | null;
+  createdAt: number;
+  extras: Record<string, unknown>;
+}
+
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 function ident(name: string): string {
   if (!IDENT.test(name)) throw new Error(`Unsafe SQL identifier: ${name}`);
@@ -45,41 +42,118 @@ function ident(name: string): string {
 }
 
 export interface PrepaidLedgerSpec {
-  /** Sparse one-row-per-tenant balance table, e.g. "email_credits". Must have `tenant_id` PK, `balance_cents`, `updated_at`. */
+  product: CreditProduct;
   balanceTable: string;
-  /** Append-only audit table, e.g. "email_credit_ledger". Must have tenant_id, delta_cents, reason, balance_after_cents, note. */
   ledgerTable: string;
-  /** Extra ledger columns, in order, filled from `mutate`'s `extras`. e.g. ["campaign_id"]. */
+  suspendedColumn: string;
   ledgerExtras?: readonly string[];
-  /** When true, a spend may drive the balance below zero (AI only — see the file header). */
   allowNegative?: boolean;
-  /** Builds the product's own error type for a refused spend, so callers keep catching what they always caught. */
+  maxAutoTopupCents?: number;
   insufficient: (balanceCents: number, wouldBeCents: number) => Error;
 }
 
 export interface PrepaidLedger {
-  /** Current balance (cents). Sparse: a tenant with no row reads as 0. */
+  readonly product: CreditProduct;
   getBalanceCents(tenantId: number): number;
-  /**
-   * The ONE place this product's balance_cents is ever written. Returns the
-   * new balance. Throws the spec's `insufficient` error (writing nothing) if
-   * the change would go negative and `allowNegative` is off.
-   */
   mutate(
     tenantId: number,
     deltaCents: number,
     reason: string,
     opts?: { note?: string | null; extras?: readonly unknown[] },
   ): number;
+  grant(
+    tenantId: number,
+    cents: number,
+    actor: string,
+    reason?: "topup" | "adjustment" | "auto_topup",
+    opts?: { extras?: readonly unknown[] },
+  ): number;
+  spend(
+    tenantId: number,
+    cents: number,
+    reason: string,
+    opts?: { note?: string | null; extras?: readonly unknown[] },
+  ): number;
+  getAutoTopup(tenantId: number): AutoTopupConfig;
+  setAutoTopup(tenantId: number, cfg: AutoTopupConfig): void;
+  isSuspended(tenantId: number): boolean;
+  setSuspended(tenantId: number, suspended: boolean): void;
+  listLedger(tenantId: number, limit?: number): PrepaidLedgerRow[];
+}
+
+export type AutoTopupHook = (
+  tenantId: number,
+  product: CreditProduct,
+  newBalanceCents: number,
+  cfg: AutoTopupConfig,
+) => void;
+
+const productLedgers = new Map<CreditProduct, PrepaidLedger>();
+let autoTopupHook: AutoTopupHook | null = null;
+
+/** Called once by `billing/creditTopup.ts` so spends trigger auto-topups without circular imports. */
+export function registerAutoTopupHandler(handler: AutoTopupHook): void {
+  autoTopupHook = handler;
+}
+
+export function getRegisteredPrepaidLedger(product: CreditProduct): PrepaidLedger | undefined {
+  return productLedgers.get(product);
+}
+
+const COLD_START_TABLES: Record<CreditProduct, { balance: string; ledger: string; extras?: readonly string[] }> = {
+  ai: { balance: "ai_credits", ledger: "ai_credit_ledger" },
+  email: { balance: "email_credits", ledger: "email_credit_ledger", extras: ["campaign_id"] },
+  voice: { balance: "voice_credits", ledger: "voice_credit_ledger" },
+};
+
+/**
+ * Grant credits for a product, delegating to its registered ledger (or using
+ * the canonical table mapping on cold start before the product module loads).
+ * Keeps `creditTopup.ts` strictly acyclic with the product credit modules.
+ */
+export function grantProductCredits(
+  product: CreditProduct,
+  tenantId: number,
+  cents: number,
+  actor: string,
+  reason: "topup" | "adjustment" | "auto_topup" = "topup",
+): number {
+  const existing = productLedgers.get(product);
+  if (existing) return existing.grant(tenantId, cents, actor, reason);
+  if (!Number.isInteger(cents) || cents <= 0) {
+    throw new Error("Grant amount must be a positive whole number of cents.");
+  }
+  const spec = COLD_START_TABLES[product];
+  const extras = spec.extras ?? [];
+  const ledgerCols = ["tenant_id", "delta_cents", "reason", ...extras, "balance_after_cents", "note"];
+  return controlSqlite.transaction(() => {
+    const row = controlSqlite
+      .prepare(`SELECT balance_cents FROM ${spec.balance} WHERE tenant_id = ?`)
+      .get(tenantId) as { balance_cents: number } | undefined;
+    const next = (row?.balance_cents ?? 0) + cents;
+    controlSqlite
+      .prepare(
+        `INSERT INTO ${spec.balance} (tenant_id, balance_cents, updated_at)
+         VALUES (?, ?, unixepoch() * 1000)
+         ON CONFLICT(tenant_id) DO UPDATE SET balance_cents = excluded.balance_cents, updated_at = excluded.updated_at`,
+      )
+      .run(tenantId, next);
+    controlSqlite
+      .prepare(`INSERT INTO ${spec.ledger} (${ledgerCols.join(", ")}) VALUES (${ledgerCols.map(() => "?").join(", ")})`)
+      .run(tenantId, cents, reason, ...extras.map(() => null), next, actor);
+    return next;
+  })();
 }
 
 export function createPrepaidLedger(spec: PrepaidLedgerSpec): PrepaidLedger {
   const balanceTable = ident(spec.balanceTable);
   const ledgerTable = ident(spec.ledgerTable);
+  const suspendedColumn = ident(spec.suspendedColumn);
   const extras = (spec.ledgerExtras ?? []).map(ident);
+  const maxAutoTopupCents = spec.maxAutoTopupCents ?? 1_000_000;
 
-  const selectSql = `SELECT balance_cents FROM ${balanceTable} WHERE tenant_id = ?`;
-  const upsertSql = `INSERT INTO ${balanceTable} (tenant_id, balance_cents, updated_at)
+  const selectBalanceSql = `SELECT balance_cents FROM ${balanceTable} WHERE tenant_id = ?`;
+  const upsertBalanceSql = `INSERT INTO ${balanceTable} (tenant_id, balance_cents, updated_at)
      VALUES (?, ?, unixepoch() * 1000)
      ON CONFLICT(tenant_id) DO UPDATE SET
        balance_cents = excluded.balance_cents,
@@ -88,8 +162,28 @@ export function createPrepaidLedger(spec: PrepaidLedgerSpec): PrepaidLedger {
   const insertLedgerSql = `INSERT INTO ${ledgerTable} (${ledgerCols.join(", ")})
      VALUES (${ledgerCols.map(() => "?").join(", ")})`;
 
+  const selectAutoTopupSql = `SELECT auto_topup_enabled, auto_topup_threshold_cents, auto_topup_amount_cents
+     FROM ${balanceTable} WHERE tenant_id = ?`;
+  const upsertAutoTopupSql = `INSERT INTO ${balanceTable} (tenant_id, auto_topup_enabled, auto_topup_threshold_cents, auto_topup_amount_cents, updated_at)
+     VALUES (?, ?, ?, ?, unixepoch() * 1000)
+     ON CONFLICT(tenant_id) DO UPDATE SET
+       auto_topup_enabled = excluded.auto_topup_enabled,
+       auto_topup_threshold_cents = excluded.auto_topup_threshold_cents,
+       auto_topup_amount_cents = excluded.auto_topup_amount_cents,
+       updated_at = excluded.updated_at`;
+
+  const selectSuspendedSql = `SELECT ${suspendedColumn} AS suspended FROM ${balanceTable} WHERE tenant_id = ?`;
+  const upsertSuspendedSql = `INSERT INTO ${balanceTable} (tenant_id, ${suspendedColumn}, updated_at)
+     VALUES (?, ?, unixepoch() * 1000)
+     ON CONFLICT(tenant_id) DO UPDATE SET
+       ${suspendedColumn} = excluded.${suspendedColumn},
+       updated_at = excluded.updated_at`;
+
+  const listCols = ["id", "tenant_id", "delta_cents", "reason", ...extras, "balance_after_cents", "note", "created_at"];
+  const listLedgerSql = `SELECT ${listCols.join(", ")} FROM ${ledgerTable} WHERE tenant_id = ? ORDER BY id DESC LIMIT ?`;
+
   function getBalanceCents(tenantId: number): number {
-    const row = controlSqlite.prepare(selectSql).get(tenantId) as
+    const row = controlSqlite.prepare(selectBalanceSql).get(tenantId) as
       | { balance_cents: number }
       | undefined;
     return row?.balance_cents ?? 0;
@@ -113,7 +207,7 @@ export function createPrepaidLedger(spec: PrepaidLedgerSpec): PrepaidLedger {
       if (newBalance < 0 && !spec.allowNegative) {
         throw spec.insufficient(currentBalance, newBalance);
       }
-      controlSqlite.prepare(upsertSql).run(tenantId, newBalance);
+      controlSqlite.prepare(upsertBalanceSql).run(tenantId, newBalance);
       controlSqlite
         .prepare(insertLedgerSql)
         .run(tenantId, deltaCents, reason, ...extraValues, newBalance, opts.note ?? null);
@@ -122,5 +216,106 @@ export function createPrepaidLedger(spec: PrepaidLedgerSpec): PrepaidLedger {
     return run();
   }
 
-  return { getBalanceCents, mutate };
+  function getAutoTopup(tenantId: number): AutoTopupConfig {
+    const row = controlSqlite.prepare(selectAutoTopupSql).get(tenantId) as
+      | { auto_topup_enabled: number; auto_topup_threshold_cents: number; auto_topup_amount_cents: number }
+      | undefined;
+    return {
+      enabled: !!row?.auto_topup_enabled,
+      thresholdCents: row?.auto_topup_threshold_cents ?? 0,
+      amountCents: row?.auto_topup_amount_cents ?? 0,
+    };
+  }
+
+  function setAutoTopup(tenantId: number, cfg: AutoTopupConfig): void {
+    const { enabled, thresholdCents, amountCents } = cfg;
+    if (!Number.isInteger(thresholdCents) || thresholdCents < 0 || thresholdCents > maxAutoTopupCents) {
+      throw new Error(`Auto-topup threshold must be a whole number of cents between 0 and ${maxAutoTopupCents}.`);
+    }
+    if (!Number.isInteger(amountCents) || amountCents < 0 || amountCents > maxAutoTopupCents) {
+      throw new Error(`Auto-topup amount must be a whole number of cents between 0 and ${maxAutoTopupCents}.`);
+    }
+    if (enabled && amountCents <= 0) {
+      throw new Error("Auto-topup amount must be greater than 0 when enabled.");
+    }
+    controlSqlite
+      .prepare(upsertAutoTopupSql)
+      .run(tenantId, enabled ? 1 : 0, thresholdCents, amountCents);
+  }
+
+  function isSuspended(tenantId: number): boolean {
+    const row = controlSqlite.prepare(selectSuspendedSql).get(tenantId) as
+      | { suspended: number }
+      | undefined;
+    return !!row?.suspended;
+  }
+
+  function setSuspended(tenantId: number, suspended: boolean): void {
+    controlSqlite.prepare(upsertSuspendedSql).run(tenantId, suspended ? 1 : 0);
+  }
+
+  function grant(
+    tenantId: number,
+    cents: number,
+    actor: string,
+    reason: "topup" | "adjustment" | "auto_topup" = "topup",
+    opts: { extras?: readonly unknown[] } = {},
+  ): number {
+    if (!Number.isInteger(cents) || cents <= 0) {
+      throw new Error("Grant amount must be a positive whole number of cents.");
+    }
+    return mutate(tenantId, cents, reason, { note: actor, extras: opts.extras });
+  }
+
+  function spend(
+    tenantId: number,
+    cents: number,
+    reason: string,
+    opts: { note?: string | null; extras?: readonly unknown[] } = {},
+  ): number {
+    if (!Number.isInteger(cents) || cents <= 0) {
+      throw new Error("Spend amount must be a positive whole number of cents.");
+    }
+    const next = mutate(tenantId, -cents, reason, opts);
+    if (autoTopupHook) {
+      const cfg = getAutoTopup(tenantId);
+      if (cfg.enabled && cfg.amountCents > 0 && next <= cfg.thresholdCents) {
+        autoTopupHook(tenantId, spec.product, next, cfg);
+      }
+    }
+    return next;
+  }
+
+  function listLedger(tenantId: number, limit = 50): PrepaidLedgerRow[] {
+    const rows = controlSqlite.prepare(listLedgerSql).all(tenantId, limit) as Array<Record<string, unknown>>;
+    return rows.map((r) => {
+      const extraMap: Record<string, unknown> = {};
+      for (const col of extras) extraMap[col] = r[col] ?? null;
+      return {
+        id: Number(r.id),
+        tenantId: Number(r.tenant_id),
+        deltaCents: Number(r.delta_cents),
+        reason: String(r.reason),
+        balanceAfterCents: Number(r.balance_after_cents),
+        note: r.note == null ? null : String(r.note),
+        createdAt: Number(r.created_at),
+        extras: extraMap,
+      };
+    });
+  }
+
+  const instance: PrepaidLedger = {
+    product: spec.product,
+    getBalanceCents,
+    mutate,
+    grant,
+    spend,
+    getAutoTopup,
+    setAutoTopup,
+    isSuspended,
+    setSuspended,
+    listLedger,
+  };
+  productLedgers.set(spec.product, instance);
+  return instance;
 }

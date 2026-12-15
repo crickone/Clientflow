@@ -22,6 +22,18 @@ export const devProvider: PaymentProvider = {
     return { redirectUrl: `/dev/pay/${sessionRef}`, sessionRef };
   },
 
+  async createOneOffCheckout({ ref, successUrl }) {
+    const devSessionId = `cs_dev_${ref}`;
+    const redirectUrl = successUrl.includes("{CHECKOUT_SESSION_ID}")
+      ? successUrl.replace("{CHECKOUT_SESSION_ID}", encodeURIComponent(devSessionId))
+      : successUrl;
+    return { ok: true, redirectUrl };
+  },
+
+  async verifyOneOffCheckout({ sessionId }) {
+    return { ok: true, gatewayRef: sessionId || "cs_dev_ok" };
+  },
+
   async chargeToken({ token }): Promise<ChargeResult> {
     if (token === DEV_TOKENS.ok) {
       return { ok: true, gatewayRef: `dev_${crypto.randomBytes(8).toString("hex")}` };
