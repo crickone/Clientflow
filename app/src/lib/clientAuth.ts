@@ -9,32 +9,21 @@ import { eq, lt } from "drizzle-orm";
 import { authDb, CLIENT_SESSION_COOKIE } from "@/lib/db/control";
 import { getTenantDbById } from "@/lib/db/tenant";
 import { clientAppHost } from "@/lib/clientAppHost";
-import { clientCredentials, clientSessions, clients, type Client } from "@/lib/db/schema";
-import { hashPassword, verifyPassword } from "@/lib/auth";
+import { clientSessions, clients, type Client } from "@/lib/db/schema";
+import { hashPassword } from "@/lib/auth";
+import { authenticateClient, type ClientSessionInfo } from "@/lib/clientapp/identity";
 import { onboardingFor } from "@/lib/agreements";
 import { tokenKey } from "@/lib/security/tokenKey";
 
 export { CLIENT_SESSION_COOKIE, hashPassword };
+export type { ClientSessionInfo };
 
 const TTL_MS = 60 * 24 * 60 * 60 * 1000; // 60 days
 
-export interface ClientSessionInfo {
-  credentialId: number;
-  tenantId: number;
-  clientId: number;
-}
-
-/** Validate email + password against the control-plane client credentials. */
-export function loginClient(email: string, password: string): ClientSessionInfo | null {
-  const cred = authDb
-    .select()
-    .from(clientCredentials)
-    .where(eq(clientCredentials.email, email.trim().toLowerCase()))
-    .get();
-  if (!cred || !cred.isActive) return null;
-  if (!verifyPassword(password, cred.passwordHash)) return null;
-  authDb.update(clientCredentials).set({ lastLoginAt: new Date() }).where(eq(clientCredentials.id, cred.id)).run();
-  return { credentialId: cred.id, tenantId: cred.tenantId, clientId: cred.clientId };
+/** Validate email + password (and optional custom-domain tenant) against the control-plane client credentials. */
+export function loginClient(email: string, password: string, hostTenantId?: number | null): ClientSessionInfo | null {
+  const res = authenticateClient({ email, password, hostTenantId });
+  return res.ok ? res.session : null;
 }
 
 export async function createClientSession(info: ClientSessionInfo): Promise<void> {

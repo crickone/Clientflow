@@ -1,0 +1,744 @@
+import "server-only";
+
+import crypto from "node:crypto";
+import { and, eq, inArray, isNull, lt } from "drizzle-orm";
+
+import { hashPassword, verifyPassword } from "@/lib/auth";
+import { getBusinessProfileForTenant } from "@/lib/businessProfile";
+import { clientAppBaseUrl } from "@/lib/clientAppHost";
+import { authDb } from "@/lib/db/control";
+import {
+  clientCredentials,
+  clientPasswordResets,
+  clientSessions,
+  clients,
+} from "@/lib/db/schema";
+import {
+  getCurrentTenant,
+  getTenantById,
+  getTenantDbById,
+  runWithTenant,
+} from "@/lib/db/tenant";
+import {
+  hasEmailApiKey,
+  isEmailConfiguredForTenant,
+  renderEmailShell,
+  sendEmailForTenant,
+  sendPlatformEmail,
+  textToParagraphs,
+  type SendResult,
+} from "@/lib/email";
+import { isModuleOn } from "@/lib/features";
+import { logActivity } from "@/lib/queries";
+import { tokenKey } from "@/lib/security/tokenKey";
+import { getFeatureFlagsForTenant, getThemeForTenant } from "@/lib/settings";
+
+/**
+ * Deep Client Identity module — owns the full control-plane lifecycle for
+ * client-app accounts:
+ *   - Credentials (create, enable, disable, password reset, remove, orphan purge)
+ *   - Session revocation (single helper shared across disable/reset/purge)
+ *   - Login authentication (validates custom-domain tenant + live tenant client
+ *     row BEFORE recording lastLoginAt)
+ *   - Password reset & onboarding invite tokens (single-use, expiring, active +
+ *     non-orphaned enforcement)
+ *   - Staff invite/reset, bulk migration invite, and new-client auto-invite
+ *     behind an injectable mail adapter seam
+ */
+
+export interface ClientSessionInfo {
+  credentialId: number;
+  tenantId: number;
+  clientId: number;
+}
+
+export interface ClientLoginInfo {
+  id: number;
+  email: string;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  lastLoginAt: number | null;
+}
+
+export type LoginResult = { ok: true } | { ok: false; error: string };
+
+export type CreateCredentialResult =
+  | { ok: true; credentialId: number; created: boolean }
+  | { ok: false; reason: "no-email" | "email-taken" };
+
+export type AuthenticateClientResult =
+  | { ok: true; session: ClientSessionInfo }
+  | { ok: false; reason: "invalid" | "wrong_tenant" | "orphaned" };
+
+export type ResetTokenView =
+  | { status: "valid"; email: string; businessName: string; tenantId: number }
+  | { status: "expired" | "used" | "invalid" };
+
+export type ResetResult =
+  | { ok: true; session: ClientSessionInfo }
+  | { ok: false; error: string };
+
+/** Injectable mail transport seam for client-identity emails (invites + resets). */
+export interface ClientIdentityMailAdapter {
+  isReady: (tenantId: number) => boolean;
+  send: (
+    tenantId: number,
+    message: { to: string; subject: string; html: string; fromName: string; replyTo?: string },
+  ) => Promise<SendResult>;
+}
+
+const RESET_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours — self-service forgot-password
+const STAFF_RESET_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days — coach-sent password link
+const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days — first-password onboarding
+
+const EMAIL_NOT_CONFIGURED_ERROR =
+  "Email isn't set up yet — connect Gmail or Resend in Settings → Email.";
+
+/** Default production mail adapter: tenant mailbox first, platform Resend fallback. */
+export const defaultClientIdentityMailAdapter: ClientIdentityMailAdapter = {
+  isReady: (tenantId) => isEmailConfiguredForTenant(tenantId) || hasEmailApiKey(),
+  send: async (tenantId, message) => {
+    if (isEmailConfiguredForTenant(tenantId)) {
+      const primary = await sendEmailForTenant(tenantId, {
+        to: message.to,
+        subject: message.subject,
+        html: message.html,
+      });
+      if (primary.ok) return primary;
+      console.warn(
+        `[clientIdentity] tenant ${tenantId} email failed (${primary.error}); falling back to platform sender`,
+      );
+    }
+    return sendPlatformEmail(message);
+  },
+};
+
+// ── internal helpers (revocation + orphan cleanup) ────────────────────────────
+
+type AuthExecutor = Pick<typeof authDb, "delete">;
+
+/** Revoke every active client-app session for a credential. */
+export function revokeClientSessions(credentialId: number, exec: AuthExecutor = authDb): void {
+  exec.delete(clientSessions).where(eq(clientSessions.credentialId, credentialId)).run();
+}
+
+/** Delete a single credential along with all of its sessions and reset tokens. */
+function purgeCredentialById(credentialId: number): void {
+  revokeClientSessions(credentialId);
+  authDb.delete(clientPasswordResets).where(eq(clientPasswordResets.credentialId, credentialId)).run();
+  authDb.delete(clientCredentials).where(eq(clientCredentials.id, credentialId)).run();
+}
+
+/**
+ * If a credential's tenant or tenant `clients` row no longer exists, purge the
+ * stale control-plane credential (plus its sessions/tokens) and return true.
+ */
+function purgeIfOrphaned(cred: { id: number; tenantId: number; clientId: number }): boolean {
+  const tenant = getTenantById(cred.tenantId);
+  if (!tenant) {
+    purgeCredentialById(cred.id);
+    return true;
+  }
+  try {
+    const tdb = getTenantDbById(cred.tenantId);
+    const stillThere = tdb
+      .select({ id: clients.id })
+      .from(clients)
+      .where(eq(clients.id, cred.clientId))
+      .get();
+    if (!stillThere) {
+      purgeCredentialById(cred.id);
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function newToken(): string {
+  return crypto.randomBytes(32).toString("base64url");
+}
+
+// ── credential CRUD ───────────────────────────────────────────────────────────
+
+export function getClientLogin(clientId: number, tenantId = getCurrentTenant().id): ClientLoginInfo | null {
+  const c = authDb
+    .select()
+    .from(clientCredentials)
+    .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
+    .get();
+  if (!c) return null;
+  return {
+    id: c.id,
+    email: c.email,
+    isActive: c.isActive,
+    mustChangePassword: Boolean(c.mustChangePassword),
+    lastLoginAt: c.lastLoginAt?.getTime() ?? null,
+  };
+}
+
+export function enableClientLogin(clientId: number, email: string, password: string): LoginResult {
+  const tenantId = getCurrentTenant().id;
+  const normEmail = email.trim().toLowerCase();
+  if (!normEmail.includes("@")) return { ok: false, error: "Enter a valid email." };
+  if (password.length < 6) return { ok: false, error: "Password must be at least 6 characters." };
+  let existing = authDb.select().from(clientCredentials).where(eq(clientCredentials.email, normEmail)).get();
+  if (existing && !(existing.tenantId === tenantId && existing.clientId === clientId)) {
+    if (purgeIfOrphaned(existing)) {
+      existing = undefined;
+    } else {
+      return { ok: false, error: "That email is already used by another login." };
+    }
+  }
+  const passwordHash = hashPassword(password);
+  if (existing) {
+    authDb
+      .update(clientCredentials)
+      .set({ passwordHash, isActive: true, mustChangePassword: false, tenantId, clientId })
+      .where(eq(clientCredentials.id, existing.id))
+      .run();
+  } else {
+    authDb
+      .insert(clientCredentials)
+      .values({ email: normEmail, passwordHash, tenantId, clientId, isActive: true, mustChangePassword: false })
+      .run();
+  }
+  return { ok: true };
+}
+
+/**
+ * Ensure a client has an app credential in the given tenant, for onboarding.
+ * If they already have one (this tenant + client), returns it with created:false.
+ * Otherwise mints one with an unknowable random temp password and
+ * must_change_password=1 — the member sets a real password via the invite link.
+ */
+export function createClientCredential(
+  tenantId: number,
+  clientId: number,
+  email: string,
+): CreateCredentialResult {
+  const normEmail = email.trim().toLowerCase();
+  if (!normEmail.includes("@")) return { ok: false, reason: "no-email" };
+
+  const existingForClient = authDb
+    .select()
+    .from(clientCredentials)
+    .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
+    .get();
+  if (existingForClient) {
+    return { ok: true, credentialId: existingForClient.id, created: false };
+  }
+
+  const existingEmail = authDb
+    .select()
+    .from(clientCredentials)
+    .where(eq(clientCredentials.email, normEmail))
+    .get();
+  if (existingEmail && !purgeIfOrphaned(existingEmail)) {
+    return { ok: false, reason: "email-taken" };
+  }
+
+  const tempPassword = "cf-" + crypto.randomBytes(24).toString("hex");
+  const [row] = authDb
+    .insert(clientCredentials)
+    .values({
+      email: normEmail,
+      passwordHash: hashPassword(tempPassword),
+      tenantId,
+      clientId,
+      isActive: true,
+      mustChangePassword: true,
+    })
+    .returning({ id: clientCredentials.id })
+    .all();
+  return { ok: true, credentialId: row.id, created: true };
+}
+
+export function resetClientPassword(clientId: number, password: string): LoginResult {
+  const tenantId = getCurrentTenant().id;
+  if (password.length < 6) return { ok: false, error: "Password must be at least 6 characters." };
+  authDb
+    .update(clientCredentials)
+    .set({ passwordHash: hashPassword(password), mustChangePassword: false })
+    .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
+    .run();
+  const creds = authDb
+    .select({ id: clientCredentials.id })
+    .from(clientCredentials)
+    .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
+    .all();
+  for (const c of creds) revokeClientSessions(c.id);
+  return { ok: true };
+}
+
+export function setClientLoginActive(clientId: number, active: boolean, tenantId = getCurrentTenant().id): void {
+  authDb
+    .update(clientCredentials)
+    .set({ isActive: active })
+    .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
+    .run();
+  if (!active) {
+    const creds = authDb
+      .select({ id: clientCredentials.id })
+      .from(clientCredentials)
+      .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
+      .all();
+    for (const c of creds) revokeClientSessions(c.id);
+  }
+}
+
+export function removeClientLogin(clientId: number, tenantId = getCurrentTenant().id): void {
+  const creds = authDb
+    .select({ id: clientCredentials.id })
+    .from(clientCredentials)
+    .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
+    .all();
+  for (const c of creds) purgeCredentialById(c.id);
+}
+
+// ── authentication ────────────────────────────────────────────────────────────
+
+/**
+ * Verify email + password, enforce custom-domain tenant binding AND confirm the
+ * tenant `clients` row still exists — ALL BEFORE recording `lastLoginAt`.
+ * Purges orphaned credentials whose client row was already deleted.
+ */
+export function authenticateClient(input: {
+  email: string;
+  password: string;
+  hostTenantId?: number | null;
+}): AuthenticateClientResult {
+  const normEmail = (input.email ?? "").trim().toLowerCase();
+  if (!normEmail || !input.password) return { ok: false, reason: "invalid" };
+
+  const cred = authDb
+    .select()
+    .from(clientCredentials)
+    .where(eq(clientCredentials.email, normEmail))
+    .get();
+  if (!cred || !cred.isActive) return { ok: false, reason: "invalid" };
+  if (!verifyPassword(input.password, cred.passwordHash)) return { ok: false, reason: "invalid" };
+
+  if (input.hostTenantId != null && cred.tenantId !== input.hostTenantId) {
+    return { ok: false, reason: "wrong_tenant" };
+  }
+  if (purgeIfOrphaned(cred)) {
+    return { ok: false, reason: "orphaned" };
+  }
+
+  authDb
+    .update(clientCredentials)
+    .set({ lastLoginAt: new Date() })
+    .where(eq(clientCredentials.id, cred.id))
+    .run();
+
+  return {
+    ok: true,
+    session: { credentialId: cred.id, tenantId: cred.tenantId, clientId: cred.clientId },
+  };
+}
+
+// ── password resets & onboarding tokens ───────────────────────────────────────
+
+/**
+ * Mint a fresh single-use token for a credential, superseding any prior unused
+ * token for it (so a re-send invalidates old links). Returns the raw token.
+ */
+export function createClientResetToken(credentialId: number, ttlMs = RESET_TTL_MS): string {
+  authDb
+    .delete(clientPasswordResets)
+    .where(
+      and(
+        eq(clientPasswordResets.credentialId, credentialId),
+        isNull(clientPasswordResets.usedAt),
+      ),
+    )
+    .run();
+  const token = newToken();
+  authDb
+    .insert(clientPasswordResets)
+    .values({ credentialId, token: tokenKey(token), expiresAt: new Date(Date.now() + ttlMs) })
+    .run();
+  return token;
+}
+
+/** Resolve a token for the /app/reset page. Rejects disabled or orphaned credentials cleanly. */
+export function verifyClientResetToken(token: string): ResetTokenView {
+  const row = authDb
+    .select()
+    .from(clientPasswordResets)
+    .where(eq(clientPasswordResets.token, tokenKey(token)))
+    .get();
+  if (!row) return { status: "invalid" };
+  if (row.usedAt) return { status: "used" };
+  if (row.expiresAt.getTime() < Date.now()) return { status: "expired" };
+  const cred = authDb
+    .select()
+    .from(clientCredentials)
+    .where(eq(clientCredentials.id, row.credentialId))
+    .get();
+  if (!cred || !cred.isActive) return { status: "invalid" };
+  if (purgeIfOrphaned(cred)) return { status: "invalid" };
+  return {
+    status: "valid",
+    email: cred.email,
+    businessName: getBusinessProfileForTenant(cred.tenantId).businessName,
+    tenantId: cred.tenantId,
+  };
+}
+
+/**
+ * Complete a password reset or first-time setup from a single-use token.
+ * Never reactivates a disabled login (burns the token and refuses); purges
+ * orphaned credentials whose client row was deleted; revokes all prior sessions.
+ */
+export function completeClientPasswordReset(token: string, newPassword: string): ResetResult {
+  if (typeof newPassword !== "string" || newPassword.length < 6) {
+    return { ok: false, error: "Password must be at least 6 characters." };
+  }
+  const row = authDb
+    .select()
+    .from(clientPasswordResets)
+    .where(eq(clientPasswordResets.token, tokenKey(token)))
+    .get();
+  if (!row) return { ok: false, error: "This link is invalid." };
+  if (row.usedAt) return { ok: false, error: "This link has already been used." };
+  if (row.expiresAt.getTime() < Date.now()) {
+    return { ok: false, error: "This link has expired. Request a new one." };
+  }
+
+  const cred = authDb
+    .select({
+      id: clientCredentials.id,
+      tenantId: clientCredentials.tenantId,
+      clientId: clientCredentials.clientId,
+      isActive: clientCredentials.isActive,
+    })
+    .from(clientCredentials)
+    .where(eq(clientCredentials.id, row.credentialId))
+    .get();
+  if (!cred || !cred.isActive) {
+    authDb
+      .update(clientPasswordResets)
+      .set({ usedAt: new Date() })
+      .where(eq(clientPasswordResets.id, row.id))
+      .run();
+    return { ok: false, error: "This account is no longer active. Please contact your gym." };
+  }
+  if (purgeIfOrphaned(cred)) {
+    return { ok: false, error: "This account is no longer active. Please contact your gym." };
+  }
+
+  authDb.transaction((tx) => {
+    tx.update(clientCredentials)
+      .set({ passwordHash: hashPassword(newPassword), mustChangePassword: false, lastLoginAt: new Date() })
+      .where(eq(clientCredentials.id, row.credentialId))
+      .run();
+    tx.update(clientPasswordResets)
+      .set({ usedAt: new Date() })
+      .where(eq(clientPasswordResets.id, row.id))
+      .run();
+    revokeClientSessions(row.credentialId, tx);
+  });
+
+  return {
+    ok: true,
+    session: {
+      credentialId: cred.id,
+      tenantId: cred.tenantId,
+      clientId: cred.clientId,
+    },
+  };
+}
+
+/**
+ * Forgot-password entrypoint. ALWAYS returns `{ ok: true }` to avoid email
+ * enumeration. Skips disabled or orphaned credentials.
+ */
+export async function requestClientPasswordReset(
+  email: string,
+  mail: ClientIdentityMailAdapter = defaultClientIdentityMailAdapter,
+): Promise<{ ok: true }> {
+  const normEmail = (email ?? "").trim().toLowerCase();
+  if (!normEmail.includes("@")) return { ok: true };
+  const cred = authDb
+    .select()
+    .from(clientCredentials)
+    .where(eq(clientCredentials.email, normEmail))
+    .get();
+  if (!cred || !cred.isActive) return { ok: true };
+  if (purgeIfOrphaned(cred)) return { ok: true };
+  const token = createClientResetToken(cred.id, RESET_TTL_MS);
+  void sendClientResetEmail(cred.tenantId, cred.email, token, "reset", mail).catch((err) => {
+    console.error("[clientIdentity] reset email failed:", err);
+  });
+  return { ok: true };
+}
+
+export async function sendClientAppInvite(
+  tenantId: number,
+  credentialId: number,
+  email: string,
+  mail: ClientIdentityMailAdapter = defaultClientIdentityMailAdapter,
+): Promise<SendResult> {
+  const token = createClientResetToken(credentialId, INVITE_TTL_MS);
+  return sendClientResetEmail(tenantId, email, token, "invite", mail);
+}
+
+export async function sendClientPasswordLink(
+  tenantId: number,
+  credentialId: number,
+  email: string,
+  mode: "invite" | "staff_reset" = "staff_reset",
+  mail: ClientIdentityMailAdapter = defaultClientIdentityMailAdapter,
+): Promise<SendResult> {
+  const ttl = mode === "invite" ? INVITE_TTL_MS : STAFF_RESET_TTL_MS;
+  const token = createClientResetToken(credentialId, ttl);
+  return sendClientResetEmail(tenantId, email, token, mode, mail);
+}
+
+async function sendClientResetEmail(
+  tenantId: number,
+  email: string,
+  token: string,
+  mode: "reset" | "invite" | "staff_reset",
+  mail: ClientIdentityMailAdapter,
+): Promise<SendResult> {
+  const profile = getBusinessProfileForTenant(tenantId);
+  const business = profile.businessName;
+  const accent = getThemeForTenant(tenantId).accent;
+  const link = `${clientAppBaseUrl(tenantId)}/app/reset?token=${encodeURIComponent(token)}`;
+
+  const heading =
+    mode === "invite"
+      ? `Welcome to the ${business} app`
+      : mode === "staff_reset"
+        ? `Set a new password`
+        : `Reset your password`;
+  const intro =
+    mode === "invite"
+      ? `Your ${business} app account is ready — where you'll find your plans, book classes, and track your progress. Create a password below to get straight in.`
+      : mode === "staff_reset"
+        ? `${business} sent you a link to set a new password for your app account. Once you save it, you'll be signed straight in.`
+        : `We received a request to reset the password for your ${business} app account.`;
+  const cta =
+    mode === "invite"
+      ? "Create your password"
+      : mode === "staff_reset"
+        ? "Set new password"
+        : "Reset password";
+  const expiryNote =
+    mode === "invite"
+      ? "This link expires in 14 days."
+      : mode === "staff_reset"
+        ? "This link expires in 7 days. If you didn't expect this, you can safely ignore this email."
+        : "This link expires in 2 hours. If you didn't request this, you can safely ignore this email.";
+  const subject =
+    mode === "invite"
+      ? `Set up your ${business} app login`
+      : `Set a new ${business} app password`;
+
+  const bodyHtml = `
+    ${textToParagraphs(intro)}
+    <p style="margin:0 0 24px;">
+      <a href="${link}" style="display:inline-block;background:${accent};color:#0a0a0c;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:8px;font-size:14px;">${cta}</a>
+    </p>
+    <p style="margin:0;font-size:13px;color:#6b7280;">Or paste this link into your browser:<br/><span style="color:#6b7280;word-break:break-all;">${link}</span></p>
+    <p style="margin:16px 0 0;font-size:13px;color:#6b7280;">${expiryNote}</p>`;
+  const html = runWithTenant(tenantId, () =>
+    renderEmailShell({
+      businessName: business,
+      accent,
+      heading,
+      bodyHtml,
+      footer: `Sent by ${business}.`,
+    }),
+  );
+
+  return mail.send(tenantId, {
+    to: email,
+    subject,
+    html,
+    fromName: business,
+    replyTo: profile.email || undefined,
+  });
+}
+
+// ── unified staff invite, bulk invite, and new-client auto-invite ─────────────
+
+/**
+ * Staff-initiated invite or password reset link for one member.
+ * - Verifies email transport readiness first.
+ * - Provisions a credential if missing; rolls it back if email delivery fails.
+ * - Explicitly reactivates a previously disabled login (and records that in activity).
+ */
+export async function inviteOrSendResetLink(input: {
+  tenantId: number;
+  clientId: number;
+  overrideEmail?: string;
+  mail?: ClientIdentityMailAdapter;
+}): Promise<LoginResult & { email?: string; reactivated?: boolean }> {
+  const mail = input.mail ?? defaultClientIdentityMailAdapter;
+  const { tenantId, clientId } = input;
+
+  if (!mail.isReady(tenantId)) {
+    return { ok: false, error: EMAIL_NOT_CONFIGURED_ERROR };
+  }
+
+  let login = getClientLogin(clientId, tenantId);
+  let mode: "invite" | "staff_reset" = "staff_reset";
+  let newlyCreatedId: number | null = null;
+  let reactivated = false;
+
+  if (!login) {
+    const client = getTenantDbById(tenantId)
+      .select({ email: clients.email })
+      .from(clients)
+      .where(eq(clients.id, clientId))
+      .get();
+    const targetEmail = (input.overrideEmail ?? client?.email ?? "").trim().toLowerCase();
+    if (!targetEmail.includes("@")) {
+      return { ok: false, error: "Add a valid email address for this member first." };
+    }
+    const cred = createClientCredential(tenantId, clientId, targetEmail);
+    if (!cred.ok) {
+      return {
+        ok: false,
+        error: cred.reason === "email-taken" ? "That email is already used by another login." : "Enter a valid email.",
+      };
+    }
+    if (cred.created) newlyCreatedId = cred.credentialId;
+    login = getClientLogin(clientId, tenantId);
+    mode = "invite";
+  } else {
+    if (!login.isActive) {
+      setClientLoginActive(clientId, true, tenantId);
+      reactivated = true;
+    }
+    if (login.mustChangePassword && !login.lastLoginAt) {
+      mode = "invite";
+    }
+  }
+
+  if (!login) return { ok: false, error: "Could not create app login." };
+
+  const res = await sendClientPasswordLink(tenantId, login.id, login.email, mode, mail);
+  if (!res.ok) {
+    if (newlyCreatedId !== null) purgeCredentialById(newlyCreatedId);
+    if (reactivated) setClientLoginActive(clientId, false, tenantId);
+    return { ok: false, error: res.error };
+  }
+
+  const detail = reactivated
+    ? `App login reactivated and password link emailed to ${login.email}`
+    : mode === "invite"
+      ? `App password setup email sent to ${login.email}`
+      : `App password reset link emailed to ${login.email}`;
+
+  await runWithTenant(tenantId, () => logActivity("client.app_invite", detail, { clientId }));
+  return { ok: true, email: login.email, reactivated };
+}
+
+/**
+ * Migration bulk-invite: for the given clients (or ALL when `clientIds` is null)
+ * that have an email and no existing credential, mint a credential and email an
+ * onboarding link. Rolls back any freshly minted credential whose email fails to
+ * send so members aren't left with unemailed accounts.
+ */
+export async function bulkInviteClients(input: {
+  tenantId: number;
+  clientIds: number[] | null;
+  mail?: ClientIdentityMailAdapter;
+}): Promise<{ ok: true; sent: number; skipped: number } | { ok: false; error: string }> {
+  const mail = input.mail ?? defaultClientIdentityMailAdapter;
+  const { tenantId } = input;
+
+  if (!mail.isReady(tenantId)) {
+    return { ok: false, error: EMAIL_NOT_CONFIGURED_ERROR };
+  }
+
+  const ids = Array.isArray(input.clientIds)
+    ? input.clientIds.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0)
+    : null;
+
+  const tdb = getTenantDbById(tenantId);
+  let rows: Array<{ id: number; email: string | null }>;
+  if (ids === null) {
+    rows = tdb.select({ id: clients.id, email: clients.email }).from(clients).all();
+  } else if (ids.length === 0) {
+    rows = [];
+  } else {
+    rows = tdb.select({ id: clients.id, email: clients.email }).from(clients).where(inArray(clients.id, ids)).all();
+  }
+
+  let sent = 0;
+  let skipped = 0;
+  for (const c of rows) {
+    const email = (c.email ?? "").trim();
+    if (!email.includes("@")) {
+      skipped++;
+      continue;
+    }
+    const cred = createClientCredential(tenantId, c.id, email);
+    if (!cred.ok || !cred.created) {
+      skipped++;
+      continue;
+    }
+    const res = await sendClientAppInvite(tenantId, cred.credentialId, email, mail);
+    if (res.ok) {
+      sent++;
+    } else {
+      purgeCredentialById(cred.credentialId);
+      skipped++;
+    }
+  }
+
+  return { ok: true, sent, skipped };
+}
+
+/**
+ * Best-effort auto-invite when staff creates a new client with an email and the
+ * `client_app` module is enabled. Never mints a credential if email isn't ready
+ * and rolls back on delivery failure.
+ */
+export async function maybeAutoInviteNewClient(input: {
+  tenantId: number;
+  clientId: number;
+  email: string;
+  mail?: ClientIdentityMailAdapter;
+}): Promise<boolean> {
+  const mail = input.mail ?? defaultClientIdentityMailAdapter;
+  const cleanEmail = input.email.trim();
+  if (!cleanEmail.includes("@")) return false;
+  if (!isModuleOn(getFeatureFlagsForTenant(input.tenantId), "client_app")) return false;
+  if (!mail.isReady(input.tenantId)) return false;
+
+  try {
+    const cred = createClientCredential(input.tenantId, input.clientId, cleanEmail);
+    if (!cred.ok || !cred.created) return false;
+    const sent = await sendClientAppInvite(input.tenantId, cred.credentialId, cleanEmail, mail);
+    if (sent.ok) {
+      await runWithTenant(input.tenantId, () =>
+        logActivity("client.app_invite", `App password setup email sent to ${cleanEmail}`, {
+          clientId: input.clientId,
+        }),
+      );
+      return true;
+    }
+    purgeCredentialById(cred.credentialId);
+    console.warn(`[clientIdentity] auto app invite failed for client #${input.clientId}: ${sent.error}`);
+    return false;
+  } catch (err) {
+    console.warn(`[clientIdentity] auto app invite error for client #${input.clientId}:`, err);
+    return false;
+  }
+}
+
+/** Housekeeping: drop expired, unused reset tokens (safe to call from schedulers). */
+export function purgeExpiredClientResets(): void {
+  authDb
+    .delete(clientPasswordResets)
+    .where(and(lt(clientPasswordResets.expiresAt, new Date()), isNull(clientPasswordResets.usedAt)))
+    .run();
+}

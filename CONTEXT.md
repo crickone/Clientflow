@@ -61,3 +61,6 @@ The one ledger and top-up module shared across AI, Email, and Voice prepaid bala
 
 ## AI model registry & metering
 The one pure model registry (`lib/ai/modelRegistry.ts`) holding every Anthropic and OpenRouter model ID, token pricing, adaptive-thinking and progress-update capabilities, and agent/campaign picker metadata, paired with one thunk-gated, provider-neutral text completion seam (`meteredText` in `lib/ai/metered.ts`) that enforces the tenant's AI cap before any prompt/DB work, routes OpenRouter and native Anthropic uniformly with thinking headroom, prompt caching, optional fallback, and real token usage reporting.
+
+## Client identity
+The one control-plane module that owns client-app accounts (`lib/clientapp/identity.ts`, with HTTP cookie/session helpers in `lib/clientAuth.ts`): credential lifecycle, single-helper session revocation, orphan-credential detection and auto-purge, custom-domain tenant and live-client verification before stamping login time, single-use password reset tokens (never reactivating disabled logins on self-service reset), and staff/bulk/auto-invite workflows behind an injectable mail adapter that rolls back freshly minted credentials on delivery failure. Tenant nutrition/workout plan assignments live in `lib/clientApp.ts`.

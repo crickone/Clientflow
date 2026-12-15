@@ -1,0 +1,216 @@
+// Run: npm test -- src/lib/clientapp/identity.test.ts
+//
+// Seam tests for the unified Client Identity module:
+//  1. Custom-domain tenant check refuses cross-tenant login WITHOUT mutating lastLoginAt.
+//  2. Orphaned credential (deleted client row) refuses login + reset AND auto-purges credential.
+//  3. Self-service password reset refuses disabled logins (burning token); staff re-invite
+//     explicitly reactivates and logs activity.
+//  4. Bulk invite & staff invite roll back freshly minted credentials when email delivery fails.
+import assert from "node:assert/strict";
+import Module from "node:module";
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
+
+type Loader = (request: string, ...rest: unknown[]) => unknown;
+const mod = Module as unknown as { _load: Loader };
+const realLoad = mod._load;
+mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
+  if (request === "react") return { cache: (fn: unknown) => fn };
+  if (request === "next/navigation") return { redirect: () => { throw new Error("redirect stub"); } };
+  return realLoad.call(this, request, ...rest);
+};
+const requireLocal = createRequire(import.meta.url);
+
+(async () => {
+  const { authDb, controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
+  const { getTenantDbById, runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
+  const { activityLog, clientCredentials, clientSessions, clients } = requireLocal("../db/schema") as typeof import("../db/schema");
+  const { eq } = requireLocal("drizzle-orm") as typeof import("drizzle-orm");
+  const {
+    authenticateClient,
+    bulkInviteClients,
+    completeClientPasswordReset,
+    createClientResetToken,
+    enableClientLogin,
+    getClientLogin,
+    inviteOrSendResetLink,
+    setClientLoginActive,
+    verifyClientResetToken,
+  } = requireLocal("./identity") as typeof import("./identity");
+
+  const slugs = ["identity-seam-a", "identity-seam-b"];
+  const emails = [
+    "seam-member@local.test",
+    "seam-orphan@local.test",
+    "seam-disabled@local.test",
+    "seam-bulk-ok@local.test",
+    "seam-bulk-fail@local.test",
+  ];
+  const cleanup = () => {
+    for (const e of emails) {
+      const creds = authDb.select({ id: clientCredentials.id }).from(clientCredentials).where(eq(clientCredentials.email, e)).all();
+      for (const c of creds) {
+        authDb.delete(clientSessions).where(eq(clientSessions.credentialId, c.id)).run();
+      }
+      controlSqlite.prepare("DELETE FROM client_credentials WHERE email = ?").run(e);
+    }
+    for (const s of slugs) {
+      controlSqlite.prepare("DELETE FROM tenants WHERE slug = ?").run(s);
+      try {
+        fs.rmSync(path.join(process.cwd(), "data", "tenants", s), { recursive: true, force: true });
+      } catch {
+        // best effort
+      }
+    }
+  };
+  cleanup();
+
+  const [ta, tb] = slugs.map(
+    (s) =>
+      (
+        controlSqlite
+          .prepare("INSERT INTO tenants (slug, name, db_file, is_active) VALUES (?, ?, ?, 1) RETURNING id")
+          .get(s, s, `tenants/${s}/${s}.db`) as { id: number }
+      ).id,
+  );
+
+  try {
+    const tdbA = getTenantDbById(ta);
+    getTenantDbById(tb);
+
+    // 1. Custom-domain tenant check refuses cross-tenant login WITHOUT mutating lastLoginAt
+    const m1 = tdbA
+      .insert(clients)
+      .values({ firstName: "Jane", lastName: "Doe", phone: "0851000001", email: "seam-member@local.test" })
+      .returning({ id: clients.id })
+      .get();
+    runWithTenant(ta, () => {
+      assert.equal(enableClientLogin(m1.id, "seam-member@local.test", "secret123").ok, true);
+    });
+    assert.equal(getClientLogin(m1.id, ta)?.lastLoginAt, null);
+
+    const wrongHost = authenticateClient({
+      email: "seam-member@local.test",
+      password: "secret123",
+      hostTenantId: tb,
+    });
+    assert.deepEqual(wrongHost, { ok: false, reason: "wrong_tenant" });
+    assert.equal(
+      getClientLogin(m1.id, ta)?.lastLoginAt,
+      null,
+      "wrong-tenant rejection must NOT stamp lastLoginAt",
+    );
+
+    const rightHost = authenticateClient({
+      email: "seam-member@local.test",
+      password: "secret123",
+      hostTenantId: ta,
+    });
+    assert.equal(rightHost.ok, true);
+    assert.ok(getClientLogin(m1.id, ta)?.lastLoginAt !== null, "valid login stamps lastLoginAt");
+
+    // 2. Orphaned credential refuses login AND verify/complete reset, auto-purging credential
+    const orphanClient = tdbA
+      .insert(clients)
+      .values({ firstName: "Ghost", lastName: "Member", phone: "0851000002", email: "seam-orphan@local.test" })
+      .returning({ id: clients.id })
+      .get();
+    runWithTenant(ta, () => {
+      assert.equal(enableClientLogin(orphanClient.id, "seam-orphan@local.test", "ghostpass1").ok, true);
+    });
+    const orphanLogin = getClientLogin(orphanClient.id, ta)!;
+    const orphanTok = createClientResetToken(orphanLogin.id);
+    tdbA.delete(clients).where(eq(clients.id, orphanClient.id)).run();
+
+    assert.deepEqual(verifyClientResetToken(orphanTok), { status: "invalid" });
+    assert.equal(getClientLogin(orphanClient.id, ta), null, "verifyClientResetToken auto-purges orphaned credential");
+
+    // Re-create orphan credential to test authenticateClient orphan purge too
+    runWithTenant(ta, () => {
+      assert.equal(enableClientLogin(orphanClient.id, "seam-orphan@local.test", "ghostpass1").ok, true);
+    });
+    const orphanAuth = authenticateClient({ email: "seam-orphan@local.test", password: "ghostpass1" });
+    assert.deepEqual(orphanAuth, { ok: false, reason: "orphaned" });
+    assert.equal(getClientLogin(orphanClient.id, ta), null, "authenticateClient auto-purges orphaned credential");
+
+    // 3. Disabled login: self-service reset refuses + burns token; staff re-invite reactivates + logs
+    const disClient = tdbA
+      .insert(clients)
+      .values({ firstName: "Disabled", lastName: "User", phone: "0851000003", email: "seam-disabled@local.test" })
+      .returning({ id: clients.id })
+      .get();
+    runWithTenant(ta, () => {
+      assert.equal(enableClientLogin(disClient.id, "seam-disabled@local.test", "oldpass123").ok, true);
+    });
+    const disCredId = getClientLogin(disClient.id, ta)!.id;
+    const pendingTok = createClientResetToken(disCredId);
+    setClientLoginActive(disClient.id, false, ta);
+
+    assert.deepEqual(verifyClientResetToken(pendingTok), { status: "invalid" });
+    const refusedReset = completeClientPasswordReset(pendingTok, "newpass123");
+    assert.equal(refusedReset.ok, false);
+    assert.equal(getClientLogin(disClient.id, ta)?.isActive, false, "self-service reset never reactivates disabled login");
+
+    const sentEmails: Array<{ to: string; subject: string }> = [];
+    const okMail = {
+      isReady: () => true,
+      send: async (_tid: number, msg: { to: string; subject: string; html: string; fromName: string }) => {
+        sentEmails.push({ to: msg.to, subject: msg.subject });
+        return { ok: true as const, id: "mock_1" };
+      },
+    };
+    const staffReinvite = await inviteOrSendResetLink({
+      tenantId: ta,
+      clientId: disClient.id,
+      mail: okMail,
+    });
+    assert.equal(staffReinvite.ok, true);
+    assert.equal(staffReinvite.reactivated, true);
+    assert.equal(getClientLogin(disClient.id, ta)?.isActive, true, "staff re-invite explicitly reactivates");
+    assert.equal(sentEmails.length, 1);
+    const logs = tdbA.select().from(activityLog).where(eq(activityLog.type, "client.app_invite")).all();
+    assert.ok(logs.some((l) => l.message.includes("reactivated")), "reactivation is recorded in activity log");
+
+    // 4. Bulk invite rolls back newly minted credentials when email delivery fails
+    const bulkOk = tdbA
+      .insert(clients)
+      .values({ firstName: "BulkOk", lastName: "Member", phone: "0851000004", email: "seam-bulk-ok@local.test" })
+      .returning({ id: clients.id })
+      .get();
+    const bulkFail = tdbA
+      .insert(clients)
+      .values({ firstName: "BulkFail", lastName: "Member", phone: "0851000005", email: "seam-bulk-fail@local.test" })
+      .returning({ id: clients.id })
+      .get();
+
+    const partialMail = {
+      isReady: () => true,
+      send: async (_tid: number, msg: { to: string; subject: string; html: string; fromName: string }) => {
+        if (msg.to === "seam-bulk-fail@local.test") {
+          return { ok: false as const, error: "SMTP down" };
+        }
+        return { ok: true as const, id: "mock_ok" };
+      },
+    };
+    const bulkRes = await bulkInviteClients({
+      tenantId: ta,
+      clientIds: [bulkOk.id, bulkFail.id],
+      mail: partialMail,
+    });
+    assert.deepEqual(bulkRes, { ok: true, sent: 1, skipped: 1 });
+    assert.ok(getClientLogin(bulkOk.id, ta) !== null, "emailed member keeps credential");
+    assert.equal(
+      getClientLogin(bulkFail.id, ta),
+      null,
+      "failed email delivery rolls back freshly minted credential",
+    );
+
+    console.log("clientapp/identity.test.ts: all assertions passed");
+  } finally {
+    cleanup();
+  }
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

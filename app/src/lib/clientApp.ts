@@ -309,6 +309,44 @@ export function activeWorkoutPrograms(limit = 20): NamedPlan[] {
     .all();
 }
 
+export function availableNutritionPlans(): NamedPlan[] {
+  return db
+    .select({ id: nutritionPlans.id, title: nutritionPlans.title, type: nutritionPlans.type })
+    .from(nutritionPlans)
+    .where(eq(nutritionPlans.status, "active"))
+    .orderBy(asc(nutritionPlans.title))
+    .all();
+}
+
+export function assignNutritionPlan(clientId: number, planId: number): void {
+  db.insert(clientNutritionPlans).values({ clientId, planId }).onConflictDoNothing().run();
+}
+
+export function unassignNutritionPlan(clientId: number, planId: number): void {
+  db.delete(clientNutritionPlans)
+    .where(and(eq(clientNutritionPlans.clientId, clientId), eq(clientNutritionPlans.planId, planId)))
+    .run();
+}
+
+export function availableWorkoutPrograms(): NamedPlan[] {
+  return db
+    .select({ id: workoutPrograms.id, title: workoutPrograms.title, type: workoutPrograms.type })
+    .from(workoutPrograms)
+    .where(eq(workoutPrograms.status, "active"))
+    .orderBy(asc(workoutPrograms.title))
+    .all();
+}
+
+export function assignWorkoutProgram(clientId: number, programId: number): void {
+  db.insert(clientWorkoutPrograms).values({ clientId, programId }).onConflictDoNothing().run();
+}
+
+export function unassignWorkoutProgram(clientId: number, programId: number): void {
+  db.delete(clientWorkoutPrograms)
+    .where(and(eq(clientWorkoutPrograms.clientId, clientId), eq(clientWorkoutPrograms.programId, programId)))
+    .run();
+}
+
 /** Plans/programs assigned specifically to this client (coach-assigned). */
 export function assignedNutritionPlans(clientId: number): NamedPlan[] {
   return db

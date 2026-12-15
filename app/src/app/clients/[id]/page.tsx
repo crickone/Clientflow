@@ -42,19 +42,19 @@ import { conversationThread } from "@/lib/conversation";
 import { ClientConversation } from "@/components/messaging/ClientConversation";
 import { CustomFieldsCard } from "@/components/people/CustomFieldsCard";
 import { getClientCustomFieldsWithLeads, listCustomFields } from "@/lib/customFields/store";
-import {
-  assignedNutrition,
-  assignedWorkouts,
-  availableNutrition,
-  availableWorkouts,
-  getClientLogin,
-} from "@/lib/clientAccess";
+import { getClientLogin } from "@/lib/clientapp/identity";
 import { ClientAppAccess } from "@/components/clients/ClientAppAccess";
 import { ClientEmailPanel } from "@/components/clients/ClientEmailPanel";
 import { listClientEmails } from "@/lib/clientEmail";
 import { isEmailConfigured } from "@/lib/email";
 import { getCurrentMembership } from "@/lib/auth";
-import { clientMembership } from "@/lib/clientApp";
+import {
+  assignedNutritionPlans as assignedNutrition,
+  assignedWorkoutPrograms as assignedWorkouts,
+  availableNutritionPlans as availableNutrition,
+  availableWorkoutPrograms as availableWorkouts,
+  clientMembership,
+} from "@/lib/clientApp";
 import { clientAgreementView, clientForms } from "@/lib/agreements";
 import { ClientForms } from "@/components/clients/ClientForms";
 import { clientHabitView } from "@/lib/habits";

@@ -10,10 +10,7 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { clients, type Client } from "@/lib/db/schema";
-import { createClientCredential, removeClientLogin } from "@/lib/clientAccess";
-import { sendClientAppInvite } from "@/lib/clientPasswordReset";
-import { isModuleOn } from "@/lib/features";
-import { getFeatureFlagsForTenant } from "@/lib/settings";
+import { maybeAutoInviteNewClient, removeClientLogin } from "@/lib/clientapp/identity";
 import { clientName, findOrCreateClient, findSameClient, insertClient } from "@/lib/people/clients";
 import { sharedContact } from "@/lib/people/samePersonModel";
 import { logActivity } from "@/lib/queries";
@@ -225,36 +222,12 @@ export async function quickAddClientAction(formData: FormData): Promise<Client &
     clientId: created.id,
   });
   if (parsed.email) {
-    await maybeSendNewMemberAppInvite(tenantId, created.id, parsed.email);
+    await maybeAutoInviteNewClient({ tenantId, clientId: created.id, email: parsed.email });
   }
   await fireTrigger("new_client_created", created.id);
   revalidatePath("/clients");
   revalidatePath("/packages/new");
   return created;
-}
-
-async function maybeSendNewMemberAppInvite(
-  tenantId: number,
-  clientId: number,
-  email: string,
-): Promise<void> {
-  const cleanEmail = email.trim();
-  if (!cleanEmail.includes("@")) return;
-  if (!isModuleOn(getFeatureFlagsForTenant(tenantId), "client_app")) return;
-  try {
-    const cred = createClientCredential(tenantId, clientId, cleanEmail);
-    if (!cred.ok || !cred.created) return;
-    const sent = await sendClientAppInvite(tenantId, cred.credentialId, cleanEmail);
-    if (sent.ok) {
-      await logActivity("client.app_invite", `App password setup email sent to ${cleanEmail}`, {
-        clientId,
-      });
-    } else {
-      console.warn(`[clients] auto app invite failed for client #${clientId}: ${sent.error}`);
-    }
-  } catch (err) {
-    console.warn(`[clients] auto app invite error for client #${clientId}:`, err);
-  }
 }
 
 export async function deleteClientAction(id: number) {

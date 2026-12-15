@@ -3,9 +3,9 @@
 import { headers, type UnsafeUnwrappedHeaders } from "next/headers";
 
 import {
-  completeClientReset,
-  requestClientReset,
-} from "@/lib/clientPasswordReset";
+  completeClientPasswordReset,
+  requestClientPasswordReset,
+} from "@/lib/clientapp/identity";
 import { createClientSession } from "@/lib/clientAuth";
 import { rateLimit } from "@/lib/rateLimit";
 
@@ -30,7 +30,7 @@ export async function requestClientResetAction(email: string): Promise<{ ok: tru
   const perEmail = rateLimit(`client-reset-email:${normEmail}`, 3, 60 * 60 * 1000);
   if (!perIp.ok || !perEmail.ok) return { ok: true };
 
-  await requestClientReset(normEmail);
+  await requestClientPasswordReset(normEmail);
   return { ok: true };
 }
 
@@ -42,7 +42,7 @@ export async function completeClientResetAction(
   token: string,
   password: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const res = completeClientReset(String(token ?? ""), String(password ?? ""));
+  const res = completeClientPasswordReset(String(token ?? ""), String(password ?? ""));
   if (!res.ok) return res;
   await createClientSession(res.session);
   return { ok: true };

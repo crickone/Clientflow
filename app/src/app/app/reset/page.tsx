@@ -1,7 +1,7 @@
 import { getChromeLogoSrc, getChromeLogoSrcForTenant } from "@/lib/branding";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { resolveCurrentTenant } from "@/lib/db/tenant";
-import { verifyResetToken } from "@/lib/clientPasswordReset";
+import { verifyClientResetToken } from "@/lib/clientapp/identity";
 import { getThemeForTenant } from "@/lib/settings";
 import { DEFAULT_HEADING_FONT, themeCss } from "@/lib/theme";
 import { ClientResetForm, ClientResetMessage } from "@/components/clientapp/ClientResetForm";
@@ -33,7 +33,7 @@ export default async function ClientResetPage(
     );
   }
 
-  const view = verifyResetToken(token);
+  const view = verifyClientResetToken(token);
   if (view.status === "valid") {
     // The link resolves the tenant + business itself, so show that business's
     // name, logo, and colours rather than whatever the current host resolves to.

@@ -1,10 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { eq } from "drizzle-orm";
 
-import { createClientSession, loginClient } from "@/lib/clientAuth";
+import { createClientSession } from "@/lib/clientAuth";
+import { authenticateClient } from "@/lib/clientapp/identity";
 import { clientAppHost } from "@/lib/clientAppHost";
-import { getTenantDbById } from "@/lib/db/tenant";
-import { clients } from "@/lib/db/schema";
 import { rateLimit, resetRateLimit, clientIp } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
@@ -45,26 +43,22 @@ export async function POST(req: NextRequest) {
       { status: 429, headers: { "Retry-After": String(rlEmail.retryAfterSec) } },
     );
   }
-  const info = loginClient(email, password);
-  // On a business's own domain, only its members sign in. Same answer as a
-  // wrong password, so the form never says which emails exist elsewhere.
+
   const onHost = clientAppHost();
-  if (!info || (onHost && info.tenantId !== onHost.tenantId)) {
-    return NextResponse.json(
-      { ok: false, error: onHost ? "Incorrect email or password. Members of another gym sign in through that gym's app." : "Incorrect email or password." },
-      { status: 401 },
-    );
+  const auth = authenticateClient({
+    email,
+    password,
+    hostTenantId: onHost?.tenantId ?? null,
+  });
+  if (!auth.ok) {
+    const error =
+      onHost && auth.reason !== "orphaned"
+        ? "Incorrect email or password. Members of another gym sign in through that gym's app."
+        : "Incorrect email or password.";
+    return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  // Guard against orphaned credentials whose client row was previously deleted.
-  const memberExists = getTenantDbById(info.tenantId)
-    .select({ id: clients.id })
-    .from(clients)
-    .where(eq(clients.id, info.clientId))
-    .get();
-  if (!memberExists) {
-    return NextResponse.json({ ok: false, error: "Incorrect email or password." }, { status: 401 });
-  }
-  await createClientSession(info);
+
+  await createClientSession(auth.session);
   // Successful login — clear this IP's attempt counter so earlier mistyped
   // passwords don't count against a now-authenticated user.
   resetRateLimit(rlKey);
