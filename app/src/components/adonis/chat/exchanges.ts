@@ -97,6 +97,7 @@ export function firstSentence(text: string, max = 140): string {
   const plain = text
     .replace(/```[\s\S]*?(```|$)/g, " ")
     .replace(/^#{1,6}\s+.*$/gm, " ")
+    .replace(/^\s*>\s?/gm, "")
     .replace(/^\s*([-*•]|\d{1,3}[.)])\s+/gm, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/\*\*|`/g, "")

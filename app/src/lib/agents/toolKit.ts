@@ -80,6 +80,9 @@ export type ToolContext = {
    *  that are not one particular agent. Only load_skill needs it, to scope a
    *  lookup to the skills THAT agent has switched on. */
   agentKey?: string;
+  /** Optional plain-English live progress callback for long-running approved
+   *  tools (e.g. video builds) so the chat steps panel updates in real time. */
+  onProgress?: (label: string) => void;
 };
 
 export function tdb(ctx: ToolContext) {

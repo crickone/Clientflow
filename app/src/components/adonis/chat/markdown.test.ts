@@ -41,6 +41,21 @@ assert.deepEqual(
   "streaming labelled fence marks unclosed so widgets can show a clean loading placeholder",
 );
 assert.deepEqual(parseBlocks("**Bold** start"), [{ kind: "paragraph", lines: ["**Bold** start"] }], "bold at the start of a line is not a bullet");
+assert.deepEqual(
+  parseBlocks("> Hyperbaric oxygen therapy, in plain words.\n>\n> A session is 60 minutes.\n> 083 867 2844\n\nNotes"),
+  [
+    {
+      kind: "blockquote",
+      rawText: "Hyperbaric oxygen therapy, in plain words.\n\nA session is 60 minutes.\n083 867 2844",
+      blocks: [
+        { kind: "paragraph", lines: ["Hyperbaric oxygen therapy, in plain words."] },
+        { kind: "paragraph", lines: ["A session is 60 minutes.", "083 867 2844"] },
+      ],
+    },
+    { kind: "paragraph", lines: ["Notes"] },
+  ],
+  "blockquotes strip leading > markers, preserve paragraphs, and carry clean rawText for copying",
+);
 assert.deepEqual(parseBlocks(""), []);
 assert.deepEqual(splitRow("| a | b |"), ["a", "b"]);
 

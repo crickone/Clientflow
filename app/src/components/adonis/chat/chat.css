@@ -118,6 +118,11 @@
 .ax-answer pre { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--ax-line); border-radius: 12px; background: var(--surface-1); overflow-x: auto; font-size: 13px; line-height: 1.55; }
 .ax-answer pre code { padding: 0; background: none; font-size: inherit; }
 .ax-answer hr { margin: 18px 0; border: 0; border-top: 1px solid var(--ax-line); }
+.ax-quote { position: relative; margin: 12px 0 16px; padding: 14px 16px; border: 1px solid var(--ax-line); border-left: 3px solid var(--ax-line-2); border-radius: 10px; background: var(--surface-1); }
+.ax-quote-body { padding-right: 68px; }
+.ax-quote-body > :last-child { margin-bottom: 0; }
+.ax-quote-copy { position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--ax-line); border-radius: 7px; background: var(--surface-2); color: var(--text-secondary); font-size: 12px; font-weight: 500; cursor: pointer; transition: color 140ms ease, border-color 140ms ease, background 140ms ease; }
+.ax-quote-copy:hover { color: var(--text-primary); border-color: var(--ax-line-2); }
 .ax-table-wrap { margin: 4px 0 14px; border: 1px solid var(--ax-line); border-radius: 12px; overflow-x: auto; }
 .ax-answer table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
 .ax-answer th { text-align: left; font-weight: 600; color: var(--text-primary); background: var(--surface-1); }

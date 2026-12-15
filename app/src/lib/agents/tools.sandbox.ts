@@ -89,7 +89,7 @@ export async function runSandboxTaskTool(
   const libraryFolder =
     typeof input.libraryFolder === "string" && input.libraryFolder.trim()
       ? input.libraryFolder.trim().slice(0, 80)
-      : "Sandbox Exports";
+      : "Adonis Exports";
 
   const outcome = await runSandboxTask(
     {
@@ -107,7 +107,7 @@ export async function runSandboxTaskTool(
       saveToLibrary,
       libraryFolder,
     },
-    deps,
+    { ...deps, onProgress: deps.onProgress ?? ctx.onProgress },
   );
 
   const lines: string[] = [];
@@ -200,15 +200,15 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
         },
         libraryFolder: {
           type: "string",
-          description: "Target Media Library folder name for exported files (default 'Sandbox Exports').",
+          description: "Target Media Library folder name for exported files (default 'Adonis Exports').",
         },
       },
       required: ["title", "goal"],
     },
     category: "content",
-    stepLabel: "Running sandbox job",
+    stepLabel: "Building video & media",
     write: {
-      label: "Run sandbox task",
+      label: "Create video or media",
       chatOnly: true,
       summarize: ({ v, input }) => {
         const title = v("title") || "Create custom media";

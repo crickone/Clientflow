@@ -19,6 +19,7 @@ export type Inline =
 export type Block =
   | { kind: "heading"; level: 1 | 2 | 3; text: string }
   | { kind: "paragraph"; lines: string[] }
+  | { kind: "blockquote"; blocks: Block[]; rawText: string }
   | { kind: "list"; ordered: boolean; start: number; items: string[] }
   | { kind: "table"; header: string[]; rows: string[][] }
   | { kind: "code"; text: string; lang?: string; unclosed?: true }
@@ -26,6 +27,7 @@ export type Block =
 
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const RULE = /^([-*_])(?:\s*\1){2,}$/;
+const QUOTE = /^>\s?(.*)$/;
 const BULLET = /^[-*•]\s+(.*)$/;
 const NUMBERED = /^(\d{1,3})[.)]\s+(.*)$/;
 const FENCE = /^```/;
@@ -90,6 +92,22 @@ export function parseBlocks(text: string): Block[] {
       while (i < lines.length && lines[i].trim().includes("|")) rows.push(splitRow(lines[i++]));
       i--;
       out.push({ kind: "table", header, rows: rows.map((r) => header.map((_, k) => r[k] ?? "")) });
+      continue;
+    }
+    const q = QUOTE.exec(t);
+    if (q) {
+      flush();
+      const qLines: string[] = [q[1]];
+      while (i + 1 < lines.length) {
+        const nextQ = QUOTE.exec(lines[i + 1].trim());
+        if (!nextQ) break;
+        i++;
+        qLines.push(nextQ[1]);
+      }
+      const rawText = qLines.join("\n").replace(/^\n+|\n+$/g, "");
+      if (rawText) {
+        out.push({ kind: "blockquote", blocks: parseBlocks(rawText), rawText });
+      }
       continue;
     }
     const b = BULLET.exec(t);

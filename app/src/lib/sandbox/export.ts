@@ -87,7 +87,7 @@ export async function exportSandboxFile(
   let libraryFolderName: string | null = null;
 
   if (args.saveToLibrary !== false && isAllowedLibraryExtension(safeName)) {
-    const folderWanted = args.libraryFolder?.trim().slice(0, 80) || "Sandbox Exports";
+    const folderWanted = args.libraryFolder?.trim().slice(0, 80) || "Adonis Exports";
     const saved = await runWithTenant(args.tenantId, async () => {
       const folder = ensureLibraryFolder(folderWanted);
       const row = await ingestLibraryFile({

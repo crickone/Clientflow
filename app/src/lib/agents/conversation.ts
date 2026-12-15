@@ -444,9 +444,25 @@ async function drive(c: Ctx, kick: Kick): Promise<void> {
     return { ref: `campaign:${id}`, label: campaignNames.get(id)! };
   };
 
-  const execute = async (actions: ConvAction[], callerModel?: string) => {
+  const pushProgress = (card: ConvMessage, cardIndex: number, rawLabel: string) => {
+    const label = rawLabel.trim();
+    if (!label) return;
+    if (card.tools[card.tools.length - 1] === label) return;
+    card.tools.push(label);
+    publish(key, { type: "tool", index: cardIndex, name: label });
+    saveQuietly();
+  };
+
+  const execute = async (
+    actions: ConvAction[],
+    callerModel?: string,
+    progressTarget?: { card: ConvMessage; index: number },
+  ) => {
     const out: (AutopilotResult & { artifact?: ToolArtifact; artifacts?: ToolArtifact[] })[] = [];
     for (const a of actions) {
+      if (progressTarget) {
+        pushProgress(progressTarget.card, progressTarget.index, a.name);
+      }
       try {
         const r = await withUsageContext(usageTag(), () =>
           executeTool(a.name, a.input ?? {}, {
@@ -454,6 +470,9 @@ async function drive(c: Ctx, kick: Kick): Promise<void> {
             userId: c.userId,
             callerModel,
             agentKey: c.agentKey,
+            onProgress: progressTarget
+              ? (label) => pushProgress(progressTarget.card, progressTarget.index, label)
+              : undefined,
           }),
         );
         out.push({ name: a.name, ok: true, text: r.text, artifact: r.artifact, artifacts: r.artifacts });
@@ -492,7 +511,7 @@ async function drive(c: Ctx, kick: Kick): Promise<void> {
     if (kick.kind === "approve") {
       const card = conv.messages[kick.index];
       const actions = card.pending!.actions;
-      const results = await execute(actions, resolved.model);
+      const results = await execute(actions, resolved.model, { card, index: kick.index });
       card.pending!.status = "approved";
       record(card, results, false);
       const ok = results.every((r) => r.ok);

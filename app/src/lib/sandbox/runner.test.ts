@@ -22,7 +22,7 @@ const requireLocal = createRequire(import.meta.url);
   const { withScratchTenant } = requireLocal("../adonisMap/testSupport") as typeof import("../adonisMap/testSupport");
   const { runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
   const { deleteLibraryAsset } = requireLocal("../image/library") as typeof import("../image/library");
-  const { runSandboxTask, truncateOutput } = requireLocal("./runner") as typeof import("./runner");
+  const { runSandboxTask, truncateOutput, progressLabelForInnerTool } = requireLocal("./runner") as typeof import("./runner");
   type SandboxHandle = import("./types").SandboxHandle;
   type ModelProvider = import("../ai/providers/types").ModelProvider;
   type ProviderTurnResult = import("../ai/providers/types").ProviderTurnResult;
@@ -236,6 +236,24 @@ const requireLocal = createRequire(import.meta.url);
     assert.ok(capOutcome.error?.includes("2-step limit"));
     assert.equal(capOutcome.exportedFiles.length, 0);
     assert.equal(capSbx.getKilled(), 1);
+
+    // 5. Plain-English progress milestones map inner tools cleanly (no VM/sandbox jargon)
+    assert.equal(
+      progressLabelForInnerTool("sandbox_bash", { command: "npx hyperframes render --output /workspace/out/reel.mp4" }),
+      "Rendering final video",
+    );
+    assert.equal(
+      progressLabelForInnerTool("sandbox_bash", { command: "node /skills/hyperframes/scripts/plugin-cli.mjs check --json" }),
+      "Capturing preview frames",
+    );
+    assert.equal(
+      progressLabelForInnerTool("sandbox_inspect_image", { path: "/workspace/work/preview_sheet.png" }),
+      "Checking layout & visual quality",
+    );
+    assert.equal(
+      progressLabelForInnerTool("sandbox_export_file", { path: "/workspace/out/reel.mp4" }),
+      "Saving to Media Library",
+    );
   });
 
   console.log("sandbox runner tests passed");

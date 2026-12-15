@@ -57,6 +57,8 @@ export interface RunSandboxTaskDeps {
   maxTurns?: number;
   deadlineMs?: number;
   signal?: AbortSignal;
+  /** Optional plain-English live progress callback for the Adonis chat steps panel. */
+  onProgress?: (label: string) => void;
   /** Testing seam: skip DB staging when a test only verifies the inner loop. */
   stageWorkspace?: typeof stageTenantWorkspace;
   /** Testing seam: skip billing/metering in pure unit tests if desired. */
@@ -229,16 +231,18 @@ function buildInnerSystemPrompt(input: SandboxTaskInput, staged: StagedFileRecor
     "- /skills/: pre-baked playbooks (read-only):",
     skillList,
     "",
-    "Strict engineering & quality rules:",
+    "Strict engineering & speed rules:",
     "1. Brand details and staged files are listed in the initial prompt (and also saved in /workspace/brand/brand.json and /workspace/input/MANIFEST.json) — do NOT waste turns re-reading them unless you need extra fields.",
     skillHints.length > 0
-      ? `2. Read these requested skills FIRST before building: ${skillHints.map((s) => `/skills/${s}/SKILL.md`).join(", ")} (batch reads in parallel in a single turn).`
+      ? `2. Read these requested skills FIRST before building: ${skillHints.map((s) => `/skills/${s}/SKILL.md`).join(", ")} (batch ALL reads in parallel in a single turn).`
       : "2. If a task involves HyperFrames, Remotion, FFmpeg, or video analysis, read the matching /skills/<name>/SKILL.md first.",
-    "3. Be turn-efficient: probe all staged clips in ONE bash command, write complete files cleanly, and for visual QA stitch 3–4 key frames (hook, middle, end card) into ONE contact-sheet PNG and call sandbox_inspect_image ONCE (fix any real contrast/clipping defect, re-verify once if needed, then export — never loop endlessly on minor tweaks).",
-    "4. For HyperFrames videos, run `node /skills/hyperframes/scripts/plugin-cli.mjs check --json` (or `hyperframes check --json`) and fix all errors before rendering.",
-    "5. Never invent prices, medical claims, cures, or fake testimonials. Use real brand identity and real staged assets.",
-    "6. MANDATORY: Always call sandbox_export_file for every finished deliverable (e.g. /workspace/out/reel.mp4) BEFORE ending. Anything left only in /workspace is deleted when the microVM shuts down.",
-    "7. Keep your final summary concise, plain-English, and factual (no internal /workspace paths or technical jargon): describe what was built, resolution/duration, and any caveats.",
+    "3. Source footage review in ONE pass: in ONE bash command, probe all staged clips AND extract 1 mid-frame thumbnail per clip into ONE combined contact sheet (/workspace/work/source_sheet.jpg, tiled grid with clip filenames drawn on each tile). Call sandbox_inspect_image ONCE on that sheet to pick the strongest shots and reject blurry/blocked ones — never inspect raw clips one by one.",
+    "4. Fast parallel clip prep: when trimming, cropping, or grading multiple B-roll clips with ffmpeg, run them in parallel (e.g. `xargs -P 4` or background subshells + `wait`) using `-preset veryfast` into short 3–5s segments rather than encoding 9 clips sequentially.",
+    "5. Pre-render visual QA BEFORE full MP4 encode (avoid rendering twice!): for HyperFrames / Remotion / HTML videos, first run `node /skills/hyperframes/scripts/plugin-cli.mjs check --json` (or `hyperframes check --json`) and fix any errors. Then capture 4–6 keyframe still PNGs (hook, middle lines, end card) directly from the HTML/composition via `hyperframes snapshot` or headless Playwright, stitch them into ONE contact sheet (/workspace/work/preview_sheet.png), and call sandbox_inspect_image ONCE to catch contrast, safe-zone, or clipping issues BEFORE running the slow full-res MP4 render.",
+    "6. Render the final 1080×1920 MP4 ONCE: after preview stills pass, run the final render ONCE, verify duration/resolution/audio with a 1-second `ffprobe`, and immediately call sandbox_export_file. Do NOT re-render the entire MP4 for minor polish tweaks — only re-render if `ffprobe` fails or there is a critical visual defect.",
+    "7. Never invent prices, medical claims, cures, or fake testimonials. Use real brand identity and real staged assets.",
+    "8. MANDATORY: Always call sandbox_export_file for every finished deliverable (e.g. /workspace/out/reel.mp4) BEFORE ending. Anything left only in /workspace is deleted when the workspace closes.",
+    "9. Keep your final summary concise, plain-English, and factual (no internal /workspace paths or technical jargon): describe what was built, resolution/duration, and any caveats.",
     "",
     `Staged files count: ${staged.length}.`,
   ].join("\n");
@@ -275,13 +279,35 @@ export async function runSandboxTask(
   const exportedFiles: SandboxExportedFile[] = [];
   let turnsUsed = 0;
 
+  let lastProgress = "";
+  const emitProgress = (label: string) => {
+    const clean = label.trim();
+    if (!clean || clean === lastProgress) return;
+    lastProgress = clean;
+    try {
+      deps.onProgress?.(clean);
+    } catch {
+      // Progress reporting is best-effort; never interrupt the build.
+    }
+  };
+
   try {
+    emitProgress("Preparing workspace");
     sandbox = await sandboxFactory({ timeoutMs: deadlineMs });
     sandboxStartedAt = Date.now();
     await sandbox.runCommand("mkdir -p /workspace/out /workspace/work", {
       cwd: "/workspace",
       timeoutMs: 15_000,
     });
+
+    const hasMediaInputs =
+      Boolean(input.sourceFolder?.trim()) ||
+      Boolean(input.libraryAssetIds?.length) ||
+      Boolean(input.libraryFilenames?.length) ||
+      Boolean(input.projectId);
+    if (hasMediaInputs) {
+      emitProgress("Loading your studio footage");
+    }
 
     const staged = await stageFn(sandbox, {
       tenantId: input.tenantId,
@@ -387,6 +413,9 @@ export async function runSandboxTask(
           continue;
         }
 
+        const progressStep = progressLabelForInnerTool(call.name, call.input);
+        if (progressStep) emitProgress(progressStep);
+
         const resultText = await executeInnerTool(call.name, call.input, {
           sandbox,
           input,
@@ -447,19 +476,19 @@ export async function runSandboxTask(
       summary:
         finalText ||
         (exportedFiles.length > 0
-          ? `Completed sandbox job and exported ${exportedFiles.length} file(s).`
-          : "Completed sandbox job."),
+          ? `Finished and exported ${exportedFiles.length} file(s).`
+          : "Finished."),
       turnsUsed,
       stagedFiles,
       exportedFiles,
       artifacts: exportedFiles.map((e) => e.artifact),
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Sandbox task failed.";
+    const message = err instanceof Error ? err.message : "Task failed.";
     return {
       ok: false,
       sandboxId: sandbox?.sandboxId ?? null,
-      summary: `Sandbox job failed: ${message}`,
+      summary: `Could not complete the task: ${message}`,
       turnsUsed,
       stagedFiles,
       exportedFiles,
@@ -483,6 +512,47 @@ export async function runSandboxTask(
         console.error(`[sandbox] failed to kill sandbox ${sandbox.sandboxId}:`, killErr);
       }
     }
+  }
+}
+
+/**
+ * Map an internal workspace tool call to a crisp, plain-English milestone shown
+ * live in the Adonis chat steps panel (never exposing shell/VM plumbing).
+ */
+export function progressLabelForInnerTool(
+  name: string,
+  rawInput: Record<string, unknown>,
+): string | null {
+  switch (name) {
+    case "sandbox_read_file": {
+      const target = typeof rawInput.path === "string" ? rawInput.path : "";
+      if (target.startsWith("/skills/")) return "Reviewing design & video specs";
+      return null;
+    }
+    case "sandbox_write_file":
+      return "Designing scenes & motion";
+    case "sandbox_inspect_image":
+      return "Checking layout & visual quality";
+    case "sandbox_export_file":
+      return "Saving to Media Library";
+    case "sandbox_bash": {
+      const cmd = typeof rawInput.command === "string" ? rawInput.command : "";
+      if (/\b(?:hyperframes|remotion)\b[\s\S]*\brender\b|\bplugin-cli\.mjs\s+render\b/i.test(cmd)) {
+        return "Rendering final video";
+      }
+      if (/\b(?:snapshot|screenshot|playwright|check\s+--json)\b/i.test(cmd)) {
+        return "Capturing preview frames";
+      }
+      if (/\b(?:ffprobe|montage|source_sheet|contact)\b/i.test(cmd)) {
+        return "Reviewing your footage";
+      }
+      if (/\bffmpeg\b/i.test(cmd)) {
+        return "Processing video & audio clips";
+      }
+      return null;
+    }
+    default:
+      return null;
   }
 }
 
