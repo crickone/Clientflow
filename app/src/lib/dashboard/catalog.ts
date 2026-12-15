@@ -28,8 +28,8 @@ export const CATALOG = [
   },
   {
     key: "overview.todaysEarnings",
-    title: "Today's earnings",
-    description: "Value of sessions completed today.",
+    title: "Treatments delivered",
+    description: "Value of treatments completed today, regardless of when paid.",
     domain: "overview",
     sizes: ["S", "M"],
     defaultSize: "S",

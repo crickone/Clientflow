@@ -13,7 +13,8 @@ import { StageBars } from "@/components/dashboard/views/StageBars";
 import { WidgetEmpty } from "@/components/dashboard/views/WidgetEmpty";
 import { TodaysClassesView } from "@/components/dashboard/views/TodaysClassesView";
 import { NeedsAttentionView } from "@/components/dashboard/views/NeedsAttentionView";
-import { MonthStrip, type MonthFigure } from "@/components/dashboard/views/MonthStrip";
+import { MonthStrip, type MonthFigure, type MonthFigureBreakdownRow } from "@/components/dashboard/views/MonthStrip";
+import { moneyReceivedBetween } from "@/lib/money/received";
 import { dublinHHMM } from "@/lib/classes/classRowState";
 import { countWaitingLeads } from "@/lib/firstContact";
 import { TodaysScheduleView } from "@/components/dashboard/views/TodaysScheduleView";
@@ -172,11 +173,105 @@ export const OVERVIEW_WIDGETS = {
       // The money tile's three figures and links, in one row. The catalog
       // marks it financial, so staff see it only when money figures are
       // shown to them (as the money tile).
-      const k = await kpis(ctx);
+      const today = dublinIso(ctx.now.getTime());
+      const [k, todaysAppts, therapyMap] = await Promise.all([
+        kpis(ctx),
+        listAppointmentsForDate(today),
+        getTherapyMap(),
+      ]);
+
+      const completed = todaysAppts.filter((a) => a.status === "completed");
+      const clientIds = [...new Set(completed.map((a) => a.clientId))];
+      const clientNames = new Map(
+        clientIds.length
+          ? db
+              .select({ id: schema.clients.id, firstName: schema.clients.firstName, lastName: schema.clients.lastName })
+              .from(schema.clients)
+              .where(inArray(schema.clients.id, clientIds))
+              .all()
+              .map((c) => [c.id, `${c.firstName} ${c.lastName}`.trim()] as const)
+          : [],
+      );
+
+      const MAX_HOVER_ROWS = 8;
+      const deliveredRows: MonthFigureBreakdownRow[] = completed.slice(0, MAX_HOVER_ROWS).map((a) => {
+        const tids: number[] = JSON.parse(a.therapyIds || "[]");
+        const tNames = tids
+          .map((id) => therapyMap.get(id)?.name)
+          .filter(Boolean)
+          .join(", ");
+        return {
+          label: `${a.startTime} · ${clientNames.get(a.clientId) ?? "Client"}`,
+          meta: tNames || undefined,
+          value: formatEur(a.totalPriceEur),
+        };
+      });
+      if (completed.length > MAX_HOVER_ROWS) {
+        const extra = completed.length - MAX_HOVER_ROWS;
+        const extraSum = completed.slice(MAX_HOVER_ROWS).reduce((sum, a) => sum + a.totalPriceEur, 0);
+        deliveredRows.push({
+          label: `+${extra} more completed`,
+          meta: "Click to view full breakdown",
+          value: formatEur(extraSum),
+        });
+      }
+
+      const cashToday = moneyReceivedBetween(today, today);
+      const cashRows: MonthFigureBreakdownRow[] = [];
+      if (cashToday.paymentsTotal > 0) {
+        cashRows.push({
+          label: "Desk & treatment payments",
+          meta: "Cash, card & bank transfer",
+          value: formatEur(cashToday.paymentsTotal),
+        });
+      }
+      if (cashToday.voucherSalesTotal > 0) {
+        const deskVouchers = Math.round((cashToday.voucherSalesTotal - cashToday.onlineVoucherTotal) * 100) / 100;
+        if (deskVouchers > 0) {
+          cashRows.push({
+            label: "Gift vouchers sold at desk",
+            value: formatEur(deskVouchers),
+          });
+        }
+        if (cashToday.onlineVoucherTotal > 0) {
+          cashRows.push({
+            label: "Gift vouchers sold online",
+            value: formatEur(cashToday.onlineVoucherTotal),
+          });
+        }
+      }
+
       return [
-        { label: "Earnings", value: formatEur(k.todaysEarnings), sub: "Sessions completed today", href: "/dashboard/money/services?range=today" },
-        { label: "Cash taken", value: formatEur(await todayCash(ctx)), sub: "Cash, card, transfer and vouchers sold today", href: "/dashboard/money/payments?range=today" },
-        { label: "Deferred revenue", value: formatEur(prepaidOutstanding(dublinIso(ctx.now.getTime()))), sub: "Unused credits and open vouchers", href: "/dashboard/money/deferred" },
+        {
+          label: "Treatments delivered",
+          value: formatEur(k.todaysEarnings),
+          sub: "Sessions completed today",
+          href: "/dashboard/money/services?range=today",
+          breakdown: {
+            title: "Completed today",
+            rows: deliveredRows,
+            empty: "No appointments marked completed yet today.",
+            footer: "Value of completed sessions today, whether paid today, prepaid earlier, or via a package.",
+          },
+        },
+        {
+          label: "Cash taken",
+          value: formatEur(cashToday.total),
+          sub: "Cash, card, transfer and vouchers sold today",
+          href: "/dashboard/money/payments?range=today",
+          breakdown: {
+            title: "Money received today",
+            rows: cashRows,
+            empty: "No payments or voucher sales recorded yet today.",
+            footer: "Actual money taken today. Excludes prepaid package and voucher redemptions.",
+          },
+        },
+        {
+          label: "Deferred revenue",
+          value: formatEur(prepaidOutstanding(today)),
+          sub: "Unused credits and open vouchers",
+          href: "/dashboard/money/deferred",
+        },
       ];
     },
     render: (figures) => <MonthStrip figures={figures} label="Today" />,
@@ -186,7 +281,7 @@ export const OVERVIEW_WIDGETS = {
     async load(ctx): Promise<StatRow[]> {
       const k = await kpis(ctx);
       return [
-        { label: "Earnings", sub: "Sessions completed today", value: formatEur(k.todaysEarnings), href: "/dashboard/money/services?range=today" },
+        { label: "Treatments delivered", sub: "Sessions completed today", value: formatEur(k.todaysEarnings), href: "/dashboard/money/services?range=today" },
         { label: "Cash taken", sub: "Cash, card, transfer and vouchers sold today", value: formatEur(await todayCash(ctx)), href: "/dashboard/money/payments?range=today" },
         { label: "Deferred revenue", sub: "Unused credits and open vouchers", value: formatEur(prepaidOutstanding(dublinIso(ctx.now.getTime()))), href: "/dashboard/money/deferred" },
       ];
