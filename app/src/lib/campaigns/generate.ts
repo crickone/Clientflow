@@ -1,9 +1,8 @@
 import "server-only";
-import type Anthropic from "@anthropic-ai/sdk";
 
 import { getBusinessContext } from "@/lib/ai/businessContext";
-import { CONTENT_MODEL, supportsAdaptiveThinking } from "@/lib/ai/client";
-import { meteredCreate, meteredComplete, type MeterContext } from "@/lib/ai/metered";
+import { CONTENT_MODEL } from "@/lib/ai/client";
+import { meteredText, type MeterContext } from "@/lib/ai/metered";
 import { draftBlogPost } from "@/lib/ai/draftBlog";
 import { generateCarouselSlides } from "@/lib/ai/generateCarousel";
 import { refreshSlidesContent } from "@/lib/ai/refreshSlides";
@@ -180,21 +179,10 @@ Formatting:
 Output format:
 - Return ONLY the numbered beat list. No heading, no preamble, no notes about the writing process.`;
 
-/** SDK `Message` -> plain text, the exact `.content.filter(...).map(...).join("\n").trim()` shape draftBlog/generateCarousel/draftCampaign each duplicate. */
-function extractText(message: Anthropic.Message): string {
-  return message.content
-    .filter((b): b is Anthropic.TextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("\n")
-    .trim();
-}
-
 /**
- * One metered, non-streaming call for the four "raw text" kinds - same
- * shape as draftBlogPost/generateCarouselSlides/draftCampaignEmail's own
- * meteredCreate call. `model` defaults to CONTENT_MODEL but every call site
- * in generateAsset below passes the tenant's chosen campaign build model
- * explicitly.
+ * One metered, non-streaming call for the "raw text" campaign kinds — routes
+ * both OpenRouter and native Anthropic through `meteredText`, so the cap gate
+ * runs BEFORE `getBusinessContext()` touches the DB.
  */
 async function generateRaw(
   meter: MeterContext,
@@ -202,30 +190,14 @@ async function generateRaw(
   prompt: string,
   model: string = CONTENT_MODEL,
 ): Promise<string> {
-  const system = `${getBusinessContext()}\n\n${formatRules}`;
-
-  // An OpenRouter build model goes through the provider-neutral one-shot
-  // (meteredComplete): meteredCreate below calls native Anthropic directly and
-  // would reject an OpenRouter id. Native Anthropic models keep meteredCreate's
-  // adaptive thinking + ephemeral system-prompt caching, unchanged.
-  if (model.startsWith("openrouter:")) {
-    return meteredComplete(meter, { model, system, prompt, maxTokens: 4096 });
-  }
-
-  const message = await meteredCreate(meter, () => ({
+  const res = await meteredText(meter, () => ({
     model,
-    max_tokens: 4096,
-    ...(supportsAdaptiveThinking(model) ? { thinking: { type: "adaptive" as const } } : {}),
-    system: [
-      {
-        type: "text",
-        text: system,
-        cache_control: { type: "ephemeral" },
-      },
-    ],
-    messages: [{ role: "user", content: prompt }],
+    maxTokens: 4096,
+    thinking: "adaptive",
+    system: `${getBusinessContext()}\n\n${formatRules}`,
+    prompt,
   }));
-  return extractText(message);
+  return res.text;
 }
 
 // ── Email sequence angle, derived from the asset's title ──────────────────

@@ -58,3 +58,6 @@ The one module every appointment write passes through (`lib/appointments/book.ts
 
 ## Prepaid credits
 The one ledger and top-up module shared across AI, Email, and Voice prepaid balances (`lib/billing/prepaidLedger.ts` + `lib/billing/creditTopup.ts`): atomic balance mutations with audit rows, positive-cent validation, auto-topup configuration and single-read threshold triggers without circular imports, admin suspension kill-switches, and hosted one-off Checkout and off-session auto-topups routed uniformly through the `PaymentProvider` seam (`stripeProvider` in production, `devProvider` or a mock adapter in tests).
+
+## AI model registry & metering
+The one pure model registry (`lib/ai/modelRegistry.ts`) holding every Anthropic and OpenRouter model ID, token pricing, adaptive-thinking and progress-update capabilities, and agent/campaign picker metadata, paired with one thunk-gated, provider-neutral text completion seam (`meteredText` in `lib/ai/metered.ts`) that enforces the tenant's AI cap before any prompt/DB work, routes OpenRouter and native Anthropic uniformly with thinking headroom, prompt caching, optional fallback, and real token usage reporting.

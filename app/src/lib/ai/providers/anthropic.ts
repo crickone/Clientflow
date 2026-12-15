@@ -2,7 +2,7 @@ import "server-only";
 
 import type Anthropic from "@anthropic-ai/sdk";
 
-import { getAnthropic } from "@/lib/ai/client";
+import { getAnthropic, supportsProgressUpdates } from "@/lib/ai/client";
 
 import type { ModelProvider, NeutralMessage, ProviderTurnResult, StreamTurnArgs } from "./types";
 
@@ -47,7 +47,6 @@ import type { ModelProvider, NeutralMessage, ProviderTurnResult, StreamTurnArgs 
  * The field and the header are passed by hand because the pinned SDK (0.95)
  * predates both; the SDK forwards unknown fields and extra headers untouched.
  */
-const PROGRESS_UPDATES_MODELS: ReadonlySet<string> = new Set(["claude-sonnet-5-5", "claude-opus-5-5"]);
 const PROGRESS_UPDATES_BETA = "thinking-display-updates-2026-08-18";
 const EPHEMERAL_CACHE = { type: "ephemeral" as const };
 const DYNAMIC_SYSTEM_MARKER = "\n\n=== CURRENT SCREEN CONTEXT ===";
@@ -74,7 +73,7 @@ export class AnthropicProvider implements ModelProvider {
     const wireSystem = withSystemCacheBreakpoint(system);
     const wireMessages = withMessageCacheBreakpoint(messages.map(toWireMessage));
 
-    const progressUpdates = PROGRESS_UPDATES_MODELS.has(model);
+    const progressUpdates = supportsProgressUpdates(model);
     const stream = getAnthropic().messages.stream(
       {
         model,

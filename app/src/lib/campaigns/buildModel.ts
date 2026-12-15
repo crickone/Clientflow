@@ -25,16 +25,13 @@
 // crash (same pattern as lib/marketing/campaignRadar.ts) — no test shim needed.
 // In production (real Next.js react-server runtime) the dynamic import always
 // resolves; the getters are only ever called from async request/action paths.
-import { MODELS, CONTENT_MODEL } from "@/lib/ai/client";
-import { MODEL_CATALOG } from "@/lib/ai/modelCatalog";
+import { CONTENT_MODEL, hasOpenRouterKey } from "@/lib/ai/client";
+import { CAMPAIGN_MODEL_SPECS } from "@/lib/ai/modelRegistry";
 
 export const CAMPAIGN_MODEL_KEY = "campaignBuildModel";
 
-/** Haiku + the full agent MODEL_CATALOG (Sonnet/Opus + every OpenRouter model). Each id has a PRICING entry; OpenRouter ids run via meteredComplete (see the file header). Derived from MODEL_CATALOG so the campaign list and the agent picker never drift. */
-export const CAMPAIGN_MODEL_CHOICES: { id: string; label: string; hint: string }[] = [
-  { id: MODELS.haiku, label: "Haiku 4.5", hint: "Fastest — lowest cost" },
-  ...MODEL_CATALOG.map((m) => ({ id: m.id, label: m.label, hint: m.note ?? "" })),
-];
+/** Haiku + the full agent MODEL_CATALOG, derived from the single modelRegistry. */
+export const CAMPAIGN_MODEL_CHOICES: { id: string; label: string; hint: string }[] = CAMPAIGN_MODEL_SPECS;
 
 const CAMPAIGN_MODEL_IDS = new Set<string>(CAMPAIGN_MODEL_CHOICES.map((c) => c.id));
 
@@ -59,7 +56,7 @@ export async function getCampaignBuildModel(): Promise<string> {
   // An OpenRouter build model needs OPENROUTER_API_KEY (getProvider throws
   // without it); if a stored OpenRouter id has lost its key, fall back to the
   // native default rather than failing every generation call.
-  if (model.startsWith("openrouter:") && !process.env.OPENROUTER_API_KEY) return CONTENT_MODEL;
+  if (model.startsWith("openrouter:") && !hasOpenRouterKey()) return CONTENT_MODEL;
   return model;
 }
 

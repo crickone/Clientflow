@@ -1,13 +1,11 @@
 import "server-only";
-import type Anthropic from "@anthropic-ai/sdk";
 import {
   getBusinessContext,
   getSignoffRule,
 } from "@/lib/ai/businessContext";
-import { CONTENT_MODEL, supportsAdaptiveThinking } from "@/lib/ai/client";
+import { CONTENT_MODEL } from "@/lib/ai/client";
 import { splitSubjectLine } from "@/lib/ai/subjectLine";
-import { meteredComplete, meteredCreate, type MeterContext } from "@/lib/ai/metered";
-import { assertAiAllowed } from "@/lib/ai/usage";
+import { meteredText, type MeterContext } from "@/lib/ai/metered";
 
 /**
  * Campaign-specific task + format rules. The business identity, services,
@@ -109,45 +107,13 @@ export async function draftCampaignEmail(
   meter: MeterContext,
   model: string = CONTENT_MODEL,
 ): Promise<CampaignDraftResult> {
-  let text: string;
-  let usage = { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 };
-
-  if (model.startsWith("openrouter:")) {
-    assertAiAllowed(meter.tenantId);
-    const system = `${getBusinessContext()}\n\n${CAMPAIGN_FORMAT_RULES}\n\n${getSignoffRule("email")}`;
-    text = (await meteredComplete(meter, { model, system, prompt: buildUserPrompt(input), maxTokens: 4096 })).trim();
-  } else {
-    const message = await meteredCreate(meter, () => ({
-      model,
-      max_tokens: 4096,
-      ...(supportsAdaptiveThinking(model) ? { thinking: { type: "adaptive" as const } } : {}),
-      system: [
-        {
-          type: "text",
-          text: `${getBusinessContext()}\n\n${CAMPAIGN_FORMAT_RULES}\n\n${getSignoffRule("email")}`,
-          cache_control: { type: "ephemeral" },
-        },
-      ],
-      messages: [
-        {
-          role: "user",
-          content: buildUserPrompt(input),
-        },
-      ],
-    }));
-
-    text = message.content
-      .filter((b): b is Anthropic.TextBlock => b.type === "text")
-      .map((b) => b.text)
-      .join("\n")
-      .trim();
-    usage = {
-      inputTokens: message.usage.input_tokens,
-      outputTokens: message.usage.output_tokens,
-      cacheCreationInputTokens: message.usage.cache_creation_input_tokens ?? 0,
-      cacheReadInputTokens: message.usage.cache_read_input_tokens ?? 0,
-    };
-  }
+  const { text, usage } = await meteredText(meter, () => ({
+    model,
+    maxTokens: 4096,
+    thinking: "adaptive",
+    system: `${getBusinessContext()}\n\n${CAMPAIGN_FORMAT_RULES}\n\n${getSignoffRule("email")}`,
+    prompt: buildUserPrompt(input),
+  }));
   const split = input.writeSubject ? splitSubjectLine(text) : { subject: null, body: text };
   const content = split.body;
 
