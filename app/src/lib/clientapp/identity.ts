@@ -31,7 +31,7 @@ import {
 import { isModuleOn } from "@/lib/features";
 import { logActivity } from "@/lib/queries";
 import { tokenKey } from "@/lib/security/tokenKey";
-import { getFeatureFlagsForTenant, getThemeForTenant } from "@/lib/settings";
+import { getFeatureFlagsForTenant, getSchedulingModeForTenant, getThemeForTenant } from "@/lib/settings";
 
 /**
  * Deep Client Identity module — owns the full control-plane lifecycle for
@@ -516,9 +516,12 @@ async function sendClientResetEmail(
       : mode === "staff_reset"
         ? `Set a new password`
         : `Reset your password`;
+  const isClinic = getSchedulingModeForTenant(tenantId) === "appointments";
   const intro =
     mode === "invite"
-      ? `Your ${business} app account is ready — where you'll find your plans, book classes, and track your progress. Create a password below to get straight in.`
+      ? isClinic
+        ? `Your ${business} app account is ready — where you can view your appointments, packages, and plans. Create a password below to get straight in.`
+        : `Your ${business} app account is ready — where you'll find your plans, book classes, and track your progress. Create a password below to get straight in.`
       : mode === "staff_reset"
         ? `${business} sent you a link to set a new password for your app account. Once you save it, you'll be signed straight in.`
         : `We received a request to reset the password for your ${business} app account.`;
