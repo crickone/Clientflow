@@ -113,8 +113,8 @@ const requireLocal = createRequire(import.meta.url);
 
     // 1. Run scan #1
     const scan1 = await runProactiveScan(tid, { nowMs: NOW, skipAi: true, dispatchOverride: fakeDispatch });
-    assert.ok(scan1.created >= 5, `expected >= 5 detected items, got ${scan1.created}`);
-    assert.equal(scan1.byDomain.slot_fill_outreach, 1, "detected 1 slot-fill outreach");
+    assert.ok(scan1.created >= 4, `expected >= 4 detected items, got ${scan1.created}`);
+    assert.equal(scan1.byDomain.slot_fill_outreach, 0, "slot_fill_outreach is intentionally disabled");
     assert.equal(scan1.byDomain.churn_recovery, 1, "detected 1 no-show win-back");
     assert.equal(scan1.byDomain.lead_rescue, 1, "detected 1 quiet lead rescue");
     assert.equal(scan1.byDomain.review_replies, 2, "detected 2 Google reviews");
@@ -129,14 +129,14 @@ const requireLocal = createRequire(import.meta.url);
 
     const waiting = listProactiveActions(tid, { tab: "needs_review" });
     const heldReview = waiting.find((a) => a.domain === "review_replies")!;
-    const slotAction = waiting.find((a) => a.domain === "slot_fill_outreach")!;
     const churnAction = waiting.find((a) => a.domain === "churn_recovery")!;
+    const leadAction = waiting.find((a) => a.domain === "lead_rescue")!;
     assert.equal(heldReview.status, "held");
     assert.ok(heldReview.guardrailReasons.includes("low_star_review"));
 
-    // 3. Inline edit approval on slotAction -> status `edited_approved` + feeds Continuous Edit Learning!
-    const customText = "Hey Aoife, free sports massage spot tomorrow — want me to book you in? Optimal Health";
-    const editedRes = await executeProactiveAction(tid, slotAction.id, {
+    // 3. Inline edit approval on churnAction -> status `edited_approved` + feeds Continuous Edit Learning!
+    const customText = "Hey Liam, sorry we missed you yesterday — want to rebook later this week? Optimal Health";
+    const editedRes = await executeProactiveAction(tid, churnAction.id, {
       mode: "human",
       userId: 1,
       editedText: customText,
@@ -151,21 +151,21 @@ const requireLocal = createRequire(import.meta.url);
       "edit-learning store recorded the inline correction",
     );
 
-    // 4. Batch approve safe -> executes remaining pending items (churn + lead) and STRICTLY skips held 2★ review!
+    // 4. Batch approve safe -> executes remaining pending item (lead) and STRICTLY skips held 2★ review!
     const batch = await batchApproveSafeActions(tid, 1, {
       nowMs: NOW + 180_000,
       dispatchOverride: fakeDispatch,
     });
-    assert.equal(batch.approvedCount, 2, "batch approved churn + lead");
+    assert.equal(batch.approvedCount, 1, "batch approved lead rescue");
     assert.equal(batch.skippedHeldCount, 1, "batch strictly skipped the held 2-star review");
     assert.equal(getProactiveActionById(tid, heldReview.id)!.status, "held", "held review remains untouched");
 
     // 5. Strict 7-day DB Attribution:
     //    - A booking created BEFORE execution is NOT credited.
-    //    - A real booking created AFTER execution for Aoife (slotAction) IS verified for €64.
-    //    - A second booking-less action (Liam's churnAction) stays verifiedValueCents = null.
+    //    - A real booking created AFTER execution for Liam (churnAction) IS verified for €64.
+    //    - A second booking-less action (Niamh's leadAction) stays verifiedValueCents = null.
     tdb.insert(s.appointments).values({
-      clientId: cSlot.id,
+      clientId: cNoShow.id,
       date: "2026-12-04",
       startTime: "11:00",
       endTime: "12:00",
@@ -178,12 +178,12 @@ const requireLocal = createRequire(import.meta.url);
     const verifiedCount = runProactiveAttribution(tid, NOW + 7_200_000);
     assert.equal(verifiedCount, 1, "strictly verified 1 action backed by a real post-execution booking");
 
-    const slotVerified = getProactiveActionById(tid, slotAction.id)!;
-    assert.equal(slotVerified.verifiedValueCents, 6400);
-    assert.ok(slotVerified.verifiedReason?.includes("€64"));
+    const churnVerified = getProactiveActionById(tid, churnAction.id)!;
+    assert.equal(churnVerified.verifiedValueCents, 6400);
+    assert.ok(churnVerified.verifiedReason?.includes("€64"));
 
-    const churnUnverified = getProactiveActionById(tid, churnAction.id)!;
-    assert.equal(churnUnverified.verifiedValueCents, null, "unconverted action is never inflated");
+    const leadUnverified = getProactiveActionById(tid, leadAction.id)!;
+    assert.equal(leadUnverified.verifiedValueCents, null, "unconverted action is never inflated");
 
     // Re-running attribution does not double-credit the same appointment.
     assert.equal(runProactiveAttribution(tid, NOW + 10_800_000), 0);

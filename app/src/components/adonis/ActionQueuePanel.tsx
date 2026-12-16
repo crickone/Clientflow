@@ -527,7 +527,7 @@ export function ActionQueuePanel({
             onChange={(e) => setDomainFilter(e.target.value as "all" | ProactiveDomain)}
           >
             <option value="all">All routines</option>
-            {PROACTIVE_DOMAINS.map((d) => (
+            {PROACTIVE_DOMAINS.filter((d) => d !== "slot_fill_outreach").map((d) => (
               <option key={d} value={d}>
                 {proactiveDomainLabel(d)}
               </option>

@@ -34,15 +34,6 @@ export const ROUTINE_DEFINITIONS: readonly RoutineDefinition[] = [
     action: "Drafts or sends answers using live services, hours, and Studio Memory",
   },
   {
-    domain: "slot_fill_outreach",
-    title: "Open slot & waitlist fill",
-    trigger: "Same-day cancellation or empty slot within 48h",
-    guardrail: "Daytime hours only, 7-day client cooldown, daily outreach cap",
-    action: "Invites matching members and unused-credit holders via WhatsApp",
-    scheduleSummary: (p) =>
-      `Daytime ${p.quietHoursEndHm}–${p.quietHoursStartHm} · max ${p.dailyProactiveOutreachCap}/day`,
-  },
-  {
     domain: "churn_recovery",
     title: "At-risk member & no-show win-back",
     trigger: "Regular client slowing down or marked no-show in last 48h",

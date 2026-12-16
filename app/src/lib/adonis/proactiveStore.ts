@@ -417,9 +417,11 @@ export function expireStaleProactiveActions(tenantId: number, nowMs = Date.now()
     .set({ status: "expired" })
     .where(
       and(
-        inArray(adonisActions.status, ["pending", "held"]),
-        isNotNull(adonisActions.expiresAt),
-        lte(adonisActions.expiresAt, nowMs),
+        inArray(adonisActions.status, ["pending", "held", "failed"]),
+        or(
+          eq(adonisActions.domain, "slot_fill_outreach"),
+          and(isNotNull(adonisActions.expiresAt), lte(adonisActions.expiresAt, nowMs)),
+        ),
       ),
     )
     .run().changes;
