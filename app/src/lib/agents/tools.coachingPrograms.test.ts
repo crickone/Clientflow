@@ -28,6 +28,7 @@ const requireLocal = createRequire(import.meta.url);
   const { clients } = requireLocal("../db/schema") as typeof import("../db/schema");
   const { executeTool, WRITE_TOOLS } = requireLocal("../assistant/tools") as typeof import("../assistant/tools");
   const { getProgram } = requireLocal("../workout") as typeof import("../workout");
+  const { trainingOverview } = requireLocal("../trainingOverview") as typeof import("../trainingOverview");
 
   const slug = "agents-coaching-programs-test";
   const dbFile = `tenants/${slug}/${slug}.db`;
@@ -72,6 +73,8 @@ const requireLocal = createRequire(import.meta.url);
     assert.ok(!WRITE_TOOLS.has("list_workout_programs"), "list_workout_programs is a read tool");
     assert.ok(!WRITE_TOOLS.has("get_workout_program"), "get_workout_program is a read tool");
     assert.ok(WRITE_TOOLS.has("add_workout_program_days"), "add_workout_program_days is write-gated");
+    assert.ok(WRITE_TOOLS.has("set_client_program_position"), "set_client_program_position is write-gated");
+    assert.ok(WRITE_TOOLS.has("update_workout_program"), "update_workout_program is write-gated");
     assert.ok(WRITE_TOOLS.has("unassign_workout_program"), "unassign_workout_program is write-gated");
     assert.ok(WRITE_TOOLS.has("unassign_nutrition_plan"), "unassign_nutrition_plan is write-gated");
 
@@ -159,16 +162,45 @@ const requireLocal = createRequire(import.meta.url);
     assert.equal(slice.days.length, 3);
     assert.equal(slice.days[0].exercises[0].name, "Goblet Squat");
 
-    // 4. Assign -> list_workout_programs(clientName) -> unassign -> verify cleared
+    // 4. Assign starting at Week 5, Day 1 -> verify client app Next up starts at Week 5 · Day 1
     await runWithTenant(tid, () =>
-      executeTool("assign_workout_program", { clientName: "Mia Ryan", programTitle: "Mia 24-Week GAA Macrocycle" }, ctx),
+      executeTool(
+        "assign_workout_program",
+        { clientName: "Mia Ryan", programTitle: "Mia 24-Week GAA Macrocycle", startWeek: 5 },
+        ctx,
+      ),
     );
+    const mia = db.select({ id: clients.id }).from(clients).all()[0]!;
+    const ov1 = runWithTenant(tid, () => trainingOverview(mia.id));
+    assert.equal(ov1.next?.dayPosition, 12, "Week 5 Day 1 is 0-based index 12 (4 weeks * 3 days)");
+    assert.ok(ov1.next?.dayName.startsWith("Week 5"), `expected Week 5, got ${ov1.next?.dayName}`);
+
+    // 5. Jump Mia to Week 12, Day 2 via set_client_program_position
+    const jumped = JSON.parse(
+      (
+        await runWithTenant(tid, () =>
+          executeTool("set_client_program_position", { clientName: "Mia Ryan", startWeek: 12, startDayInWeek: 2 }, ctx),
+        )
+      ).text,
+    ) as { startDayPosition: number; startLabel: string };
+    assert.equal(jumped.startDayPosition, 34, "Week 12 Day 2 is 0-based index 34 (11 * 3 + 1)");
+    assert.ok(jumped.startLabel.includes("Week 12"), `startLabel=${jumped.startLabel}`);
+    const ov2 = runWithTenant(tid, () => trainingOverview(mia.id));
+    assert.equal(ov2.next?.dayPosition, 34, "trainingOverview reflects updated start position immediately");
+
     const listedAssigned = JSON.parse(
       (await runWithTenant(tid, () => executeTool("list_workout_programs", { clientName: "Mia" }, ctx))).text,
-    ) as { assignedPrograms: Array<{ id: number; weeks: number; days: number }> };
+    ) as { assignedPrograms: Array<{ id: number; weeks: number; days: number; startDayPosition: number }> };
     assert.equal(listedAssigned.assignedPrograms.length, 1);
     assert.equal(listedAssigned.assignedPrograms[0].weeks, 24);
     assert.equal(listedAssigned.assignedPrograms[0].days, 72);
+    assert.equal(listedAssigned.assignedPrograms[0].startDayPosition, 34);
+
+    // 6. Rename & archive/restore via update_workout_program, then unassign + delete
+    await runWithTenant(tid, () =>
+      executeTool("update_workout_program", { programId: created.programId, newTitle: "Mia 24-Week GAA v2" }, ctx),
+    );
+    assert.equal(runWithTenant(tid, () => getProgram(created.programId))?.title, "Mia 24-Week GAA v2");
 
     const unassigned = JSON.parse(
       (
@@ -183,6 +215,11 @@ const requireLocal = createRequire(import.meta.url);
       (await runWithTenant(tid, () => executeTool("list_workout_programs", { clientName: "Mia" }, ctx))).text,
     ) as { assignedPrograms: unknown[] };
     assert.equal(listedAfter.assignedPrograms.length, 0);
+
+    await runWithTenant(tid, () =>
+      executeTool("update_workout_program", { programId: created.programId, action: "delete" }, ctx),
+    );
+    assert.equal(runWithTenant(tid, () => getProgram(created.programId)), null, "delete action removes program");
 
     console.log("tools.coachingPrograms.test.ts: all assertions passed");
   } finally {

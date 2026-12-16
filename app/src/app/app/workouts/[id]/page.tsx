@@ -1,11 +1,12 @@
 import { notFound } from "next/navigation";
 
 import { requireClientPage } from "@/lib/clientAuth";
-import { assignedWorkoutProgramDetail } from "@/lib/clientApp";
+import { assignedWorkoutProgramDetail, getClientProgramStart } from "@/lib/clientApp";
 import { listExercises } from "@/lib/exerciseLibrary";
 import { buildExerciseMediaMap } from "@/lib/workoutPreviewMedia";
 import { WorkoutProgramDetail } from "@/components/clientapp/WorkoutProgramDetail";
-import { openSession } from "@/lib/workoutLog";
+import { listSessions, openSession } from "@/lib/workoutLog";
+import { nextDayAfter } from "@/lib/trainingProgress";
 
 export const dynamic = "force-dynamic";
 
@@ -32,8 +33,22 @@ export default async function ClientWorkoutProgramPage(
 
   const open = openSession(clientId);
   const day = Number(searchParams.day);
-  // An open session detached from a removed day (position -1) opens at the first day.
-  const initialDay = Number.isInteger(day) && day >= 0 ? day : open?.programId === id && open.dayPosition >= 0 ? open.dayPosition : 0;
+  // Default to explicit ?day=, else open session, else client's next/starting day.
+  let fallbackDay = 0;
+  if (program.days.length > 0) {
+    const start = getClientProgramStart(clientId, id);
+    const last = listSessions(clientId, 200).find(
+      (s) => s.programId === id && (s.finishedAt ?? 0) >= (start?.startUpdatedAt ?? 0),
+    );
+    const clampedStart = Math.min(Math.max(0, start?.startDayPosition ?? 0), program.days.length - 1);
+    fallbackDay = last ? nextDayAfter(last.dayPosition, program.days.length) : clampedStart;
+  }
+  const initialDay =
+    Number.isInteger(day) && day >= 0
+      ? day
+      : open?.programId === id && open.dayPosition >= 0
+        ? open.dayPosition
+        : fallbackDay;
 
   return (
     <WorkoutProgramDetail

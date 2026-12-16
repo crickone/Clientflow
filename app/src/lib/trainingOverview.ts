@@ -113,6 +113,8 @@ export function trainingOverview(clientId: number, now = Date.now()): TrainingOv
         dayNames: days.some((d) => d.exercises.length > 0) ? days.map((_, i) => dayLabel(days, i)) : [],
         weeks: shape.weeks,
         daysPerWeek: shape.daysPerWeek,
+        startDayPosition: p.startDayPosition ?? 0,
+        startUpdatedAt: p.startUpdatedAt ?? null,
       };
     })
     .filter((p) => p.dayNames.length > 0);
@@ -123,8 +125,11 @@ export function trainingOverview(clientId: number, now = Date.now()): TrainingOv
 
   let next: NextWorkout | null = null;
   if (program) {
-    const last = sessions.find((s) => s.programId === program.id);
-    const pos = nextDayAfter(last ? last.dayPosition : null, program.dayNames.length);
+    const last = sessions.find(
+      (s) => s.programId === program.id && (s.finishedAt ?? 0) >= (program.startUpdatedAt ?? 0),
+    );
+    const clampedStart = Math.min(Math.max(0, program.startDayPosition), program.dayNames.length - 1);
+    const pos = last ? nextDayAfter(last.dayPosition, program.dayNames.length) : clampedStart;
     next = { programId: program.id, programTitle: program.title, dayPosition: pos, dayName: program.dayNames[pos] };
   }
 

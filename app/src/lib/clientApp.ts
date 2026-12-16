@@ -363,8 +363,46 @@ export function availableWorkoutPrograms(): NamedPlan[] {
     .all();
 }
 
-export function assignWorkoutProgram(clientId: number, programId: number): void {
-  db.insert(clientWorkoutPrograms).values({ clientId, programId }).onConflictDoNothing().run();
+export function assignWorkoutProgram(
+  clientId: number,
+  programId: number,
+  startDayPosition = 0,
+): void {
+  const pos = Math.max(0, Math.floor(startDayPosition));
+  const now = pos > 0 ? Date.now() : null;
+  db.insert(clientWorkoutPrograms)
+    .values({ clientId, programId, startDayPosition: pos, startUpdatedAt: now })
+    .onConflictDoNothing()
+    .run();
+}
+
+export function setClientProgramStartPosition(
+  clientId: number,
+  programId: number,
+  startDayPosition: number,
+): boolean {
+  const pos = Math.max(0, Math.floor(startDayPosition));
+  const res = db
+    .update(clientWorkoutPrograms)
+    .set({ startDayPosition: pos, startUpdatedAt: Date.now() })
+    .where(and(eq(clientWorkoutPrograms.clientId, clientId), eq(clientWorkoutPrograms.programId, programId)))
+    .run();
+  return res.changes > 0;
+}
+
+export function getClientProgramStart(
+  clientId: number,
+  programId: number,
+): { startDayPosition: number; startUpdatedAt: number | null } | null {
+  const row = db
+    .select({
+      startDayPosition: clientWorkoutPrograms.startDayPosition,
+      startUpdatedAt: clientWorkoutPrograms.startUpdatedAt,
+    })
+    .from(clientWorkoutPrograms)
+    .where(and(eq(clientWorkoutPrograms.clientId, clientId), eq(clientWorkoutPrograms.programId, programId)))
+    .get();
+  return row ?? null;
 }
 
 export function unassignWorkoutProgram(clientId: number, programId: number): void {
@@ -384,9 +422,20 @@ export function assignedNutritionPlans(clientId: number): NamedPlan[] {
     .all();
 }
 
-export function assignedWorkoutPrograms(clientId: number): NamedPlan[] {
+export interface AssignedWorkoutProgram extends NamedPlan {
+  startDayPosition: number;
+  startUpdatedAt: number | null;
+}
+
+export function assignedWorkoutPrograms(clientId: number): AssignedWorkoutProgram[] {
   return db
-    .select({ id: workoutPrograms.id, title: workoutPrograms.title, type: workoutPrograms.type })
+    .select({
+      id: workoutPrograms.id,
+      title: workoutPrograms.title,
+      type: workoutPrograms.type,
+      startDayPosition: clientWorkoutPrograms.startDayPosition,
+      startUpdatedAt: clientWorkoutPrograms.startUpdatedAt,
+    })
     .from(clientWorkoutPrograms)
     .innerJoin(workoutPrograms, eq(workoutPrograms.id, clientWorkoutPrograms.programId))
     .where(eq(clientWorkoutPrograms.clientId, clientId))

@@ -1167,7 +1167,9 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
       program_id INTEGER NOT NULL REFERENCES workout_programs(id) ON DELETE CASCADE,
-      assigned_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+      assigned_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      start_day_position INTEGER NOT NULL DEFAULT 0,
+      start_updated_at INTEGER
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_client_workout_uniq ON client_workout_programs(client_id, program_id);
     CREATE INDEX IF NOT EXISTS idx_client_workout_client ON client_workout_programs(client_id);
@@ -3837,6 +3839,16 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     const cols = sqlite.prepare("PRAGMA table_info(client_messages)").all() as Array<{ name: string }>;
     if (cols.length && !cols.some((c) => c.name === "via_lead_id")) {
       sqlite.exec("ALTER TABLE client_messages ADD COLUMN via_lead_id INTEGER");
+    }
+  }
+  // Coach-controlled starting position on an assigned workout program (e.g. start client on Week 5).
+  {
+    const cols = sqlite.prepare("PRAGMA table_info(client_workout_programs)").all() as Array<{ name: string }>;
+    if (cols.length && !cols.some((c) => c.name === "start_day_position")) {
+      sqlite.exec("ALTER TABLE client_workout_programs ADD COLUMN start_day_position INTEGER NOT NULL DEFAULT 0");
+    }
+    if (cols.length && !cols.some((c) => c.name === "start_updated_at")) {
+      sqlite.exec("ALTER TABLE client_workout_programs ADD COLUMN start_updated_at INTEGER");
     }
   }
   // Earlier (source, source_lead_id) pairs of a lead (lib/leads upsertLead):

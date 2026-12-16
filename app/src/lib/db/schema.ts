@@ -3249,6 +3249,10 @@ export const clientWorkoutPrograms = sqliteTable(
     assignedAt: integer("assigned_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
+    /** 0-based day index into the program's ordered workout_days where the client starts. */
+    startDayPosition: integer("start_day_position").notNull().default(0),
+    /** Epoch ms when the coach explicitly positioned the client; sessions before this are ignored for "Next up". */
+    startUpdatedAt: integer("start_updated_at"),
   },
   (t) => ({
     uniq: uniqueIndex("idx_client_workout_uniq").on(t.clientId, t.programId),

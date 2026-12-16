@@ -127,6 +127,18 @@
           ]
         }
       ]
+    },
+    "set_client_program_position": {
+      "clientName": "Jane Doe",
+      "programTitle": "Program B",
+      "startWeek": 5,
+      "startDayInWeek": 2
+    },
+    "update_workout_program": {
+      "programId": 12,
+      "programTitle": "Program B",
+      "action": "update",
+      "newTitle": "Program B v2"
     }
   },
   "frozenWriteTools": [
@@ -143,6 +155,8 @@
     "create_workout_program",
     "assign_nutrition_plan",
     "assign_workout_program",
+    "set_client_program_position",
+    "update_workout_program",
     "add_workout_program_days",
     "unassign_workout_program",
     "unassign_nutrition_plan",
@@ -486,6 +500,14 @@
     "unassign_nutrition_plan": [
       "Remove nutrition plan “Plan A” from Jane Doe",
       "Remove nutrition plan “” from a client"
+    ],
+    "set_client_program_position": [
+      "Set Jane Doe to start at Week 5, Day 2 on “Program B”",
+      "Set client to start at new starting day"
+    ],
+    "update_workout_program": [
+      "Rename workout program “Program B” to “Program B v2”",
+      "Update workout program workout program"
     ]
   },
   "readSamplesAllFalse": [
@@ -512,7 +534,7 @@
     "get_workout_program"
   ],
   "modelTools": {
-    "sha256": "95dfb115e14e985a09e2761e576f0cf92628cffcc2f48177a2af81adb81b341c",
+    "sha256": "517786b6b371e2b4fd6dcbac875a787f4f124a380f4a4dce364cd2edcaef0fb6",
     "names": [
       "business_overview",
       "list_recent_messages",
@@ -538,6 +560,8 @@
       "create_workout_program",
       "assign_nutrition_plan",
       "assign_workout_program",
+      "set_client_program_position",
+      "update_workout_program",
       "list_workout_programs",
       "get_workout_program",
       "add_workout_program_days",

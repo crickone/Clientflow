@@ -73,6 +73,8 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   COACHING_TOOLS.create_workout_program,
   COACHING_TOOLS.assign_nutrition_plan,
   COACHING_TOOLS.assign_workout_program,
+  COACHING_TOOLS.set_client_program_position,
+  COACHING_TOOLS.update_workout_program,
   COACHING_TOOLS.list_workout_programs,
   COACHING_TOOLS.get_workout_program,
   COACHING_TOOLS.add_workout_program_days,
