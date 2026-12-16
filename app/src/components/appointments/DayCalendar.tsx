@@ -29,6 +29,7 @@ import {
 } from "@/lib/scheduling/blockOutsModel";
 import { CALENDAR_HATCH } from "./WeekCalendar";
 import { QuickBlockDialog, type QuickBlockDraft } from "./QuickBlockDialog";
+import { compactEur, depositStatusOf } from "@/lib/appointments/depositBalance";
 
 interface Props {
   weekStart: Date;
@@ -41,6 +42,7 @@ interface Props {
   blockOuts: BlockOut[];
   windowOpen: string;
   windowClose: string;
+  paidByAppointment?: Record<number, number>;
 }
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -81,6 +83,7 @@ export function DayCalendar({
   blockOuts,
   windowOpen,
   windowClose,
+  paidByAppointment = {},
 }: Props) {
   const vocab = useVocab();
   const startMin = hmToMin(windowOpen);
@@ -656,14 +659,22 @@ export function DayCalendar({
                   const label = t ? shortTherapyLabel(t.name) : "";
                   const tall = box.heightPx >= 72;
                   const notePreview = a.notes?.trim() || "";
+                  const dep = depositStatusOf({
+                    status: a.status,
+                    totalPriceEur: a.totalPriceEur,
+                    paidEur: paidByAppointment[a.id] ?? 0,
+                  });
+                  const depositTitle = dep.isPartial
+                    ? `\nDeposit paid: €${dep.paidEur.toFixed(2)} · Balance due: €${dep.balanceDueEur.toFixed(2)}`
+                    : "";
 
                   return (
                     <Link
                       key={a.id}
                       href={`/appointments/${a.id}`}
                       onClick={(e) => e.stopPropagation()}
-                      title={`${fullName} · ${label || vocab.service} · ${a.startTime}–${a.endTime}${notePreview ? `\nNotes: ${notePreview}` : ""}`}
-                      className={`appt-card${box.compact ? " is-compact" : ""}`}
+                      title={`${fullName} · ${label || vocab.service} · ${a.startTime}–${a.endTime}${depositTitle}${notePreview ? `\nNotes: ${notePreview}` : ""}`}
+                      className={`appt-card${box.compact ? " is-compact" : ""}${dep.isPartial ? " is-deposit" : ""}`}
                       style={
                         {
                           "--appt-colour": colour,
@@ -680,6 +691,11 @@ export function DayCalendar({
                           <span className="appt-card-meta">
                             {fmtTime(a.startTime)}–{fmtTime(a.endTime)}
                           </span>
+                          {dep.isPartial && (
+                            <span className="appt-card-deposit">
+                              {compactEur(dep.balanceDueEur)} due
+                            </span>
+                          )}
                           {notePreview && <FileText size={10} style={{ flexShrink: 0, opacity: 0.75 }} aria-label="Has notes" />}
                         </>
                       ) : tall ? (
@@ -692,12 +708,22 @@ export function DayCalendar({
                             {fmtTime(a.startTime)}–{fmtTime(a.endTime)}
                             {label && label !== lane.label ? ` · ${label}` : ""}
                           </span>
+                          {dep.isPartial && (
+                            <span className="appt-card-deposit">
+                              Deposit · {compactEur(dep.balanceDueEur)} due
+                            </span>
+                          )}
                           {notePreview && <span className="appt-card-sub">{notePreview}</span>}
                         </>
                       ) : (
                         <>
                           <span className="appt-card-name" style={{ display: "flex", alignItems: "center", gap: 5 }}>
                             <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{fullName}</span>
+                            {dep.isPartial && (
+                              <span className="appt-card-deposit">
+                                {compactEur(dep.balanceDueEur)} due
+                              </span>
+                            )}
                             {notePreview && <FileText size={10} style={{ flexShrink: 0, opacity: 0.75 }} aria-label="Has notes" />}
                           </span>
                           <span className="appt-card-meta">

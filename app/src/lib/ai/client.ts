@@ -10,6 +10,7 @@ export {
   MODELS,
   PRICING,
   estCostCents,
+  clampMaxOutputTokens,
   supportsAdaptiveThinking,
   supportsProgressUpdates,
   type ModelTier,
@@ -33,6 +34,8 @@ export function resolveBudgetModel(fallback: string = MODELS.haiku): string {
 let _client: Anthropic | null = null;
 export function getAnthropic(): Anthropic {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set");
-  if (!_client) _client = new Anthropic();
+  // 10-minute timeout so massive streamed tool outputs (e.g. multi-week programs)
+  // never drop mid-stream under heavy reasoning.
+  if (!_client) _client = new Anthropic({ timeout: 10 * 60 * 1000 });
   return _client;
 }

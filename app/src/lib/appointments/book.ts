@@ -20,6 +20,7 @@ import { formatDate } from "@/lib/utils";
 import { clientName, findOrCreateClient, findSameClient } from "@/lib/people/clients";
 import { firstNameKey } from "@/lib/people/samePersonModel";
 import { recordCompletedSessionRows } from "@/lib/appointments/complete";
+import { sendAppointmentConfirmation } from "@/lib/appointments/notifications";
 
 /**
  * Booking a 1:1 appointment: the one function the booking screen
@@ -39,7 +40,7 @@ import { recordCompletedSessionRows } from "@/lib/appointments/complete";
  * Runs on the ambient tenant db (inside a request, or runWithTenant).
  */
 
-export type BookingPaymentMethod = "unpaid" | "cash" | "card" | "package" | "voucher" | "bank_transfer";
+export type BookingPaymentMethod = "unpaid" | "cash" | "card" | "package" | "voucher" | "bank_transfer" | "deposit";
 export type BookingStatus = "scheduled" | "confirmed" | "completed" | "cancelled" | "no_show";
 
 export interface NewPackageAtBooking {
@@ -70,6 +71,10 @@ export interface BookAppointmentInput {
   newPackage?: NewPackageAtBooking | null;
   voucherCode?: string;
   secondaryPaymentMethod?: string | null;
+  /** Partial deposit amount received at booking (required when paymentMethod === "deposit"). */
+  depositAmountEur?: number | null;
+  /** How the deposit itself was paid (cash, card, or bank_transfer; defaults to card). */
+  depositMethod?: "cash" | "card" | "bank_transfer" | null;
   notes?: string | null;
   status?: BookingStatus;
   /** Who redeems a voucher (the staff member, or null). */
@@ -117,6 +122,16 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
   const walkInFirstName = input.walkIn?.firstName;
   if (!input.clientId && !input.leadId && !walkInFirstName) {
     return { ok: false, error: "Pick a client or enter a walk-in name.", status: 400 };
+  }
+  const depositAmount =
+    input.paymentMethod === "deposit" ? Math.round((Number(input.depositAmountEur) || 0) * 100) / 100 : 0;
+  if (input.paymentMethod === "deposit") {
+    if (depositAmount <= 0) {
+      return { ok: false, error: "Enter the deposit amount paid.", status: 400 };
+    }
+    if (input.totalPriceEur > 0 && depositAmount >= input.totalPriceEur) {
+      return { ok: false, error: "Deposit must be less than the full price — use Card, Cash, or Bank transfer for full payment.", status: 400 };
+    }
   }
 
   const status: BookingStatus = input.status ?? "scheduled";
@@ -336,6 +351,8 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
     // desk path) a single payment row for the full session. Its receipts are
     // issued now and emailed when the appointment is marked completed, never at
     // booking. The booking's own entries and lead move come first.
+    const depositMethod = input.depositMethod ?? "card";
+    const balanceDue = Math.max(0, Math.round((input.totalPriceEur - depositAmount) * 100) / 100);
     const recorded = await recordMoney(
       {
         kind: "booking",
@@ -345,11 +362,24 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
         voucher,
         payment: voucher
           ? null
-          : { amountEur: input.paymentMethod === "package" ? 0 : input.totalPriceEur, method: input.paymentMethod, packageId },
+          : input.paymentMethod === "deposit"
+            ? {
+                amountEur: depositAmount,
+                method: depositMethod,
+                packageId: null,
+                notes: `Deposit paid (${depositMethod.replace("_", " ")}) — €${balanceDue.toFixed(2)} balance due`,
+              }
+            : { amountEur: input.paymentMethod === "package" ? 0 : input.totalPriceEur, method: input.paymentMethod, packageId },
       },
       { afterWrite: runAfterWrite },
     );
     if (!recorded.ok) return rollback(apptId, recorded.error);
+  }
+
+  // Send immediate confirmation (WhatsApp or email, including 12-hour cancellation
+  // policy and any deposit balance line) for upcoming bookings. Fail-soft.
+  if (status === "scheduled" || status === "confirmed") {
+    void sendAppointmentConfirmation(apptId);
   }
 
   // If the booking was created already marked completed (e.g. logging a past

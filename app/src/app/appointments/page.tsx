@@ -23,6 +23,7 @@ import { getVocab } from "@/lib/vocabulary";
 import { listBlockOuts, weekWindow } from "@/lib/schedule";
 import { weekUnfilled } from "@/lib/scheduling/rotaRepo";
 import { RotaUnfilledBanner } from "@/components/appointments/rota/RotaUnfilledBanner";
+import { compactEur, depositStatusOf } from "@/lib/appointments/depositBalance";
 
 export const dynamic = "force-dynamic";
 
@@ -61,6 +62,23 @@ export default async function AppointmentsPage(props: Props) {
 
   const appointments = await listAppointmentsBetween(isoStart, isoQueryEnd);
   const therapyMap = await getTherapyMap();
+  const appointmentIds = appointments.map((a) => a.id);
+  const paidByAppointment: Record<number, number> = {};
+  if (appointmentIds.length > 0) {
+    const paymentRows = db
+      .select({
+        appointmentId: schema.payments.appointmentId,
+        amountEur: schema.payments.amountEur,
+      })
+      .from(schema.payments)
+      .where(inArray(schema.payments.appointmentId, appointmentIds))
+      .all();
+    for (const row of paymentRows) {
+      if (row.appointmentId == null) continue;
+      paidByAppointment[row.appointmentId] =
+        Math.round(((paidByAppointment[row.appointmentId] ?? 0) + (Number(row.amountEur) || 0)) * 100) / 100;
+    }
+  }
   const clientIds = [...new Set(appointments.map((a) => a.clientId))];
   const clients = clientIds.length
     ? new Map(
@@ -136,6 +154,7 @@ export default async function AppointmentsPage(props: Props) {
                 blockOuts={blocks}
                 windowOpen={window.open}
                 windowClose={window.close}
+                paidByAppointment={paidByAppointment}
               />
             );
           }
@@ -150,6 +169,7 @@ export default async function AppointmentsPage(props: Props) {
               blockOuts={blocks}
               windowOpen={window.open}
               windowClose={window.close}
+              paidByAppointment={paidByAppointment}
             />
           );
         })()
@@ -184,6 +204,11 @@ export default async function AppointmentsPage(props: Props) {
               {appointments.map((a) => {
                 const tids: number[] = JSON.parse(a.therapyIds || "[]");
                 const client = clients.get(a.clientId);
+                const dep = depositStatusOf({
+                  status: a.status,
+                  totalPriceEur: a.totalPriceEur,
+                  paidEur: paidByAppointment[a.id] ?? 0,
+                });
                 return (
                   <tr key={a.id}>
                     <td>
@@ -216,7 +241,14 @@ export default async function AppointmentsPage(props: Props) {
                         })}
                       </div>
                     </td>
-                    <td className="dt-num">€{a.totalPriceEur.toFixed(2)}</td>
+                    <td className="dt-num">
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                        <span>€{a.totalPriceEur.toFixed(2)}</span>
+                        {dep.isPartial && (
+                          <Badge tone="amber">Deposit · {compactEur(dep.balanceDueEur)} due</Badge>
+                        )}
+                      </div>
+                    </td>
                     <td>
                       <StatusBadge status={a.status} />
                     </td>

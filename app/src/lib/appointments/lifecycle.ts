@@ -13,6 +13,7 @@ import { dayPlan } from "@/lib/scheduling/bookingRulesRepo";
 import { appointmentStatusDates } from "@/lib/statusDates";
 import type { BookingStatus } from "./book";
 import { completeAppointment, revertCompletedAppointmentTo } from "./complete";
+import { sendAppointmentConfirmation } from "./notifications";
 
 /**
  * Appointment lifecycle module: the single seam for mutating an existing
@@ -265,6 +266,7 @@ export async function rescheduleAppointment(
     input.activityMessage ?? `Moved appointment #${appt.id} from ${appt.date} ${appt.startTime} to ${input.date} ${input.startTime}`,
     { appointmentId: appt.id, clientId: appt.clientId },
   );
+  void sendAppointmentConfirmation(appt.id, { rescheduled: true });
 
   const updated = db.select().from(appointments).where(eq(appointments.id, appt.id)).get() ?? {
     ...appt,

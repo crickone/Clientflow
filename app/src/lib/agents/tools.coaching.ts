@@ -4,8 +4,8 @@ import { and, eq, like, or } from "drizzle-orm";
 import { fenceUntrusted, tdb, type ToolContext } from "@/lib/agents/toolKit";
 import { clientNutritionPlans, clientWorkoutPrograms, clients, foodLibrary, nutritionDays, nutritionFoods, nutritionMeals, nutritionPlans, workoutPrograms } from "@/lib/db/schema";
 import { listExercisesForTenant, saveExercise } from "@/lib/exerciseLibrary";
-import { saveProgram } from "@/lib/workout";
-import { checkProgramLimits, cleanLoad, type ProgramInput, type Section } from "@/lib/workoutModel";
+import { getProgram, listPrograms, saveProgram } from "@/lib/workout";
+import { checkProgramLimits, cleanLoad, shapeLabel, type ProgramInput, type Section, type WorkoutDayInput } from "@/lib/workoutModel";
 import { dailyTarget, mealsBetween, targetSource } from "@/lib/meals";
 import { summarisePeriod } from "@/lib/mealsModel";
 import { runWithTenant } from "@/lib/db/tenant";
@@ -215,6 +215,145 @@ export const COACHING_TOOLS = {
     stepLabel: "Assigning the workout program",
     write: { label: "Assign workout program", summarize: ({ v, who }) => `Assign workout program “${v("programTitle") || v("title")}” to ${who || "a client"}` },
     run: (ctx, input) => assignWorkoutProgram(ctx, input),
+  }),
+  list_workout_programs: defineTool({
+    name: "list_workout_programs",
+    description:
+      "List saved workout programs in the library (id, title, weeks, days, exercises, tags). Optionally pass clientName to also see which programs are currently assigned to that client.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientName: { type: "string", description: "Optional: full or partial client name to inspect their assigned workout programs." },
+        includeArchived: { type: "boolean", description: "Include archived programs (default false)." },
+      },
+    },
+    category: "coaching",
+    stepLabel: "Checking workout programs",
+    run: (ctx, input) => listWorkoutProgramsTool(ctx, input),
+  }),
+  get_workout_program: defineTool({
+    name: "get_workout_program",
+    description:
+      "Inspect a saved workout program by programId or programTitle. Returns its structure (weeks, days, exercise counts) and full exercise details for small programs or for a requested week / week range (fromWeek..toWeek).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        programId: { type: "integer", description: "Program ID from list_workout_programs or create_workout_program." },
+        programTitle: { type: "string", description: "Program title (used when programId is omitted)." },
+        fromWeek: { type: "integer", description: "Optional first week (1-based) to return full exercise details for." },
+        toWeek: { type: "integer", description: "Optional last week (1-based) to return full exercise details for." },
+      },
+    },
+    category: "coaching",
+    stepLabel: "Reading the workout program",
+    run: (ctx, input) => getWorkoutProgramTool(ctx, input),
+  }),
+  add_workout_program_days: defineTool({
+    name: "add_workout_program_days",
+    description:
+      "Append additional weeks/days onto an EXISTING workout program (or replace specific weeks when replaceMatchingWeeks is true). Use this to build large multi-week programs (e.g. 12–24+ week macrocycles) in clean 6–8 week blocks inside ONE unified program without hitting output limits, or to add/update weeks on an existing program while preserving client workout logs on earlier weeks.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        programId: { type: "integer", description: "Existing program ID from create_workout_program or list_workout_programs." },
+        programTitle: { type: "string", description: "Existing program title (used if programId is omitted)." },
+        replaceMatchingWeeks: {
+          type: "boolean",
+          description: "If true, existing days in the same week numbers as the incoming days are replaced in place; otherwise incoming days are appended (default false).",
+        },
+        days: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string", description: "e.g. 'Day 1 – Strength'." },
+              week: { type: "number", description: "1-based week number (e.g. 9, 10, 11...)." },
+              instructions: { type: "string" },
+              exercises: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    name: { type: "string" },
+                    section: { type: "string", enum: ["warmup", "workout", "cooldown"] },
+                    sets: { type: "number" },
+                    reps: { type: "string", description: "Free text: '12', '8-10', 'AMRAP', '40 seconds'." },
+                    restSeconds: { type: "number" },
+                    notes: { type: "string" },
+                    muscleGroups: { type: "string" },
+                    joined: { type: "boolean" },
+                    load: { type: "string", description: "Target load as written: '70%', 'RPE 8', '60 kg'" },
+                    exerciseId: { type: "number" },
+                  },
+                  required: ["name"],
+                },
+              },
+            },
+            required: ["name", "exercises"],
+          },
+        },
+      },
+      required: ["days"],
+    },
+    category: "coaching",
+    stepLabel: "Updating the workout program",
+    write: {
+      label: "Add days to workout program",
+      summarize: ({ v, input }) => {
+        const count = Array.isArray(input.days) ? input.days.length : 0;
+        const weeks = Array.isArray(input.days)
+          ? [...new Set(input.days.map((d) => Number((d as { week?: unknown })?.week)).filter((w) => Number.isInteger(w) && w >= 1))].sort((a, b) => a - b)
+          : [];
+        const weekTag =
+          weeks.length > 1
+            ? ` (Weeks ${weeks[0]}–${weeks[weeks.length - 1]})`
+            : weeks.length === 1
+              ? ` (Week ${weeks[0]})`
+              : "";
+        const target = v("programTitle") ? `“${v("programTitle")}”` : v("programId") ? `program #${v("programId")}` : "workout program";
+        return `${input.replaceMatchingWeeks ? "Update" : "Add"} ${count || "new"} day${count === 1 ? "" : "s"}${weekTag} on ${target}`;
+      },
+    },
+    run: (ctx, input) => addWorkoutProgramDays(ctx, input),
+  }),
+  unassign_workout_program: defineTool({
+    name: "unassign_workout_program",
+    description: "Remove an assigned workout program from a client so it no longer shows in their app.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientName: { type: "string" },
+        programId: { type: "integer", description: "Optional: exact program ID." },
+        programTitle: { type: "string", description: "Title of the assigned workout program to remove." },
+      },
+      required: ["clientName"],
+    },
+    category: "coaching",
+    stepLabel: "Removing workout program assignment",
+    write: {
+      label: "Unassign workout program",
+      summarize: ({ v, who }) => `Remove workout program “${v("programTitle") || (v("programId") ? `#${v("programId")}` : "")}” from ${who || "a client"}`,
+    },
+    run: (ctx, input) => unassignWorkoutProgram(ctx, input),
+  }),
+  unassign_nutrition_plan: defineTool({
+    name: "unassign_nutrition_plan",
+    description: "Remove an assigned nutrition plan from a client so it no longer shows in their app.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientName: { type: "string" },
+        planTitle: { type: "string", description: "Title of the assigned nutrition plan to remove." },
+      },
+      required: ["clientName", "planTitle"],
+    },
+    category: "coaching",
+    stepLabel: "Removing nutrition plan assignment",
+    write: {
+      label: "Unassign nutrition plan",
+      summarize: ({ v, who }) => `Remove nutrition plan “${v("planTitle")}” from ${who || "a client"}`,
+    },
+    run: (ctx, input) => unassignNutritionPlan(ctx, input),
   }),
 } satisfies Record<string, ToolDefinition>;
 
@@ -514,4 +653,246 @@ async function assignWorkoutProgram(ctx: ToolContext, input: Record<string, unkn
   db.insert(clientWorkoutPrograms).values({ clientId: c.id, programId: p.id }).run();
   await runWithTenant(ctx.tenantId, () => fireTrigger("workout_plan_added", c.id));
   return JSON.stringify({ result: `Assigned "${p.title}" to ${c.name}.` });
+}
+
+function mapIncomingDays(ctx: ToolContext, days: WDayIn[], defaultWeek = 1): WorkoutDayInput[] {
+  const wantsIds = days.some((d) => Array.isArray(d.exercises) && d.exercises.some((e) => e && e.exerciseId != null));
+  const visible = wantsIds ? new Set(listExercisesForTenant(ctx.tenantId).map((x) => x.id)) : null;
+  const libraryId = (v: unknown): number | null => {
+    const n = Number(v);
+    return v != null && Number.isInteger(n) && n > 0 && visible?.has(n) ? n : null;
+  };
+  return days.map((d) => ({
+    week: Math.round(num(d.week, defaultWeek)),
+    name: str(d.name) ?? "",
+    instructions: str(d.instructions),
+    exercises: (Array.isArray(d.exercises) ? d.exercises : []).map((e) => ({
+      exerciseId: libraryId(e.exerciseId),
+      section: ["warmup", "workout", "cooldown"].includes(String(e.section)) ? (String(e.section) as Section) : "workout",
+      name: String(e.name ?? "Exercise"),
+      sets: Math.round(num(e.sets, 0)),
+      reps: e.reps != null ? String(e.reps) : null,
+      restSeconds: Math.round(num(e.restSeconds, 0)),
+      notes: str(e.notes),
+      muscleGroups: (str(e.muscleGroups) ?? "").split(",").map((g) => g.trim()).filter(Boolean),
+      joined: e.joined === true,
+      load: cleanLoad(e.load),
+    })),
+  }));
+}
+
+function resolveProgramTarget(
+  ctx: ToolContext,
+  input: Record<string, unknown>,
+): { id: number; title: string } | { error: string } {
+  const db = tdb(ctx);
+  const rawId = Number(input.programId);
+  if (Number.isInteger(rawId) && rawId > 0) {
+    const row = db
+      .select({ id: workoutPrograms.id, title: workoutPrograms.title })
+      .from(workoutPrograms)
+      .where(eq(workoutPrograms.id, rawId))
+      .get();
+    if (!row) return { error: `No workout program with id ${rawId}.` };
+    return row;
+  }
+  const term = String(input.programTitle || "").trim();
+  if (!term) return { error: "Provide programId or programTitle." };
+  const rows = db
+    .select({ id: workoutPrograms.id, title: workoutPrograms.title })
+    .from(workoutPrograms)
+    .where(like(workoutPrograms.title, `%${term}%`))
+    .limit(10)
+    .all();
+  const hit = findByTitle(rows, term);
+  if (!hit) return { error: `No workout program matching "${term}".` };
+  if ("ambiguous" in hit) return { error: `Multiple programs match: ${hit.ambiguous.join(", ")}. Pass programId.` };
+  return hit;
+}
+
+function listWorkoutProgramsTool(ctx: ToolContext, input: Record<string, unknown>): string {
+  const db = tdb(ctx);
+  const includeArchived = input.includeArchived === true;
+  const all = runWithTenant(ctx.tenantId, () => listPrograms());
+  const filtered = includeArchived ? all : all.filter((p) => p.status === "active");
+
+  let clientInfo: { id: number; name: string; assignedProgramIds: number[] } | null = null;
+  const clientQuery = str(input.clientName);
+  if (clientQuery) {
+    const c = findOneClient(db, clientQuery);
+    if (!c) return JSON.stringify({ error: `No client matching "${clientQuery}".` });
+    if ("ambiguous" in c) return JSON.stringify({ error: `Multiple clients match: ${c.ambiguous.join(", ")}.` });
+    const assigned = db
+      .select({ programId: clientWorkoutPrograms.programId })
+      .from(clientWorkoutPrograms)
+      .where(eq(clientWorkoutPrograms.clientId, c.id))
+      .all()
+      .map((r) => r.programId);
+    clientInfo = { id: c.id, name: c.name, assignedProgramIds: assigned };
+  }
+
+  const assignedSet = new Set(clientInfo?.assignedProgramIds ?? []);
+  return JSON.stringify({
+    ...(clientInfo
+      ? {
+          client: clientInfo.name,
+          assignedPrograms: filtered
+            .filter((p) => assignedSet.has(p.id))
+            .map((p) => ({
+              id: p.id,
+              title: p.title,
+              weeks: p.weekCount,
+              days: p.dayCount,
+              exercises: p.exerciseCount,
+            })),
+        }
+      : {}),
+    programs: filtered.map((p) => ({
+      id: p.id,
+      title: p.title,
+      status: p.status,
+      weeks: p.weekCount,
+      days: p.dayCount,
+      exercises: p.exerciseCount,
+      tags: p.tags,
+      ...(clientInfo ? { assignedToClient: assignedSet.has(p.id) } : {}),
+    })),
+  });
+}
+
+function getWorkoutProgramTool(ctx: ToolContext, input: Record<string, unknown>): string {
+  const target = resolveProgramTarget(ctx, input);
+  if ("error" in target) return JSON.stringify({ error: target.error });
+  const program = runWithTenant(ctx.tenantId, () => getProgram(target.id));
+  if (!program) return JSON.stringify({ error: `Workout program #${target.id} not found.` });
+
+  const fromWeek = Number.isInteger(Number(input.fromWeek)) && Number(input.fromWeek) >= 1 ? Number(input.fromWeek) : null;
+  const toWeek = Number.isInteger(Number(input.toWeek)) && Number(input.toWeek) >= 1 ? Number(input.toWeek) : null;
+  const wantsRange = fromWeek !== null || toWeek !== null;
+  const includeFullExercises = wantsRange || program.days.length <= 16;
+
+  const days = program.days
+    .filter((d) => {
+      if (fromWeek !== null && d.week < fromWeek) return false;
+      if (toWeek !== null && d.week > toWeek) return false;
+      return true;
+    })
+    .map((d) =>
+      includeFullExercises
+        ? {
+            week: d.week,
+            name: d.name,
+            ...(d.instructions ? { instructions: d.instructions } : {}),
+            exercises: d.exercises.map((e) => ({
+              name: e.name,
+              section: e.section,
+              sets: e.sets,
+              ...(e.reps ? { reps: e.reps } : {}),
+              ...(e.load ? { load: e.load } : {}),
+              ...(e.restSeconds ? { restSeconds: e.restSeconds } : {}),
+              ...(e.joined ? { joined: true } : {}),
+              ...(e.notes ? { notes: e.notes } : {}),
+            })),
+          }
+        : {
+            week: d.week,
+            name: d.name,
+            exerciseCount: d.exercises.length,
+          },
+    );
+
+  return JSON.stringify({
+    id: program.id,
+    title: program.title,
+    status: program.status,
+    tags: program.tags,
+    summary: program.summary,
+    shape: shapeLabel(program.days),
+    totalDays: program.days.length,
+    ...(!includeFullExercises
+      ? { note: "Program has more than 16 days; showing day outline only. Pass fromWeek and toWeek to inspect full exercises for specific weeks." }
+      : {}),
+    days,
+  });
+}
+
+function addWorkoutProgramDays(ctx: ToolContext, input: Record<string, unknown>): string {
+  const target = resolveProgramTarget(ctx, input);
+  if ("error" in target) return JSON.stringify({ error: target.error });
+  const rawDays = Array.isArray(input.days) ? (input.days as WDayIn[]) : [];
+  if (rawDays.length === 0) return JSON.stringify({ error: "Provide at least one day with exercises." });
+
+  const existing = runWithTenant(ctx.tenantId, () => getProgram(target.id));
+  if (!existing) return JSON.stringify({ error: `Workout program #${target.id} not found.` });
+
+  const maxExistingWeek = existing.days.reduce((m, d) => Math.max(m, d.week), 0);
+  const replaceMatching = input.replaceMatchingWeeks === true;
+  const incoming = mapIncomingDays(ctx, rawDays, replaceMatching ? 1 : maxExistingWeek + 1);
+  const incomingWeeks = new Set(incoming.map((d) => d.week));
+  const keptExisting = replaceMatching
+    ? existing.days.filter((d) => !incomingWeeks.has(d.week))
+    : existing.days;
+
+  const combined: WorkoutDayInput[] = [...keptExisting, ...incoming];
+  const limitError = checkProgramLimits(combined);
+  if (limitError) return JSON.stringify({ error: limitError });
+
+  const programId = runWithTenant(ctx.tenantId, () =>
+    saveProgram({
+      ...existing,
+      days: combined,
+    }),
+  );
+  const updated = runWithTenant(ctx.tenantId, () => getProgram(programId));
+  return JSON.stringify({
+    result: `Updated "${existing.title}" (${replaceMatching ? "replaced" : "added"} ${incoming.length} day(s); now ${updated ? shapeLabel(updated.days) : `${combined.length} days`}).`,
+    programId,
+    totalDays: updated?.days.length ?? combined.length,
+  });
+}
+
+function unassignWorkoutProgram(ctx: ToolContext, input: Record<string, unknown>): string {
+  const db = tdb(ctx);
+  const c = findOneClient(db, String(input.clientName || ""));
+  if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}".` });
+  if ("ambiguous" in c) return JSON.stringify({ error: `Multiple clients match: ${c.ambiguous.join(", ")}.` });
+
+  const target = resolveProgramTarget(ctx, input);
+  if ("error" in target) return JSON.stringify({ error: target.error });
+
+  const res = db
+    .delete(clientWorkoutPrograms)
+    .where(and(eq(clientWorkoutPrograms.clientId, c.id), eq(clientWorkoutPrograms.programId, target.id)))
+    .run();
+  if (res.changes === 0) {
+    return JSON.stringify({ result: `${c.name} does not currently have "${target.title}" assigned.` });
+  }
+  return JSON.stringify({ result: `Removed "${target.title}" from ${c.name}.` });
+}
+
+function unassignNutritionPlan(ctx: ToolContext, input: Record<string, unknown>): string {
+  const db = tdb(ctx);
+  const c = findOneClient(db, String(input.clientName || ""));
+  if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}".` });
+  if ("ambiguous" in c) return JSON.stringify({ error: `Multiple clients match: ${c.ambiguous.join(", ")}.` });
+
+  const term = String(input.planTitle || "").trim();
+  const rows = db
+    .select({ id: nutritionPlans.id, title: nutritionPlans.title })
+    .from(nutritionPlans)
+    .where(like(nutritionPlans.title, `%${term}%`))
+    .limit(6)
+    .all();
+  const p = findByTitle(rows, term);
+  if (!p) return JSON.stringify({ error: `No nutrition plan matching "${term}".` });
+  if ("ambiguous" in p) return JSON.stringify({ error: `Multiple plans match: ${p.ambiguous.join(", ")}.` });
+
+  const res = db
+    .delete(clientNutritionPlans)
+    .where(and(eq(clientNutritionPlans.clientId, c.id), eq(clientNutritionPlans.planId, p.id)))
+    .run();
+  if (res.changes === 0) {
+    return JSON.stringify({ result: `${c.name} does not currently have "${p.title}" assigned.` });
+  }
+  return JSON.stringify({ result: `Removed "${p.title}" from ${c.name}.` });
 }

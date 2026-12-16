@@ -105,6 +105,20 @@ export const TRIGGER_CATALOG: TriggerDef[] = [
     status: "active",
   },
   { key: "campaign_signup", label: "Campaign sign-up", description: "When someone signs up through a campaign landing page. The same follow-up sequence runs for every campaign; each message goes out after its delay.", status: "active" },
+  {
+    key: "appointment_confirmed",
+    label: "Appointment confirmation",
+    description:
+      "Sent immediately via WhatsApp (or email) when a 1-to-1 appointment is booked or rescheduled, including treatment details, deposit balance if applicable, and the 12-hour cancellation policy.",
+    status: "active",
+  },
+  {
+    key: "appointment_reminder",
+    label: "Appointment reminders",
+    description:
+      "Automatic WhatsApp (or email) reminders 24 hours and 2 hours before a 1-to-1 appointment. Skips cancelled or completed bookings.",
+    status: "active",
+  },
 ];
 
 export const TRIGGER_LABELS: Record<string, string> = Object.fromEntries(
@@ -184,9 +198,17 @@ export const STOP_ON_BOOKED: readonly string[] = LEAD_SEQUENCE_KEYS.filter((k) =
 /** Sequences a no-show stops: the booking they were about is gone. */
 export const STOP_ON_NO_SHOW: readonly string[] = KEEP_ON_BOOKING;
 
-/** Channels that actually send for a trigger. The lead sequences add WhatsApp. */
+/** 1-to-1 appointment confirmation & reminder triggers (send via WhatsApp with email fallback). */
+export const APPOINTMENT_TRIGGER_KEYS: ReadonlySet<string> = new Set([
+  "appointment_confirmed",
+  "appointment_reminder",
+]);
+
+/** Channels that actually send for a trigger. Lead sequences and appointment triggers support WhatsApp + email. */
 export function liveChannelsFor(triggerKey: string): Channel[] {
-  return supportsDelays(triggerKey) ? ["email", "whatsapp"] : ["email"];
+  return supportsDelays(triggerKey) || APPOINTMENT_TRIGGER_KEYS.has(triggerKey)
+    ? ["email", "whatsapp"]
+    : ["email"];
 }
 
 /**
@@ -254,6 +276,10 @@ export function applyShortcodes(
     offerLink?: string | null;
     callDay?: string | null;
     callTime?: string | null;
+    treatment?: string | null;
+    appointmentDay?: string | null;
+    appointmentTime?: string | null;
+    depositLine?: string | null;
   },
 ): string {
   const map: Record<string, string> = {
@@ -268,6 +294,11 @@ export function applyShortcodes(
     // Only for a scheduled call (lib/leadFlows/callPlan.ts formats them).
     ...(vars.callDay != null ? { call_day: vars.callDay.trim() } : {}),
     ...(vars.callTime != null ? { call_time: vars.callTime.trim() } : {}),
+    // Only for 1-to-1 appointment confirmations & reminders.
+    ...(vars.treatment != null ? { treatment: vars.treatment.trim() } : {}),
+    ...(vars.appointmentDay != null ? { appointment_day: vars.appointmentDay.trim() } : {}),
+    ...(vars.appointmentTime != null ? { appointment_time: vars.appointmentTime.trim() } : {}),
+    ...(vars.depositLine != null ? { deposit_line: vars.depositLine } : {}),
   };
   return template.replace(/\[([a-z_]+)\]/gi, (whole, key: string) => {
     const v = map[key.toLowerCase()];
@@ -331,6 +362,35 @@ function msg(channel: Channel, subject: string | null, template: string): Messag
 export const DEFAULT_MESSAGES: Record<string, MessageInput[]> = {
   new_client_created: [
     msg("email", "Welcome to [BUSINESS_NAME]!", "Hi [FIRST_NAME],\n\nWelcome to [BUSINESS_NAME] — we're delighted to have you on board!\n\nLog in to your app to see your plan, book classes and track your progress. If you have any questions at all, just reply to this message.\n\nLet's get started!"),
+  ],
+  appointment_confirmed: [
+    msg(
+      "whatsapp",
+      "Your [TREATMENT] appointment is confirmed — [APPOINTMENT_DAY] at [APPOINTMENT_TIME]",
+      "Hi [FIRST_NAME], your [TREATMENT] appointment at [BUSINESS_NAME] is confirmed for [APPOINTMENT_DAY] at [APPOINTMENT_TIME].[DEPOSIT_LINE]\n\nPlease note our 12-hour cancellation policy: let us know at least 12 hours in advance if you need to reschedule or cancel, otherwise the session will be charged.",
+    ),
+  ],
+  appointment_reminder: [
+    {
+      channel: "whatsapp",
+      subject: "Reminder: [TREATMENT] tomorrow at [APPOINTMENT_TIME]",
+      template:
+        "Hi [FIRST_NAME], just a reminder about your [TREATMENT] appointment at [BUSINESS_NAME] tomorrow ([APPOINTMENT_DAY]) at [APPOINTMENT_TIME].[DEPOSIT_LINE]\n\nPlease remember our 12-hour cancellation policy — reply here if you need to change anything.",
+      attachmentFilename: null,
+      attachmentOriginal: null,
+      delayValue: 24,
+      delayUnit: "hours",
+    },
+    {
+      channel: "whatsapp",
+      subject: "See you soon: [TREATMENT] today at [APPOINTMENT_TIME]",
+      template:
+        "Hi [FIRST_NAME], see you soon for your [TREATMENT] at [BUSINESS_NAME] today at [APPOINTMENT_TIME].",
+      attachmentFilename: null,
+      attachmentOriginal: null,
+      delayValue: 2,
+      delayUnit: "hours",
+    },
   ],
   client_check_in: [
     msg("chat", null, "Great work getting your check-in done, [FIRST_NAME]! I'll take a look and come back to you with any tweaks."),

@@ -38,6 +38,10 @@ export interface BookingDraft {
   voucherCode: string;
   /** Only when the voucher pays less than the session (split payment). */
   secondaryPaymentMethod: SecondaryMethod | null;
+  /** Partial deposit amount paid now (when paymentMethod === "deposit"). */
+  depositAmountEur?: number;
+  /** How the deposit was paid (cash, card, bank_transfer). */
+  depositMethod?: SecondaryMethod;
   notes: string;
 }
 
@@ -90,6 +94,10 @@ export function bookingEntries(d: BookingDraft): [string, string][] {
     e.push(["voucherCode", d.voucherCode]);
     if (d.secondaryPaymentMethod) e.push(["secondaryPaymentMethod", d.secondaryPaymentMethod]);
   }
+  if (d.paymentMethod === "deposit") {
+    e.push(["depositAmountEur", String(d.depositAmountEur ?? 0)]);
+    e.push(["depositMethod", d.depositMethod ?? "card"]);
+  }
   e.push(["notes", d.notes]);
   e.push(["status", "scheduled"]);
   return e;
@@ -137,6 +145,15 @@ export function bookingProblem(d: BookingDraft, vocab: { service: string; member
     (!d.newPackage.name.trim() || d.newPackage.sessions <= 0 || !d.newPackage.expiry)
   ) {
     return "Pick a package template or fill in the custom package details.";
+  }
+  if (d.paymentMethod === "deposit") {
+    const dep = Number(d.depositAmountEur ?? 0);
+    if (!Number.isFinite(dep) || dep <= 0) {
+      return "Enter the deposit amount paid now.";
+    }
+    if (d.priceEur > 0 && dep >= d.priceEur) {
+      return "Deposit must be less than the full price — pick Card, Cash, or Bank transfer for full payment.";
+    }
   }
   return null;
 }

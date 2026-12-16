@@ -66,7 +66,7 @@ Work out:
 - If the weeks sit side by side in columns on the same rows, give each week those same rows.
 - headerRows: rows that every week needs to make sense of, such as column headings ("Exercise | Sets | Reps | Load") or notes for the whole program. Give sheet, fromRow and toRow. Use null when there are none.
 - unplaced: anything that belongs to the program but does not fit a week, such as a general note or a table you cannot read. Quote it as written with its sheet and row number, for example "Program row 12: Deload if sleep is poor". Use an empty list when there is nothing.
-- notAProgram: only when the spreadsheet is clearly not a training program (a price list, a client list, a budget), one short sentence saying what it is. Leave it out otherwise.
+- notAProgram: only when the spreadsheet is clearly not a training program (a price list, a client list, a budget), one short sentence saying what it is. Leave it out otherwise. IMPORTANT: a training log or workout template where the weight / load / actual-reps / athlete-entry columns are blank (left empty for the athlete to fill in during training) IS a valid training program — NEVER mark it as notAProgram and NEVER skip weeks or days because weight/load columns are empty.
 
 Use only row numbers and sheet names that appear in the text.
 
@@ -90,7 +90,7 @@ Copy exactly what the sheet says. Never add, remove, change or "improve" anythin
   - section: "warmup", "workout" or "cooldown". Use "warmup" or "cooldown" only when the sheet marks it so. Otherwise "workout".
   - sets: a whole number when the sheet gives one ("3" gives 3). When the sheet gives something else ("2-3", "to failure") or nothing, use 0 and put the text in notes ("Sets: 2-3").
   - reps: as written, as text ("8-10", "AMRAP", "40s", "5/3/1"). Leave it out when the sheet gives none.
-  - load: the target load as written, as text ("75%", "RPE 8", "60 kg", "135 lb", "70% / RPE 7"). Leave it out when the sheet gives none.
+  - load: the target load as written, as text ("75%", "RPE 8", "60 kg", "135 lb", "70% / RPE 7"). Leave it out when the sheet gives none — blank weight/load/actual columns (such as in a training log template for the athlete to fill in) are completely normal; still copy every day and every exercise.
   - restSeconds: the rest in seconds, only when the sheet gives a rest ("90s" gives 90, "2 min" gives 120). Leave it out otherwise.
   - joined: true on the second and later exercises of a superset or circuit (marked "A1/A2", "superset", "circuit", or grouped that way). Leave it out on the first exercise of the group and on exercises done on their own.
   - notes: tempo, cues and anything else written for that exercise, as written. Leave it out when there is nothing.

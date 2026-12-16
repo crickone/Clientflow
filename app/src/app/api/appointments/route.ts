@@ -18,7 +18,7 @@ const bookSchema = z.object({
   startTime: z.string().regex(/^\d{2}:\d{2}$/),
   durationMinutes: z.coerce.number().int().positive(),
   totalPriceEur: z.coerce.number().nonnegative(),
-  paymentMethod: z.enum(["cash", "card", "package", "voucher", "bank_transfer"]),
+  paymentMethod: z.enum(["cash", "card", "package", "voucher", "bank_transfer", "deposit"]),
 });
 
 export async function POST(req: NextRequest) {
@@ -94,6 +94,8 @@ export async function POST(req: NextRequest) {
       newPackage,
       voucherCode,
       secondaryPaymentMethod: (fd.get("secondaryPaymentMethod") as string) || null,
+      depositAmountEur: fd.get("depositAmountEur") ? Number(fd.get("depositAmountEur")) : null,
+      depositMethod: ((fd.get("depositMethod") as string) || "card") as "cash" | "card" | "bank_transfer",
       notes,
       status,
       userId: staff?.id ?? null,

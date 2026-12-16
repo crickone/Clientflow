@@ -12,7 +12,7 @@
 import { fullDate } from "./format";
 import { baseName } from "./treatmentGroups";
 
-export type PaymentMethod = "cash" | "card" | "package" | "voucher" | "bank_transfer";
+export type PaymentMethod = "cash" | "card" | "package" | "voucher" | "bank_transfer" | "deposit";
 export type PackageMode = "existing" | "new";
 
 /** One row of GET /api/packages. */

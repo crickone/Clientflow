@@ -145,10 +145,15 @@ export const TOOL_PACKS: readonly ToolPackSpec[] = [
       "create_workout_program",
       "assign_nutrition_plan",
       "assign_workout_program",
+      "list_workout_programs",
+      "get_workout_program",
+      "add_workout_program_days",
+      "unassign_workout_program",
+      "unassign_nutrition_plan",
       "draft_program_from_file",
     ]),
     matchRe:
-      /\b(workout|workouts|exercise|exercises|program|programme|programs|programmes|circuit|nutrition|meal|meals|macro|macros|calorie|calories|diet|food|foods|training\s+plan|coaching|spreadsheet|xlsx|csv|attached\s+file)\b/i,
+      /\b(workout|workouts|exercise|exercises|program|programme|programs|programmes|circuit|nutrition|meal|meals|macro|macros|calorie|calories|diet|food|foods|training\s+plan|coaching|spreadsheet|xlsx|csv|attached\s+file|macrocycle|mesocycle|off-?season|pre-?season|in-?season|strength|conditioning|hypertrophy|gaa|hurling|camogie|football|unassign)\b/i,
   },
 ];
 

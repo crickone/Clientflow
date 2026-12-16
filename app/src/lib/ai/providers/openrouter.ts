@@ -2,6 +2,7 @@ import "server-only";
 
 import type Anthropic from "@anthropic-ai/sdk";
 
+import { clampMaxOutputTokens } from "@/lib/ai/modelRegistry";
 import type { ModelProvider, NeutralMessage, ProviderTurnResult, StreamTurnArgs } from "./types";
 
 /**
@@ -387,9 +388,9 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** 429 or any 5xx is treated as transient; every OTHER 4xx is not. */
+/** 408, 429 or any 5xx is treated as transient; every OTHER 4xx is not. */
 function isRetryableStatus(status: number): boolean {
-  return status === 429 || status >= 500;
+  return status === 408 || status === 429 || status >= 500;
 }
 
 /** RFC 7231 Retry-After: either delta-seconds or an HTTP-date. Null when absent/unparseable — the caller falls back to its own backoff. */
@@ -480,7 +481,7 @@ export class OpenRouterProvider implements ModelProvider {
         // backends reject an empty tools array outright.
         ...(openAITools.length ? { tools: openAITools } : {}),
         stream: true,
-        max_tokens: maxTokens,
+        max_tokens: clampMaxOutputTokens(model, maxTokens),
         usage: { include: true },
       }),
       signal,

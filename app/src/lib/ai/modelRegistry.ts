@@ -32,6 +32,7 @@ export interface ModelSpec extends ModelPricing {
   note?: string;
   adaptiveThinking?: boolean;
   progressUpdates?: boolean;
+  maxOutputTokens?: number;
   retired?: boolean;
 }
 
@@ -59,6 +60,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inAgentPicker: false,
     inCampaignPicker: true,
     note: "Fastest — lowest cost",
+    maxOutputTokens: 32000,
     inCents: 100,
     outCents: 500,
   },
@@ -70,6 +72,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inCampaignPicker: true,
     adaptiveThinking: true,
     progressUpdates: true,
+    maxOutputTokens: 64000,
     note: "Balanced default — best all-round tool use.",
     inCents: 200,
     outCents: 1000,
@@ -82,6 +85,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inCampaignPicker: true,
     adaptiveThinking: true,
     progressUpdates: true,
+    maxOutputTokens: 64000,
     note: "Most capable — for the hardest tasks.",
     inCents: 400,
     outCents: 2000,
@@ -96,6 +100,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inAgentPicker: true,
     inCampaignPicker: true,
     needsOpenRouter: true,
+    maxOutputTokens: 32000,
     note: "Open model — lowest cost; tool use is good but benchmark before relying on it.",
     inCents: 3,
     outCents: 50,
@@ -107,6 +112,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inAgentPicker: true,
     inCampaignPicker: true,
     needsOpenRouter: true,
+    maxOutputTokens: 32000,
     note: "Open model — excellent agentic tool use, great value.",
     inCents: 44,
     outCents: 183,
@@ -118,6 +124,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inAgentPicker: true,
     inCampaignPicker: true,
     needsOpenRouter: true,
+    maxOutputTokens: 32000,
     note: "Open model — very low cost, 1M-token context, solid tool use.",
     inCents: 15,
     outCents: 47,
@@ -129,6 +136,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inAgentPicker: true,
     inCampaignPicker: true,
     needsOpenRouter: true,
+    maxOutputTokens: 32000,
     note: "Open model — 1M-token context, low cost, strong agentic tool use.",
     inCents: 24,
     outCents: 339,
@@ -140,6 +148,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inAgentPicker: true,
     inCampaignPicker: true,
     needsOpenRouter: true,
+    maxOutputTokens: 32000,
     note: "OpenAI flagship — top-tier reasoning, premium price.",
     inCents: 200,
     outCents: 1000,
@@ -151,6 +160,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inAgentPicker: true,
     inCampaignPicker: true,
     needsOpenRouter: true,
+    maxOutputTokens: 64000,
     note: "Google frontier — 1M-token context, fast agentic tool use, implicit caching.",
     inCents: 300,
     outCents: 1500,
@@ -163,6 +173,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inAgentPicker: true,
     inCampaignPicker: true,
     needsOpenRouter: true,
+    maxOutputTokens: 64000,
     note: "Google Pro — huge 1M-token context, mid-premium price.",
     inCents: 200,
     outCents: 1200,
@@ -298,6 +309,12 @@ export function supportsAdaptiveThinking(model: string): boolean {
 /** Progress-updates beta display is supported only on native Claude Sonnet 5.5 and Opus 5.5. */
 export function supportsProgressUpdates(model: string): boolean {
   return Boolean(REGISTRY_BY_ID.get(model)?.progressUpdates);
+}
+
+/** Clamp a requested output token budget to the model's safe maximum so older models never 400. */
+export function clampMaxOutputTokens(model: string, requested: number): number {
+  const cap = REGISTRY_BY_ID.get(model)?.maxOutputTokens ?? 16000;
+  return Math.max(1, Math.min(Math.round(requested), cap));
 }
 
 export interface Usage {

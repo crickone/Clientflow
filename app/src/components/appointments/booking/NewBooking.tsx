@@ -130,6 +130,8 @@ export function NewBooking({
   const voucherInfo = useVoucherLookup(voucherCode, choice.paymentMethod === "voucher");
   const clientVouchers = useClientVouchers(clientMode === "existing" ? clientId : null, choice.paymentMethod === "voucher");
   const [secondary, setSecondary] = useState<SecondaryMethod>("card");
+  const [depositAmount, setDepositAmount] = useState<number>(20);
+  const [depositMethod, setDepositMethod] = useState<SecondaryMethod>("card");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -176,6 +178,10 @@ export function NewBooking({
 
   function pickMethod(m: PaymentMethod) {
     methodChosen.current = true;
+    if (m === "deposit" && sendPrice > 0 && (depositAmount <= 0 || depositAmount >= sendPrice)) {
+      const half = Math.round((sendPrice / 2) * 100) / 100;
+      setDepositAmount(sendPrice > 20 ? 20 : half);
+    }
     if (m === "package") {
       const keep = fits.some((p) => p.id === choice.packageId);
       setChoice({ paymentMethod: "package", packageMode: "existing", packageId: keep ? choice.packageId : (fits[0]?.id ?? null) });
@@ -214,6 +220,8 @@ export function NewBooking({
     newPackage,
     voucherCode,
     secondaryPaymentMethod: coverage.needsSplit ? secondary : null,
+    depositAmountEur: choice.paymentMethod === "deposit" ? depositAmount : undefined,
+    depositMethod: choice.paymentMethod === "deposit" ? depositMethod : undefined,
     notes,
   };
 
@@ -230,6 +238,8 @@ export function NewBooking({
     })(),
     voucher: choice.paymentMethod === "voucher" && voucherCode ? { ...coverage, valid: voucherInfo.state === "valid" } : null,
     secondaryMethod: secondary,
+    depositAmountEur: choice.paymentMethod === "deposit" ? depositAmount : undefined,
+    depositMethod: choice.paymentMethod === "deposit" ? depositMethod : undefined,
     planWord: vocab.plan.toLowerCase(),
   });
 
@@ -323,6 +333,10 @@ export function NewBooking({
             coverage={coverage}
             secondary={secondary}
             onSecondary={setSecondary}
+            depositAmount={depositAmount}
+            onDepositAmount={setDepositAmount}
+            depositMethod={depositMethod}
+            onDepositMethod={setDepositMethod}
             price={sendPrice}
             onPrice={setPrice}
             duration={duration}

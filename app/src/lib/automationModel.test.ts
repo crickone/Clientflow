@@ -33,12 +33,12 @@ function check(name: string, cond: boolean) {
 // in the UI but nothing ever calls fireTrigger() for it.
 // Plus the lead follow-up sequences (new_lead, lead_booked, lead_no_show), started
 // from upsertLead and the pipeline stage writer (lib/automations/nurture.ts).
-const EXPECTED_ACTIVE = ["new_client_created", "client_check_in", "nutrition_plan_added", "initial_qa_form", "workout_plan_added", "client_birthday", "campaign_signup", "new_lead", "lead_booked", "lead_no_show", "checkout_abandoned", "lead_no_answer", "lead_call_back", "lead_call_booked", "lead_thinking", "lead_nurture"];
+const EXPECTED_ACTIVE = ["new_client_created", "client_check_in", "nutrition_plan_added", "initial_qa_form", "workout_plan_added", "client_birthday", "campaign_signup", "new_lead", "lead_booked", "lead_no_show", "checkout_abandoned", "lead_no_answer", "lead_call_back", "lead_call_booked", "lead_thinking", "lead_nurture", "appointment_confirmed", "appointment_reminder"];
 
-check("TRIGGER_CATALOG has exactly 22 entries (the fixed Kahunas trigger list, the campaign sign-up sequence, eight lead flows and the unfinished-checkout sequence)", TRIGGER_CATALOG.length === 22);
+check("TRIGGER_CATALOG has exactly 24 entries (the fixed Kahunas trigger list, the campaign sign-up sequence, eight lead flows, unfinished checkout, and 1-to-1 appointment confirmation/reminders)", TRIGGER_CATALOG.length === 24);
 
 check(
-  "ACTIVE_TRIGGER_KEYS is exactly the 16 verified-active triggers, no more, no fewer",
+  "ACTIVE_TRIGGER_KEYS is exactly the 18 verified-active triggers, no more, no fewer",
   ACTIVE_TRIGGER_KEYS.size === EXPECTED_ACTIVE.length && EXPECTED_ACTIVE.every((k) => ACTIVE_TRIGGER_KEYS.has(k)),
 );
 

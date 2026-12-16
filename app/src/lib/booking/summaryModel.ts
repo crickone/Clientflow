@@ -19,6 +19,7 @@ const METHOD_LABEL: Record<PaymentMethod, string> = {
   bank_transfer: "Bank transfer",
   voucher: "Gift voucher",
   package: "Prepaid package",
+  deposit: "Deposit",
 };
 
 export function methodLabel(m: PaymentMethod): string {
@@ -39,6 +40,10 @@ export interface SummaryInput {
   /** Null unless paying by voucher with a code typed. */
   voucher: (VoucherCoverage & { valid: boolean }) | null;
   secondaryMethod: SecondaryMethod;
+  /** Partial deposit amount paid now (when paymentMethod === "deposit"). */
+  depositAmountEur?: number;
+  /** How the deposit was paid. */
+  depositMethod?: SecondaryMethod;
   /** The venue's word for a package, lower case. Defaults to "package". */
   planWord?: string;
 }
@@ -97,6 +102,22 @@ export function summaryMoney(i: SummaryInput): SummaryMoney {
       };
     }
     return { value: i.price, struck: null, paymentLabel: "Gift voucher", shortPayment: "Voucher", note: "Paid by gift voucher.", tone: "paid" };
+  }
+  if (i.paymentMethod === "deposit") {
+    const dep = Math.max(0, Math.round((i.depositAmountEur ?? 0) * 100) / 100);
+    const due = Math.max(0, Math.round((i.price - dep) * 100) / 100);
+    const via = methodLabel(i.depositMethod ?? "card").toLowerCase();
+    return {
+      value: i.price,
+      struck: null,
+      paymentLabel: `Deposit (${via})`,
+      shortPayment: "Deposit",
+      note:
+        dep > 0 && due > 0
+          ? `${euro(dep)} paid now · ${euro(due)} balance due on the day.`
+          : "Enter deposit amount paid now.",
+      tone: "due",
+    };
   }
   const label = i.paymentMethod === "package" ? `Prepaid ${i.planWord ?? "package"}` : methodLabel(i.paymentMethod);
   return { value: i.price, struck: null, paymentLabel: label, shortPayment: label, note: DUE, tone: "due" };

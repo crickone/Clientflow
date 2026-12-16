@@ -471,6 +471,40 @@ export const TENANT_MIGRATIONS: Migration[] = [
         .run(target.description, target.body, Date.now(), row.id);
     },
   },
+  {
+    id: "0019-enable-appointment-notifications",
+    description:
+      "Enable 1-to-1 appointment confirmations (with 12-hour cancellation policy) and automatic 24h/2h reminders for appointment-mode businesses that have not explicitly configured them yet.",
+    up: (sqlite) => {
+      const modeRow = sqlite
+        .prepare("SELECT value FROM settings WHERE key = 'schedulingMode'")
+        .get() as { value: string } | undefined;
+      const venueRow = sqlite
+        .prepare("SELECT value FROM settings WHERE key = 'venueType'")
+        .get() as { value: string } | undefined;
+      const parseVal = (raw?: string) => {
+        if (!raw) return "";
+        try {
+          return String(JSON.parse(raw));
+        } catch {
+          return raw;
+        }
+      };
+      const mode = parseVal(modeRow?.value);
+      const venue = parseVal(venueRow?.value);
+      const isTimetable = mode === "timetable" || (!mode && venue === "gym");
+      if (isTimetable) return;
+
+      const exists = sqlite.prepare("SELECT id FROM automation_triggers WHERE key = ?");
+      const insert = sqlite.prepare(
+        "INSERT INTO automation_triggers (key, enabled, external_enabled, updated_at) VALUES (?, 1, 0, ?)",
+      );
+      const now = Date.now();
+      for (const key of ["appointment_confirmed", "appointment_reminder"]) {
+        if (!exists.get(key)) insert.run(key, now);
+      }
+    },
+  },
 ];
 
 export interface DefaultSkillsSyncResult {

@@ -101,7 +101,7 @@ export type MoneyEvent =
       appointmentId: number;
       packageSale?: { packageId: number; name: string; amountEur: number; method: ReceivedMethod } | null;
       voucher?: VoucherUse | null;
-      payment?: { amountEur: number; method: PaymentMethod; packageId: number | null } | null;
+      payment?: { amountEur: number; method: PaymentMethod; packageId: number | null; notes?: string | null } | null;
     }
   /** A paid Stripe Checkout for an offer (lib/offers/fulfil.ts). */
   | {
@@ -262,7 +262,7 @@ function writeRows(event: MoneyEvent): number[] {
               voucherId: null,
               amountEur: event.payment.amountEur,
               paymentMethod: event.payment.method,
-              notes: null,
+              notes: event.payment.notes ?? null,
             }),
           );
         }

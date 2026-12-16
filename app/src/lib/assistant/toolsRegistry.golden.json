@@ -103,6 +103,30 @@
         12,
         14
       ]
+    },
+    "add_workout_program_days": {
+      "programId": 12,
+      "programTitle": "GAA 24-Week",
+      "days": [
+        {
+          "name": "Day 1",
+          "week": 9,
+          "exercises": [
+            {
+              "name": "Squat"
+            }
+          ]
+        },
+        {
+          "name": "Day 2",
+          "week": 10,
+          "exercises": [
+            {
+              "name": "RDL"
+            }
+          ]
+        }
+      ]
     }
   },
   "frozenWriteTools": [
@@ -119,6 +143,9 @@
     "create_workout_program",
     "assign_nutrition_plan",
     "assign_workout_program",
+    "add_workout_program_days",
+    "unassign_workout_program",
+    "unassign_nutrition_plan",
     "create_lead",
     "assign_membership",
     "create_class",
@@ -446,7 +473,19 @@
     ],
     "run_sandbox_task": [
       "Render Christmas Voucher Reel (skills: hyperframes; 2 library files)",
-      "Sandbox Studio task"
+      "Create custom media"
+    ],
+    "add_workout_program_days": [
+      "Add 2 days (Weeks 9–10) on “GAA 24-Week”",
+      "Add new days on workout program"
+    ],
+    "unassign_workout_program": [
+      "Remove workout program “Program B” from Jane Doe",
+      "Remove workout program “” from a client"
+    ],
+    "unassign_nutrition_plan": [
+      "Remove nutrition plan “Plan A” from Jane Doe",
+      "Remove nutrition plan “” from a client"
     ]
   },
   "readSamplesAllFalse": [
@@ -468,10 +507,12 @@
     "list_video_projects",
     "get_video_project",
     "list_video_library_clips",
-    "list_sandbox_skills"
+    "list_sandbox_skills",
+    "list_workout_programs",
+    "get_workout_program"
   ],
   "modelTools": {
-    "sha256": "526c37d04a6c8ac30b13aae0add8b39d28499210f4c8b57bcbf83e67850cf124",
+    "sha256": "95dfb115e14e985a09e2761e576f0cf92628cffcc2f48177a2af81adb81b341c",
     "names": [
       "business_overview",
       "list_recent_messages",
@@ -497,6 +538,11 @@
       "create_workout_program",
       "assign_nutrition_plan",
       "assign_workout_program",
+      "list_workout_programs",
+      "get_workout_program",
+      "add_workout_program_days",
+      "unassign_workout_program",
+      "unassign_nutrition_plan",
       "create_lead",
       "assign_membership",
       "list_classes",

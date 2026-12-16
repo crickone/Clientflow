@@ -43,7 +43,7 @@ import { createRun, updateRunText, finishRun } from "@/lib/agents/runStore";
  */
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 type InMsg = { role: "user" | "assistant"; content: string };
 

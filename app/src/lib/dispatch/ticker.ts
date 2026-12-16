@@ -17,6 +17,7 @@ import { sweepLegacyUploads } from "@/lib/video/uploadSweep";
 import { listTenants } from "@/lib/tenants";
 import { dispatchDueBroadcasts } from "@/lib/whatsappBroadcasts";
 import { dispatchReminders } from "@/lib/reminders";
+import { dispatchAppointmentReminders } from "@/lib/appointments/notifications";
 import { dispatchMissedClassRecovery } from "@/lib/classes/missedRecovery";
 import { syncWearablesIfStale } from "@/lib/wearables/store";
 import { scoreLeadsIfDue } from "@/lib/leadScore";
@@ -145,6 +146,12 @@ async function runTenant(tenantId: number, baseUrl: string, summary: DispatchSum
       await dispatchReminders(tenantId);
     } catch (err) {
       console.error(`[dispatch] tenant ${tenantId} reminders failed:`, err);
+    }
+    // 1-to-1 clinic appointment reminders (24h & 2h before via WhatsApp/email).
+    try {
+      await dispatchAppointmentReminders(tenantId);
+    } catch (err) {
+      console.error(`[dispatch] tenant ${tenantId} appointment reminders failed:`, err);
     }
     // Auto-recovery on missed classes: ~2h after a no-show, offer the next open
     // same-day or next-day class via a friendly 1-tap rebook link.

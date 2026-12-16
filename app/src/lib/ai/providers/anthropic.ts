@@ -2,7 +2,7 @@ import "server-only";
 
 import type Anthropic from "@anthropic-ai/sdk";
 
-import { getAnthropic, supportsProgressUpdates } from "@/lib/ai/client";
+import { clampMaxOutputTokens, getAnthropic, supportsProgressUpdates } from "@/lib/ai/client";
 
 import type { ModelProvider, NeutralMessage, ProviderTurnResult, StreamTurnArgs } from "./types";
 
@@ -77,9 +77,10 @@ export class AnthropicProvider implements ModelProvider {
     const stream = getAnthropic().messages.stream(
       {
         model,
-        // Full nutrition/workout plans serialise to large tool inputs; 4096 was
-        // truncating them mid-JSON, which failed and made the model retry.
-        max_tokens: maxTokens,
+        // Full nutrition/workout plans serialise to large tool inputs; clamp to
+        // the model's supported ceiling so newer models get full headroom without
+        // causing retired/smaller models to 400.
+        max_tokens: clampMaxOutputTokens(model, maxTokens),
         ...(wireSystem !== undefined ? { system: wireSystem } : {}),
         tools: wireTools,
         messages: wireMessages,

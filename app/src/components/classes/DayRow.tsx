@@ -22,6 +22,8 @@ export interface DayRowProps {
   label: string;
   /** Leave out the inline "Up next" label when a heading above already says it. */
   hideNextLabel?: boolean;
+  /** Optional amber partial-payment pill (e.g. "Deposit · €50 due"). */
+  depositBadge?: string | null;
   /** Runs on click before the link is followed; call preventDefault() to stay put. */
   onClick?: (e: MouseEvent<HTMLAnchorElement>) => void;
 }
@@ -32,7 +34,7 @@ export interface DayRowProps {
  * Styles: `.class-row` in globals.css. ClassRow (a class) and the Dashboard's
  * Appointments today (an appointment) both draw this, so they look the same.
  */
-export function DayRow({ time, title, sub, aside, asideStrong = false, state, href, label, hideNextLabel = false, onClick }: DayRowProps) {
+export function DayRow({ time, title, sub, aside, asideStrong = false, state, href, label, hideNextLabel = false, depositBadge, onClick }: DayRowProps) {
   return (
     <Link href={href} className={`class-row class-row--${state}`} aria-label={label} onClick={onClick}>
       <span className="class-row__time">{formatTime(time)}</span>
@@ -40,6 +42,7 @@ export function DayRow({ time, title, sub, aside, asideStrong = false, state, hr
         <span className="class-row__name">
           {title}
           {state === "next" && !hideNextLabel && <span className="class-row__tag">Up next</span>}
+          {depositBadge && <span className="appt-card-deposit" style={{ marginTop: 0, marginLeft: 8 }}>{depositBadge}</span>}
         </span>
         <span className="class-row__who">{sub}</span>
       </span>

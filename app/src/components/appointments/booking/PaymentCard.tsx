@@ -19,7 +19,14 @@ import s from "./booking.module.css";
 const METHODS: [Exclude<PaymentMethod, "package">, string][] = [
   ["card", "Card"],
   ["cash", "Cash"],
+  ["deposit", "Deposit"],
   ["voucher", "Gift voucher"],
+  ["bank_transfer", "Bank transfer"],
+];
+
+const DEPOSIT_PAID_BY: [SecondaryMethod, string][] = [
+  ["card", "Card"],
+  ["cash", "Cash"],
   ["bank_transfer", "Bank transfer"],
 ];
 
@@ -44,6 +51,10 @@ interface Props {
   coverage: VoucherCoverage;
   secondary: SecondaryMethod;
   onSecondary: (m: SecondaryMethod) => void;
+  depositAmount: number;
+  onDepositAmount: (eur: number) => void;
+  depositMethod: SecondaryMethod;
+  onDepositMethod: (m: SecondaryMethod) => void;
   /** The price the booking will send. */
   price: number;
   onPrice: (eur: number) => void;
@@ -131,6 +142,88 @@ export function PaymentCard(p: Props) {
           onSecondary={p.onSecondary}
         />
       )}
+
+      {p.choice.paymentMethod === "deposit" && (() => {
+        const dep = Number.isFinite(p.depositAmount) ? Math.max(0, p.depositAmount) : 0;
+        const balance = Math.max(0, Math.round((p.price - dep) * 100) / 100);
+        const half = p.price > 0 ? Math.round((p.price / 2) * 100) / 100 : 0;
+        const presets = Array.from(
+          new Set(
+            [20, 30, half].filter((v) => v > 0 && (p.price <= 0 || v < p.price)),
+          ),
+        ).sort((a, b) => a - b);
+
+        return (
+          <div className={s.split} style={{ marginTop: 14 }}>
+            <div className={s.splitTitle}>Deposit — partially paid</div>
+            <div className={s.splitText}>
+              Record what the client paid over the phone or at reception. The remaining balance stays highlighted on the appointment card until settled.
+            </div>
+            <div className={s.fieldGrid}>
+              <div>
+                <label className={s.fieldLabel} htmlFor="booking-deposit-amount">
+                  Deposit paid now (€)
+                </label>
+                <Input
+                  id="booking-deposit-amount"
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  max={p.price > 0 ? Math.max(0, p.price - 0.01) : undefined}
+                  value={p.depositAmount || ""}
+                  placeholder="e.g. 20"
+                  onChange={(e) => p.onDepositAmount(Number(e.target.value))}
+                />
+                {presets.length > 0 && (
+                  <div className={s.chips} style={{ marginTop: 8 }}>
+                    {presets.map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        className={`${s.chip} ${s.chipSm} ${Math.abs(dep - amt) < 0.005 ? s.chipOn : ""}`}
+                        onClick={() => p.onDepositAmount(amt)}
+                      >
+                        {amt === half && half !== 20 && half !== 30 ? `50% (${euro(amt)})` : euro(amt)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div>
+                <div className={s.fieldLabel}>Paid by</div>
+                <div className={s.chips} role="group" aria-label="Deposit payment method">
+                  {DEPOSIT_PAID_BY.map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      aria-pressed={p.depositMethod === m}
+                      className={`${s.chip} ${s.chipSm} ${p.depositMethod === m ? s.chipOn : ""}`}
+                      onClick={() => p.onDepositMethod(m)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            {p.price > 0 && (
+              <div className={s.msgs} style={{ marginTop: 12 }}>
+                {dep > 0 && dep < p.price ? (
+                  <span className={s.msgWarn}>
+                    {euro(dep)} paid now · <strong>{euro(balance)} balance due</strong> on the day (full price {euro(p.price)}).
+                  </span>
+                ) : dep >= p.price ? (
+                  <span className={s.msgBad}>
+                    Deposit must be less than {euro(p.price)} — choose Card, Cash, or Bank transfer for full payment.
+                  </span>
+                ) : (
+                  <span className={s.msg}>Enter the deposit amount received.</span>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       <div className={s.links}>
         <button type="button" className={s.link} onClick={() => p.onSignUp(!signingUp)}>

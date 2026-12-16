@@ -36,8 +36,8 @@ export interface RunAgentTurnArgs {
   onText?: (delta: string) => void;
   onTool?: (name: string) => void;
   onArtifact?: (artifact: Record<string, unknown>) => void;
-  maxTurns?: number; // default 14
-  maxTokens?: number; // default 16000
+  maxTurns?: number; // default 24
+  maxTokens?: number; // default 32000 (clamped per model)
   // MP1 testing hook — defaults to the real provider for `model`
   // (@/lib/ai/providers). Injecting a fake ModelProvider is what makes this
   // loop testable without an actual Anthropic API call or any SDK at all —
@@ -132,8 +132,8 @@ export async function runAgentTurn(
     onText,
     onTool,
     onArtifact,
-    maxTurns = 14,
-    maxTokens = 16000,
+    maxTurns = 24,
+    maxTokens = 32000,
     provider = getProvider(model),
     toolExecutor = executeTool,
   } = args;

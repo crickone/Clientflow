@@ -18,6 +18,7 @@ import { moneyReceivedBetween } from "@/lib/money/received";
 import { dublinHHMM } from "@/lib/classes/classRowState";
 import { countWaitingLeads } from "@/lib/firstContact";
 import { TodaysScheduleView } from "@/components/dashboard/views/TodaysScheduleView";
+import { depositStatusOf } from "@/lib/appointments/depositBalance";
 import { getGymDashboard } from "@/lib/dashboard";
 import { db, schema } from "@/lib/db";
 import { defaultPipelineId } from "@/lib/pipeline/pipelineRepo";
@@ -134,6 +135,18 @@ export const OVERVIEW_WIDGETS = {
       const today = dublinIso(ctx.now.getTime());
       const [todays, therapyMap] = await Promise.all([listAppointmentsForDate(today), getTherapyMap()]);
       const ids = [...new Set(todays.map((a) => a.clientId))];
+      const apptIds = todays.map((a) => a.id);
+      const paidByAppt = new Map<number, number>();
+      if (apptIds.length > 0) {
+        for (const p of db
+          .select({ appointmentId: schema.payments.appointmentId, amountEur: schema.payments.amountEur })
+          .from(schema.payments)
+          .where(inArray(schema.payments.appointmentId, apptIds))
+          .all()) {
+          if (p.appointmentId == null) continue;
+          paidByAppt.set(p.appointmentId, (paidByAppt.get(p.appointmentId) ?? 0) + (Number(p.amountEur) || 0));
+        }
+      }
       const clients = new Map(
         ids.length
           ? db
@@ -147,6 +160,11 @@ export const OVERVIEW_WIDGETS = {
       return todays.map((a) => {
         const therapyIds: number[] = JSON.parse(a.therapyIds || "[]");
         const therapies = therapyIds.map((id) => therapyMap.get(id)).filter((t) => !!t);
+        const dep = depositStatusOf({
+          status: a.status,
+          totalPriceEur: a.totalPriceEur,
+          paidEur: paidByAppt.get(a.id) ?? 0,
+        });
         return {
           id: a.id,
           startTime: a.startTime,
@@ -156,6 +174,7 @@ export const OVERVIEW_WIDGETS = {
           status: a.status,
           clientName: clients.get(a.clientId) ?? "Unknown client",
           therapies: therapies.map((t) => ({ id: t.id, name: t.name, colourHex: t.colourHex })),
+          depositBalanceDueEur: dep.isPartial ? dep.balanceDueEur : 0,
         };
       });
     },

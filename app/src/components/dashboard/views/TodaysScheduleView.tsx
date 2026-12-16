@@ -1,6 +1,7 @@
 import { DayRow } from "@/components/classes/DayRow";
 import { TodayList } from "@/components/dashboard/views/TodayList";
 import { appointmentRowStates, appointmentStatusWord, bookedCount } from "@/lib/appointments/appointmentRowState";
+import { compactEur } from "@/lib/appointments/depositBalance";
 import { formatTime } from "@/lib/utils";
 
 export interface ScheduleItem {
@@ -13,6 +14,8 @@ export interface ScheduleItem {
   status: string;
   clientName: string;
   therapies: { id: number; name: string; colourHex: string }[];
+  /** Remaining balance in EUR when booked on a deposit and not yet paid in full. */
+  depositBalanceDueEur?: number;
 }
 
 /**
@@ -49,6 +52,10 @@ export function TodaysScheduleView({
       row={(a, state, hideNextLabel) => {
         const what = a.therapies.map((t) => t.name).join(", ") || noService;
         const status = appointmentStatusWord(a.status);
+        const depositBadge =
+          a.depositBalanceDueEur && a.depositBalanceDueEur > 0.005
+            ? `Deposit · ${compactEur(a.depositBalanceDueEur)} due`
+            : null;
         return (
           <DayRow
             time={a.startTime}
@@ -57,8 +64,9 @@ export function TodaysScheduleView({
             aside={status}
             state={state}
             href={`/appointments/${a.id}`}
-            label={`${formatTime(a.startTime)} ${a.clientName}, ${what}, ${status}`}
+            label={`${formatTime(a.startTime)} ${a.clientName}, ${what}, ${status}${depositBadge ? `, ${depositBadge}` : ""}`}
             hideNextLabel={hideNextLabel}
+            depositBadge={depositBadge}
           />
         );
       }}

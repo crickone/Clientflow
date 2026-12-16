@@ -16,6 +16,8 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { StatusActions } from "@/components/appointments/StatusActions";
 import { RescheduleDialog } from "@/components/appointments/RescheduleDialog";
 import { AppointmentNotesCard } from "@/components/appointments/AppointmentNotesCard";
+import { CollectBalanceButton } from "@/components/appointments/CollectBalanceButton";
+import { compactEur, depositStatusOf } from "@/lib/appointments/depositBalance";
 import {
   appointmentDurationMinutes,
   parseAppointmentTherapyIds,
@@ -95,6 +97,16 @@ export default async function AppointmentDetail(props: {
     .all()
     .map((p) => ({ ...p, redemption: describeRedemption(getCurrentTenantDb(), p) }));
 
+  const paidEur =
+    Math.round(
+      apptPayments.reduce((sum, p) => sum + (Number(p.amountEur) || 0), 0) * 100,
+    ) / 100;
+  const deposit = depositStatusOf({
+    status: appt.status,
+    totalPriceEur: appt.totalPriceEur,
+    paidEur,
+  });
+
   const linkedPackageId =
     apptPayments.find((p) => p.paymentMethod === "package" && p.packageId != null)?.packageId ?? null;
 
@@ -161,6 +173,11 @@ export default async function AppointmentDetail(props: {
                 )}
               </h1>
               <StatusBadge status={appt.status} />
+              {deposit.isPartial && (
+                <Badge tone="amber" dot>
+                  Deposit · {compactEur(deposit.balanceDueEur)} due
+                </Badge>
+              )}
             </div>
 
             <div className={s.subtitle}>
@@ -218,6 +235,25 @@ export default async function AppointmentDetail(props: {
       <div className={s.grid}>
         {/* Left main work area */}
         <div className={s.main}>
+          {deposit.isPartial && (
+            <div className={s.depositCard} role="status" aria-label="Partially paid booking">
+              <div className={s.depositRow}>
+                <div>
+                  <div className={s.depositTitle}>
+                    Partially paid — {formatEur(deposit.balanceDueEur)} balance due
+                  </div>
+                  <div className={s.depositSub}>
+                    {formatEur(deposit.paidEur)} deposit paid out of {formatEur(deposit.totalEur)} total.
+                  </div>
+                </div>
+                <CollectBalanceButton
+                  appointmentId={appt.id}
+                  balanceDueEur={deposit.balanceDueEur}
+                />
+              </div>
+            </div>
+          )}
+
           {client?.medicalNotes?.trim() && (
             <div className={s.medicalCard} role="note" aria-label={`${vocab.member} medical notes`}>
               <div className={s.medicalHead}>
@@ -339,8 +375,10 @@ export default async function AppointmentDetail(props: {
 
             <div className={s.sectionHead} style={{ marginBottom: 10 }}>
               <span className={s.sectionTitle}>Payment</span>
-              {apptPayments.length > 0 ? (
-                <Badge tone="green">Recorded</Badge>
+              {deposit.isPartial ? (
+                <Badge tone="amber">Deposit · {compactEur(deposit.balanceDueEur)} due</Badge>
+              ) : apptPayments.length > 0 ? (
+                <Badge tone="green">Paid in full</Badge>
               ) : (
                 <Badge tone="neutral">Pay at clinic</Badge>
               )}
@@ -364,7 +402,9 @@ export default async function AppointmentDetail(props: {
                           </span>
                         )}
                       </div>
-                      <span className={s.paymentMeta}>Recorded {formatDate(p.createdAt)}</span>
+                      <span className={s.paymentMeta}>
+                        {p.notes ? `${p.notes} · ` : ""}Recorded {formatDate(p.createdAt)}
+                      </span>
                     </div>
                     <span className={s.paymentAmount}>
                       {p.redemption && !p.amountEur ? "Prepaid" : formatEur(p.amountEur)}
