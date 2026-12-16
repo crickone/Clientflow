@@ -8,7 +8,7 @@
 // plain-tsx test runner.
 import assert from "node:assert/strict";
 
-import { normalizeExerciseName, buildExerciseMediaMap } from "./workoutPreviewMedia";
+import { normalizeExerciseName, buildExerciseMediaMap, buildExerciseVideoMap } from "./workoutPreviewMedia";
 
 let passed = 0;
 function check(name: string, cond: boolean) {
@@ -103,6 +103,23 @@ function check(name: string, cond: boolean) {
   check(
     "the fix: name-keyed lookup returns the CORRECT image despite the id mismatch",
     newResolvedUrl === "https://cdn/bench-press.jpg",
+  );
+}
+
+// buildExerciseVideoMap: resolves demo videos by normalized name, preferring non-empty video URLs
+{
+  const videos = buildExerciseVideoMap([
+    { name: "Romanian Deadlift", videoUrl: null },
+    { name: "  romanian   deadlift ", videoUrl: "https://youtu.be/dQw4w9WgXcQ" },
+    { name: "Plank", videoUrl: "   " },
+  ]);
+  check(
+    "buildExerciseVideoMap prefers non-empty videoUrl on collision",
+    videos[normalizeExerciseName("Romanian Deadlift")] === "https://youtu.be/dQw4w9WgXcQ",
+  );
+  check(
+    "buildExerciseVideoMap ignores whitespace-only URLs",
+    videos[normalizeExerciseName("Plank")] === null,
   );
 }
 

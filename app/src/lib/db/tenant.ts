@@ -3290,6 +3290,21 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       pbf        REAL,
       entered_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS client_body_logs (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      client_id  INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+      logged_at  INTEGER NOT NULL,
+      day        TEXT NOT NULL,
+      weight_kg  REAL,
+      waist_cm   REAL,
+      hips_cm    REAL,
+      chest_cm   REAL,
+      arm_cm     REAL,
+      thigh_cm   REAL,
+      notes      TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_client_body_logs_client_logged ON client_body_logs(client_id, logged_at DESC);
     CREATE TABLE IF NOT EXISTS cycle_settings (
       client_id        INTEGER PRIMARY KEY REFERENCES clients(id) ON DELETE CASCADE,
       consent_at       INTEGER NOT NULL,

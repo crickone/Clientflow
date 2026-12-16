@@ -47,3 +47,20 @@ export function buildExerciseMediaMap(
   }
   return map;
 }
+
+/**
+ * Build a demo video URL lookup keyed by normalized exercise name.
+ * Non-null `videoUrl` wins on name collisions, matching `buildExerciseMediaMap`.
+ */
+export function buildExerciseVideoMap(
+  rows: { name: string; videoUrl: string | null }[],
+): Record<string, string | null> {
+  const map: Record<string, string | null> = {};
+  for (const row of rows) {
+    const key = normalizeExerciseName(row.name);
+    if (map[key] != null) continue;
+    const trimmed = row.videoUrl?.trim() || null;
+    map[key] = trimmed;
+  }
+  return map;
+}

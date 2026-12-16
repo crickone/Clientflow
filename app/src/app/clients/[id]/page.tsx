@@ -79,11 +79,16 @@ import { bodyScansEnabled, getScanProfile, listClientScans } from "@/lib/inbody/
 import { goalTarget } from "@/lib/goals";
 import { ACTIVITY_BY_KEY, GOAL_BY_KEY } from "@/lib/goalsModel";
 import { liftRecords, listSessions, openSession } from "@/lib/workoutLog";
+import { getProgram } from "@/lib/workout";
+import { dayLabel } from "@/lib/workoutModel";
 import { ClientProgramPanel } from "@/components/clients/ClientProgramPanel";
 import { programPanelData } from "@/lib/programs/staffView";
 import { ClientWorkoutLog } from "@/components/clients/ClientWorkoutLog";
 import { trainingOverview } from "@/lib/trainingOverview";
 import { ClientBodyScans } from "@/components/clients/ClientBodyScans";
+import { ClientBodyLogsCard } from "@/components/clients/ClientBodyLogsCard";
+import { ProgressPhotoCompare, type CheckinPhotoEntry } from "@/components/clients/ProgressPhotoCompare";
+import { listBodyLogs } from "@/lib/bodyLogs";
 import { ClientJourney } from "@/components/clients/ClientJourney";
 import { getClientJourney } from "@/lib/clientJourney";
 import { classBookingsFor } from "@/lib/clientVisits";
@@ -170,7 +175,14 @@ export default async function ClientProfile(
   const clientLogin = getClientLogin(id);
   const assignedNut = assignedNutrition(id);
   const availNut = availableNutrition();
-  const assignedWk = assignedWorkouts(id);
+  const assignedWk = assignedWorkouts(id).map((w) => {
+    const prog = w.type === "detailed" ? getProgram(w.id) : null;
+    const days = prog?.days ?? [];
+    return {
+      ...w,
+      dayOptions: days.length > 1 ? days.map((_, idx) => ({ position: idx, label: dayLabel(days, idx) })) : undefined,
+    };
+  });
   const availWk = availableWorkouts();
   const membership = getCurrentMembership();
   const flags = getFeatureFlags();
@@ -194,7 +206,23 @@ export default async function ClientProfile(
   const consents = consentsFor(id, client.email);
   const checkins = listCheckins(id);
   const dayOf = (ms: number) => new Date(ms).toLocaleDateString("en-IE", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Dublin" });
+  const checkinPhotoEntries: CheckinPhotoEntry[] = checkins
+    .map((c) => {
+      const photos = c.answers
+        .filter((a) => a.fieldType === "photo")
+        .flatMap((a) =>
+          photoNames(a.value).map((n) => ({
+            name: n,
+            label: a.label,
+            url: `/api/checkins/photo?client=${id}&name=${encodeURIComponent(n)}`,
+          })),
+        );
+      return { checkinId: c.id, dateLabel: dayOf(c.at), formTitle: c.formTitle, photos };
+    })
+    .filter((e) => e.photos.length > 0);
+  const bodyLogs = listBodyLogs(id);
   const showScans = membership ? bodyScansEnabled(membership.tenant.id) : false;
+  const showBodyTab = showScans || bodyLogs.length > 0;
   const scans = showScans ? listClientScans(id) : [];
   const scanProfile = showScans ? getScanProfile(id) : null;
   const clientGoal = goalTarget(id);
@@ -375,7 +403,11 @@ export default async function ClientProfile(
           )}
           {showWorkoutLog && <TabsTrigger value="workouts">Workout log <Count n={workoutSessions.length} /></TabsTrigger>}
           {showNutrition && <TabsTrigger value="nutrition">Nutrition <Count n={mealsLogged} /></TabsTrigger>}
-          {showScans && <TabsTrigger value="scans">Body scans <Count n={scans.length} /></TabsTrigger>}
+          {showBodyTab && (
+            <TabsTrigger value="scans">
+              {showScans ? "Body scans" : "Body"} <Count n={scans.length + bodyLogs.length} />
+            </TabsTrigger>
+          )}
         </TabsList>
 
         {showNutrition && (
@@ -447,28 +479,33 @@ export default async function ClientProfile(
           </TabsContent>
         )}
 
-        {showScans && scanProfile && (
+        {showBodyTab && (
           <TabsContent value="scans">
-            <ClientBodyScans
-              clientId={id}
-              scans={scans}
-              inbodyUserId={scanProfile.inbodyUserId}
-              consentAt={scanProfile.consentAt}
-              isAdmin={membership?.role === "admin"}
-              goal={
-                clientGoal
-                  ? {
-                      label: GOAL_BY_KEY[clientGoal.goal.goal].label,
-                      activity: `${ACTIVITY_BY_KEY[clientGoal.goal.activity].label} ${ACTIVITY_BY_KEY[clientGoal.goal.activity].sub}`,
-                      calories: clientGoal.target.calories,
-                      protein: clientGoal.target.protein,
-                      carbs: clientGoal.target.carbs,
-                      fat: clientGoal.target.fat,
-                      setAt: clientGoal.goal.setAt,
-                    }
-                  : null
-              }
-            />
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              {bodyLogs.length > 0 && <ClientBodyLogsCard logs={bodyLogs} />}
+              {showScans && scanProfile && (
+                <ClientBodyScans
+                  clientId={id}
+                  scans={scans}
+                  inbodyUserId={scanProfile.inbodyUserId}
+                  consentAt={scanProfile.consentAt}
+                  isAdmin={membership?.role === "admin"}
+                  goal={
+                    clientGoal
+                      ? {
+                          label: GOAL_BY_KEY[clientGoal.goal.goal].label,
+                          activity: `${ACTIVITY_BY_KEY[clientGoal.goal.activity].label} ${ACTIVITY_BY_KEY[clientGoal.goal.activity].sub}`,
+                          calories: clientGoal.target.calories,
+                          protein: clientGoal.target.protein,
+                          carbs: clientGoal.target.carbs,
+                          fat: clientGoal.target.fat,
+                          setAt: clientGoal.goal.setAt,
+                        }
+                      : null
+                  }
+                />
+              )}
+            </div>
           </TabsContent>
         )}
 
@@ -827,6 +864,7 @@ export default async function ClientProfile(
         {checkins.length > 0 && (
           <TabsContent value="checkins">
             <div style={{ display: "grid", gap: 12 }}>
+              {checkinPhotoEntries.length >= 2 && <ProgressPhotoCompare entries={checkinPhotoEntries} />}
               {checkins.map((c, i) => (
                 <details key={c.id} className="ci-past" open={i === 0}>
                   <summary>

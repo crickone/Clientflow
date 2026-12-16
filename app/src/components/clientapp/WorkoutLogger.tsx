@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ListChecks, Minus, Plus, Timer, Trash2, TrendingUp, Trophy } from "lucide-react";
+import { Check, ListChecks, Minus, Play, Plus, Timer, Trash2, TrendingUp, Trophy } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -18,6 +18,8 @@ import {
   type FinishResult,
 } from "@/app/app/actions";
 import { ExercisePicker } from "@/components/clientapp/ExercisePicker";
+import { ExerciseDemoModal, type DemoVideoTarget } from "@/components/clientapp/ExerciseDemoModal";
+import { normalizeExerciseName } from "@/lib/workoutPreviewMedia";
 import { SECTIONS } from "@/lib/workoutModel";
 import { groupLabels, groupName, groupSize, nextWeight, restsAfter } from "@/lib/workoutGroupsModel";
 import {
@@ -80,6 +82,7 @@ export function WorkoutLogger({
   previous,
   previousAt = {},
   unit = "kg",
+  videos = {},
 }: {
   session: SessionView;
   previous: Record<string, LoggedSet[]>;
@@ -87,7 +90,10 @@ export function WorkoutLogger({
   previousAt?: Record<string, number>;
   /** The member's display unit. Weights are still saved in kg. */
   unit?: WeightUnit;
+  /** Exercise demo video URLs keyed by normalized exercise name. */
+  videos?: Record<string, string | null>;
 }) {
+  const [demoTarget, setDemoTarget] = useState<DemoVideoTarget | null>(null);
   const router = useRouter();
   const finishedAlready = session.finishedAt !== null;
   const draftOf = (s: LoggedSet) => toDraft(s, unit);
@@ -368,7 +374,19 @@ export function WorkoutLogger({
                   <Card key={ex.id} style={{ padding: "12px 12px 12px 16px" }}>
                     <div className="wl-check" data-done={allDone}>
                       <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 2 }}>
-                        <span className="wl-ex-name">{ex.name}</span>
+                        <span className="wl-ex-name" style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <span>{ex.name}</span>
+                          {videos[normalizeExerciseName(ex.name)] && (
+                            <button
+                              type="button"
+                              onClick={() => setDemoTarget({ name: ex.name, videoUrl: videos[normalizeExerciseName(ex.name)]! })}
+                              style={wlDemoBtn}
+                            >
+                              <Play size={10} fill="currentColor" aria-hidden />
+                              Demo
+                            </button>
+                          )}
+                        </span>
                         <span className="wl-ex-target">
                           {ex.targetSets > 1 ? `${ex.targetSets} sets` : ""}
                           {ex.targetSets > 1 && ex.targetReps ? " x " : ""}
@@ -401,6 +419,16 @@ export function WorkoutLogger({
                       <span className="wl-label">{labels[xi]}</span>
                       {ex.name}
                       {allDone && <Check size={16} aria-label="All sets done" />}
+                      {videos[normalizeExerciseName(ex.name)] && (
+                        <button
+                          type="button"
+                          onClick={() => setDemoTarget({ name: ex.name, videoUrl: videos[normalizeExerciseName(ex.name)]! })}
+                          style={wlDemoBtn}
+                        >
+                          <Play size={10} fill="currentColor" aria-hidden />
+                          Demo
+                        </button>
+                      )}
                     </div>
                     <div className="wl-ex-target">
                       {ex.targetSets} {ex.targetSets === 1 ? "set" : "sets"}
@@ -613,9 +641,25 @@ export function WorkoutLogger({
           Back to history
         </Link>
       )}
+      <ExerciseDemoModal target={demoTarget} onClose={() => setDemoTarget(null)} />
     </div>
   );
 }
+
+const wlDemoBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 4,
+  padding: "2px 8px",
+  borderRadius: 999,
+  border: "1px solid var(--hairline-strong)",
+  background: "var(--surface-2)",
+  color: "var(--accent-ink)",
+  fontSize: 11.5,
+  fontWeight: 500,
+  cursor: "pointer",
+  marginLeft: 4,
+};
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (

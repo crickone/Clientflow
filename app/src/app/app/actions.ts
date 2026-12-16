@@ -20,6 +20,8 @@ import { setPrefs } from "@/lib/push";
 import { fireTrigger } from "@/lib/automations";
 import { bodyForGoal, clearGoal, setGoal, setManualBody } from "@/lib/goals";
 import { isActivityKey, isGoalKey, parseManualBody } from "@/lib/goalsModel";
+import { addBodyLog, deleteBodyLog } from "@/lib/bodyLogs";
+import { parseBodyLogInput, type BodyLogEntry } from "@/lib/bodyLogsModel";
 import {
   addSessionExercise,
   deleteSession,
@@ -412,6 +414,70 @@ export async function addMealAction(input: unknown, day?: string): Promise<MealR
   return { ok: true };
 }
 
+const plannedMealItemSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  portion: z.string().trim().max(60).nullable(),
+  grams: z.coerce.number().int().min(1).max(5000).nullable(),
+  calories: z.coerce.number().min(0).max(10000),
+  protein: z.coerce.number().min(0).max(1000),
+  carbs: z.coerce.number().min(0).max(1000),
+  fat: z.coerce.number().min(0).max(1000),
+});
+
+const plannedMealSchema = mealFields.extend({
+  items: z.array(plannedMealItemSchema).max(30).default([]),
+  planTitle: z.string().trim().max(80).optional(),
+});
+
+/** One-tap log of a meal from the client's assigned nutrition plan into today's food diary. */
+export async function logPlannedMealAction(input: unknown, day?: string): Promise<MealResult> {
+  const { clientId } = requireClient();
+  const p = plannedMealSchema.safeParse(input);
+  if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "Couldn't log that meal." };
+  const now = Date.now();
+  const loggedAt = loggedAtFor(day, now, dateKey(now));
+  const { name, calories, protein, carbs, fat, items, planTitle } = p.data;
+  if (items.length > 0) {
+    logMeal(clientId, {
+      reading: {
+        kind: "meal",
+        name,
+        items: items.map((i) => ({
+          ...i,
+          calories: Math.round(i.calories),
+          protein: Math.round(i.protein),
+          carbs: Math.round(i.carbs),
+          fat: Math.round(i.fat),
+        })),
+        calories: Math.round(calories),
+        protein: Math.round(protein),
+        carbs: Math.round(carbs),
+        fat: Math.round(fat),
+        serving: null,
+        confidence: "high",
+        notes: planTitle ? `From plan: ${planTitle}` : "From your nutrition plan",
+      },
+      servings: 1,
+      photo: null,
+      loggedAt,
+    });
+  } else {
+    logMeal(clientId, {
+      manual: {
+        name,
+        calories: Math.round(calories),
+        protein: Math.round(protein),
+        carbs: Math.round(carbs),
+        fat: Math.round(fat),
+      },
+      loggedAt,
+    });
+  }
+  revalidatePath("/app/nutrition");
+  revalidatePath("/app");
+  return { ok: true };
+}
+
 /** Correct a logged meal's name or numbers (the AI's read is an estimate). */
 export async function updateMealAction(id: number, input: unknown): Promise<MealResult> {
   const { clientId } = requireClient();
@@ -584,4 +650,31 @@ export async function setCycleNoteAction(day: string, note: string): Promise<{ o
   const r = setCycleNote(clientId, day, typeof note === "string" ? note : "");
   if (r.ok) cyclePaths();
   return r;
+}
+
+// ---- Manual weigh-ins & tape measurements -----------------------------------
+
+export async function addBodyLogAction(
+  raw: Record<string, unknown>,
+): Promise<{ ok: true; entry: BodyLogEntry } | { ok: false; error: string }> {
+  const { clientId } = requireClient();
+  const parsed = parseBodyLogInput(raw ?? {});
+  if (!parsed.ok) return parsed;
+  const entry = addBodyLog(clientId, parsed.value);
+  revalidatePath("/app/progress");
+  revalidatePath("/app/body");
+  revalidatePath("/app");
+  return { ok: true, entry };
+}
+
+export async function deleteBodyLogAction(id: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { clientId } = requireClient();
+  const parsed = idSchema.safeParse(id);
+  if (!parsed.success || !deleteBodyLog(clientId, parsed.data)) {
+    return { ok: false, error: "Entry not found." };
+  }
+  revalidatePath("/app/progress");
+  revalidatePath("/app/body");
+  revalidatePath("/app");
+  return { ok: true };
 }

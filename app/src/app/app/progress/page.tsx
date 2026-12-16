@@ -19,6 +19,8 @@ import { programProgress, type ProgramProgressData } from "@/lib/programs/progre
 import { PkCard, PkHeader, PkSection, QuietRow, StatStrip } from "@/components/clientapp/programs/kit";
 import { ProgramProgress } from "@/components/clientapp/programs/ProgramProgress";
 import { TrendChart } from "@/components/bodyscans/TrendChart";
+import { BodyLogCard } from "@/components/clientapp/BodyLogCard";
+import { listBodyLogs } from "@/lib/bodyLogs";
 import { WeekBars } from "@/components/progress/WeekBars";
 import { Sparkline } from "@/components/progress/Sparkline";
 
@@ -49,6 +51,8 @@ export default async function ProgressPage() {
   }
 
   const scansOn = bodyScansEnabled(tenantId);
+  const bodyLogs = listBodyLogs(clientId);
+  const today = dateKey(Date.now());
   const consent = scansOn && getScanProfile(clientId).consentAt !== null;
   const scans = consent ? listClientScans(clientId).filter((s) => Object.keys(s.metrics).length > 0) : [];
   const latestScan = scans[0];
@@ -148,6 +152,8 @@ export default async function ProgressPage() {
           ))}
         </PkSection>
       )}
+
+      <BodyLogCard initialLogs={bodyLogs} today={today} />
 
       {scansOn &&
         (!consent ? (

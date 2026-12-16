@@ -7,6 +7,7 @@ import { getCurrentMembership, requireAdmin, requireUser } from "@/lib/auth";
 import {
   assignNutritionPlan,
   assignWorkoutProgram,
+  setClientProgramStartPosition,
   unassignNutritionPlan,
   unassignWorkoutProgram,
 } from "@/lib/clientApp";
@@ -125,4 +126,19 @@ export async function unassignWorkoutAction(clientId: number, programId: number)
   if (!c.success || !pr.success) return;
   unassignWorkoutProgram(c.data, pr.data);
   revalidatePath(`/clients/${c.data}`);
+}
+
+export async function setWorkoutStartPositionAction(
+  clientId: number,
+  programId: number,
+  startDayPosition: number,
+): Promise<{ ok: boolean }> {
+  await requireUser();
+  const c = id.safeParse(clientId);
+  const pr = id.safeParse(programId);
+  const pos = z.coerce.number().int().min(0).max(999).safeParse(startDayPosition);
+  if (!c.success || !pr.success || !pos.success) return { ok: false };
+  const ok = setClientProgramStartPosition(c.data, pr.data, pos.data);
+  revalidatePath(`/clients/${c.data}`);
+  return { ok };
 }

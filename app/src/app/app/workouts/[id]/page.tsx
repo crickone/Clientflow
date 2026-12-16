@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireClientPage } from "@/lib/clientAuth";
 import { assignedWorkoutProgramDetail, getClientProgramStart } from "@/lib/clientApp";
 import { listExercises } from "@/lib/exerciseLibrary";
-import { buildExerciseMediaMap } from "@/lib/workoutPreviewMedia";
+import { buildExerciseMediaMap, buildExerciseVideoMap } from "@/lib/workoutPreviewMedia";
 import { WorkoutProgramDetail } from "@/components/clientapp/WorkoutProgramDetail";
 import { listSessions, openSession } from "@/lib/workoutLog";
 import { nextDayAfter } from "@/lib/trainingProgress";
@@ -29,7 +29,9 @@ export default async function ClientWorkoutProgramPage(
 
   // Exercise thumbnails, same lookup the admin preview uses — only needed
   // for "detailed" programs (the only type with exercise rows to enrich).
-  const media = program.type === "detailed" ? buildExerciseMediaMap(listExercises()) : {};
+  const libraryRows = program.type === "detailed" ? listExercises() : [];
+  const media = buildExerciseMediaMap(libraryRows);
+  const videos = buildExerciseVideoMap(libraryRows);
 
   const open = openSession(clientId);
   const day = Number(searchParams.day);
@@ -54,6 +56,7 @@ export default async function ClientWorkoutProgramPage(
     <WorkoutProgramDetail
       program={program}
       media={media}
+      videos={videos}
       open={open ? { id: open.id, programId: open.programId, dayPosition: open.dayPosition, dayName: open.dayName } : null}
       initialDay={initialDay}
     />

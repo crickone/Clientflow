@@ -18,6 +18,7 @@ import {
   resetClientPasswordAction,
   sendClientLoginEmailAction,
   setClientLoginActiveAction,
+  setWorkoutStartPositionAction,
   unassignNutritionAction,
   unassignWorkoutAction,
 } from "@/app/clients/appAccessActions";
@@ -32,6 +33,8 @@ interface Item {
   id: number;
   title: string;
   type: string;
+  startDayPosition?: number;
+  dayOptions?: Array<{ position: number; label: string }>;
 }
 
 /** A password that is easy to read out and type: lowercase, no look-alikes (0/o, 1/l/i). */
@@ -115,6 +118,7 @@ export function ClientAppAccess({
           available={availableWorkouts}
           onAssign={assignWorkoutAction}
           onUnassign={unassignWorkoutAction}
+          onSetStartPosition={setWorkoutStartPositionAction}
           footer={library ? <LibraryLink clientId={clientId} runningName={library.runningName} coachSet={library.coachSet} /> : null}
         />
       )}
@@ -305,6 +309,7 @@ function AssignCard({
   available,
   onAssign,
   onUnassign,
+  onSetStartPosition,
   footer = null,
 }: {
   title: string;
@@ -315,6 +320,7 @@ function AssignCard({
   available: Item[];
   onAssign: (clientId: number, itemId: number) => Promise<void>;
   onUnassign: (clientId: number, itemId: number) => Promise<void>;
+  onSetStartPosition?: (clientId: number, itemId: number, pos: number) => Promise<{ ok: boolean }>;
   footer?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -339,6 +345,18 @@ function AssignCard({
       await onUnassign(clientId, itemId);
       router.refresh();
     });
+  const setStart = (itemId: number, pos: number) => {
+    if (!onSetStartPosition) return;
+    start(async () => {
+      const res = await onSetStartPosition(clientId, itemId, pos);
+      if (res.ok) {
+        toast.success("Starting point updated.");
+        router.refresh();
+      } else {
+        toast.error("Could not update starting point.");
+      }
+    });
+  };
 
   return (
     <div style={card}>
@@ -360,14 +378,39 @@ function AssignCard({
           </div>
         )}
         {assigned.map((a) => (
-          <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)" }}>
-            <Link href={`${hrefPrefix}/${a.id}`} style={{ flex: 1, minWidth: 0, textDecoration: "none" }}>
-              <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>{a.title}</div>
-              <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>{a.type}</div>
-            </Link>
-            <button onClick={() => remove(a.id)} disabled={pending} aria-label="Unassign" style={{ background: "transparent", border: "none", color: "var(--text-tertiary)", cursor: "pointer" }}>
-              <X size={16} />
-            </button>
+          <div key={a.id} style={{ display: "flex", flexDirection: "column", gap: 8, padding: "9px 12px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <Link href={`${hrefPrefix}/${a.id}`} style={{ flex: 1, minWidth: 0, textDecoration: "none" }}>
+                <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>{a.title}</div>
+                <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>{a.type}</div>
+              </Link>
+              <button onClick={() => remove(a.id)} disabled={pending} aria-label="Unassign" style={{ background: "transparent", border: "none", color: "var(--text-tertiary)", cursor: "pointer" }}>
+                <X size={16} />
+              </button>
+            </div>
+            {onSetStartPosition && a.dayOptions && a.dayOptions.length > 1 && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, paddingTop: 6, borderTop: "1px solid var(--hairline)" }}>
+                <label
+                  htmlFor={`start-pos-${a.id}`}
+                  style={{ fontSize: 12, color: "var(--text-tertiary)", whiteSpace: "nowrap" }}
+                >
+                  Starts at
+                </label>
+                <select
+                  id={`start-pos-${a.id}`}
+                  value={Math.min(a.startDayPosition ?? 0, a.dayOptions.length - 1)}
+                  disabled={pending}
+                  onChange={(e) => setStart(a.id, Number(e.target.value))}
+                  style={{ ...selectStyle, height: 32, fontSize: 12.5 }}
+                >
+                  {a.dayOptions.map((opt) => (
+                    <option key={opt.position} value={opt.position}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         ))}
       </div>

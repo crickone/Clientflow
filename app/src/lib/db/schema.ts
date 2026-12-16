@@ -3950,6 +3950,26 @@ export const clientMeasurements = sqliteTable("client_measurements", {
   enteredAt: integer("entered_at").notNull(),
 });
 
+/** Longitudinal manual weigh-ins & tape measurements logged by clients (or coaches) in the app (lib/bodyLogs.ts). */
+export const clientBodyLogs = sqliteTable(
+  "client_body_logs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    clientId: integer("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    loggedAt: integer("logged_at").notNull(),
+    day: text("day").notNull(),
+    weightKg: real("weight_kg"),
+    waistCm: real("waist_cm"),
+    hipsCm: real("hips_cm"),
+    chestCm: real("chest_cm"),
+    armCm: real("arm_cm"),
+    thighCm: real("thigh_cm"),
+    notes: text("notes"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => ({ clientLogged: index("idx_client_body_logs_client_logged").on(t.clientId, t.loggedAt) }),
+);
+
 /**
  * Cycle tracking in the client app (lib/cycle.ts). Health data: the member
  * turns it on with its own consent, it is private to them unless they share

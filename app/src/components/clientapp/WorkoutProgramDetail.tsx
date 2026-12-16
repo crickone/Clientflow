@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Card, DocumentCard, PageTitle } from "@/components/clientapp/ui";
 import { DayTabs } from "@/components/clientapp/DayTabs";
 import { ExerciseSections } from "@/components/workout/ExerciseSections";
+import { ExerciseDemoModal, type DemoVideoTarget } from "@/components/clientapp/ExerciseDemoModal";
 import { Button } from "@/components/ui/Button";
 import { startWorkoutAction } from "@/app/app/actions";
 import { dayLabel, PROGRAM_TYPE_LABEL, shapeLabel, type ProgramInput } from "@/lib/workoutModel";
@@ -27,11 +28,13 @@ import { dayIndexesInWeek, tabLabelInWeek, weekList, weekOfIndex } from "@/compo
 export function WorkoutProgramDetail({
   program,
   media,
+  videos = {},
   open,
   initialDay = 0,
 }: {
   program: ProgramInput;
   media: Record<string, string | null>;
+  videos?: Record<string, string | null>;
   /** The member's workout in progress, if any, so this day can offer Continue. */
   open: { id: number; programId: number | null; dayPosition: number; dayName: string } | null;
   initialDay?: number;
@@ -40,6 +43,7 @@ export function WorkoutProgramDetail({
   const [dayIdx, setDayIdx] = useState(Math.max(0, Math.min(initialDay, program.days.length - 1)));
   const [pending, start] = useTransition();
   const [blocked, setBlocked] = useState<{ error: string; id?: number } | null>(null);
+  const [demoTarget, setDemoTarget] = useState<DemoVideoTarget | null>(null);
   const day = program.days[dayIdx];
   const weeks = weekList(program.days);
   const manyWeeks = weeks.length > 1;
@@ -116,11 +120,18 @@ export function WorkoutProgramDetail({
           {day && (
             <Card style={{ display: "flex", flexDirection: "column", gap: 18, padding: 22 }}>
               <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 19, color: "var(--text-primary)" }}>{manyWeeks ? title : day.name}</div>
-              <ExerciseSections exercises={day.exercises} instructions={day.instructions} media={media} />
+              <ExerciseSections
+                exercises={day.exercises}
+                instructions={day.instructions}
+                media={media}
+                videos={videos}
+                onPlayVideo={(name, videoUrl) => setDemoTarget({ name, videoUrl })}
+              />
             </Card>
           )}
         </>
       )}
+      <ExerciseDemoModal target={demoTarget} onClose={() => setDemoTarget(null)} />
     </div>
   );
 }
