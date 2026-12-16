@@ -7,6 +7,7 @@ import { BookOpenText, Inbox, MessageSquare, Repeat2, Settings } from "lucide-re
 
 import { Tooltip } from "@/components/ui/Tooltip";
 import type { ProactiveActionRecord } from "@/lib/adonis/proactiveModel";
+import type { AdonisSuggestions } from "@/lib/adonis/suggestionsModel";
 import { AdonisChat } from "./chat/AdonisChat";
 import { ToolLabelsProvider } from "./chat/ToolLabelsContext";
 import type { ToolLabels } from "./chat/toolLabels";
@@ -49,6 +50,7 @@ export function AdonisView({
   initialConversationId = null,
   firstName,
   businessName,
+  suggestions,
   toolLabels,
 }: {
   tenantId: number;
@@ -64,6 +66,8 @@ export function AdonisView({
   initialConversationId?: string | null;
   firstName: string | null;
   businessName: string;
+  /** Business-tailored quick suggestions + categorised More ideas menu. */
+  suggestions?: AdonisSuggestions;
   /** Each tool's step label, from the tool definitions (TOOL_STEP_LABELS). */
   toolLabels: ToolLabels;
 }) {
@@ -177,7 +181,8 @@ export function AdonisView({
             isAdmin={isAdmin}
             firstName={firstName}
             businessName={businessName}
-            suggestions={SUGGESTIONS}
+            suggestions={suggestions?.quick ?? SUGGESTIONS}
+            suggestionGroups={suggestions?.groups ?? []}
             voiceEnabled={voiceEnabled}
             initialInput={initialInput}
             initialConversationId={targetConvId}

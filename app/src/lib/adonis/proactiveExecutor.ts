@@ -16,7 +16,12 @@ import {
   type ProactiveActionRecord,
   type ProactiveDomain,
 } from "./proactiveModel";
-import { getProactiveActionById, listProactiveActions } from "./proactiveStore";
+import {
+  checkProactiveActionStale,
+  expireStaleProactiveActions,
+  getProactiveActionById,
+  listProactiveActions,
+} from "./proactiveStore";
 
 export type ProviderDispatchFn = (
   tenantId: number,
@@ -142,6 +147,26 @@ export async function executeProactiveAction(
     }
 
     const now = opts.nowMs ?? Date.now();
+
+    // Prevent sending a duplicate/stale message if someone already replied in
+    // the Inbox, on WhatsApp, or via Meta Business Suite, or if the reply window closed.
+    const staleReason = checkProactiveActionStale(tenantId, action, now);
+    if (staleReason) {
+      getTenantDbById(tenantId)
+        .update(adonisActions)
+        .set({ status: "expired" })
+        .where(eq(adonisActions.id, actionId))
+        .run();
+      return {
+        ok: false,
+        error:
+          staleReason === "already_replied"
+            ? "Already replied to — removed from your queue."
+            : "Reply window expired — removed from your queue.",
+        action: getProactiveActionById(tenantId, actionId) ?? undefined,
+      };
+    }
+
     const hasCustomEdit =
       typeof opts.editedText === "string" &&
       opts.editedText.trim().length > 0 &&
@@ -275,6 +300,7 @@ export async function batchApproveSafeActions(
   skippedHeldCount: number;
   errors: string[];
 }> {
+  expireStaleProactiveActions(tenantId, opts.nowMs ?? Date.now());
   const waiting = listProactiveActions(tenantId, { tab: "needs_review", limit: 100 });
   const idSet = opts.ids && opts.ids.length > 0 ? new Set(opts.ids) : null;
   const targets = idSet ? waiting.filter((a) => idSet.has(a.id)) : waiting;

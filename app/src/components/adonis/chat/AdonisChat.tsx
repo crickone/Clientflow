@@ -11,6 +11,7 @@ import { uploadVideoToLibrary } from "@/lib/image/videoUploadClient";
 import { videoTypeOf } from "@/lib/image/videoUploadModel";
 import { collectCockpitPanel } from "@/lib/adonis/briefModel";
 import type { ProactiveActionRecord } from "@/lib/adonis/proactiveModel";
+import type { AdonisSuggestionGroup } from "@/lib/adonis/suggestionsModel";
 import type { TodayCounts } from "@/lib/adonis/todayModel";
 import { deriveCampaignProgress } from "@/components/messaging/campaignProgress";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -55,6 +56,7 @@ export type AdonisChatProps = {
   firstName: string | null;
   businessName: string;
   suggestions: string[];
+  suggestionGroups?: AdonisSuggestionGroup[];
   /** Server-computed (transcribeConfigured). */
   voiceEnabled: boolean;
   /** A starter for the compose box (a "Build campaign" link): fills an empty box once, starts a fresh chat, never sends itself. */
@@ -97,6 +99,7 @@ export function AdonisChat({
   firstName,
   businessName,
   suggestions,
+  suggestionGroups = [],
   voiceEnabled,
   initialInput,
   initialConversationId = null,
@@ -730,6 +733,7 @@ export function AdonisChat({
             firstName={firstName}
             businessName={businessName}
             suggestions={suggestions}
+            suggestionGroups={suggestionGroups}
             onPick={(text) => send(text)}
             disabled={busy}
             composer={composer("hero")}

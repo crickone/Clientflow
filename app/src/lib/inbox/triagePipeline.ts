@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { conversationRecords, soleOpenLinkedLead } from "@/lib/messaging/conversationOwner";
 import { conversationThread } from "@/lib/conversation";
 
@@ -32,7 +32,11 @@ import { scoreLead } from "@/lib/leadScore";
 import { onLeadReplyTriaged } from "@/lib/pipeline/stage";
 import { evaluateAutonomy } from "@/lib/adonis/autonomyPolicy";
 import { getAutonomyPolicy } from "@/lib/adonis/autonomyStore";
-import { createProactiveAction, hasActiveOrRecentDedupe } from "@/lib/adonis/proactiveStore";
+import {
+  createProactiveAction,
+  expirePendingActionsForOwner,
+  hasActiveOrRecentDedupe,
+} from "@/lib/adonis/proactiveStore";
 
 export type OwnerType = "lead" | "client";
 export type { AutoReplyDecision };
@@ -158,6 +162,11 @@ export function clearConversationDraft(
 ): void {
   // Every record of the person's conversation (a linked lead's rows count for its client).
   for (const r of conversationRecords({ type: ownerType, id: ownerId })) clearDraftOn(r.type, r.id);
+  try {
+    expirePendingActionsForOwner(getCurrentTenant().id, ownerType, ownerId);
+  } catch {
+    // Best-effort when called outside a tenant context in isolated tests.
+  }
 }
 
 function clearDraftOn(ownerType: OwnerType, ownerId: number): void {
@@ -167,7 +176,7 @@ function clearDraftOn(ownerType: OwnerType, ownerId: number): void {
       .where(
         and(
           eq(leadMessages.leadId, ownerId),
-          eq(leadMessages.autoReplyStatus, "drafted"),
+          inArray(leadMessages.autoReplyStatus, ["drafted", "held"]),
         ),
       )
       .run();
@@ -177,7 +186,7 @@ function clearDraftOn(ownerType: OwnerType, ownerId: number): void {
       .where(
         and(
           eq(clientMessages.clientId, ownerId),
-          eq(clientMessages.autoReplyStatus, "drafted"),
+          inArray(clientMessages.autoReplyStatus, ["drafted", "held"]),
         ),
       )
       .run();

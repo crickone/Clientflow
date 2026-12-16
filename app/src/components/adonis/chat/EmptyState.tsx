@@ -1,8 +1,8 @@
 "use client";
 
 import "./chat.css";
-import { useState, type ReactNode } from "react";
-import { ArrowRight, Check } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowRight, Check, ChevronDown, Search } from "lucide-react";
 import { toast } from "sonner";
 
 import { AdonisMark } from "@/components/ui/AdonisMark";
@@ -11,6 +11,7 @@ import {
   isSafeForBatchApprove,
   type ProactiveActionRecord,
 } from "@/lib/adonis/proactiveModel";
+import type { AdonisSuggestionGroup } from "@/lib/adonis/suggestionsModel";
 import type { TodayCounts } from "@/lib/adonis/todayModel";
 import { greetingFor } from "./history";
 
@@ -18,6 +19,8 @@ export type EmptyStateProps = {
   firstName: string | null;
   businessName: string;
   suggestions: string[];
+  /** Categorised business-tailored prompt groups shown in the "More ideas" dropdown. */
+  suggestionGroups?: AdonisSuggestionGroup[];
   onPick: (text: string) => void;
   disabled: boolean;
   /** The composer, rendered here (front and centre) until the first question is sent. */
@@ -50,6 +53,7 @@ export function EmptyState({
   firstName,
   businessName,
   suggestions,
+  suggestionGroups = [],
   onPick,
   disabled,
   composer,
@@ -65,11 +69,54 @@ export function EmptyState({
   now,
 }: EmptyStateProps) {
   const [approvingId, setApprovingId] = useState<number | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [activeGroup, setActiveGroup] = useState<string>("all");
+  const [query, setQuery] = useState("");
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const briefCards = !compact && today ? buildMorningBrief(today, businessName) : [];
   const visibleUrgent = !compact ? urgentActions.slice(0, 2) : [];
   const hasAttention = Boolean(
     queueCount > 0 || (today && (today.leadsWaiting > 0 || today.draftsToApprove > 0)),
   );
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [moreOpen]);
+
+  const trimmedQuery = query.trim().toLowerCase();
+  const filteredGroups = suggestionGroups
+    .filter((g) => activeGroup === "all" || g.id === activeGroup)
+    .map((g) => ({
+      ...g,
+      items: trimmedQuery
+        ? g.items.filter(
+            (item) =>
+              item.label.toLowerCase().includes(trimmedQuery) ||
+              item.prompt.toLowerCase().includes(trimmedQuery),
+          )
+        : g.items,
+    }))
+    .filter((g) => g.items.length > 0);
+
+  function pickIdea(prompt: string) {
+    setMoreOpen(false);
+    setQuery("");
+    onPick(prompt);
+  }
 
   async function quickApprove(item: ProactiveActionRecord) {
     if (!isAdmin || approvingId !== null) return;
@@ -115,13 +162,98 @@ export function EmptyState({
 
       {composer}
 
-      {suggestions.length > 0 && (
-        <div className="ax-sug">
-          {suggestions.slice(0, 4).map((s) => (
-            <button key={s} type="button" className="ax-sg" disabled={disabled} onClick={() => onPick(s)}>
-              {s}
-            </button>
-          ))}
+      {(suggestions.length > 0 || suggestionGroups.length > 0) && (
+        <div className="ax-sug-wrap" ref={menuRef}>
+          <div className="ax-sug">
+            {suggestions.slice(0, 4).map((s) => (
+              <button key={s} type="button" className="ax-sg" disabled={disabled} onClick={() => onPick(s)}>
+                {s}
+              </button>
+            ))}
+            {suggestionGroups.length > 0 && (
+              <button
+                type="button"
+                className="ax-sg ax-sg--more"
+                data-open={moreOpen ? "true" : undefined}
+                disabled={disabled}
+                aria-expanded={moreOpen}
+                aria-haspopup="menu"
+                onClick={() => setMoreOpen((v) => !v)}
+              >
+                <span>More ideas</span>
+                <ChevronDown size={13} strokeWidth={2} className="ax-sg-chev" aria-hidden />
+              </button>
+            )}
+          </div>
+
+          {moreOpen && suggestionGroups.length > 0 && (
+            <div className="ax-ideas-pop" role="menu" aria-label="More things you can ask Adonis">
+              <div className="ax-ideas-top">
+                <div className="ax-ideas-search">
+                  <Search size={13} aria-hidden />
+                  <input
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={`Search ideas for ${businessName || "your business"}...`}
+                    aria-label="Filter ideas"
+                    autoFocus
+                  />
+                </div>
+                <div className="ax-ideas-tabs" role="tablist" aria-label="Idea categories">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeGroup === "all"}
+                    className="ax-ideas-tab"
+                    data-active={activeGroup === "all" ? "true" : undefined}
+                    onClick={() => setActiveGroup("all")}
+                  >
+                    All
+                  </button>
+                  {suggestionGroups.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeGroup === g.id}
+                      className="ax-ideas-tab"
+                      data-active={activeGroup === g.id ? "true" : undefined}
+                      onClick={() => setActiveGroup(g.id)}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="ax-ideas-body">
+                {filteredGroups.length === 0 ? (
+                  <div className="ax-ideas-empty">No matching ideas — type anything in the box above.</div>
+                ) : (
+                  filteredGroups.map((g) => (
+                    <div key={g.id} className="ax-ideas-group">
+                      {activeGroup === "all" && <div className="ax-ideas-group-title">{g.label}</div>}
+                      <div className="ax-ideas-items">
+                        {g.items.map((item) => (
+                          <button
+                            key={item.label}
+                            type="button"
+                            role="menuitem"
+                            className="ax-idea-item"
+                            onClick={() => pickIdea(item.prompt)}
+                          >
+                            <span>{item.label}</span>
+                            <ArrowRight size={12} className="ax-idea-arr" aria-hidden />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

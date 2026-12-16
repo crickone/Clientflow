@@ -1,9 +1,16 @@
 import "server-only";
 
-import { and, desc, eq, gte, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, lte, ne, or, sql } from "drizzle-orm";
 
-import { getTenantDbById } from "@/lib/db/tenant";
-import { adonisActions, settings, type AdonisAction } from "@/lib/db/schema";
+import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
+import {
+  adonisActions,
+  clientMessages,
+  leadMessages,
+  settings,
+  type AdonisAction,
+} from "@/lib/db/schema";
+import { conversationRecords } from "@/lib/messaging/conversationOwner";
 import { localDateAndTime } from "./morningBriefModel";
 import {
   isProactiveDomain,
@@ -223,9 +230,189 @@ export function countProactiveOutreachToday(
   return n;
 }
 
-/** Auto-expire pending proposals whose slot/window has already passed. */
+const META_DM_REPLY_WINDOW_MS = 7 * 86_400_000;
+const INBOX_REPLY_STALE_WINDOW_MS = 14 * 86_400_000;
+const OUTREACH_DOMAINS: ProactiveDomain[] = [
+  "inbox_replies",
+  "lead_rescue",
+  "churn_recovery",
+  "slot_fill_outreach",
+];
+
+function timestampMsOf(d: Date | number | null | undefined): number {
+  if (d instanceof Date) return d.getTime();
+  return typeof d === "number" && Number.isFinite(d) ? d : 0;
+}
+
+/**
+ * Returns true if any non-failed outbound reply exists for this person (across
+ * all linked lead/client conversation records) strictly after `afterMs`.
+ */
+function hasOutboundReplyAfter(
+  tenantId: number,
+  ownerType: "lead" | "client",
+  ownerId: number,
+  afterMs: number,
+): boolean {
+  return runWithTenant(tenantId, () => {
+    const db = getTenantDbById(tenantId);
+    const records = conversationRecords({ type: ownerType, id: ownerId });
+    for (const rec of records) {
+      if (rec.type === "lead") {
+        const hit = db
+          .select({ id: leadMessages.id })
+          .from(leadMessages)
+          .where(
+            and(
+              eq(leadMessages.leadId, rec.id),
+              eq(leadMessages.direction, "outbound"),
+              or(sql`${leadMessages.status} IS NULL`, ne(leadMessages.status, "failed")),
+              sql`COALESCE(${leadMessages.sentAt}, ${leadMessages.createdAt}) > ${afterMs}`,
+            ),
+          )
+          .limit(1)
+          .get();
+        if (hit) return true;
+      } else {
+        const hit = db
+          .select({ id: clientMessages.id })
+          .from(clientMessages)
+          .where(
+            and(
+              eq(clientMessages.clientId, rec.id),
+              eq(clientMessages.direction, "outbound"),
+              or(sql`${clientMessages.status} IS NULL`, ne(clientMessages.status, "failed")),
+              sql`COALESCE(${clientMessages.sentAt}, ${clientMessages.createdAt}) > ${afterMs}`,
+            ),
+          )
+          .limit(1)
+          .get();
+        if (hit) return true;
+      }
+    }
+    return false;
+  });
+}
+
+export type StaleCheckReason = "already_replied" | "window_expired" | null;
+
+/**
+ * Checks whether an open proactive messaging action has already been superseded
+ * by a human reply (in the app, on WhatsApp, or on Meta) or its reply window has
+ * permanently expired.
+ */
+export function checkProactiveActionStale(
+  tenantId: number,
+  action: ProactiveActionRecord,
+  nowMs = Date.now(),
+): StaleCheckReason {
+  const db = getTenantDbById(tenantId);
+  const p = action.payload;
+
+  if (p.kind === "inbox_reply") {
+    const trigger =
+      p.ownerType === "lead"
+        ? db
+            .select({
+              id: leadMessages.id,
+              autoReplyStatus: leadMessages.autoReplyStatus,
+              sentAt: leadMessages.sentAt,
+              createdAt: leadMessages.createdAt,
+            })
+            .from(leadMessages)
+            .where(eq(leadMessages.id, p.messageId))
+            .get()
+        : db
+            .select({
+              id: clientMessages.id,
+              autoReplyStatus: clientMessages.autoReplyStatus,
+              sentAt: clientMessages.sentAt,
+              createdAt: clientMessages.createdAt,
+            })
+            .from(clientMessages)
+            .where(eq(clientMessages.id, p.messageId))
+            .get();
+
+    if (!trigger) return "already_replied";
+    if (
+      trigger.autoReplyStatus === "approved" ||
+      trigger.autoReplyStatus === "auto_sent"
+    ) {
+      return "already_replied";
+    }
+
+    const triggerMs = timestampMsOf(trigger.sentAt) || timestampMsOf(trigger.createdAt) || action.createdAt;
+    if (hasOutboundReplyAfter(tenantId, p.ownerType, p.ownerId, triggerMs)) {
+      return "already_replied";
+    }
+
+    const maxAgeMs =
+      p.channel === "messenger" || p.channel === "instagram"
+        ? META_DM_REPLY_WINDOW_MS
+        : INBOX_REPLY_STALE_WINDOW_MS;
+    if (triggerMs > 0 && nowMs - triggerMs > maxAgeMs) {
+      return "window_expired";
+    }
+    return null;
+  }
+
+  if (p.kind === "lead_message") {
+    if (hasOutboundReplyAfter(tenantId, "lead", p.leadId, action.createdAt)) {
+      return "already_replied";
+    }
+    return null;
+  }
+
+  if (p.kind === "client_message") {
+    if (hasOutboundReplyAfter(tenantId, "client", p.clientId, action.createdAt)) {
+      return "already_replied";
+    }
+    return null;
+  }
+
+  return null;
+}
+
+/**
+ * Immediately expire open messaging actions for a person (and all linked
+ * lead/client records) once staff send a reply in the inbox.
+ */
+export function expirePendingActionsForOwner(
+  tenantId: number,
+  ownerType: "lead" | "client",
+  ownerId: number,
+): number {
+  return runWithTenant(tenantId, () => {
+    const db = getTenantDbById(tenantId);
+    const records = conversationRecords({ type: ownerType, id: ownerId });
+    let cleared = 0;
+    for (const rec of records) {
+      const res = db
+        .update(adonisActions)
+        .set({ status: "expired" })
+        .where(
+          and(
+            eq(adonisActions.targetType, rec.type),
+            eq(adonisActions.targetId, String(rec.id)),
+            inArray(adonisActions.domain, OUTREACH_DOMAINS),
+            inArray(adonisActions.status, ["pending", "held", "failed"]),
+          ),
+        )
+        .run();
+      cleared += res.changes;
+    }
+    return cleared;
+  });
+}
+
+/**
+ * Auto-expire pending proposals whose slot/window has passed OR whose
+ * conversation has already been replied to (in app, WhatsApp phone, or Meta).
+ * Also clears stale `drafted`/`held` flags on already-replied trigger messages.
+ */
 export function expireStaleProactiveActions(tenantId: number, nowMs = Date.now()): number {
-  const res = getTenantDbById(tenantId)
+  const db = getTenantDbById(tenantId);
+  let total = db
     .update(adonisActions)
     .set({ status: "expired" })
     .where(
@@ -235,8 +422,66 @@ export function expireStaleProactiveActions(tenantId: number, nowMs = Date.now()
         lte(adonisActions.expiresAt, nowMs),
       ),
     )
-    .run();
-  return res.changes;
+    .run().changes;
+
+  const openRows = db
+    .select()
+    .from(adonisActions)
+    .where(
+      and(
+        inArray(adonisActions.status, ["pending", "held", "failed"]),
+        inArray(adonisActions.domain, OUTREACH_DOMAINS),
+      ),
+    )
+    .all();
+
+  const expireIds: number[] = [];
+  const clearLeadMsgIds: number[] = [];
+  const clearClientMsgIds: number[] = [];
+
+  for (const row of openRows) {
+    const rec = rowToProactiveRecord(row);
+    if (!rec) continue;
+    const reason = checkProactiveActionStale(tenantId, rec, nowMs);
+    if (!reason) continue;
+    expireIds.push(rec.id);
+    if (reason === "already_replied" && rec.payload.kind === "inbox_reply") {
+      if (rec.payload.ownerType === "lead") clearLeadMsgIds.push(rec.payload.messageId);
+      else clearClientMsgIds.push(rec.payload.messageId);
+    }
+  }
+
+  if (expireIds.length > 0) {
+    total += db
+      .update(adonisActions)
+      .set({ status: "expired" })
+      .where(inArray(adonisActions.id, expireIds))
+      .run().changes;
+  }
+  if (clearLeadMsgIds.length > 0) {
+    db.update(leadMessages)
+      .set({ autoReplyStatus: "approved" })
+      .where(
+        and(
+          inArray(leadMessages.id, clearLeadMsgIds),
+          inArray(leadMessages.autoReplyStatus, ["drafted", "held"]),
+        ),
+      )
+      .run();
+  }
+  if (clearClientMsgIds.length > 0) {
+    db.update(clientMessages)
+      .set({ autoReplyStatus: "approved" })
+      .where(
+        and(
+          inArray(clientMessages.id, clearClientMsgIds),
+          inArray(clientMessages.autoReplyStatus, ["drafted", "held"]),
+        ),
+      )
+      .run();
+  }
+
+  return total;
 }
 
 export type ProactiveListTab = "needs_review" | "shadow" | "executed";

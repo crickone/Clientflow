@@ -1,6 +1,7 @@
 import { getCurrentTenant } from "@/lib/db/tenant";
 import { getCurrentMembership } from "@/lib/auth";
 import { getBusinessProfile } from "@/lib/businessProfile";
+import { getAdonisSuggestionsForTenant } from "@/lib/adonis/suggestions";
 import { AdonisView, type AdonisWorkspaceTab } from "@/components/adonis/AdonisView";
 import { TOOL_STEP_LABELS } from "@/lib/assistant/tools";
 import { transcribeConfigured } from "@/lib/ai/voiceTranscribe";
@@ -51,6 +52,7 @@ export default async function AdonisPage(
   // The opening screen greets by first name and names the business.
   const firstName = membership?.user.name?.trim().split(/\s+/)[0] || null;
   const businessName = getBusinessProfile().businessName || membership?.tenant.name || "";
+  const suggestions = getAdonisSuggestionsForTenant(tenantId);
   // Voice T2: computed here (server component — process.env is safe to
   // read) and passed down as a plain boolean — AdonisView/AdonisChat are
   // client components and must never read process.env themselves.
@@ -83,6 +85,7 @@ export default async function AdonisPage(
       initialConversationId={initialConversationId}
       firstName={firstName}
       businessName={businessName}
+      suggestions={suggestions}
       toolLabels={TOOL_STEP_LABELS}
     />
   );

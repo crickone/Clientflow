@@ -10,6 +10,7 @@ import {
 import {
   countProactiveBuckets,
   dismissTrustDomain,
+  expireStaleProactiveActions,
   getDismissedTrustDomains,
   getLastProactiveScanAt,
   listActionsForTrustAndKpis,
@@ -34,6 +35,7 @@ function parseTab(raw: string | null): ProactiveListTab {
 
 function buildPayload(tenantId: number, tab: ProactiveListTab, domain: string, canAct: boolean) {
   const nowMs = Date.now();
+  expireStaleProactiveActions(tenantId, nowMs);
   const policy = getAutonomyPolicyForTenant(tenantId);
   const actions = listProactiveActions(tenantId, { tab, domain, limit: 80 });
   const counts = countProactiveBuckets(tenantId, nowMs);
