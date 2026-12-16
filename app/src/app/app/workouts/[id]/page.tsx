@@ -6,7 +6,7 @@ import { listExercises } from "@/lib/exerciseLibrary";
 import { buildExerciseMediaMap, buildExerciseVideoMap } from "@/lib/workoutPreviewMedia";
 import { WorkoutProgramDetail } from "@/components/clientapp/WorkoutProgramDetail";
 import { listSessions, openSession } from "@/lib/workoutLog";
-import { nextDayAfter } from "@/lib/trainingProgress";
+import { nextProgramDay } from "@/lib/coaching/assignmentsModel";
 
 export const dynamic = "force-dynamic";
 
@@ -39,11 +39,13 @@ export default async function ClientWorkoutProgramPage(
   let fallbackDay = 0;
   if (program.days.length > 0) {
     const start = getClientProgramStart(clientId, id);
-    const last = listSessions(clientId, 200).find(
-      (s) => s.programId === id && (s.finishedAt ?? 0) >= (start?.startUpdatedAt ?? 0),
-    );
-    const clampedStart = Math.min(Math.max(0, start?.startDayPosition ?? 0), program.days.length - 1);
-    fallbackDay = last ? nextDayAfter(last.dayPosition, program.days.length) : clampedStart;
+    fallbackDay = nextProgramDay({
+      programId: id,
+      dayCount: program.days.length,
+      startDayPosition: start?.startDayPosition ?? 0,
+      startUpdatedAt: start?.startUpdatedAt ?? null,
+      sessions: listSessions(clientId, 200),
+    });
   }
   const initialDay =
     Number.isInteger(day) && day >= 0

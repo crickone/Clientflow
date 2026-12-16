@@ -175,14 +175,16 @@ export default async function ClientProfile(
   const clientLogin = getClientLogin(id);
   const assignedNut = assignedNutrition(id);
   const availNut = availableNutrition();
-  const assignedWk = assignedWorkouts(id).map((w) => {
+  const assignedWkWithDays = assignedWorkouts(id).map((w) => {
     const prog = w.type === "detailed" ? getProgram(w.id) : null;
     const days = prog?.days ?? [];
     return {
       ...w,
+      days,
       dayOptions: days.length > 1 ? days.map((_, idx) => ({ position: idx, label: dayLabel(days, idx) })) : undefined,
     };
   });
+  const assignedWk = assignedWkWithDays.map(({ days: _days, ...rest }) => rest);
   const availWk = availableWorkouts();
   const membership = getCurrentMembership();
   const flags = getFeatureFlags();
@@ -226,13 +228,20 @@ export default async function ClientProfile(
   const scans = showScans ? listClientScans(id) : [];
   const scanProfile = showScans ? getScanProfile(id) : null;
   const clientGoal = goalTarget(id);
-  const workoutSessions = listSessions(id, 60);
+  const allWorkoutSessions = listSessions(id, 1000);
+  const workoutSessions = allWorkoutSessions.slice(0, 60);
   const openWorkout = openSession(id);
   const programPanel = programsEnabled ? programPanelData(id) : null;
   const hasProgram = programPanel !== null;
   const showWorkoutLog = assignedWk.length > 0 || workoutSessions.length > 0 || openWorkout !== null || hasProgram || programsEnabled;
   const lifts = showWorkoutLog ? liftRecords(id) : [];
-  const training = showWorkoutLog ? trainingOverview(id) : null;
+  const training = showWorkoutLog
+    ? trainingOverview(id, Date.now(), {
+        assignedPrograms: assignedWkWithDays,
+        sessions: allWorkoutSessions,
+        open: openWorkout,
+      })
+    : null;
   const mealsLogged = mealCount(id);
   const showNutrition = mealsLogged > 0 || assignedNut.length > 0 || clientGoal !== null;
   const todayKey = dateKey(Date.now());

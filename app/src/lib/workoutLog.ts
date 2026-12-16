@@ -4,7 +4,9 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne } from "drizzle-
 import { db } from "@/lib/db";
 import { workoutSessionExercises, workoutSessions, workoutSetLogs, type WorkoutSession } from "@/lib/db/schema";
 import { cleanLoad, dayLabel, type ProgramInput } from "@/lib/workoutModel";
-import { DEFAULT_REST_SECONDS, bestSet, exerciseKey, restFor, setsDone, volumeKg, type LoggedSet, type SessionExercise, type SessionView } from "@/lib/workoutLogModel";
+import { DEFAULT_REST_SECONDS, bestSet, exerciseKey, personalBests, restFor, setsDone, volumeKg, type LoggedSet, type SessionExercise, type SessionView } from "@/lib/workoutLogModel";
+import { programsOn } from "@/lib/programs/access";
+import { finishEnrolmentSession } from "@/lib/programs/enrolments";
 import { repsLabel } from "@/lib/programs/planner";
 import type { PlannedExercise } from "@/lib/programs/types";
 
@@ -452,4 +454,71 @@ export function liftProgress(clientId: number, key: string): { name: string; poi
 export function sessionSummary(s: SessionView): { volume: number; done: number; total: number; minutes: number | null } {
   const c = setsDone(s.exercises);
   return { volume: volumeKg(s.exercises), done: c.done, total: c.total, minutes: s.finishedAt ? Math.round((s.finishedAt - s.startedAt) / 60000) : null };
+}
+
+export type FinishMemberWorkoutResult =
+  | {
+      ok: true;
+      enrolmentId: number | null;
+      bests: { name: string; weightKg: number; reps: number }[];
+      program: { reasons: string[]; finished: boolean } | null;
+    }
+  | { ok: false; enrolmentId: number | null; error: string };
+
+/**
+ * Complete a member's workout session in one call: save final sets, compare
+ * against prior exercise history, mark finished, advance any active program
+ * enrolment, and return new personal bests.
+ */
+export function finishMemberWorkout(
+  tenantId: number,
+  clientId: number,
+  sessionId: number,
+  exercises: Array<{ id: number; sets: LoggedSet[] }>,
+): FinishMemberWorkoutResult {
+  if (!saveSessionSets(clientId, sessionId, exercises)) {
+    return { ok: false, enrolmentId: null, error: "Workout not found." };
+  }
+  const session = getSession(clientId, sessionId);
+  if (!session) {
+    return { ok: false, enrolmentId: null, error: "Workout not found." };
+  }
+  const { best } = exerciseHistory(clientId, session.exercises.map((e) => e.exerciseKey), session.id);
+  finishSession(clientId, session.id);
+
+  let program: { reasons: string[]; finished: boolean } | null = null;
+  if (session.enrolmentId && programsOn(tenantId)) {
+    try {
+      program = finishEnrolmentSession(clientId, session.id);
+    } catch (err) {
+      console.error("[programs] finishing a program session failed:", err);
+      return {
+        ok: false,
+        enrolmentId: session.enrolmentId,
+        error: "Your workout is saved, but your program could not move on. Try finishing again in a moment.",
+      };
+    }
+  }
+  return {
+    ok: true,
+    enrolmentId: session.enrolmentId ?? null,
+    bests: personalBests(session.exercises, best),
+    program,
+  };
+}
+
+/** Recent exercises a member logged, deduplicated by exerciseKey for quick-add search. */
+export function recentMemberExercises(
+  clientId: number,
+  limit = 25,
+): Array<{ exerciseId: number | null; name: string; detail: string | null }> {
+  const seen = new Map<string, { exerciseId: number | null; name: string; detail: string | null }>();
+  for (const s of listSessions(clientId, 15)) {
+    for (const e of s.exercises) {
+      if (e.section !== "workout" || seen.has(e.exerciseKey)) continue;
+      const id = e.exerciseKey.startsWith("lib:") ? Number(e.exerciseKey.slice(4)) : null;
+      seen.set(e.exerciseKey, { exerciseId: id, name: e.name, detail: "Done before" });
+    }
+  }
+  return [...seen.values()].slice(0, limit);
 }

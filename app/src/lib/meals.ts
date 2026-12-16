@@ -85,6 +85,58 @@ export function logMeal(
   return withItems(row);
 }
 
+/** Log a meal from an assigned nutrition plan (preserving food breakdown when present). */
+export function logPlannedMeal(
+  clientId: number,
+  input: {
+    name: string;
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+    items?: MealItem[];
+    planTitle?: string;
+    loggedAt?: number;
+  },
+): MealRow {
+  const items = input.items ?? [];
+  if (items.length > 0) {
+    return logMeal(clientId, {
+      reading: {
+        kind: "meal",
+        name: input.name,
+        items: items.map((i) => ({
+          ...i,
+          calories: Math.round(i.calories),
+          protein: Math.round(i.protein),
+          carbs: Math.round(i.carbs),
+          fat: Math.round(i.fat),
+        })),
+        calories: Math.round(input.calories),
+        protein: Math.round(input.protein),
+        carbs: Math.round(input.carbs),
+        fat: Math.round(input.fat),
+        serving: null,
+        confidence: "high",
+        notes: input.planTitle ? `From plan: ${input.planTitle}` : "From your nutrition plan",
+      },
+      servings: 1,
+      photo: null,
+      loggedAt: input.loggedAt,
+    });
+  }
+  return logMeal(clientId, {
+    manual: {
+      name: input.name,
+      calories: Math.round(input.calories),
+      protein: Math.round(input.protein),
+      carbs: Math.round(input.carbs),
+      fat: Math.round(input.fat),
+    },
+    loggedAt: input.loggedAt,
+  });
+}
+
 export function updateMeal(clientId: number, id: number, patch: { name: string } & MealTotals): boolean {
   return (
     db

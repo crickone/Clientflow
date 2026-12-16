@@ -5,12 +5,12 @@ import { z } from "zod";
 
 import { getCurrentMembership, requireAdmin, requireUser } from "@/lib/auth";
 import {
-  assignNutritionPlan,
-  assignWorkoutProgram,
-  setClientProgramStartPosition,
-  unassignNutritionPlan,
-  unassignWorkoutProgram,
-} from "@/lib/clientApp";
+  assignClientNutritionPlan,
+  assignClientWorkoutProgram,
+  setClientWorkoutStartPosition,
+  unassignClientNutritionPlan,
+  unassignClientWorkoutProgram,
+} from "@/lib/coaching/assignments";
 import {
   bulkInviteClients,
   enableClientLogin,
@@ -20,7 +20,6 @@ import {
   setClientLoginActive,
   type LoginResult,
 } from "@/lib/clientapp/identity";
-import { fireTrigger } from "@/lib/automations";
 
 const id = z.coerce.number().int().positive();
 
@@ -95,8 +94,7 @@ export async function assignNutritionAction(clientId: number, planId: number) {
   const c = id.safeParse(clientId);
   const pl = id.safeParse(planId);
   if (!c.success || !pl.success) return;
-  assignNutritionPlan(c.data, pl.data);
-  await fireTrigger("nutrition_plan_added", c.data);
+  await assignClientNutritionPlan(c.data, pl.data);
   revalidatePath(`/clients/${c.data}`);
 }
 
@@ -105,7 +103,7 @@ export async function unassignNutritionAction(clientId: number, planId: number) 
   const c = id.safeParse(clientId);
   const pl = id.safeParse(planId);
   if (!c.success || !pl.success) return;
-  unassignNutritionPlan(c.data, pl.data);
+  unassignClientNutritionPlan(c.data, pl.data);
   revalidatePath(`/clients/${c.data}`);
 }
 
@@ -114,8 +112,7 @@ export async function assignWorkoutAction(clientId: number, programId: number) {
   const c = id.safeParse(clientId);
   const pr = id.safeParse(programId);
   if (!c.success || !pr.success) return;
-  assignWorkoutProgram(c.data, pr.data);
-  await fireTrigger("workout_plan_added", c.data);
+  await assignClientWorkoutProgram(c.data, pr.data);
   revalidatePath(`/clients/${c.data}`);
 }
 
@@ -124,7 +121,7 @@ export async function unassignWorkoutAction(clientId: number, programId: number)
   const c = id.safeParse(clientId);
   const pr = id.safeParse(programId);
   if (!c.success || !pr.success) return;
-  unassignWorkoutProgram(c.data, pr.data);
+  unassignClientWorkoutProgram(c.data, pr.data);
   revalidatePath(`/clients/${c.data}`);
 }
 
@@ -138,7 +135,7 @@ export async function setWorkoutStartPositionAction(
   const pr = id.safeParse(programId);
   const pos = z.coerce.number().int().min(0).max(999).safeParse(startDayPosition);
   if (!c.success || !pr.success || !pos.success) return { ok: false };
-  const ok = setClientProgramStartPosition(c.data, pr.data, pos.data);
+  const res = setClientWorkoutStartPosition(c.data, pr.data, { dayPosition: pos.data });
   revalidatePath(`/clients/${c.data}`);
-  return { ok };
+  return { ok: res.ok };
 }

@@ -5,14 +5,14 @@ import { db } from "@/lib/db";
 import { trainingPlans } from "@/lib/db/schema";
 import { assignedWorkoutPrograms } from "@/lib/clientApp";
 import { getProgram } from "@/lib/workout";
-import { dayLabel, programShape } from "@/lib/workoutModel";
+import { dayLabel, programShape, type WorkoutDayInput } from "@/lib/workoutModel";
+import { nextProgramDay } from "@/lib/coaching/assignmentsModel";
 import { listSessions, openSession } from "@/lib/workoutLog";
 import { bestSet, setsDone, volumeKg, type SessionView } from "@/lib/workoutLogModel";
 import {
   dateKey,
   liftChange,
   mondayOf,
-  nextDayAfter,
   parseWeekdays,
   planWeek,
   strengthCurve,
@@ -101,11 +101,35 @@ function liftSummaries(sessions: SessionView[]): { lifts: LiftSummary[]; latestB
   return { lifts, latestBest };
 }
 
-export function trainingOverview(clientId: number, now = Date.now()): TrainingOverview {
-  const programs = assignedWorkoutPrograms(clientId)
+export interface TrainingOverviewPrefetched {
+  assignedPrograms?: Array<{
+    id: number;
+    title: string;
+    type: string;
+    startDayPosition: number;
+    startUpdatedAt: number | null;
+    days: WorkoutDayInput[];
+  }>;
+  sessions?: SessionView[];
+  open?: SessionView | null;
+}
+
+export function trainingOverview(
+  clientId: number,
+  now = Date.now(),
+  prefetched: TrainingOverviewPrefetched = {},
+): TrainingOverview {
+  const assignedSource =
+    prefetched.assignedPrograms ??
+    assignedWorkoutPrograms(clientId).map((p) => ({
+      ...p,
+      days: p.type === "detailed" ? (getProgram(p.id)?.days ?? []) : [],
+    }));
+
+  const programs = assignedSource
     .filter((p) => p.type === "detailed")
     .map((p) => {
-      const days = getProgram(p.id)?.days ?? [];
+      const days = p.days;
       const shape = programShape(days);
       return {
         id: p.id,
@@ -119,17 +143,19 @@ export function trainingOverview(clientId: number, now = Date.now()): TrainingOv
     })
     .filter((p) => p.dayNames.length > 0);
 
-  const sessions = listSessions(clientId, 1000);
+  const sessions = prefetched.sessions ?? listSessions(clientId, 1000);
   const planRow = getTrainingPlanRow(clientId);
   const program = programs.find((p) => p.id === planRow.programId) ?? programs[0] ?? null;
 
   let next: NextWorkout | null = null;
   if (program) {
-    const last = sessions.find(
-      (s) => s.programId === program.id && (s.finishedAt ?? 0) >= (program.startUpdatedAt ?? 0),
-    );
-    const clampedStart = Math.min(Math.max(0, program.startDayPosition), program.dayNames.length - 1);
-    const pos = last ? nextDayAfter(last.dayPosition, program.dayNames.length) : clampedStart;
+    const pos = nextProgramDay({
+      programId: program.id,
+      dayCount: program.dayNames.length,
+      startDayPosition: program.startDayPosition,
+      startUpdatedAt: program.startUpdatedAt,
+      sessions,
+    });
     next = { programId: program.id, programTitle: program.title, dayPosition: pos, dayName: program.dayNames[pos] };
   }
 
@@ -156,7 +182,7 @@ export function trainingOverview(clientId: number, now = Date.now()): TrainingOv
   });
   const weeks = weeklyTotals(stats, 12, now);
   const { lifts, latestBest } = liftSummaries(sessions);
-  const openRow = openSession(clientId);
+  const openRow = prefetched.open !== undefined ? prefetched.open : openSession(clientId);
   const openCount = openRow ? setsDone(openRow.exercises) : null;
   const lastSession = sessions[0];
 

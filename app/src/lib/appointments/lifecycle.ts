@@ -1,18 +1,23 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { appointments, payments, type Appointment } from "@/lib/db/schema";
-import { recordBookingCancelled } from "@/lib/money/record";
+import { appointments, payments, type Appointment, type Receipt } from "@/lib/db/schema";
+import { recordBookingCancelled, recordMoney, type ReceivedMethod } from "@/lib/money/record";
 import { onAppointmentStatus } from "@/lib/pipeline/stage";
 import { logActivity } from "@/lib/queries";
-import { currentTenantIdOrNull, receiptsForCompletedAppointment } from "@/lib/receipts/email";
+import { currentTenantIdOrNull, receiptsForCompletedAppointment, type ReceiptSender } from "@/lib/receipts/email";
 import { check } from "@/lib/scheduling/bookingRules";
 import { dayPlan } from "@/lib/scheduling/bookingRulesRepo";
 import { appointmentStatusDates } from "@/lib/statusDates";
 import type { BookingStatus } from "./book";
 import { completeAppointment, revertCompletedAppointmentTo } from "./complete";
+import {
+  depositStatusOf,
+  isDirectAppointmentPayment,
+  type DepositStatus,
+} from "./depositBalance";
 import { sendAppointmentConfirmation } from "./notifications";
 
 /**
@@ -298,4 +303,163 @@ export function deleteAppointment(appointmentId: number): { deleted: boolean; cl
     .run();
   db.delete(appointments).where(eq(appointments.id, appointmentId)).run();
   return { deleted: true, clientId: prev.clientId };
+}
+
+/**
+ * Direct payment totals per appointment (excluding package purchases and
+ * package redemptions). One canonical read shared across Diary, Detail,
+ * Overview, Notifications, and balance settlement.
+ */
+export function paidByAppointmentIds(appointmentIds: number[]): Map<number, number> {
+  const totals = new Map<number, number>();
+  if (appointmentIds.length === 0) return totals;
+  const rows = db
+    .select({
+      appointmentId: payments.appointmentId,
+      amountEur: payments.amountEur,
+      paymentMethod: payments.paymentMethod,
+      packageId: payments.packageId,
+    })
+    .from(payments)
+    .where(inArray(payments.appointmentId, appointmentIds))
+    .all();
+
+  for (const row of rows) {
+    if (row.appointmentId == null) continue;
+    if (!isDirectAppointmentPayment(row)) continue;
+    const next = Math.round(((totals.get(row.appointmentId) ?? 0) + (Number(row.amountEur) || 0)) * 100) / 100;
+    totals.set(row.appointmentId, next);
+  }
+  return totals;
+}
+
+/** Batch deposit standing for a list of appointments. */
+export function depositStatusByAppointment(
+  appts: Array<{ id: number; status?: string | null; totalPriceEur: number }>,
+): Map<number, DepositStatus> {
+  const paidMap = paidByAppointmentIds(appts.map((a) => a.id));
+  const out = new Map<number, DepositStatus>();
+  for (const a of appts) {
+    out.set(
+      a.id,
+      depositStatusOf({
+        status: a.status,
+        totalPriceEur: a.totalPriceEur,
+        paidEur: paidMap.get(a.id) ?? 0,
+      }),
+    );
+  }
+  return out;
+}
+
+/** Deposit standing for a single appointment. */
+export function appointmentDepositStatus(appt: {
+  id: number;
+  status?: string | null;
+  totalPriceEur: number;
+}): DepositStatus {
+  const paidMap = paidByAppointmentIds([appt.id]);
+  return depositStatusOf({
+    status: appt.status,
+    totalPriceEur: appt.totalPriceEur,
+    paidEur: paidMap.get(appt.id) ?? 0,
+  });
+}
+
+export interface CollectAppointmentBalanceInput {
+  appointmentId: number;
+  amountEur: number;
+  paymentMethod: ReceivedMethod;
+  notes?: string;
+}
+
+export type CollectAppointmentBalanceResult =
+  | {
+      ok: true;
+      paidEur: number;
+      balanceDueEur: number;
+      fullyPaid: boolean;
+      receipts: Receipt[];
+      emailing: Promise<number>;
+    }
+  | { ok: false; error: string; status: number };
+
+/**
+ * Collect a partial or full remaining balance on an existing appointment
+ * through Appointment lifecycle + Money recording. Emails the payment receipt
+ * automatically when the appointment is already completed or settled in full.
+ */
+export async function collectAppointmentBalance(
+  input: CollectAppointmentBalanceInput,
+  opts: { sendReceipt?: ReceiptSender } = {},
+): Promise<CollectAppointmentBalanceResult> {
+  const amountEur = Math.round(Number(input.amountEur) * 100) / 100;
+  if (!Number.isFinite(amountEur) || amountEur <= 0) {
+    return { ok: false, error: "Enter a valid balance amount and payment method.", status: 400 };
+  }
+
+  const appt = db
+    .select()
+    .from(appointments)
+    .where(eq(appointments.id, input.appointmentId))
+    .get();
+  if (!appt) {
+    return { ok: false, error: "Appointment not found.", status: 404 };
+  }
+  if (appt.status === "cancelled") {
+    return { ok: false, error: "Cannot collect balance on a cancelled appointment.", status: 400 };
+  }
+
+  const before = appointmentDepositStatus(appt);
+  const after = depositStatusOf({
+    status: appt.status,
+    totalPriceEur: appt.totalPriceEur,
+    paidEur: before.paidEur + amountEur,
+  });
+  const fullyPaid = after.balanceDueEur <= 0.005;
+
+  const note =
+    input.notes?.trim() ||
+    (fullyPaid
+      ? "Balance settled in full"
+      : `Partial payment — €${after.balanceDueEur.toFixed(2)} remaining`);
+
+  const recorded = await recordMoney(
+    {
+      kind: "booking",
+      clientId: appt.clientId,
+      appointmentId: appt.id,
+      emailReceipt: appt.status === "completed" || fullyPaid,
+      payment: {
+        amountEur,
+        method: input.paymentMethod,
+        packageId: null,
+        notes: note,
+      },
+    },
+    { send: opts.sendReceipt },
+  );
+  if (!recorded.ok) {
+    return { ok: false, error: recorded.error, status: 400 };
+  }
+
+  db.update(appointments)
+    .set({ updatedAt: new Date() })
+    .where(eq(appointments.id, appt.id))
+    .run();
+
+  await logActivity(
+    "appointment.payment",
+    `Collected €${amountEur.toFixed(2)} (${input.paymentMethod}) on appointment #${appt.id}${fullyPaid ? " — settled in full" : ""}`,
+    { appointmentId: appt.id, clientId: appt.clientId, amountEur, fullyPaid },
+  );
+
+  return {
+    ok: true,
+    paidEur: after.paidEur,
+    balanceDueEur: after.balanceDueEur,
+    fullyPaid,
+    receipts: recorded.receipts,
+    emailing: recorded.emailing,
+  };
 }

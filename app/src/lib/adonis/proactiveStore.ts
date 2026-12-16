@@ -11,6 +11,8 @@ import {
   type AdonisAction,
 } from "@/lib/db/schema";
 import { conversationRecords } from "@/lib/messaging/conversationOwner";
+import { conversationThread } from "@/lib/conversation";
+import { dmLabel, dmSendRefusal, humanAgentApproved, replyWindow } from "@/lib/social/dm";
 import { localDateAndTime } from "./morningBriefModel";
 import {
   isProactiveDomain,
@@ -230,7 +232,6 @@ export function countProactiveOutreachToday(
   return n;
 }
 
-const META_DM_REPLY_WINDOW_MS = 7 * 86_400_000;
 const INBOX_REPLY_STALE_WINDOW_MS = 14 * 86_400_000;
 const OUTREACH_DOMAINS: ProactiveDomain[] = [
   "inbox_replies",
@@ -245,8 +246,35 @@ function timestampMsOf(d: Date | number | null | undefined): number {
 }
 
 /**
- * Returns true if any non-failed outbound reply exists for this person (across
- * all linked lead/client conversation records) strictly after `afterMs`.
+ * Single write helper for resolving an inbound message's `autoReplyStatus`
+ * once a reply has been sent or detected. Keeps `proactiveStore` and
+ * `proactiveExecutor` on one consistent rule.
+ */
+export function resolveMessageDraftStatus(
+  tenantId: number,
+  ownerType: "lead" | "client",
+  messageId: number,
+  status: "approved" | "auto_sent",
+  opts: { onlyPending?: boolean } = {},
+): void {
+  const db = getTenantDbById(tenantId);
+  if (ownerType === "lead") {
+    const cond = opts.onlyPending
+      ? and(eq(leadMessages.id, messageId), inArray(leadMessages.autoReplyStatus, ["drafted", "held"]))
+      : eq(leadMessages.id, messageId);
+    db.update(leadMessages).set({ autoReplyStatus: status }).where(cond).run();
+  } else {
+    const cond = opts.onlyPending
+      ? and(eq(clientMessages.id, messageId), inArray(clientMessages.autoReplyStatus, ["drafted", "held"]))
+      : eq(clientMessages.id, messageId);
+    db.update(clientMessages).set({ autoReplyStatus: status }).where(cond).run();
+  }
+}
+
+/**
+ * Returns true if any REAL non-failed outbound reply exists in this person's
+ * unified Conversation (excluding unsent AI drafts, staff notes, manual/system
+ * rows, and spanning linked lead+client records) strictly after `afterMs`.
  */
 function hasOutboundReplyAfter(
   tenantId: number,
@@ -255,40 +283,13 @@ function hasOutboundReplyAfter(
   afterMs: number,
 ): boolean {
   return runWithTenant(tenantId, () => {
-    const db = getTenantDbById(tenantId);
-    const records = conversationRecords({ type: ownerType, id: ownerId });
-    for (const rec of records) {
-      if (rec.type === "lead") {
-        const hit = db
-          .select({ id: leadMessages.id })
-          .from(leadMessages)
-          .where(
-            and(
-              eq(leadMessages.leadId, rec.id),
-              eq(leadMessages.direction, "outbound"),
-              or(sql`${leadMessages.status} IS NULL`, ne(leadMessages.status, "failed")),
-              sql`COALESCE(${leadMessages.sentAt}, ${leadMessages.createdAt}) > ${afterMs}`,
-            ),
-          )
-          .limit(1)
-          .get();
-        if (hit) return true;
-      } else {
-        const hit = db
-          .select({ id: clientMessages.id })
-          .from(clientMessages)
-          .where(
-            and(
-              eq(clientMessages.clientId, rec.id),
-              eq(clientMessages.direction, "outbound"),
-              or(sql`${clientMessages.status} IS NULL`, ne(clientMessages.status, "failed")),
-              sql`COALESCE(${clientMessages.sentAt}, ${clientMessages.createdAt}) > ${afterMs}`,
-            ),
-          )
-          .limit(1)
-          .get();
-        if (hit) return true;
-      }
+    const thread = conversationThread({ type: ownerType, id: ownerId });
+    for (const msg of thread) {
+      if (!msg.real) continue;
+      if (msg.direction !== "outbound") continue;
+      if (msg.status === "failed") continue;
+      const msgMs = timestampMsOf(msg.sentAt) || timestampMsOf(msg.createdAt);
+      if (msgMs > afterMs) return true;
     }
     return false;
   });
@@ -298,8 +299,8 @@ export type StaleCheckReason = "already_replied" | "window_expired" | null;
 
 /**
  * Checks whether an open proactive messaging action has already been superseded
- * by a human reply (in the app, on WhatsApp, or on Meta) or its reply window has
- * permanently expired.
+ * by a real human reply in the person's Conversation or whether its delivery
+ * window (including Meta's 24h / human-agent DM window) has closed.
  */
 export function checkProactiveActionStale(
   tenantId: number,
@@ -346,11 +347,15 @@ export function checkProactiveActionStale(
       return "already_replied";
     }
 
-    const maxAgeMs =
-      p.channel === "messenger" || p.channel === "instagram"
-        ? META_DM_REPLY_WINDOW_MS
-        : INBOX_REPLY_STALE_WINDOW_MS;
-    if (triggerMs > 0 && nowMs - triggerMs > maxAgeMs) {
+    if (p.channel === "messenger" || p.channel === "instagram") {
+      const win = replyWindow(triggerMs || null, nowMs);
+      const refusal = dmSendRefusal(win, {
+        label: dmLabel(p.channel),
+        aiGenerated: false,
+        humanAgentApproved: humanAgentApproved(),
+      });
+      if (refusal !== null) return "window_expired";
+    } else if (triggerMs > 0 && nowMs - triggerMs > INBOX_REPLY_STALE_WINDOW_MS) {
       return "window_expired";
     }
     return null;
@@ -460,27 +465,11 @@ export function expireStaleProactiveActions(tenantId: number, nowMs = Date.now()
       .where(inArray(adonisActions.id, expireIds))
       .run().changes;
   }
-  if (clearLeadMsgIds.length > 0) {
-    db.update(leadMessages)
-      .set({ autoReplyStatus: "approved" })
-      .where(
-        and(
-          inArray(leadMessages.id, clearLeadMsgIds),
-          inArray(leadMessages.autoReplyStatus, ["drafted", "held"]),
-        ),
-      )
-      .run();
+  for (const id of clearLeadMsgIds) {
+    resolveMessageDraftStatus(tenantId, "lead", id, "approved", { onlyPending: true });
   }
-  if (clearClientMsgIds.length > 0) {
-    db.update(clientMessages)
-      .set({ autoReplyStatus: "approved" })
-      .where(
-        and(
-          inArray(clientMessages.id, clearClientMsgIds),
-          inArray(clientMessages.autoReplyStatus, ["drafted", "held"]),
-        ),
-      )
-      .run();
+  for (const id of clearClientMsgIds) {
+    resolveMessageDraftStatus(tenantId, "client", id, "approved", { onlyPending: true });
   }
 
   return total;

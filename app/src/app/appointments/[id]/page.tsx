@@ -17,7 +17,7 @@ import { StatusActions } from "@/components/appointments/StatusActions";
 import { RescheduleDialog } from "@/components/appointments/RescheduleDialog";
 import { AppointmentNotesCard } from "@/components/appointments/AppointmentNotesCard";
 import { CollectBalanceButton } from "@/components/appointments/CollectBalanceButton";
-import { compactEur, depositStatusOf } from "@/lib/appointments/depositBalance";
+import { compactEur, depositStatusOf, sumDirectAppointmentPayments } from "@/lib/appointments/depositBalance";
 import {
   appointmentDurationMinutes,
   parseAppointmentTherapyIds,
@@ -97,10 +97,7 @@ export default async function AppointmentDetail(props: {
     .all()
     .map((p) => ({ ...p, redemption: describeRedemption(getCurrentTenantDb(), p) }));
 
-  const paidEur =
-    Math.round(
-      apptPayments.reduce((sum, p) => sum + (Number(p.amountEur) || 0), 0) * 100,
-    ) / 100;
+  const paidEur = sumDirectAppointmentPayments(apptPayments);
   const deposit = depositStatusOf({
     status: appt.status,
     totalPriceEur: appt.totalPriceEur,

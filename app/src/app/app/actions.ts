@@ -26,28 +26,24 @@ import {
   addSessionExercise,
   deleteSession,
   exerciseHistory,
-  finishSession,
-  getSession,
-  listSessions,
+  finishMemberWorkout,
+  recentMemberExercises,
   removeSessionExercise,
   saveSessionSets,
   startFreeSession,
   startSession,
   type StartResult,
 } from "@/lib/workoutLog";
-import { finishEnrolmentSession } from "@/lib/programs/enrolments";
-import { programsOn } from "@/lib/programs/access";
 import { listExercises } from "@/lib/exerciseLibrary";
 import { searchExercises } from "@/lib/workoutGroupsModel";
 import { setTrainingPlan } from "@/lib/trainingOverview";
 import { PROGRAM_LIMITS } from "@/lib/workoutModel";
-import { addMealItems, deleteMeal, getMeal, getMealName, logMeal, removeMealItem, setMealServings, splitMealItem, updateMeal, updateMealItem } from "@/lib/meals";
+import { addMealItems, deleteMeal, getMeal, getMealName, logMeal, logPlannedMeal, removeMealItem, setMealServings, splitMealItem, updateMeal, updateMealItem } from "@/lib/meals";
 import { cleanItemEdit, loggedAtFor } from "@/lib/mealsModel";
 import { dateKey } from "@/lib/trainingProgress";
 import { priceItems, splitItem } from "@/lib/ai/priceItem";
 import { AiCapError } from "@/lib/ai/usage";
 import type { LoggedSet, SessionExercise } from "@/lib/workoutLogModel";
-import { personalBests } from "@/lib/workoutLogModel";
 
 export type BookResult = { ok: true } | { ok: false; error: string };
 
@@ -273,36 +269,16 @@ export type FinishResult =
   | { ok: false; error: string };
 
 export async function finishWorkoutAction(sessionId: number, exercises: unknown): Promise<FinishResult> {
-  const current = requireClient();
-  const { clientId } = current;
+  const { clientId, tenantId } = requireClient();
   const id = idSchema.safeParse(sessionId);
   const ex = exercisesSchema.safeParse(exercises);
   if (!id.success || !ex.success) return { ok: false, error: "Couldn't save this workout." };
-  if (!saveSessionSets(clientId, id.data, ex.data)) return { ok: false, error: "Workout not found." };
-  const session = getSession(clientId, id.data);
-  if (!session) return { ok: false, error: "Workout not found." };
-  const { best } = exerciseHistory(clientId, session.exercises.map((e) => e.exerciseKey), session.id);
-  finishSession(clientId, session.id);
-  // The program moves on once per session: finishEnrolmentSession is idempotent and returns null when
-  // already counted, so a retry after a failure is safe and a later re-save changes nothing.
-  let program: { reasons: string[]; finished: boolean } | null = null;
-  let programError: string | null = null;
-  // Any program session runs through the store while the module is on, whatever the member's
-  // training mode now: a member switched to coach mid-workout has a paused enrolment, and the
-  // store's paused branch records that the session did not move it on.
-  if (session.enrolmentId && programsOn(current.tenantId)) {
-    try {
-      program = finishEnrolmentSession(clientId, session.id);
-    } catch (err) {
-      console.error("[programs] finishing a program session failed:", err);
-      programError = "Your workout is saved, but your program could not move on. Try finishing again in a moment.";
-    }
-  }
+  const res = finishMemberWorkout(tenantId, clientId, id.data, ex.data);
   revalidatePath("/app/workouts");
   revalidatePath("/app");
-  if (session.enrolmentId) revalidatePath("/app/programs/mine");
-  if (programError) return { ok: false, error: programError };
-  return { ok: true, bests: personalBests(session.exercises, best), program };
+  if (res.enrolmentId) revalidatePath("/app/programs/mine");
+  if (!res.ok) return { ok: false, error: res.error };
+  return { ok: true, bests: res.bests, program: res.program };
 }
 
 export async function discardWorkoutAction(sessionId: number): Promise<{ ok: boolean }> {
@@ -335,17 +311,7 @@ export interface ExerciseHit {
 export async function searchExercisesAction(query: string): Promise<ExerciseHit[]> {
   const { clientId } = requireClient();
   const q = String(query ?? "").trim().toLowerCase().slice(0, 60);
-  if (!q) {
-    const seen = new Map<string, ExerciseHit>();
-    for (const s of listSessions(clientId, 15)) {
-      for (const e of s.exercises) {
-        if (e.section !== "workout" || seen.has(e.exerciseKey)) continue;
-        const id = e.exerciseKey.startsWith("lib:") ? Number(e.exerciseKey.slice(4)) : null;
-        seen.set(e.exerciseKey, { exerciseId: id, name: e.name, detail: "Done before" });
-      }
-    }
-    return [...seen.values()].slice(0, 25);
-  }
+  if (!q) return recentMemberExercises(clientId, 25);
   return searchExercises(listExercises(), q, 25).map((e) => ({ exerciseId: e.id, name: e.name, detail: e.muscleGroups.slice(0, 3).join(", ") || e.category }));
 }
 
@@ -435,44 +401,7 @@ export async function logPlannedMealAction(input: unknown, day?: string): Promis
   const p = plannedMealSchema.safeParse(input);
   if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "Couldn't log that meal." };
   const now = Date.now();
-  const loggedAt = loggedAtFor(day, now, dateKey(now));
-  const { name, calories, protein, carbs, fat, items, planTitle } = p.data;
-  if (items.length > 0) {
-    logMeal(clientId, {
-      reading: {
-        kind: "meal",
-        name,
-        items: items.map((i) => ({
-          ...i,
-          calories: Math.round(i.calories),
-          protein: Math.round(i.protein),
-          carbs: Math.round(i.carbs),
-          fat: Math.round(i.fat),
-        })),
-        calories: Math.round(calories),
-        protein: Math.round(protein),
-        carbs: Math.round(carbs),
-        fat: Math.round(fat),
-        serving: null,
-        confidence: "high",
-        notes: planTitle ? `From plan: ${planTitle}` : "From your nutrition plan",
-      },
-      servings: 1,
-      photo: null,
-      loggedAt,
-    });
-  } else {
-    logMeal(clientId, {
-      manual: {
-        name,
-        calories: Math.round(calories),
-        protein: Math.round(protein),
-        carbs: Math.round(carbs),
-        fat: Math.round(fat),
-      },
-      loggedAt,
-    });
-  }
+  logPlannedMeal(clientId, { ...p.data, loggedAt: loggedAtFor(day, now, dateKey(now)) });
   revalidatePath("/app/nutrition");
   revalidatePath("/app");
   return { ok: true };

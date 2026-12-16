@@ -9,12 +9,21 @@ import { eq } from "drizzle-orm";
 type Loader = (request: string, ...rest: unknown[]) => unknown;
 const mod = Module as unknown as { _load: Loader };
 const realLoad = mod._load;
+let receiptEmailCalls = 0;
+let stubTenantId: number | null = null;
 mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
   if (request === "react") return { cache: (fn: unknown) => fn };
   if (request === "next/cache") return { revalidatePath: () => {} };
   if (request === "@/lib/automations") return { fireTrigger: async () => {} };
   if (request === "@/lib/receipts/email") {
-    return { currentTenantIdOrNull: () => null, receiptsForCompletedAppointment: async () => {} };
+    return {
+      currentTenantIdOrNull: () => stubTenantId,
+      receiptsForCompletedAppointment: async () => {},
+      emailReceiptsAutomatically: async () => {
+        receiptEmailCalls++;
+        return 1;
+      },
+    };
   }
   return realLoad.call(this, request, ...rest);
 };
@@ -26,6 +35,8 @@ const { runWithTenant } = req("../db/tenant");
 const schema = req("../db/schema");
 const { bookAppointment } = req("./book") as typeof import("./book");
 const {
+  appointmentDepositStatus,
+  collectAppointmentBalance,
   deleteAppointment,
   rescheduleAppointment,
   transitionAppointmentStatus,
@@ -234,6 +245,67 @@ async function main() {
 
       const badMove = await rescheduleAppointment({ appointmentId: pkgBook.id, date: date2, startTime: "15:00" });
       assert.equal(badMove.ok, false, "cannot reschedule cancelled appointment");
+
+      // 8. Deposit standing excludes package sales & redemptions; collectAppointmentBalance settles and emails receipt
+      stubTenantId = tid;
+      const depBook = await bookAppointment({
+        clientId: client.id,
+        date: date2,
+        startTime: "16:00",
+        durationMinutes: 30,
+        therapyIds: [therapy.id],
+        totalPriceEur: 80,
+        paymentMethod: "deposit",
+        depositAmountEur: 30,
+        depositMethod: "card",
+      });
+      assert.equal(depBook.ok, true);
+      if (!depBook.ok) throw new Error("expected ok");
+
+      // Attach a package-sale row (packageId != null) to prove deposit standing excludes it
+      db.insert(schema.payments)
+        .values({
+          clientId: client.id,
+          appointmentId: depBook.id,
+          packageId: pkg.id,
+          amountEur: 350,
+          paymentMethod: "card",
+          notes: "Package signup at booking",
+        })
+        .run();
+
+      const depStanding = appointmentDepositStatus({ id: depBook.id, status: "scheduled", totalPriceEur: 80 });
+      assert.equal(depStanding.isPartial, true);
+      assert.equal(depStanding.paidEur, 30, "package sale payment must not distort appointment deposit standing");
+      assert.equal(depStanding.balanceDueEur, 50);
+
+      // Mark completed first, then collect remaining €50 -> must settle in full AND email receipt
+      await transitionAppointmentStatus({ appointmentId: depBook.id, status: "completed" });
+      const prevEmailCalls = receiptEmailCalls;
+      const settled = await collectAppointmentBalance({
+        appointmentId: depBook.id,
+        amountEur: 50,
+        paymentMethod: "cash",
+      });
+      assert.equal(settled.ok, true);
+      if (!settled.ok) throw new Error("expected ok");
+      await settled.emailing;
+      assert.equal(settled.paidEur, 80);
+      assert.equal(settled.balanceDueEur, 0);
+      assert.equal(settled.fullyPaid, true);
+      assert.equal(receiptEmailCalls, prevEmailCalls + 1, "post-completion balance settlement emails receipt");
+
+      const afterStanding = appointmentDepositStatus({ id: depBook.id, status: "completed", totalPriceEur: 80 });
+      assert.equal(afterStanding.isPartial, false);
+      assert.equal(afterStanding.balanceDueEur, 0);
+
+      // Cancelled appointment refuses balance collection
+      const badCollect = await collectAppointmentBalance({
+        appointmentId: pkgBook.id,
+        amountEur: 20,
+        paymentMethod: "cash",
+      });
+      assert.equal(badCollect.ok, false, "cancelled appointment refuses balance collection");
     });
 
     console.log("appointments/lifecycle.test.ts: all assertions passed");

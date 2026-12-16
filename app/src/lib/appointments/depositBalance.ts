@@ -1,10 +1,12 @@
 /**
  * Pure helpers for appointment deposit / partial-payment status.
  *
- * When a booking is created with paymentMethod === "deposit", appointments.totalPriceEur
- * stores the full treatment price and payments rows store the partial cash/card/bank_transfer
- * receipts. Once remaining balance is collected via /api/appointments/[id]/collect-balance,
- * appointments.paymentMethod is updated to the settlement method so the partial badge clears.
+ * When a booking is created with a deposit, `appointments.totalPriceEur` holds
+ * the full treatment price and direct `payments` rows (excluding package sales
+ * with `packageId != null` and `paymentMethod === "package"` redemptions) hold
+ * the amounts collected so far. Once the remaining balance is collected through
+ * `Appointment lifecycle` (`collectAppointmentBalance`), `balanceDueEur` drops
+ * to 0 and `isPartial` becomes false.
  */
 
 export interface DepositStatus {
@@ -17,6 +19,30 @@ export interface DepositStatus {
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+/** Direct appointment payments exclude package purchases (`packageId != null`) and package redemptions. */
+export function isDirectAppointmentPayment(row: {
+  paymentMethod?: string | null;
+  packageId?: number | null;
+}): boolean {
+  return row.paymentMethod !== "package" && row.packageId == null;
+}
+
+/** Sum direct payments collected for an appointment, rounded to 2 decimal places. */
+export function sumDirectAppointmentPayments(
+  rows: Array<{
+    amountEur: number | null;
+    paymentMethod?: string | null;
+    packageId?: number | null;
+  }>,
+): number {
+  let sum = 0;
+  for (const r of rows) {
+    if (!isDirectAppointmentPayment(r)) continue;
+    sum += Number(r.amountEur) || 0;
+  }
+  return Math.max(0, round2(sum));
 }
 
 export function depositStatusOf(input: {

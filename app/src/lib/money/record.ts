@@ -99,6 +99,8 @@ export type MoneyEvent =
       kind: "booking";
       clientId: number;
       appointmentId: number;
+      /** Send the receipt email immediately (used when settling balance on a completed/fully-paid appointment). */
+      emailReceipt?: boolean;
       packageSale?: { packageId: number; name: string; amountEur: number; method: ReceivedMethod } | null;
       voucher?: VoucherUse | null;
       payment?: { amountEur: number; method: PaymentMethod; packageId: number | null; notes?: string | null } | null;
@@ -440,8 +442,10 @@ export async function recordMoney(event: MoneyEvent, opts: { afterWrite?: AfterW
     );
   }
 
+  const shouldEmailReceipt =
+    EMAIL_AT_ONCE.has(event.kind) || (event.kind === "booking" && event.emailReceipt === true);
   const emailing =
-    tenantId != null && EMAIL_AT_ONCE.has(event.kind)
+    tenantId != null && shouldEmailReceipt
       ? emailReceiptsAutomatically(tenantId, receipts, opts.send).catch((err) => {
           console.error("[money] automatic receipt emails failed:", err);
           return 0;

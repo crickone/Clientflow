@@ -10,7 +10,6 @@ import {
   automationMessages,
   automationTriggers,
   clients,
-  payments,
   therapies,
 } from "@/lib/db/schema";
 import {
@@ -18,12 +17,13 @@ import {
   DEFAULT_MESSAGES,
   type Channel,
 } from "@/lib/automationModel";
+import { isTriggerEnabled } from "@/lib/automations/nurture";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getTheme } from "@/lib/settings";
 import { renderEmailShell, sendEmail, textToParagraphs } from "@/lib/email";
 import { sendReply } from "@/lib/chat";
 import { addDays, dateKey } from "@/lib/trainingProgress";
-import { parseAppointmentTherapyIds } from "./lifecycle";
+import { appointmentDepositStatus, parseAppointmentTherapyIds } from "./lifecycle";
 import {
   appointmentLogSubject,
   appointmentReminderDue,
@@ -33,13 +33,36 @@ import {
   type ReminderKind,
 } from "./notificationsModel";
 
+/**
+ * Delivery adapter at the Appointment notifications seam.
+ * Production uses Whapi WhatsApp + SMTP/Resend; tests inject an in-memory adapter.
+ */
+export interface AppointmentNotificationTransport {
+  sendWhatsApp(args: { clientId: number; phone: string; text: string }): Promise<void>;
+  sendEmail(args: { to: string; subject: string; html: string; text: string }): Promise<{ ok: boolean }>;
+}
+
+const defaultNotificationTransport: AppointmentNotificationTransport = {
+  async sendWhatsApp({ clientId, text }) {
+    await sendReply({
+      to: { type: "client", id: clientId },
+      on: "whatsapp",
+      text,
+      by: "automation",
+    });
+  },
+  async sendEmail(args) {
+    return sendEmail(args);
+  },
+};
+
 function triggerIsEnabled(key: "appointment_confirmed" | "appointment_reminder"): boolean {
   const row = db
     .select({ enabled: automationTriggers.enabled })
     .from(automationTriggers)
     .where(eq(automationTriggers.key, key))
     .get();
-  return Boolean(row?.enabled);
+  return isTriggerEnabled(key, row);
 }
 
 function alreadyLogged(triggerKey: string, subject: string): boolean {
@@ -115,40 +138,55 @@ function loadAppointmentDetails(appointmentId: number) {
     : [];
   const treatmentName = therapyRows.map((t) => t.name).join(" + ") || "appointment";
 
-  const paidRows = db
-    .select({ amountEur: payments.amountEur, paymentMethod: payments.paymentMethod })
-    .from(payments)
-    .where(eq(payments.appointmentId, appointmentId))
-    .all();
-  const paidEur = paidRows
-    .filter((p) => p.paymentMethod !== "package")
-    .reduce((sum, p) => sum + (p.amountEur || 0), 0);
-
-  const totalEur = appt.totalPriceEur ?? 0;
-  const depositLine =
-    paidEur > 0.005 && totalEur > paidEur + 0.005 ? formatDepositLine(paidEur, totalEur) : "";
+  const deposit = appointmentDepositStatus({
+    id: appt.id,
+    status: appt.status,
+    totalPriceEur: appt.totalPriceEur ?? 0,
+  });
+  const depositLine = deposit.isPartial
+    ? formatDepositLine(deposit.paidEur, deposit.totalEur)
+    : "";
 
   return { appt, client, treatmentName, depositLine };
 }
 
-async function deliverToClient(args: {
-  clientId: number;
-  clientEmail: string | null;
-  clientPhone: string | null;
-  subject: string;
-  body: string;
-  logSubject: string;
-  triggerKey: string;
-  triggerName: string;
-}): Promise<boolean> {
+function buildNotificationVars(
+  details: NonNullable<ReturnType<typeof loadAppointmentDetails>>,
+  profile: { businessName: string; phone: string },
+) {
+  const { appt, client, treatmentName, depositLine } = details;
+  return {
+    firstName: client.firstName,
+    lastName: client.lastName,
+    businessName: profile.businessName,
+    businessPhone: profile.phone,
+    treatment: treatmentName,
+    appointmentDay: formatAppointmentDay(appt.date),
+    appointmentTime: appt.startTime,
+    depositLine,
+  };
+}
+
+async function deliverToClient(
+  args: {
+    clientId: number;
+    clientEmail: string | null;
+    clientPhone: string | null;
+    subject: string;
+    body: string;
+    logSubject: string;
+    triggerKey: string;
+    triggerName: string;
+  },
+  transport: AppointmentNotificationTransport,
+): Promise<boolean> {
   // 1. Prefer WhatsApp when the client has a phone number and WhatsApp is connected.
   if (args.clientPhone?.trim()) {
     try {
-      await sendReply({
-        to: { type: "client", id: args.clientId },
-        on: "whatsapp",
+      await transport.sendWhatsApp({
+        clientId: args.clientId,
+        phone: args.clientPhone.trim(),
         text: args.body,
-        by: "automation",
       });
       logDelivery({
         triggerKey: args.triggerKey,
@@ -175,7 +213,7 @@ async function deliverToClient(args: {
         heading: args.subject,
         bodyHtml: textToParagraphs(args.body),
       });
-      const res = await sendEmail({
+      const res = await transport.sendEmail({
         to: args.clientEmail.trim(),
         subject: args.subject,
         html,
@@ -213,13 +251,17 @@ async function deliverToClient(args: {
  */
 export async function sendAppointmentConfirmation(
   appointmentId: number,
-  opts: { rescheduled?: boolean; nowMs?: number } = {},
+  opts: {
+    rescheduled?: boolean;
+    nowMs?: number;
+    transport?: AppointmentNotificationTransport;
+  } = {},
 ): Promise<boolean> {
   try {
     if (!triggerIsEnabled("appointment_confirmed")) return false;
     const details = loadAppointmentDetails(appointmentId);
     if (!details) return false;
-    const { appt, client, treatmentName, depositLine } = details;
+    const { appt, client } = details;
     if (appt.status === "cancelled" || appt.status === "completed" || appt.status === "no_show") {
       return false;
     }
@@ -232,16 +274,7 @@ export async function sendAppointmentConfirmation(
 
     const profile = getBusinessProfile();
     const tpl = templateFor("appointment_confirmed");
-    const vars = {
-      firstName: client.firstName,
-      lastName: client.lastName,
-      businessName: profile.businessName,
-      businessPhone: profile.phone,
-      treatment: treatmentName,
-      appointmentDay: formatAppointmentDay(appt.date),
-      appointmentTime: appt.startTime,
-      depositLine,
-    };
+    const vars = buildNotificationVars(details, profile);
 
     let body = applyShortcodes(tpl.body, vars).trim();
     if (opts.rescheduled && !body.toLowerCase().includes("rescheduled")) {
@@ -255,16 +288,19 @@ export async function sendAppointmentConfirmation(
       vars,
     );
 
-    return await deliverToClient({
-      clientId: client.id,
-      clientEmail: client.email,
-      clientPhone: client.phone,
-      subject: emailSubject,
-      body,
-      logSubject,
-      triggerKey: "appointment_confirmed",
-      triggerName: opts.rescheduled ? "Appointment rescheduled" : "Appointment confirmation",
-    });
+    return await deliverToClient(
+      {
+        clientId: client.id,
+        clientEmail: client.email,
+        clientPhone: client.phone,
+        subject: emailSubject,
+        body,
+        logSubject,
+        triggerKey: "appointment_confirmed",
+        triggerName: opts.rescheduled ? "Appointment rescheduled" : "Appointment confirmation",
+      },
+      opts.transport ?? defaultNotificationTransport,
+    );
   } catch (err) {
     console.error(`[appointments] confirmation failed for #${appointmentId}:`, err);
     return false;
@@ -279,6 +315,7 @@ export async function sendAppointmentConfirmation(
 export async function dispatchAppointmentReminders(
   tenantId: number,
   nowMs = Date.now(),
+  opts: { transport?: AppointmentNotificationTransport } = {},
 ): Promise<number> {
   return runWithTenant(tenantId, async () => {
     if (!triggerIsEnabled("appointment_reminder")) return 0;
@@ -298,6 +335,7 @@ export async function dispatchAppointmentReminders(
 
     let sent = 0;
     const profile = getBusinessProfile();
+    const transport = opts.transport ?? defaultNotificationTransport;
 
     for (const row of upcoming) {
       const kind = appointmentReminderDue(row.date, row.startTime, nowMs);
@@ -307,18 +345,9 @@ export async function dispatchAppointmentReminders(
 
       const details = loadAppointmentDetails(row.id);
       if (!details) continue;
-      const { appt, client, treatmentName, depositLine } = details;
+      const { client } = details;
       const tpl = templateFor("appointment_reminder", kind);
-      const vars = {
-        firstName: client.firstName,
-        lastName: client.lastName,
-        businessName: profile.businessName,
-        businessPhone: profile.phone,
-        treatment: treatmentName,
-        appointmentDay: formatAppointmentDay(appt.date),
-        appointmentTime: appt.startTime,
-        depositLine,
-      };
+      const vars = buildNotificationVars(details, profile);
       const body = applyShortcodes(tpl.body, vars).trim();
       const emailSubject = applyShortcodes(
         tpl.subject ||
@@ -328,16 +357,19 @@ export async function dispatchAppointmentReminders(
         vars,
       );
 
-      const ok = await deliverToClient({
-        clientId: client.id,
-        clientEmail: client.email,
-        clientPhone: client.phone,
-        subject: emailSubject,
-        body,
-        logSubject,
-        triggerKey: "appointment_reminder",
-        triggerName: kind === "24h" ? "Appointment reminder (24h)" : "Appointment reminder (2h)",
-      });
+      const ok = await deliverToClient(
+        {
+          clientId: client.id,
+          clientEmail: client.email,
+          clientPhone: client.phone,
+          subject: emailSubject,
+          body,
+          logSubject,
+          triggerKey: "appointment_reminder",
+          triggerName: kind === "24h" ? "Appointment reminder (24h)" : "Appointment reminder (2h)",
+        },
+        transport,
+      );
       if (ok) sent++;
     }
     return sent;

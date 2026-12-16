@@ -2,15 +2,23 @@ import "server-only";
 
 import { and, eq, like, or } from "drizzle-orm";
 import { fenceUntrusted, tdb, type ToolContext } from "@/lib/agents/toolKit";
-import { clientNutritionPlans, clientWorkoutPrograms, clients, foodLibrary, nutritionDays, nutritionFoods, nutritionMeals, nutritionPlans, workoutPrograms } from "@/lib/db/schema";
+import { clientWorkoutPrograms, clients, foodLibrary, nutritionPlans, workoutPrograms } from "@/lib/db/schema";
 import { listExercisesForTenant, saveExercise } from "@/lib/exerciseLibrary";
+import { savePlan } from "@/lib/nutrition";
+import type { PlanInput } from "@/lib/nutritionModel";
 import { deleteProgram, getProgram, listPrograms, saveProgram, setProgramStatus } from "@/lib/workout";
 import { checkProgramLimits, cleanLoad, dayLabel, shapeLabel, type ProgramInput, type Section, type WorkoutDayInput } from "@/lib/workoutModel";
+import {
+  assignClientNutritionPlan,
+  assignClientWorkoutProgram,
+  setClientWorkoutStartPosition,
+  unassignClientNutritionPlan,
+  unassignClientWorkoutProgram,
+} from "@/lib/coaching/assignments";
 import { dailyTarget, mealsBetween, targetSource } from "@/lib/meals";
 import { summarisePeriod } from "@/lib/mealsModel";
 import { runWithTenant } from "@/lib/db/tenant";
 import { dateKey } from "@/lib/trainingProgress";
-import { fireTrigger } from "@/lib/automations";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import { clientName, findOneClient, findByTitle, num, str } from "@/lib/agents/toolLookups";
 
@@ -522,75 +530,79 @@ function createNutritionPlan(ctx: ToolContext, input: Record<string, unknown>): 
   const days = Array.isArray(input.days) ? (input.days as DayIn[]) : [];
   if (days.length === 0) return JSON.stringify({ error: "Provide at least one day with meals." });
 
-  const plan = db
-    .insert(nutritionPlans)
-    .values({ title, type: "full", status: "active", tags: str(input.tags), notes: str(input.notes) })
-    .returning({ id: nutritionPlans.id })
-    .get();
+  const planDays: PlanInput["days"] = [];
+  const newFoods: Array<{ name: string; quantity: number; unit: string | null; protein: number; carbs: number; fat: number; calories: number }> = [];
 
-  // Every food used in the plan is also added to the reusable Food Library
-  // (the Foods tab), deduped by name against what's already there.
-  const libraryNames = new Set(
-    db.select({ name: foodLibrary.name }).from(foodLibrary).all().map((r) => r.name.trim().toLowerCase()),
-  );
-  let foodsAddedToLibrary = 0;
-
-  let dPos = 0;
-  for (const d of days) {
-    const dayRow = db
-      .insert(nutritionDays)
-      .values({ planId: plan.id, name: str(d.name) ?? `Day ${dPos + 1}`, position: dPos, notes: str(d.notes) })
-      .returning({ id: nutritionDays.id })
-      .get();
-    let dP = 0, dC = 0, dF = 0, dCal = 0, mPos = 0;
+  days.forEach((d, dPos) => {
+    let dP = 0, dC = 0, dF = 0, dCal = 0;
+    const meals: PlanInput["days"][number]["meals"] = [];
     for (const meal of Array.isArray(d.meals) ? d.meals : []) {
-      const mealRow = db
-        .insert(nutritionMeals)
-        .values({ dayId: dayRow.id, name: str(meal.name) ?? "Meal", position: mPos, notes: str(meal.notes) })
-        .returning({ id: nutritionMeals.id })
-        .get();
-      let mP = 0, mC = 0, mF = 0, mCal = 0, fPos = 0;
+      let mP = 0, mC = 0, mF = 0, mCal = 0;
+      const foods: PlanInput["days"][number]["meals"][number]["foods"] = [];
       for (const f of Array.isArray(meal.foods) ? meal.foods : []) {
         const fname = String(f.name ?? "Food").trim();
         const qty = num(f.quantity, 1);
         const unit = str(f.unit);
         const p = num(f.protein, 0), c = num(f.carbs, 0), fa = num(f.fat, 0);
         const cal = num(f.calories, p * 4 + c * 4 + fa * 9);
-        db.insert(nutritionFoods).values({
-          mealId: mealRow.id,
-          name: fname,
-          quantity: qty,
-          unit,
-          protein: p, carbs: c, fat: fa, calories: cal,
-          position: fPos++,
-        }).run();
-
-        // Add to the Food Library if it's a new food. Serving = the amount used,
-        // so the library entry's macros stay accurate.
-        const key = fname.toLowerCase();
-        if (fname && key !== "food" && !libraryNames.has(key)) {
-          db.insert(foodLibrary).values({
-            name: fname,
-            category: null,
-            servingSize: qty > 0 ? qty : 100,
-            servingUnit: unit ?? "g",
-            protein: p, carbs: c, fat: fa, calories: cal,
-          }).run();
-          libraryNames.add(key);
-          foodsAddedToLibrary++;
-        }
-
+        foods.push({ name: fname, quantity: qty, unit, protein: p, carbs: c, fat: fa, calories: cal });
+        newFoods.push({ name: fname, quantity: qty, unit, protein: p, carbs: c, fat: fa, calories: cal });
         mP += p; mC += c; mF += fa; mCal += cal;
       }
-      db.update(nutritionMeals).set({ protein: mP, carbs: mC, fat: mF, calories: mCal }).where(eq(nutritionMeals.id, mealRow.id)).run();
-      dP += mP; dC += mC; dF += mF; dCal += mCal; mPos++;
+      meals.push({
+        name: str(meal.name) ?? "Meal",
+        notes: str(meal.notes),
+        protein: mP, carbs: mC, fat: mF, calories: mCal,
+        foods,
+      });
+      dP += mP; dC += mC; dF += mF; dCal += mCal;
     }
-    db.update(nutritionDays).set({ protein: dP, carbs: dC, fat: dF, calories: dCal }).where(eq(nutritionDays.id, dayRow.id)).run();
-    dPos++;
+    planDays.push({
+      name: str(d.name) ?? `Day ${dPos + 1}`,
+      notes: str(d.notes),
+      protein: dP, carbs: dC, fat: dF, calories: dCal,
+      meals,
+    });
+  });
+
+  const planInput: PlanInput = {
+    title,
+    type: "full",
+    macroMode: null,
+    status: "active",
+    tags: (str(input.tags) ?? "").split(",").map((t) => t.trim()).filter(Boolean),
+    notes: str(input.notes),
+    uploadFilename: null,
+    uploadOriginalName: null,
+    days: planDays,
+  };
+
+  // Transactional save through the canonical nutrition plan module.
+  const planId = runWithTenant(ctx.tenantId, () => savePlan(planInput));
+
+  // Sync any new foods into the reusable Food Library (deduped by name).
+  const libraryNames = new Set(
+    db.select({ name: foodLibrary.name }).from(foodLibrary).all().map((r) => r.name.trim().toLowerCase()),
+  );
+  let foodsAddedToLibrary = 0;
+  for (const f of newFoods) {
+    const key = f.name.toLowerCase();
+    if (f.name && key !== "food" && !libraryNames.has(key)) {
+      db.insert(foodLibrary).values({
+        name: f.name,
+        category: null,
+        servingSize: f.quantity > 0 ? f.quantity : 100,
+        servingUnit: f.unit ?? "g",
+        protein: f.protein, carbs: f.carbs, fat: f.fat, calories: f.calories,
+      }).run();
+      libraryNames.add(key);
+      foodsAddedToLibrary++;
+    }
   }
+
   return JSON.stringify({
     result: `Created nutrition plan "${title}" with ${days.length} day(s), and added ${foodsAddedToLibrary} new food(s) to the Food Library. Find it under Nutrition → Plans.`,
-    planId: plan.id,
+    planId,
   });
 }
 
@@ -638,15 +650,6 @@ function createWorkoutProgram(ctx: ToolContext, input: Record<string, unknown>):
   const days = Array.isArray(input.days) ? (input.days as WDayIn[]) : [];
   if (days.length === 0) return JSON.stringify({ error: "Provide at least one day with exercises." });
 
-  // A library id is kept only when this business can see that exercise (its
-  // own or a shared one); anything else saves as a free-text exercise.
-  const wantsIds = days.some((d) => Array.isArray(d.exercises) && d.exercises.some((e) => e && e.exerciseId != null));
-  const visible = wantsIds ? new Set(listExercisesForTenant(ctx.tenantId).map((x) => x.id)) : null;
-  const libraryId = (v: unknown): number | null => {
-    const n = Number(v);
-    return v != null && Number.isInteger(n) && n > 0 && visible?.has(n) ? n : null;
-  };
-
   const program: ProgramInput = {
     title,
     type: "detailed",
@@ -656,24 +659,7 @@ function createWorkoutProgram(ctx: ToolContext, input: Record<string, unknown>):
     content: null,
     uploadFilename: null,
     uploadOriginalName: null,
-    days: days.map((d) => ({
-      // An invalid or missing week becomes week 1 in saveProgram (normaliseWeeks).
-      week: Math.round(num(d.week, 1)),
-      name: str(d.name) ?? "",
-      instructions: str(d.instructions),
-      exercises: (Array.isArray(d.exercises) ? d.exercises : []).map((e) => ({
-        exerciseId: libraryId(e.exerciseId),
-        section: ["warmup", "workout", "cooldown"].includes(String(e.section)) ? (String(e.section) as Section) : "workout",
-        name: String(e.name ?? "Exercise"),
-        sets: Math.round(num(e.sets, 0)),
-        reps: e.reps != null ? String(e.reps) : null,
-        restSeconds: Math.round(num(e.restSeconds, 0)),
-        notes: str(e.notes),
-        muscleGroups: (str(e.muscleGroups) ?? "").split(",").map((g) => g.trim()).filter(Boolean),
-        joined: e.joined === true,
-        load: cleanLoad(e.load),
-      })),
-    })),
+    days: mapIncomingDays(ctx, days, 1),
   };
   const limitError = checkProgramLimits(program.days);
   if (limitError) return JSON.stringify({ error: limitError });
@@ -699,52 +685,10 @@ async function assignNutritionPlan(ctx: ToolContext, input: Record<string, unkno
   const p = findByTitle(rows, term);
   if (!p) return JSON.stringify({ error: `No nutrition plan matching "${term}". Build it first or check the title.` });
   if ("ambiguous" in p) return JSON.stringify({ error: `Multiple plans match: ${p.ambiguous.join(", ")}.` });
-  const existing = db
-    .select({ id: clientNutritionPlans.id })
-    .from(clientNutritionPlans)
-    .where(and(eq(clientNutritionPlans.clientId, c.id), eq(clientNutritionPlans.planId, p.id)))
-    .get();
-  if (existing) return JSON.stringify({ result: `${c.name} already has "${p.title}" assigned.` });
-  db.insert(clientNutritionPlans).values({ clientId: c.id, planId: p.id }).run();
-  await runWithTenant(ctx.tenantId, () => fireTrigger("nutrition_plan_added", c.id));
+
+  const { alreadyAssigned } = await runWithTenant(ctx.tenantId, () => assignClientNutritionPlan(c.id, p.id));
+  if (alreadyAssigned) return JSON.stringify({ result: `${c.name} already has "${p.title}" assigned.` });
   return JSON.stringify({ result: `Assigned "${p.title}" to ${c.name}.` });
-}
-
-function resolveStartDayPosition(
-  program: ProgramInput,
-  input: Record<string, unknown>,
-): { position: number; label: string } | { error: string } {
-  if (program.days.length === 0) return { position: 0, label: "Day 1" };
-  const rawWeek = input.startWeek != null ? Number(input.startWeek) : null;
-  const rawDayInWeek = input.startDayInWeek != null ? Number(input.startDayInWeek) : 1;
-  const rawPos = input.dayPosition != null ? Number(input.dayPosition) : null;
-
-  if (rawWeek !== null) {
-    if (!Number.isInteger(rawWeek) || rawWeek < 1) {
-      return { error: "startWeek must be a positive whole number (e.g. 5)." };
-    }
-    const matchingIndices: number[] = [];
-    program.days.forEach((d, idx) => {
-      if (d.week === rawWeek) matchingIndices.push(idx);
-    });
-    if (matchingIndices.length === 0) {
-      const maxW = program.days.reduce((m, d) => Math.max(m, d.week), 1);
-      return { error: `Program "${program.title}" has weeks 1–${maxW}; Week ${rawWeek} does not exist.` };
-    }
-    const dayIdx = Number.isInteger(rawDayInWeek) && rawDayInWeek >= 1 ? rawDayInWeek - 1 : 0;
-    const clamped = Math.min(dayIdx, matchingIndices.length - 1);
-    const pos = matchingIndices[clamped];
-    return { position: pos, label: dayLabel(program.days, pos) };
-  }
-
-  if (rawPos !== null) {
-    if (!Number.isInteger(rawPos) || rawPos < 0 || rawPos >= program.days.length) {
-      return { error: `dayPosition must be between 0 and ${program.days.length - 1}.` };
-    }
-    return { position: rawPos, label: dayLabel(program.days, rawPos) };
-  }
-
-  return { position: 0, label: dayLabel(program.days, 0) };
 }
 
 async function assignWorkoutProgram(ctx: ToolContext, input: Record<string, unknown>): Promise<string> {
@@ -756,45 +700,24 @@ async function assignWorkoutProgram(ctx: ToolContext, input: Record<string, unkn
   const target = resolveProgramTarget(ctx, input);
   if ("error" in target) return JSON.stringify({ error: target.error });
 
-  const fullProgram = runWithTenant(ctx.tenantId, () => getProgram(target.id));
-  const hasStartSpec = input.startWeek != null || input.dayPosition != null;
-  let startPos = 0;
-  let startLabel = "";
-  if (hasStartSpec && fullProgram) {
-    const resolved = resolveStartDayPosition(fullProgram, input);
-    if ("error" in resolved) return JSON.stringify({ error: resolved.error });
-    startPos = resolved.position;
-    startLabel = resolved.label;
-  }
-
-  const existing = db
-    .select({ id: clientWorkoutPrograms.id })
-    .from(clientWorkoutPrograms)
-    .where(and(eq(clientWorkoutPrograms.clientId, c.id), eq(clientWorkoutPrograms.programId, target.id)))
-    .get();
-  if (existing) {
-    if (hasStartSpec) {
-      db.update(clientWorkoutPrograms)
-        .set({ startDayPosition: startPos, startUpdatedAt: Date.now() })
-        .where(eq(clientWorkoutPrograms.id, existing.id))
-        .run();
+  const res = await runWithTenant(ctx.tenantId, () =>
+    assignClientWorkoutProgram(c.id, target.id, {
+      startWeek: input.startWeek != null ? Number(input.startWeek) : null,
+      startDayInWeek: input.startDayInWeek != null ? Number(input.startDayInWeek) : null,
+      dayPosition: input.dayPosition != null ? Number(input.dayPosition) : null,
+    }),
+  );
+  if (!res.ok) return JSON.stringify({ error: res.error });
+  if (res.alreadyAssigned) {
+    if (res.updatedStart && res.startLabel) {
       return JSON.stringify({
-        result: `${c.name} already had "${target.title}" assigned — updated their starting point to ${startLabel}.`,
+        result: `${c.name} already had "${target.title}" assigned — updated their starting point to ${res.startLabel}.`,
       });
     }
     return JSON.stringify({ result: `${c.name} already has "${target.title}" assigned.` });
   }
-  db.insert(clientWorkoutPrograms)
-    .values({
-      clientId: c.id,
-      programId: target.id,
-      startDayPosition: startPos,
-      startUpdatedAt: hasStartSpec ? Date.now() : null,
-    })
-    .run();
-  await runWithTenant(ctx.tenantId, () => fireTrigger("workout_plan_added", c.id));
   return JSON.stringify({
-    result: `Assigned "${target.title}" to ${c.name}${hasStartSpec ? ` starting at ${startLabel}` : ""}.`,
+    result: `Assigned "${target.title}" to ${c.name}${res.startLabel ? ` starting at ${res.startLabel}` : ""}.`,
   });
 }
 
@@ -814,6 +737,7 @@ function setClientProgramPositionTool(ctx: ToolContext, input: Record<string, un
   }
 
   let programId: number;
+  let programTitle = "";
   if (input.programId != null || str(input.programTitle)) {
     const target = resolveProgramTarget(ctx, input);
     if ("error" in target) return JSON.stringify({ error: target.error });
@@ -821,33 +745,30 @@ function setClientProgramPositionTool(ctx: ToolContext, input: Record<string, un
       return JSON.stringify({ error: `"${target.title}" is not assigned to ${c.name}. Assign it first.` });
     }
     programId = target.id;
+    programTitle = target.title;
   } else if (assignedRows.length === 1) {
     programId = assignedRows[0].programId;
+    programTitle = runWithTenant(ctx.tenantId, () => getProgram(programId)?.title ?? `Program #${programId}`);
   } else {
     return JSON.stringify({
       error: `${c.name} has ${assignedRows.length} programs assigned. Pass programId or programTitle to specify which one.`,
     });
   }
 
-  const fullProgram = runWithTenant(ctx.tenantId, () => getProgram(programId));
-  if (!fullProgram) return JSON.stringify({ error: `Workout program #${programId} not found.` });
-
-  if (input.startWeek == null && input.dayPosition == null) {
-    return JSON.stringify({ error: "Provide startWeek (e.g. 5) or dayPosition (0-based)." });
-  }
-  const resolved = resolveStartDayPosition(fullProgram, input);
-  if ("error" in resolved) return JSON.stringify({ error: resolved.error });
-
-  db.update(clientWorkoutPrograms)
-    .set({ startDayPosition: resolved.position, startUpdatedAt: Date.now() })
-    .where(and(eq(clientWorkoutPrograms.clientId, c.id), eq(clientWorkoutPrograms.programId, programId)))
-    .run();
+  const res = runWithTenant(ctx.tenantId, () =>
+    setClientWorkoutStartPosition(c.id, programId, {
+      startWeek: input.startWeek != null ? Number(input.startWeek) : null,
+      startDayInWeek: input.startDayInWeek != null ? Number(input.startDayInWeek) : null,
+      dayPosition: input.dayPosition != null ? Number(input.dayPosition) : null,
+    }),
+  );
+  if (!res.ok) return JSON.stringify({ error: res.error });
 
   return JSON.stringify({
-    result: `Updated ${c.name}'s starting point on "${fullProgram.title}" to ${resolved.label}. Their app will open and show Next up at ${resolved.label}.`,
+    result: `Updated ${c.name}'s starting point on "${programTitle}" to ${res.startLabel}. Their app will open and show Next up at ${res.startLabel}.`,
     programId,
-    startDayPosition: resolved.position,
-    startLabel: resolved.label,
+    startDayPosition: res.startDayPosition,
+    startLabel: res.startLabel,
   });
 }
 
@@ -1105,11 +1026,8 @@ function unassignWorkoutProgram(ctx: ToolContext, input: Record<string, unknown>
   const target = resolveProgramTarget(ctx, input);
   if ("error" in target) return JSON.stringify({ error: target.error });
 
-  const res = db
-    .delete(clientWorkoutPrograms)
-    .where(and(eq(clientWorkoutPrograms.clientId, c.id), eq(clientWorkoutPrograms.programId, target.id)))
-    .run();
-  if (res.changes === 0) {
+  const { removed } = runWithTenant(ctx.tenantId, () => unassignClientWorkoutProgram(c.id, target.id));
+  if (!removed) {
     return JSON.stringify({ result: `${c.name} does not currently have "${target.title}" assigned.` });
   }
   return JSON.stringify({ result: `Removed "${target.title}" from ${c.name}.` });
@@ -1132,11 +1050,8 @@ function unassignNutritionPlan(ctx: ToolContext, input: Record<string, unknown>)
   if (!p) return JSON.stringify({ error: `No nutrition plan matching "${term}".` });
   if ("ambiguous" in p) return JSON.stringify({ error: `Multiple plans match: ${p.ambiguous.join(", ")}.` });
 
-  const res = db
-    .delete(clientNutritionPlans)
-    .where(and(eq(clientNutritionPlans.clientId, c.id), eq(clientNutritionPlans.planId, p.id)))
-    .run();
-  if (res.changes === 0) {
+  const { removed } = runWithTenant(ctx.tenantId, () => unassignClientNutritionPlan(c.id, p.id));
+  if (!removed) {
     return JSON.stringify({ result: `${c.name} does not currently have "${p.title}" assigned.` });
   }
   return JSON.stringify({ result: `Removed "${p.title}" from ${c.name}.` });

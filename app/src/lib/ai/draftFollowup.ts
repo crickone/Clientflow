@@ -35,9 +35,11 @@ function buildSystemPrompt(): string {
   return `${getCustomerReplyContext()}\n\n${FOLLOWUP_RULES}\n\n${CUSTOMER_MESSAGE_RULES}\n${signOffRule(getBusinessProfile().businessName)}${getLearnedStyleSection("lead_followup")}`;
 }
 
+export type FollowupHistoryRow = Pick<LeadMessage, "direction" | "channel" | "content">;
+
 export interface DraftInput {
   lead: Lead;
-  history: LeadMessage[];
+  history: FollowupHistoryRow[];
   /** The real current tenant — required so the €25/month AI cap is checked and metered against the right gym. */
   tenantId: number;
 }
@@ -56,7 +58,7 @@ export interface DraftResult {
  * Build the per-lead user message. Stable parts of the prompt live in the
  * system block (cached); only the lead-specific context goes here.
  */
-function buildUserPrompt(lead: Lead, history: LeadMessage[]): string {
+function buildUserPrompt(lead: Lead, history: FollowupHistoryRow[]): string {
   const lines: string[] = [];
   lines.push("Lead details:");
   const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim();

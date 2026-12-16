@@ -39,5 +39,5 @@ export type { ConversationSummary, ConvTag } from "./list";
 export { countUnreadChats, awaitingReply } from "./sql";
 export type { AwaitingReply } from "./sql";
 export { markConversationRead, tryMarkConversationRead, READ_TRACKING_KEY } from "./reads";
-export { chatBucket, inboxChannel } from "./model";
+export { chatBucket, inboxChannel, isRealMessage } from "./model";
 export type { ReplyChannel, Priority, Suggestion } from "./model";

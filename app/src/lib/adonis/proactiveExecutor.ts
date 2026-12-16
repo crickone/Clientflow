@@ -3,7 +3,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 
 import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
-import { adonisActions, clientMessages, leadMessages } from "@/lib/db/schema";
+import { adonisActions } from "@/lib/db/schema";
 import { sendReply } from "@/lib/chat/reply";
 import { replyToGoogleReview } from "@/lib/google/business";
 import { setAdSetBudget, setCampaignBudget } from "@/lib/ads/service";
@@ -21,6 +21,7 @@ import {
   expireStaleProactiveActions,
   getProactiveActionById,
   listProactiveActions,
+  resolveMessageDraftStatus,
 } from "./proactiveStore";
 
 export type ProviderDispatchFn = (
@@ -93,19 +94,8 @@ async function defaultProviderDispatch(
         aiGenerated,
         by,
       });
-      const db = getTenantDbById(tenantId);
       const nextStatus = meta.mode === "autopilot" ? "auto_sent" : "approved";
-      if (payload.ownerType === "lead") {
-        db.update(leadMessages)
-          .set({ autoReplyStatus: nextStatus })
-          .where(eq(leadMessages.id, payload.messageId))
-          .run();
-      } else {
-        db.update(clientMessages)
-          .set({ autoReplyStatus: nextStatus })
-          .where(eq(clientMessages.id, payload.messageId))
-          .run();
-      }
+      resolveMessageDraftStatus(tenantId, payload.ownerType, payload.messageId, nextStatus);
       return;
     }
     case "google_review_reply": {
@@ -157,6 +147,11 @@ export async function executeProactiveAction(
         .set({ status: "expired" })
         .where(eq(adonisActions.id, actionId))
         .run();
+      if (staleReason === "already_replied" && action.payload.kind === "inbox_reply") {
+        resolveMessageDraftStatus(tenantId, action.payload.ownerType, action.payload.messageId, "approved", {
+          onlyPending: true,
+        });
+      }
       return {
         ok: false,
         error:

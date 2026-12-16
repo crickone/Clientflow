@@ -1,10 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { guard } from "@/lib/api/guard";
-import { db, schema } from "@/lib/db";
-import { recordMoney } from "@/lib/money/record";
+import { collectAppointmentBalance } from "@/lib/appointments/lifecycle";
 
 export const dynamic = "force-dynamic";
 
@@ -37,65 +35,21 @@ export async function POST(
       );
     }
 
-    const appt = db
-      .select()
-      .from(schema.appointments)
-      .where(eq(schema.appointments.id, id))
-      .get();
-    if (!appt) {
-      return NextResponse.json({ ok: false, error: "Appointment not found." }, { status: 404 });
-    }
-    if (appt.status === "cancelled") {
-      return NextResponse.json(
-        { ok: false, error: "Cannot collect balance on a cancelled appointment." },
-        { status: 400 },
-      );
-    }
-
-    const existingPayments = db
-      .select({ amountEur: schema.payments.amountEur })
-      .from(schema.payments)
-      .where(eq(schema.payments.appointmentId, id))
-      .all();
-    const alreadyPaid = Math.round(
-      existingPayments.reduce((sum, p) => sum + (Number(p.amountEur) || 0), 0) * 100,
-    ) / 100;
-
-    const amountEur = Math.round(parsed.data.amountEur * 100) / 100;
-    const newPaidEur = Math.round((alreadyPaid + amountEur) * 100) / 100;
-    const balanceDueEur = Math.max(0, Math.round((appt.totalPriceEur - newPaidEur) * 100) / 100);
-    const fullyPaid = balanceDueEur <= 0.005;
-
-    const note =
-      parsed.data.notes?.trim() ||
-      (fullyPaid
-        ? "Balance settled in full"
-        : `Partial payment — €${balanceDueEur.toFixed(2)} remaining`);
-
-    await recordMoney({
-      kind: "booking",
-      clientId: appt.clientId,
+    const res = await collectAppointmentBalance({
       appointmentId: id,
-      payment: {
-        amountEur,
-        method: parsed.data.paymentMethod,
-        packageId: null,
-        notes: note,
-      },
+      amountEur: parsed.data.amountEur,
+      paymentMethod: parsed.data.paymentMethod,
+      notes: parsed.data.notes,
     });
-
-    if (fullyPaid) {
-      db.update(schema.appointments)
-        .set({ updatedAt: new Date() })
-        .where(eq(schema.appointments.id, id))
-        .run();
+    if (!res.ok) {
+      return NextResponse.json({ ok: false, error: res.error }, { status: res.status });
     }
 
     return NextResponse.json({
       ok: true,
-      paidEur: newPaidEur,
-      balanceDueEur,
-      fullyPaid,
+      paidEur: res.paidEur,
+      balanceDueEur: res.balanceDueEur,
+      fullyPaid: res.fullyPaid,
     });
   } catch (err) {
     console.error("[appointments/collect-balance] failed:", err);

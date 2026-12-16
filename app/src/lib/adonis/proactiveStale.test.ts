@@ -21,7 +21,7 @@ const requireLocal = createRequire(import.meta.url);
 (async () => {
   const { withScratchTenant } = requireLocal("../adonisMap/testSupport") as typeof import("../adonisMap/testSupport");
   const { getTenantDbById, runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
-  const { leads, leadMessages } = requireLocal("../db/schema") as typeof import("../db/schema");
+  const { clients, clientMessages, leads, leadMessages } = requireLocal("../db/schema") as typeof import("../db/schema");
   const {
     createProactiveAction,
     expireStaleProactiveActions,
@@ -122,6 +122,11 @@ const requireLocal = createRequire(import.meta.url);
     assert.equal(blocked.ok, false, "already-replied action must refuse duplicate send");
     assert.equal(dispatched, 0, "provider dispatch must not be called");
     assert.equal(getProactiveActionById(tenantId, actA.id)?.status, "expired");
+    assert.equal(
+      db.select().from(leadMessages).where(eq(leadMessages.id, msgA.id)).get()?.autoReplyStatus,
+      "approved",
+      "executeProactiveAction clearing a stale already_replied item also clears trigger autoReplyStatus",
+    );
 
     // Lead B: fresh held draft cleared immediately by clearConversationDraft()
     const leadB = db
@@ -219,6 +224,174 @@ const requireLocal = createRequire(import.meta.url);
 
     assert.equal(expireStaleProactiveActions(tenantId, now), 1);
     assert.equal(getProactiveActionById(tenantId, actC.id)?.status, "expired");
+
+    // Lead D: unsent AI draft and system/manual rows MUST NOT falsely expire a pending action,
+    //         while a real outbound reply on a linked client MUST expire it.
+    const clientD = db
+      .insert(clients)
+      .values({ firstName: "Niamh", lastName: "Byrne", phone: "+353873333333" })
+      .returning()
+      .get();
+    const leadD = db
+      .insert(leads)
+      .values({ firstName: "Niamh", lastName: "Byrne", phone: "+353873333333", clientId: clientD.id })
+      .returning()
+      .get();
+    const msgD = db
+      .insert(leadMessages)
+      .values({
+        leadId: leadD.id,
+        direction: "inbound",
+        channel: "whatsapp",
+        content: "Is HBOT available tomorrow?",
+        autoReplyStatus: "drafted",
+        sentAt: new Date(now - 2 * hour),
+      })
+      .returning()
+      .get();
+    // Unsent AI draft (aiGenerated: true, sentAt: null) created AFTER msgD
+    db.insert(leadMessages)
+      .values({
+        leadId: leadD.id,
+        direction: "outbound",
+        channel: "whatsapp",
+        content: "Unsent AI draft",
+        aiGenerated: true,
+        sentAt: null,
+        createdAt: new Date(now - hour),
+      })
+      .run();
+    // System & manual rows created AFTER msgD
+    db.insert(leadMessages)
+      .values({
+        leadId: leadD.id,
+        direction: "outbound",
+        channel: "system",
+        content: "Stage updated",
+        sentAt: new Date(now - 50 * 60_000),
+      })
+      .run();
+    db.insert(leadMessages)
+      .values({
+        leadId: leadD.id,
+        direction: "outbound",
+        channel: "manual",
+        content: "Logged call note",
+        sentAt: new Date(now - 40 * 60_000),
+      })
+      .run();
+
+    const actD = createProactiveAction(tenantId, {
+      domain: "inbox_replies",
+      dedupeKey: `inbox:lead:${leadD.id}:${msgD.id}`,
+      status: "pending",
+      targetType: "lead",
+      targetId: String(leadD.id),
+      targetLabel: "Niamh Byrne",
+      title: "Reply to Niamh Byrne",
+      rationale: "HBOT availability",
+      previewText: "Yes, we have a 2pm slot tomorrow.",
+      payload: {
+        kind: "inbox_reply",
+        ownerType: "lead",
+        ownerId: leadD.id,
+        messageId: msgD.id,
+        text: "Yes, we have a 2pm slot tomorrow.",
+        channel: "whatsapp",
+      },
+      autonomyTier: "approve",
+      createdAt: now - 2 * hour,
+    });
+
+    assert.equal(
+      expireStaleProactiveActions(tenantId, now),
+      0,
+      "unsent AI drafts and system/manual rows must NOT expire pending actions",
+    );
+    assert.equal(getProactiveActionById(tenantId, actD.id)?.status, "pending");
+
+    // Now a real human reply goes out on the LINKED CLIENT record -> expires Lead D's action!
+    db.insert(clientMessages)
+      .values({
+        clientId: clientD.id,
+        direction: "outbound",
+        channel: "whatsapp",
+        content: "Hi Niamh, we have 2pm tomorrow!",
+        status: "sent",
+        sentAt: new Date(now - 10 * 60_000),
+      })
+      .run();
+
+    assert.equal(
+      expireStaleProactiveActions(tenantId, now),
+      1,
+      "real outbound reply on linked client must expire lead's pending action",
+    );
+    assert.equal(getProactiveActionById(tenantId, actD.id)?.status, "expired");
+    assert.equal(
+      db.select().from(leadMessages).where(eq(leadMessages.id, msgD.id)).get()?.autoReplyStatus,
+      "approved",
+    );
+
+    // Lead E: 30-hour-old Messenger DM honours Meta's 24h window unless META_HUMAN_AGENT_APPROVED=1
+    const leadE = db
+      .insert(leads)
+      .values({ firstName: "Late", lastName: "Messenger" })
+      .returning()
+      .get();
+    const msgE = db
+      .insert(leadMessages)
+      .values({
+        leadId: leadE.id,
+        direction: "inbound",
+        channel: "messenger",
+        content: "Any slots this week?",
+        autoReplyStatus: "drafted",
+        sentAt: new Date(now - 30 * hour),
+      })
+      .returning()
+      .get();
+    const actE = createProactiveAction(tenantId, {
+      domain: "inbox_replies",
+      dedupeKey: `inbox:lead:${leadE.id}:${msgE.id}`,
+      status: "pending",
+      targetType: "lead",
+      targetId: String(leadE.id),
+      targetLabel: "Late Messenger",
+      title: "Reply to Late Messenger",
+      rationale: "Messenger enquiry",
+      previewText: "Yes, Thursday at 4pm.",
+      payload: {
+        kind: "inbox_reply",
+        ownerType: "lead",
+        ownerId: leadE.id,
+        messageId: msgE.id,
+        text: "Yes, Thursday at 4pm.",
+        channel: "messenger",
+      },
+      autonomyTier: "approve",
+      createdAt: now - 30 * hour,
+    });
+
+    const prevHumanAgent = process.env.META_HUMAN_AGENT_APPROVED;
+    try {
+      process.env.META_HUMAN_AGENT_APPROVED = "1";
+      assert.equal(
+        expireStaleProactiveActions(tenantId, now),
+        0,
+        "30h Messenger DM stays open when META_HUMAN_AGENT_APPROVED=1",
+      );
+      delete process.env.META_HUMAN_AGENT_APPROVED;
+      assert.equal(
+        expireStaleProactiveActions(tenantId, now),
+        1,
+        "30h Messenger DM expires when META_HUMAN_AGENT_APPROVED is unset (24h Meta rule)",
+      );
+      assert.equal(getProactiveActionById(tenantId, actE.id)?.status, "expired");
+    } finally {
+      if (prevHumanAgent === undefined) delete process.env.META_HUMAN_AGENT_APPROVED;
+      else process.env.META_HUMAN_AGENT_APPROVED = prevHumanAgent;
+    }
   });
 
   console.log("proactiveStale: all checks passed");

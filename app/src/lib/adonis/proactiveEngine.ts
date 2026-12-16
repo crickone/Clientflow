@@ -23,6 +23,7 @@ import { offer } from "@/lib/scheduling/bookingRules";
 import { directoryFacts } from "@/lib/clients/directory";
 import { computeClientChurnMap } from "@/lib/retention/clientChurn";
 import { draftFollowup } from "@/lib/ai/draftFollowup";
+import { conversationThread } from "@/lib/conversation";
 import { draftReviewReply } from "@/lib/ai/draftReviewReply";
 import { buildClosedLoopRecommendations, type AdSetPerformanceInput, type ServiceCapacityInput } from "@/lib/ads/closedLoopModel";
 import type { CampaignSpec } from "@/lib/ads/spec";
@@ -389,15 +390,13 @@ export async function runProactiveScan(
         if (leadCreated >= 3) break;
         if (wasContactedProactivelyWithinDays(tenantId, "lead", String(lead.id), 7, nowMs)) continue;
 
-        const history = db
-          .select()
-          .from(leadMessages)
-          .where(eq(leadMessages.leadId, lead.id))
-          .orderBy(desc(leadMessages.createdAt))
-          .limit(6)
-          .all();
-
-        const lastTouchMs = history[0]?.createdAt?.getTime() ?? lead.createdAt.getTime();
+        const realThread = conversationThread({ type: "lead", id: lead.id }).filter((m) => m.real);
+        const recentHistory = realThread.slice(-6);
+        const lastMsg = recentHistory[recentHistory.length - 1];
+        const lastTouchMs =
+          (lastMsg?.sentAt instanceof Date ? lastMsg.sentAt.getTime() : null) ??
+          (lastMsg?.createdAt instanceof Date ? lastMsg.createdAt.getTime() : null) ??
+          lead.createdAt.getTime();
         if (lastTouchMs > maxQuietMs || lastTouchMs < minQuietMs) continue;
 
         const leadFullName = `${lead.firstName ?? ""} ${lead.lastName ?? ""}`.trim();
@@ -407,7 +406,7 @@ export async function runProactiveScan(
           try {
             const drafted = await draftFollowup({
               lead,
-              history: [...history].reverse(),
+              history: recentHistory,
               tenantId,
             });
             if (drafted.text.trim()) draftText = drafted.text.trim();
