@@ -9,14 +9,19 @@ import { eq, lt } from "drizzle-orm";
 import { authDb, CLIENT_SESSION_COOKIE } from "@/lib/db/control";
 import { getTenantDbById } from "@/lib/db/tenant";
 import { clientAppHost } from "@/lib/clientAppHost";
-import { clientSessions, clients, type Client } from "@/lib/db/schema";
+import { clientCredentials, clientSessions, clients, type Client } from "@/lib/db/schema";
 import { hashPassword } from "@/lib/auth";
-import { authenticateClient, type ClientSessionInfo } from "@/lib/clientapp/identity";
+import {
+  authenticateClient,
+  listLinkedClientAccounts,
+  type ClientSessionInfo,
+  type LinkedClientAccount,
+} from "@/lib/clientapp/identity";
 import { onboardingFor } from "@/lib/agreements";
 import { tokenKey } from "@/lib/security/tokenKey";
 
-export { CLIENT_SESSION_COOKIE, hashPassword };
-export type { ClientSessionInfo };
+export { CLIENT_SESSION_COOKIE, hashPassword, listLinkedClientAccounts };
+export type { ClientSessionInfo, LinkedClientAccount };
 
 const TTL_MS = 60 * 24 * 60 * 60 * 1000; // 60 days
 
@@ -106,4 +111,43 @@ export function requireClientPage(): CurrentClient {
 
 export function purgeExpiredClientSessions() {
   authDb.delete(clientSessions).where(lt(clientSessions.expiresAt, new Date())).run();
+}
+
+/**
+ * Switch the active client-app session cookie to another linked business the
+ * signed-in member belongs to (e.g. from their local gym to their GAA club).
+ * Strictly verifies the target is in `listLinkedClientAccounts(current, host)`.
+ */
+export async function switchClientSessionAccount(
+  targetTenantId: number,
+): Promise<{ ok: true; businessName: string } | { ok: false; error: string }> {
+  const token = (await cookies()).get(CLIENT_SESSION_COOKIE)?.value;
+  if (!token) return { ok: false, error: "Not signed in." };
+  const current = getClientSession();
+  if (!current) return { ok: false, error: "Not signed in." };
+  const onHost = clientAppHost();
+  if (onHost) return { ok: false, error: "Business switching isn't available on a single-business domain." };
+
+  const linked = listLinkedClientAccounts(current, null);
+  const target = linked.find((a) => a.tenantId === targetTenantId);
+  if (!target) {
+    return { ok: false, error: "That business isn't linked to your current login." };
+  }
+
+  authDb.transaction((tx) => {
+    tx.update(clientSessions)
+      .set({
+        credentialId: target.credentialId,
+        tenantId: target.tenantId,
+        clientId: target.clientId,
+      })
+      .where(eq(clientSessions.id, tokenKey(token)))
+      .run();
+    tx.update(clientCredentials)
+      .set({ lastLoginAt: new Date() })
+      .where(eq(clientCredentials.id, target.credentialId))
+      .run();
+  });
+
+  return { ok: true, businessName: target.businessName };
 }

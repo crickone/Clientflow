@@ -867,7 +867,7 @@ export const authSessions = sqliteTable("auth_sessions", {
 // can sign in without knowing their gym's hostname.
 export const clientCredentials = sqliteTable("client_credentials", {
   id: integer("id").primaryKey({ autoIncrement: true }),
-  email: text("email").notNull().unique(),
+  email: text("email").notNull(),
   passwordHash: text("password_hash").notNull(),
   tenantId: integer("tenant_id")
     .notNull()

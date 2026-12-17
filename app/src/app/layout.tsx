@@ -5,7 +5,7 @@ import { Toaster } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
 import { CommandK } from "@/components/layout/CommandK";
 import { isBarePath } from "@/lib/barePaths";
-import { ClientAppFrame } from "@/components/clientapp/ClientAppFrame";
+import { ClientAppFrame, type ClientAppAccountOption } from "@/components/clientapp/ClientAppFrame";
 import { ConfirmProvider } from "@/components/ui/ConfirmDialog";
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import { SpotlightTracker } from "@/components/motion/SpotlightTracker";
@@ -15,7 +15,7 @@ import {
   getSessionUser,
   listActiveMemberships,
 } from "@/lib/auth";
-import { getClientSession, getCurrentClient } from "@/lib/clientAuth";
+import { getClientSession, getCurrentClient, listLinkedClientAccounts } from "@/lib/clientAuth";
 import { memberSeesPrograms } from "@/lib/programs/access";
 import type { SidebarAccount } from "@/components/layout/Sidebar";
 import { resolveCurrentTenant } from "@/lib/db/tenant";
@@ -277,15 +277,27 @@ export default async function RootLayout({
         }
       }
     }
-    // The Programs tab + tenant module flags & scheduling mode for the Client App.
+    // The Programs tab + tenant module flags, scheduling mode & linked multi-business accounts for the Client App.
     let showPrograms = false;
     let showClasses = true;
     let showFixtures = false;
     let showNutrition = true;
     let showWorkouts = true;
+    let linkedAccounts: ClientAppAccountOption[] = [];
     if (!isBareClientAuth) {
       const clientSession = getClientSession();
       if (clientSession) {
+        try {
+          linkedAccounts = listLinkedClientAccounts(clientSession, appHost?.tenantId ?? null).map((a) => ({
+            tenantId: a.tenantId,
+            businessName: a.businessName,
+            venueLabel: a.venueType === "gaa_club" ? "GAA club" : a.venueType === "gym" ? "Gym" : "Clinic",
+            logoSrc: a.logoSrc,
+            isCurrent: a.isCurrent,
+          }));
+        } catch (err) {
+          console.error("[clientapp] failed to list linked accounts:", err);
+        }
         const cFlags = getFeatureFlagsForTenant(clientSession.tenantId);
         if (!isModuleOn(cFlags, "client_app")) {
           return (
@@ -350,6 +362,7 @@ export default async function RootLayout({
                 showNutrition={showNutrition}
                 showWorkouts={showWorkouts}
                 showPrograms={showPrograms}
+                linkedAccounts={linkedAccounts}
               >
                 {children}
               </ClientAppFrame>

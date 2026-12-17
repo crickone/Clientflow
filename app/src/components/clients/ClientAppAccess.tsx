@@ -160,7 +160,11 @@ function LoginCard({ clientId, clientEmail, login }: { clientId: number; clientE
       if (!target.includes("@")) return void toast.error("Enter a valid email address first.");
       const res = await sendClientLoginEmailAction(clientId, target);
       if (res.ok) {
-        toast.success(`Password setup link emailed to ${res.email ?? target}.`);
+        toast.success(
+          res.linkedExisting
+            ? `Linked to existing app login & emailed ${res.email ?? target}.`
+            : `Password setup link emailed to ${res.email ?? target}.`,
+        );
         setSavedPass(null);
         router.refresh();
       } else toast.error(res.error);

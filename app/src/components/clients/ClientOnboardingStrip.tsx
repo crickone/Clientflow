@@ -35,6 +35,7 @@ export function ClientOnboardingStrip({
   hasBooking,
   bookHref,
   bookLabel,
+  bookDoneLabel = "Session booked",
 }: {
   clientId: number;
   clientName: string;
@@ -54,6 +55,7 @@ export function ClientOnboardingStrip({
   hasBooking: boolean;
   bookHref: string;
   bookLabel: string;
+  bookDoneLabel?: string;
 }) {
   const router = useRouter();
   const storageKey = `adonis_onboard_dismissed:${clientId}`;
@@ -114,7 +116,11 @@ export function ClientOnboardingStrip({
       const res = await sendClientLoginEmailAction(clientId, clientEmail);
       setPendingKey(null);
       if (res.ok) {
-        toast.success(`Password setup link emailed to ${res.email ?? clientEmail}.`);
+        toast.success(
+          res.linkedExisting
+            ? `Linked to existing app login & emailed ${res.email ?? clientEmail}.`
+            : `Password setup link emailed to ${res.email ?? clientEmail}.`,
+        );
         router.refresh();
       } else {
         toast.error(res.error);
@@ -237,7 +243,7 @@ export function ClientOnboardingStrip({
         )}
 
         {hasBooking ? (
-          <DonePill label="Session booked" />
+          <DonePill label={bookDoneLabel} />
         ) : (
           <Link href={bookHref} style={{ textDecoration: "none" }}>
             <span style={stepBtnStyle(false)}>

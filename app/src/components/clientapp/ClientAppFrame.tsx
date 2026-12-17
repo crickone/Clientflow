@@ -1,10 +1,20 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { BookOpen, CalendarRange, ChevronLeft, Dumbbell, LayoutDashboard, Salad, TrendingUp, Trophy, User, type LucideIcon } from "lucide-react";
+import { BookOpen, CalendarRange, Check, ChevronDown, ChevronLeft, Dumbbell, LayoutDashboard, Salad, TrendingUp, Trophy, User, type LucideIcon } from "lucide-react";
+import { toast } from "sonner";
 
+import { switchClientBusinessAction } from "@/app/app/actions";
 import { Logo } from "@/components/ui/Logo";
+
+export interface ClientAppAccountOption {
+  tenantId: number;
+  businessName: string;
+  venueLabel: string;
+  logoSrc: string | null;
+  isCurrent: boolean;
+}
 
 type Tab = { href: string; label: string; icon: LucideIcon; exact?: boolean };
 
@@ -88,6 +98,7 @@ export function ClientAppFrame({
   showNutrition = true,
   showWorkouts = true,
   showPrograms = false,
+  linkedAccounts = [],
   children,
 }: {
   logoSrc: string | null;
@@ -97,6 +108,7 @@ export function ClientAppFrame({
   showNutrition?: boolean;
   showWorkouts?: boolean;
   showPrograms?: boolean;
+  linkedAccounts?: ClientAppAccountOption[];
   children: React.ReactNode;
 }) {
   const pathname = usePathname() ?? "/app";
@@ -110,6 +122,44 @@ export function ClientAppFrame({
   const isWelcome = pathname === "/app/welcome";
   // Sub-page = any /app route that isn't one of the bottom-nav tabs → show a back button.
   const isSubPage = !isBareAuth && !isWelcome && !tabHrefs.has(pathname);
+
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [switching, startSwitch] = useTransition();
+  const switcherRef = useRef<HTMLDivElement | null>(null);
+  const canSwitch = !isWelcome && linkedAccounts.length > 1;
+
+  useEffect(() => {
+    if (!switcherOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
+        setSwitcherOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSwitcherOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [switcherOpen]);
+
+  const handleSwitchBusiness = (target: ClientAppAccountOption) => {
+    setSwitcherOpen(false);
+    if (target.isCurrent || switching) return;
+    startSwitch(async () => {
+      const res = await switchClientBusinessAction(target.tenantId);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`Switched to ${res.businessName}`);
+      // Full navigation ensures the root layout theme CSS, logo, and bottom tabs refresh cleanly.
+      window.location.href = "/app";
+    });
+  };
 
   // Sign-off can't wait for the next page load: if the gym switches it on or
   // edits a document while the app is open, check again whenever the app
@@ -196,7 +246,165 @@ export function ClientAppFrame({
                 <ChevronLeft size={22} />
               </button>
             )}
-            <Logo src={logoSrc} alt={businessName} height={22} oneColour />
+            {canSwitch ? (
+              <div ref={switcherRef} style={{ position: "relative" }}>
+                <button
+                  type="button"
+                  disabled={switching}
+                  aria-expanded={switcherOpen}
+                  aria-haspopup="listbox"
+                  onClick={() => setSwitcherOpen((v) => !v)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "5px 11px 5px 12px",
+                    borderRadius: 999,
+                    border: switcherOpen ? "1px solid var(--accent-ring)" : "1px solid var(--hairline)",
+                    background: switcherOpen ? "var(--surface-2)" : "var(--surface-1)",
+                    color: "var(--text-primary)",
+                    cursor: switching ? "wait" : "pointer",
+                    maxWidth: 270,
+                    transition: "border-color 140ms ease, background 140ms ease",
+                  }}
+                >
+                  {logoSrc ? (
+                    <Logo src={logoSrc} alt={businessName} height={20} oneColour />
+                  ) : (
+                    <span
+                      style={{
+                        fontSize: 13.5,
+                        fontWeight: 600,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {businessName}
+                    </span>
+                  )}
+                  <ChevronDown
+                    size={14}
+                    style={{
+                      color: "var(--text-secondary)",
+                      flexShrink: 0,
+                      transform: switcherOpen ? "rotate(180deg)" : "rotate(0deg)",
+                      transition: "transform 160ms cubic-bezier(0.23, 1, 0.32, 1)",
+                    }}
+                  />
+                </button>
+
+                {switcherOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Switch club or business"
+                    style={{
+                      position: "absolute",
+                      top: "calc(100% + 8px)",
+                      left: "50%",
+                      transform: "translateX(-50%)",
+                      width: 268,
+                      padding: 6,
+                      borderRadius: "var(--radius-lg)",
+                      background: "var(--surface-1)",
+                      border: "1px solid var(--hairline-strong)",
+                      boxShadow: "var(--shadow-2)",
+                      zIndex: 40,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 3,
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 500,
+                        color: "var(--text-tertiary)",
+                        padding: "5px 9px 4px",
+                      }}
+                    >
+                      Your clubs & businesses
+                    </div>
+                    {linkedAccounts.map((acc) => (
+                      <button
+                        key={acc.tenantId}
+                        type="button"
+                        role="option"
+                        aria-selected={acc.isCurrent}
+                        onClick={() => handleSwitchBusiness(acc)}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 10,
+                          width: "100%",
+                          padding: "8px 10px",
+                          borderRadius: "var(--radius)",
+                          border: acc.isCurrent ? "1px solid var(--accent-ring)" : "1px solid transparent",
+                          background: acc.isCurrent ? "var(--accent-soft)" : "transparent",
+                          color: "var(--text-primary)",
+                          textAlign: "left",
+                          cursor: acc.isCurrent ? "default" : "pointer",
+                          fontFamily: "inherit",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
+                          <span
+                            style={{
+                              width: 28,
+                              height: 28,
+                              borderRadius: 8,
+                              background: "var(--surface-2)",
+                              border: "1px solid var(--hairline)",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                              color: "var(--text-primary)",
+                              flexShrink: 0,
+                              overflow: "hidden",
+                            }}
+                          >
+                            {acc.logoSrc ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={acc.logoSrc}
+                                alt=""
+                                style={{ width: 20, height: 20, objectFit: "contain" }}
+                              />
+                            ) : (
+                              acc.businessName.slice(0, 2).toUpperCase()
+                            )}
+                          </span>
+                          <div style={{ minWidth: 0 }}>
+                            <div
+                              style={{
+                                fontSize: 13.5,
+                                fontWeight: 600,
+                                whiteSpace: "nowrap",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                              }}
+                            >
+                              {acc.businessName}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+                              {acc.venueLabel}
+                            </div>
+                          </div>
+                        </div>
+                        {acc.isCurrent && (
+                          <Check size={15} style={{ color: "var(--accent-ink)", flexShrink: 0 }} />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <Logo src={logoSrc} alt={businessName} height={22} oneColour />
+            )}
           </header>
         )}
 

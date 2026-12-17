@@ -126,10 +126,12 @@ export function ensureControlTables() {
     CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);
 
     -- Client-app credentials + sessions: a client's login for the mobile app,
-    -- mapped to a tenant + their client row in that tenant DB.
+    -- mapped to a tenant + their client row in that tenant DB. One email can
+    -- hold credentials across multiple businesses (e.g. a local gym AND a GAA
+    -- club), uniquely keyed per (email, tenant_id) and (tenant_id, client_id).
     CREATE TABLE IF NOT EXISTS client_credentials (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      email TEXT NOT NULL UNIQUE,
+      email TEXT NOT NULL,
       password_hash TEXT NOT NULL,
       tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
       client_id INTEGER NOT NULL,
@@ -138,6 +140,9 @@ export function ensureControlTables() {
       last_login_at INTEGER,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_client_credentials_email_tenant ON client_credentials(email, tenant_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_client_credentials_tenant_client ON client_credentials(tenant_id, client_id);
+    CREATE INDEX IF NOT EXISTS idx_client_credentials_email ON client_credentials(email);
 
     CREATE TABLE IF NOT EXISTS client_sessions (
       id TEXT PRIMARY KEY,

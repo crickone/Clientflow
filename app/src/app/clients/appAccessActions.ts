@@ -26,7 +26,7 @@ const id = z.coerce.number().int().positive();
 export async function sendClientLoginEmailAction(
   clientId: number,
   overrideEmail?: string,
-): Promise<LoginResult & { email?: string }> {
+): Promise<LoginResult & { email?: string; linkedExisting?: boolean }> {
   await requireUser();
   const membership = getCurrentMembership();
   if (!membership) return { ok: false, error: "Not signed in." };

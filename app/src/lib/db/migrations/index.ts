@@ -782,4 +782,64 @@ export const CONTROL_MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    id: "0006-multi-tenant-client-credentials",
+    description:
+      "Allow one member/player email to hold client-app credentials across multiple businesses (e.g. a local gym and a GAA club) by relaxing client_credentials.email from global UNIQUE to UNIQUE(email, tenant_id) + UNIQUE(tenant_id, client_id). Rebuilds client_credentials with PRAGMA foreign_keys = OFF so client_sessions and client_password_resets preserve their rows and credential IDs.",
+    transactional: false,
+    up: (sqlite) => {
+      const row = sqlite
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'client_credentials'")
+        .get() as { sql: string } | undefined;
+      if (!row) return;
+      const hasGlobalEmailUnique = /\bemail\s+TEXT\s+NOT\s+NULL\s+UNIQUE\b/i.test(row.sql);
+      if (!hasGlobalEmailUnique) {
+        sqlite.exec(`
+          CREATE UNIQUE INDEX IF NOT EXISTS uq_client_credentials_email_tenant ON client_credentials(email, tenant_id);
+          CREATE UNIQUE INDEX IF NOT EXISTS uq_client_credentials_tenant_client ON client_credentials(tenant_id, client_id);
+          CREATE INDEX IF NOT EXISTS idx_client_credentials_email ON client_credentials(email);
+        `);
+        return;
+      }
+
+      sqlite.pragma("foreign_keys = OFF");
+      try {
+        const rebuild = sqlite.transaction(() => {
+          const recheck = sqlite
+            .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'client_credentials'")
+            .get() as { sql: string } | undefined;
+          if (!recheck || !/\bemail\s+TEXT\s+NOT\s+NULL\s+UNIQUE\b/i.test(recheck.sql)) return;
+          sqlite.exec(`
+            CREATE TABLE client_credentials_new (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              email TEXT NOT NULL,
+              password_hash TEXT NOT NULL,
+              tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+              client_id INTEGER NOT NULL,
+              is_active INTEGER NOT NULL DEFAULT 1,
+              must_change_password INTEGER NOT NULL DEFAULT 0,
+              last_login_at INTEGER,
+              created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+            );
+            INSERT INTO client_credentials_new (
+              id, email, password_hash, tenant_id, client_id,
+              is_active, must_change_password, last_login_at, created_at
+            )
+            SELECT
+              id, email, password_hash, tenant_id, client_id,
+              is_active, must_change_password, last_login_at, created_at
+            FROM client_credentials;
+            DROP TABLE client_credentials;
+            ALTER TABLE client_credentials_new RENAME TO client_credentials;
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_client_credentials_email_tenant ON client_credentials(email, tenant_id);
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_client_credentials_tenant_client ON client_credentials(tenant_id, client_id);
+            CREATE INDEX IF NOT EXISTS idx_client_credentials_email ON client_credentials(email);
+          `);
+        });
+        rebuild.immediate();
+      } finally {
+        sqlite.pragma("foreign_keys = ON");
+      }
+    },
+  },
 ];

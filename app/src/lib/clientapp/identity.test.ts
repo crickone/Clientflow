@@ -35,6 +35,7 @@ const requireLocal = createRequire(import.meta.url);
     enableClientLogin,
     getClientLogin,
     inviteOrSendResetLink,
+    listLinkedClientAccounts,
     setClientLoginActive,
     verifyClientResetToken,
   } = requireLocal("./identity") as typeof import("./identity");
@@ -46,6 +47,8 @@ const requireLocal = createRequire(import.meta.url);
     "seam-disabled@local.test",
     "seam-bulk-ok@local.test",
     "seam-bulk-fail@local.test",
+    "seam-multi@local.test",
+    "seam-isolated@local.test",
   ];
   const cleanup = () => {
     for (const e of emails) {
@@ -205,6 +208,102 @@ const requireLocal = createRequire(import.meta.url);
       null,
       "failed email delivery rolls back freshly minted credential",
     );
+
+    // 5. Multi-business login: one email invited to a second business links their
+    //    existing password automatically & appears in listLinkedClientAccounts.
+    const tdbB = getTenantDbById(tb);
+    const multiA = tdbA
+      .insert(clients)
+      .values({ firstName: "Chris", lastName: "Multi", phone: "0851000010", email: "seam-multi@local.test" })
+      .returning({ id: clients.id })
+      .get();
+    const multiB = tdbB
+      .insert(clients)
+      .values({ firstName: "Chris", lastName: "Multi", phone: "0851000010", email: "seam-multi@local.test" })
+      .returning({ id: clients.id })
+      .get();
+    const dupSameTenant = tdbA
+      .insert(clients)
+      .values({ firstName: "Other", lastName: "Person", phone: "0851000011", email: "seam-multi@local.test" })
+      .returning({ id: clients.id })
+      .get();
+
+    runWithTenant(ta, () => {
+      assert.equal(enableClientLogin(multiA.id, "seam-multi@local.test", "sharedpass1").ok, true);
+      // Two distinct people in the SAME tenant still cannot collide on one email
+      const sameTenantCollision = enableClientLogin(dupSameTenant.id, "seam-multi@local.test", "otherpass1");
+      assert.equal(sameTenantCollision.ok, false, "same-tenant email collision must still be rejected");
+    });
+
+    const linkedEmails: Array<{ to: string; subject: string }> = [];
+    const linkInviteRes = await inviteOrSendResetLink({
+      tenantId: tb,
+      clientId: multiB.id,
+      mail: {
+        isReady: () => true,
+        send: async (_tid, msg) => {
+          linkedEmails.push({ to: msg.to, subject: msg.subject });
+          return { ok: true as const, id: "mock_linked" };
+        },
+      },
+    });
+    assert.equal(linkInviteRes.ok, true, "second business can invite same email");
+    assert.equal(linkInviteRes.linkedExisting, true, "automatically links existing verified password");
+    assert.equal(linkedEmails.length, 1);
+    assert.ok(linkedEmails[0].subject.includes("added to your app"), "sends linked welcome email");
+
+    const loginMultiA = authenticateClient({ email: "seam-multi@local.test", password: "sharedpass1", hostTenantId: ta });
+    assert.equal(loginMultiA.ok, true);
+    const loginMultiB = authenticateClient({ email: "seam-multi@local.test", password: "sharedpass1", hostTenantId: tb });
+    assert.equal(loginMultiB.ok, true, "same password unlocks second business immediately");
+
+    if (loginMultiA.ok) {
+      const linkedList = listLinkedClientAccounts(loginMultiA.session, null);
+      assert.equal(linkedList.length, 2, "switcher lists both linked businesses");
+      assert.ok(linkedList.some((a) => a.tenantId === ta && a.isCurrent));
+      assert.ok(linkedList.some((a) => a.tenantId === tb && !a.isCurrent));
+      assert.equal(
+        listLinkedClientAccounts(loginMultiA.session, ta).length,
+        0,
+        "custom domain disables multi-business switching",
+      );
+    }
+
+    // 6. Security boundary: staff at business B manually setting a DIFFERENT password
+    //    must NEVER bridge into business A's switcher list.
+    const isoA = tdbA
+      .insert(clients)
+      .values({ firstName: "Iso", lastName: "User", phone: "0851000012", email: "seam-isolated@local.test" })
+      .returning({ id: clients.id })
+      .get();
+    const isoB = tdbB
+      .insert(clients)
+      .values({ firstName: "Iso", lastName: "User", phone: "0851000012", email: "seam-isolated@local.test" })
+      .returning({ id: clients.id })
+      .get();
+    runWithTenant(ta, () => {
+      assert.equal(enableClientLogin(isoA.id, "seam-isolated@local.test", "victimRealPass").ok, true);
+    });
+    runWithTenant(tb, () => {
+      assert.equal(enableClientLogin(isoB.id, "seam-isolated@local.test", "attackerStaffPass").ok, true);
+    });
+    const attackerLogin = authenticateClient({ email: "seam-isolated@local.test", password: "attackerStaffPass" });
+    assert.equal(attackerLogin.ok, true);
+    if (attackerLogin.ok) {
+      assert.equal(attackerLogin.session.tenantId, tb);
+      const visibleToAttacker = listLinkedClientAccounts(attackerLogin.session, null);
+      assert.equal(visibleToAttacker.length, 1, "mismatched password hash must NOT reveal business A");
+      assert.equal(visibleToAttacker[0].tenantId, tb);
+    }
+
+    // Self-service password reset via email token syncs both businesses back together
+    const resetTok = createClientResetToken(getClientLogin(isoA.id, ta)!.id);
+    const resetOk = completeClientPasswordReset(resetTok, "unifiedNewPass1");
+    assert.equal(resetOk.ok, true);
+    if (resetOk.ok) {
+      const syncedList = listLinkedClientAccounts(resetOk.session, null);
+      assert.equal(syncedList.length, 2, "verified email password reset links both businesses");
+    }
 
     console.log("clientapp/identity.test.ts: all assertions passed");
   } finally {

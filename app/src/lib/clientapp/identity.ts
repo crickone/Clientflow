@@ -5,6 +5,7 @@ import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 
 import { hashPassword, verifyPassword } from "@/lib/auth";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
+import { getChromeLogoSrcForTenant } from "@/lib/branding";
 import { clientAppBaseUrl } from "@/lib/clientAppHost";
 import { authDb } from "@/lib/db/control";
 import {
@@ -31,7 +32,13 @@ import {
 import { isModuleOn } from "@/lib/features";
 import { logActivity } from "@/lib/queries";
 import { tokenKey } from "@/lib/security/tokenKey";
-import { getFeatureFlagsForTenant, getSchedulingModeForTenant, getThemeForTenant } from "@/lib/settings";
+import {
+  getFeatureFlagsForTenant,
+  getSchedulingModeForTenant,
+  getThemeForTenant,
+  getVenueTypeForTenant,
+  type VenueType,
+} from "@/lib/settings";
 
 /**
  * Deep Client Identity module — owns the full control-plane lifecycle for
@@ -60,10 +67,20 @@ export interface ClientLoginInfo {
   lastLoginAt: number | null;
 }
 
+export interface LinkedClientAccount {
+  credentialId: number;
+  tenantId: number;
+  clientId: number;
+  businessName: string;
+  venueType: VenueType;
+  logoSrc: string | null;
+  isCurrent: boolean;
+}
+
 export type LoginResult = { ok: true } | { ok: false; error: string };
 
 export type CreateCredentialResult =
-  | { ok: true; credentialId: number; created: boolean }
+  | { ok: true; credentialId: number; created: boolean; linkedExisting: boolean }
   | { ok: false; reason: "no-email" | "email-taken" };
 
 export type AuthenticateClientResult =
@@ -183,20 +200,36 @@ export function enableClientLogin(clientId: number, email: string, password: str
   const normEmail = email.trim().toLowerCase();
   if (!normEmail.includes("@")) return { ok: false, error: "Enter a valid email." };
   if (password.length < 6) return { ok: false, error: "Password must be at least 6 characters." };
-  let existing = authDb.select().from(clientCredentials).where(eq(clientCredentials.email, normEmail)).get();
-  if (existing && !(existing.tenantId === tenantId && existing.clientId === clientId)) {
-    if (purgeIfOrphaned(existing)) {
-      existing = undefined;
+
+  // Uniqueness is per (email, tenant_id) so one person can belong to multiple
+  // businesses (e.g. a local gym AND a GAA club), while two distinct people in
+  // the same business still cannot collide on the same login email.
+  let existingEmailInTenant = authDb
+    .select()
+    .from(clientCredentials)
+    .where(and(eq(clientCredentials.email, normEmail), eq(clientCredentials.tenantId, tenantId)))
+    .get();
+  if (existingEmailInTenant && existingEmailInTenant.clientId !== clientId) {
+    if (purgeIfOrphaned(existingEmailInTenant)) {
+      existingEmailInTenant = undefined;
     } else {
-      return { ok: false, error: "That email is already used by another login." };
+      return { ok: false, error: "That email is already used by another login in this account." };
     }
   }
+
+  const existingForClient = authDb
+    .select()
+    .from(clientCredentials)
+    .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
+    .get();
+
   const passwordHash = hashPassword(password);
-  if (existing) {
+  const target = existingEmailInTenant ?? existingForClient;
+  if (target) {
     authDb
       .update(clientCredentials)
-      .set({ passwordHash, isActive: true, mustChangePassword: false, tenantId, clientId })
-      .where(eq(clientCredentials.id, existing.id))
+      .set({ email: normEmail, passwordHash, isActive: true, mustChangePassword: false, tenantId, clientId })
+      .where(eq(clientCredentials.id, target.id))
       .run();
   } else {
     authDb
@@ -209,9 +242,13 @@ export function enableClientLogin(clientId: number, email: string, password: str
 
 /**
  * Ensure a client has an app credential in the given tenant, for onboarding.
- * If they already have one (this tenant + client), returns it with created:false.
- * Otherwise mints one with an unknowable random temp password and
- * must_change_password=1 — the member sets a real password via the invite link.
+ * - If they already have one in this tenant, returns it with created:false.
+ * - If this email already has an active, user-set password at ANOTHER business
+ *   on Adonis, inherits that password hash (must_change_password=0) so the user
+ *   can immediately switch between businesses in one tap without juggling a
+ *   second password (`linkedExisting: true`).
+ * - Otherwise mints an unknowable random temp password with
+ *   must_change_password=1 — the member sets their password via the invite link.
  */
 export function createClientCredential(
   tenantId: number,
@@ -227,16 +264,49 @@ export function createClientCredential(
     .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
     .get();
   if (existingForClient) {
-    return { ok: true, credentialId: existingForClient.id, created: false };
+    return { ok: true, credentialId: existingForClient.id, created: false, linkedExisting: false };
   }
 
-  const existingEmail = authDb
+  const existingEmailInTenant = authDb
+    .select()
+    .from(clientCredentials)
+    .where(and(eq(clientCredentials.email, normEmail), eq(clientCredentials.tenantId, tenantId)))
+    .get();
+  if (existingEmailInTenant && !purgeIfOrphaned(existingEmailInTenant)) {
+    return { ok: false, reason: "email-taken" };
+  }
+
+  // Check if this person already has a verified active login at another business.
+  const siblings = authDb
     .select()
     .from(clientCredentials)
     .where(eq(clientCredentials.email, normEmail))
-    .get();
-  if (existingEmail && !purgeIfOrphaned(existingEmail)) {
-    return { ok: false, reason: "email-taken" };
+    .all()
+    .filter((s) => s.tenantId !== tenantId && s.isActive && !s.mustChangePassword)
+    .sort((a, b) => (b.lastLoginAt?.getTime() ?? 0) - (a.lastLoginAt?.getTime() ?? 0) || b.id - a.id);
+
+  let verifiedSibling: (typeof siblings)[number] | null = null;
+  for (const s of siblings) {
+    if (!purgeIfOrphaned(s)) {
+      verifiedSibling = s;
+      break;
+    }
+  }
+
+  if (verifiedSibling) {
+    const [row] = authDb
+      .insert(clientCredentials)
+      .values({
+        email: normEmail,
+        passwordHash: verifiedSibling.passwordHash,
+        tenantId,
+        clientId,
+        isActive: true,
+        mustChangePassword: false,
+      })
+      .returning({ id: clientCredentials.id })
+      .all();
+    return { ok: true, credentialId: row.id, created: true, linkedExisting: true };
   }
 
   const tempPassword = "cf-" + crypto.randomBytes(24).toString("hex");
@@ -252,7 +322,7 @@ export function createClientCredential(
     })
     .returning({ id: clientCredentials.id })
     .all();
-  return { ok: true, credentialId: row.id, created: true };
+  return { ok: true, credentialId: row.id, created: true, linkedExisting: false };
 }
 
 export function resetClientPassword(clientId: number, password: string): LoginResult {
@@ -302,7 +372,8 @@ export function removeClientLogin(clientId: number, tenantId = getCurrentTenant(
 /**
  * Verify email + password, enforce custom-domain tenant binding AND confirm the
  * tenant `clients` row still exists — ALL BEFORE recording `lastLoginAt`.
- * Purges orphaned credentials whose client row was already deleted.
+ * Supports one email across multiple businesses; on a custom domain only that
+ * business's credential can authenticate. Purges orphaned credentials.
  */
 export function authenticateClient(input: {
   email: string;
@@ -312,31 +383,127 @@ export function authenticateClient(input: {
   const normEmail = (input.email ?? "").trim().toLowerCase();
   if (!normEmail || !input.password) return { ok: false, reason: "invalid" };
 
-  const cred = authDb
+  const rows = authDb
     .select()
     .from(clientCredentials)
     .where(eq(clientCredentials.email, normEmail))
-    .get();
-  if (!cred || !cred.isActive) return { ok: false, reason: "invalid" };
-  if (!verifyPassword(input.password, cred.passwordHash)) return { ok: false, reason: "invalid" };
+    .all()
+    .sort(
+      (a, b) =>
+        (b.lastLoginAt?.getTime() ?? 0) - (a.lastLoginAt?.getTime() ?? 0) ||
+        b.createdAt.getTime() - a.createdAt.getTime(),
+    );
+  if (rows.length === 0) return { ok: false, reason: "invalid" };
 
-  if (input.hostTenantId != null && cred.tenantId !== input.hostTenantId) {
-    return { ok: false, reason: "wrong_tenant" };
+  if (input.hostTenantId != null) {
+    const hostRow = rows.find((r) => r.tenantId === input.hostTenantId);
+    if (!hostRow) {
+      // Match existing invariant: if valid credentials exist on another tenant, report wrong_tenant without mutating lastLoginAt.
+      const anyValidElsewhere = rows.some((r) => r.isActive && verifyPassword(input.password, r.passwordHash));
+      return { ok: false, reason: anyValidElsewhere ? "wrong_tenant" : "invalid" };
+    }
+    if (!hostRow.isActive || !verifyPassword(input.password, hostRow.passwordHash)) {
+      return { ok: false, reason: "invalid" };
+    }
+    if (purgeIfOrphaned(hostRow)) {
+      return { ok: false, reason: "orphaned" };
+    }
+    authDb
+      .update(clientCredentials)
+      .set({ lastLoginAt: new Date() })
+      .where(eq(clientCredentials.id, hostRow.id))
+      .run();
+    return {
+      ok: true,
+      session: { credentialId: hostRow.id, tenantId: hostRow.tenantId, clientId: hostRow.clientId },
+    };
   }
-  if (purgeIfOrphaned(cred)) {
-    return { ok: false, reason: "orphaned" };
+
+  const matching = rows.filter((r) => r.isActive && verifyPassword(input.password, r.passwordHash));
+  if (matching.length === 0) return { ok: false, reason: "invalid" };
+
+  let sawOrphan = false;
+  let chosen: (typeof matching)[number] | null = null;
+  for (const cand of matching) {
+    if (purgeIfOrphaned(cand)) {
+      sawOrphan = true;
+      continue;
+    }
+    const tenant = getTenantById(cand.tenantId);
+    if (!tenant || !tenant.isActive) continue;
+    if (!chosen) chosen = cand;
+    // Prefer a business with client_app enabled if the first match has it off
+    if (isModuleOn(getFeatureFlagsForTenant(cand.tenantId), "client_app")) {
+      chosen = cand;
+      break;
+    }
+  }
+
+  if (!chosen) {
+    return { ok: false, reason: sawOrphan ? "orphaned" : "invalid" };
   }
 
   authDb
     .update(clientCredentials)
     .set({ lastLoginAt: new Date() })
-    .where(eq(clientCredentials.id, cred.id))
+    .where(eq(clientCredentials.id, chosen.id))
     .run();
 
   return {
     ok: true,
-    session: { credentialId: cred.id, tenantId: cred.tenantId, clientId: cred.clientId },
+    session: { credentialId: chosen.id, tenantId: chosen.tenantId, clientId: chosen.clientId },
   };
+}
+
+/**
+ * List all live businesses linked to the signed-in member's account.
+ * Security boundary: only siblings that share BOTH the same email AND the exact
+ * same `passwordHash` are included — so a staff member at another business who
+ * manually sets an arbitrary password can never bridge into another tenant's
+ * account. On a business's own custom domain, returns [] so the app stays
+ * scoped to that host.
+ */
+export function listLinkedClientAccounts(
+  current: ClientSessionInfo,
+  hostTenantId?: number | null,
+): LinkedClientAccount[] {
+  if (hostTenantId != null) return [];
+
+  const curr = authDb
+    .select()
+    .from(clientCredentials)
+    .where(eq(clientCredentials.id, current.credentialId))
+    .get();
+  if (!curr || !curr.isActive) return [];
+
+  const siblings = authDb
+    .select()
+    .from(clientCredentials)
+    .where(eq(clientCredentials.email, curr.email))
+    .all();
+
+  const out: LinkedClientAccount[] = [];
+  for (const row of siblings) {
+    if (!row.isActive) continue;
+    if (row.passwordHash !== curr.passwordHash) continue;
+    if (purgeIfOrphaned(row)) continue;
+    const tenant = getTenantById(row.tenantId);
+    if (!tenant || !tenant.isActive) continue;
+    if (!isModuleOn(getFeatureFlagsForTenant(row.tenantId), "client_app")) continue;
+
+    const profile = getBusinessProfileForTenant(row.tenantId);
+    out.push({
+      credentialId: row.id,
+      tenantId: row.tenantId,
+      clientId: row.clientId,
+      businessName: profile.businessName || tenant.name,
+      venueType: getVenueTypeForTenant(row.tenantId),
+      logoSrc: getChromeLogoSrcForTenant(row.tenantId),
+      isCurrent: row.id === curr.id,
+    });
+  }
+
+  return out.sort((a, b) => a.businessName.localeCompare(b.businessName));
 }
 
 // ── password resets & onboarding tokens ───────────────────────────────────────
@@ -411,6 +578,7 @@ export function completeClientPasswordReset(token: string, newPassword: string):
   const cred = authDb
     .select({
       id: clientCredentials.id,
+      email: clientCredentials.email,
       tenantId: clientCredentials.tenantId,
       clientId: clientCredentials.clientId,
       isActive: clientCredentials.isActive,
@@ -424,22 +592,38 @@ export function completeClientPasswordReset(token: string, newPassword: string):
       .set({ usedAt: new Date() })
       .where(eq(clientPasswordResets.id, row.id))
       .run();
-    return { ok: false, error: "This account is no longer active. Please contact your gym." };
+    return { ok: false, error: "This account is no longer active. Please contact your club or gym." };
   }
   if (purgeIfOrphaned(cred)) {
-    return { ok: false, error: "This account is no longer active. Please contact your gym." };
+    return { ok: false, error: "This account is no longer active. Please contact your club or gym." };
   }
 
+  // Because the member proved ownership of `cred.email` via the single-use
+  // emailed token, sync the new password hash across all active credentials for
+  // this email so their unified login + business switcher stay seamlessly paired.
+  const nextHash = hashPassword(newPassword);
+  const activeSiblings = authDb
+    .select({ id: clientCredentials.id })
+    .from(clientCredentials)
+    .where(and(eq(clientCredentials.email, cred.email), eq(clientCredentials.isActive, true)))
+    .all();
+
   authDb.transaction((tx) => {
-    tx.update(clientCredentials)
-      .set({ passwordHash: hashPassword(newPassword), mustChangePassword: false, lastLoginAt: new Date() })
-      .where(eq(clientCredentials.id, row.credentialId))
-      .run();
+    for (const s of activeSiblings) {
+      tx.update(clientCredentials)
+        .set(
+          s.id === row.credentialId
+            ? { passwordHash: nextHash, mustChangePassword: false, lastLoginAt: new Date() }
+            : { passwordHash: nextHash, mustChangePassword: false },
+        )
+        .where(eq(clientCredentials.id, s.id))
+        .run();
+      revokeClientSessions(s.id, tx);
+    }
     tx.update(clientPasswordResets)
       .set({ usedAt: new Date() })
       .where(eq(clientPasswordResets.id, row.id))
       .run();
-    revokeClientSessions(row.credentialId, tx);
   });
 
   return {
@@ -462,13 +646,22 @@ export async function requestClientPasswordReset(
 ): Promise<{ ok: true }> {
   const normEmail = (email ?? "").trim().toLowerCase();
   if (!normEmail.includes("@")) return { ok: true };
-  const cred = authDb
+  const creds = authDb
     .select()
     .from(clientCredentials)
     .where(eq(clientCredentials.email, normEmail))
-    .get();
-  if (!cred || !cred.isActive) return { ok: true };
-  if (purgeIfOrphaned(cred)) return { ok: true };
+    .all()
+    .filter((c) => c.isActive)
+    .sort((a, b) => (b.lastLoginAt?.getTime() ?? 0) - (a.lastLoginAt?.getTime() ?? 0) || b.id - a.id);
+
+  let cred: (typeof creds)[number] | null = null;
+  for (const c of creds) {
+    if (!purgeIfOrphaned(c)) {
+      cred = c;
+      break;
+    }
+  }
+  if (!cred) return { ok: true };
   const token = createClientResetToken(cred.id, RESET_TTL_MS);
   void sendClientResetEmail(cred.tenantId, cred.email, token, "reset", mail).catch((err) => {
     console.error("[clientIdentity] reset email failed:", err);
@@ -481,16 +674,18 @@ export async function sendClientAppInvite(
   credentialId: number,
   email: string,
   mail: ClientIdentityMailAdapter = defaultClientIdentityMailAdapter,
+  linkedExisting = false,
 ): Promise<SendResult> {
-  const token = createClientResetToken(credentialId, INVITE_TTL_MS);
-  return sendClientResetEmail(tenantId, email, token, "invite", mail);
+  const mode = linkedExisting ? "linked" : "invite";
+  const token = createClientResetToken(credentialId, linkedExisting ? STAFF_RESET_TTL_MS : INVITE_TTL_MS);
+  return sendClientResetEmail(tenantId, email, token, mode, mail);
 }
 
 export async function sendClientPasswordLink(
   tenantId: number,
   credentialId: number,
   email: string,
-  mode: "invite" | "staff_reset" = "staff_reset",
+  mode: "invite" | "staff_reset" | "linked" = "staff_reset",
   mail: ClientIdentityMailAdapter = defaultClientIdentityMailAdapter,
 ): Promise<SendResult> {
   const ttl = mode === "invite" ? INVITE_TTL_MS : STAFF_RESET_TTL_MS;
@@ -502,52 +697,77 @@ async function sendClientResetEmail(
   tenantId: number,
   email: string,
   token: string,
-  mode: "reset" | "invite" | "staff_reset",
+  mode: "reset" | "invite" | "staff_reset" | "linked",
   mail: ClientIdentityMailAdapter,
 ): Promise<SendResult> {
   const profile = getBusinessProfileForTenant(tenantId);
   const business = profile.businessName;
   const accent = getThemeForTenant(tenantId).accent;
-  const link = `${clientAppBaseUrl(tenantId)}/app/reset?token=${encodeURIComponent(token)}`;
+  const baseUrl = clientAppBaseUrl(tenantId);
+  const resetLink = `${baseUrl}/app/reset?token=${encodeURIComponent(token)}`;
+  const appLink = `${baseUrl}/app`;
+
+  const venueType = getVenueTypeForTenant(tenantId);
+  const isClub = venueType === "gaa_club";
+  const isClinic = venueType === "clinic" || getSchedulingModeForTenant(tenantId) === "appointments";
 
   const heading =
-    mode === "invite"
-      ? `Welcome to the ${business} app`
-      : mode === "staff_reset"
-        ? `Set a new password`
-        : `Reset your password`;
-  const isClinic = getSchedulingModeForTenant(tenantId) === "appointments";
+    mode === "linked"
+      ? `${business} is now in your app`
+      : mode === "invite"
+        ? `Welcome to the ${business} app`
+        : mode === "staff_reset"
+          ? `Set a new password`
+          : `Reset your password`;
+
   const intro =
-    mode === "invite"
-      ? isClinic
-        ? `Your ${business} app account is ready — where you can view your appointments, packages, and plans. Create a password below to get straight in.`
-        : `Your ${business} app account is ready — where you'll find your plans, book classes, and track your progress. Create a password below to get straight in.`
-      : mode === "staff_reset"
-        ? `${business} sent you a link to set a new password for your app account. Once you save it, you'll be signed straight in.`
-        : `We received a request to reset the password for your ${business} app account.`;
+    mode === "linked"
+      ? isClub
+        ? `You've been added to the ${business} player app — where you'll see your squad fixtures, 1–15 team sheets, availability RSVPs, and training plans. Sign in with your existing app password, or open the app and switch to ${business} from the top menu.`
+        : isClinic
+          ? `You've been added to the ${business} app — where you can view your appointments, packages, and plans. Sign in with your existing app password, or open the app and switch to ${business} from the top menu.`
+          : `You've been added to the ${business} app — where you'll find your plans, classes, and progress. Sign in with your existing app password, or open the app and switch to ${business} from the top menu.`
+      : mode === "invite"
+        ? isClub
+          ? `Your ${business} player app account is ready — where you'll see squad fixtures, 1–15 team sheets, RSVP availability, and training plans. Create a password below to get straight in.`
+          : isClinic
+            ? `Your ${business} app account is ready — where you can view your appointments, packages, and plans. Create a password below to get straight in.`
+            : `Your ${business} app account is ready — where you'll find your plans, book classes, and track your progress. Create a password below to get straight in.`
+        : mode === "staff_reset"
+          ? `${business} sent you a link to set a new password for your app account. Once you save it, you'll be signed straight in.`
+          : `We received a request to reset the password for your ${business} app account.`;
+
   const cta =
-    mode === "invite"
-      ? "Create your password"
-      : mode === "staff_reset"
-        ? "Set new password"
-        : "Reset password";
+    mode === "linked"
+      ? `Open ${business} in the app`
+      : mode === "invite"
+        ? "Create your password"
+        : mode === "staff_reset"
+          ? "Set new password"
+          : "Reset password";
+  const primaryHref = mode === "linked" ? appLink : resetLink;
+
   const expiryNote =
-    mode === "invite"
-      ? "This link expires in 14 days."
-      : mode === "staff_reset"
-        ? "This link expires in 7 days. If you didn't expect this, you can safely ignore this email."
-        : "This link expires in 2 hours. If you didn't request this, you can safely ignore this email.";
+    mode === "linked"
+      ? `Forgot your existing password? <a href="${resetLink}" style="color:#6b7280;text-decoration:underline;">Reset it here</a> (link valid for 7 days).`
+      : mode === "invite"
+        ? "This link expires in 14 days."
+        : mode === "staff_reset"
+          ? "This link expires in 7 days. If you didn't expect this, you can safely ignore this email."
+          : "This link expires in 2 hours. If you didn't request this, you can safely ignore this email.";
   const subject =
-    mode === "invite"
-      ? `Set up your ${business} app login`
-      : `Set a new ${business} app password`;
+    mode === "linked"
+      ? `${business} has been added to your app`
+      : mode === "invite"
+        ? `Set up your ${business} app login`
+        : `Set a new ${business} app password`;
 
   const bodyHtml = `
     ${textToParagraphs(intro)}
     <p style="margin:0 0 24px;">
-      <a href="${link}" style="display:inline-block;background:${accent};color:#0a0a0c;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:8px;font-size:14px;">${cta}</a>
+      <a href="${primaryHref}" style="display:inline-block;background:${accent};color:#0a0a0c;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:8px;font-size:14px;">${cta}</a>
     </p>
-    <p style="margin:0;font-size:13px;color:#6b7280;">Or paste this link into your browser:<br/><span style="color:#6b7280;word-break:break-all;">${link}</span></p>
+    <p style="margin:0;font-size:13px;color:#6b7280;">Or open this link in your browser:<br/><span style="color:#6b7280;word-break:break-all;">${primaryHref}</span></p>
     <p style="margin:16px 0 0;font-size:13px;color:#6b7280;">${expiryNote}</p>`;
   const html = runWithTenant(tenantId, () =>
     renderEmailShell({
@@ -581,7 +801,7 @@ export async function inviteOrSendResetLink(input: {
   clientId: number;
   overrideEmail?: string;
   mail?: ClientIdentityMailAdapter;
-}): Promise<LoginResult & { email?: string; reactivated?: boolean }> {
+}): Promise<LoginResult & { email?: string; reactivated?: boolean; linkedExisting?: boolean }> {
   const mail = input.mail ?? defaultClientIdentityMailAdapter;
   const { tenantId, clientId } = input;
 
@@ -590,9 +810,10 @@ export async function inviteOrSendResetLink(input: {
   }
 
   let login = getClientLogin(clientId, tenantId);
-  let mode: "invite" | "staff_reset" = "staff_reset";
+  let mode: "invite" | "staff_reset" | "linked" = "staff_reset";
   let newlyCreatedId: number | null = null;
   let reactivated = false;
+  let linkedExisting = false;
 
   if (!login) {
     const client = getTenantDbById(tenantId)
@@ -608,12 +829,13 @@ export async function inviteOrSendResetLink(input: {
     if (!cred.ok) {
       return {
         ok: false,
-        error: cred.reason === "email-taken" ? "That email is already used by another login." : "Enter a valid email.",
+        error: cred.reason === "email-taken" ? "That email is already used by another login in this account." : "Enter a valid email.",
       };
     }
     if (cred.created) newlyCreatedId = cred.credentialId;
+    linkedExisting = cred.linkedExisting;
     login = getClientLogin(clientId, tenantId);
-    mode = "invite";
+    mode = cred.linkedExisting ? "linked" : "invite";
   } else {
     if (!login.isActive) {
       setClientLoginActive(clientId, true, tenantId);
@@ -635,12 +857,14 @@ export async function inviteOrSendResetLink(input: {
 
   const detail = reactivated
     ? `App login reactivated and password link emailed to ${login.email}`
-    : mode === "invite"
-      ? `App password setup email sent to ${login.email}`
-      : `App password reset link emailed to ${login.email}`;
+    : mode === "linked"
+      ? `Linked to existing app login (${login.email}) and welcome email sent`
+      : mode === "invite"
+        ? `App password setup email sent to ${login.email}`
+        : `App password reset link emailed to ${login.email}`;
 
   await runWithTenant(tenantId, () => logActivity("client.app_invite", detail, { clientId }));
-  return { ok: true, email: login.email, reactivated };
+  return { ok: true, email: login.email, reactivated, linkedExisting };
 }
 
 /**
@@ -688,7 +912,7 @@ export async function bulkInviteClients(input: {
       skipped++;
       continue;
     }
-    const res = await sendClientAppInvite(tenantId, cred.credentialId, email, mail);
+    const res = await sendClientAppInvite(tenantId, cred.credentialId, email, mail, cred.linkedExisting);
     if (res.ok) {
       sent++;
     } else {
@@ -720,12 +944,16 @@ export async function maybeAutoInviteNewClient(input: {
   try {
     const cred = createClientCredential(input.tenantId, input.clientId, cleanEmail);
     if (!cred.ok || !cred.created) return false;
-    const sent = await sendClientAppInvite(input.tenantId, cred.credentialId, cleanEmail, mail);
+    const sent = await sendClientAppInvite(input.tenantId, cred.credentialId, cleanEmail, mail, cred.linkedExisting);
     if (sent.ok) {
       await runWithTenant(input.tenantId, () =>
-        logActivity("client.app_invite", `App password setup email sent to ${cleanEmail}`, {
-          clientId: input.clientId,
-        }),
+        logActivity(
+          "client.app_invite",
+          cred.linkedExisting
+            ? `Linked to existing app login (${cleanEmail}) and welcome email sent`
+            : `App password setup email sent to ${cleanEmail}`,
+          { clientId: input.clientId },
+        ),
       );
       return true;
     }

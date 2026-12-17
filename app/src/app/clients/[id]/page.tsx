@@ -38,6 +38,8 @@ import {
 import { getFeatureFlags, getSchedulingMode, getVenueType } from "@/lib/settings";
 import { isModuleOn } from "@/lib/features";
 import { getVocab } from "@/lib/vocabulary";
+import { listClientGaaEvents, listClientSquads } from "@/lib/gaa/store";
+import { GAA_RSVP_LABEL } from "@/lib/gaa/model";
 import { conversationThread } from "@/lib/conversation";
 import { ClientConversation } from "@/components/messaging/ClientConversation";
 import { CustomFieldsCard } from "@/components/people/CustomFieldsCard";
@@ -112,7 +114,8 @@ export default async function ClientProfile(
 ) {
   const searchParams = await props.searchParams;
   const params = await props.params;
-  const vocab = getVocab(getVenueType());
+  const venueType = getVenueType();
+  const vocab = getVocab(venueType);
   const schedulingMode = getSchedulingMode();
   const id = Number(params.id);
   const client = await getClient(id);
@@ -191,6 +194,9 @@ export default async function ClientProfile(
   const clientAppOn = isModuleOn(flags, "client_app");
   const nutritionOn = isModuleOn(flags, "nutrition");
   const workoutOn = isModuleOn(flags, "workout");
+  const gaaOn = venueType === "gaa_club" && isModuleOn(flags, "gaa");
+  const playerSquads = gaaOn ? listClientSquads(id) : [];
+  const playerGaaEvents = gaaOn ? listClientGaaEvents(id, 40) : [];
   const programsEnabled = membership ? programsOn(membership.tenant.id) : false;
   const personLinks = membership && mapEnabled(membership.tenant.id) ? personLinksForClient(membership.tenant.id, id) : null;
   const activeMembership = clientMembership(id);
@@ -315,7 +321,14 @@ export default async function ClientProfile(
           </div>
         </div>
         <div className="cp-actions">
-          {schedulingMode === "appointments" ? (
+          {gaaOn ? (
+            <Link href="/fixtures">
+              <Button variant="outline">
+                <CalendarPlus size={14} />
+                Fixtures & training
+              </Button>
+            </Link>
+          ) : schedulingMode === "appointments" ? (
             <Link href={`/appointments/new?client=${id}`}>
               <Button>
                 <CalendarPlus size={14} />
@@ -368,9 +381,10 @@ export default async function ClientProfile(
           hasProgram={assignedWk.length > 0 || Boolean(programPanel?.live)}
           programLabel={assignedWk[0]?.title ?? programPanel?.live?.name ?? null}
           programs={availWk.map((w) => ({ id: w.id, title: w.title }))}
-          hasBooking={bookingRows.length > 0}
-          bookHref={schedulingMode === "appointments" ? `/appointments/new?client=${id}` : "/timetable"}
-          bookLabel={schedulingMode === "appointments" ? "Book intro session" : "Book intro class"}
+          hasBooking={gaaOn ? playerSquads.length > 0 : bookingRows.length > 0}
+          bookHref={gaaOn ? "/squads" : schedulingMode === "appointments" ? `/appointments/new?client=${id}` : "/timetable"}
+          bookLabel={gaaOn ? "Add to a squad" : schedulingMode === "appointments" ? "Book intro session" : "Book intro class"}
+          bookDoneLabel={gaaOn ? (playerSquads[0] ? `Squad: ${playerSquads[0].name}` : "In squad") : "Session booked"}
         />
       )}
 
@@ -379,7 +393,7 @@ export default async function ClientProfile(
         <TabsList>
           <TabsTrigger value="journey">Journey</TabsTrigger>
           <TabsTrigger value="appointments">
-            {vocab.bookings} <Count n={bookingRows.length} />
+            {vocab.bookings} <Count n={gaaOn ? playerGaaEvents.length : bookingRows.length} />
           </TabsTrigger>
           <TabsTrigger value="sessions">
             Sessions <Count n={sessionRows.length} />
@@ -523,7 +537,56 @@ export default async function ClientProfile(
         </TabsContent>
 
         <TabsContent value="appointments">
-          {bookingRows.length === 0 ? (
+          {gaaOn ? (
+            playerGaaEvents.length === 0 ? (
+              <Empty message="No fixtures or pitch sessions yet. Add this player to a squad to see their club schedule here." />
+            ) : (
+              <div className="dt-wrap">
+                <table className="dt">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Time</th>
+                      <th>Fixture / session</th>
+                      <th>Squad</th>
+                      <th>Availability</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {playerGaaEvents.map((ev) => (
+                      <tr key={ev.id}>
+                        <td>
+                          <Link href={`/fixtures/${ev.id}`}>{formatDate(ev.date)}</Link>
+                        </td>
+                        <td>{formatTime(ev.startTime)}</td>
+                        <td>
+                          <Link href={`/fixtures/${ev.id}`} style={{ fontWeight: 500 }}>
+                            {ev.title}
+                          </Link>
+                        </td>
+                        <td>{ev.squadName}</td>
+                        <td>
+                          <Badge
+                            tone={
+                              ev.myRsvp === "in"
+                                ? "green"
+                                : ev.myRsvp === "doubtful"
+                                  ? "amber"
+                                  : ev.myRsvp === "out"
+                                    ? "red"
+                                    : "neutral"
+                            }
+                          >
+                            {ev.myRsvp ? GAA_RSVP_LABEL[ev.myRsvp] : "Pending"}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : bookingRows.length === 0 ? (
             <Empty message={`No ${vocab.bookings.toLowerCase()} yet.`} />
           ) : (
             <div className="dt-wrap">

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { headers, type UnsafeUnwrappedHeaders } from "next/headers";
 import { z } from "zod";
 
-import { requireClient } from "@/lib/clientAuth";
+import { requireClient, switchClientSessionAccount } from "@/lib/clientAuth";
 import { assignedWorkoutProgramDetail } from "@/lib/clientApp";
 import { bookMemberClass, bookMemberClasses } from "@/lib/clientapp/memberBooking";
 import { cancelClientBookingAsMember } from "@/lib/timetable";
@@ -644,4 +644,18 @@ export async function deleteBodyLogAction(id: number): Promise<{ ok: true } | { 
   revalidatePath("/app/body");
   revalidatePath("/app");
   return { ok: true };
+}
+
+// ---- Multi-business switcher (e.g. Gym ↔ GAA Club) -------------------------
+
+export async function switchClientBusinessAction(
+  targetTenantId: number,
+): Promise<{ ok: true; businessName: string } | { ok: false; error: string }> {
+  const parsed = idSchema.safeParse(targetTenantId);
+  if (!parsed.success) return { ok: false, error: "Invalid business." };
+  const res = await switchClientSessionAccount(parsed.data);
+  if (res.ok) {
+    revalidatePath("/app", "layout");
+  }
+  return res;
 }
