@@ -77,10 +77,10 @@ export function CircuitIntervalTimer({
 
   const phaseColor =
     phase === "done"
-      ? "var(--status-ok, #3fb950)"
+      ? "var(--success)"
       : phase === "rest"
-        ? "var(--status-warn, #d29922)"
-        : "var(--accent-ink, var(--text-primary))";
+        ? "var(--warning)"
+        : "var(--accent-ink)";
 
   return (
     <div

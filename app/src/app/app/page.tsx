@@ -210,37 +210,46 @@ export default async function ClientHome(props: {
         <div
           style={{
             padding: 16,
-            borderRadius: 16,
-            border: "1px solid var(--border)",
-            background: "var(--surface)",
+            borderRadius: "var(--radius-lg)",
+            border: "1px solid var(--hairline)",
+            background: "var(--surface-1)",
             display: "flex",
             flexDirection: "column",
-            gap: 10,
+            gap: 11,
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--accent)" }}>
+            <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--accent-ink)" }}>
               {nextFixture.kind === "match" ? "Next match" : "Next pitch training"} · {nextFixture.squadName}
             </span>
-            <Link href="/app/fixtures" style={{ fontSize: 12, color: "var(--muted)", textDecoration: "none" }}>
+            <Link
+              href="/app/fixtures"
+              style={{ fontSize: 12.5, color: "var(--text-secondary)", textDecoration: "none" }}
+            >
               All fixtures →
             </Link>
           </div>
           <Link
             href={`/app/fixtures/${nextFixture.id}`}
-            style={{ fontSize: 16.5, fontWeight: 700, color: "var(--ink)", textDecoration: "none" }}
+            style={{
+              fontSize: 16.5,
+              fontWeight: 600,
+              color: "var(--text-primary)",
+              textDecoration: "none",
+              letterSpacing: "-0.015em",
+            }}
           >
             {nextFixture.title}
           </Link>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 12.5, color: "var(--muted)" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 12.5, color: "var(--text-secondary)" }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-              <Clock size={13} />
+              <Clock size={13} style={{ color: "var(--text-tertiary)" }} />
               {nextFixture.date} · {nextFixture.startTime}
               {nextFixture.meetTime ? ` (Meet ${nextFixture.meetTime})` : ""}
             </span>
             {nextFixture.venueName && (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <MapPin size={13} />
+                <MapPin size={13} style={{ color: "var(--text-tertiary)" }} />
                 {nextFixture.venueName}
               </span>
             )}
@@ -249,8 +258,8 @@ export default async function ClientHome(props: {
           {nextFixture.publishedTeamSheetId && (
             <Link
               href={`/app/fixtures/${nextFixture.id}`}
-              className="btn btn-primary"
-              style={{ justifyContent: "center", fontSize: 13 }}
+              className="btn btn--primary btn--sm"
+              style={{ width: "100%", justifyContent: "center", textDecoration: "none" }}
             >
               <Shield size={14} />
               View 1–15 team sheet

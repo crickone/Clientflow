@@ -1,9 +1,9 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Shield } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/PageHeader";
 import { FixtureDetailView } from "@/components/gaa/FixtureDetailView";
+import { LinkButton } from "@/components/gaa/gaaUi";
 import { requireUser } from "@/lib/auth";
 import { getGaaEvent, listEventAvailability } from "@/lib/gaa/store";
 
@@ -28,10 +28,10 @@ export default async function FixtureDetailPage(props: { params: Promise<{ id: s
         subtitle={`${event.squadName}${event.competition ? ` · ${event.competition}` : ""} · ${event.date} at ${event.startTime}`}
         actions={
           event.kind === "match" ? (
-            <Link href={`/fixtures/${event.id}/team-sheet`} className="btn btn-primary">
+            <LinkButton href={`/fixtures/${event.id}/team-sheet`} variant="primary" size="md">
               <Shield size={15} />
               Open 1–15 team sheet
-            </Link>
+            </LinkButton>
           ) : undefined
         }
       />

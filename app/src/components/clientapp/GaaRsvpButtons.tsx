@@ -2,10 +2,37 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { Check, HelpCircle, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { setGaaEventRsvpAction } from "@/app/app/actions";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
 import { GAA_RSVP_LABEL, type GaaRsvpStatus } from "@/lib/gaa/model";
+
+const RSVP_STYLE: Record<
+  GaaRsvpStatus,
+  { fg: string; bg: string; ring: string; Icon: typeof Check }
+> = {
+  in: {
+    fg: "var(--success)",
+    bg: "var(--success-soft)",
+    ring: "rgba(63, 185, 80, 0.42)",
+    Icon: Check,
+  },
+  doubtful: {
+    fg: "var(--warning)",
+    bg: "var(--warning-soft)",
+    ring: "rgba(229, 180, 73, 0.42)",
+    Icon: HelpCircle,
+  },
+  out: {
+    fg: "var(--danger)",
+    bg: "var(--danger-soft)",
+    ring: "rgba(248, 81, 73, 0.42)",
+    Icon: X,
+  },
+};
 
 export function GaaRsvpButtons({
   eventId,
@@ -32,7 +59,11 @@ export function GaaRsvpButtons({
     else setShowReason(false);
 
     startTransition(async () => {
-      const res = await setGaaEventRsvpAction(eventId, next, next === "in" ? undefined : reason.trim() || undefined);
+      const res = await setGaaEventRsvpAction(
+        eventId,
+        next,
+        next === "in" ? undefined : reason.trim() || undefined,
+      );
       if (!res.ok) {
         toast.error(res.error);
         return;
@@ -60,24 +91,33 @@ export function GaaRsvpButtons({
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
         {(["in", "doubtful", "out"] as GaaRsvpStatus[]).map((opt) => {
           const active = status === opt;
-          const color = opt === "in" ? "#22c55e" : opt === "doubtful" ? "#f59e0b" : "#ef4444";
+          const tone = RSVP_STYLE[opt];
+          const Icon = tone.Icon;
           return (
             <button
               key={opt}
               type="button"
               disabled={pending}
               onClick={() => pick(opt)}
+              aria-pressed={active}
               style={{
-                padding: compact ? "7px 8px" : "9px 10px",
-                borderRadius: 10,
-                border: active ? `1.5px solid ${color}` : "1px solid var(--border)",
-                background: active ? `color-mix(in srgb, ${color} 18%, var(--surface))` : "var(--surface-2, var(--bg))",
-                color: active ? color : "var(--ink)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 5,
+                padding: compact ? "8px 8px" : "9px 10px",
+                borderRadius: "var(--radius)",
+                border: active ? `1px solid ${tone.ring}` : "1px solid var(--hairline)",
+                background: active ? tone.bg : "var(--surface-2)",
+                color: active ? tone.fg : "var(--text-secondary)",
                 fontSize: 13,
-                fontWeight: active ? 700 : 500,
-                cursor: "pointer",
+                fontWeight: active ? 600 : 500,
+                fontFamily: "inherit",
+                cursor: pending ? "wait" : "pointer",
+                transition: "background 0.14s var(--ease), border-color 0.14s var(--ease), color 0.14s var(--ease)",
               }}
             >
+              <Icon size={13} aria-hidden />
               {GAA_RSVP_LABEL[opt]}
             </button>
           );
@@ -85,17 +125,16 @@ export function GaaRsvpButtons({
       </div>
 
       {!compact && showReason && (status === "doubtful" || status === "out") && (
-        <form onSubmit={saveReason} style={{ display: "flex", gap: 6 }}>
-          <input
-            className="input"
-            style={{ fontSize: 12.5, height: 34 }}
+        <form onSubmit={saveReason} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <Input
+            style={{ fontSize: 13, padding: "8px 12px" }}
             placeholder="Optional note for coach (work, knock, exams)…"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
-          <button type="submit" className="btn btn-ghost" style={{ fontSize: 12, padding: "4px 10px" }} disabled={pending}>
+          <Button type="submit" variant="secondary" size="sm" loading={pending}>
             Save
-          </button>
+          </Button>
         </form>
       )}
     </div>

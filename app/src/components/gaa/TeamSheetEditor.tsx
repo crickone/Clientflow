@@ -7,6 +7,10 @@ import { toast } from "sonner";
 
 import { copyPreviousTeamSheetAction, saveTeamSheetAction } from "@/app/fixtures/actions";
 import { GaaPitchBoard, type PitchBoardSlot } from "@/components/gaa/GaaPitchBoard";
+import { Select, StatusPill } from "@/components/gaa/gaaUi";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Input, Label, Textarea } from "@/components/ui/Input";
 import {
   firstSubSlotNumber,
   GAA_AVAILABILITY_LABEL,
@@ -58,12 +62,11 @@ export function TeamSheetEditor({
   const [customName, setCustomName] = useState("");
   const [dirty, setDirty] = useState(false);
 
-  const rosterByClient = useMemo(() => new Map(roster.map((r) => [r.clientId, r])), [roster]);
+  const slotMap = useMemo(() => new Map(slots.map((s) => [s.slotNumber, s])), [slots]);
   const assignedClientIds = useMemo(
     () => new Set(slots.map((s) => s.clientId).filter((id): id is number => id != null)),
     [slots],
   );
-  const slotMap = useMemo(() => new Map(slots.map((s) => [s.slotNumber, s])), [slots]);
 
   const sortedRoster = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -87,21 +90,14 @@ export function TeamSheetEditor({
     const occupied = new Set(
       currentSlots.filter((s) => s.clientId != null || s.customLabel).map((s) => s.slotNumber),
     );
-    for (const n of starters) {
-      if (n > afterSlot && !occupied.has(n)) return n;
-    }
-    for (const n of starters) {
-      if (!occupied.has(n)) return n;
-    }
+    for (const n of starters) if (n > afterSlot && !occupied.has(n)) return n;
+    for (const n of starters) if (!occupied.has(n)) return n;
     const firstSub = firstSubSlotNumber(format);
-    for (let n = firstSub; n <= firstSub + 12; n++) {
-      if (!occupied.has(n)) return n;
-    }
+    for (let n = firstSub; n <= firstSub + 12; n++) if (!occupied.has(n)) return n;
     return null;
   }
 
   function handleSelectSlot(slotNumber: number) {
-    // If another slot is selected and user clicks a second filled slot, offer instant swap if both filled
     if (selectedSlot !== null && selectedSlot !== slotNumber) {
       const a = slotMap.get(selectedSlot);
       const b = slotMap.get(slotNumber);
@@ -125,7 +121,6 @@ export function TeamSheetEditor({
   function assignPlayerToSlot(row: EventRosterRow) {
     const targetSlot = selectedSlot ?? nextEmptySlot(slots, 0) ?? 1;
     setSlots((prev) => {
-      // Remove player from any existing slot so a player only appears once
       const cleaned = prev.filter((s) => s.clientId !== row.clientId && s.slotNumber !== targetSlot);
       const next: PitchBoardSlot[] = [
         ...cleaned,
@@ -175,7 +170,6 @@ export function TeamSheetEditor({
     setSlots((prev) =>
       prev.map((s) => {
         if (s.slotNumber === slotNumber) return { ...s, roleBadge: badge };
-        // Keep only one Captain or Vice-Captain on the sheet
         if (badge && s.roleBadge === badge) return { ...s, roleBadge: null };
         return s;
       }),
@@ -188,11 +182,8 @@ export function TeamSheetEditor({
     const nextSlots: PitchBoardSlot[] = [];
     const usedClients = new Set<number>();
 
-    // First place fit/in players who have a defaultJersey matching a starter slot
     for (const row of sortedRoster) {
-      if (row.availabilityStatus === "injured" || row.availabilityStatus === "unavailable" || row.rsvpStatus === "out") {
-        continue;
-      }
+      if (row.availabilityStatus === "injured" || row.availabilityStatus === "unavailable" || row.rsvpStatus === "out") continue;
       if (row.defaultJersey && validStarters.has(row.defaultJersey) && !nextSlots.some((s) => s.slotNumber === row.defaultJersey)) {
         nextSlots.push({
           slotNumber: row.defaultJersey,
@@ -205,14 +196,11 @@ export function TeamSheetEditor({
       }
     }
 
-    // Fill remaining starter slots + bench with remaining available players
     const remainingStarters = startingSlotNumbers(format).filter((n) => !nextSlots.some((s) => s.slotNumber === n));
     let subNum = firstSubSlotNumber(format);
     for (const row of sortedRoster) {
       if (usedClients.has(row.clientId)) continue;
-      if (row.availabilityStatus === "injured" || row.availabilityStatus === "unavailable" || row.rsvpStatus === "out") {
-        continue;
-      }
+      if (row.availabilityStatus === "injured" || row.availabilityStatus === "unavailable" || row.rsvpStatus === "out") continue;
       const nextSlotNum = remainingStarters.shift() ?? subNum++;
       nextSlots.push({
         slotNumber: nextSlotNum,
@@ -252,11 +240,7 @@ export function TeamSheetEditor({
       }
       setStatus(nextStatus);
       setDirty(false);
-      toast.success(
-        nextStatus === "published"
-          ? "Team sheet published to players"
-          : "Team sheet draft saved",
-      );
+      toast.success(nextStatus === "published" ? "Team sheet published to Player App" : "Draft saved");
       router.refresh();
     });
   }
@@ -270,7 +254,6 @@ export function TeamSheetEditor({
       }
       toast.success("Copied previous match lineup");
       router.refresh();
-      // Hard reload state from refreshed server props
       window.location.reload();
     });
   }
@@ -282,23 +265,22 @@ export function TeamSheetEditor({
   }).length;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {/* Top Toolbar */}
-      <div
-        className="card"
+    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      {/* Top Action Toolbar */}
+      <Card
         style={{
-          padding: "12px 16px",
+          padding: "14px 18px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
           flexWrap: "wrap",
-          gap: 10,
+          gap: 12,
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <select
-            className="input"
-            style={{ width: "auto", height: 34, fontSize: 13 }}
+          <Select
+            compact
+            style={{ width: 150 }}
             value={format}
             onChange={(e) => {
               setFormat(normaliseGaaFormat(Number(e.target.value)));
@@ -309,29 +291,29 @@ export function TeamSheetEditor({
             <option value={13}>13-a-side</option>
             <option value={11}>11-a-side</option>
             <option value={9}>9-a-side</option>
-          </select>
+          </Select>
 
-          <button type="button" className="btn btn-ghost" style={{ fontSize: 12.5, padding: "6px 10px" }} onClick={handleCopyPrevious} disabled={pending}>
+          <Button type="button" variant="secondary" size="sm" onClick={handleCopyPrevious} disabled={pending}>
             <Copy size={13} />
-            Copy previous match
-          </button>
+            Copy previous
+          </Button>
 
-          <button type="button" className="btn btn-ghost" style={{ fontSize: 12.5, padding: "6px 10px" }} onClick={autoFillByJersey} disabled={pending}>
+          <Button type="button" variant="secondary" size="sm" onClick={autoFillByJersey} disabled={pending}>
             <Sparkles size={13} />
             Auto-fill available
-          </button>
+          </Button>
 
-          <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
-            {filledStartersCount}/{format} starters named
-            {dirty ? " · Unsaved changes" : ""}
-          </span>
+          <StatusPill tone={status === "published" ? "success" : "neutral"} dot>
+            {status === "published" ? "Published" : "Draft"} · {filledStartersCount}/{format}
+          </StatusPill>
+          {dirty && <StatusPill tone="warning">Unsaved changes</StatusPill>}
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <a
             href={`/api/gaa/team-sheets/${sheet.id}/image?download=1`}
-            className="btn btn-ghost"
-            style={{ fontSize: 12.5, padding: "6px 12px" }}
+            className="btn btn--secondary btn--sm"
+            style={{ textDecoration: "none" }}
             onClick={(e) => {
               if (dirty) {
                 e.preventDefault();
@@ -343,40 +325,28 @@ export function TeamSheetEditor({
             Download PNG
           </a>
 
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ fontSize: 12.5, padding: "6px 12px" }}
-            disabled={pending}
-            onClick={() => persist("draft")}
-          >
+          <Button type="button" variant="secondary" size="sm" loading={pending} onClick={() => persist("draft")}>
             <Save size={14} />
-            {status === "published" ? "Unpublish to draft" : "Save draft"}
-          </button>
+            {status === "published" ? "Unpublish" : "Save draft"}
+          </Button>
 
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ fontSize: 12.5, padding: "6px 14px" }}
-            disabled={pending}
-            onClick={() => persist("published")}
-          >
+          <Button type="button" variant="primary" size="sm" loading={pending} onClick={() => persist("published")}>
             {status === "published" ? <Eye size={14} /> : <EyeOff size={14} />}
-            {pending ? "Saving…" : status === "published" ? "Update live team sheet" : "Publish to players"}
-          </button>
+            {status === "published" ? "Update live sheet" : "Publish to players"}
+          </Button>
         </div>
-      </div>
+      </Card>
 
-      {/* Main Split: Pitch Board + Player Selector Sidebar */}
+      {/* Main Split: Pitch Board + Player Selector */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "minmax(0, 1.55fr) minmax(290px, 1fr)",
+          gridTemplateColumns: "minmax(0, 1.55fr) minmax(300px, 1fr)",
           gap: 18,
           alignItems: "start",
         }}
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <GaaPitchBoard
             format={format}
             slots={allSlotsForBoard}
@@ -390,12 +360,10 @@ export function TeamSheetEditor({
             onAddSubSlot={() => setExtraSubCount((c) => c + 1)}
           />
 
-          <div className="card" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 6 }}>
-            <label style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>
-              Tactical & matchday notes (shown to players when published)
-            </label>
-            <textarea
-              className="input"
+          <Card style={{ padding: 18, display: "flex", flexDirection: "column", gap: 8 }}>
+            <Label htmlFor="ts-notes">Tactical & matchday notes (shown to players when published)</Label>
+            <Textarea
+              id="ts-notes"
               rows={3}
               placeholder="e.g. Press opposition short puckouts, wear white shorts, warm-up starts 13:15 sharp."
               value={tacticalNotes}
@@ -403,36 +371,34 @@ export function TeamSheetEditor({
                 setTacticalNotes(e.target.value);
                 setDirty(true);
               }}
+              style={{ minHeight: 84 }}
             />
-          </div>
+          </Card>
         </div>
 
-        {/* Right Column: Selected Slot Controls + Squad Panel */}
+        {/* Right Sidebar: Slot Inspector + Squad Panel */}
         <div style={{ display: "flex", flexDirection: "column", gap: 14, position: "sticky", top: 20 }}>
-          <div className="card" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--ink)" }}>
-                Selected jersey: #{selectedSlot ?? "—"}
+          <Card style={{ padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
+                Selected jersey #{selectedSlot ?? "—"}
               </div>
               {activeSlot && (activeSlot.clientId != null || activeSlot.customLabel) && (
-                <div style={{ display: "flex", gap: 4 }}>
-                  <button
+                <div style={{ display: "flex", gap: 6 }}>
+                  <Button
                     type="button"
-                    className={activeSlot.roleBadge === "captain" ? "btn btn-primary" : "btn btn-ghost"}
-                    style={{ fontSize: 11.5, padding: "3px 8px" }}
+                    size="sm"
+                    variant={activeSlot.roleBadge === "captain" ? "primary" : "secondary"}
                     onClick={() =>
-                      setRoleBadge(
-                        activeSlot.slotNumber,
-                        activeSlot.roleBadge === "captain" ? null : "captain",
-                      )
+                      setRoleBadge(activeSlot.slotNumber, activeSlot.roleBadge === "captain" ? null : "captain")
                     }
                   >
                     C
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className={activeSlot.roleBadge === "vice_captain" ? "btn btn-primary" : "btn btn-ghost"}
-                    style={{ fontSize: 11.5, padding: "3px 8px" }}
+                    size="sm"
+                    variant={activeSlot.roleBadge === "vice_captain" ? "primary" : "secondary"}
                     onClick={() =>
                       setRoleBadge(
                         activeSlot.slotNumber,
@@ -441,47 +407,50 @@ export function TeamSheetEditor({
                     }
                   >
                     VC
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
-            <div style={{ fontSize: 12, color: "var(--muted)" }}>
-              Tap a player below to place them in #{selectedSlot ?? 1}. Tap two filled jerseys on the pitch to swap them.
+            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.45 }}>
+              Click a player below to place them in #{selectedSlot ?? 1}. Click two filled jerseys on the pitch to swap them.
             </div>
-            <form onSubmit={assignCustomLabel} style={{ display: "flex", gap: 6 }}>
-              <input
-                className="input"
-                style={{ fontSize: 12.5, height: 32 }}
-                placeholder="Or type guest / unregistered name…"
+            <form onSubmit={assignCustomLabel} style={{ display: "flex", gap: 8 }}>
+              <Input
+                placeholder="Or type guest / trialist name…"
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
+                style={{ padding: "8px 12px", fontSize: 13 }}
               />
-              <button type="submit" className="btn btn-ghost" style={{ fontSize: 12, padding: "4px 10px" }}>
+              <Button type="submit" variant="secondary" size="sm">
                 Place
-              </button>
+              </Button>
             </form>
-          </div>
+          </Card>
 
-          <div className="card" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+          <Card style={{ padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--ink)" }}>Squad panel</div>
-              <span style={{ fontSize: 12, color: "var(--muted)" }}>{roster.length} players</span>
+              <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>Squad panel</div>
+              <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                {assignedClientIds.size}/{roster.length} placed
+              </span>
             </div>
 
             <div style={{ position: "relative" }}>
-              <Search size={13} style={{ position: "absolute", left: 10, top: 10, color: "var(--muted)" }} />
-              <input
-                className="input"
-                style={{ paddingLeft: 30, fontSize: 13, height: 34 }}
+              <Search
+                size={14}
+                style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", color: "var(--text-tertiary)" }}
+              />
+              <Input
+                style={{ paddingLeft: 32, paddingTop: 8, paddingBottom: 8, fontSize: 13 }}
                 placeholder="Filter players or position…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 460, overflowY: "auto" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 480, overflowY: "auto" }}>
               {sortedRoster.length === 0 ? (
-                <div style={{ fontSize: 12.5, color: "var(--muted)", padding: 12, textAlign: "center" }}>
+                <div style={{ fontSize: 13, color: "var(--text-tertiary)", padding: 16, textAlign: "center" }}>
                   No squad players found. Add players on the Squad page first.
                 </div>
               ) : (
@@ -491,12 +460,12 @@ export function TeamSheetEditor({
                     row.availabilityStatus === "injured" || row.availabilityStatus === "unavailable";
                   const rsvpColor =
                     row.rsvpStatus === "in"
-                      ? "#22c55e"
+                      ? "var(--success)"
                       : row.rsvpStatus === "doubtful"
-                        ? "#f59e0b"
+                        ? "var(--warning)"
                         : row.rsvpStatus === "out"
-                          ? "#ef4444"
-                          : "var(--muted)";
+                          ? "var(--danger)"
+                          : "var(--text-tertiary)";
 
                   return (
                     <button
@@ -507,24 +476,23 @@ export function TeamSheetEditor({
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
-                        gap: 8,
-                        padding: "8px 10px",
-                        borderRadius: 10,
-                        border: placedSlot ? "1px solid var(--accent)" : "1px solid var(--border)",
-                        background: placedSlot
-                          ? "color-mix(in srgb, var(--accent) 10%, var(--surface))"
-                          : "var(--surface-2, var(--bg))",
+                        gap: 10,
+                        padding: "9px 11px",
+                        borderRadius: "var(--radius)",
+                        border: placedSlot ? "1px solid var(--accent-ring)" : "1px solid var(--hairline)",
+                        background: placedSlot ? "var(--accent-soft)" : "var(--surface-2)",
                         textAlign: "left",
                         cursor: "pointer",
-                        opacity: injured || row.rsvpStatus === "out" ? 0.68 : 1,
+                        opacity: injured || row.rsvpStatus === "out" ? 0.65 : 1,
+                        transition: "border-color 120ms ease, background 120ms ease",
                       }}
                     >
                       <div style={{ minWidth: 0 }}>
                         <div
                           style={{
-                            fontSize: 13,
-                            fontWeight: 600,
-                            color: "var(--ink)",
+                            fontSize: 13.5,
+                            fontWeight: 500,
+                            color: "var(--text-primary)",
                             whiteSpace: "nowrap",
                             overflow: "hidden",
                             textOverflow: "ellipsis",
@@ -532,29 +500,29 @@ export function TeamSheetEditor({
                         >
                           {row.fullName}
                         </div>
-                        <div style={{ fontSize: 11.5, color: "var(--muted)", display: "flex", gap: 6 }}>
+                        <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", display: "flex", gap: 6, marginTop: 2 }}>
                           {row.primaryPosition && <span>{row.primaryPosition}</span>}
                           {row.defaultJersey && <span>#{row.defaultJersey}</span>}
                           {injured && (
-                            <span style={{ color: "#ef4444", fontWeight: 600 }}>
+                            <span style={{ color: "var(--danger)", fontWeight: 600 }}>
                               {GAA_AVAILABILITY_LABEL[row.availabilityStatus]}
                             </span>
                           )}
                         </div>
                       </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                        <span style={{ fontSize: 11, fontWeight: 600, color: rsvpColor }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 7, flexShrink: 0 }}>
+                        <span style={{ fontSize: 11.5, fontWeight: 600, color: rsvpColor }}>
                           {row.rsvpStatus ? GAA_RSVP_LABEL[row.rsvpStatus] : "Pending"}
                         </span>
                         {placedSlot && (
                           <span
                             style={{
-                              fontSize: 11,
+                              fontSize: 11.5,
                               fontWeight: 700,
-                              padding: "2px 6px",
+                              padding: "2px 7px",
                               borderRadius: 6,
                               background: "var(--accent)",
-                              color: "#fff",
+                              color: "var(--accent-contrast)",
                               fontVariantNumeric: "tabular-nums",
                             }}
                           >
@@ -567,13 +535,7 @@ export function TeamSheetEditor({
                 })
               )}
             </div>
-          </div>
-
-          {rosterByClient.size > 0 && assignedClientIds.size > 0 && (
-            <div style={{ fontSize: 12, color: "var(--muted)", textAlign: "center" }}>
-              {assignedClientIds.size} squad {assignedClientIds.size === 1 ? "player" : "players"} selected on sheet
-            </div>
-          )}
+          </Card>
         </div>
       </div>
     </div>

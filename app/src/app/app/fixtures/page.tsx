@@ -1,7 +1,9 @@
 import Link from "next/link";
-import { Calendar, Clock, MapPin, Shield, Trophy } from "lucide-react";
+import { Calendar, ChevronRight, Clock, MapPin, Shield, Trophy } from "lucide-react";
 
 import { GaaRsvpButtons } from "@/components/clientapp/GaaRsvpButtons";
+import { Card, dayLabel } from "@/components/clientapp/ui";
+import { LinkButton, StatusPill } from "@/components/gaa/gaaUi";
 import { requireClientPage } from "@/lib/clientAuth";
 import { venueMapsHref } from "@/lib/gaa/model";
 import { listClientGaaEvents, listClientSquads } from "@/lib/gaa/store";
@@ -16,23 +18,28 @@ export default async function PlayerFixturesPage() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingBottom: 24 }}>
       <div>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: "var(--ink)", letterSpacing: "-0.02em" }}>
+        <h1
+          style={{
+            margin: 0,
+            fontSize: 22,
+            fontWeight: 700,
+            color: "var(--text-primary)",
+            letterSpacing: "-0.02em",
+          }}
+        >
           Fixtures & training
         </h1>
-        <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--muted)" }}>
+        <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-secondary)" }}>
           {squads.length > 0
-            ? `Your squads: ${squads.map((s) => s.name).join(" · ")}`
+            ? `Squads: ${squads.map((s) => s.name).join(" · ")}`
             : "Matches, pitch training, availability, and published team sheets."}
         </p>
       </div>
 
       {events.length === 0 ? (
-        <div
+        <Card
           style={{
-            padding: 28,
-            borderRadius: 16,
-            border: "1px solid var(--border)",
-            background: "var(--surface)",
+            padding: "32px 20px",
             textAlign: "center",
             display: "flex",
             flexDirection: "column",
@@ -40,74 +47,106 @@ export default async function PlayerFixturesPage() {
             gap: 8,
           }}
         >
-          <Trophy size={26} style={{ color: "var(--muted)" }} />
-          <div style={{ fontSize: 15, fontWeight: 600, color: "var(--ink)" }}>No upcoming fixtures yet</div>
-          <p style={{ margin: 0, fontSize: 13, color: "var(--muted)", maxWidth: 280 }}>
+          <span
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 12,
+              background: "var(--surface-2)",
+              border: "1px solid var(--hairline)",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "var(--text-tertiary)",
+              marginBottom: 4,
+            }}
+          >
+            <Trophy size={20} />
+          </span>
+          <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
+            No upcoming fixtures yet
+          </div>
+          <p style={{ margin: 0, fontSize: 13, color: "var(--text-secondary)", maxWidth: 280, lineHeight: 1.5 }}>
             When management schedules a match or pitch session for your squad, it will appear here so you can confirm availability in one tap.
           </p>
-        </div>
+        </Card>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {events.map((ev) => {
             const maps = venueMapsHref(ev);
+            const homeLabel =
+              ev.homeAway === "home" ? "Home" : ev.homeAway === "away" ? "Away" : "Neutral";
             return (
-              <div
+              <Card
                 key={ev.id}
                 style={{
-                  padding: 16,
-                  borderRadius: 16,
-                  border: "1px solid var(--border)",
-                  background: "var(--surface)",
                   display: "flex",
                   flexDirection: "column",
                   gap: 12,
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                  <span
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      padding: "2px 9px",
-                      borderRadius: 999,
-                      background: ev.kind === "match" ? "rgba(59,130,246,0.16)" : "rgba(34,197,94,0.16)",
-                      color: ev.kind === "match" ? "#60a5fa" : "#22c55e",
-                    }}
-                  >
-                    {ev.kind === "match" ? `Match · ${ev.homeAway}` : "Pitch training"}
+                  <StatusPill tone={ev.kind === "match" ? "accent" : "success"} dot>
+                    {ev.kind === "match" ? `Match · ${homeLabel}` : "Pitch training"}
+                  </StatusPill>
+                  <span style={{ fontSize: 12.5, color: "var(--text-tertiary)", fontWeight: 500 }}>
+                    {ev.squadName}
                   </span>
-                  <span style={{ fontSize: 12, color: "var(--muted)", fontWeight: 500 }}>{ev.squadName}</span>
                 </div>
 
                 <div>
                   <Link
                     href={`/app/fixtures/${ev.id}`}
-                    style={{ fontSize: 16.5, fontWeight: 700, color: "var(--ink)", textDecoration: "none" }}
+                    style={{
+                      fontSize: 16.5,
+                      fontWeight: 600,
+                      color: "var(--text-primary)",
+                      textDecoration: "none",
+                      letterSpacing: "-0.015em",
+                      display: "block",
+                    }}
                   >
                     {ev.title}
                   </Link>
                   {ev.competition && (
-                    <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>{ev.competition}</div>
+                    <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 2 }}>
+                      {ev.competition}
+                    </div>
                   )}
                 </div>
 
-                <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, color: "var(--muted)" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                    <Calendar size={14} />
-                    <span style={{ color: "var(--ink)", fontWeight: 500 }}>{ev.date}</span>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                    fontSize: 13,
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Calendar size={14} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
+                    <span style={{ color: "var(--text-primary)", fontWeight: 500 }}>
+                      {dayLabel(ev.date)}
+                    </span>
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                    <Clock size={14} />
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Clock size={14} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
                     <span>
                       {ev.kind === "match" ? `Throw-in ${ev.startTime}` : `Starts ${ev.startTime}`}
                       {ev.meetTime ? ` · Meet ${ev.meetTime}` : ""}
                     </span>
                   </div>
                   {ev.venueName && (
-                    <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                      <MapPin size={14} />
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <MapPin size={14} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
                       {maps ? (
-                        <a href={maps} target="_blank" rel="noreferrer" style={{ color: "var(--accent)", textDecoration: "underline" }}>
+                        <a
+                          href={maps}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ color: "var(--accent-ink)", textDecoration: "none" }}
+                        >
                           {ev.venueName}
                           {ev.venueEircode ? ` (${ev.venueEircode})` : ""}
                         </a>
@@ -118,28 +157,32 @@ export default async function PlayerFixturesPage() {
                   )}
                 </div>
 
-                <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 10 }}>
-                  <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 6 }}>Your availability</div>
+                <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 12 }}>
+                  <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginBottom: 7 }}>
+                    Your availability
+                  </div>
                   <GaaRsvpButtons eventId={ev.id} initialStatus={ev.myRsvp} initialReason={ev.myReason} />
                 </div>
 
-                <div style={{ display: "flex", gap: 8 }}>
-                  <Link
-                    href={`/app/fixtures/${ev.id}`}
-                    className={ev.publishedTeamSheetId ? "btn btn-primary" : "btn btn-ghost"}
-                    style={{ width: "100%", justifyContent: "center", fontSize: 13 }}
-                  >
-                    {ev.publishedTeamSheetId ? (
-                      <>
-                        <Shield size={14} />
-                        View 1–15 team sheet
-                      </>
-                    ) : (
-                      "Fixture details"
-                    )}
-                  </Link>
-                </div>
-              </div>
+                <LinkButton
+                  href={`/app/fixtures/${ev.id}`}
+                  variant={ev.publishedTeamSheetId ? "primary" : "secondary"}
+                  size="sm"
+                  style={{ width: "100%", justifyContent: "center" }}
+                >
+                  {ev.publishedTeamSheetId ? (
+                    <>
+                      <Shield size={14} />
+                      View 1–15 team sheet
+                    </>
+                  ) : (
+                    <>
+                      Fixture details
+                      <ChevronRight size={14} />
+                    </>
+                  )}
+                </LinkButton>
+              </Card>
             );
           })}
         </div>

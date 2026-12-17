@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
-import { Calendar, Dumbbell, Plus, Trash2, UserPlus } from "lucide-react";
+import { Calendar, Dumbbell, Plus, Shield, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -11,6 +11,19 @@ import {
   removeSquadMemberAction,
   upsertSquadMemberAction,
 } from "@/app/squads/actions";
+import { Button } from "@/components/ui/Button";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { Dialog, DialogContent } from "@/components/ui/Dialog";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Input, Label } from "@/components/ui/Input";
+import {
+  gaaSectionHeadStyle,
+  gaaSurfaceStyle,
+  JerseyCrest,
+  LinkButton,
+  Select,
+  StatusPill,
+} from "@/components/gaa/gaaUi";
 import type { GaaSquad } from "@/lib/db/schema";
 import {
   GAA_AVAILABILITY_LABEL,
@@ -31,10 +44,10 @@ interface ClientOption {
   phone: string;
 }
 
-function statusPillStyle(status: GaaAvailabilityStatus): React.CSSProperties {
-  if (status === "fit") return { background: "rgba(34,197,94,0.14)", color: "#22c55e" };
-  if (status === "doubtful") return { background: "rgba(245,158,11,0.14)", color: "#f59e0b" };
-  return { background: "rgba(239,68,68,0.14)", color: "#ef4444" };
+function statusColor(status: GaaAvailabilityStatus): { bg: string; color: string; border: string } {
+  if (status === "fit") return { bg: "var(--success-soft)", color: "var(--success)", border: "rgba(63,185,80,0.3)" };
+  if (status === "doubtful") return { bg: "var(--warning-soft)", color: "var(--warning)", border: "rgba(229,180,73,0.3)" };
+  return { bg: "var(--danger-soft)", color: "var(--danger)", border: "rgba(248,81,73,0.3)" };
 }
 
 export function SquadDetailView({
@@ -55,18 +68,18 @@ export function SquadDetailView({
   nutritionPlans: OptionItem[];
 }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [pending, startTransition] = useTransition();
 
-  // Add player state
-  const [showAddPlayer, setShowAddPlayer] = useState(false);
+  // Modals
+  const [addOpen, setAddOpen] = useState(false);
   const [playerSearch, setPlayerSearch] = useState("");
   const [selectedClientId, setSelectedClientId] = useState<number>(0);
   const [primaryPosition, setPrimaryPosition] = useState("");
   const [positionGroup, setPositionGroup] = useState<GaaPositionGroup | "">("");
   const [defaultJersey, setDefaultJersey] = useState("");
 
-  // Bulk assign state
-  const [showBulkAssign, setShowBulkAssign] = useState(false);
+  const [assignOpen, setAssignOpen] = useState(false);
   const [assignKind, setAssignKind] = useState<"workout_program" | "circuit" | "nutrition_plan">("workout_program");
   const [assignTargetId, setAssignTargetId] = useState<number>(workoutPrograms[0]?.id ?? 0);
   const [assignGroup, setAssignGroup] = useState<GaaPositionGroup | "">("");
@@ -86,6 +99,12 @@ export function SquadDetailView({
       : assignKind === "circuit"
         ? circuits
         : nutritionPlans;
+
+  const fitCount = members.filter((m) => m.availabilityStatus === "fit").length;
+  const doubtfulCount = members.filter((m) => m.availabilityStatus === "doubtful").length;
+  const injuredCount = members.filter(
+    (m) => m.availabilityStatus === "injured" || m.availabilityStatus === "unavailable",
+  ).length;
 
   function handleKindChange(next: "workout_program" | "circuit" | "nutrition_plan") {
     setAssignKind(next);
@@ -115,7 +134,7 @@ export function SquadDetailView({
       setSelectedClientId(0);
       setPrimaryPosition("");
       setDefaultJersey("");
-      setShowAddPlayer(false);
+      setAddOpen(false);
       router.refresh();
     });
   }
@@ -144,7 +163,14 @@ export function SquadDetailView({
     });
   }
 
-  function handleRemove(m: SquadMemberView) {
+  async function handleRemove(m: SquadMemberView) {
+    const ok = await confirm({
+      title: `Remove ${m.fullName}?`,
+      body: `${m.fullName} will be removed from ${squad.name}. Their club player profile stays intact.`,
+      confirmLabel: "Remove player",
+      destructive: true,
+    });
+    if (!ok) return;
     startTransition(async () => {
       const res = await removeSquadMemberAction(squad.id, m.clientId);
       if (!res.ok) toast.error(res.error);
@@ -175,60 +201,266 @@ export function SquadDetailView({
       toast.success(
         `Assigned to ${res.assignedCount} ${res.assignedCount === 1 ? "player" : "players"}${res.alreadyAssignedCount > 0 ? ` (${res.alreadyAssignedCount} already had it)` : ""}`,
       );
-      setShowBulkAssign(false);
+      setAssignOpen(false);
       router.refresh();
     });
   }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      {/* Action bar */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
-        <div style={{ display: "flex", gap: 12, fontSize: 13, color: "var(--muted)" }}>
-          <span>
-            <strong style={{ color: "var(--ink)" }}>{members.length}</strong> players
-          </span>
-          <span style={{ color: "#22c55e" }}>
-            {members.filter((m) => m.availabilityStatus === "fit").length} fit
-          </span>
-          <span style={{ color: "#ef4444" }}>
-            {members.filter((m) => m.availabilityStatus === "injured" || m.availabilityStatus === "unavailable").length} injured/out
-          </span>
+      {/* Squad summary bar */}
+      <div
+        style={{
+          ...gaaSurfaceStyle,
+          padding: "16px 20px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 14,
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+          <JerseyCrest
+            label={squad.defaultFormat}
+            primaryColour={squad.primaryColour}
+            secondaryColour={squad.secondaryColour}
+            size={42}
+          />
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <StatusPill tone="neutral">{members.length} players</StatusPill>
+            <StatusPill tone="success" dot>
+              {fitCount} fit
+            </StatusPill>
+            {doubtfulCount > 0 && <StatusPill tone="warning">{doubtfulCount} doubtful</StatusPill>}
+            {injuredCount > 0 && <StatusPill tone="danger">{injuredCount} injured / out</StatusPill>}
+          </div>
         </div>
+
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button type="button" className="btn btn-ghost" onClick={() => setShowBulkAssign((v) => !v)}>
-            <Dumbbell size={15} />
-            Assign training to squad
-          </button>
-          <Link href={`/fixtures?squadId=${squad.id}`} className="btn btn-ghost">
-            <Calendar size={15} />
-            Squad fixtures
-          </Link>
-          <button type="button" className="btn btn-primary" onClick={() => setShowAddPlayer((v) => !v)}>
-            <UserPlus size={15} />
+          <Button type="button" variant="secondary" size="sm" onClick={() => setAssignOpen(true)}>
+            <Dumbbell size={14} />
+            Assign training
+          </Button>
+          <LinkButton href={`/fixtures?squadId=${squad.id}`} variant="secondary" size="sm">
+            <Calendar size={14} />
+            Fixtures
+          </LinkButton>
+          <Button type="button" variant="primary" size="sm" onClick={() => setAddOpen(true)}>
+            <UserPlus size={14} />
             Add player
-          </button>
+          </Button>
         </div>
       </div>
 
-      {/* Add player panel */}
-      {showAddPlayer && (
-        <form onSubmit={handleAddPlayer} className="card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--ink)" }}>Add player to {squad.name}</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, color: "var(--muted)" }}>
-              Filter club players
-              <input
-                className="input"
-                placeholder="Search name or phone..."
+      {/* Panel Roster */}
+      <section style={gaaSurfaceStyle}>
+        <div style={gaaSectionHeadStyle}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
+              Panel roster
+            </h2>
+            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>
+              Fitness & injury status carries straight onto matchday 1–15 team sheets
+            </div>
+          </div>
+        </div>
+
+        {members.length === 0 ? (
+          <div style={{ padding: 12 }}>
+            <EmptyState
+              icon={<UserPlus size={26} strokeWidth={1.5} />}
+              title={`No players in ${squad.name} yet`}
+              message="Add club players to build your panel, track injuries, and assign strength & conditioning blocks in bulk."
+              action={
+                <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+                  <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
+                    <UserPlus size={14} />
+                    Add player
+                  </Button>
+                  <LinkButton href="/clients" variant="secondary" size="sm">
+                    Manage club players
+                  </LinkButton>
+                </div>
+              }
+            />
+          </div>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+              <thead>
+                <tr style={{ borderBottom: "1px solid var(--hairline)", textAlign: "left", color: "var(--text-tertiary)", fontSize: 12 }}>
+                  <th style={{ padding: "11px 20px", fontWeight: 500, width: 56 }}>#</th>
+                  <th style={{ padding: "11px 12px", fontWeight: 500 }}>Player</th>
+                  <th style={{ padding: "11px 12px", fontWeight: 500 }}>Unit</th>
+                  <th style={{ padding: "11px 12px", fontWeight: 500 }}>Position</th>
+                  <th style={{ padding: "11px 12px", fontWeight: 500 }}>Fitness status</th>
+                  <th style={{ padding: "11px 20px", width: 52 }} />
+                </tr>
+              </thead>
+              <tbody>
+                {members.map((m, idx) => {
+                  const sc = statusColor(m.availabilityStatus);
+                  return (
+                    <tr
+                      key={m.id}
+                      style={{
+                        borderBottom: idx < members.length - 1 ? "1px solid var(--hairline)" : "none",
+                      }}
+                    >
+                      <td style={{ padding: "12px 20px", color: "var(--text-tertiary)", fontWeight: 600 }}>
+                        {m.defaultJersey ?? "—"}
+                      </td>
+                      <td style={{ padding: "12px 12px" }}>
+                        <Link
+                          href={`/clients/${m.clientId}`}
+                          style={{ fontWeight: 500, color: "var(--text-primary)", textDecoration: "none" }}
+                        >
+                          {m.fullName}
+                        </Link>
+                        {m.availabilityNote && (
+                          <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>
+                            {m.availabilityNote}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ padding: "12px 12px" }}>
+                        <Select
+                          compact
+                          style={{ width: 148 }}
+                          value={m.positionGroup ?? ""}
+                          onChange={(e) => handleGroupChange(m, e.target.value as GaaPositionGroup | "")}
+                        >
+                          <option value="">Unset</option>
+                          {(Object.keys(GAA_POSITION_GROUP_LABEL) as GaaPositionGroup[]).map((g) => (
+                            <option key={g} value={g}>
+                              {GAA_POSITION_GROUP_LABEL[g]}
+                            </option>
+                          ))}
+                        </Select>
+                      </td>
+                      <td style={{ padding: "12px 12px", color: "var(--text-secondary)" }}>
+                        {m.primaryPosition ?? "—"}
+                      </td>
+                      <td style={{ padding: "12px 12px" }}>
+                        <Select
+                          compact
+                          style={{
+                            width: 142,
+                            background: sc.bg,
+                            color: sc.color,
+                            borderColor: sc.border,
+                            fontWeight: 600,
+                          }}
+                          value={m.availabilityStatus}
+                          onChange={(e) => handleAvailabilityChange(m, e.target.value as GaaAvailabilityStatus)}
+                        >
+                          {(Object.keys(GAA_AVAILABILITY_LABEL) as GaaAvailabilityStatus[]).map((st) => (
+                            <option key={st} value={st}>
+                              {GAA_AVAILABILITY_LABEL[st]}
+                            </option>
+                          ))}
+                        </Select>
+                      </td>
+                      <td style={{ padding: "12px 20px", textAlign: "right" }}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          title={`Remove ${m.fullName}`}
+                          onClick={() => handleRemove(m)}
+                          disabled={pending}
+                        >
+                          <Trash2 size={14} />
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Squad Fixtures */}
+      <section style={gaaSurfaceStyle}>
+        <div style={gaaSectionHeadStyle}>
+          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
+            Recent & upcoming fixtures
+          </h2>
+          <LinkButton href={`/fixtures?squadId=${squad.id}`} variant="secondary" size="sm">
+            <Plus size={13} />
+            Schedule fixture
+          </LinkButton>
+        </div>
+
+        {events.length === 0 ? (
+          <div style={{ padding: 28, textAlign: "center", fontSize: 13.5, color: "var(--text-tertiary)" }}>
+            No matches or pitch sessions scheduled for {squad.name} yet.
+          </div>
+        ) : (
+          <div>
+            {events.map((ev, idx) => (
+              <div
+                key={ev.id}
+                style={{
+                  padding: "13px 20px",
+                  borderBottom: idx < events.length - 1 ? "1px solid var(--hairline)" : "none",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div>
+                  <Link
+                    href={`/fixtures/${ev.id}`}
+                    style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)", textDecoration: "none" }}
+                  >
+                    {ev.title}
+                  </Link>
+                  <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>
+                    {ev.date} · {ev.startTime}
+                    {ev.venueName ? ` · ${ev.venueName}` : ""}
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <span style={{ fontSize: 12.5, color: "var(--success)", fontWeight: 600 }}>{ev.rsvpCounts.in} in</span>
+                  <span style={{ fontSize: 12.5, color: "var(--warning)" }}>{ev.rsvpCounts.doubtful} ?</span>
+                  <span style={{ fontSize: 12.5, color: "var(--danger)" }}>{ev.rsvpCounts.out} out</span>
+                  {ev.kind === "match" && (
+                    <LinkButton href={`/fixtures/${ev.id}/team-sheet`} variant="secondary" size="sm">
+                      <Shield size={13} />
+                      Team sheet
+                    </LinkButton>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Add Player Modal */}
+      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+        <DialogContent title={`Add player to ${squad.name}`} description="Pick an existing club player and set their unit, position, and default jersey number." width={520}>
+          <form onSubmit={handleAddPlayer} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div>
+              <Label htmlFor="ap-filter">Search club players</Label>
+              <Input
+                id="ap-filter"
+                placeholder="Type a name or phone number…"
                 value={playerSearch}
                 onChange={(e) => setPlayerSearch(e.target.value)}
+                autoFocus
               />
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, color: "var(--muted)" }}>
-              Player
-              <select
-                className="input"
+            </div>
+            <div>
+              <Label htmlFor="ap-player">Player</Label>
+              <Select
+                id="ap-player"
                 value={selectedClientId}
                 onChange={(e) => setSelectedClientId(Number(e.target.value))}
                 required
@@ -239,79 +471,82 @@ export function SquadDetailView({
                     {c.name} {c.phone ? `(${c.phone})` : ""}
                   </option>
                 ))}
-              </select>
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, color: "var(--muted)" }}>
-              Unit / group
-              <select
-                className="input"
-                value={positionGroup}
-                onChange={(e) => setPositionGroup(e.target.value as GaaPositionGroup | "")}
-              >
-                <option value="">Not set</option>
-                {(Object.keys(GAA_POSITION_GROUP_LABEL) as GaaPositionGroup[]).map((g) => (
-                  <option key={g} value={g}>
-                    {GAA_POSITION_GROUP_LABEL[g]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, color: "var(--muted)" }}>
-              Primary position
-              <input
-                className="input"
-                placeholder="e.g. CB, MF, FF"
-                value={primaryPosition}
-                onChange={(e) => setPrimaryPosition(e.target.value)}
-              />
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, color: "var(--muted)" }}>
-              Default jersey #
-              <input
-                className="input"
-                type="number"
-                min={1}
-                max={40}
-                placeholder="1–30"
-                value={defaultJersey}
-                onChange={(e) => setDefaultJersey(e.target.value)}
-              />
-            </label>
-          </div>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <button type="button" className="btn btn-ghost" onClick={() => setShowAddPlayer(false)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={pending}>
-              {pending ? "Adding…" : "Add to panel"}
-            </button>
-          </div>
-        </form>
-      )}
+              </Select>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 100px", gap: 10 }}>
+              <div>
+                <Label htmlFor="ap-unit">Unit</Label>
+                <Select
+                  id="ap-unit"
+                  value={positionGroup}
+                  onChange={(e) => setPositionGroup(e.target.value as GaaPositionGroup | "")}
+                >
+                  <option value="">Not set</option>
+                  {(Object.keys(GAA_POSITION_GROUP_LABEL) as GaaPositionGroup[]).map((g) => (
+                    <option key={g} value={g}>
+                      {GAA_POSITION_GROUP_LABEL[g]}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <Label htmlFor="ap-pos">Position</Label>
+                <Input
+                  id="ap-pos"
+                  placeholder="CB, MF, FF"
+                  value={primaryPosition}
+                  onChange={(e) => setPrimaryPosition(e.target.value)}
+                />
+              </div>
+              <div>
+                <Label htmlFor="ap-jersey">Jersey #</Label>
+                <Input
+                  id="ap-jersey"
+                  type="number"
+                  min={1}
+                  max={40}
+                  placeholder="1–30"
+                  value={defaultJersey}
+                  onChange={(e) => setDefaultJersey(e.target.value)}
+                />
+              </div>
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, paddingTop: 4 }}>
+              <Button type="button" variant="secondary" onClick={() => setAddOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={pending}>
+                Add to panel
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
-      {/* Bulk coaching assignment panel */}
-      {showBulkAssign && (
-        <form onSubmit={handleBulkAssign} className="card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--ink)" }}>
-            Bulk assign training or nutrition to {squad.name}
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10 }}>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, color: "var(--muted)" }}>
-              What to assign
-              <select
-                className="input"
+      {/* Bulk Assign Training Modal */}
+      <Dialog open={assignOpen} onOpenChange={setAssignOpen}>
+        <DialogContent
+          title={`Assign training to ${squad.name}`}
+          description="Push a workout/conditioning program, standalone circuit, or nutrition plan to the whole panel or one unit."
+          width={500}
+        >
+          <form onSubmit={handleBulkAssign} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div>
+              <Label htmlFor="ba-kind">What to assign</Label>
+              <Select
+                id="ba-kind"
                 value={assignKind}
                 onChange={(e) => handleKindChange(e.target.value as "workout_program" | "circuit" | "nutrition_plan")}
               >
                 <option value="workout_program">Workout / Conditioning Program</option>
                 <option value="circuit">Standalone Circuit</option>
                 <option value="nutrition_plan">Nutrition Plan</option>
-              </select>
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, color: "var(--muted)" }}>
-              Item
-              <select
-                className="input"
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="ba-item">Select item</Label>
+              <Select
+                id="ba-item"
                 value={assignTargetId}
                 onChange={(e) => setAssignTargetId(Number(e.target.value))}
               >
@@ -324,12 +559,12 @@ export function SquadDetailView({
                     </option>
                   ))
                 )}
-              </select>
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, color: "var(--muted)" }}>
-              Target players
-              <select
-                className="input"
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="ba-target">Target players</Label>
+              <Select
+                id="ba-target"
                 value={assignGroup}
                 onChange={(e) => setAssignGroup(e.target.value as GaaPositionGroup | "")}
               >
@@ -339,181 +574,19 @@ export function SquadDetailView({
                     {GAA_POSITION_GROUP_LABEL[g]} only
                   </option>
                 ))}
-              </select>
-            </label>
-          </div>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <button type="button" className="btn btn-ghost" onClick={() => setShowBulkAssign(false)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={pending || assignOptions.length === 0}>
-              {pending ? "Assigning…" : "Assign now"}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Panel Roster */}
-      <div className="card" style={{ overflow: "hidden" }}>
-        <div
-          style={{
-            padding: "14px 18px",
-            borderBottom: "1px solid var(--hairline)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--ink)" }}>Panel roster</div>
-          <span style={{ fontSize: 12.5, color: "var(--muted)" }}>Injury & availability syncs straight to match team sheets</span>
-        </div>
-        {members.length === 0 ? (
-          <div style={{ padding: 28, textAlign: "center", fontSize: 13.5, color: "var(--muted)" }}>
-            No players in this squad yet. Click <strong>Add player</strong> above or add players in{" "}
-            <Link href="/clients" style={{ color: "var(--accent)" }}>
-              Players
-            </Link>
-            .
-          </div>
-        ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
-              <thead>
-                <tr style={{ borderBottom: "1px solid var(--hairline)", textAlign: "left", color: "var(--muted)", fontSize: 12 }}>
-                  <th style={{ padding: "10px 16px" }}>#</th>
-                  <th style={{ padding: "10px 12px" }}>Player</th>
-                  <th style={{ padding: "10px 12px" }}>Unit</th>
-                  <th style={{ padding: "10px 12px" }}>Position</th>
-                  <th style={{ padding: "10px 12px" }}>Status</th>
-                  <th style={{ padding: "10px 16px", textAlign: "right" }} />
-                </tr>
-              </thead>
-              <tbody>
-                {members.map((m) => (
-                  <tr key={m.id} style={{ borderBottom: "1px solid var(--hairline)" }}>
-                    <td style={{ padding: "10px 16px", fontVariantNumeric: "tabular-nums", color: "var(--muted)", width: 48 }}>
-                      {m.defaultJersey ?? "—"}
-                    </td>
-                    <td style={{ padding: "10px 12px" }}>
-                      <Link href={`/clients/${m.clientId}`} style={{ fontWeight: 500, color: "var(--ink)", textDecoration: "none" }}>
-                        {m.fullName}
-                      </Link>
-                      {m.availabilityNote && (
-                        <div style={{ fontSize: 12, color: "var(--muted)" }}>{m.availabilityNote}</div>
-                      )}
-                    </td>
-                    <td style={{ padding: "10px 12px" }}>
-                      <select
-                        className="input"
-                        style={{ padding: "4px 8px", fontSize: 12.5, height: 30, minWidth: 120 }}
-                        value={m.positionGroup ?? ""}
-                        onChange={(e) => handleGroupChange(m, e.target.value as GaaPositionGroup | "")}
-                      >
-                        <option value="">Unset</option>
-                        {(Object.keys(GAA_POSITION_GROUP_LABEL) as GaaPositionGroup[]).map((g) => (
-                          <option key={g} value={g}>
-                            {GAA_POSITION_GROUP_LABEL[g]}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td style={{ padding: "10px 12px", color: "var(--muted)" }}>{m.primaryPosition ?? "—"}</td>
-                    <td style={{ padding: "10px 12px" }}>
-                      <select
-                        className="input"
-                        style={{
-                          padding: "4px 8px",
-                          fontSize: 12.5,
-                          height: 30,
-                          border: "none",
-                          fontWeight: 600,
-                          ...statusPillStyle(m.availabilityStatus),
-                        }}
-                        value={m.availabilityStatus}
-                        onChange={(e) => handleAvailabilityChange(m, e.target.value as GaaAvailabilityStatus)}
-                      >
-                        {(Object.keys(GAA_AVAILABILITY_LABEL) as GaaAvailabilityStatus[]).map((st) => (
-                          <option key={st} value={st} style={{ background: "var(--surface)", color: "var(--ink)" }}>
-                            {GAA_AVAILABILITY_LABEL[st]}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td style={{ padding: "10px 16px", textAlign: "right" }}>
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        style={{ padding: "4px 8px", color: "var(--muted)" }}
-                        title="Remove from squad"
-                        onClick={() => handleRemove(m)}
-                        disabled={pending}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Squad Fixtures & Training Sessions */}
-      <div className="card" style={{ overflow: "hidden" }}>
-        <div
-          style={{
-            padding: "14px 18px",
-            borderBottom: "1px solid var(--hairline)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--ink)" }}>Recent & upcoming fixtures</div>
-          <Link href={`/fixtures?squadId=${squad.id}`} className="btn btn-ghost" style={{ fontSize: 12.5, padding: "4px 10px" }}>
-            <Plus size={13} />
-            Schedule fixture
-          </Link>
-        </div>
-        {events.length === 0 ? (
-          <div style={{ padding: 24, textAlign: "center", fontSize: 13.5, color: "var(--muted)" }}>
-            No matches or pitch training sessions scheduled for {squad.name} yet.
-          </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            {events.map((ev) => (
-              <Link
-                key={ev.id}
-                href={`/fixtures/${ev.id}`}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 12,
-                  padding: "12px 18px",
-                  borderBottom: "1px solid var(--hairline)",
-                  textDecoration: "none",
-                  color: "inherit",
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--ink)" }}>{ev.title}</div>
-                  <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
-                    {ev.date} · {ev.startTime}
-                    {ev.venueName ? ` · ${ev.venueName}` : ""}
-                  </div>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12.5 }}>
-                  <span style={{ color: "#22c55e" }}>{ev.rsvpCounts.in} in</span>
-                  <span style={{ color: "#f59e0b" }}>{ev.rsvpCounts.doubtful} ?</span>
-                  <span style={{ color: "#ef4444" }}>{ev.rsvpCounts.out} out</span>
-                </div>
-              </Link>
-            ))}
-          </div>
-        )}
-      </div>
+              </Select>
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, paddingTop: 4 }}>
+              <Button type="button" variant="secondary" onClick={() => setAssignOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={pending} disabled={assignOptions.length === 0}>
+                Assign to squad
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
