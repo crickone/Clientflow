@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 
 import { fireTrigger } from "@/lib/automations";
 import { db } from "@/lib/db";
-import { clientNutritionPlans, clientWorkoutPrograms } from "@/lib/db/schema";
+import { circuits, clientNutritionPlans, clientWorkoutCircuits, clientWorkoutPrograms } from "@/lib/db/schema";
 import { getProgram } from "@/lib/workout";
 import { dayLabel } from "@/lib/workoutModel";
 import {
@@ -187,4 +187,43 @@ export function unassignClientWorkoutProgram(clientId: number, programId: number
     .where(and(eq(clientWorkoutPrograms.clientId, clientId), eq(clientWorkoutPrograms.programId, programId)))
     .run();
   return { removed: res.changes > 0 };
+}
+
+export async function assignClientCircuit(
+  clientId: number,
+  circuitId: number,
+  opts: { notify?: TriggerNotifier } = {},
+): Promise<{ alreadyAssigned: boolean }> {
+  const existing = db
+    .select({ id: clientWorkoutCircuits.id })
+    .from(clientWorkoutCircuits)
+    .where(and(eq(clientWorkoutCircuits.clientId, clientId), eq(clientWorkoutCircuits.circuitId, circuitId)))
+    .get();
+  if (existing) return { alreadyAssigned: true };
+
+  db.insert(clientWorkoutCircuits).values({ clientId, circuitId }).onConflictDoNothing().run();
+  await (opts.notify ?? defaultNotifier)("workout_plan_added", clientId);
+  return { alreadyAssigned: false };
+}
+
+export function unassignClientCircuit(clientId: number, circuitId: number): { removed: boolean } {
+  const res = db
+    .delete(clientWorkoutCircuits)
+    .where(and(eq(clientWorkoutCircuits.clientId, clientId), eq(clientWorkoutCircuits.circuitId, circuitId)))
+    .run();
+  return { removed: res.changes > 0 };
+}
+
+export function assignedClientCircuits(clientId: number): Array<{ id: number; name: string; rounds: number; restBetweenSeconds: number }> {
+  return db
+    .select({
+      id: circuits.id,
+      name: circuits.name,
+      rounds: circuits.rounds,
+      restBetweenSeconds: circuits.restBetweenSeconds,
+    })
+    .from(clientWorkoutCircuits)
+    .innerJoin(circuits, eq(circuits.id, clientWorkoutCircuits.circuitId))
+    .where(eq(clientWorkoutCircuits.clientId, clientId))
+    .all();
 }

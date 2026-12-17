@@ -101,7 +101,7 @@ export async function POST(
         break;
       }
       case "venue-type": {
-        const b = z.object({ venueType: z.enum(["gym", "clinic"]) }).parse(body);
+        const b = z.object({ venueType: z.enum(["gym", "clinic", "gaa_club"]) }).parse(body);
         setTenantVenueType(id, b.venueType);
         break;
       }

@@ -30,10 +30,12 @@ import {
   recentMemberExercises,
   removeSessionExercise,
   saveSessionSets,
+  startCircuitSession,
   startFreeSession,
   startSession,
   type StartResult,
 } from "@/lib/workoutLog";
+import { setEventRsvp } from "@/lib/gaa/store";
 import { listExercises } from "@/lib/exerciseLibrary";
 import { searchExercises } from "@/lib/workoutGroupsModel";
 import { setTrainingPlan } from "@/lib/trainingOverview";
@@ -240,9 +242,22 @@ const setSchema = z.object({
   reps: z.number().int().min(1).max(999).nullable(),
   done: z.boolean(),
   rpe: z.number().min(1).max(10).nullable().optional(),
+  distanceM: z.number().int().min(0).max(500000).nullable().optional(),
+  durationSec: z.number().int().min(0).max(86400).nullable().optional(),
+  roundsCompleted: z.number().min(0).max(999).nullable().optional(),
+  paceText: z.string().trim().max(32).nullable().optional(),
 });
 // A program day can hold PROGRAM_LIMITS.maxExercisesPerDay exercises, so a log of it can too.
 const exercisesSchema = z.array(z.object({ id: z.number().int().positive(), sets: z.array(setSchema).max(20) })).max(PROGRAM_LIMITS.maxExercisesPerDay);
+
+export async function startCircuitAction(circuitId: number): Promise<StartResult> {
+  const { clientId } = requireClient();
+  const c = idSchema.safeParse(circuitId);
+  if (!c.success) return { ok: false, error: "Circuit not found." };
+  const r = startCircuitSession(clientId, c.data);
+  revalidatePath("/app/workouts");
+  return r;
+}
 
 export async function startWorkoutAction(programId: number, dayPosition: number): Promise<StartResult> {
   const { clientId } = requireClient();
@@ -268,17 +283,40 @@ export type FinishResult =
   | { ok: true; bests: { name: string; weightKg: number; reps: number }[]; program: { reasons: string[]; finished: boolean } | null }
   | { ok: false; error: string };
 
-export async function finishWorkoutAction(sessionId: number, exercises: unknown): Promise<FinishResult> {
+export async function finishWorkoutAction(
+  sessionId: number,
+  exercises: unknown,
+  meta?: { sessionRpe?: number | null; soreness?: number | null },
+): Promise<FinishResult> {
   const { clientId, tenantId } = requireClient();
   const id = idSchema.safeParse(sessionId);
   const ex = exercisesSchema.safeParse(exercises);
   if (!id.success || !ex.success) return { ok: false, error: "Couldn't save this workout." };
-  const res = finishMemberWorkout(tenantId, clientId, id.data, ex.data);
+  const res = finishMemberWorkout(tenantId, clientId, id.data, ex.data, meta);
   revalidatePath("/app/workouts");
+  revalidatePath("/app/progress");
   revalidatePath("/app");
   if (res.enrolmentId) revalidatePath("/app/programs/mine");
   if (!res.ok) return { ok: false, error: res.error };
   return { ok: true, bests: res.bests, program: res.program };
+}
+
+/** Player 1-tap RSVP on a GAA match or pitch training session. */
+export async function setGaaEventRsvpAction(
+  eventId: number,
+  status: "in" | "doubtful" | "out",
+  reason?: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { clientId } = requireClient();
+  const id = idSchema.safeParse(eventId);
+  if (!id.success || (status !== "in" && status !== "doubtful" && status !== "out")) {
+    return { ok: false, error: "Invalid availability update." };
+  }
+  setEventRsvp({ eventId: id.data, clientId, status, reason });
+  revalidatePath("/app");
+  revalidatePath("/app/fixtures");
+  revalidatePath(`/app/fixtures/${id.data}`);
+  return { ok: true };
 }
 
 export async function discardWorkoutAction(sessionId: number): Promise<{ ok: boolean }> {

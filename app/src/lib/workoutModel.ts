@@ -3,6 +3,44 @@
 export type ProgramType = "simple" | "detailed" | "upload";
 export type ProgramStatus = "active" | "archived";
 export type Section = "warmup" | "workout" | "cooldown";
+export type BlockType = "strength" | "cardio" | "circuit";
+export type CardioModality = "run" | "pitch_shuttles" | "bike" | "row" | "ski" | "swim" | "other";
+export type CircuitMode = "rounds" | "amrap" | "emom" | "for_time";
+
+export const BLOCK_TYPE_LABEL: Record<BlockType, string> = {
+  strength: "Strength",
+  cardio: "Cardio",
+  circuit: "Circuit",
+};
+
+export const CARDIO_MODALITY_LABEL: Record<CardioModality, string> = {
+  run: "Run",
+  pitch_shuttles: "Pitch shuttles",
+  bike: "Bike",
+  row: "Row",
+  ski: "Ski erg",
+  swim: "Swim",
+  other: "Conditioning",
+};
+
+export const CIRCUIT_MODE_LABEL: Record<CircuitMode, string> = {
+  rounds: "Rounds",
+  amrap: "AMRAP",
+  emom: "EMOM",
+  for_time: "For time",
+};
+
+export interface ConditioningMeta {
+  cardioModality?: CardioModality | null;
+  distanceM?: number | null;
+  durationSec?: number | null;
+  intervals?: number | null;
+  workSec?: number | null;
+  targetPace?: string | null;
+  targetRpe?: number | null;
+  circuitMode?: CircuitMode | null;
+  circuitId?: number | null;
+}
 
 export const SECTIONS: { key: Section; label: string }[] = [
   { key: "warmup", label: "Warm up" },
@@ -10,7 +48,7 @@ export const SECTIONS: { key: Section; label: string }[] = [
   { key: "cooldown", label: "Cool down" },
 ];
 
-export interface ExerciseInput {
+export interface ExerciseInput extends ConditioningMeta {
   id?: number;
   exerciseId: number | null;
   section: Section;
@@ -24,6 +62,8 @@ export interface ExerciseInput {
   joined?: boolean;
   /** Target load as the coach wrote it ("70%", "RPE 8", "60 kg"). Free text, never parsed. */
   load?: string | null;
+  /** Unified block type: strength (default), cardio, or circuit. */
+  blockType?: BlockType;
 }
 export interface WorkoutDayInput {
   id?: number;
@@ -98,7 +138,61 @@ export function fmtRest(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   if (m === 0) return `${s} sec`;
-  return s === 0 ? `${m} min` : `${m} min ${s} sec`;
+  return s === 0 ? `${m} min` : `${m}m ${s}s`;
+}
+
+export function fmtDistance(metres: number | null | undefined): string | null {
+  if (!metres || metres <= 0) return null;
+  if (metres >= 1000) {
+    const km = Math.round((metres / 1000) * 100) / 100;
+    return `${km} km`;
+  }
+  return `${Math.round(metres)} m`;
+}
+
+export function fmtClockDuration(seconds: number | null | undefined): string | null {
+  if (!seconds || seconds <= 0) return null;
+  const t = Math.round(seconds);
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = t % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0 && s === 0) return `${m} min`;
+  if (m > 0) return `${m}:${String(s).padStart(2, "0")}`;
+  return `${s}s`;
+}
+
+/** Concise prescription summary for Cardio / Circuit blocks (e.g. "8 × 100 m · 30s work / 30s rest · RPE 8"). */
+export function formatConditioningTarget(
+  ex: Pick<ExerciseInput, "blockType" | "sets" | "restSeconds"> & ConditioningMeta,
+): string {
+  const parts: string[] = [];
+  if (ex.blockType === "circuit") {
+    if (ex.circuitMode && CIRCUIT_MODE_LABEL[ex.circuitMode]) parts.push(CIRCUIT_MODE_LABEL[ex.circuitMode]);
+    const rounds = ex.intervals ?? ex.sets;
+    if (rounds && rounds > 0) parts.push(`${rounds} ${rounds === 1 ? "round" : "rounds"}`);
+    if (ex.workSec && ex.workSec > 0) parts.push(`${fmtClockDuration(ex.workSec)} work`);
+    if (ex.durationSec && ex.durationSec > 0) parts.push(fmtClockDuration(ex.durationSec)!);
+    if (ex.restSeconds > 0) parts.push(`${fmtClockDuration(ex.restSeconds)} rest`);
+  } else {
+    if (ex.cardioModality && CARDIO_MODALITY_LABEL[ex.cardioModality]) {
+      parts.push(CARDIO_MODALITY_LABEL[ex.cardioModality]);
+    }
+    const dist = fmtDistance(ex.distanceM);
+    const dur = fmtClockDuration(ex.durationSec);
+    if (ex.intervals && ex.intervals > 1) {
+      if (dist) parts.push(`${ex.intervals} × ${dist}`);
+      else if (ex.workSec && ex.workSec > 0) parts.push(`${ex.intervals} × ${fmtClockDuration(ex.workSec)}`);
+      else parts.push(`${ex.intervals} intervals`);
+    } else {
+      if (dist) parts.push(dist);
+      if (dur) parts.push(dur);
+    }
+    if (ex.restSeconds > 0) parts.push(`${fmtClockDuration(ex.restSeconds)} rest`);
+    if (ex.targetPace?.trim()) parts.push(ex.targetPace.trim());
+  }
+  if (ex.targetRpe && ex.targetRpe > 0) parts.push(`RPE ${ex.targetRpe}`);
+  return parts.join(" · ");
 }
 
 export function blankExercise(section: Section): ExerciseInput {

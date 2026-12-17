@@ -1,5 +1,6 @@
 // Pure workout-log model: types + set maths shared by server and client (no server-only).
 import type { PlannedExercise } from "@/lib/programs/types";
+import type { BlockType, ConditioningMeta } from "@/lib/workoutModel";
 
 export interface LoggedSet {
   weightKg: number | null;
@@ -9,9 +10,17 @@ export interface LoggedSet {
   targetKg?: number | null;
   /** How hard the set felt, 1 to 10, if the member said. */
   rpe?: number | null;
+  /** Logged cardio distance in metres. */
+  distanceM?: number | null;
+  /** Logged cardio/circuit duration in seconds. */
+  durationSec?: number | null;
+  /** Logged circuit rounds completed. */
+  roundsCompleted?: number | null;
+  /** Logged pace string (e.g. "4:15/km"). */
+  paceText?: string | null;
 }
 
-/** One exercise inside a logged session: what the coach set, and what was lifted. */
+/** One exercise inside a logged session: what the coach set, and what was lifted/completed. */
 export interface SessionExercise {
   id: number;
   section: "warmup" | "workout" | "cooldown";
@@ -27,6 +36,10 @@ export interface SessionExercise {
   load?: string | null;
   /** A program session: the planned sets this exercise was started with. */
   plan?: PlannedExercise | null;
+  /** Unified block type: strength, cardio, or circuit. */
+  blockType?: BlockType;
+  /** Prescribed cardio/circuit targets snapshot. */
+  cardioMeta?: ConditioningMeta | null;
   sets: LoggedSet[];
 }
 
@@ -41,6 +54,8 @@ export interface SessionView {
   dayName: string;
   startedAt: number;
   finishedAt: number | null;
+  sessionRpe?: number | null;
+  soreness?: number | null;
   exercises: SessionExercise[];
 }
 
@@ -82,11 +97,71 @@ export function formatKg(kg: number): string {
   return `${Number(kg.toFixed(2))} kg`;
 }
 
-export function formatSet(s: Pick<LoggedSet, "weightKg" | "reps">): string {
+export function formatSet(s: Pick<LoggedSet, "weightKg" | "reps" | "distanceM" | "durationSec" | "roundsCompleted">): string {
+  if (s.distanceM && s.distanceM > 0) {
+    const d = s.distanceM >= 1000 ? `${(s.distanceM / 1000).toFixed(2).replace(/\.?0+$/, "")} km` : `${s.distanceM} m`;
+    if (s.durationSec && s.durationSec > 0) return `${d} · ${Math.floor(s.durationSec / 60)}:${String(s.durationSec % 60).padStart(2, "0")}`;
+    return d;
+  }
+  if (s.roundsCompleted && s.roundsCompleted > 0) return `${s.roundsCompleted} rounds`;
+  if (s.durationSec && s.durationSec > 0) return `${Math.floor(s.durationSec / 60)}:${String(s.durationSec % 60).padStart(2, "0")}`;
   if (s.weightKg !== null && s.weightKg > 0 && s.reps !== null) return `${formatKg(s.weightKg)} x ${s.reps}`;
   if (s.reps !== null) return `${s.reps} reps`;
   if (s.weightKg !== null && s.weightKg > 0) return formatKg(s.weightKg);
   return "Done";
+}
+
+export interface ConditioningSummary {
+  sessions30: number;
+  totalDistanceKm30: number;
+  totalMinutes30: number;
+  avgRpe30: number | null;
+  rpePoints: Array<{ at: number; value: number }>;
+}
+
+/** Summarise last 30 days of cardio distance, conditioning minutes, and session RPE. */
+export function conditioningSummary(sessions: SessionView[], nowMs = Date.now()): ConditioningSummary {
+  const cutoff = nowMs - 30 * 86_400_000;
+  let sessions30 = 0;
+  let totalDistanceM = 0;
+  let totalDurationSec = 0;
+  const rpes: number[] = [];
+  const rpePoints: Array<{ at: number; value: number }> = [];
+
+  const recent = [...sessions]
+    .filter((s) => s.finishedAt != null && s.finishedAt >= cutoff)
+    .sort((a, b) => (a.finishedAt ?? 0) - (b.finishedAt ?? 0));
+
+  for (const s of recent) {
+    let hadCond = false;
+    for (const ex of s.exercises) {
+      if (ex.blockType === "cardio" || ex.blockType === "circuit") hadCond = true;
+      for (const set of ex.sets) {
+        if (!set.done) continue;
+        if (set.distanceM && set.distanceM > 0) {
+          totalDistanceM += set.distanceM;
+          hadCond = true;
+        }
+        if (set.durationSec && set.durationSec > 0) {
+          totalDurationSec += set.durationSec;
+          hadCond = true;
+        }
+      }
+    }
+    if (hadCond) sessions30++;
+    if (s.sessionRpe != null && s.sessionRpe > 0) {
+      rpes.push(s.sessionRpe);
+      rpePoints.push({ at: s.finishedAt!, value: s.sessionRpe });
+    }
+  }
+
+  return {
+    sessions30,
+    totalDistanceKm30: Math.round((totalDistanceM / 1000) * 10) / 10,
+    totalMinutes30: Math.round(totalDurationSec / 60),
+    avgRpe30: rpes.length ? Math.round((rpes.reduce((a, b) => a + b, 0) / rpes.length) * 10) / 10 : null,
+    rpePoints,
+  };
 }
 
 /** Estimated one-rep max (Epley). A single is the lift itself. */

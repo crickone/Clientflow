@@ -8,7 +8,7 @@
  * answers: each chip question also takes typed "anything else".
  */
 
-export type Venue = "gym" | "clinic";
+export type Venue = "gym" | "clinic" | "gaa_club";
 
 export type QuestionKind = "text" | "long" | "chips" | "single";
 
@@ -27,14 +27,17 @@ export type Answers = Record<string, { text?: string; picks?: string[] }>;
 
 export function interviewQuestions(venue: Venue, ctx: { name: string; town: string; services: string[] }): Question[] {
   const gym = venue === "gym";
-  const people = gym ? "members" : "clients";
+  const gaa = venue === "gaa_club";
+  const people = gaa ? "players and supporters" : gym ? "members" : "clients";
   const place = ctx.town ? ` in ${ctx.town}` : "";
   const name = ctx.name || "your business";
   const offerChips = ctx.services.length
     ? ctx.services.slice(0, 12)
-    : gym
-      ? ["Group classes", "Small group training", "Personal training", "Strength and conditioning", "Open gym", "Nutrition coaching", "Online coaching", "Over-50s", "Teens", "Mobility and recovery"]
-      : ["Hyperbaric oxygen", "Infrared", "Massage", "Physiotherapy", "Sports massage", "Reflexology", "Skin treatments", "Nutrition advice", "Recovery packages"];
+    : gaa
+      ? ["Senior Hurling", "Senior Football", "Junior / Intermediate squads", "Camogie", "LGFA", "Juvenile / Underage", "Strength and conditioning", "Club lotto & fundraising", "Club gym", "Cúl Camps"]
+      : gym
+        ? ["Group classes", "Small group training", "Personal training", "Strength and conditioning", "Open gym", "Nutrition coaching", "Online coaching", "Over-50s", "Teens", "Mobility and recovery"]
+        : ["Hyperbaric oxygen", "Infrared", "Massage", "Physiotherapy", "Sports massage", "Reflexology", "Skin treatments", "Nutrition advice", "Recovery packages"];
 
   return [
     {
@@ -43,7 +46,11 @@ export function interviewQuestions(venue: Venue, ctx: { name: string; town: stri
       title: `In one sentence, what is ${name}?`,
       help: "The way you'd describe it to someone at a party.",
       kind: "text",
-      placeholder: gym ? "A coach-led strength gym for adults who want to get fit and stay fit" : "A recovery clinic for people who train hard and people who need to switch off",
+      placeholder: gaa
+        ? "A parish GAA club fielding hurling, football, and underage teams in the heart of our community"
+        : gym
+          ? "A coach-led strength gym for adults who want to get fit and stay fit"
+          : "A recovery clinic for people who train hard and people who need to switch off",
     },
     {
       id: "offer",

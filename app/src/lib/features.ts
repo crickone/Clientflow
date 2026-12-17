@@ -48,6 +48,7 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: "adonis_map", label: "Adonis business map", blurb: "Adonis reads people, bookings, memberships, packages, orders and messages as one connected map.", paths: [] },
   { key: "adonis_sandbox", label: "Adonis Sandbox Studio", blurb: "Isolated cloud microVM with terminal, browser, FFmpeg, HyperFrames, Remotion, and Python for custom motion graphics and automation.", paths: [] },
   { key: "voucher_store", label: "Online voucher store", blurb: "Gift vouchers sold on the business's own website, paid into its own Stripe.", paths: ["/vouchers/store"], defaultRollout: "none" },
+  { key: "gaa", label: "GAA Squads & Fixtures", blurb: "Multi-squad rosters, match and pitch training planner, player RSVP, and 1–15 GAA pitch team sheets.", paths: ["/squads", "/fixtures"] },
 ];
 
 export const MODULE_KEYS: readonly string[] = MODULE_CATALOG.map((m) => m.key);

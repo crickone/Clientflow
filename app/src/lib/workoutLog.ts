@@ -2,8 +2,9 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { workoutSessionExercises, workoutSessions, workoutSetLogs, type WorkoutSession } from "@/lib/db/schema";
-import { cleanLoad, dayLabel, type ProgramInput } from "@/lib/workoutModel";
+import { clientWorkoutCircuits, workoutSessionExercises, workoutSessions, workoutSetLogs, type WorkoutSession } from "@/lib/db/schema";
+import { getCircuit } from "@/lib/circuits";
+import { cleanLoad, dayLabel, type BlockType, type ConditioningMeta, type ProgramInput } from "@/lib/workoutModel";
 import { DEFAULT_REST_SECONDS, bestSet, exerciseKey, personalBests, restFor, setsDone, volumeKg, type LoggedSet, type SessionExercise, type SessionView } from "@/lib/workoutLogModel";
 import { programsOn } from "@/lib/programs/access";
 import { finishEnrolmentSession } from "@/lib/programs/enrolments";
@@ -43,6 +44,25 @@ export function startSession(clientId: number, program: ProgramInput, dayPositio
       .returning({ id: workoutSessions.id })
       .all();
     exercises.forEach((ex, i) => {
+      const blockType: BlockType = ex.blockType === "cardio" || ex.blockType === "circuit" ? ex.blockType : "strength";
+      const meta: ConditioningMeta | null =
+        blockType !== "strength"
+          ? {
+              cardioModality: ex.cardioModality ?? null,
+              distanceM: ex.distanceM ?? null,
+              durationSec: ex.durationSec ?? null,
+              intervals: ex.intervals ?? null,
+              workSec: ex.workSec ?? null,
+              targetPace: ex.targetPace ?? null,
+              targetRpe: ex.targetRpe ?? null,
+              circuitMode: ex.circuitMode ?? null,
+              circuitId: ex.circuitId ?? null,
+            }
+          : null;
+      const setCount =
+        blockType === "cardio"
+          ? Math.max(1, Math.min(MAX_SETS, ex.intervals ?? (ex.sets || 1)))
+          : Math.max(1, Math.min(MAX_SETS, ex.sets || 1));
       const [exRow] = tx
         .insert(workoutSessionExercises)
         .values({
@@ -51,17 +71,87 @@ export function startSession(clientId: number, program: ProgramInput, dayPositio
           section: ex.section,
           exerciseKey: exerciseKey(ex.exerciseId, ex.name),
           name: ex.name.trim(),
-          targetSets: Math.max(1, Math.min(MAX_SETS, ex.sets || 1)),
+          targetSets: setCount,
           targetReps: ex.reps,
           restSeconds: restFor(ex.restSeconds),
           joined: ex.joined === true,
           load: cleanLoad(ex.load),
           notes: ex.notes,
+          blockType,
+          cardioMetaJson: meta ? JSON.stringify(meta) : null,
         })
         .returning({ id: workoutSessionExercises.id })
         .all();
-      const n = Math.max(1, Math.min(MAX_SETS, ex.sets || 1));
-      for (let k = 1; k <= n; k++) tx.insert(workoutSetLogs).values({ sessionExerciseId: exRow.id, setNumber: k, done: false }).run();
+      for (let k = 1; k <= setCount; k++) {
+        tx.insert(workoutSetLogs).values({ sessionExerciseId: exRow.id, setNumber: k, done: false }).run();
+      }
+    });
+    return { ok: true as const, sessionId: row.id };
+  });
+}
+
+/** Start (or resume) a standalone assigned Circuit session for a member/player. */
+export function startCircuitSession(clientId: number, circuitId: number): StartResult {
+  const assigned = db
+    .select({ id: clientWorkoutCircuits.id })
+    .from(clientWorkoutCircuits)
+    .where(and(eq(clientWorkoutCircuits.clientId, clientId), eq(clientWorkoutCircuits.circuitId, circuitId)))
+    .get();
+  if (!assigned) return { ok: false, error: "That circuit isn't assigned to you." };
+
+  const circuit = getCircuit(circuitId);
+  if (!circuit) return { ok: false, error: "Circuit not found." };
+  const items = circuit.exercises.filter((e) => e.name.trim());
+  if (items.length === 0) return { ok: false, error: "This circuit has no stations yet." };
+
+  const blocked = clearOpenSessions(clientId, (s) => s.programId === null && s.enrolmentId === null && s.programTitle === circuit.name);
+  if (blocked) return blocked;
+
+  return db.transaction((tx) => {
+    const now = Date.now();
+    const rounds = Math.max(1, Math.min(MAX_SETS, circuit.rounds || 3));
+    const [row] = tx
+      .insert(workoutSessions)
+      .values({
+        clientId,
+        programId: null,
+        dayPosition: 0,
+        programTitle: circuit.name,
+        dayName: `${rounds} ${rounds === 1 ? "round" : "rounds"} circuit`,
+        startedAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: workoutSessions.id })
+      .all();
+
+    items.forEach((ex, i) => {
+      const meta: ConditioningMeta = {
+        circuitMode: "rounds",
+        intervals: rounds,
+        circuitId,
+      };
+      const [exRow] = tx
+        .insert(workoutSessionExercises)
+        .values({
+          sessionId: row.id,
+          position: i,
+          section: "workout",
+          exerciseKey: exerciseKey(ex.exerciseId, ex.name),
+          name: ex.name.trim(),
+          targetSets: rounds,
+          targetReps: ex.reps,
+          restSeconds: ex.restSeconds || circuit.restBetweenSeconds || 0,
+          joined: i > 0,
+          load: cleanLoad(ex.load),
+          notes: ex.notes ?? circuit.instructions,
+          blockType: "circuit",
+          cardioMetaJson: JSON.stringify(meta),
+        })
+        .returning({ id: workoutSessionExercises.id })
+        .all();
+      for (let k = 1; k <= rounds; k++) {
+        tx.insert(workoutSetLogs).values({ sessionExerciseId: exRow.id, setNumber: k, done: false }).run();
+      }
     });
     return { ok: true as const, sessionId: row.id };
   });
@@ -153,6 +243,16 @@ export function startPlannedSession(clientId: number, input: PlannedSessionInput
 }
 
 /** The planned sets a program session was started with, or null. */
+function parseConditioningMeta(raw: string | null | undefined): ConditioningMeta | null {
+  if (!raw) return null;
+  try {
+    const p = JSON.parse(raw) as ConditioningMeta;
+    return p && typeof p === "object" ? p : null;
+  } catch {
+    return null;
+  }
+}
+
 function parsePlan(raw: string | null): PlannedExercise | null {
   if (!raw) return null;
   try {
@@ -232,7 +332,17 @@ function assemble(rows: WorkoutSession[]): SessionView[] {
   const setsBy = new Map<number, LoggedSet[]>();
   for (const s of setRows) {
     const list = setsBy.get(s.sessionExerciseId) ?? [];
-    list.push({ weightKg: s.weightKg, reps: s.reps, done: s.done, targetKg: s.targetWeightKg, rpe: s.rpe });
+    list.push({
+      weightKg: s.weightKg,
+      reps: s.reps,
+      done: s.done,
+      targetKg: s.targetWeightKg,
+      rpe: s.rpe,
+      distanceM: s.distanceM,
+      durationSec: s.durationSec,
+      roundsCompleted: s.roundsCompleted,
+      paceText: s.paceText,
+    });
     setsBy.set(s.sessionExerciseId, list);
   }
   return rows.map((r) => ({
@@ -245,6 +355,8 @@ function assemble(rows: WorkoutSession[]): SessionView[] {
     dayName: r.dayName,
     startedAt: r.startedAt,
     finishedAt: r.finishedAt,
+    sessionRpe: r.sessionRpe,
+    soreness: r.soreness,
     exercises: exRows
       .filter((e) => e.sessionId === r.id)
       .map(
@@ -261,6 +373,8 @@ function assemble(rows: WorkoutSession[]): SessionView[] {
           joined: e.joined,
           load: e.load,
           plan: parsePlan(e.rxJson),
+          blockType: (e.blockType as BlockType) || "strength",
+          cardioMeta: parseConditioningMeta(e.cardioMetaJson),
           sets: setsBy.get(e.id) ?? [],
         }),
       ),
@@ -335,6 +449,10 @@ export function saveSessionSets(clientId: number, sessionId: number, exercises: 
             done: s.done,
             targetWeightKg: targets.get(`${ex.id}:${i + 1}`) ?? null,
             rpe: cleanRpe(s.rpe),
+            distanceM: s.distanceM != null && s.distanceM > 0 ? Math.round(s.distanceM) : null,
+            durationSec: s.durationSec != null && s.durationSec > 0 ? Math.round(s.durationSec) : null,
+            roundsCompleted: s.roundsCompleted != null && s.roundsCompleted > 0 ? Math.round(s.roundsCompleted * 10) / 10 : null,
+            paceText: s.paceText?.trim().slice(0, 32) || null,
           })
           .run();
       });
@@ -344,10 +462,24 @@ export function saveSessionSets(clientId: number, sessionId: number, exercises: 
   return true;
 }
 
-export function finishSession(clientId: number, sessionId: number): boolean {
+export function finishSession(
+  clientId: number,
+  sessionId: number,
+  meta: { sessionRpe?: number | null; soreness?: number | null } = {},
+): boolean {
+  const rpe = cleanRpe(meta.sessionRpe);
+  const soreness =
+    typeof meta.soreness === "number" && Number.isInteger(meta.soreness) && meta.soreness >= 1 && meta.soreness <= 5
+      ? meta.soreness
+      : null;
   const r = db
     .update(workoutSessions)
-    .set({ finishedAt: Date.now(), updatedAt: Date.now() })
+    .set({
+      finishedAt: Date.now(),
+      updatedAt: Date.now(),
+      ...(rpe !== null ? { sessionRpe: rpe } : {}),
+      ...(soreness !== null ? { soreness } : {}),
+    })
     .where(and(eq(workoutSessions.id, sessionId), eq(workoutSessions.clientId, clientId), isNull(workoutSessions.finishedAt)))
     .run();
   return r.changes > 0;
@@ -475,6 +607,7 @@ export function finishMemberWorkout(
   clientId: number,
   sessionId: number,
   exercises: Array<{ id: number; sets: LoggedSet[] }>,
+  meta: { sessionRpe?: number | null; soreness?: number | null } = {},
 ): FinishMemberWorkoutResult {
   if (!saveSessionSets(clientId, sessionId, exercises)) {
     return { ok: false, enrolmentId: null, error: "Workout not found." };
@@ -484,7 +617,7 @@ export function finishMemberWorkout(
     return { ok: false, enrolmentId: null, error: "Workout not found." };
   }
   const { best } = exerciseHistory(clientId, session.exercises.map((e) => e.exerciseKey), session.id);
-  finishSession(clientId, session.id);
+  finishSession(clientId, session.id, meta);
 
   let program: { reasons: string[]; finished: boolean } | null = null;
   if (session.enrolmentId && programsOn(tenantId)) {

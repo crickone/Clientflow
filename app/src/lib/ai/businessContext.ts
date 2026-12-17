@@ -38,6 +38,13 @@ const VENUE_VOICE: Record<VenueType, string> = {
 - Avoid hype words ("revolutionary", "miracle", "unlock", "game-changer").
 - Use confident, action-led calls to action ("book your first class", "come and
   try it").`,
+  gaa_club: `Voice & rules:
+- Irish English (analyse, organise, behaviour) — never American spellings.
+- Proud, grounded, community-first GAA club voice — clear matchday updates,
+  squad news, fundraising, and training culture without clichés or corporate fluff.
+- Keep details concrete: throw-in times, venues, squads, and club initiatives.
+- Never invent scores, fixtures, sponsors, or player news that are not in the facts.
+- Avoid hype words ("revolutionary", "miracle", "unlock", "game-changer").`,
 };
 
 /**

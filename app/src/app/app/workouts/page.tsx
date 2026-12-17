@@ -10,11 +10,13 @@ import { liveEnrolment, programWeek } from "@/lib/programs/enrolments";
 import { LIFT_LABEL } from "@/lib/programs/types";
 import { formatMax } from "@/lib/programs/units";
 import { assignedWorkoutPrograms } from "@/lib/clientApp";
+import { assignedClientCircuits } from "@/lib/coaching/assignments";
 import { listSessions, openSession, sessionSummary } from "@/lib/workoutLog";
 import { trainingOverview } from "@/lib/trainingOverview";
 import { dateKey, WEEKDAY_SHORT } from "@/lib/trainingProgress";
 import { WeekStrip } from "@/components/clientapp/WeekStrip";
 import { StartWorkoutButton } from "@/components/clientapp/StartWorkoutButton";
+import { StartCircuitButton } from "@/components/clientapp/StartCircuitButton";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +30,7 @@ export default async function ClientWorkoutsPage() {
   const { clientId, client, tenantId } = requireClientPage();
   const programsVisible = memberSeesPrograms({ tenantId, client, clientId });
   const programs = assignedWorkoutPrograms(clientId);
+  const assignedCircuits = assignedClientCircuits(clientId);
   const t = trainingOverview(clientId);
   const recent = listSessions(clientId, 3);
   const today = dateKey(Date.now());
@@ -121,6 +124,27 @@ export default async function ClientWorkoutsPage() {
           <div>
             {programs.map((p) => (
               <QuietRow key={p.id} href={`/app/workouts/${p.id}`} label={p.title} value={p.type === "detailed" ? "See every day" : TYPE_LABEL[p.type] ?? p.type} icon="chevron" />
+            ))}
+          </div>
+        </PkSection>
+      )}
+
+      {assignedCircuits.length > 0 && (
+        <PkSection label="Your circuits">
+          <div style={{ display: "grid", gap: 8 }}>
+            {assignedCircuits.map((c) => (
+              <PkCard key={c.id}>
+                <div className="pk-row" style={{ alignItems: "center" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{c.name}</div>
+                    <div className="pk-small">
+                      {c.rounds} {c.rounds === 1 ? "round" : "rounds"}
+                      {c.restBetweenSeconds > 0 ? ` · ${c.restBetweenSeconds}s rest` : ""}
+                    </div>
+                  </div>
+                  <StartCircuitButton circuitId={c.id} />
+                </div>
+              </PkCard>
             ))}
           </div>
         </PkSection>

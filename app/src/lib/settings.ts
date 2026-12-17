@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { getCurrentTenant, getTenantDbById } from "./db/tenant";
 import { settings } from "./db/schema";
-import type { VenueType } from "./vocabulary";
+import { isVenueType, type VenueType } from "./vocabulary";
 import {
   DEFAULT_BODY_FONT_ID,
   DEFAULT_HEADING_FONT_ID,
@@ -104,11 +104,11 @@ export function getBrandImageStyle(): string | null {
 
 /**
  * Venue type drives the user-facing vocabulary (Clients/Therapies vs
- * Members/Classes). The internal data model is identical for both.
+ * Members/Classes vs Players/Fixtures). The internal data model is shared.
  */
 export function getVenueType(): VenueType {
   const v = readKey<string>("venue_type", "clinic");
-  return v === "gym" ? "gym" : "clinic";
+  return isVenueType(v) ? v : "clinic";
 }
 
 export function setVenueType(v: VenueType) {
@@ -116,16 +116,16 @@ export function setVenueType(v: VenueType) {
 }
 
 /**
- * Scheduling model for this account. Clinics book 1:1 "Appointments"; gyms run a
- * group-class "Timetable". Most accounts want only one — this drives which
- * appears in the nav. Defaults from the venue type when never explicitly set.
+ * Scheduling model for this account. Clinics book 1:1 "Appointments"; gyms and
+ * GAA clubs run group "Timetable" sessions. Defaults from venue type when unset.
  */
 export type SchedulingMode = "appointments" | "timetable";
 
 export function getSchedulingMode(): SchedulingMode {
   const v = readKey<string>("scheduling_mode", "");
   if (v === "appointments" || v === "timetable") return v;
-  return getVenueType() === "gym" ? "timetable" : "appointments";
+  const venue = getVenueType();
+  return venue === "gym" || venue === "gaa_club" ? "timetable" : "appointments";
 }
 
 export function setSchedulingMode(m: SchedulingMode) {
@@ -194,9 +194,19 @@ export const FEATURES_KEY = "features";
  * which is how every tenant behaved before flags existed -- see
  * @/lib/features for the catalog and the "unset means on" rule.
  */
+function applyVenueFeatureDefaults(flags: FeatureFlags, venueType: VenueType): FeatureFlags {
+  // GAA Squads & Fixtures is on by default for GAA clubs and off by default for
+  // clinics/gyms unless explicitly switched on in Settings.
+  if (flags.gaa === undefined && venueType !== "gaa_club") {
+    return { ...flags, gaa: false };
+  }
+  return flags;
+}
+
 export function getFeatureFlags(): FeatureFlags {
   // Throws for the no-tenant case (bare/public paths) before any rollout is read.
   const own = getOwnFeatureFlags();
+  const venueType = getVenueType();
   const tenantId = getCurrentTenant().id;
   let platform: ReturnType<typeof listPlatformFlags>;
   try {
@@ -204,14 +214,17 @@ export function getFeatureFlags(): FeatureFlags {
   } catch (err) {
     // The control-DB read of platform flags failed. Fail open to the business's own flags.
     console.error("[features] platform rollout unavailable:", err);
-    return own;
+    return applyVenueFeatureDefaults(own, venueType);
   }
-  return applyRollout(own, platform, tenantId);
+  return applyVenueFeatureDefaults(applyRollout(own, platform, tenantId), venueType);
 }
 
 /** For background work and the platform console, which have no request scope. */
 export function getFeatureFlagsForTenant(tenantId: number): FeatureFlags {
-  return applyRollout(getOwnFeatureFlagsForTenant(tenantId), listPlatformFlags(), tenantId);
+  return applyVenueFeatureDefaults(
+    applyRollout(getOwnFeatureFlagsForTenant(tenantId), listPlatformFlags(), tenantId),
+    getVenueTypeForTenant(tenantId),
+  );
 }
 
 /**
@@ -234,12 +247,14 @@ export function setFeatureFlags(flags: FeatureFlags): void {
 
 /** Venue type for an EXPLICIT tenant — the platform console has no request scope. */
 export function getVenueTypeForTenant(tenantId: number): VenueType {
-  return readKeyForTenant<string>(tenantId, "venue_type", "clinic") === "gym" ? "gym" : "clinic";
+  const v = readKeyForTenant<string>(tenantId, "venue_type", "clinic");
+  return isVenueType(v) ? v : "clinic";
 }
 
 /** Scheduling mode for an EXPLICIT tenant, with the same venue-type default as getSchedulingMode. */
 export function getSchedulingModeForTenant(tenantId: number): SchedulingMode {
   const v = readKeyForTenant<string>(tenantId, "scheduling_mode", "");
   if (v === "appointments" || v === "timetable") return v;
-  return getVenueTypeForTenant(tenantId) === "gym" ? "timetable" : "appointments";
+  const venue = getVenueTypeForTenant(tenantId);
+  return venue === "gym" || venue === "gaa_club" ? "timetable" : "appointments";
 }

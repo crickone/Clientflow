@@ -12,7 +12,7 @@ import {
 
 export async function updateVenueType(value: VenueType) {
   await requireAdmin();
-  const v: VenueType = value === "gym" ? "gym" : "clinic";
+  const v: VenueType = value === "gym" || value === "gaa_club" ? value : "clinic";
   setVenueType(v);
   // Vocabulary is resolved in the root layout, so revalidate the whole tree.
   revalidatePath("/", "layout");

@@ -2847,6 +2847,20 @@ export const workoutExercises = sqliteTable(
     /** Target load as the coach wrote it ("70%", "RPE 8", "60 kg"). Free text, never parsed. */
     load: text("load"),
     muscleGroups: text("muscle_groups"), // denormalized from the library exercise
+    /** Unified conditioning block type: strength (default), cardio, or circuit. */
+    blockType: text("block_type", { enum: ["strength", "cardio", "circuit"] })
+      .notNull()
+      .default("strength"),
+    cardioModality: text("cardio_modality"),
+    distanceM: integer("distance_m"),
+    durationSec: integer("duration_sec"),
+    intervals: integer("intervals"),
+    workSec: integer("work_sec"),
+    targetPace: text("target_pace"),
+    targetRpe: real("target_rpe"),
+    circuitMode: text("circuit_mode"),
+    /** Soft reference to circuits.id when linking a saved circuit. */
+    circuitId: integer("circuit_id"),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
@@ -3257,6 +3271,27 @@ export const clientWorkoutPrograms = sqliteTable(
   (t) => ({
     uniq: uniqueIndex("idx_client_workout_uniq").on(t.clientId, t.programId),
     byClient: index("idx_client_workout_client").on(t.clientId),
+  }),
+);
+
+/** Standalone circuits assigned directly to a client/player (Coaching assignments). */
+export const clientWorkoutCircuits = sqliteTable(
+  "client_workout_circuits",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    clientId: integer("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    circuitId: integer("circuit_id")
+      .notNull()
+      .references(() => circuits.id, { onDelete: "cascade" }),
+    assignedAt: integer("assigned_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => ({
+    uniq: uniqueIndex("idx_client_circuit_uniq").on(t.clientId, t.circuitId),
+    byClient: index("idx_client_circuit_client").on(t.clientId),
   }),
 );
 
@@ -4025,6 +4060,10 @@ export const workoutSessions = sqliteTable("workout_sessions", {
   dayName: text("day_name").notNull(),
   startedAt: integer("started_at").notNull(),
   finishedAt: integer("finished_at"),
+  /** Post-session perceived exertion (1-10) for load monitoring. */
+  sessionRpe: real("session_rpe"),
+  /** Optional post-session soreness rating (1-5). */
+  soreness: integer("soreness"),
   updatedAt: integer("updated_at").notNull(),
 });
 export type WorkoutSession = typeof workoutSessions.$inferSelect;
@@ -4046,6 +4085,10 @@ export const workoutSessionExercises = sqliteTable("workout_session_exercises", 
   load: text("load"),
   /** A program session's planned sets for this exercise (PlannedExercise JSON). */
   rxJson: text("rx_json"),
+  /** Unified conditioning block type: strength, cardio, or circuit. */
+  blockType: text("block_type", { enum: ["strength", "cardio", "circuit"] }).notNull().default("strength"),
+  /** Prescribed cardio/circuit targets snapshot JSON. */
+  cardioMetaJson: text("cardio_meta_json"),
 });
 
 export const workoutSetLogs = sqliteTable("workout_set_logs", {
@@ -4059,6 +4102,14 @@ export const workoutSetLogs = sqliteTable("workout_set_logs", {
   targetWeightKg: real("target_weight_kg"),
   /** How hard the set felt, 1 to 10, if the member said. */
   rpe: real("rpe"),
+  /** Logged cardio distance in metres. */
+  distanceM: integer("distance_m"),
+  /** Logged cardio/circuit duration in seconds. */
+  durationSec: integer("duration_sec"),
+  /** Logged circuit rounds completed. */
+  roundsCompleted: real("rounds_completed"),
+  /** Logged pace or split string (e.g. "4:12/km"). */
+  paceText: text("pace_text"),
 });
 
 /**
@@ -4578,3 +4629,157 @@ export const customFieldValues = sqliteTable(
 
 export type CustomField = typeof customFields.$inferSelect;
 export type CustomFieldValue = typeof customFieldValues.$inferSelect;
+
+// ── GAA Club Squads, Fixtures, Availability & 1–15 Team Sheets (lib/gaa/) ─────
+
+export const gaaSquads = sqliteTable("gaa_squads", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  code: text("code", { enum: ["hurling", "football", "camogie", "lgfa"] })
+    .notNull()
+    .default("hurling"),
+  ageGroup: text("age_group"),
+  season: text("season"),
+  defaultFormat: integer("default_format").notNull().default(15),
+  primaryColour: text("primary_colour"),
+  secondaryColour: text("secondary_colour"),
+  isArchived: integer("is_archived", { mode: "boolean" }).notNull().default(false),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const gaaSquadMembers = sqliteTable(
+  "gaa_squad_members",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    squadId: integer("squad_id")
+      .notNull()
+      .references(() => gaaSquads.id, { onDelete: "cascade" }),
+    clientId: integer("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    primaryPosition: text("primary_position"),
+    secondaryPosition: text("secondary_position"),
+    positionGroup: text("position_group", {
+      enum: ["goalkeeper", "backs", "midfield", "forwards"],
+    }),
+    defaultJersey: integer("default_jersey"),
+    preferredSide: text("preferred_side", { enum: ["right", "left", "both"] }),
+    availabilityStatus: text("availability_status", {
+      enum: ["fit", "doubtful", "injured", "unavailable"],
+    })
+      .notNull()
+      .default("fit"),
+    availabilityNote: text("availability_note"),
+    addedAt: integer("added_at").notNull(),
+  },
+  (t) => ({
+    uniq: uniqueIndex("uq_gaa_squad_members_squad_client").on(t.squadId, t.clientId),
+    byClient: index("idx_gaa_squad_members_client").on(t.clientId),
+  }),
+);
+
+export const gaaEvents = sqliteTable(
+  "gaa_events",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    squadId: integer("squad_id")
+      .notNull()
+      .references(() => gaaSquads.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["match", "training"] }).notNull().default("match"),
+    title: text("title").notNull(),
+    opponent: text("opponent"),
+    competition: text("competition"),
+    homeAway: text("home_away", { enum: ["home", "away", "neutral"] })
+      .notNull()
+      .default("home"),
+    date: text("date").notNull(),
+    startTime: text("start_time").notNull(),
+    meetTime: text("meet_time"),
+    venueName: text("venue_name"),
+    venueAddress: text("venue_address"),
+    venueEircode: text("venue_eircode"),
+    venueMapsUrl: text("venue_maps_url"),
+    notes: text("notes"),
+    status: text("status", { enum: ["scheduled", "completed", "postponed", "cancelled"] })
+      .notNull()
+      .default("scheduled"),
+    ourGoals: integer("our_goals"),
+    ourPoints: integer("our_points"),
+    oppGoals: integer("opp_goals"),
+    oppPoints: integer("opp_points"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => ({
+    bySquadDate: index("idx_gaa_events_squad_date").on(t.squadId, t.date, t.startTime),
+  }),
+);
+
+export const gaaEventRsvps = sqliteTable(
+  "gaa_event_rsvps",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    eventId: integer("event_id")
+      .notNull()
+      .references(() => gaaEvents.id, { onDelete: "cascade" }),
+    clientId: integer("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    status: text("status", { enum: ["in", "doubtful", "out"] }).notNull(),
+    reason: text("reason"),
+    attended: integer("attended", { mode: "boolean" }),
+    minutesPlayed: integer("minutes_played"),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => ({
+    uniq: uniqueIndex("uq_gaa_event_rsvps_event_client").on(t.eventId, t.clientId),
+    byClient: index("idx_gaa_event_rsvps_client").on(t.clientId),
+  }),
+);
+
+export const gaaTeamSheets = sqliteTable(
+  "gaa_team_sheets",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    squadId: integer("squad_id")
+      .notNull()
+      .references(() => gaaSquads.id, { onDelete: "cascade" }),
+    eventId: integer("event_id").references(() => gaaEvents.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    format: integer("format").notNull().default(15),
+    status: text("status", { enum: ["draft", "published"] }).notNull().default("draft"),
+    publishedAt: integer("published_at"),
+    tacticalNotes: text("tactical_notes"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => ({
+    bySquad: index("idx_gaa_team_sheets_squad").on(t.squadId),
+  }),
+);
+
+export const gaaTeamSheetSlots = sqliteTable(
+  "gaa_team_sheet_slots",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    teamSheetId: integer("team_sheet_id")
+      .notNull()
+      .references(() => gaaTeamSheets.id, { onDelete: "cascade" }),
+    slotNumber: integer("slot_number").notNull(),
+    clientId: integer("client_id").references(() => clients.id, { onDelete: "set null" }),
+    customLabel: text("custom_label"),
+    roleBadge: text("role_badge", { enum: ["captain", "vice_captain"] }),
+    note: text("note"),
+  },
+  (t) => ({
+    uniq: uniqueIndex("uq_gaa_team_sheet_slots_sheet_slot").on(t.teamSheetId, t.slotNumber),
+  }),
+);
+
+export type GaaSquad = typeof gaaSquads.$inferSelect;
+export type GaaSquadMember = typeof gaaSquadMembers.$inferSelect;
+export type GaaEvent = typeof gaaEvents.$inferSelect;
+export type GaaEventRsvp = typeof gaaEventRsvps.$inferSelect;
+export type GaaTeamSheet = typeof gaaTeamSheets.$inferSelect;
+export type GaaTeamSheetSlot = typeof gaaTeamSheetSlots.$inferSelect;

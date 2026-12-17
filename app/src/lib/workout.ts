@@ -4,7 +4,18 @@ import { and, asc, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { workoutDays, workoutExercises, workoutPrograms, workoutSessions } from "@/lib/db/schema";
-import { checkProgramLimits, cleanLoad, normaliseWeeks, type ProgramInput, type ProgramStatus, type ProgramType, type Section } from "@/lib/workoutModel";
+import {
+  checkProgramLimits,
+  cleanLoad,
+  normaliseWeeks,
+  type BlockType,
+  type CardioModality,
+  type CircuitMode,
+  type ProgramInput,
+  type ProgramStatus,
+  type ProgramType,
+  type Section,
+} from "@/lib/workoutModel";
 
 function parseTags(csv: string | null): string[] {
   if (!csv) return [];
@@ -115,6 +126,16 @@ export function getProgram(id: number): ProgramInput | null {
           muscleGroups: parseGroups(e.muscleGroups),
           joined: e.joined,
           load: e.load,
+          blockType: (e.blockType as BlockType) || "strength",
+          cardioModality: (e.cardioModality as CardioModality | null) ?? null,
+          distanceM: e.distanceM ?? null,
+          durationSec: e.durationSec ?? null,
+          intervals: e.intervals ?? null,
+          workSec: e.workSec ?? null,
+          targetPace: e.targetPace ?? null,
+          targetRpe: e.targetRpe ?? null,
+          circuitMode: (e.circuitMode as CircuitMode | null) ?? null,
+          circuitId: e.circuitId ?? null,
         })),
     })),
   };
@@ -211,6 +232,16 @@ export function saveProgram(input: ProgramInput): number {
             joined: ex.joined === true,
             load: cleanLoad(ex.load),
             muscleGroups: ex.muscleGroups.map((g) => g.trim()).filter(Boolean).join(",") || null,
+            blockType: ex.blockType === "cardio" || ex.blockType === "circuit" ? ex.blockType : "strength",
+            cardioModality: ex.cardioModality ?? null,
+            distanceM: ex.distanceM != null && ex.distanceM > 0 ? Math.round(ex.distanceM) : null,
+            durationSec: ex.durationSec != null && ex.durationSec > 0 ? Math.round(ex.durationSec) : null,
+            intervals: ex.intervals != null && ex.intervals > 0 ? Math.round(ex.intervals) : null,
+            workSec: ex.workSec != null && ex.workSec > 0 ? Math.round(ex.workSec) : null,
+            targetPace: ex.targetPace?.trim() || null,
+            targetRpe: ex.targetRpe != null && ex.targetRpe >= 1 && ex.targetRpe <= 10 ? ex.targetRpe : null,
+            circuitMode: ex.circuitMode ?? null,
+            circuitId: ex.circuitId ?? null,
           })
           .run();
       });

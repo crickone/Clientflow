@@ -153,9 +153,17 @@ export const TOOL_PACKS: readonly ToolPackSpec[] = [
       "unassign_workout_program",
       "unassign_nutrition_plan",
       "draft_program_from_file",
+      "list_squads",
+      "manage_squad",
+      "assign_to_squad",
+      "list_gaa_events",
+      "create_gaa_event",
+      "update_gaa_event",
+      "get_squad_availability",
+      "set_team_sheet",
     ]),
     matchRe:
-      /\b(workout|workouts|exercise|exercises|program|programme|programs|programmes|circuit|nutrition|meal|meals|macro|macros|calorie|calories|diet|food|foods|training\s+plan|coaching|spreadsheet|xlsx|csv|attached\s+file|macrocycle|mesocycle|off-?season|pre-?season|in-?season|strength|conditioning|hypertrophy|gaa|hurling|camogie|football|unassign|start\s+week|week\s+\d+)\b/i,
+      /\b(workout|workouts|exercise|exercises|program|programme|programs|programmes|circuit|circuits|cardio|conditioning|shuttles?|emom|amrap|nutrition|meal|meals|macro|macros|calorie|calories|diet|food|foods|training\s+plan|coaching|spreadsheet|xlsx|csv|attached\s+file|macrocycle|mesocycle|off-?season|pre-?season|in-?season|strength|hypertrophy|gaa|hurling|camogie|football|lgfa|squad|squads|panel|fixture|fixtures|match|matches|throw-?in|team\s*sheet|lineup|starting\s*15|rsvp|availability|pitch|unassign|start\s+week|week\s+\d+)\b/i,
   },
 ];
 

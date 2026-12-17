@@ -36,7 +36,9 @@ export type NavIconKey =
   | "staff"
   | "clientApp"
   | "training"
-  | "setup";
+  | "setup"
+  | "squads"
+  | "fixtures";
 
 export interface NavLinkDef {
   href: string;
@@ -75,6 +77,8 @@ export const NAV_TOP_DEFS: NavLinkDef[] = [
   { href: "/communication", label: "Inbox", iconKey: "inbox" },
   { href: "/leads", label: "Leads", iconKey: "leads" },
   { href: "/clients", label: "Clients", iconKey: "people", labelKey: "members" },
+  { href: "/squads", label: "Squads", iconKey: "squads" },
+  { href: "/fixtures", label: "Fixtures", iconKey: "fixtures" },
   { href: "/appointments", label: "Appointments", iconKey: "appointments", labelKey: "bookings", mode: "appointments" },
   { href: "/timetable", label: "Timetable", iconKey: "timetable", mode: "timetable" },
 ];

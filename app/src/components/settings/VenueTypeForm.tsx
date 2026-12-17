@@ -18,6 +18,11 @@ const OPTIONS: { value: VenueType; label: string; blurb: string }[] = [
     label: "Gym",
     blurb: "Members · Classes · Bookings · Memberships",
   },
+  {
+    value: "gaa_club",
+    label: "GAA Club",
+    blurb: "Players · Squads · Fixtures · 1–15 Team Sheets · S&C",
+  },
 ];
 
 export function VenueTypeForm({ current }: { current: VenueType }) {
@@ -38,7 +43,7 @@ export function VenueTypeForm({ current }: { current: VenueType }) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "1fr 1fr",
+          gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
           gap: 14,
         }}
       >

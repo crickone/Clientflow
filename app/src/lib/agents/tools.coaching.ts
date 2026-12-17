@@ -7,7 +7,7 @@ import { listExercisesForTenant, saveExercise } from "@/lib/exerciseLibrary";
 import { savePlan } from "@/lib/nutrition";
 import type { PlanInput } from "@/lib/nutritionModel";
 import { deleteProgram, getProgram, listPrograms, saveProgram, setProgramStatus } from "@/lib/workout";
-import { checkProgramLimits, cleanLoad, dayLabel, shapeLabel, type ProgramInput, type Section, type WorkoutDayInput } from "@/lib/workoutModel";
+import { checkProgramLimits, cleanLoad, dayLabel, shapeLabel, type BlockType, type CardioModality, type CircuitMode, type ProgramInput, type Section, type WorkoutDayInput } from "@/lib/workoutModel";
 import {
   assignClientNutritionPlan,
   assignClientWorkoutProgram,
@@ -176,6 +176,15 @@ export const COACHING_TOOLS = {
                     joined: { type: "boolean", description: "true = done back to back with the exercise before it (superset or circuit, same section). The group's rest goes on its last exercise." },
                     load: { type: "string", description: "Target load as written: '70%', 'RPE 8', '60 kg'" },
                     exerciseId: { type: "number", description: "Optional: the exercise library id, when known." },
+                    blockType: { type: "string", enum: ["strength", "cardio", "circuit"], description: "Default 'strength'. Use 'cardio' for pitch runs, shuttles, bike, row, or conditioning intervals; 'circuit' for rounds/AMRAP/EMOM/for-time blocks." },
+                    cardioModality: { type: "string", enum: ["run", "pitch_shuttles", "bike", "row", "ski", "swim", "other"] },
+                    distanceM: { type: "number", description: "Target distance in metres (e.g. 1200 for 1.2 km, 100 for 100m shuttle)." },
+                    durationSec: { type: "number", description: "Target total duration in seconds." },
+                    intervals: { type: "number", description: "Number of intervals or circuit rounds." },
+                    workSec: { type: "number", description: "Work interval duration in seconds (for intervals/circuits)." },
+                    targetPace: { type: "string", description: "Target pace or split, e.g. '4:15/km' or '15s/100m'." },
+                    targetRpe: { type: "number", description: "Target RPE 1–10." },
+                    circuitMode: { type: "string", enum: ["rounds", "amrap", "emom", "for_time"] },
                   },
                   required: ["name"],
                 },
@@ -373,6 +382,15 @@ export const COACHING_TOOLS = {
                     joined: { type: "boolean" },
                     load: { type: "string", description: "Target load as written: '70%', 'RPE 8', '60 kg'" },
                     exerciseId: { type: "number" },
+                    blockType: { type: "string", enum: ["strength", "cardio", "circuit"] },
+                    cardioModality: { type: "string", enum: ["run", "pitch_shuttles", "bike", "row", "ski", "swim", "other"] },
+                    distanceM: { type: "number" },
+                    durationSec: { type: "number" },
+                    intervals: { type: "number" },
+                    workSec: { type: "number" },
+                    targetPace: { type: "string" },
+                    targetRpe: { type: "number" },
+                    circuitMode: { type: "string", enum: ["rounds", "amrap", "emom", "for_time"] },
                   },
                   required: ["name"],
                 },
@@ -641,7 +659,27 @@ function addExercise(ctx: ToolContext, input: Record<string, unknown>): string {
   return JSON.stringify({ result: `Added "${name}" to the exercise library.`, exerciseId: id });
 }
 
-type ExIn = { name?: unknown; section?: unknown; sets?: unknown; reps?: unknown; restSeconds?: unknown; notes?: unknown; muscleGroups?: unknown; joined?: unknown; load?: unknown; exerciseId?: unknown };
+type ExIn = {
+  name?: unknown;
+  section?: unknown;
+  sets?: unknown;
+  reps?: unknown;
+  restSeconds?: unknown;
+  notes?: unknown;
+  muscleGroups?: unknown;
+  joined?: unknown;
+  load?: unknown;
+  exerciseId?: unknown;
+  blockType?: unknown;
+  cardioModality?: unknown;
+  distanceM?: unknown;
+  durationSec?: unknown;
+  intervals?: unknown;
+  workSec?: unknown;
+  targetPace?: unknown;
+  targetRpe?: unknown;
+  circuitMode?: unknown;
+};
 
 type WDayIn = { name?: unknown; week?: unknown; instructions?: unknown; exercises?: ExIn[] };
 
@@ -835,6 +873,20 @@ function mapIncomingDays(ctx: ToolContext, days: WDayIn[], defaultWeek = 1): Wor
       muscleGroups: (str(e.muscleGroups) ?? "").split(",").map((g) => g.trim()).filter(Boolean),
       joined: e.joined === true,
       load: cleanLoad(e.load),
+      blockType:
+        e.blockType === "cardio" || e.blockType === "circuit" ? (e.blockType as BlockType) : "strength",
+      cardioModality: ["run", "pitch_shuttles", "bike", "row", "ski", "swim", "other"].includes(String(e.cardioModality))
+        ? (String(e.cardioModality) as CardioModality)
+        : null,
+      distanceM: e.distanceM != null && Number(e.distanceM) > 0 ? Math.round(Number(e.distanceM)) : null,
+      durationSec: e.durationSec != null && Number(e.durationSec) > 0 ? Math.round(Number(e.durationSec)) : null,
+      intervals: e.intervals != null && Number(e.intervals) > 0 ? Math.round(Number(e.intervals)) : null,
+      workSec: e.workSec != null && Number(e.workSec) > 0 ? Math.round(Number(e.workSec)) : null,
+      targetPace: str(e.targetPace),
+      targetRpe: e.targetRpe != null && Number(e.targetRpe) > 0 ? Number(e.targetRpe) : null,
+      circuitMode: ["rounds", "amrap", "emom", "for_time"].includes(String(e.circuitMode))
+        ? (String(e.circuitMode) as CircuitMode)
+        : null,
     })),
   }));
 }
@@ -957,6 +1009,15 @@ function getWorkoutProgramTool(ctx: ToolContext, input: Record<string, unknown>)
               ...(e.load ? { load: e.load } : {}),
               ...(e.restSeconds ? { restSeconds: e.restSeconds } : {}),
               ...(e.joined ? { joined: true } : {}),
+              ...(e.blockType && e.blockType !== "strength" ? { blockType: e.blockType } : {}),
+              ...(e.cardioModality ? { cardioModality: e.cardioModality } : {}),
+              ...(e.distanceM ? { distanceM: e.distanceM } : {}),
+              ...(e.durationSec ? { durationSec: e.durationSec } : {}),
+              ...(e.intervals ? { intervals: e.intervals } : {}),
+              ...(e.workSec ? { workSec: e.workSec } : {}),
+              ...(e.targetPace ? { targetPace: e.targetPace } : {}),
+              ...(e.targetRpe ? { targetRpe: e.targetRpe } : {}),
+              ...(e.circuitMode ? { circuitMode: e.circuitMode } : {}),
               ...(e.notes ? { notes: e.notes } : {}),
             })),
           }

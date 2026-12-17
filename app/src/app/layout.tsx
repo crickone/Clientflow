@@ -280,6 +280,7 @@ export default async function RootLayout({
     // The Programs tab + tenant module flags & scheduling mode for the Client App.
     let showPrograms = false;
     let showClasses = true;
+    let showFixtures = false;
     let showNutrition = true;
     let showWorkouts = true;
     if (!isBareClientAuth) {
@@ -318,9 +319,11 @@ export default async function RootLayout({
         }
         const cMode = getSchedulingModeForTenant(clientSession.tenantId);
         showClasses = isModuleOn(cFlags, "timetable") && cMode === "timetable";
+        showFixtures = isModuleOn(cFlags, "gaa");
         showNutrition = isModuleOn(cFlags, "nutrition");
         showWorkouts = isModuleOn(cFlags, "workout");
         if (pathname.startsWith("/app/timetable") && !showClasses) redirect("/app");
+        if (pathname.startsWith("/app/fixtures") && !showFixtures) redirect("/app");
         if (pathname.startsWith("/app/nutrition") && !showNutrition) redirect("/app");
         if (pathname.startsWith("/app/workouts") && !showWorkouts) redirect("/app");
       }
@@ -343,6 +346,7 @@ export default async function RootLayout({
                 logoSrc={clientLogo}
                 businessName={clientBusiness}
                 showClasses={showClasses}
+                showFixtures={showFixtures}
                 showNutrition={showNutrition}
                 showWorkouts={showWorkouts}
                 showPrograms={showPrograms}

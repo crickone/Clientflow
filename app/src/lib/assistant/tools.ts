@@ -30,6 +30,7 @@ import { RESEARCH_TOOLS } from "@/lib/agents/tools.research";
 import { OUTREACH_TOOLS } from "@/lib/agents/tools.outreach";
 import { VIDEO_TOOLS } from "@/lib/agents/tools.video";
 import { SANDBOX_TOOLS } from "@/lib/agents/tools.sandbox";
+import { GAA_TOOLS } from "@/lib/agents/tools.gaa";
 import { MAP_TOOLS } from "@/lib/adonisMap/tools";
 
 // `ToolArtifact`/`ToolResult`/`ToolContext` are defined once, in
@@ -153,6 +154,11 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   // Node/TypeScript, Python, FFmpeg, Playwright Chromium, HyperFrames, and
   // Remotion. Offered only when E2B_API_KEY is set and adonis_sandbox is on. ──
   ...SANDBOX_TOOLS,
+
+  // ── GAA Club tools: squads, fixtures, player RSVPs, bulk squad coaching
+  // assignments, and 1–15 matchday team sheets. Offered only when the tenant's
+  // `gaa` module is on (gated in chatAgent.ts). ──
+  ...GAA_TOOLS,
 ];
 
 const registry = toolRegistry(TOOL_DEFINITIONS);

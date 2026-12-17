@@ -92,8 +92,8 @@ function readVenueType(tenantId: number): string | null {
  * caller (the platform API route's `guardPlatform`); this function only
  * validates the venue type itself.
  */
-export function setTenantVenueType(tenantId: number, venueType: "gym" | "clinic"): void {
-  if (venueType !== "gym" && venueType !== "clinic") {
+export function setTenantVenueType(tenantId: number, venueType: "gym" | "clinic" | "gaa_club"): void {
+  if (venueType !== "gym" && venueType !== "clinic" && venueType !== "gaa_club") {
     throw new Error(`Invalid venue type: ${String(venueType)}`);
   }
   const tdb = getTenantDbById(tenantId);

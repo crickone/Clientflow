@@ -10,7 +10,8 @@ import { WearableSummary } from "@/components/clientapp/WearableSummary";
 import { MilestoneShareCard } from "@/components/clientapp/MilestoneShareCard";
 import { buildMilestoneSummary } from "@/lib/clientapp/milestones";
 import { businessContact } from "@/lib/agreements";
-import { formatSet } from "@/lib/workoutLogModel";
+import { conditioningSummary, formatSet } from "@/lib/workoutLogModel";
+import { listSessions } from "@/lib/workoutLog";
 import { bodyScansEnabled, getScanProfile, listClientScans } from "@/lib/inbody/scans";
 import { formatChange, formatMetric, METRIC_BY_KEY, type MetricKey } from "@/lib/inbody/metrics";
 import { memberSeesPrograms } from "@/lib/programs/access";
@@ -52,6 +53,7 @@ export default async function ProgressPage() {
 
   const scansOn = bodyScansEnabled(tenantId);
   const bodyLogs = listBodyLogs(clientId);
+  const cond = conditioningSummary(listSessions(clientId, 120));
   const today = dateKey(Date.now());
   const consent = scansOn && getScanProfile(clientId).consentAt !== null;
   const scans = consent ? listClientScans(clientId).filter((s) => Object.keys(s.metrics).length > 0) : [];
@@ -151,6 +153,24 @@ export default async function ProgressPage() {
             </Link>
           ))}
         </PkSection>
+      )}
+
+      {(cond.sessions30 > 0 || cond.avgRpe30 !== null) && (
+        <PkCard>
+          <div className="pk-row">
+            <b style={{ fontSize: 15, color: "var(--text-primary)" }}>Conditioning &amp; load</b>
+            <span className="pk-small">Last 30 days</span>
+          </div>
+          <StatStrip
+            items={[
+              ...(cond.totalDistanceKm30 > 0 ? [{ label: "Distance", value: `${cond.totalDistanceKm30} km` }] : []),
+              ...(cond.totalMinutes30 > 0 ? [{ label: "Conditioning", value: `${cond.totalMinutes30} min` }] : []),
+              ...(cond.avgRpe30 !== null ? [{ label: "Avg RPE", value: `${cond.avgRpe30}/10` }] : []),
+              ...(cond.sessions30 > 0 ? [{ label: "Sessions", value: String(cond.sessions30) }] : []),
+            ]}
+          />
+          {cond.rpePoints.length > 1 && <TrendChart label="Session RPE" unit="" points={cond.rpePoints} height={95} />}
+        </PkCard>
       )}
 
       <BodyLogCard initialLogs={bodyLogs} today={today} />

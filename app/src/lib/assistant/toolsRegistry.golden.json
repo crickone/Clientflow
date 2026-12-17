@@ -139,6 +139,37 @@
       "programTitle": "Program B",
       "action": "update",
       "newTitle": "Program B v2"
+    },
+    "manage_squad": {
+      "action": "create_squad",
+      "squadName": "Senior Hurling"
+    },
+    "assign_to_squad": {
+      "squadName": "Senior Hurling",
+      "kind": "workout_program",
+      "targetTitle": "Pre-Season",
+      "positionGroup": "forwards"
+    },
+    "create_gaa_event": {
+      "squadName": "Senior Hurling",
+      "kind": "match",
+      "opponent": "Thurles Sarsfields",
+      "date": "2026-12-27",
+      "startTime": "14:00"
+    },
+    "update_gaa_event": {
+      "eventId": 4,
+      "eventTitle": "Senior Hurling v Thurles"
+    },
+    "set_team_sheet": {
+      "eventTitle": "Senior Hurling v Thurles",
+      "status": "published",
+      "slots": [
+        {
+          "slotNumber": 1,
+          "playerName": "Brian Hogan"
+        }
+      ]
     }
   },
   "frozenWriteTools": [
@@ -214,9 +245,18 @@
     "edit_video_project",
     "replan_video_project",
     "render_video_project",
-    "run_sandbox_task"
+    "run_sandbox_task",
+    "manage_squad",
+    "assign_to_squad",
+    "create_gaa_event",
+    "update_gaa_event",
+    "set_team_sheet"
   ],
   "golden": {
+    "upload_invoices_to_drive": [
+      "Upload the invoices to your Google Drive",
+      "Upload the invoices to your Google Drive"
+    ],
     "create_calendar_event": [
       "Add “Sample Title” to the calendar on 2026-09-01",
       "Add “” to the calendar"
@@ -232,6 +272,10 @@
     "log_payment": [
       "Log a payment of €50 for Jane Doe",
       "Log a payment"
+    ],
+    "email_receipt": [
+      "Email receipt R-000123 to Jane Doe",
+      "Email receipt to the client"
     ],
     "send_client_email": [
       "Send an email to Jane Doe — “Hello”",
@@ -260,6 +304,26 @@
     "assign_workout_program": [
       "Assign workout program “Program B” to Jane Doe",
       "Assign workout program “” to a client"
+    ],
+    "set_client_program_position": [
+      "Set Jane Doe to start at Week 5, Day 2 on “Program B”",
+      "Set client to start at new starting day"
+    ],
+    "update_workout_program": [
+      "Rename workout program “Program B” to “Program B v2”",
+      "Update workout program workout program"
+    ],
+    "add_workout_program_days": [
+      "Add 2 days (Weeks 9–10) on “GAA 24-Week”",
+      "Add new days on workout program"
+    ],
+    "unassign_workout_program": [
+      "Remove workout program “Program B” from Jane Doe",
+      "Remove workout program “” from a client"
+    ],
+    "unassign_nutrition_plan": [
+      "Remove nutrition plan “Plan A” from Jane Doe",
+      "Remove nutrition plan “” from a client"
     ],
     "create_lead": [
       "Create lead Jane Doe",
@@ -309,17 +373,9 @@
       "Create a form “Sample Title”",
       "Create a form"
     ],
-    "upload_invoices_to_drive": [
-      "Upload the invoices to your Google Drive",
-      "Upload the invoices to your Google Drive"
-    ],
     "send_whatsapp": [
       "Send a WhatsApp to Jane Doe — “Hi there”",
       "Send a WhatsApp to lead #?"
-    ],
-    "reply_to_google_review": [
-      "Post a public reply on Google to review #? — “Hi there”",
-      "Post a public reply on Google to review #?"
     ],
     "send_dm_reply": [
       "Reply on Messenger/Instagram to contact #? — “Hi there”",
@@ -373,6 +429,14 @@
       "Send \"Sample Name\" at the scheduled time",
       "Send email campaign #? at the scheduled time"
     ],
+    "schedule_blog_post": [
+      "Put blog post #3 live at the scheduled time",
+      "Put blog post #? live at the scheduled time"
+    ],
+    "cancel_scheduled_item": [
+      "Cancel the scheduled item \"Sample Name\"",
+      "Cancel the scheduled item"
+    ],
     "edit_website_text": [
       "Change wording on a page: \"\" -> \"\"",
       "Change wording on a page: \"\" -> \"\""
@@ -389,10 +453,6 @@
       "Put a page live on the website",
       "Put a page live on the website"
     ],
-    "schedule_blog_post": [
-      "Put blog post #3 live at the scheduled time",
-      "Put blog post #? live at the scheduled time"
-    ],
     "draft_ad_campaign": [
       "Save the ad campaign draft #4",
       "Save the ad campaign draft (untitled)"
@@ -404,10 +464,6 @@
     "set_ad_campaign_status": [
       "Pause ad campaign #4",
       "Pause ad campaign #?"
-    ],
-    "set_ad_budget": [
-      "Set ad set 1 of ad campaign #4 to ? a day",
-      "Set ad set 1 of ad campaign #? to ? a day"
     ],
     "create_ad": [
       "Make a new image ad in Content Studio",
@@ -441,6 +497,10 @@
       "Link Meta campaign #? to \"Summer\" so its leads and spend show there",
       "Link Meta campaign #? to campaign #? so its leads and spend show there"
     ],
+    "set_ad_budget": [
+      "Set ad set 1 of ad campaign #4 to ? a day",
+      "Set ad set 1 of ad campaign #? to ? a day"
+    ],
     "set_offer_sale_dates": [
       "Change the sale on campaign #4: ?",
       "Change the sale on campaign #?: ?"
@@ -449,21 +509,17 @@
       "Take every offer on campaign #4 off sale",
       "Take every offer on campaign #? off sale"
     ],
-    "cancel_scheduled_item": [
-      "Cancel the scheduled item \"Sample Name\"",
-      "Cancel the scheduled item"
+    "update_therapies": [
+      "Change the treatments named \"massage\": Start times: On the hour; Gap after each session: 10; Price: up by €5",
+      "Change the treatments (none picked): Pick at least one change."
+    ],
+    "reply_to_google_review": [
+      "Post a public reply on Google to review #? — “Hi there”",
+      "Post a public reply on Google to review #?"
     ],
     "send_client_whatsapp": [
       "Send a WhatsApp to Jane Doe — “Hi there”",
       "Send a WhatsApp to client #?"
-    ],
-    "email_receipt": [
-      "Email receipt R-000123 to Jane Doe",
-      "Email receipt to the client"
-    ],
-    "update_therapies": [
-      "Change the treatments named \"massage\": Start times: On the hour; Gap after each session: 10; Price: up by €5",
-      "Change the treatments (none picked): Pick at least one change."
     ],
     "discover_outreach_prospects": [
       "Create outreach campaign \"Navan Local Offices\" and discover local businesses (near \"Navan, Co. Meath\" within 15 km, for 2 keywords)",
@@ -489,25 +545,25 @@
       "Render Christmas Voucher Reel (skills: hyperframes; 2 library files)",
       "Create custom media"
     ],
-    "add_workout_program_days": [
-      "Add 2 days (Weeks 9–10) on “GAA 24-Week”",
-      "Add new days on workout program"
+    "manage_squad": [
+      "Create squad “Senior Hurling”",
+      "Update player on squad"
     ],
-    "unassign_workout_program": [
-      "Remove workout program “Program B” from Jane Doe",
-      "Remove workout program “” from a client"
+    "assign_to_squad": [
+      "Assign Pre-Season to Senior Hurling (forwards)",
+      "Assign item to squad"
     ],
-    "unassign_nutrition_plan": [
-      "Remove nutrition plan “Plan A” from Jane Doe",
-      "Remove nutrition plan “” from a client"
+    "create_gaa_event": [
+      "Schedule v Thurles Sarsfields on 2026-12-27 at 14:00",
+      "Schedule event on date at time"
     ],
-    "set_client_program_position": [
-      "Set Jane Doe to start at Week 5, Day 2 on “Program B”",
-      "Set client to start at new starting day"
+    "update_gaa_event": [
+      "Update fixture Senior Hurling v Thurles",
+      "Update fixture "
     ],
-    "update_workout_program": [
-      "Rename workout program “Program B” to “Program B v2”",
-      "Update workout program workout program"
+    "set_team_sheet": [
+      "Publish team sheet (1 players) for Senior Hurling v Thurles",
+      "Save draft team sheet (0 players) for match"
     ]
   },
   "readSamplesAllFalse": [
@@ -534,7 +590,7 @@
     "get_workout_program"
   ],
   "modelTools": {
-    "sha256": "517786b6b371e2b4fd6dcbac875a787f4f124a380f4a4dce364cd2edcaef0fb6",
+    "sha256": "49dc389f4688fc188f250f7a1080a3130da5f460a2a0d61dd5f741b77dd7bc95",
     "names": [
       "business_overview",
       "list_recent_messages",
@@ -665,7 +721,15 @@
       "replan_video_project",
       "render_video_project",
       "list_sandbox_skills",
-      "run_sandbox_task"
+      "run_sandbox_task",
+      "list_squads",
+      "manage_squad",
+      "assign_to_squad",
+      "list_gaa_events",
+      "create_gaa_event",
+      "update_gaa_event",
+      "get_squad_availability",
+      "set_team_sheet"
     ]
   }
 }

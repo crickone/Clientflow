@@ -43,6 +43,7 @@ import {
   MessagesSquare,
   Salad,
   Send,
+  Shield,
   Package as PackageIcon,
   ReceiptText,
   Rocket,
@@ -50,6 +51,7 @@ import {
   ShoppingBag,
   Smartphone,
   Sparkles,
+  Trophy,
   UserCog,
   Users,
   BookUser,
@@ -215,6 +217,8 @@ const ICONS: Record<NavIconKey, typeof LayoutDashboard> = {
   clientApp: Smartphone,
   training: GraduationCap,
   setup: Rocket,
+  squads: Shield,
+  fixtures: Trophy,
 };
 
 const toNavLink = (def: NavLinkDef): NavLink => {

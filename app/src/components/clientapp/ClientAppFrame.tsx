@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { BookOpen, CalendarRange, ChevronLeft, Dumbbell, LayoutDashboard, Salad, TrendingUp, User, type LucideIcon } from "lucide-react";
+import { BookOpen, CalendarRange, ChevronLeft, Dumbbell, LayoutDashboard, Salad, TrendingUp, Trophy, User, type LucideIcon } from "lucide-react";
 
 import { Logo } from "@/components/ui/Logo";
 
@@ -10,12 +10,15 @@ type Tab = { href: string; label: string; icon: LucideIcon; exact?: boolean };
 
 function buildTabs(opts: {
   showClasses: boolean;
+  showFixtures: boolean;
   showNutrition: boolean;
   showWorkouts: boolean;
   showPrograms: boolean;
 }): Tab[] {
   const tabs: Tab[] = [{ href: "/app", label: "Home", icon: LayoutDashboard, exact: true }];
-  if (opts.showClasses) {
+  if (opts.showFixtures) {
+    tabs.push({ href: "/app/fixtures", label: "Fixtures", icon: Trophy });
+  } else if (opts.showClasses) {
     tabs.push({ href: "/app/timetable", label: "Classes", icon: CalendarRange });
   } else {
     tabs.push({ href: "/app/progress", label: "Progress", icon: TrendingUp });
@@ -33,6 +36,7 @@ function buildTabs(opts: {
 
 /** Deterministic parent tab + back destination for every Client App sub-page. */
 function parentHrefFor(pathname: string, hasProgressTab: boolean): string {
+  if (pathname.startsWith("/app/fixtures/")) return "/app/fixtures";
   if (pathname.startsWith("/app/workouts/progress/")) return "/app/progress";
   if (pathname.startsWith("/app/workouts/")) return "/app/workouts";
   if (pathname.startsWith("/app/nutrition/")) return "/app/nutrition";
@@ -80,6 +84,7 @@ export function ClientAppFrame({
   logoSrc,
   businessName,
   showClasses = true,
+  showFixtures = false,
   showNutrition = true,
   showWorkouts = true,
   showPrograms = false,
@@ -88,13 +93,14 @@ export function ClientAppFrame({
   logoSrc: string | null;
   businessName: string;
   showClasses?: boolean;
+  showFixtures?: boolean;
   showNutrition?: boolean;
   showWorkouts?: boolean;
   showPrograms?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname() ?? "/app";
-  const tabs = buildTabs({ showClasses, showNutrition, showWorkouts, showPrograms });
+  const tabs = buildTabs({ showClasses, showFixtures, showNutrition, showWorkouts, showPrograms });
   const tabHrefs = new Set(tabs.map((t) => t.href));
   const activeTabHref = activeTabFor(pathname, tabs);
   const router = useRouter();

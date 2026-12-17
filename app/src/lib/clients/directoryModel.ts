@@ -325,7 +325,7 @@ export interface DirectoryLabels {
 
 /** Column words: Member, Membership, Last attended, Next booking on a gym; Client, Package, Last visit, Next appointment in a clinic. */
 export function directoryLabels(venue: VenueType, vocab: Vocab): DirectoryLabels {
-  const gym = venue === "gym";
+  const gym = venue === "gym" || venue === "gaa_club";
   return {
     person: vocab.member,
     plan: vocab.plan,

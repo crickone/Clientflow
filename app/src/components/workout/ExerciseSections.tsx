@@ -1,6 +1,6 @@
 import { Dumbbell, Play } from "lucide-react";
 
-import { dayVolume, fmtRest, SECTIONS, type ExerciseInput } from "@/lib/workoutModel";
+import { BLOCK_TYPE_LABEL, dayVolume, fmtRest, formatConditioningTarget, SECTIONS, type ExerciseInput } from "@/lib/workoutModel";
 import { normalizeExerciseName } from "@/lib/workoutPreviewMedia";
 import { groupLabels, groupName, groupSize } from "@/lib/workoutGroupsModel";
 
@@ -91,6 +91,11 @@ export function ExerciseSections({
                     <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
                       <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                         <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{ex.name}</span>
+                        {(ex.blockType === "cardio" || ex.blockType === "circuit") && (
+                          <span style={{ fontSize: 11, fontWeight: 500, padding: "2px 7px", borderRadius: 999, background: "var(--accent-soft)", color: "var(--accent-ink)" }}>
+                            {BLOCK_TYPE_LABEL[ex.blockType]}
+                          </span>
+                        )}
                         {canPlay && (
                           <button
                             type="button"
@@ -102,12 +107,16 @@ export function ExerciseSections({
                           </button>
                         )}
                       </span>
-                      <span style={{ display: "flex", flexWrap: "wrap", gap: "2px 14px" }}>
-                        <span style={stat}>Sets: {ex.sets}</span>
-                        {ex.reps && <span style={stat}>Reps: {ex.reps}</span>}
-                        {ex.load && <span style={stat}>Load: {ex.load}</span>}
-                        {ex.restSeconds > 0 && <span style={stat}>Rest: {fmtRest(ex.restSeconds)}</span>}
-                      </span>
+                      {(ex.blockType === "cardio" || ex.blockType === "circuit") && formatConditioningTarget(ex) ? (
+                        <span style={stat}>{formatConditioningTarget(ex)}</span>
+                      ) : (
+                        <span style={{ display: "flex", flexWrap: "wrap", gap: "2px 14px" }}>
+                          <span style={stat}>Sets: {ex.sets}</span>
+                          {ex.reps && <span style={stat}>Reps: {ex.reps}</span>}
+                          {ex.load && <span style={stat}>Load: {ex.load}</span>}
+                          {ex.restSeconds > 0 && <span style={stat}>Rest: {fmtRest(ex.restSeconds)}</span>}
+                        </span>
+                      )}
                       {ex.notes && <span style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.45 }}>{ex.notes}</span>}
                     </span>
                   </div>

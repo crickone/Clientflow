@@ -19,8 +19,9 @@ import {
 } from "@/app/app/actions";
 import { ExercisePicker } from "@/components/clientapp/ExercisePicker";
 import { ExerciseDemoModal, type DemoVideoTarget } from "@/components/clientapp/ExerciseDemoModal";
+import { CircuitIntervalTimer } from "@/components/clientapp/CircuitIntervalTimer";
 import { normalizeExerciseName } from "@/lib/workoutPreviewMedia";
-import { SECTIONS } from "@/lib/workoutModel";
+import { BLOCK_TYPE_LABEL, CIRCUIT_MODE_LABEL, SECTIONS, formatConditioningTarget } from "@/lib/workoutModel";
 import { groupLabels, groupName, groupSize, nextWeight, restsAfter } from "@/lib/workoutGroupsModel";
 import {
   DEFAULT_REST_SECONDS,
@@ -45,6 +46,10 @@ interface DraftSet {
   w: string;
   r: string;
   rpe: string;
+  dist: string;
+  dur: string;
+  rounds: string;
+  pace: string;
   done: boolean;
 }
 type Draft = Record<number, DraftSet[]>;
@@ -55,11 +60,27 @@ function toDraft(s: LoggedSet, unit: WeightUnit): DraftSet {
     w: s.weightKg === null ? "" : String(unit === "lb" ? kgToUnit(s.weightKg, "lb") : s.weightKg),
     r: s.reps === null ? "" : String(s.reps),
     rpe: s.rpe == null ? "" : String(s.rpe),
+    dist: s.distanceM == null ? "" : String(s.distanceM),
+    dur: s.durationSec == null ? "" : String(s.durationSec),
+    rounds: s.roundsCompleted == null ? "" : String(s.roundsCompleted),
+    pace: s.paceText ?? "",
     done: s.done,
   };
 }
 function toLogged(d: DraftSet, unit: WeightUnit): LoggedSet {
-  return { weightKg: parseWeightIn(d.w, unit), reps: parseReps(d.r), done: d.done, rpe: parseRpe(d.rpe) };
+  const distN = d.dist.trim() ? Math.round(Number(d.dist.trim())) : null;
+  const durN = d.dur.trim() ? Math.round(Number(d.dur.trim())) : null;
+  const rndN = d.rounds.trim() ? Number(d.rounds.trim().replace(",", ".")) : null;
+  return {
+    weightKg: parseWeightIn(d.w, unit),
+    reps: parseReps(d.r),
+    done: d.done,
+    rpe: parseRpe(d.rpe),
+    distanceM: distN != null && Number.isFinite(distN) && distN >= 0 ? distN : null,
+    durationSec: durN != null && Number.isFinite(durN) && durN >= 0 ? durN : null,
+    roundsCompleted: rndN != null && Number.isFinite(rndN) && rndN >= 0 ? rndN : null,
+    paceText: d.pace.trim() || null,
+  };
 }
 
 function clock(ms: number) {
@@ -112,6 +133,7 @@ export function WorkoutLogger({
   const [prevAtMap, setPrevAtMap] = useState(previousAt);
   const [picking, setPicking] = useState(false);
   const [removing, setRemoving] = useState<number | null>(null);
+  const [sessionRpe, setSessionRpe] = useState<number | null>(session.sessionRpe ?? null);
 
   const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -264,7 +286,7 @@ export function WorkoutLogger({
     setBusy(true);
     if (timer.current) clearTimeout(timer.current);
     dirty.current = false;
-    const r = await finishWorkoutAction(session.id, payload());
+    const r = await finishWorkoutAction(session.id, payload(), { sessionRpe });
     setBusy(false);
     if (!r.ok) return void toast.error(r.error);
     if (finishedAlready) {
@@ -431,11 +453,34 @@ export function WorkoutLogger({
                       )}
                     </div>
                     <div className="wl-ex-target">
-                      {ex.targetSets} {ex.targetSets === 1 ? "set" : "sets"}
-                      {ex.targetReps ? ` x ${ex.targetReps}` : ""}
-                      {ex.load ? ` · ${ex.load}` : ""}
-                      {rests ? (groupRest > 0 ? ` · rest ${restLabel(groupRest)}` : "") : " · then straight on"}
+                      {(ex.blockType === "cardio" || ex.blockType === "circuit") && ex.cardioMeta
+                        ? `${BLOCK_TYPE_LABEL[ex.blockType]} · ${formatConditioningTarget({ blockType: ex.blockType, sets: ex.targetSets, restSeconds: ex.restSeconds, ...ex.cardioMeta }) || `${ex.targetSets} rounds`}`
+                        : (
+                          <>
+                            {ex.targetSets} {ex.targetSets === 1 ? "set" : "sets"}
+                            {ex.targetReps ? ` x ${ex.targetReps}` : ""}
+                            {ex.load ? ` · ${ex.load}` : ""}
+                            {rests ? (groupRest > 0 ? ` · rest ${restLabel(groupRest)}` : "") : " · then straight on"}
+                          </>
+                        )}
                     </div>
+                    {(ex.blockType === "cardio" || ex.blockType === "circuit") &&
+                      ((ex.cardioMeta?.workSec ?? 0) > 0 || (ex.cardioMeta?.durationSec ?? 0) > 0 || ex.blockType === "circuit") && (
+                        <div style={{ marginTop: 8 }}>
+                          <CircuitIntervalTimer
+                            workSec={ex.cardioMeta?.workSec || ex.cardioMeta?.durationSec || 45}
+                            restSec={ex.restSeconds}
+                            rounds={ex.cardioMeta?.intervals || ex.targetSets || 1}
+                            modeLabel={
+                              ex.cardioMeta?.circuitMode
+                                ? CIRCUIT_MODE_LABEL[ex.cardioMeta.circuitMode]
+                                : ex.blockType === "cardio"
+                                  ? "Intervals"
+                                  : "Circuit"
+                            }
+                          />
+                        </div>
+                      )}
                     {plan && plan.sets.some((p) => p.amrap) && !allDone && (
                       <div className="wl-ex-notes">Sets marked + are as many as you can. Type the reps you got.</div>
                     )}
@@ -458,6 +503,81 @@ export function WorkoutLogger({
                     {ex.notes && <div className="wl-ex-notes">{ex.notes}</div>}
                   </div>
 
+                  {ex.blockType === "cardio" || ex.blockType === "circuit" ? (
+                    <>
+                      <div className="wl-grid wl-grid-head" aria-hidden>
+                        <span>{ex.blockType === "circuit" ? "Rnd" : "Int"}</span>
+                        <span>{ex.blockType === "cardio" ? "Dist (m)" : "Rounds"}</span>
+                        <span>Time (s)</span>
+                        <span>RPE</span>
+                        <span />
+                      </div>
+                      {sets.map((s, i) => (
+                        <div key={i} className="wl-grid wl-set" data-done={s.done}>
+                          <span className="wl-setno">{i + 1}</span>
+                          {ex.blockType === "cardio" ? (
+                            <input
+                              className="wl-input"
+                              inputMode="numeric"
+                              aria-label={`${ex.name} interval ${i + 1} distance in metres`}
+                              placeholder={ex.cardioMeta?.distanceM ? String(ex.cardioMeta.distanceM) : "m"}
+                              value={s.dist}
+                              onChange={(e) => update(ex.id, (xs) => xs.map((x, k) => (k === i ? { ...x, dist: e.target.value.replace(/\D/g, "").slice(0, 6) } : x)))}
+                            />
+                          ) : (
+                            <input
+                              className="wl-input"
+                              inputMode="decimal"
+                              aria-label={`${ex.name} block ${i + 1} rounds`}
+                              placeholder={String(ex.cardioMeta?.intervals || ex.targetSets || 1)}
+                              value={s.rounds}
+                              onChange={(e) => update(ex.id, (xs) => xs.map((x, k) => (k === i ? { ...x, rounds: e.target.value.replace(/[^\d.,]/g, "").slice(0, 5) } : x)))}
+                            />
+                          )}
+                          <input
+                            className="wl-input"
+                            inputMode="numeric"
+                            aria-label={`${ex.name} interval ${i + 1} duration in seconds`}
+                            placeholder={ex.cardioMeta?.workSec ? String(ex.cardioMeta.workSec) : ex.cardioMeta?.durationSec ? String(ex.cardioMeta.durationSec) : "sec"}
+                            value={s.dur}
+                            onChange={(e) => update(ex.id, (xs) => xs.map((x, k) => (k === i ? { ...x, dur: e.target.value.replace(/\D/g, "").slice(0, 5) } : x)))}
+                          />
+                          <input
+                            className="wl-input"
+                            inputMode="decimal"
+                            aria-label={`${ex.name} interval ${i + 1} RPE 1 to 10`}
+                            placeholder={ex.cardioMeta?.targetRpe ? String(ex.cardioMeta.targetRpe) : "1-10"}
+                            value={s.rpe}
+                            onChange={(e) => update(ex.id, (xs) => xs.map((x, k) => (k === i ? { ...x, rpe: e.target.value.replace(/[^\d.,]/g, "").slice(0, 4) } : x)))}
+                          />
+                          <button
+                            type="button"
+                            className="wl-tick"
+                            aria-pressed={s.done}
+                            aria-label={s.done ? `Untick ${i + 1}` : `Tick off ${i + 1}`}
+                            onClick={() => {
+                              update(ex.id, (xs) =>
+                                xs.map((x, k) =>
+                                  k === i
+                                    ? {
+                                        ...x,
+                                        dist: !x.done && !x.dist && ex.cardioMeta?.distanceM ? String(ex.cardioMeta.distanceM) : x.dist,
+                                        dur: !x.done && !x.dur && (ex.cardioMeta?.workSec || ex.cardioMeta?.durationSec) ? String(ex.cardioMeta?.workSec || ex.cardioMeta?.durationSec) : x.dur,
+                                        done: !x.done,
+                                      }
+                                    : x,
+                                ),
+                              );
+                              if (!s.done && groupRest > 0) setRest({ until: Date.now() + groupRest * 1000, total: groupRest });
+                            }}
+                          >
+                            <Check size={18} strokeWidth={2.6} />
+                          </button>
+                        </div>
+                      ))}
+                    </>
+                  ) : (
+                    <>
                   <div className={`wl-grid wl-grid-head${isProgram ? " wl-grid--rpe" : ""}`} aria-hidden>
                     <span>Set</span>
                     <span>{plan ? "Plan" : "Last time"}</span>
@@ -521,8 +641,10 @@ export function WorkoutLogger({
                       </div>
                     );
                   })}
+                    </>
+                  )}
                   <div className="wl-set-actions">
-                    <button type="button" className="wl-link" onClick={() => update(ex.id, (xs) => (xs.length >= 20 ? xs : [...xs, { w: xs[xs.length - 1]?.w ?? "", r: "", rpe: "", done: false }]))}>
+                    <button type="button" className="wl-link" onClick={() => update(ex.id, (xs) => (xs.length >= 20 ? xs : [...xs, { w: xs[xs.length - 1]?.w ?? "", r: "", rpe: "", dist: "", dur: "", rounds: "", pace: "", done: false }]))}>
                       <Plus size={14} /> Add set
                     </button>
                     {sets.length > 1 && !sets[sets.length - 1].done && (
@@ -558,6 +680,41 @@ export function WorkoutLogger({
         <Plus size={16} /> Add exercise
       </Button>
       {picking && <ExercisePicker onClose={() => setPicking(false)} onPick={addExercise} />}
+
+      {!finishedAlready && doneCount > 0 && (
+        <Card style={{ display: "grid", gap: 8, padding: 14 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>Session effort (RPE)</span>
+            <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+              {sessionRpe ? `${sessionRpe} / 10` : "Optional · 1 easy – 10 max"}
+            </span>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 1fr)", gap: 4 }}>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => {
+              const active = sessionRpe === n;
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setSessionRpe(active ? null : n)}
+                  style={{
+                    height: 32,
+                    borderRadius: 6,
+                    border: active ? "1px solid var(--text-primary)" : "1px solid var(--hairline)",
+                    background: active ? "var(--text-primary)" : "var(--surface-2)",
+                    color: active ? "var(--surface-1)" : "var(--text-secondary)",
+                    fontSize: 12,
+                    fontWeight: active ? 700 : 500,
+                    cursor: "pointer",
+                  }}
+                >
+                  {n}
+                </button>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       <div className="wl-footer">
         {confirm === "finish" ? (

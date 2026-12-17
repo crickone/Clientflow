@@ -16,6 +16,9 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { ExercisePreviewModal } from "@/components/workout/ExercisePreviewModal";
 import { saveProgramAction } from "@/app/workout/actions";
 import {
+  BLOCK_TYPE_LABEL,
+  CARDIO_MODALITY_LABEL,
+  CIRCUIT_MODE_LABEL,
   blankDay,
   blankExercise,
   copyWeek,
@@ -25,6 +28,9 @@ import {
   PROGRAM_LIMITS,
   SECTIONS,
   weekCount,
+  type BlockType,
+  type CardioModality,
+  type CircuitMode,
   type ExerciseInput,
   type ProgramInput,
   type Section,
@@ -540,7 +546,30 @@ function ExerciseRow({
           <Trash2 size={14} />
         </button>
       </div>
-      <div style={{ display: "flex", gap: 5, flexWrap: "wrap", paddingLeft: 32, alignItems: "center" }}>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingLeft: 32, alignItems: "center" }}>
+        <div style={{ display: "inline-flex", borderRadius: 6, border: "1px solid var(--hairline)", overflow: "hidden" }}>
+          {(["strength", "cardio", "circuit"] as BlockType[]).map((bt) => {
+            const active = (ex.blockType ?? "strength") === bt;
+            return (
+              <button
+                key={bt}
+                type="button"
+                onClick={() => onPatch({ blockType: bt })}
+                style={{
+                  fontSize: 11,
+                  padding: "2px 8px",
+                  border: "none",
+                  cursor: "pointer",
+                  background: active ? "var(--text-primary)" : "transparent",
+                  color: active ? "var(--surface-1)" : "var(--text-tertiary)",
+                  fontWeight: active ? 600 : 400,
+                }}
+              >
+                {BLOCK_TYPE_LABEL[bt]}
+              </button>
+            );
+          })}
+        </div>
         {ex.muscleGroups.map((g) => (
           <span key={g} style={{ fontSize: 10.5, padding: "1px 7px", borderRadius: 5, background: "var(--surface-2)", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
             {g}
@@ -552,6 +581,120 @@ function ExerciseRow({
           </button>
         )}
       </div>
+      {(ex.blockType === "cardio" || ex.blockType === "circuit") && (
+        <div
+          style={{
+            paddingLeft: 32,
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(115px, 1fr))",
+            gap: 8,
+            alignItems: "end",
+          }}
+        >
+          {ex.blockType === "cardio" ? (
+            <label style={condLabel}>
+              <span>Modality</span>
+              <select
+                value={ex.cardioModality ?? "run"}
+                onChange={(e) => onPatch({ cardioModality: e.target.value as CardioModality })}
+                style={condInput}
+              >
+                {(Object.keys(CARDIO_MODALITY_LABEL) as CardioModality[]).map((k) => (
+                  <option key={k} value={k}>{CARDIO_MODALITY_LABEL[k]}</option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <label style={condLabel}>
+              <span>Circuit mode</span>
+              <select
+                value={ex.circuitMode ?? "rounds"}
+                onChange={(e) => onPatch({ circuitMode: e.target.value as CircuitMode })}
+                style={condInput}
+              >
+                {(Object.keys(CIRCUIT_MODE_LABEL) as CircuitMode[]).map((k) => (
+                  <option key={k} value={k}>{CIRCUIT_MODE_LABEL[k]}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {ex.blockType === "cardio" && (
+            <label style={condLabel}>
+              <span>Distance (m)</span>
+              <input
+                type="number"
+                min={0}
+                step={50}
+                placeholder="e.g. 100 or 5000"
+                value={ex.distanceM ?? ""}
+                onChange={(e) => onPatch({ distanceM: e.target.value ? Number(e.target.value) : null })}
+                style={condInput}
+              />
+            </label>
+          )}
+          <label style={condLabel}>
+            <span>Duration (sec)</span>
+            <input
+              type="number"
+              min={0}
+              step={15}
+              placeholder="e.g. 1200"
+              value={ex.durationSec ?? ""}
+              onChange={(e) => onPatch({ durationSec: e.target.value ? Number(e.target.value) : null })}
+              style={condInput}
+            />
+          </label>
+          <label style={condLabel}>
+            <span>{ex.blockType === "circuit" ? "Rounds" : "Intervals"}</span>
+            <input
+              type="number"
+              min={1}
+              max={30}
+              placeholder={ex.blockType === "circuit" ? "4" : "8"}
+              value={ex.intervals ?? ""}
+              onChange={(e) => onPatch({ intervals: e.target.value ? Number(e.target.value) : null })}
+              style={condInput}
+            />
+          </label>
+          <label style={condLabel}>
+            <span>Work (sec)</span>
+            <input
+              type="number"
+              min={0}
+              step={5}
+              placeholder="e.g. 30"
+              value={ex.workSec ?? ""}
+              onChange={(e) => onPatch({ workSec: e.target.value ? Number(e.target.value) : null })}
+              style={condInput}
+            />
+          </label>
+          {ex.blockType === "cardio" && (
+            <label style={condLabel}>
+              <span>Target pace / HR</span>
+              <input
+                type="text"
+                placeholder="4:15/km or Z2"
+                value={ex.targetPace ?? ""}
+                onChange={(e) => onPatch({ targetPace: e.target.value || null })}
+                style={condInput}
+              />
+            </label>
+          )}
+          <label style={condLabel}>
+            <span>Target RPE</span>
+            <input
+              type="number"
+              min={1}
+              max={10}
+              step={0.5}
+              placeholder="8"
+              value={ex.targetRpe ?? ""}
+              onChange={(e) => onPatch({ targetRpe: e.target.value ? Number(e.target.value) : null })}
+              style={condInput}
+            />
+          </label>
+        </div>
+      )}
       {showNotes && (
         <div style={{ paddingLeft: 32 }}>
           <Input
@@ -612,6 +755,25 @@ function tabStyle(active: boolean): React.CSSProperties {
 
 /** What the builder keeps as a draft. `unplaced` comes from "Build from this file". */
 type BuilderDraft = { program: ProgramInput; tagsText: string; unplaced?: string[]; imported?: string };
+
+const condLabel: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 3,
+  fontSize: 11,
+  color: "var(--text-tertiary)",
+};
+
+const condInput: React.CSSProperties = {
+  height: 32,
+  width: "100%",
+  padding: "0 8px",
+  borderRadius: "var(--radius)",
+  border: "1px solid var(--hairline)",
+  background: "var(--surface-2)",
+  color: "var(--text-primary)",
+  fontSize: 12,
+};
 
 /** The builder needs at least one day to show; a program with none gets one blank day. */
 function withDays(p: ProgramInput): ProgramInput {

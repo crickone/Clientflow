@@ -9,6 +9,7 @@ import { memberships, tenants, users, type Tenant } from "@/lib/db/schema";
 import { openTenantDb } from "@/lib/db/tenant";
 import { hashPassword } from "@/lib/password";
 import { createBillingRow } from "@/lib/billing/engine";
+import type { VenueType } from "@/lib/vocabulary";
 
 /**
  * Tenant registry + provisioning. A tenant is a business with its own SQLite
@@ -35,7 +36,7 @@ export function getTenantBySlug(slug: string): Tenant | undefined {
  */
 export function seedTenant(
   sqlite: BetterSqlite3,
-  venueType: "clinic" | "gym" = "clinic",
+  venueType: VenueType = "clinic",
 ): void {
   if (venueType === "clinic") {
     const therapyCount = (
@@ -89,6 +90,9 @@ export function seedTenant(
   );
   setIf.run("buffer_minutes", "0");
   setIf.run("venue_type", JSON.stringify(venueType));
+  if (venueType === "gaa_club") {
+    setIf.run("features", JSON.stringify({ gaa: true, calendar: false, voucher_store: false }));
+  }
 
   const tagCount = (
     sqlite.prepare("SELECT COUNT(*) AS c FROM tags").get() as { c: number }
@@ -98,7 +102,17 @@ export function seedTenant(
       "INSERT INTO tags (label, slug, color, is_core) VALUES (?, ?, ?, 1)",
     );
     const coreTags: Array<[string, string, string]> =
-      venueType === "gym"
+      venueType === "gaa_club"
+        ? [
+            ["Squad", "squad", "#58a6ff"],
+            ["Fixtures", "fixtures", "#3fb950"],
+            ["Injury", "injury", "#f85149"],
+            ["Availability", "availability", "#d29922"],
+            ["S&C", "sc", "#a855f7"],
+            ["Membership", "membership", "#2ed8c3"],
+            ["Urgent", "urgent", "#db61a2"],
+          ]
+        : venueType === "gym"
         ? [
             ["Membership", "membership", "#58a6ff"],
             ["Classes", "classes", "#3fb950"],
@@ -128,7 +142,7 @@ export interface CreateTenantInput {
   slug: string;
   name: string;
   /** Business kind — branches the seeded defaults (see seedTenant). */
-  venueType?: "clinic" | "gym";
+  venueType?: VenueType;
   /** Platform billing options for the new tenant's billing row. */
   billing?: { exempt?: boolean };
   /**

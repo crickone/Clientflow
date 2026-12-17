@@ -4090,5 +4090,160 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
   sqlite.exec(`
     CREATE INDEX IF NOT EXISTS idx_client_memberships_stripe_sub
       ON client_memberships(stripe_subscription_id);
+
+    CREATE TABLE IF NOT EXISTS client_workout_circuits (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      client_id   INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+      circuit_id  INTEGER NOT NULL REFERENCES circuits(id) ON DELETE CASCADE,
+      assigned_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_client_circuit_uniq ON client_workout_circuits(client_id, circuit_id);
+    CREATE INDEX IF NOT EXISTS idx_client_circuit_client ON client_workout_circuits(client_id);
+
+    CREATE TABLE IF NOT EXISTS gaa_squads (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      name             TEXT NOT NULL,
+      code             TEXT NOT NULL DEFAULT 'hurling',
+      age_group        TEXT,
+      season           TEXT,
+      default_format   INTEGER NOT NULL DEFAULT 15,
+      primary_colour   TEXT,
+      secondary_colour TEXT,
+      is_archived      INTEGER NOT NULL DEFAULT 0,
+      created_at       INTEGER NOT NULL,
+      updated_at       INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS gaa_squad_members (
+      id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+      squad_id            INTEGER NOT NULL REFERENCES gaa_squads(id) ON DELETE CASCADE,
+      client_id           INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+      primary_position    TEXT,
+      secondary_position  TEXT,
+      position_group      TEXT,
+      default_jersey      INTEGER,
+      preferred_side      TEXT,
+      availability_status TEXT NOT NULL DEFAULT 'fit',
+      availability_note   TEXT,
+      added_at            INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_gaa_squad_members_squad_client ON gaa_squad_members(squad_id, client_id);
+    CREATE INDEX IF NOT EXISTS idx_gaa_squad_members_client ON gaa_squad_members(client_id);
+
+    CREATE TABLE IF NOT EXISTS gaa_events (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      squad_id      INTEGER NOT NULL REFERENCES gaa_squads(id) ON DELETE CASCADE,
+      kind          TEXT NOT NULL DEFAULT 'match',
+      title         TEXT NOT NULL,
+      opponent      TEXT,
+      competition   TEXT,
+      home_away     TEXT NOT NULL DEFAULT 'home',
+      date          TEXT NOT NULL,
+      start_time    TEXT NOT NULL,
+      meet_time     TEXT,
+      venue_name    TEXT,
+      venue_address TEXT,
+      venue_eircode TEXT,
+      venue_maps_url TEXT,
+      notes         TEXT,
+      status        TEXT NOT NULL DEFAULT 'scheduled',
+      our_goals     INTEGER,
+      our_points    INTEGER,
+      opp_goals     INTEGER,
+      opp_points    INTEGER,
+      created_at    INTEGER NOT NULL,
+      updated_at    INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_gaa_events_squad_date ON gaa_events(squad_id, date, start_time);
+
+    CREATE TABLE IF NOT EXISTS gaa_event_rsvps (
+      id             INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_id       INTEGER NOT NULL REFERENCES gaa_events(id) ON DELETE CASCADE,
+      client_id      INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+      status         TEXT NOT NULL,
+      reason         TEXT,
+      attended       INTEGER,
+      minutes_played INTEGER,
+      updated_at     INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_gaa_event_rsvps_event_client ON gaa_event_rsvps(event_id, client_id);
+    CREATE INDEX IF NOT EXISTS idx_gaa_event_rsvps_client ON gaa_event_rsvps(client_id);
+
+    CREATE TABLE IF NOT EXISTS gaa_team_sheets (
+      id             INTEGER PRIMARY KEY AUTOINCREMENT,
+      squad_id       INTEGER NOT NULL REFERENCES gaa_squads(id) ON DELETE CASCADE,
+      event_id       INTEGER REFERENCES gaa_events(id) ON DELETE SET NULL,
+      title          TEXT NOT NULL,
+      format         INTEGER NOT NULL DEFAULT 15,
+      status         TEXT NOT NULL DEFAULT 'draft',
+      published_at   INTEGER,
+      tactical_notes TEXT,
+      created_at     INTEGER NOT NULL,
+      updated_at     INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_gaa_team_sheets_squad ON gaa_team_sheets(squad_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_gaa_team_sheets_event ON gaa_team_sheets(event_id) WHERE event_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS gaa_team_sheet_slots (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      team_sheet_id INTEGER NOT NULL REFERENCES gaa_team_sheets(id) ON DELETE CASCADE,
+      slot_number   INTEGER NOT NULL,
+      client_id     INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+      custom_label  TEXT,
+      role_badge    TEXT,
+      note          TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_gaa_team_sheet_slots_sheet_slot ON gaa_team_sheet_slots(team_sheet_id, slot_number);
   `);
+
+  // Additive unified Cardio & Circuit columns for existing tenant DBs.
+  for (const [table, defs] of [
+    [
+      "workout_exercises",
+      [
+        ["block_type", "block_type TEXT NOT NULL DEFAULT 'strength'"],
+        ["cardio_modality", "cardio_modality TEXT"],
+        ["distance_m", "distance_m INTEGER"],
+        ["duration_sec", "duration_sec INTEGER"],
+        ["intervals", "intervals INTEGER"],
+        ["work_sec", "work_sec INTEGER"],
+        ["target_pace", "target_pace TEXT"],
+        ["target_rpe", "target_rpe REAL"],
+        ["circuit_mode", "circuit_mode TEXT"],
+        ["circuit_id", "circuit_id INTEGER"],
+      ],
+    ],
+    [
+      "workout_sessions",
+      [
+        ["session_rpe", "session_rpe REAL"],
+        ["soreness", "soreness INTEGER"],
+      ],
+    ],
+    [
+      "workout_session_exercises",
+      [
+        ["block_type", "block_type TEXT NOT NULL DEFAULT 'strength'"],
+        ["cardio_meta_json", "cardio_meta_json TEXT"],
+      ],
+    ],
+    [
+      "workout_set_logs",
+      [
+        ["distance_m", "distance_m INTEGER"],
+        ["duration_sec", "duration_sec INTEGER"],
+        ["rounds_completed", "rounds_completed REAL"],
+        ["pace_text", "pace_text TEXT"],
+      ],
+    ],
+  ] as Array<[string, Array<[string, string]>]>) {
+    const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!cols.length) continue;
+    const have = new Set(cols.map((c) => c.name));
+    for (const [col, ddl] of defs) {
+      if (!have.has(col)) {
+        sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+      }
+    }
+  }
 }

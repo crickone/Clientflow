@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { and, eq } from "drizzle-orm";
-import { ChevronRight, Sparkles } from "lucide-react";
+import { ChevronRight, Clock, MapPin, Shield, Sparkles } from "lucide-react";
 
 import { memberCheckin } from "@/lib/checkins";
+import { GaaRsvpButtons } from "@/components/clientapp/GaaRsvpButtons";
+import { listClientGaaEvents } from "@/lib/gaa/store";
 import { db } from "@/lib/db";
 import { packages } from "@/lib/db/schema";
 import { buildBiometricRecommendations } from "@/lib/clientapp/biometricCoach";
@@ -127,6 +129,7 @@ export default async function ClientHome(props: {
   const cFlags = getFeatureFlagsForTenant(tenantId);
   const schedulingMode = getSchedulingModeForTenant(tenantId);
   const showClasses = isModuleOn(cFlags, "timetable") && schedulingMode === "timetable";
+  const nextFixture = isModuleOn(cFlags, "gaa") ? (listClientGaaEvents(clientId, 1)[0] ?? null) : null;
 
   const actionCues = buildBiometricRecommendations({
     readiness,
@@ -202,6 +205,59 @@ export default async function ClientHome(props: {
         <div className="pk-greet-date">{dateLine}</div>
         <h1 className="pk-greet-title">{greeting(dublinHour(now), client.firstName)}</h1>
       </header>
+
+      {nextFixture && (
+        <div
+          style={{
+            padding: 16,
+            borderRadius: 16,
+            border: "1px solid var(--border)",
+            background: "var(--surface)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--accent)" }}>
+              {nextFixture.kind === "match" ? "Next match" : "Next pitch training"} · {nextFixture.squadName}
+            </span>
+            <Link href="/app/fixtures" style={{ fontSize: 12, color: "var(--muted)", textDecoration: "none" }}>
+              All fixtures →
+            </Link>
+          </div>
+          <Link
+            href={`/app/fixtures/${nextFixture.id}`}
+            style={{ fontSize: 16.5, fontWeight: 700, color: "var(--ink)", textDecoration: "none" }}
+          >
+            {nextFixture.title}
+          </Link>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 12.5, color: "var(--muted)" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+              <Clock size={13} />
+              {nextFixture.date} · {nextFixture.startTime}
+              {nextFixture.meetTime ? ` (Meet ${nextFixture.meetTime})` : ""}
+            </span>
+            {nextFixture.venueName && (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <MapPin size={13} />
+                {nextFixture.venueName}
+              </span>
+            )}
+          </div>
+          <GaaRsvpButtons eventId={nextFixture.id} initialStatus={nextFixture.myRsvp} compact />
+          {nextFixture.publishedTeamSheetId && (
+            <Link
+              href={`/app/fixtures/${nextFixture.id}`}
+              className="btn btn-primary"
+              style={{ justifyContent: "center", fontSize: 13 }}
+            >
+              <Shield size={14} />
+              View 1–15 team sheet
+            </Link>
+          )}
+        </div>
+      )}
 
       {welcomeCard && (
         <DayOneWelcomeCard

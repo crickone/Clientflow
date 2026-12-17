@@ -68,7 +68,7 @@ Return ONLY JSON: {"tagline":"","brief":"","voiceNotes":"","marketingBrain":"","
 
 export async function writeBrandProfile(
   tenantId: number,
-  input: { businessName: string; venue: "gym" | "clinic"; location: string; answers: string },
+  input: { businessName: string; venue: "gym" | "clinic" | "gaa_club"; location: string; answers: string },
 ): Promise<BrandDraft> {
   const message = await meteredCreate({ tenantId, agentKey: "brand" }, () => ({
     model: MODELS.opus,
