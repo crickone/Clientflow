@@ -19,6 +19,14 @@ function Dot({ colour }: { colour: string }) {
   return <span aria-hidden style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: colour, flex: "0 0 auto" }} />;
 }
 
+function venueLabel(venueType: string | null): string | null {
+  if (!venueType) return null;
+  if (venueType === "gaa_club") return "GAA Club";
+  if (venueType === "gym") return "Gym";
+  if (venueType === "clinic") return "Clinic";
+  return venueType.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+}
+
 export function BusinessesTable({
   tenants,
   now,
@@ -31,10 +39,12 @@ export function BusinessesTable({
   open: (id: number, reason: string) => Promise<{ ok: true; url: string } | { ok: false; error: string }>;
 }) {
   const [selected, setSelected] = useState<Set<string | number>>(new Set());
+  const [running, setRunning] = useState<BulkAction | null>(null);
   const router = useRouter();
   const ask = useConfirm();
 
   async function run(action: BulkAction, label: string, danger = false, amount = false) {
+    if (running) return;
     try {
       const archived = new Set(tenants.filter((t) => t.archivedAt !== null).map((t) => t.id));
       const all = [...selected].map(Number);
@@ -63,6 +73,7 @@ export function BusinessesTable({
         }
         body = { cents: Math.round(euros * 100) };
       }
+      setRunning(action);
       const res = await bulkTenantAction(picked, action, body);
       if (res.refused) {
         notify.fail(res.refused);
@@ -81,6 +92,8 @@ export function BusinessesTable({
       router.refresh();
     } catch (e) {
       notify.fail("Bulk action failed: " + (e instanceof Error ? e.message : String(e)));
+    } finally {
+      setRunning(null);
     }
   }
 
@@ -88,17 +101,20 @@ export function BusinessesTable({
   const columns: Column<FleetTenantRow>[] = [
     {
       key: "name", label: "Business", sortable: true, hideable: false,
-      render: (t) => (
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-          <span className="biz-mark" aria-hidden style={{ width: 28, height: 28, borderRadius: 8, fontSize: 13 }}>
-            {t.name.trim().slice(0, 2).toUpperCase() || "?"}
+      render: (t) => {
+        const venue = venueLabel(t.venueType);
+        return (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+            <span className="biz-mark" aria-hidden style={{ width: 28, height: 28, borderRadius: 8, fontSize: 11.5 }}>
+              {t.name.trim().slice(0, 2).toUpperCase() || "?"}
+            </span>
+            <span>
+              <Link href={`/gyms/${t.id}`} style={{ fontWeight: 600 }}>{t.name}</Link>
+              {venue && <span style={{ color: "var(--text-tertiary)", fontSize: 12.5 }}> · {venue}</span>}
+            </span>
           </span>
-          <span>
-            <Link href={`/gyms/${t.id}`} style={{ fontWeight: 600 }}>{t.name}</Link>
-            {t.venueType && <span style={{ color: "var(--text-tertiary)" }}> · {t.venueType === "gaa_club" ? "GAA Club" : t.venueType}</span>}
-          </span>
-        </span>
-      ),
+        );
+      },
     },
     {
       key: "status", label: "Billing", sortable: true,
@@ -118,13 +134,13 @@ export function BusinessesTable({
             </span>
           );
         }
-        const colour = t.risk.level === "high" ? "var(--red)" : t.risk.level === "medium" ? "var(--amber)" : "var(--green)";
+        const colour = t.risk.level === "high" ? "var(--danger)" : t.risk.level === "medium" ? "var(--warning)" : "var(--success)";
         const word = t.risk.level === "high" ? "High" : t.risk.level === "medium" ? "Medium" : "Low";
         return (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
             <Dot colour={colour} />
             {word}
-            {t.riskReason && <span style={{ color: "var(--text-tertiary)" }}>· {t.riskReason}</span>}
+            {t.riskReason && <span style={{ color: "var(--text-tertiary)", fontSize: 12.5 }}>· {t.riskReason}</span>}
           </span>
         );
       },
@@ -137,7 +153,7 @@ export function BusinessesTable({
         const pct = t.setup.requiredTotal ? Math.round((t.setup.requiredDone / t.setup.requiredTotal) * 100) : 0;
         return (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-            <span className="bar" style={{ width: 70 }}><i style={{ width: `${pct}%` }} /></span>
+            <span className="bar" style={{ width: 64 }}><i style={{ width: `${pct}%` }} /></span>
             <span style={{ ...mono, fontSize: 12, color: "var(--text-tertiary)" }}>{t.setup.requiredDone}/{t.setup.requiredTotal}</span>
           </span>
         );
@@ -150,18 +166,31 @@ export function BusinessesTable({
       render: (t) => <span style={{ ...mono, fontSize: 12.5, color: "var(--text-secondary)" }}>{relTime(t.lastLoginAt, now)}</span>,
     },
     { key: "users", label: "Staff", sortable: true, align: "right" },
-    { key: "members", label: "Members", sortable: true, align: "right", value: (t) => t.members ?? -1, csv: (t) => (t.members === undefined ? "" : String(t.members)), render: (t) => (t.members === undefined ? "-" : t.members) },
+    { key: "members", label: "Members", sortable: true, align: "right", value: (t) => t.members ?? -1, csv: (t) => (t.members === undefined ? "" : String(t.members)), render: (t) => (t.members === undefined ? "—" : t.members) },
     { key: "createdAt", label: "Joined", sortable: true, render: (t) => fmtDate(t.createdAt) },
     { key: "actions", label: "", hideable: false, width: 1, align: "right", value: () => "", render: (t) => (!t.archivedAt ? <OpenBusinessButton action={(reason) => open(t.id, reason)} /> : null) },
   ];
   return (
     <>
       <BulkBar count={selected.size} onClear={() => setSelected(new Set())}>
-        <button type="button" className="btn btn--secondary btn--sm" onClick={() => run("grant-credits", "Grant email credits", false, true)}>Grant email credits</button>
-        <button type="button" className="btn btn--secondary btn--sm" onClick={() => run("grant-ai-credits", "Grant AI credits", false, true)}>Grant AI credits</button>
-        <button type="button" className="btn btn--secondary btn--sm" onClick={() => run("resume-ai", "Resume AI")}>Resume AI</button>
-        <button type="button" className="btn btn--destructive btn--sm" onClick={() => run("suspend-ai", "Suspend AI", true)}>Suspend AI</button>
-        <button type="button" className="btn btn--destructive btn--sm" onClick={() => run("suspend-marketing", "Suspend marketing", true)}>Suspend marketing</button>
+        <button type="button" className="btn btn--secondary btn--sm" disabled={running !== null} onClick={() => run("grant-credits", "Grant email credits", false, true)}>
+          {running === "grant-credits" ? "Granting…" : "Grant email credits"}
+        </button>
+        <button type="button" className="btn btn--secondary btn--sm" disabled={running !== null} onClick={() => run("grant-ai-credits", "Grant AI credits", false, true)}>
+          {running === "grant-ai-credits" ? "Granting…" : "Grant AI credits"}
+        </button>
+        <button type="button" className="btn btn--secondary btn--sm" disabled={running !== null} onClick={() => run("resume-ai", "Resume AI")}>
+          {running === "resume-ai" ? "Resuming…" : "Resume AI"}
+        </button>
+        <button type="button" className="btn btn--secondary btn--sm" disabled={running !== null} onClick={() => run("resume-marketing", "Resume marketing")}>
+          {running === "resume-marketing" ? "Resuming…" : "Resume marketing"}
+        </button>
+        <button type="button" className="btn btn--destructive btn--sm" disabled={running !== null} onClick={() => run("suspend-ai", "Suspend AI", true)}>
+          {running === "suspend-ai" ? "Suspending…" : "Suspend AI"}
+        </button>
+        <button type="button" className="btn btn--destructive btn--sm" disabled={running !== null} onClick={() => run("suspend-marketing", "Suspend marketing", true)}>
+          {running === "suspend-marketing" ? "Suspending…" : "Suspend marketing"}
+        </button>
       </BulkBar>
       <DataTable
         rows={tenants}

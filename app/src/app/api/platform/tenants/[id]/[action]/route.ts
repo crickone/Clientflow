@@ -5,6 +5,7 @@ import { guardPlatform } from "@/lib/platform/auth";
 import { canDo, requiresReason } from "@/lib/platform/roles";
 import { archiveTenant, purgeTenant, restoreTenant } from "@/lib/platform/lifecycle";
 import { recordAudit, requestIp } from "@/lib/platform/audit";
+import { invoiceBelongs, parseTenantId } from "@/lib/platform/routeTenant";
 import { applyPlanToTenant } from "@/lib/billing/plans";
 import { setTenantVenueType } from "@/lib/platform/queries";
 import { grantAdminMembership } from "@/lib/platform/access";
@@ -38,7 +39,8 @@ export async function POST(
   const g = guardPlatform(req);
   if (g instanceof Response) return g;
   const actor = `admin:${g.userId}`;
-  const id = Number(params.id);
+  const id = parseTenantId(params.id);
+  if (!id) return NextResponse.json({ ok: false, error: "Not found" }, { status: 404 });
   const action = params.action;
   const ip = requestIp(req);
 
@@ -83,16 +85,18 @@ export async function POST(
         break;
       case "charge-now": {
         const r = await chargeOutstanding(id, actor);
-        if (!r.ok) return NextResponse.json({ ok: false, error: r.error }, { status: 400 });
+        if (!r.ok) return refuse(r.error ?? "Charge failed", 400);
         break;
       }
       case "mark-paid": {
-        const b = z.object({ invoiceId: z.number() }).parse(body);
+        const b = z.object({ invoiceId: z.number().int().positive() }).parse(body);
+        if (!invoiceBelongs(b.invoiceId, id)) return refuse("No such invoice for this business.", 404);
         markPaid(b.invoiceId, actor);
         break;
       }
       case "waive": {
-        const b = z.object({ invoiceId: z.number() }).parse(body);
+        const b = z.object({ invoiceId: z.number().int().positive() }).parse(body);
+        if (!invoiceBelongs(b.invoiceId, id)) return refuse("No such invoice for this business.", 404);
         waiveInvoice(b.invoiceId, actor);
         break;
       }

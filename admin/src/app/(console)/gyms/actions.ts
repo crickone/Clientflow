@@ -19,8 +19,9 @@ export async function setKillSwitchAction(
       body: { key, stopped, reason },
     });
     bust();
+    revalidatePath("/switches");
     revalidatePath("/gyms");
-    revalidatePath("/");
+    revalidatePath("/", "layout");
     return { ok: true, note: res.note };
   } catch (err) {
     return { ok: false, error: err instanceof ApiError ? err.message : "That did not work." };

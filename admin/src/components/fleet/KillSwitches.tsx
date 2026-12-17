@@ -31,7 +31,7 @@ function when(ms: number | null): string {
   if (!ms) return "";
   const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString("en-IE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString("en-IE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Dublin" });
 }
 
 /**
@@ -44,6 +44,7 @@ function when(ms: number | null): string {
 export function KillSwitches({ switches, isOwner }: { switches: KillSwitchState[]; isOwner: boolean }) {
   const router = useRouter();
   const ask = useConfirm();
+  const [busyKey, setBusyKey] = useState<KillSwitchState["key"] | null>(null);
   const [pending, start] = useTransition();
 
   async function toggle(s: KillSwitchState) {
@@ -53,15 +54,17 @@ export function KillSwitches({ switches, isOwner }: { switches: KillSwitchState[
       const r = await ask({
         title: `Stop ${copy.noun} for every business?`,
         body: "Work waits while it is off and resumes when you start it again.",
-        confirmLabel: "Stop",
+        confirmLabel: `Stop ${copy.noun}`,
         danger: true,
         prompt: { label: "Why?", placeholder: "Provider outage", minLength: 3 },
       });
       if (!r.ok) return;
       reason = r.value;
     }
+    setBusyKey(s.key);
     start(async () => {
       const r = await setKillSwitchAction(s.key, !s.stopped, reason);
+      setBusyKey(null);
       if (r.ok) {
         notify.ok(r.note);
         router.refresh();
@@ -76,14 +79,15 @@ export function KillSwitches({ switches, isOwner }: { switches: KillSwitchState[
       {switches.map((s) => {
         const copy = COPY[s.key] ?? { stops: s.blurb, keeps: "", noun: s.label.toLowerCase() };
         const stoppedAt = when(s.since);
+        const isBusy = pending && busyKey === s.key;
         return (
           <section key={s.key} className={s.stopped ? "card switch-card is-stopped" : "card switch-card"}>
             <div className="switch-head">
               <h2 className="card-title" style={{ margin: 0 }}>{s.label}</h2>
               {s.stopped ? (
-                <span className="chip" style={{ backgroundColor: "rgba(240,128,154,.12)", color: "var(--red)" }}>Stopped</span>
+                <span className="chip suspended">stopped</span>
               ) : (
-                <span className="chip" style={{ backgroundColor: "rgba(63,185,80,.12)", color: "var(--green)" }}>Running</span>
+                <span className="chip active">running</span>
               )}
             </div>
             <div className="switch-copy">
@@ -103,7 +107,13 @@ export function KillSwitches({ switches, isOwner }: { switches: KillSwitchState[
                 disabled={pending}
                 onClick={() => toggle(s)}
               >
-                {s.stopped ? `Start ${copy.noun}` : `Stop ${copy.noun}`}
+                {isBusy
+                  ? s.stopped
+                    ? `Starting ${copy.noun}…`
+                    : `Stopping ${copy.noun}…`
+                  : s.stopped
+                    ? `Start ${copy.noun}`
+                    : `Stop ${copy.noun}`}
               </button>
             ) : (
               <p className="switch-owner-note">Only an owner can change this.</p>

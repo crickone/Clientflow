@@ -123,10 +123,12 @@ export function BarChart({
         <span className="is-accent">
           <i aria-hidden /> Gained{hover !== null && <strong> {format(groups[hover].up)}</strong>}
         </span>
-        <span>
+        <span className="is-danger">
           <i aria-hidden /> Lost{hover !== null && <strong> {format(groups[hover].down)}</strong>}
         </span>
-        <span>Net{hover !== null && <strong> {format(groups[hover].net)}</strong>}</span>
+        <span className="is-dot">
+          <i aria-hidden /> Net{hover !== null && <strong> {format(groups[hover].net)}</strong>}
+        </span>
         {hover !== null && <span className="chart-hover-label">{groups[hover].label}</span>}
       </div>
     </figure>

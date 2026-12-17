@@ -1,23 +1,21 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Download } from "lucide-react";
 
-import { dataAction, type DataActionResult, type DataOp } from "@/app/(console)/gyms/[id]/data/actions";
+import { dataAction, type DataOp } from "@/app/(console)/gyms/[id]/data/actions";
 import { notify } from "@/lib/toast";
+import { bytes, fmtDate } from "@/lib/format";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { Card } from "@/components/ui/Card";
-import { bytes } from "@/lib/format";
+import { STAT_LABEL_STYLE, STAT_TILE_STYLE, fmtDateTime } from "@/components/business/formatters";
 import type { PersonHit, TenantData } from "@/lib/types";
 
 /**
- * The Data tab: what a business holds, and the two things support is asked
- * to do with it — find one person, and remove them on request.
- *
- * The order of the person controls is deliberate. Export sits to the left
- * of Delete, and the delete button explains that the export is the thing
- * to do first, because a subject access request usually wants both and only
- * one of them is reversible.
+ * The Data tab: record inventory, storage footprint, GDPR person lookup
+ * (export & owner-only permanent erasure), and on-demand SQLite backups.
  */
 export function DataPanel({
   tenantId,
@@ -33,39 +31,31 @@ export function DataPanel({
   const router = useRouter();
   const ask = useConfirm();
   const [pending, start] = useTransition();
-  const [result, setResult] = useState<DataActionResult | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   function run(key: string, body: DataOp) {
     setBusyKey(key);
-    setResult(null);
     start(async () => {
       const r = await dataAction(tenantId, body);
       setBusyKey(null);
       if (!r.ok) {
-        setResult(r);
         notify.fail(r.error);
         return;
       }
-      if (!r.data) {
-        notify.ok(r.note ?? "Done");
-        router.refresh();
-      } else setResult(r);
+      notify.ok(r.note ?? "Done");
+      router.refresh();
     });
   }
 
   function exportPerson(p: PersonHit) {
     setBusyKey(`export-${p.kind}-${p.id}`);
-    setResult(null);
     start(async () => {
       const r = await dataAction(tenantId, { op: "export-person", kind: p.kind, personId: p.id });
       setBusyKey(null);
       if (!r.ok) {
-        setResult(r);
+        notify.fail(r.error);
         return;
       }
-      // Hand it over as a file rather than printing it: this is what gets
-      // sent to the person who asked for it.
       const blob = new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -73,17 +63,17 @@ export function DataPanel({
       a.download = `${p.kind}-${p.id}-${p.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      setResult({ ok: true, note: `Exported ${p.name}.` });
+      notify.ok(`Exported ${p.name}`, "JSON download started.");
     });
   }
 
   async function deletePerson(p: PersonHit) {
     const r = await ask({
-      title: `Permanently delete ${p.name}`,
-      body: `${p.email ?? p.phone ?? "No contact details"}. Every record of them in this business goes. This is the one action here that cannot be restored.`,
-      confirmLabel: "Delete",
+      title: `Permanently delete ${p.name}?`,
+      body: `${p.email ?? p.phone ?? "No contact details"}. Every record of this ${p.kind} in this business is removed permanently. Export their data first if this is a subject access request.`,
+      confirmLabel: "Delete permanently",
       danger: true,
-      prompt: { label: "Why? (kept on the audit trail)", minLength: 3 },
+      prompt: { label: "Why? (kept on the audit trail)", placeholder: "GDPR erasure request from…", minLength: 3 },
       typeToConfirm: "delete",
     });
     if (!r.ok) return;
@@ -91,81 +81,122 @@ export function DataPanel({
   }
 
   const life = data.lifecycle;
+  const visibleBackups = data.backups.slice(0, 10);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      {result && (
-        <div
-          role="status"
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      {life?.archivedAt && (
+        <Card
           style={{
-            padding: "10px 14px",
-            borderRadius: "var(--radius)",
-            fontSize: 13.5,
-            background: result.ok ? "rgba(63,185,80,.12)" : "rgba(240,128,154,.12)",
-            border: `1px solid ${result.ok ? "rgba(63,185,80,.4)" : "rgba(240,128,154,.4)"}`,
+            padding: "14px 18px",
+            borderColor: "color-mix(in srgb, var(--amber) 45%, transparent)",
+            background: "var(--warning-soft)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 14,
+            flexWrap: "wrap",
           }}
         >
-          {result.ok ? (result.note ?? "Done.") : result.error}
-        </div>
-      )}
-
-      {life?.archivedAt && (
-        <Card style={{ padding: 16, borderColor: "var(--amber)" }}>
           <div style={{ fontSize: 13.5, color: "var(--text-primary)" }}>
-            <strong>Archived.</strong> Their logins are closed and nothing is being charged, but every byte below is still
-            here.{" "}
+            <strong>Archived.</strong> Logins are closed and billing is paused, while all data below remains intact.{" "}
             {life.daysLeft === 0
               ? "The automatic purge is due on the next daily run."
-              : `It will be permanently deleted in ${life.daysLeft} day${life.daysLeft === 1 ? "" : "s"} unless it is restored.`}
+              : `Permanently deleted in ${life.daysLeft} day${life.daysLeft === 1 ? "" : "s"} unless restored.`}
           </div>
+          <Link href={`/gyms/${tenantId}/money`} className="btn btn--secondary btn--sm">
+            Restore on Money tab
+          </Link>
         </Card>
       )}
 
       <Card style={{ padding: 24 }}>
         <h2 className="card-title" style={{ margin: "0 0 16px" }}>
-          What they hold
+          Records &amp; storage
         </h2>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 18 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 12 }}>
           {data.counts.map((c) => (
-            <div key={c.key}>
-              <div style={{ fontSize: 20, fontVariantNumeric: "tabular-nums", color: c.count === 0 ? "var(--text-tertiary)" : undefined }}>
-                {c.count.toLocaleString()}
+            <div key={c.key} style={STAT_TILE_STYLE}>
+              <div style={STAT_LABEL_STYLE}>{c.label}</div>
+              <div
+                style={{
+                  fontSize: 20,
+                  fontWeight: 500,
+                  fontVariantNumeric: "tabular-nums",
+                  color: c.count === 0 ? "var(--text-tertiary)" : "var(--text-primary)",
+                }}
+              >
+                {c.count.toLocaleString("en-IE")}
               </div>
-              <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>{c.label}</div>
             </div>
           ))}
         </div>
-        <div style={{ display: "flex", gap: 24, flexWrap: "wrap", marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--grid)" }}>
-          {data.storage.map((s) => (
-            <div key={s.key}>
-              <div className="mono-label" style={{ marginBottom: 4 }}>{s.label}</div>
-              <div style={{ fontSize: 15, fontVariantNumeric: "tabular-nums" }}>{bytes(s.bytes)}</div>
-            </div>
-          ))}
-        </div>
+        {data.storage.length > 0 && (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+              gap: 12,
+              marginTop: 16,
+              paddingTop: 16,
+              borderTop: "1px solid var(--grid)",
+            }}
+          >
+            {data.storage.map((s) => (
+              <div key={s.key} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <div style={STAT_LABEL_STYLE}>{s.label}</div>
+                <div style={{ fontSize: 15.5, fontWeight: 500, fontVariantNumeric: "tabular-nums" }}>
+                  {bytes(s.bytes)}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       <Card style={{ padding: 24 }}>
-        <h2 className="card-title" style={{ margin: "0 0 4px" }}>
-          Find a person
-        </h2>
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
+          <h2 className="card-title" style={{ margin: 0 }}>
+            Find a person (GDPR export &amp; erasure)
+          </h2>
+          {query && (
+            <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+              {data.people.length} {data.people.length === 1 ? "match" : "matches"}
+            </span>
+          )}
+        </div>
         <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--text-secondary)" }}>
-          Searches clients and leads by name, email or phone. For a subject access request, export first, then delete.
+          Search clients, members, players, and leads by name, email, or phone. For a subject access request, export first,
+          then delete.
         </p>
-        <form method="GET" style={{ display: "flex", gap: 10, marginBottom: 16, flexWrap: "wrap" }}>
+        <form method="GET" style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap", alignItems: "center" }}>
           <input
             className="input"
             type="search"
             name="q"
             placeholder="Name, email or phone…"
             defaultValue={query}
-            style={{ maxWidth: 320 }}
+            style={{ maxWidth: 340 }}
           />
-          <button className="btn btn--primary btn--md" type="submit">Search</button>
+          <button className="btn btn--primary btn--md" type="submit">
+            Search
+          </button>
+          {query && (
+            <Link href={`/gyms/${tenantId}/data`} className="btn btn--ghost btn--md">
+              Clear
+            </Link>
+          )}
         </form>
 
+        {!query && (
+          <p style={{ margin: 0, color: "var(--text-tertiary)", fontSize: 13 }}>
+            Enter a name, email address, or phone number to locate a person&rsquo;s records.
+          </p>
+        )}
         {query && data.people.length === 0 && (
-          <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: 13.5 }}>Nobody matches that.</p>
+          <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: 13.5 }}>
+            No records matched &ldquo;{query}&rdquo;.
+          </p>
         )}
         {data.people.length > 0 && (
           <table className="tbl">
@@ -174,36 +205,40 @@ export function DataPanel({
                 <th>Person</th>
                 <th>Record</th>
                 <th>Contact</th>
+                <th>Added</th>
                 <th style={{ width: 1 }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {data.people.map((p) => (
                 <tr key={`${p.kind}-${p.id}`}>
-                  <td>{p.name}</td>
+                  <td style={{ fontWeight: 500 }}>{p.name}</td>
                   <td>
-                    <span className="chip" style={{ backgroundColor: "var(--surface-2)" }}>{p.kind}</span>
+                    <span className="chip">{p.kind}</span>
                   </td>
                   <td style={{ color: "var(--text-secondary)" }}>{p.email ?? p.phone ?? "—"}</td>
+                  <td style={{ whiteSpace: "nowrap", color: "var(--text-secondary)" }}>
+                    {p.createdAt ? fmtDate(p.createdAt) : "—"}
+                  </td>
                   <td>
-                    <div style={{ display: "flex", gap: 6 }}>
+                    <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
                       <button
                         type="button"
                         className="btn btn--secondary btn--sm"
                         disabled={pending}
                         onClick={() => exportPerson(p)}
                       >
-                        {busyKey === `export-${p.kind}-${p.id}` ? "…" : "Export"}
+                        <Download size={13} aria-hidden />
+                        {busyKey === `export-${p.kind}-${p.id}` ? "Exporting…" : "Export"}
                       </button>
                       {isOwner && (
                         <button
                           type="button"
-                          className="btn btn--secondary btn--sm"
+                          className="btn btn--destructive btn--sm"
                           disabled={pending}
-                          style={{ color: "var(--red)" }}
                           onClick={() => deletePerson(p)}
                         >
-                          {busyKey === `delete-${p.kind}-${p.id}` ? "…" : "Delete"}
+                          {busyKey === `delete-${p.kind}-${p.id}` ? "Deleting…" : "Delete"}
                         </button>
                       )}
                     </div>
@@ -215,51 +250,56 @@ export function DataPanel({
         )}
         {!isOwner && data.people.length > 0 && (
           <p style={{ margin: "12px 0 0", fontSize: 12.5, color: "var(--text-secondary)" }}>
-            Deleting someone&rsquo;s data is an owner&rsquo;s action. You can export it.
+            Permanent deletion requires the owner role. Managers can search and export data.
           </p>
         )}
       </Card>
 
       <Card style={{ padding: 24 }}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 12, marginBottom: 4, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 4, flexWrap: "wrap" }}>
           <h2 className="card-title" style={{ margin: 0 }}>
-            Backups
+            Database backups
           </h2>
           <button
             type="button"
             className="btn btn--secondary btn--sm"
             disabled={pending}
-            style={{ marginLeft: "auto" }}
             onClick={() => run("backup", { op: "backup" })}
           >
-            {busyKey === "backup" ? "Taking…" : "Take a backup now"}
+            {busyKey === "backup" ? "Taking backup…" : "Take backup now"}
           </button>
         </div>
         <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--text-secondary)" }}>
-          A consistent copy of their database, written to the archive folder on the volume. Taken automatically before any
-          purge.
+          Consistent SQLite snapshots written to the archive volume. A backup is also taken automatically before any purge.
         </p>
         {data.backups.length === 0 ? (
-          <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: 13.5 }}>None taken yet.</p>
+          <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: 13.5 }}>No backups taken yet.</p>
         ) : (
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>File</th>
-                <th>Size</th>
-                <th>Taken</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.backups.slice(0, 10).map((b) => (
-                <tr key={b.name}>
-                  <td style={{ fontFamily: "ui-monospace, monospace", fontSize: 12.5 }}>{b.name}</td>
-                  <td style={{ fontVariantNumeric: "tabular-nums" }}>{bytes(b.bytes)}</td>
-                  <td>{new Date(b.createdAt).toLocaleString("en-IE")}</td>
+          <>
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>File</th>
+                  <th>Size</th>
+                  <th>Taken</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {visibleBackups.map((b) => (
+                  <tr key={b.name}>
+                    <td style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 12.5 }}>{b.name}</td>
+                    <td style={{ fontVariantNumeric: "tabular-nums" }}>{bytes(b.bytes)}</td>
+                    <td style={{ whiteSpace: "nowrap", color: "var(--text-secondary)" }}>{fmtDateTime(b.createdAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {data.backups.length > 10 && (
+              <p style={{ margin: "12px 0 0", fontSize: 12.5, color: "var(--text-tertiary)" }}>
+                Showing the latest 10 of {data.backups.length} backups.
+              </p>
+            )}
+          </>
         )}
       </Card>
     </div>

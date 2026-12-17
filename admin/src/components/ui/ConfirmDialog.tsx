@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
 
 export interface ConfirmOptions {
   title: string;
@@ -28,11 +29,15 @@ interface Pending { opts: ConfirmOptions; resolve: (r: ConfirmResult) => void }
  */
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<Pending | null>(null);
+  const pendingRef = useRef<Pending | null>(null);
+  pendingRef.current = pending;
+
   const ask = useCallback<Ask>((opts) => new Promise((resolve) => setPending({ opts, resolve })), []);
-  const settle = (r: ConfirmResult) => {
-    pending?.resolve(r);
+  const settle = useCallback((r: ConfirmResult) => {
+    pendingRef.current?.resolve(r);
     setPending(null);
-  };
+  }, []);
+
   return (
     <Ctx.Provider value={ask}>
       {children}
@@ -57,7 +62,7 @@ function Dialog({ opts, onSettle }: { opts: ConfirmOptions; onSettle: (r: Confir
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    d.showModal();
+    if (!d.open) d.showModal();
     const onCancel = (e: Event) => {
       e.preventDefault();
       onSettle({ ok: false });
@@ -87,7 +92,12 @@ function Dialog({ opts, onSettle }: { opts: ConfirmOptions; onSettle: (r: Confir
           if (canConfirm) onSettle({ ok: true, value: value.trim() });
         }}
       >
-        <h2 id={`${inputId}-title`} className="dlg-title">{opts.title}</h2>
+        <div className="dlg-head">
+          <h2 id={`${inputId}-title`} className="dlg-title">{opts.title}</h2>
+          <button type="button" className="dlg-close" aria-label="Close" onClick={() => onSettle({ ok: false })}>
+            <X size={16} strokeWidth={1.8} />
+          </button>
+        </div>
         {opts.body && <p className="dlg-text">{opts.body}</p>}
 
         {opts.prompt && (

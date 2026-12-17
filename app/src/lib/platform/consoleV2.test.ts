@@ -63,7 +63,7 @@ const requireLocal = createRequire(import.meta.url);
     controlSqlite.prepare("DELETE FROM platform_audit WHERE tenant_id = ? OR actor_user_id IN (?, ?, ?)").run(tenantId, ownerId, managerId, legacyId);
     controlSqlite.prepare("DELETE FROM platform_open_tokens WHERE tenant_id = ?").run(tenantId);
     controlSqlite.prepare("DELETE FROM tenants WHERE id = ?").run(tenantId);
-    controlSqlite.prepare("DELETE FROM users WHERE id IN (?, ?, ?)").run(ownerId, managerId, legacyId);
+    controlSqlite.prepare("DELETE FROM users WHERE id IN (?, ?, ?) OR email = 'console-v2-invited@test.local'").run(ownerId, managerId, legacyId);
   };
 
   try {
@@ -110,6 +110,26 @@ const requireLocal = createRequire(import.meta.url);
     assert.equal(byId.get(ownerId)?.role, "owner");
     assert.equal(byId.get(managerId)?.role, "manager");
     assert.ok(staff.every((s) => s.role === "owner" || s.role === "manager"), "every staff row resolves to a real role");
+
+    // Invite + revoke platform staff.
+    const invited = roles.invitePlatformStaff({ email: "console-v2-invited@test.local", role: "manager", name: "Invited Manager" });
+    assert.equal(invited.ok, true, "inviting a brand-new staff member succeeds");
+    if (invited.ok) {
+      assert.equal(invited.existing, false);
+      assert.ok(invited.tempPassword && invited.tempPassword.length >= 8, "new staff receives a temp password");
+      assert.equal(roles.getPlatformRole(invited.userId), "manager");
+      assert.equal(roles.invitePlatformStaff({ email: "console-v2-invited@test.local", role: "owner" }).ok, false, "duplicate active staff is refused");
+      assert.equal(roles.revokePlatformStaff(ownerId, ownerId).ok, false, "self-revoke is refused");
+      assert.equal(roles.revokePlatformStaff(invited.userId, ownerId).ok, true, "owner can revoke another staff member");
+      // Re-inviting a previously revoked account promotes the existing row without creating a new temp password.
+      const reInvited = roles.invitePlatformStaff({ email: "console-v2-invited@test.local", role: "manager" });
+      assert.equal(reInvited.ok, true);
+      if (reInvited.ok) {
+        assert.equal(reInvited.existing, true);
+        assert.equal(reInvited.tempPassword, undefined);
+      }
+      assert.equal(roles.revokePlatformStaff(invited.userId, ownerId).ok, true);
+    }
 
     // ── AUDIT ───────────────────────────────────────────────────────────
     audit.recordAudit({

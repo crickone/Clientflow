@@ -30,7 +30,7 @@ export async function peopleAction(tenantId: number, body: PeopleOp): Promise<Pe
     });
     bust(tenantId);
     revalidatePath(`/gyms/${tenantId}/people`);
-    revalidatePath(`/gyms/${tenantId}`);
+    revalidatePath(`/gyms/${tenantId}`, "layout");
     return { ok: true, note: res.note, link: res.link };
   } catch (err) {
     return { ok: false, error: err instanceof ApiError ? err.message : "That did not work." };
@@ -42,7 +42,9 @@ export async function inviteAction(tenantId: number, formData: FormData): Promis
   const email = String(formData.get("email") ?? "").trim();
   const roleRaw = String(formData.get("role") ?? "staff");
   const name = String(formData.get("name") ?? "").trim();
-  if (!email) return { ok: false, error: "Enter an email address." };
+  if (!email || email.length < 5 || !email.includes("@")) {
+    return { ok: false, error: "Enter a valid email address." };
+  }
   const role = roleRaw === "admin" ? "admin" : "staff";
   return peopleAction(tenantId, { op: "invite", email, role, ...(name ? { name } : {}) });
 }

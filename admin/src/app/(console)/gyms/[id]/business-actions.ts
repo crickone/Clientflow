@@ -13,8 +13,9 @@ function fail(err: unknown, fallback: string): { ok: false; error: string } {
 }
 function done(tenantId: number) {
   bust(tenantId);
-  revalidatePath(`/gyms/${tenantId}`);
+  revalidatePath(`/gyms/${tenantId}`, "layout");
   revalidatePath("/gyms");
+  revalidatePath("/");
 }
 
 export async function setMetaAction(tenantId: number, patch: { stage?: Stage | null; ownerUserId?: number | null; tags?: string[] }): Promise<Result> {
@@ -43,11 +44,25 @@ export async function addTaskAction(tenantId: number, input: { title: string; du
 }
 
 export async function setTaskDoneAction(tenantId: number | null, id: number, isDone: boolean): Promise<Result> {
-  try { await api(`/tenants/${tenantId ?? 0}/tasks`, { method: "PATCH", body: { id, done: isDone } }); if (tenantId) done(tenantId); revalidatePath("/inbox"); return { ok: true }; }
-  catch (err) { return fail(err, "Could not update the task."); }
+  try {
+    await api(`/tenants/${tenantId ?? 0}/tasks`, { method: "PATCH", body: { id, done: isDone } });
+    if (tenantId) done(tenantId);
+    else bust();
+    revalidatePath("/inbox");
+    return { ok: true };
+  } catch (err) {
+    return fail(err, "Could not update the task.");
+  }
 }
 
 export async function deleteTaskAction(tenantId: number | null, id: number): Promise<Result> {
-  try { await api(`/tenants/${tenantId ?? 0}/tasks?id=${id}`, { method: "DELETE" }); if (tenantId) done(tenantId); revalidatePath("/inbox"); return { ok: true }; }
-  catch (err) { return fail(err, "Could not remove the task."); }
+  try {
+    await api(`/tenants/${tenantId ?? 0}/tasks?id=${id}`, { method: "DELETE" });
+    if (tenantId) done(tenantId);
+    else bust();
+    revalidatePath("/inbox");
+    return { ok: true };
+  } catch (err) {
+    return fail(err, "Could not remove the task.");
+  }
 }

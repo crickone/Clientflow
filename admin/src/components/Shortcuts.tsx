@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { X } from "lucide-react";
 
 import { SHORTCUTS, resolveShortcut } from "@/lib/shortcuts";
 
@@ -42,8 +43,14 @@ export function Shortcuts() {
         window.dispatchEvent(new Event("console:search"));
       }
     };
+    const onOpenHelp = () => setHelp(true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("console:shortcuts", onOpenHelp);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("console:shortcuts", onOpenHelp);
+      if (timer.current) clearTimeout(timer.current);
+    };
   }, [router]);
 
   useEffect(() => {
@@ -63,12 +70,21 @@ export function Shortcuts() {
       }}
     >
       <div className="dlg-body">
-        <h2 className="dlg-title">Keyboard shortcuts</h2>
+        <div className="dlg-head">
+          <h2 className="dlg-title">Keyboard shortcuts</h2>
+          <button type="button" className="dlg-close" aria-label="Close" onClick={() => setHelp(false)}>
+            <X size={16} strokeWidth={1.8} />
+          </button>
+        </div>
         <ul className="keys">
           {SHORTCUTS.map((s) => (
             <li key={s.keys}>
               <span>{s.label}</span>
-              <kbd>{s.keys}</kbd>
+              <span className="keys-chord">
+                {s.keys.split(" ").map((k, i) => (
+                  <kbd key={i}>{k}</kbd>
+                ))}
+              </span>
             </li>
           ))}
         </ul>

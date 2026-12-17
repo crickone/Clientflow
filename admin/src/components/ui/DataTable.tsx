@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, Download } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, Download, Inbox } from "lucide-react";
 
 import { paginate, readTableState, sortRows, toCsv, writeTableState, type TableState } from "@/lib/table";
 
@@ -96,7 +96,8 @@ function DataTableInner<T>({
   const page = paginate(sorted, state.page, pageSize);
 
   function push(next: TableState) {
-    router.replace(`${pathname}?${writeTableState(params, next).toString()}`, { scroll: false });
+    const qs = writeTableState(params, next).toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }
   function toggleSort(key: string) {
     if (state.sort === key) push({ ...state, dir: state.dir === "asc" ? "desc" : "asc", page: 1 });
@@ -146,6 +147,18 @@ function DataTableInner<T>({
                     <input type="checkbox" checked={visible.some((v) => v.key === c.key)} onChange={() => toggleCol(c.key)} /> {c.label}
                   </label>
                 ))}
+                {state.cols && (
+                  <button
+                    type="button"
+                    className="dt-picker-reset"
+                    onClick={() => {
+                      push({ ...state, cols: null });
+                      setPicker(false);
+                    }}
+                  >
+                    Show all columns
+                  </button>
+                )}
               </div>
             )}
           </span>
@@ -156,70 +169,92 @@ function DataTableInner<T>({
       </div>
 
       {page.total === 0 ? (
-        <p className="dt-empty">{empty}</p>
+        <div className="empty-state">
+          <span className="empty-state-icon" aria-hidden>
+            <Inbox size={18} strokeWidth={1.75} />
+          </span>
+          <p className="empty-state-title">{empty}</p>
+        </div>
       ) : (
-        <table className="tbl">
-          <thead>
-            <tr>
-              {selectable && (
-                <th style={{ width: 1 }}>
-                  <input
-                    type="checkbox"
-                    aria-label="Select all on this page"
-                    checked={Boolean(allSelected)}
-                    onChange={() => {
-                      const next = new Set(selected);
-                      if (allSelected) allOnPage.forEach((k) => next.delete(k));
-                      else allOnPage.forEach((k) => next.add(k));
-                      onSelect?.(next);
-                    }}
-                  />
-                </th>
-              )}
-              {visible.map((c) => (
-                <th key={c.key} style={{ width: c.width, textAlign: c.align }}>
-                  {c.sortable ? (
-                    <button type="button" className="dt-sort" onClick={() => toggleSort(c.key)} aria-sort={state.sort === c.key ? (state.dir === "asc" ? "ascending" : "descending") : "none"}>
-                      {c.label}
-                      {state.sort === c.key && (state.dir === "asc" ? <ArrowUp size={11} aria-hidden /> : <ArrowDown size={11} aria-hidden />)}
-                    </button>
-                  ) : (
-                    c.label
-                  )}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {page.rows.map((row) => {
-              const k = rowKey(row);
-              return (
-                <tr key={k} style={rowStyle?.(row)} className={selected?.has(k) ? "is-selected" : undefined}>
-                  {selectable && (
-                    <td>
-                      <input
-                        type="checkbox"
-                        aria-label="Select row"
-                        checked={Boolean(selected?.has(k))}
-                        onChange={() => {
-                          const next = new Set(selected);
-                          if (next.has(k)) next.delete(k);
-                          else next.add(k);
-                          onSelect?.(next);
-                        }}
-                      />
-                    </td>
-                  )}
-                  {visible.map((c) => (
-                    <td key={c.key} style={{ textAlign: c.align }}>
-                      {c.render ? c.render(row) : String(valueOf(row, c.key) ?? "")}
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="tbl-scroll">
+          <table className="tbl">
+            <thead>
+              <tr>
+                {selectable && (
+                  <th style={{ width: 1 }}>
+                    <input
+                      type="checkbox"
+                      aria-label="Select all on this page"
+                      checked={Boolean(allSelected)}
+                      onChange={() => {
+                        const next = new Set(selected);
+                        if (allSelected) allOnPage.forEach((k) => next.delete(k));
+                        else allOnPage.forEach((k) => next.add(k));
+                        onSelect?.(next);
+                      }}
+                    />
+                  </th>
+                )}
+                {visible.map((c) => {
+                  const isSorted = state.sort === c.key;
+                  return (
+                    <th
+                      key={c.key}
+                      style={{ width: c.width, textAlign: c.align }}
+                      aria-sort={c.sortable ? (isSorted ? (state.dir === "asc" ? "ascending" : "descending") : "none") : undefined}
+                    >
+                      {c.sortable ? (
+                        <button
+                          type="button"
+                          className={isSorted ? "dt-sort is-sorted" : "dt-sort"}
+                          onClick={() => toggleSort(c.key)}
+                        >
+                          {c.label}
+                          {isSorted ? (
+                            state.dir === "asc" ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />
+                          ) : (
+                            <ArrowUpDown size={11} className="dt-sort-idle" aria-hidden />
+                          )}
+                        </button>
+                      ) : (
+                        c.label
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {page.rows.map((row) => {
+                const k = rowKey(row);
+                return (
+                  <tr key={k} style={rowStyle?.(row)} className={selected?.has(k) ? "is-selected" : undefined}>
+                    {selectable && (
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label="Select row"
+                          checked={Boolean(selected?.has(k))}
+                          onChange={() => {
+                            const next = new Set(selected);
+                            if (next.has(k)) next.delete(k);
+                            else next.add(k);
+                            onSelect?.(next);
+                          }}
+                        />
+                      </td>
+                    )}
+                    {visible.map((c) => (
+                      <td key={c.key} style={{ textAlign: c.align }}>
+                        {c.render ? c.render(row) : String(valueOf(row, c.key) ?? "")}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {page.pages > 1 && (

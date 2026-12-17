@@ -1,6 +1,5 @@
 "use server";
 
-import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
 import { api, ApiError } from "@/lib/api";
@@ -33,14 +32,16 @@ export async function saveSettingsCard(
   return { ok: true };
 }
 
-/** The signed-in staff member's own alert emails. */
-export async function saveNotifyPrefs(formData: FormData): Promise<void> {
-  const notify = { instant: formData.get("instant") === "on", digest: formData.get("digest") === "on" };
+/** The signed-in staff member's own alert email preferences. */
+export async function saveNotifyPrefs(notify: {
+  instant: boolean;
+  digest: boolean;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     await api("/staff", { method: "PUT", body: { notify } });
   } catch (err) {
-    redirect(`/settings?notifyError=${encodeURIComponent(err instanceof ApiError ? err.message : "Could not save that.")}`);
+    return { ok: false, error: err instanceof ApiError ? err.message : "Could not save alert email preferences." };
   }
   revalidatePath("/settings");
-  redirect("/settings?saved=notify");
+  return { ok: true };
 }

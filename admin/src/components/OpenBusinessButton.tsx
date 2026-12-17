@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { ExternalLink, Loader2 } from "lucide-react";
 
 import { notify } from "@/lib/toast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -54,7 +55,11 @@ export function OpenBusinessButton({
         notify.fail(res.error);
         return;
       }
-      window.open(res.url, "_blank", "noopener,noreferrer");
+      const opened = window.open(res.url, "_blank", "noopener,noreferrer");
+      if (!opened) {
+        setError("Pop-up blocked. Allow pop-ups for this console and try again.");
+        notify.fail("Pop-up blocked by browser");
+      }
     });
   }
 
@@ -65,9 +70,19 @@ export function OpenBusinessButton({
         className={className ?? "btn btn--secondary btn--sm"}
         onClick={onClick}
         disabled={pending}
-        style={pending ? { opacity: 0.6, cursor: "wait" } : undefined}
+        style={pending ? { opacity: 0.7, cursor: "wait" } : undefined}
       >
-        {pending ? "Opening…" : label}
+        {pending ? (
+          <>
+            <Loader2 className="spin" size={13} aria-hidden />
+            Opening…
+          </>
+        ) : (
+          <>
+            {label}
+            <ExternalLink size={12} strokeWidth={1.85} aria-hidden />
+          </>
+        )}
       </button>
       {error && (
         <span role="alert" style={{ color: "var(--red)", fontSize: 11.5, maxWidth: 220 }}>

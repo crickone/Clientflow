@@ -44,11 +44,16 @@ export async function tenantAction(
   id: number,
   action: TenantActionName,
   body?: Record<string, unknown>,
+  reason?: string,
 ): Promise<{ ok: boolean; error?: string }> {
   try {
-    await api(`/tenants/${id}/${action}`, { method: "POST", body: body ?? {} });
+    const payload =
+      reason !== undefined && reason.trim()
+        ? { ...(body ?? {}), reason: reason.trim() }
+        : (body ?? {});
+    await api(`/tenants/${id}/${action}`, { method: "POST", body: payload });
     bust(id);
-    revalidatePath(`/gyms/${id}`);
+    revalidatePath(`/gyms/${id}`, "layout");
     revalidatePath("/gyms");
     revalidatePath("/");
     return { ok: true };
@@ -74,7 +79,7 @@ export async function openTenant(
       body: { reason },
     });
     bust(id);
-    revalidatePath(`/gyms/${id}`); // the "opened_by_admin" event now shows in Events
+    revalidatePath(`/gyms/${id}`, "layout"); // the "opened_by_admin" event now shows in Overview & Timeline
     revalidatePath("/gyms");
     revalidatePath("/");
     return { ok: true, url: res.url };
@@ -98,8 +103,8 @@ export async function grantCreditsAction(id: number, formData: FormData): Promis
   const eurosRaw = String(formData.get("euros") ?? "");
   const euros = parseFloat(eurosRaw);
 
-  if (!Number.isFinite(euros) || euros <= 0) {
-    redirect(`/gyms/${id}/money?error=${encodeURIComponent("Enter a valid, positive credit amount.")}`);
+  if (!Number.isFinite(euros) || euros <= 0 || euros > 10000) {
+    redirect(`/gyms/${id}/money?error=${encodeURIComponent("Enter a valid credit amount between €0.01 and €10,000.")}`);
   }
 
   const cents = Math.round(euros * 100);
@@ -121,8 +126,8 @@ export async function grantAiCreditsAction(id: number, formData: FormData): Prom
   const eurosRaw = String(formData.get("euros") ?? "");
   const euros = parseFloat(eurosRaw);
 
-  if (!Number.isFinite(euros) || euros <= 0) {
-    redirect(`/gyms/${id}/money?aiError=${encodeURIComponent("Enter a valid, positive credit amount.")}`);
+  if (!Number.isFinite(euros) || euros <= 0 || euros > 10000) {
+    redirect(`/gyms/${id}/money?aiError=${encodeURIComponent("Enter a valid credit amount between €0.01 and €10,000.")}`);
   }
 
   const cents = Math.round(euros * 100);
@@ -143,8 +148,8 @@ export async function grantVoiceCreditsAction(id: number, formData: FormData): P
   const eurosRaw = String(formData.get("euros") ?? "");
   const euros = parseFloat(eurosRaw);
 
-  if (!Number.isFinite(euros) || euros <= 0) {
-    redirect(`/gyms/${id}/money?voiceError=${encodeURIComponent("Enter a valid, positive credit amount.")}`);
+  if (!Number.isFinite(euros) || euros <= 0 || euros > 10000) {
+    redirect(`/gyms/${id}/money?voiceError=${encodeURIComponent("Enter a valid credit amount between €0.01 and €10,000.")}`);
   }
 
   const cents = Math.round(euros * 100);
@@ -184,8 +189,8 @@ export async function setVoiceCapAction(id: number, formData: FormData): Promise
   const eurosRaw = String(formData.get("euros") ?? "");
   const euros = parseFloat(eurosRaw);
 
-  if (!Number.isFinite(euros) || euros < 0) {
-    redirect(`/gyms/${id}/money?voiceError=${encodeURIComponent("Enter a valid, non-negative cap.")}`);
+  if (!Number.isFinite(euros) || euros < 0 || euros > 5000) {
+    redirect(`/gyms/${id}/money?voiceError=${encodeURIComponent("Enter a valid cap between €0 and €5,000.")}`);
   }
 
   const r = await tenantAction(id, "voice-cap", { capCents: Math.round(euros * 100) });

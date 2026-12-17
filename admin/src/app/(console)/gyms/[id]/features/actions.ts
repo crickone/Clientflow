@@ -16,7 +16,7 @@ export async function setModuleAction(tenantId: number, key: string, on: boolean
     });
     bust(tenantId);
     revalidatePath(`/gyms/${tenantId}/features`);
-    revalidatePath(`/gyms/${tenantId}`);
+    revalidatePath(`/gyms/${tenantId}`, "layout");
     return { ok: true, note: res.note };
   } catch (err) {
     return { ok: false, error: err instanceof ApiError ? err.message : "That did not work." };

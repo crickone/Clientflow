@@ -40,8 +40,8 @@ export async function PATCH(req: NextRequest, props: Ctx) {
   const { id } = await props.params;
   const g = guardPlatform(req);
   if (g instanceof Response) return g;
-  const tenantId = parseTenantId(id);
-  if (!tenantId) return notFound();
+  const tenantId = id === "0" ? null : parseTenantId(id);
+  if (id !== "0" && !tenantId) return notFound();
   const parsed = z.object({ id: z.number().int().positive(), done: z.boolean() }).safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ ok: false, error: "That request does not make sense." }, { status: 400 });
   if (!taskBelongs(parsed.data.id, tenantId)) return notFound();
@@ -54,8 +54,8 @@ export async function DELETE(req: NextRequest, props: Ctx) {
   const { id } = await props.params;
   const g = guardPlatform(req);
   if (g instanceof Response) return g;
-  const tenantId = parseTenantId(id);
-  if (!tenantId) return notFound();
+  const tenantId = id === "0" ? null : parseTenantId(id);
+  if (id !== "0" && !tenantId) return notFound();
   const taskId = parseId(req.nextUrl.searchParams.get("id"));
   if (!taskId || !taskBelongs(taskId, tenantId)) return notFound();
   deleteTask(taskId);

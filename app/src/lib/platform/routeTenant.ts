@@ -20,8 +20,19 @@ export function noteBelongs(noteId: number, tenantId: number): boolean {
   return Boolean(controlSqlite.prepare("SELECT 1 FROM tenant_notes WHERE id = ? AND tenant_id = ?").get(noteId, tenantId));
 }
 
-export function taskBelongs(taskId: number, tenantId: number): boolean {
+export function taskBelongs(taskId: number, tenantId: number | null): boolean {
+  if (tenantId === null) {
+    return Boolean(controlSqlite.prepare("SELECT 1 FROM platform_tasks WHERE id = ? AND tenant_id IS NULL").get(taskId));
+  }
   return Boolean(controlSqlite.prepare("SELECT 1 FROM platform_tasks WHERE id = ? AND tenant_id = ?").get(taskId, tenantId));
+}
+
+export function invoiceBelongs(invoiceId: number, tenantId: number): boolean {
+  return Boolean(controlSqlite.prepare("SELECT 1 FROM billing_invoices WHERE id = ? AND tenant_id = ?").get(invoiceId, tenantId));
+}
+
+export function creditBelongs(creditId: number, tenantId: number): boolean {
+  return Boolean(controlSqlite.prepare("SELECT 1 FROM billing_credits WHERE id = ? AND tenant_id = ?").get(creditId, tenantId));
 }
 
 /** True when the id is an active member of the platform team. */

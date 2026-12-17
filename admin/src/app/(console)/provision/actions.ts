@@ -1,8 +1,10 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
+
 import { api, ApiError } from "@/lib/api";
-import { bust } from "@/lib/revalidate";
 import type { PlanKey } from "@/lib/plans";
+import { bust } from "@/lib/revalidate";
 
 export interface ProvisionedAdmin {
   email: string;
@@ -28,6 +30,8 @@ export type ProvisionState =
       ok: true;
       tenantId: number;
       name: string;
+      slug: string;
+      venueType: "gym" | "clinic" | "gaa_club";
       admins: ProvisionedAdmin[];
       addMe: boolean;
       plan?: ProvisionedPlanSummary;
@@ -41,11 +45,12 @@ interface ProvisionResponse {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SLUG_RE = /^[a-z0-9-]+$/;
 const VALID_PLANS = new Set<string>(["gaa_club", "coach", "book", "studio", "marketing", "growth", "custom"]);
 
 export async function provisionGym(_prev: ProvisionState, formData: FormData): Promise<ProvisionState> {
   const name = String(formData.get("name") ?? "").trim();
-  const slug = String(formData.get("slug") ?? "").trim();
+  const slug = String(formData.get("slug") ?? "").trim().toLowerCase();
   const venueType = String(formData.get("venueType") ?? "gym");
   const planKey = String(formData.get("planKey") ?? (venueType === "gaa_club" ? "gaa_club" : "growth"));
   const rawPrice = String(formData.get("monthlyPriceEur") ?? "").trim();
@@ -53,8 +58,11 @@ export async function provisionGym(_prev: ProvisionState, formData: FormData): P
   const billingExempt = formData.get("billingExempt") === "on";
   const addMe = formData.get("addMe") === "on";
 
-  if (!name) return { ok: false, error: "Name is required." };
+  if (!name) return { ok: false, error: "Business name is required." };
   if (!slug) return { ok: false, error: "Slug is required." };
+  if (slug.length < 2 || slug.length > 40 || !SLUG_RE.test(slug)) {
+    return { ok: false, error: "Slug must be 2–40 lowercase letters, numbers, or hyphens." };
+  }
   if (venueType !== "gym" && venueType !== "clinic" && venueType !== "gaa_club") {
     return { ok: false, error: "Invalid venue type." };
   }
@@ -112,8 +120,10 @@ export async function provisionGym(_prev: ProvisionState, formData: FormData): P
         addMe,
       },
     });
-    bust();
-    return { ok: true, tenantId: res.tenantId, name, admins: res.admins, addMe, plan: res.plan };
+    bust(res.tenantId);
+    revalidatePath("/gyms");
+    revalidatePath("/");
+    return { ok: true, tenantId: res.tenantId, name, slug, venueType, admins: res.admins, addMe, plan: res.plan };
   } catch (err) {
     return { ok: false, error: err instanceof ApiError ? err.message : "Failed to provision business." };
   }

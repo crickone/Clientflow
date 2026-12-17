@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { guardPlatform } from "@/lib/platform/auth";
+import { recordAudit, requestIp } from "@/lib/platform/audit";
 import { logEvent } from "@/lib/billing/engine";
 import {
   getConnectFeeBps,
@@ -99,5 +100,6 @@ export async function PUT(req: NextRequest) {
   if (parsed.data.voiceTrialMinutes !== undefined) setVoiceTrialMinutes(parsed.data.voiceTrialMinutes);
   if (parsed.data.connectFeeBps !== undefined) setConnectFeeBps(parsed.data.connectFeeBps);
   logEvent(null, "settings_changed", parsed.data, actor);
+  recordAudit({ actorUserId: g.userId, actorEmail: g.email, actorRole: g.role, tenantId: null, action: "settings.update", detail: parsed.data, ip: requestIp(req) });
   return NextResponse.json(currentSettings());
 }

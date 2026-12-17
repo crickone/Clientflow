@@ -18,8 +18,10 @@ export async function moneyAction(tenantId: number, body: MoneyOp): Promise<Mone
   try {
     const res = await api<{ ok: true; note: string }>(`/tenants/${tenantId}/money`, { method: "POST", body });
     bust(tenantId);
+    revalidatePath(`/gyms/${tenantId}`, "layout");
     revalidatePath(`/gyms/${tenantId}/money`);
-    revalidatePath(`/gyms/${tenantId}`);
+    revalidatePath("/gyms");
+    revalidatePath("/");
     return { ok: true, note: res.note };
   } catch (err) {
     return { ok: false, error: err instanceof ApiError ? err.message : "That did not work." };

@@ -27,6 +27,7 @@ export async function integrationAction(
     });
     bust(tenantId);
     revalidatePath(`/gyms/${tenantId}/integrations`);
+    revalidatePath(`/gyms/${tenantId}`, "layout");
     return { ok: true, note: res.note };
   } catch (err) {
     return { ok: false, error: err instanceof ApiError ? err.message : "That did not work." };

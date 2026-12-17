@@ -118,7 +118,7 @@ const requireLocal = createRequire(import.meta.url);
 
     // Flips cleanly on a second call (proves the upsert path, not just
     // insert-when-absent — the realistic case: an admin correcting a
-    // previously-set value, or toggling gym <-> clinic).
+    // previously-set value, or toggling gym <-> clinic <-> gaa_club).
     setTenantVenueType(tid, "gym");
     assert.equal(
       getTenantSummary(tid)!.venueType,
@@ -126,11 +126,18 @@ const requireLocal = createRequire(import.meta.url);
       "setTenantVenueType overwrites an existing value",
     );
 
-    // ── validation: rejects anything outside {gym, clinic} ────────────────
+    setTenantVenueType(tid, "gaa_club");
+    assert.equal(
+      getTenantSummary(tid)!.venueType,
+      "gaa_club",
+      "setTenantVenueType accepts gaa_club and reads back cleanly",
+    );
+
+    // ── validation: rejects anything outside {gym, clinic, gaa_club} ──────
     assert.throws(
       () => setTenantVenueType(tid, "bogus" as unknown as "gym"),
       /Invalid venue type/,
-      "setTenantVenueType rejects a venue type outside {gym,clinic}",
+      "setTenantVenueType rejects a venue type outside {gym,clinic,gaa_club}",
     );
 
     console.log("platform/queries.test.ts: all assertions passed");

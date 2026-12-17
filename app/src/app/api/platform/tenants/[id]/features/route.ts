@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { guardPlatform } from "@/lib/platform/auth";
 import { recordAudit, requestIp } from "@/lib/platform/audit";
+import { parseTenantId } from "@/lib/platform/routeTenant";
 import { MODULE_CATALOG, MODULE_KEYS, isModuleOn, type FeatureFlags } from "@/lib/features";
 import { getFeatureFlagsForTenant, getOwnFeatureFlagsForTenant, getSchedulingModeForTenant, getVenueTypeForTenant, setFeatureFlags } from "@/lib/settings";
 import { runWithTenant } from "@/lib/db/tenant";
@@ -20,8 +21,8 @@ export async function GET(req: NextRequest, props: { params: Promise<{ id: strin
   const params = await props.params;
   const g = guardPlatform(req);
   if (g instanceof Response) return g;
-  const tenantId = Number(params.id);
-  if (!Number.isInteger(tenantId) || tenantId <= 0) {
+  const tenantId = parseTenantId(params.id);
+  if (!tenantId) {
     return NextResponse.json({ error: "Unknown business" }, { status: 404 });
   }
   const flags = getFeatureFlagsForTenant(tenantId);
@@ -42,7 +43,10 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   const params = await props.params;
   const g = guardPlatform(req);
   if (g instanceof Response) return g;
-  const tenantId = Number(params.id);
+  const tenantId = parseTenantId(params.id);
+  if (!tenantId) {
+    return NextResponse.json({ ok: false, error: "Unknown business" }, { status: 404 });
+  }
   const ip = requestIp(req);
 
   let parsed;

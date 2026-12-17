@@ -38,19 +38,20 @@ Card.displayName = "Card";
 
 export function CardLabel({
   children,
+  style,
   ...rest
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       {...rest}
       style={{
-        fontFamily: "var(--font-mono), ui-monospace, monospace",
-        fontSize: 10,
-        fontWeight: 400,
+        fontFamily: "var(--font-body), system-ui, sans-serif",
+        fontSize: 12,
+        fontWeight: 500,
         color: "var(--text-tertiary)",
-        letterSpacing: "0.14em",
-        textTransform: "uppercase",
-        marginBottom: 10,
+        letterSpacing: "-0.005em",
+        marginBottom: 8,
+        ...style,
       }}
     >
       {children}
@@ -60,19 +61,21 @@ export function CardLabel({
 
 export function CardValue({
   children,
+  style,
   ...rest
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       {...rest}
       style={{
-        fontFamily: "var(--font-heading), sans-serif",
-        fontSize: 36,
-        fontWeight: 400,
+        fontFamily: "var(--font-heading), system-ui, sans-serif",
+        fontSize: 30,
+        fontWeight: 600,
+        fontVariantNumeric: "tabular-nums",
         color: "var(--text-primary)",
-        lineHeight: 1,
-        textTransform: "uppercase",
-        letterSpacing: 0,
+        lineHeight: 1.05,
+        letterSpacing: "-0.025em",
+        ...style,
       }}
     >
       {children}

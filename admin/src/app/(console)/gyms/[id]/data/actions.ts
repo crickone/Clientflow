@@ -23,6 +23,7 @@ export async function dataAction(tenantId: number, body: DataOp): Promise<DataAc
     });
     bust(tenantId);
     revalidatePath(`/gyms/${tenantId}/data`);
+    revalidatePath(`/gyms/${tenantId}`, "layout");
     return { ok: true, note: res.note, data: res.data };
   } catch (err) {
     return { ok: false, error: err instanceof ApiError ? err.message : "That did not work." };

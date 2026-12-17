@@ -9,22 +9,15 @@ import { StatusChip } from "@/components/StatusChip";
 import { OpenBusinessButton } from "@/components/OpenBusinessButton";
 import { TenantTabs } from "@/components/TenantTabs";
 import { Properties } from "@/components/business/Properties";
+import { venueLabel, venueMemberNoun } from "@/components/business/formatters";
 import { stageLabel } from "@/lib/labels";
 import type { StaffResponse, TenantDetail } from "@/lib/types";
 import { openTenant } from "./actions";
 
 /**
  * The tenant hub: one header and one set of tabs around every view of a
- * business.
- *
- * Before this, everything lived on a single 668-line page that grew a new
- * section each time the console learned to do something. Tabs are real
- * routes rather than client-side state, so each one fetches only what it
- * shows, a link into a tab works, and a new tab is a new folder rather than
- * another thousand lines here.
- *
- * Tabs appear as their slices land. The four in TENANT_TABS are what exists;
- * People, Integrations, Features, Data and Health arrive with theirs.
+ * business. Tabs are real routes so each fetches only what it shows and links
+ * directly to a tab work.
  */
 export default async function TenantLayout(
   props: {
@@ -33,12 +26,11 @@ export default async function TenantLayout(
   }
 ) {
   const params = await props.params;
-
-  const {
-    children
-  } = props;
+  const { children } = props;
 
   const id = Number(params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) notFound();
+
   const me = await requireAdminSession();
 
   let data: TenantDetail;
@@ -48,14 +40,20 @@ export default async function TenantLayout(
     if (err instanceof ApiError && err.status === 404) notFound();
     throw err;
   }
-  const staff = await soft(api<StaffResponse>("/staff", { revalidate: 30, tags: ["fleet"] }), { staff: [] } as unknown as StaffResponse, "staff");
-  const { tenant, usage, meta } = data;
+  const staff = await soft(
+    api<StaffResponse>("/staff", { revalidate: 30, tags: ["fleet"] }),
+    { staff: [] } as unknown as StaffResponse,
+    "staff",
+  );
+  const { tenant, usage, meta, lifecycle } = data;
   const billing = tenant.billing;
+  const effectiveStage = meta ? (meta.stage ?? meta.stageAuto) : null;
+  const isArchived = Boolean(lifecycle?.archivedAt);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-        <Link href="/gyms" className="back-link">
+      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+        <Link href="/gyms" className="back-link" style={{ alignSelf: "flex-start" }}>
           <ArrowLeft size={14} strokeWidth={1.75} aria-hidden />
           All businesses
         </Link>
@@ -65,24 +63,26 @@ export default async function TenantLayout(
             {tenant.name.trim().charAt(0).toUpperCase() || "?"}
           </div>
           <div style={{ flex: "1 1 320px", minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <h1 className="page-title">{tenant.name}</h1>
-              <StatusChip status={billing?.status ?? null} exempt={billing?.billingExempt} stage={meta ? (meta.stage ?? meta.stageAuto) : null} />
-              {meta && <span className="chip">{stageLabel(meta.stage ?? meta.stageAuto)}</span>}
-              {!tenant.isActive && (
-                <span className="chip suspended">inactive</span>
+              <StatusChip status={billing?.status ?? null} exempt={billing?.billingExempt} stage={effectiveStage} />
+              {effectiveStage && effectiveStage !== "internal" && (
+                <span className="chip">{stageLabel(effectiveStage)}</span>
               )}
+              {isArchived && <span className="chip past_due">Archived</span>}
+              {!tenant.isActive && !isArchived && <span className="chip suspended">Inactive</span>}
             </div>
             <div className="biz-meta">
               <span className="mono">{tenant.slug}</span>
-              <span className="sep">/</span>
-              <span style={{ textTransform: tenant.venueType === "gaa_club" ? "none" : "capitalize" }}>{tenant.venueType === "gaa_club" ? "GAA Club" : (tenant.venueType ?? "Venue not set")}</span>
-              <span className="sep">/</span>
+              <span className="sep" aria-hidden>·</span>
+              <span>{venueLabel(tenant.venueType)}</span>
+              <span className="sep" aria-hidden>·</span>
               <span>
-                {usage.clients} {usage.clients === 1 ? "member" : "members"}, {usage.staff} staff
+                {usage.clients.toLocaleString("en-IE")} {venueMemberNoun(tenant.venueType, usage.clients)},{" "}
+                {usage.staff.toLocaleString("en-IE")} staff
               </span>
-              <span className="sep">/</span>
-              <span>You are signed in as {me.role}</span>
+              <span className="sep" aria-hidden>·</span>
+              <span>Signed in as {me.role}</span>
             </div>
           </div>
           <OpenBusinessButton

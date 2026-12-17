@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { guardPlatform } from "@/lib/platform/auth";
+import { recordAudit, requestIp } from "@/lib/platform/audit";
 import { createTenant, provisionTenantAdmins } from "@/lib/tenants";
 import { grantAdminMembership } from "@/lib/platform/access";
 import { logEvent } from "@/lib/billing/engine";
@@ -117,6 +118,24 @@ export async function POST(req: NextRequest) {
       },
       actor,
     );
+    recordAudit({
+      actorUserId: g.userId,
+      actorEmail: g.email,
+      actorRole: g.role,
+      tenantId: tenant.id,
+      action: "tenant.provision",
+      detail: {
+        slug: p.slug,
+        venueType: p.venueType,
+        planKey: appliedPlan.planKey,
+        monthlyPriceCents: appliedPlan.monthlyPriceCents,
+        aiAllowanceCents: appliedPlan.aiAllowanceCents,
+        billingExempt: appliedPlan.billingExempt,
+        admins: results.length,
+        addMe: !!p.addMe,
+      },
+      ip: requestIp(req),
+    });
 
     const appUrl = process.env.APP_URL ?? "https://app.adonisagent.ie";
     const loginUrl = `${appUrl.replace(/\/$/, "")}/login`;

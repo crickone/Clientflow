@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OctagonAlert } from "lucide-react";
 
 import { api } from "@/lib/api";
 import type { FleetResponse } from "@/lib/types";
@@ -21,8 +22,11 @@ export async function SwitchesBanner() {
   const things = stopped.map((l, i) => (i === 0 || /^[A-Z]{2}/.test(l) ? l : l.charAt(0).toLowerCase() + l.slice(1))).join(" and ");
   return (
     <div className="switch-banner" role="status">
-      <span>
-        {things} {stopped.length === 1 ? "is" : "are"} stopped for every business.
+      <span className="switch-banner-left">
+        <OctagonAlert size={15} strokeWidth={2} aria-hidden />
+        <span>
+          {things} {stopped.length === 1 ? "is" : "are"} stopped for every business.
+        </span>
       </span>
       <Link href="/switches">Open platform switches</Link>
     </div>

@@ -3,7 +3,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Building2 } from "lucide-react";
 
 import { ACTIVITY_SORT_KEYS, bookingsDelta, sortActivity, type ActivitySortKey, type ActivityView } from "@/lib/activitySort";
 import { fmtCents } from "@/lib/format";
@@ -27,7 +27,7 @@ const COLUMNS: { key: ActivitySortKey; label: string; right?: boolean; hint?: st
   { key: "problems", label: "Open problems", right: true },
 ];
 
-const DASH = "-";
+const DASH = "—";
 const num = (n: number | null) => (n === null ? DASH : String(n));
 const eur = (c: number | null) => (c === null ? DASH : fmtCents(c));
 
@@ -62,46 +62,76 @@ function ActivityTableInner({ views, now }: { views: ActivityView[]; now: number
       sortKey === key
         ? { ...state, sort: key, dir: state.dir === "asc" ? ("desc" as const) : ("asc" as const) }
         : { ...state, sort: key, dir: key === "name" ? ("asc" as const) : ("desc" as const) };
-    router.replace(`${pathname}?${writeTableState(params, { ...next, page: 1 }).toString()}`, { scroll: false });
+    const qs = writeTableState(params, { ...next, page: 1 }).toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }
 
-  if (sorted.length === 0) return <p className="dt-empty">No businesses yet.</p>;
+  if (sorted.length === 0) {
+    return (
+      <div className="empty-state">
+        <span className="empty-state-icon" aria-hidden>
+          <Building2 size={18} strokeWidth={1.75} />
+        </span>
+        <p className="empty-state-title">No businesses yet</p>
+        <p className="empty-state-desc">Provision your first business to start tracking weekly activity here.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="tbl-scroll">
       <table className="tbl activity-tbl">
         <thead>
           <tr>
-            {COLUMNS.map((c) => (
-              <th key={c.key} style={c.right ? { textAlign: "right" } : undefined} title={c.hint}>
-                <button
-                  type="button"
-                  className="dt-sort"
-                  onClick={() => toggle(c.key)}
-                  aria-sort={sortKey === c.key ? (state.dir === "asc" ? "ascending" : "descending") : "none"}
+            {COLUMNS.map((c) => {
+              const isSorted = sortKey === c.key;
+              return (
+                <th
+                  key={c.key}
+                  style={c.right ? { textAlign: "right" } : undefined}
+                  title={c.hint}
+                  aria-sort={isSorted ? (state.dir === "asc" ? "ascending" : "descending") : "none"}
                 >
-                  {c.label}
-                  {sortKey === c.key && (state.dir === "asc" ? <ArrowUp size={11} aria-hidden /> : <ArrowDown size={11} aria-hidden />)}
-                </button>
-              </th>
-            ))}
+                  <button
+                    type="button"
+                    className={isSorted ? "dt-sort is-sorted" : "dt-sort"}
+                    onClick={() => toggle(c.key)}
+                  >
+                    {c.label}
+                    {isSorted ? (
+                      state.dir === "asc" ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />
+                    ) : (
+                      <ArrowUpDown size={11} className="dt-sort-idle" aria-hidden />
+                    )}
+                  </button>
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
           {sorted.map(({ row, problems, worst }) => {
             const delta = bookingsDelta(row);
+            const setupPct = row.setup && row.setup.total > 0 ? Math.round((row.setup.done / row.setup.total) * 100) : 0;
             return (
               <tr key={row.tenantId}>
                 <td>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-                    <span className="biz-mark" aria-hidden style={{ width: 28, height: 28, borderRadius: 8, fontSize: 13 }}>
+                    <span className="biz-mark" aria-hidden style={{ width: 28, height: 28, borderRadius: 8, fontSize: 11.5 }}>
                       {row.name.trim().slice(0, 2).toUpperCase() || "?"}
                     </span>
                     <Link href={`/gyms/${row.tenantId}`} style={{ fontWeight: 600 }}>{row.name}</Link>
                   </span>
                 </td>
-                <td className="activity-num">{row.setup ? `${row.setup.done} / ${row.setup.total}` : DASH}</td>
-                <td className="activity-num">{relTime(row.lastLoginAt, now)}</td>
+                <td className="activity-num">
+                  {row.setup ? (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                      <span className="bar" style={{ width: 44 }}><i style={{ width: `${setupPct}%` }} /></span>
+                      <span style={{ color: "var(--text-secondary)" }}>{row.setup.done}/{row.setup.total}</span>
+                    </span>
+                  ) : DASH}
+                </td>
+                <td className="activity-num" style={{ color: "var(--text-secondary)" }}>{relTime(row.lastLoginAt, now)}</td>
                 <td className="activity-num" style={{ textAlign: "right" }}>{num(row.membersActive7d)}</td>
                 <td className="activity-num" style={{ textAlign: "right" }}>
                   {num(row.bookings7d)}
@@ -114,15 +144,20 @@ function ActivityTableInner({ views, now }: { views: ActivityView[]; now: number
                 <td className="activity-num" style={{ textAlign: "right" }}>{num(row.leads7d)}</td>
                 <td className="activity-num" style={{ textAlign: "right" }}>{eur(row.salesCents7d)}</td>
                 <td className="activity-num" style={{ textAlign: "right" }}>{eur(row.aiCentsThisMonth)}</td>
-                <td
-                  className="activity-num"
-                  style={{
-                    textAlign: "right",
-                    fontWeight: problems !== null && problems > 0 ? 600 : 400,
-                    color: !problems ? "var(--text-tertiary)" : worst === "bad" ? "var(--red)" : "var(--amber)",
-                  }}
-                >
-                  {num(problems)}
+                <td className="activity-num" style={{ textAlign: "right" }}>
+                  {problems !== null && problems > 0 ? (
+                    <Link
+                      href={`/gyms/${row.tenantId}/health`}
+                      style={{
+                        fontWeight: 600,
+                        color: worst === "bad" ? "var(--danger)" : "var(--warning)",
+                      }}
+                    >
+                      {problems}
+                    </Link>
+                  ) : (
+                    <span style={{ color: "var(--text-tertiary)" }}>{num(problems)}</span>
+                  )}
                 </td>
               </tr>
             );

@@ -15,6 +15,7 @@ export async function healthAction(tenantId: number, body: HealthOp): Promise<He
     const res = await api<{ ok: true; note: string }>(`/tenants/${tenantId}/health`, { method: "POST", body });
     bust(tenantId);
     revalidatePath(`/gyms/${tenantId}/health`);
+    revalidatePath(`/gyms/${tenantId}`, "layout");
     revalidatePath("/health");
     return { ok: true, note: res.note };
   } catch (err) {

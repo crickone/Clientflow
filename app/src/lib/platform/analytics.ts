@@ -256,17 +256,19 @@ function platformBilling(months: string[]) {
     cancelled: "cancelled",
   };
   const billingRows = controlSqlite
-    .prepare("SELECT status, billing_exempt FROM tenant_billing")
-    .all() as Array<{ status: string; billing_exempt: number }>;
+    .prepare("SELECT status, billing_exempt, price_override_cents FROM tenant_billing")
+    .all() as Array<{ status: string; billing_exempt: number; price_override_cents: number | null }>;
+  let mrrCents = 0;
   for (const r of billingRows) {
     const key = statusField[r.status];
     if (key) gyms[key]++;
     if (r.billing_exempt) gyms.exempt++;
-    else if (r.status === "active" || r.status === "past_due") gyms.paying++;
+    else if (r.status === "active" || r.status === "past_due") {
+      gyms.paying++;
+      mrrCents += typeof r.price_override_cents === "number" && r.price_override_cents >= 0 ? r.price_override_cents : monthlyPrice;
+    }
   }
   gyms.total = (controlSqlite.prepare("SELECT COUNT(*) c FROM tenants").get() as { c: number }).c;
-
-  const mrrCents = gyms.paying * monthlyPrice;
 
   // Collected by month: PAID invoices, bucketed by the Dublin month they were
   // paid in (falling back to the period month if paid_at is unset). Zero-filled.

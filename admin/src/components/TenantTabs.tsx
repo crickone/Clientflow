@@ -5,12 +5,6 @@ import { usePathname } from "next/navigation";
 
 import { cn } from "@/lib/cn";
 
-/**
- * The tenant hub's tabs.
- *
- * Eight of the scope's nine tabs. Usage and limits is the one still to
- * come; its numbers live on Money and Health today.
- */
 const TABS = [
   { slug: "", label: "Overview" },
   { slug: "people", label: "People" },
@@ -30,16 +24,18 @@ export function TenantTabs({ tenantId }: { tenantId: number }) {
     <nav
       aria-label="Business sections"
       className="tenant-tabs"
+      style={{ flexWrap: "nowrap", overflowX: "auto", scrollbarWidth: "none" }}
     >
       {TABS.map((tab) => {
         const href = tab.slug ? `${base}/${tab.slug}` : base;
-        const active = tab.slug ? pathname.startsWith(href) : pathname === base;
+        const active = tab.slug ? pathname === href || pathname.startsWith(`${href}/`) : pathname === base;
         return (
           <Link
             key={tab.slug || "overview"}
             href={href}
             aria-current={active ? "page" : undefined}
             className={cn("tenant-tab", active && "tenant-tab--active")}
+            style={{ whiteSpace: "nowrap", flex: "0 0 auto" }}
           >
             {tab.label}
           </Link>

@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Loader2 } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { notify } from "@/lib/toast";
@@ -99,8 +100,9 @@ export function ConfirmButton({
         className={className ?? cn("btn", danger ? "btn--destructive" : "btn--secondary", "btn--sm")}
         onClick={onClick}
         disabled={pending}
-        style={pending ? { opacity: 0.6, cursor: "wait" } : undefined}
+        style={pending ? { opacity: 0.7, cursor: "wait" } : undefined}
       >
+        {pending && <Loader2 className="spin" size={13} aria-hidden />}
         {pending ? "Working…" : label}
       </button>
       {error && (

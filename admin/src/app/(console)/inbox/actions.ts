@@ -21,3 +21,34 @@ export async function alertAction(body: AlertOpBody): Promise<{ ok: true } | { o
     return { ok: false, error: err instanceof ApiError ? err.message : "That did not work." };
   }
 }
+
+export async function inboxTaskDoneAction(
+  id: number,
+  done: boolean,
+  tenantId?: number | null,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await api("/tasks", { method: "PATCH", body: { id, done } });
+    if (tenantId) bust(tenantId);
+    revalidatePath("/inbox");
+    if (tenantId) revalidatePath(`/gyms/${tenantId}`);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof ApiError ? err.message : "Could not update task." };
+  }
+}
+
+export async function inboxTaskDeleteAction(
+  id: number,
+  tenantId?: number | null,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await api(`/tasks?id=${id}`, { method: "DELETE" });
+    if (tenantId) bust(tenantId);
+    revalidatePath("/inbox");
+    if (tenantId) revalidatePath(`/gyms/${tenantId}`);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof ApiError ? err.message : "Could not delete task." };
+  }
+}

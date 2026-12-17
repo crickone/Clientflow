@@ -10,6 +10,8 @@ export const dynamic = "force-dynamic";
 export default async function TenantHealthPage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   const id = Number(params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) notFound();
+
   let data: TenantHealth;
   try {
     data = await api<TenantHealth>(`/tenants/${id}/health?history=30`);

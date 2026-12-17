@@ -1,19 +1,24 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useFormStatus } from "react-dom";
 
-import { fmtCents } from "@/lib/format";
+import { Button } from "@/components/ui/Button";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { fmtCents } from "@/lib/format";
+
+function GrantSubmitButton() {
+  const { pending } = useFormStatus();
+  return (
+    <Button variant="primary" size="sm" type="submit" loading={pending}>
+      Grant
+    </Button>
+  );
+}
 
 /**
- * The console's one free-numeric-input tenant action — every other action on
- * the gym-detail page is a `ConfirmButton` bound to fixed, pre-set params
- * (see gyms/[id]/page.tsx). ConfirmButton doesn't fit here: it expects a
- * zero-arg action, but the grant amount comes from live user input, not a
- * bound param. A grant has no "un-grant" from here, so this guards the
- * native form submission with a dialog that echoes back the parsed
- * €-amount — cheap insurance against a double-click or a fat-fingered digit
- * (e.g. 500 instead of 50).
+ * Guarded numeric credit grant form wrapping a FormData server action.
+ * Validates the euro amount and confirms with the operator before submitting.
  */
 export function GrantCreditsForm({
   action,
@@ -25,8 +30,8 @@ export function GrantCreditsForm({
   noun?: string;
 }) {
   const [euros, setEuros] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const ask = useConfirm();
-  // Set once the dialog has said yes, so the resubmit below goes straight through.
   const confirmed = useRef(false);
 
   return (
@@ -38,9 +43,14 @@ export function GrantCreditsForm({
           return;
         }
         e.preventDefault();
+        setError(null);
         const form = e.currentTarget;
         const amount = parseFloat(euros);
-        const label = Number.isFinite(amount) && amount > 0 ? fmtCents(Math.round(amount * 100)) : "this amount";
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000) {
+          setError("Enter an amount between €0.01 and €10,000.");
+          return;
+        }
+        const label = fmtCents(Math.round(amount * 100));
         const r = await ask({
           title: `Grant ${label} in ${noun}`,
           body: "This cannot be undone from here.",
@@ -50,27 +60,35 @@ export function GrantCreditsForm({
         confirmed.current = true;
         form.requestSubmit();
       }}
-      style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}
+      style={{ display: "flex", flexDirection: "column", gap: 6 }}
     >
-      <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Grant {noun} (EUR)</span>
-        <input
-          className="input"
-          type="number"
-          step="0.01"
-          min="0.01"
-          max="10000"
-          name="euros"
-          placeholder="50.00"
-          required
-          value={euros}
-          onChange={(e) => setEuros(e.target.value)}
-          style={{ width: 140 }}
-        />
-      </label>
-      <button className="btn btn--primary btn--sm" type="submit">
-        Grant
-      </button>
+      <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Grant {noun} (EUR)</span>
+          <input
+            className="input"
+            type="number"
+            step="0.01"
+            min="0.01"
+            max="10000"
+            name="euros"
+            placeholder="50.00"
+            required
+            value={euros}
+            onChange={(e) => {
+              setEuros(e.target.value);
+              if (error) setError(null);
+            }}
+            style={{ width: 140 }}
+          />
+        </label>
+        <GrantSubmitButton />
+      </div>
+      {error && (
+        <span role="alert" style={{ color: "var(--red)", fontSize: 12.5 }}>
+          {error}
+        </span>
+      )}
     </form>
   );
 }

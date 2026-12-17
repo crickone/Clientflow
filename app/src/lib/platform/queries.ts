@@ -157,14 +157,16 @@ export function overview() {
     suspended: 0,
     cancelled: 0,
   };
+  const defaultPrice = getMonthlyPriceCents();
+  let mrrCents = 0;
   for (const r of controlSqlite
-    .prepare(
-      "SELECT status, COUNT(*) c FROM tenant_billing WHERE billing_exempt = 0 GROUP BY status",
-    )
-    .all() as Array<{ status: string; c: number }>) {
-    counts[r.status] = r.c;
+    .prepare("SELECT status, price_override_cents FROM tenant_billing WHERE billing_exempt = 0")
+    .all() as Array<{ status: string; price_override_cents: number | null }>) {
+    if (r.status in counts) counts[r.status]++;
+    if (r.status === "active" || r.status === "past_due") {
+      mrrCents += typeof r.price_override_cents === "number" && r.price_override_cents >= 0 ? r.price_override_cents : defaultPrice;
+    }
   }
-  const mrrCents = (counts.active + counts.past_due) * getMonthlyPriceCents();
   const attention = listTenantSummaries().filter(
     (t) =>
       t.billing &&

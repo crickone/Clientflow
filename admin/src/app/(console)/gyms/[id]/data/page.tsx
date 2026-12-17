@@ -9,8 +9,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * The Data tab. The person search is a query parameter rather than client
- * state so a support conversation can link straight to "this is who I
- * found" — and so the search survives a refresh after a deletion.
+ * state so a support conversation can link straight to a match and the search
+ * survives a refresh after a deletion.
  */
 export default async function TenantDataPage(
   props: {
@@ -21,8 +21,10 @@ export default async function TenantDataPage(
   const searchParams = await props.searchParams;
   const params = await props.params;
   const id = Number(params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) notFound();
+
   const me = await requireAdminSession();
-  const q = searchParams.q ?? "";
+  const q = (searchParams.q ?? "").trim();
   let data: TenantData;
   try {
     data = await api<TenantData>(`/tenants/${id}/data${q ? `?q=${encodeURIComponent(q)}` : ""}`);

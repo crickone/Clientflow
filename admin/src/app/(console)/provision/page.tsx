@@ -1,13 +1,16 @@
 /// <reference types="react-dom/canary" />
 "use client";
 
-import { useRef, useState, type CSSProperties } from "react";
+import Link from "next/link";
+import { useActionState, useRef, useState, type CSSProperties } from "react";
 import { useFormStatus } from "react-dom";
-import { useActionState } from "react";
+import { Check, Copy, Plus, X } from "lucide-react";
 
 import { OpenBusinessButton } from "@/components/OpenBusinessButton";
+import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { defaultPlanForVenue, PLAN_OPTIONS, type PlanKey } from "@/lib/plans";
+import { notify } from "@/lib/toast";
 import { openTenant } from "../gyms/[id]/actions";
 import { provisionGym, type ProvisionState } from "./actions";
 
@@ -18,20 +21,23 @@ function sanitizeSlug(input: string): string {
     .toLowerCase()
     .trim()
     .replace(/\s+/g, "-")
-    .replace(/[^a-z0-9-]/g, "");
+    .replace(/[^a-z0-9-]/g, "")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40);
 }
 
 function SubmitButton() {
   const { pending } = useFormStatus();
   return (
-    <button className="btn btn--primary btn--md" type="submit" disabled={pending}>
-      {pending ? "Creating…" : "Create business"}
-    </button>
+    <Button variant="primary" size="md" type="submit" loading={pending}>
+      {pending ? "Creating business…" : "Create business"}
+    </Button>
   );
 }
 
-const label: CSSProperties = { display: "flex", flexDirection: "column", gap: 6 };
-const labelText: CSSProperties = { fontSize: 12.5, color: "var(--muted)" };
+const labelStyle: CSSProperties = { display: "flex", flexDirection: "column", gap: 6 };
+const labelText: CSSProperties = { fontSize: 12.5, color: "var(--text-secondary)", fontWeight: 500 };
 
 interface AdminRow {
   key: number;
@@ -40,6 +46,38 @@ interface AdminRow {
 }
 
 type VenueChoice = "gym" | "clinic" | "gaa_club";
+
+const VENUE_CHOICES: Array<{ value: VenueChoice; label: string; blurb: string }> = [
+  { value: "gym", label: "Gym", blurb: "Members, classes, timetables & coaching" },
+  { value: "clinic", label: "Clinic", blurb: "Clients, appointments, vouchers & care" },
+  { value: "gaa_club", label: "GAA Club", blurb: "Players, squads, fixtures & 1–15 team sheets" },
+];
+
+function venueLabel(v: VenueChoice): string {
+  return VENUE_CHOICES.find((c) => c.value === v)?.label ?? v;
+}
+
+function CopyButton({ text, label = "Copy", done = "Copied" }: { text: string; label?: string; done?: string }) {
+  const [copied, setCopied] = useState(false);
+
+  async function onCopy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      notify.ok(done);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      notify.fail("Could not copy to clipboard");
+    }
+  }
+
+  return (
+    <Button type="button" variant="secondary" size="sm" onClick={onCopy}>
+      {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+      {copied ? "Copied" : label}
+    </Button>
+  );
+}
 
 export default function ProvisionPage() {
   const [state, formAction] = useActionState(provisionGym, initialState);
@@ -55,6 +93,11 @@ export default function ProvisionPage() {
   const nextRowKey = useRef(1);
   const [admins, setAdmins] = useState<AdminRow[]>([{ key: 0, email: "", name: "" }]);
   const [addMe, setAddMe] = useState(true);
+
+  const selectedPreset = PLAN_OPTIONS.find((p) => p.key === planKey);
+  const isCustomised =
+    selectedPreset != null &&
+    (monthlyPriceEur !== String(selectedPreset.monthlyEur) || aiAllowanceEur !== String(selectedPreset.aiCreditsEur));
 
   function selectVenue(next: VenueChoice) {
     setVenueType(next);
@@ -84,37 +127,71 @@ export default function ProvisionPage() {
   }
 
   if (state.ok) {
+    const newAdmins = state.admins.filter((a) => a.tempPassword);
+    const handoverText = newAdmins
+      .map(
+        (a) =>
+          `${state.name} — Sign-in details\nURL: https://app.adonisagent.ie/login\nEmail: ${a.email}\nTemporary password: ${a.tempPassword}`,
+      )
+      .join("\n\n");
+
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 640 }}>
-        <PageHeader eyebrow="Operate" title="Provision business" sub="Create a business, its database and its first admin logins." />
-        <div className="glass" style={{ padding: 24, display: "flex", flexDirection: "column", gap: 16 }}>
-          <div style={{ fontSize: 16, fontWeight: 600, color: "var(--green)" }}>✓ {state.name} is live</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 680 }}>
+        <PageHeader
+          title="Business provisioned"
+          sub="The tenant database, plan settings, and initial admin logins are live."
+        />
+        <div
+          className="card"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 18,
+            borderColor: "color-mix(in srgb, var(--success) 35%, transparent)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span className="chip active">Live</span>
+              <strong style={{ fontSize: 16, color: "var(--text-primary)" }}>{state.name}</strong>
+            </div>
+            <span style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 12, color: "var(--text-tertiary)" }}>
+              {state.slug} · {venueLabel(state.venueType)}
+            </span>
+          </div>
 
           {state.plan && (
             <div
               style={{
                 border: "1px solid var(--hairline)",
                 borderRadius: "var(--radius)",
-                padding: "10px 14px",
+                padding: "12px 14px",
                 background: "var(--surface-2)",
                 fontSize: 13,
                 display: "flex",
                 justifyContent: "space-between",
+                alignItems: "center",
                 flexWrap: "wrap",
                 gap: 8,
               }}
             >
               <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>{state.plan.planName}</span>
-              <span style={{ color: "var(--text-secondary)" }}>
+              <span style={{ color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>
                 {state.plan.billingExempt
-                  ? "Free pilot (billing exempt)"
+                  ? "Billing exempt (free pilot)"
                   : `€${(state.plan.monthlyPriceCents / 100).toFixed(0)}/mo ex-VAT`}{" "}
-                · €{(state.plan.aiAllowanceCents / 100).toFixed(0)}/mo included AI credits
+                · €{(state.plan.aiAllowanceCents / 100).toFixed(0)}/mo AI credits
               </span>
             </div>
           )}
 
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-primary)" }}>Admin logins</span>
+              {newAdmins.length > 0 && (
+                <CopyButton text={handoverText} label="Copy sign-in details" done="Sign-in details copied" />
+              )}
+            </div>
             {state.admins.map((a) => (
               <div
                 key={a.email}
@@ -122,40 +199,38 @@ export default function ProvisionPage() {
                   border: "1px solid var(--hairline)",
                   borderRadius: "var(--radius)",
                   padding: "12px 14px",
+                  background: "var(--surface-2)",
                   display: "flex",
                   flexDirection: "column",
                   gap: 8,
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, flexWrap: "wrap" }}>
-                  <span style={{ color: "var(--text-primary)" }}>{a.email}</span>
-                  {a.owner && (
-                    <span className="chip" style={{ backgroundColor: "var(--surface-2)", color: "var(--text-tertiary)" }}>
-                      Owner
-                    </span>
-                  )}
+                  <span style={{ color: "var(--text-primary)", fontWeight: 500 }}>{a.email}</span>
+                  {a.owner && <span className="chip pending_payment">Owner</span>}
                 </div>
                 {a.tempPassword ? (
-                  <div>
-                    <div className="mono-label" style={{ marginBottom: 4 }}>
-                      Temporary password
-                    </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <code
                       style={{
-                        display: "block",
-                        background: "var(--surface-2)",
+                        flex: "1 1 200px",
+                        background: "var(--surface-1)",
                         border: "1px solid var(--hairline)",
-                        borderRadius: "var(--radius)",
-                        padding: "8px 10px",
+                        borderRadius: "var(--radius-sm)",
+                        padding: "7px 10px",
                         fontSize: 13,
+                        fontFamily: "var(--font-mono), ui-monospace, monospace",
                         userSelect: "all",
                       }}
                     >
                       {a.tempPassword}
                     </code>
+                    <CopyButton text={a.tempPassword} label="Copy password" done="Temporary password copied" />
                   </div>
                 ) : (
-                  <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Uses their existing login.</div>
+                  <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+                    Existing AdonisAgent account — no password changed.
+                  </div>
                 )}
               </div>
             ))}
@@ -163,26 +238,26 @@ export default function ProvisionPage() {
 
           {state.addMe && (
             <p style={{ margin: 0, fontSize: 12.5, color: "var(--text-secondary)" }}>
-              You&apos;ve also been added as an admin — use &quot;Open business&quot; below to jump straight in.
+              You were also granted admin access — use &ldquo;Open business&rdquo; below to jump straight in.
             </p>
           )}
 
-          <p style={{ margin: 0, fontSize: 12.5, color: "var(--text-secondary)" }}>
+          <p style={{ margin: 0, fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
             {state.plan?.billingExempt
               ? "Billing is exempt for this pilot account — admins can jump straight in without a payment screen."
-              : "New admins will be asked to set their own password on first sign-in, then taken to the payment screen."}
+              : "New admins are prompted to set their own password on first sign-in, then taken to billing setup."}
           </p>
 
-          <div style={{ display: "flex", gap: 10, marginTop: 6, flexWrap: "wrap" }}>
-            <a className="btn btn--primary btn--md" href={`/gyms/${state.tenantId}`}>
+          <div style={{ display: "flex", gap: 10, paddingTop: 6, borderTop: "1px solid var(--grid)", flexWrap: "wrap" }}>
+            <Link className="btn btn--primary btn--md" href={`/gyms/${state.tenantId}`}>
               View business
-            </a>
+            </Link>
             <OpenBusinessButton
               action={openTenant.bind(null, state.tenantId)}
               label="Open business"
               className="btn btn--secondary btn--md"
             />
-            <a className="btn btn--secondary btn--md" href="/provision">
+            <a className="btn btn--ghost btn--md" href="/provision">
               Provision another
             </a>
           </div>
@@ -192,78 +267,121 @@ export default function ProvisionPage() {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 740 }}>
-      <PageHeader eyebrow="Operate" title="Provision business" sub="Create a business, pick its plan & AI credits, and set up its first admin logins." />
-      <form action={formAction} className="glass" style={{ padding: 24, display: "flex", flexDirection: "column", gap: 18 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
-          <label style={label}>
-            <span style={labelText}>Name</span>
-            <input
-              className="input"
-              name="name"
-              required
-              onBlur={(e) => {
-                if (!slugTouched.current) setSlug(sanitizeSlug(e.target.value));
-              }}
-            />
-          </label>
+    <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 800 }}>
+      <PageHeader
+        title="Provision business"
+        sub="Create a tenant database, assign its venue type and plan, and set up its first admin logins."
+      />
 
-          <label style={label}>
-            <span style={labelText}>Slug</span>
-            <input
-              className="input"
-              name="slug"
-              required
-              value={slug}
-              onChange={(e) => {
-                slugTouched.current = true;
-                setSlug(e.target.value);
-              }}
-            />
-          </label>
-        </div>
+      <form action={formAction} className="card" style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+        {/* Identity */}
+        <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <h2 className="card-title" style={{ margin: 0 }}>Business details</h2>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
+            <label style={labelStyle}>
+              <span style={labelText}>Business name</span>
+              <input
+                className="input"
+                name="name"
+                placeholder="e.g. Na Fianna GAA Club"
+                required
+                onBlur={(e) => {
+                  if (!slugTouched.current) setSlug(sanitizeSlug(e.target.value));
+                }}
+              />
+            </label>
 
-        <fieldset style={{ border: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-          <legend style={{ ...labelText, padding: 0, marginBottom: 4 }}>Venue type</legend>
-          <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-            {(
-              [
-                { value: "gym", label: "Gym" },
-                { value: "clinic", label: "Clinic" },
-                { value: "gaa_club", label: "GAA Club" },
-              ] as const
-            ).map((opt) => (
-              <label key={opt.value} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13.5, cursor: "pointer" }}>
-                <input
-                  type="radio"
-                  name="venueType"
-                  value={opt.value}
-                  checked={venueType === opt.value}
-                  onChange={() => selectVenue(opt.value)}
-                />
-                {opt.label}
-              </label>
-            ))}
+            <label style={labelStyle}>
+              <span style={labelText}>Slug</span>
+              <input
+                className="input"
+                name="slug"
+                placeholder="e.g. na-fianna-gaa"
+                required
+                pattern="[a-z0-9-]{2,40}"
+                title="2–40 lowercase letters, numbers, or hyphens"
+                value={slug}
+                onChange={(e) => {
+                  slugTouched.current = true;
+                  setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""));
+                }}
+              />
+              <span style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+                Lowercase letters, numbers, and hyphens (2–40 chars).
+              </span>
+            </label>
           </div>
-        </fieldset>
 
-        {/* Plan selector */}
-        <fieldset style={{ border: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 10 }}>
-          <legend style={{ ...labelText, padding: 0, marginBottom: 2 }}>Plan & included AI credits</legend>
+          <fieldset style={{ border: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+            <legend style={{ ...labelText, padding: 0, marginBottom: 4 }}>Venue type</legend>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+              {VENUE_CHOICES.map((opt) => {
+                const active = venueType === opt.value;
+                return (
+                  <label
+                    key={opt.value}
+                    style={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: 10,
+                      padding: "12px 14px",
+                      borderRadius: "var(--radius)",
+                      border: active ? "1.5px solid var(--accent)" : "1px solid var(--hairline)",
+                      background: active ? "color-mix(in srgb, var(--accent) 10%, var(--surface-2))" : "var(--surface-2)",
+                      cursor: "pointer",
+                      transition: "border-color 0.15s var(--ease), background 0.15s var(--ease)",
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      name="venueType"
+                      value={opt.value}
+                      checked={active}
+                      onChange={() => selectVenue(opt.value)}
+                      style={{ marginTop: 2 }}
+                    />
+                    <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>{opt.label}</span>
+                      <span style={{ fontSize: 11.5, color: "var(--text-secondary)", lineHeight: 1.35 }}>{opt.blurb}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        </section>
+
+        {/* Plan & billing */}
+        <section style={{ display: "flex", flexDirection: "column", gap: 14, paddingTop: 20, borderTop: "1px solid var(--grid)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <h2 className="card-title" style={{ margin: 0 }}>Plan &amp; included AI credits</h2>
+            {isCustomised && selectedPreset && (
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => selectPlan(selectedPreset.key)}
+              >
+                Reset to {selectedPreset.name.replace(/^Adonis /, "")} defaults
+              </button>
+            )}
+          </div>
           <input type="hidden" name="planKey" value={planKey} />
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(205px, 1fr))", gap: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(215px, 1fr))", gap: 10 }}>
             {PLAN_OPTIONS.map((p) => {
               const selected = planKey === p.key;
-              const isRec = p.recommendedFor.includes(venueType) && (venueType === "gaa_club" ? p.key === "gaa_club" : p.key === "growth");
+              const isRec =
+                p.recommendedFor.includes(venueType) &&
+                (venueType === "gaa_club" ? p.key === "gaa_club" : p.key === "growth");
               return (
                 <button
                   key={p.key}
                   type="button"
                   onClick={() => selectPlan(p.key)}
+                  aria-pressed={selected}
                   style={{
                     textAlign: "left",
-                    padding: "12px 13px",
+                    padding: "13px 14px",
                     borderRadius: "var(--radius)",
                     border: selected ? "1.5px solid var(--accent)" : "1px solid var(--hairline)",
                     background: selected ? "color-mix(in srgb, var(--accent) 12%, var(--surface-2))" : "var(--surface-2)",
@@ -271,6 +389,7 @@ export default function ProvisionPage() {
                     display: "flex",
                     flexDirection: "column",
                     gap: 4,
+                    transition: "border-color 0.15s var(--ease), background 0.15s var(--ease)",
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
@@ -280,23 +399,24 @@ export default function ProvisionPage() {
                         style={{
                           fontSize: 10.5,
                           fontWeight: 600,
-                          padding: "1px 6px",
+                          padding: "1px 7px",
                           borderRadius: 999,
-                          background: "color-mix(in srgb, var(--accent) 22%, transparent)",
-                          color: "var(--accent)",
+                          background: "var(--accent-soft)",
+                          color: "var(--accent-ink)",
                         }}
                       >
                         Recommended
                       </span>
                     )}
                   </div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>
-                    €{p.monthlyEur}/mo <span style={{ fontWeight: 400, fontSize: 11.5, color: "var(--text-tertiary)" }}>ex-VAT</span>
+                  <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
+                    €{p.monthlyEur}/mo{" "}
+                    <span style={{ fontWeight: 400, fontSize: 11.5, color: "var(--text-tertiary)" }}>ex-VAT</span>
                   </div>
                   <div style={{ fontSize: 12, color: "var(--green)", fontWeight: 500 }}>
                     €{p.aiCreditsEur}/mo AI credits included
                   </div>
-                  <div style={{ fontSize: 11.5, color: "var(--text-secondary)", lineHeight: 1.35, marginTop: 2 }}>
+                  <div style={{ fontSize: 11.5, color: "var(--text-secondary)", lineHeight: 1.4, marginTop: 2 }}>
                     {p.tagline}
                   </div>
                 </button>
@@ -304,8 +424,8 @@ export default function ProvisionPage() {
             })}
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12, marginTop: 4 }}>
-            <label style={label}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+            <label style={labelStyle}>
               <span style={labelText}>Monthly price (€ ex-VAT)</span>
               <input
                 className="input"
@@ -317,8 +437,13 @@ export default function ProvisionPage() {
                 value={monthlyPriceEur}
                 onChange={(e) => setMonthlyPriceEur(e.target.value)}
               />
+              {billingExempt && (
+                <span style={{ fontSize: 11.5, color: "var(--amber)" }}>
+                  Waived while billing exempt — stored as the rate if exemption is removed later.
+                </span>
+              )}
             </label>
-            <label style={label}>
+            <label style={labelStyle}>
               <span style={labelText}>Included AI credits (€ / month)</span>
               <input
                 className="input"
@@ -333,7 +458,7 @@ export default function ProvisionPage() {
             </label>
           </div>
 
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-secondary)", cursor: "pointer" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 13.5, color: "var(--text-secondary)", cursor: "pointer" }}>
             <input
               type="checkbox"
               name="billingExempt"
@@ -342,65 +467,86 @@ export default function ProvisionPage() {
             />
             Billing exempt (free pilot — skips payment screen on first login)
           </label>
-        </fieldset>
+        </section>
 
-        <fieldset style={{ border: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 10 }}>
-          <legend style={{ ...labelText, padding: 0, marginBottom: 4 }}>Admins</legend>
-          {admins.map((row, i) => (
-            <div key={row.key} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <input
-                className="input"
-                type="email"
-                name="adminEmail"
-                required={i === 0}
-                placeholder={i === 0 ? "Owner email" : "Admin email"}
-                value={row.email}
-                onChange={(e) => updateAdmin(row.key, "email", e.target.value)}
-                style={{ flex: "1 1 auto" }}
-              />
-              <input
-                className="input"
-                name="adminName"
-                placeholder="Name (optional)"
-                value={row.name}
-                onChange={(e) => updateAdmin(row.key, "name", e.target.value)}
-                style={{ flex: "1 1 auto" }}
-              />
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm"
-                onClick={() => removeAdminRow(row.key)}
-                disabled={admins.length === 1}
-                aria-label="Remove admin"
-              >
-                ✕
-              </button>
-            </div>
-          ))}
-          <div>
-            <button type="button" className="btn btn--secondary btn--sm" onClick={addAdminRow}>
-              + Add another admin
-            </button>
+        {/* Initial admins */}
+        <section style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 20, borderTop: "1px solid var(--grid)" }}>
+          <h2 className="card-title" style={{ margin: 0 }}>Initial admins</h2>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {admins.map((row, i) => (
+              <div key={row.key} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <input
+                  className="input"
+                  type="email"
+                  name="adminEmail"
+                  required={i === 0}
+                  placeholder={i === 0 ? "Owner email" : "Additional admin email"}
+                  value={row.email}
+                  onChange={(e) => updateAdmin(row.key, "email", e.target.value)}
+                  style={{ flex: "1 1 220px" }}
+                />
+                <input
+                  className="input"
+                  name="adminName"
+                  placeholder="Full name (optional)"
+                  value={row.name}
+                  onChange={(e) => updateAdmin(row.key, "name", e.target.value)}
+                  style={{ flex: "1 1 180px" }}
+                />
+                {i === 0 ? (
+                  <span className="chip pending_payment" style={{ minWidth: 74, textAlign: "center" }}>Owner</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--icon"
+                    onClick={() => removeAdminRow(row.key)}
+                    aria-label="Remove admin"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
-          <p style={{ margin: 0, fontSize: 12, color: "var(--text-tertiary)" }}>
-            The first admin is the owner. An email that already has an AdonisAgent login is just added to this
-            business — no new password.
-          </p>
-        </fieldset>
 
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5 }}>
-          <input type="checkbox" name="addMe" checked={addMe} onChange={(e) => setAddMe(e.target.checked)} />
-          Also add me (this platform admin) as an admin
-        </label>
+          <div>
+            <Button type="button" variant="secondary" size="sm" onClick={addAdminRow}>
+              <Plus size={14} aria-hidden />
+              Add another admin
+            </Button>
+          </div>
+
+          <p style={{ margin: 0, fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.45 }}>
+            The first admin is the primary owner. Any email that already has an AdonisAgent account is granted access without changing their password.
+          </p>
+
+          <label style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 13.5, color: "var(--text-secondary)", cursor: "pointer", marginTop: 4 }}>
+            <input type="checkbox" name="addMe" checked={addMe} onChange={(e) => setAddMe(e.target.checked)} />
+            Also grant me (this platform admin) admin access
+          </label>
+        </section>
 
         {state.error && (
-          <p role="alert" style={{ margin: 0, color: "var(--red)", fontSize: 13 }}>
+          <div
+            role="alert"
+            style={{
+              padding: "10px 14px",
+              borderRadius: "var(--radius)",
+              fontSize: 13,
+              color: "var(--red)",
+              background: "var(--danger-soft)",
+              border: "1px solid color-mix(in srgb, var(--danger) 35%, transparent)",
+            }}
+          >
             {state.error}
-          </p>
+          </div>
         )}
 
-        <div>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, paddingTop: 12, borderTop: "1px solid var(--grid)" }}>
           <SubmitButton />
+          <Link href="/gyms" className="btn btn--ghost btn--md">
+            Cancel
+          </Link>
         </div>
       </form>
     </div>

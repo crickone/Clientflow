@@ -2,15 +2,35 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, FileText, Globe, Search, User } from "lucide-react";
+import { ArrowRight, Building2, FileText, Globe, Loader2, Search, User } from "lucide-react";
 
-import { STATIC_COMMANDS, pushRecent, rankStatic } from "@/lib/palette";
+import { STATIC_COMMANDS, pushRecent, rankStatic, type StaticCommand } from "@/lib/palette";
 import type { SearchHit } from "@/lib/types";
 
 const RECENT_KEY = "console.recent";
 const ICON = { business: Building2, person: User, domain: Globe, invoice: FileText } as const;
+const KIND_LABEL: Record<SearchHit["kind"], string> = {
+  business: "Business",
+  person: "Person",
+  domain: "Domain",
+  invoice: "Invoice",
+};
 
-type Row = { key: string; title: string; subtitle: string; href: string; icon: typeof Building2; hit?: SearchHit };
+const ALL_STATIC: StaticCommand[] = STATIC_COMMANDS.some((c) => c.href === "/switches")
+  ? STATIC_COMMANDS
+  : [...STATIC_COMMANDS, { title: "Platform switches", hint: "", href: "/switches" }];
+
+type Row = {
+  key: string;
+  section: "dynamic" | "static";
+  title: string;
+  subtitle: string;
+  kindLabel?: string;
+  hint?: string;
+  href: string;
+  icon: typeof Building2;
+  hit?: SearchHit;
+};
 
 const KINDS = ["business", "person", "domain", "invoice"] as const;
 const SEARCH_ERROR = "Search is unavailable. Sign in again if this keeps happening.";
@@ -37,19 +57,21 @@ function writeRecent(list: SearchHit[]) {
 }
 
 /**
- * Cmd+K / Ctrl+K / "/" opens it. Static pages rank first on a short query;
- * after 200ms of quiet the platform search runs and its hits follow.
+ * Cmd+K / Ctrl+K / "/" opens it. Static pages and recent hits show right away;
+ * after 200ms of quiet the platform search runs and its hits appear on top.
  */
 export function CommandK() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
+  const [loading, setLoading] = useState(false);
   const [recent, setRecent] = useState<SearchHit[]>([]);
   const [active, setActive] = useState(0);
   const [searchError, setSearchError] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -73,6 +95,7 @@ export function CommandK() {
     if (open && !d.open) {
       setQ("");
       setHits([]);
+      setLoading(false);
       setSearchError(null);
       setActive(0);
       setRecent(readRecent());
@@ -83,25 +106,32 @@ export function CommandK() {
   }, [open]);
 
   useEffect(() => {
-    if (q.trim().length < 2) {
+    const trimmed = q.trim();
+    if (trimmed.length < 2) {
       setHits([]);
+      setLoading(false);
       setSearchError(null);
       return;
     }
     const ctrl = new AbortController();
+    setLoading(true);
     const t = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: ctrl.signal });
+        const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, { signal: ctrl.signal });
         if (!res.ok) {
           setHits([]);
-          setSearchError(SEARCH_ERROR);
+          setSearchError(res.status === 401 ? "Session expired. Sign in again to search." : SEARCH_ERROR);
+          setLoading(false);
           return;
         }
         const data = (await res.json()) as { hits: SearchHit[] };
         setSearchError(null);
         setHits(data.hits ?? []);
-      } catch {
-        // aborted or offline: keep what we have
+        setLoading(false);
+      } catch (err) {
+        if ((err as { name?: string })?.name !== "AbortError") {
+          setLoading(false);
+        }
       }
     }, 200);
     return () => {
@@ -110,10 +140,34 @@ export function CommandK() {
     };
   }, [q]);
 
-  const statics: Row[] = rankStatic(q, STATIC_COMMANDS).map((c) => ({ key: `s:${c.href}`, title: c.title, subtitle: c.hint, href: c.href, icon: Search }));
-  const dynamic: Row[] = (q.trim().length < 2 ? recent : hits).map((h) => ({ key: `${h.kind}:${h.id}:${h.href}`, title: h.title, subtitle: h.subtitle, href: h.href, icon: ICON[h.kind], hit: h }));
+  const isSearching = q.trim().length >= 2;
+  const dynamic: Row[] = (isSearching ? hits : recent).map((h) => ({
+    key: `${h.kind}:${h.id}:${h.href}`,
+    section: "dynamic",
+    title: h.title,
+    subtitle: h.subtitle,
+    kindLabel: KIND_LABEL[h.kind],
+    href: h.href,
+    icon: ICON[h.kind],
+    hit: h,
+  }));
+  const statics: Row[] = rankStatic(q, ALL_STATIC).map((c) => ({
+    key: `s:${c.href}`,
+    section: "static",
+    title: c.title,
+    subtitle: "",
+    hint: c.hint,
+    href: c.href,
+    icon: ArrowRight,
+  }));
   const rows = [...dynamic, ...statics];
-  const bounded = Math.min(active, Math.max(0, rows.length - 1));
+  const bounded = rows.length === 0 ? -1 : Math.min(Math.max(0, active), rows.length - 1);
+
+  useEffect(() => {
+    if (bounded < 0 || !listRef.current) return;
+    const item = listRef.current.querySelector<HTMLElement>(`[data-idx="${bounded}"]`);
+    item?.scrollIntoView({ block: "nearest" });
+  }, [bounded]);
 
   function go(row: Row) {
     if (row.hit) writeRecent(pushRecent(readRecent(), row.hit, 6));
@@ -122,45 +176,106 @@ export function CommandK() {
   }
 
   return (
-    <dialog ref={dialog} className="palette" onClose={() => setOpen(false)} onClick={(e) => { if (e.target === dialog.current) setOpen(false); }}>
+    <dialog
+      ref={dialog}
+      className="palette"
+      onClose={() => setOpen(false)}
+      onClick={(e) => {
+        if (e.target === dialog.current) setOpen(false);
+      }}
+    >
       <div className="palette-box" role="combobox" aria-expanded="true" aria-haspopup="listbox">
         <div className="palette-input">
-          <Search size={16} strokeWidth={1.75} aria-hidden />
+          {loading ? <Loader2 size={16} className="spin" aria-hidden /> : <Search size={16} strokeWidth={1.75} aria-hidden />}
           <input
             ref={input}
             value={q}
             placeholder="Search businesses, people, domains, invoices…"
-            aria-label="Search"
-            onChange={(e) => { setQ(e.target.value); setActive(0); }}
+            aria-label="Search console"
+            onChange={(e) => {
+              setQ(e.target.value);
+              setActive(0);
+            }}
             onKeyDown={(e) => {
-              if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, rows.length - 1)); }
-              else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
-              else if (e.key === "Enter" && rows[bounded]) { e.preventDefault(); go(rows[bounded]); }
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setActive((a) => Math.min(a + 1, Math.max(0, rows.length - 1)));
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setActive((a) => Math.max(a - 1, 0));
+              } else if (e.key === "Enter" && bounded >= 0 && rows[bounded]) {
+                e.preventDefault();
+                go(rows[bounded]);
+              }
             }}
           />
           <kbd>esc</kbd>
         </div>
-        <ul className="palette-list" role="listbox">
+        <ul ref={listRef} className="palette-list" role="listbox">
           {searchError && <li className="palette-empty">{searchError}</li>}
-          {rows.length === 0 && !searchError && <li className="palette-empty">Nothing matches.</li>}
-          {rows.map((row, i) => {
+          {rows.length === 0 && !searchError && (
+            <li className="palette-empty">{loading ? "Searching…" : "Nothing matches."}</li>
+          )}
+          {dynamic.length > 0 && (
+            <li className="palette-group" aria-hidden="true">
+              {isSearching ? "Matches" : "Recent"}
+            </li>
+          )}
+          {dynamic.map((row, i) => {
             const Icon = row.icon;
             return (
               <li
                 key={row.key}
+                data-idx={i}
                 role="option"
                 aria-selected={i === bounded}
-                className={i === bounded ? "is-active" : undefined}
+                className={i === bounded ? "palette-row is-active" : "palette-row"}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => go(row)}
               >
                 <Icon size={15} strokeWidth={1.75} aria-hidden />
                 <span className="palette-title">{row.title}</span>
-                <span className="palette-sub">{row.subtitle}</span>
+                {row.kindLabel && <span className="palette-kind">{row.kindLabel}</span>}
+                {row.subtitle && <span className="palette-sub">{row.subtitle}</span>}
+              </li>
+            );
+          })}
+          {statics.length > 0 && (
+            <li className="palette-group" aria-hidden="true">
+              Pages
+            </li>
+          )}
+          {statics.map((row, j) => {
+            const idx = dynamic.length + j;
+            const Icon = row.icon;
+            return (
+              <li
+                key={row.key}
+                data-idx={idx}
+                role="option"
+                aria-selected={idx === bounded}
+                className={idx === bounded ? "palette-row is-active" : "palette-row"}
+                onMouseEnter={() => setActive(idx)}
+                onClick={() => go(row)}
+              >
+                <Icon size={14} strokeWidth={1.75} aria-hidden />
+                <span className="palette-title">{row.title}</span>
+                {row.hint && (
+                  <span className="palette-kbd">
+                    {row.hint.split(" ").map((k, ki) => (
+                      <kbd key={ki}>{k}</kbd>
+                    ))}
+                  </span>
+                )}
               </li>
             );
           })}
         </ul>
+        <div className="palette-foot" aria-hidden="true">
+          <span><kbd>↑</kbd><kbd>↓</kbd>Navigate</span>
+          <span><kbd>↵</kbd>Open</span>
+          <span><kbd>esc</kbd>Close</span>
+        </div>
       </div>
     </dialog>
   );

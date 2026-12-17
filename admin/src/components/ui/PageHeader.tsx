@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 
 /**
- * The one page header every console screen uses: a mono eyebrow saying where
- * you are, the title, one line of what is on the page, and the page's actions
- * on the right. Styles are .page-head* in globals.css.
+ * The page header every console screen uses: clean sentence-case title,
+ * optional concise subtitle, and page actions on the right.
+ * `eyebrow` is accepted for backwards compatibility with existing callers
+ * and intentionally not rendered to keep headings crisp and uncluttered.
  */
 export function PageHeader({
-  eyebrow,
+  eyebrow: _eyebrow,
   title,
   sub,
   actions,
@@ -16,10 +17,10 @@ export function PageHeader({
   sub?: ReactNode;
   actions?: ReactNode;
 }) {
+  void _eyebrow;
   return (
     <header className="page-head">
       <div className="page-head-text">
-        {eyebrow && <p className="page-eyebrow">{eyebrow}</p>}
         <h1 className="page-title">{title}</h1>
         {sub && <p className="page-sub">{sub}</p>}
       </div>

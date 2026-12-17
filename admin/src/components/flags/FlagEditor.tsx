@@ -3,10 +3,11 @@
 import { Fragment, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
-import { notify } from "@/lib/toast";
-import { lostCount, segmentOf, whoHasIt } from "@/lib/flagWho";
-import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { setFlagAction } from "@/app/(console)/flags/actions";
+import { Button } from "@/components/ui/Button";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { lostCount, segmentOf, whoHasIt } from "@/lib/flagWho";
+import { notify } from "@/lib/toast";
 import type { PlatformFlag } from "@/lib/types";
 
 export interface FlagRowData {
@@ -54,7 +55,7 @@ function FlagRow({ row, total, isOwner }: { row: FlagRowData; total: number; isO
   const router = useRouter();
   const [pending, start] = useTransition();
   const [open, setOpen] = useState(false);
-  // The panel edits either a named list or a percentage; start from what is saved.
+  const [filter, setFilter] = useState("");
   const ask = useConfirm();
   const savedDraft = (): PlatformFlag => (flag.mode === "percent" ? flag : { ...flag, mode: "allow" });
   const [draft, setDraft] = useState<PlatformFlag>(savedDraft);
@@ -64,6 +65,10 @@ function FlagRow({ row, total, isOwner }: { row: FlagRowData; total: number; isO
   const nameOf = (id: number) => tenants.find((t) => t.id === id)?.name ?? `Business ${id}`;
   const who = whoHasIt(flag, total, nameOf);
 
+  const visibleTenants = filter.trim()
+    ? tenants.filter((t) => t.name.toLowerCase().includes(filter.trim().toLowerCase()))
+    : tenants;
+
   function save(next: PlatformFlag, done?: () => void) {
     start(async () => {
       const res = await setFlagAction(next);
@@ -71,12 +76,15 @@ function FlagRow({ row, total, isOwner }: { row: FlagRowData; total: number; isO
         notify.ok(`${label}: rollout saved`);
         done?.();
         router.refresh();
-      } else notify.fail(res.error);
+      } else {
+        notify.fail(res.error);
+      }
     });
   }
 
   function closePanel() {
     setOpen(false);
+    setFilter("");
     setDraft(savedDraft());
   }
 
@@ -89,43 +97,81 @@ function FlagRow({ row, total, isOwner }: { row: FlagRowData; total: number; isO
     }
     closePanel();
     if (segmentOf(flag) === seg) return;
-    // Everyone and Nobody are platform-wide, so they ask first. The saved list and percentage are kept so switching back is lossless.
-    const r = seg === "nobody"
-      ? await ask({ title: `Turn off ${label} for every business?`, body: "No business gets it. Their pages are refused and the module leaves their sidebar until you turn it back on.", confirmLabel: "Turn off", danger: true })
-      : await ask({ title: `Turn on ${label} for every business?`, body: `All ${total} businesses get it. A business that switched it off on its own Features tab stays off.`, confirmLabel: "Turn on" });
+    const r =
+      seg === "nobody"
+        ? await ask({
+            title: `Turn off ${label} for every business?`,
+            body: "No business gets it. Their pages are refused and the module leaves their sidebar until you turn it back on.",
+            confirmLabel: "Turn off",
+            danger: true,
+          })
+        : await ask({
+            title: `Turn on ${label} for every business?`,
+            body: `All ${total} businesses get it. A business that switched it off on its own Features tab stays off.`,
+            confirmLabel: "Turn on",
+          });
     if (!r.ok) return;
     save({ ...flag, mode: seg === "everyone" ? "all" : "none" });
   }
 
   async function saveDraft() {
-    const lost = lostCount(flag, draft, tenants.map((t) => t.id));
+    const lost = lostCount(
+      flag,
+      draft,
+      tenants.map((t) => t.id),
+    );
     if (lost !== 0) {
-      const body = lost === null ? `Fewer businesses will have ${label}.` : `${lost} ${lost === 1 ? "business loses" : "businesses lose"} ${label}.`;
+      const body =
+        lost === null
+          ? `Fewer businesses will have ${label}.`
+          : `${lost} ${lost === 1 ? "business loses" : "businesses lose"} ${label}.`;
       const r = await ask({ title: `Change who has ${label}?`, body, confirmLabel: "Save", danger: true });
       if (!r.ok) return;
     }
-    save(draft, () => setOpen(false));
+    save(draft, () => {
+      setOpen(false);
+      setFilter("");
+    });
   }
 
   return (
     <Fragment>
       <tr>
-        <td><strong>{label}</strong></td>
-        <td style={{ color: "var(--text-tertiary)" }}>{blurb || "-"}</td>
+        <td>
+          <strong>{label}</strong>
+        </td>
+        <td style={{ color: "var(--text-tertiary)" }}>{blurb || "—"}</td>
         <td className="flags-who">
           {who.text !== null ? (
-            <span style={{ color: flag.mode === "all" ? "var(--text-primary)" : "var(--text-tertiary)" }}>{who.text}</span>
+            <span
+              className={`chip ${flag.mode === "all" ? "active" : flag.mode === "none" ? "suspended" : "pending_payment"}`}
+            >
+              {who.text}
+            </span>
           ) : (
             <span className="flags-chips">
-              {who.names.map((n, i) => <span key={`${n}:${i}`} className="chip">{n}</span>)}
-              {who.more > 0 && <span style={{ color: "var(--text-tertiary)", fontSize: 12.5 }}>+{who.more} more</span>}
+              {who.names.map((n, i) => (
+                <span key={`${n}:${i}`} className="chip">
+                  {n}
+                </span>
+              ))}
+              {who.more > 0 && (
+                <span style={{ color: "var(--text-tertiary)", fontSize: 12.5 }}>+{who.more} more</span>
+              )}
             </span>
           )}
         </td>
         <td>
           <div className="seg" role="group" aria-label={`${label} rollout`}>
             {SEGMENTS.map((s) => (
-              <button key={s.id} type="button" className={active === s.id ? "on" : undefined} aria-pressed={active === s.id} disabled={!isOwner || pending} onClick={() => pick(s.id)}>
+              <button
+                key={s.id}
+                type="button"
+                className={active === s.id ? "on" : undefined}
+                aria-pressed={active === s.id}
+                disabled={!isOwner || pending}
+                onClick={() => pick(s.id)}
+              >
                 {s.label}
               </button>
             ))}
@@ -138,34 +184,103 @@ function FlagRow({ row, total, isOwner }: { row: FlagRowData; total: number; isO
             <div className="flags-panel">
               {!usePercent && (
                 <>
-                  <div className="flags-panel-title">Tick the businesses that get {label}</div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                    <div className="flags-panel-title">
+                      Select businesses with {label}{" "}
+                      <span style={{ color: "var(--text-tertiary)", fontWeight: 400 }}>
+                        ({draft.allow.length} of {tenants.length} selected)
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      {tenants.length > 6 && (
+                        <input
+                          className="input"
+                          type="search"
+                          placeholder="Filter businesses…"
+                          value={filter}
+                          onChange={(e) => setFilter(e.target.value)}
+                          style={{ width: 190, minHeight: 32, padding: "4px 10px", fontSize: 12.5 }}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        style={{ height: 28, fontSize: 12 }}
+                        onClick={() => setDraft({ ...draft, allow: tenants.map((t) => t.id) })}
+                      >
+                        Select all
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        style={{ height: 28, fontSize: 12 }}
+                        onClick={() => setDraft({ ...draft, allow: [] })}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
                   <div className="flag-allow">
-                    {tenants.map((t) => (
+                    {visibleTenants.map((t) => (
                       <label key={t.id} className="check">
-                        <input type="checkbox" checked={draft.allow.includes(t.id)} onChange={(e) => setDraft({ ...draft, allow: e.target.checked ? [...draft.allow, t.id] : draft.allow.filter((x) => x !== t.id) })} /> {t.name}
+                        <input
+                          type="checkbox"
+                          checked={draft.allow.includes(t.id)}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              allow: e.target.checked
+                                ? [...draft.allow, t.id]
+                                : draft.allow.filter((x) => x !== t.id),
+                            })
+                          }
+                        />{" "}
+                        {t.name}
                       </label>
                     ))}
                   </div>
-                  {emptyAllow && <p className="flag-hint">Tick at least one business, or choose Nobody.</p>}
+                  {visibleTenants.length === 0 && (
+                    <p className="flag-hint">No businesses match &ldquo;{filter}&rdquo;.</p>
+                  )}
+                  {emptyAllow && <p className="flag-hint">Select at least one business, or choose Nobody.</p>}
                 </>
               )}
               {usePercent && (
                 <div className="flags-panel-pct">
-                  <div className="flags-panel-title">Give {label} to a share of businesses</div>
+                  <div className="flags-panel-title">Roll out {label} to a share of businesses</div>
                   <label className="check">
-                    <input type="range" aria-label={`${label} rollout percentage`} min={0} max={100} step={5} value={draft.percent} onChange={(e) => setDraft({ ...draft, percent: Number(e.target.value) })} />
+                    <input
+                      type="range"
+                      aria-label={`${label} rollout percentage`}
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={draft.percent}
+                      onChange={(e) => setDraft({ ...draft, percent: Number(e.target.value) })}
+                    />
                     <span className="flag-pct">{draft.percent}%</span>
                   </label>
-                  <p className="flag-hint">Chosen by a stable hash, so a business never flips back and forth.</p>
+                  <p className="flag-hint">Assigned by a stable hash so businesses never flip back and forth.</p>
                 </div>
               )}
               <div className="toolbar">
                 <label className="check">
-                  <input type="checkbox" checked={usePercent} onChange={(e) => setDraft(e.target.checked ? { ...draft, mode: "percent" } : { ...draft, mode: "allow" })} /> Percentage instead
+                  <input
+                    type="checkbox"
+                    checked={usePercent}
+                    onChange={(e) =>
+                      setDraft(e.target.checked ? { ...draft, mode: "percent" } : { ...draft, mode: "allow" })
+                    }
+                  />{" "}
+                  Percentage rollout instead
                 </label>
                 <span style={{ flex: 1 }} />
-                <button type="button" className="btn btn--ghost btn--sm" onClick={closePanel} disabled={pending}>Cancel</button>
-                <button type="button" className="btn btn--primary btn--sm" onClick={saveDraft} disabled={pending || emptyAllow}>Save</button>
+                <Button type="button" variant="ghost" size="sm" onClick={closePanel} disabled={pending}>
+                  Cancel
+                </Button>
+                <Button type="button" variant="primary" size="sm" onClick={saveDraft} loading={pending} disabled={emptyAllow}>
+                  Save rollout
+                </Button>
               </div>
             </div>
           </td>

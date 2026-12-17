@@ -356,6 +356,7 @@ export interface HealthAlert {
   key: string;
   level: "warn" | "bad";
   message: string;
+  detail?: string | null;
 }
 
 export interface QueueDepth {
@@ -365,6 +366,7 @@ export interface QueueDepth {
   waiting: number;
   failed: number;
   note: string | null;
+  failedReason?: string | null;
 }
 
 export interface TenantHealth {
@@ -389,12 +391,18 @@ export interface FleetHealthRow {
   name: string;
   slug: string;
   dbBytes: number;
+  walBytes?: number;
+  queueDue?: number;
+  queueFailed?: number;
+  stuck?: number;
+  readable?: boolean;
   alerts: HealthAlert[];
 }
 
 export interface FleetHealth {
   tenants: FleetHealthRow[];
   schedulers: { key: string; label: string; lastRun: string | null }[];
+  duplicateSiteSlugs?: Array<{ slug: string; owners: string[]; servedBy: string }>;
 }
 
 /** One switchable module (console Features tab). */

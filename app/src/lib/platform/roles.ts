@@ -1,6 +1,9 @@
 import "server-only";
 
+import crypto from "node:crypto";
+
 import { controlSqlite } from "@/lib/db/control";
+import { hashPassword } from "@/lib/password";
 
 /**
  * Who may do what in the platform console.
@@ -139,5 +142,82 @@ export function setPlatformRole(targetUserId: number, role: PlatformRole, acting
   }
 
   controlSqlite.prepare("UPDATE users SET platform_role = ?, updated_at = ? WHERE id = ?").run(role, Date.now(), targetUserId);
+  return { ok: true };
+}
+
+export type InviteStaffResult =
+  | { ok: true; userId: number; email: string; existing: boolean; tempPassword?: string }
+  | { ok: false; error: string };
+
+/**
+ * Grant console access to an existing user or create a new platform staff
+ * account with a temporary password. Owner-gated by the caller.
+ */
+export function invitePlatformStaff(input: {
+  email: string;
+  role: PlatformRole;
+  name?: string | null;
+}): InviteStaffResult {
+  const email = input.email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: "Enter a valid email address." };
+  }
+  const now = Date.now();
+  const existing = controlSqlite
+    .prepare("SELECT id, is_platform_admin, is_active FROM users WHERE email = ?")
+    .get(email) as { id: number; is_platform_admin: number; is_active: number } | undefined;
+
+  if (existing) {
+    if (existing.is_platform_admin && existing.is_active) {
+      return { ok: false, error: "That person already has console access." };
+    }
+    controlSqlite
+      .prepare("UPDATE users SET is_platform_admin = 1, platform_role = ?, is_active = 1, updated_at = ? WHERE id = ?")
+      .run(input.role, now, existing.id);
+    return { ok: true, userId: existing.id, email, existing: true };
+  }
+
+  const tempPassword = crypto.randomBytes(9).toString("base64url");
+  const row = controlSqlite
+    .prepare(
+      `INSERT INTO users (email, name, password_hash, role, platform_role, is_platform_admin, must_change_password, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, 'staff', ?, 1, 1, 1, ?, ?) RETURNING id`,
+    )
+    .get(email, input.name?.trim() || null, hashPassword(tempPassword), input.role, now, now) as { id: number };
+  return { ok: true, userId: row.id, email, existing: false, tempPassword };
+}
+
+/**
+ * Revoke a staff member's console access and clear their console sessions.
+ * Refuses self-revoke and removing the last active owner.
+ */
+export function revokePlatformStaff(targetUserId: number, actingUserId: number): SetRoleResult {
+  if (targetUserId === actingUserId) {
+    return { ok: false, error: "You cannot revoke your own console access. Ask another owner to do it." };
+  }
+  const target = controlSqlite
+    .prepare("SELECT id, is_platform_admin, platform_role, is_active FROM users WHERE id = ?")
+    .get(targetUserId) as { id: number; is_platform_admin: number; platform_role: string | null; is_active: number } | undefined;
+  if (!target || !target.is_platform_admin) {
+    return { ok: false, error: "That user does not have console access." };
+  }
+  if (target.is_active && roleOf(target) === "owner") {
+    const owners = (
+      controlSqlite
+        .prepare(
+          "SELECT count(*) AS n FROM users WHERE is_platform_admin = 1 AND is_active = 1 AND (platform_role IS NULL OR platform_role = 'owner')",
+        )
+        .get() as { n: number }
+    ).n;
+    if (owners <= 1) {
+      return { ok: false, error: "This is the only owner. Promote someone else first." };
+    }
+  }
+  controlSqlite.transaction(() => {
+    controlSqlite
+      .prepare("UPDATE users SET is_platform_admin = 0, platform_role = NULL, updated_at = ? WHERE id = ?")
+      .run(Date.now(), targetUserId);
+    controlSqlite.prepare("DELETE FROM platform_sessions WHERE user_id = ?").run(targetUserId);
+  })();
   return { ok: true };
 }
