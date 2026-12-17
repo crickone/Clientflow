@@ -43,6 +43,10 @@ const requireLocal = createRequire(import.meta.url);
   const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
   const { getTenantDbById } = requireLocal("../db/tenant") as typeof import("../db/tenant");
   const lifecycle = requireLocal("./lifecycle") as typeof import("./lifecycle");
+  const { applyPlanToTenant } = requireLocal("../billing/plans") as typeof import("../billing/plans");
+  const { recordAudit } = requireLocal("./audit") as typeof import("./audit");
+  const { addNote } = requireLocal("./notes") as typeof import("./notes");
+  const { addTask } = requireLocal("./tasks") as typeof import("./tasks");
 
   const DAY = 86_400_000;
   const made: number[] = [];
@@ -59,11 +63,16 @@ const requireLocal = createRequire(import.meta.url);
 
   const cleanup = () => {
     for (const id of made) {
+      controlSqlite.prepare("UPDATE platform_audit SET tenant_id = NULL WHERE tenant_id = ?").run(id);
+      controlSqlite.prepare("DELETE FROM exercise_library WHERE tenant_id = ?").run(id);
       controlSqlite.prepare("DELETE FROM auth_sessions WHERE active_tenant_id = ?").run(id);
       controlSqlite.prepare("DELETE FROM billing_events WHERE tenant_id = ?").run(id);
       controlSqlite.prepare("DELETE FROM tenants WHERE id = ?").run(id);
     }
-    for (const slug of ["lifecycle-test", "lifecycle-purge", "lifecycle-due"]) {
+    controlSqlite.prepare("DELETE FROM platform_audit WHERE actor_email = 'lifecycle-full@test.local'").run();
+    controlSqlite.prepare("DELETE FROM auth_sessions WHERE id = 'lifecycle-full-session'").run();
+    controlSqlite.prepare("DELETE FROM users WHERE email = 'lifecycle-full@test.local'").run();
+    for (const slug of ["lifecycle-test", "lifecycle-purge", "lifecycle-due", "lifecycle-full"]) {
       try {
         fs.rmSync(path.join(process.cwd(), "data", "tenants", slug), { recursive: true, force: true });
       } catch {
@@ -167,6 +176,59 @@ const requireLocal = createRequire(import.meta.url);
     assert.equal(lifecycle.getTenantLifecycle(dueTid), null, "…and is gone");
     assert.ok(lifecycle.getTenantLifecycle(tid), "the one inside its window is untouched");
     for (const n of fs.readdirSync(archiveRoot).filter((n) => n.startsWith("lifecycle-due-"))) {
+      fs.rmSync(path.join(archiveRoot, n), { recursive: true, force: true });
+    }
+
+    // ── regression: full tenant with EVERY control-plane dependency purges cleanly ──
+    // Exercises billing + plan + AI cap + memberships + sessions + notes +
+    // tasks + alerts + audit rows (NO ACTION FK!) + custom exercises (NO ACTION FK!)
+    // + archive -> purgeTenant with zero FOREIGN KEY constraint failures.
+    const fullTid = mkTenant("lifecycle-full");
+    const fullUser = controlSqlite
+      .prepare(
+        "INSERT INTO users (email, name, password_hash, role, tenant_id, is_platform_admin, platform_role, is_active) VALUES ('lifecycle-full@test.local', 'Full Test', 'x', 'admin', ?, 1, 'owner', 1) RETURNING id",
+      )
+      .get(fullTid) as { id: number };
+    controlSqlite
+      .prepare("INSERT INTO memberships (user_id, tenant_id, role, is_active) VALUES (?, ?, 'admin', 1)")
+      .run(fullUser.id, fullTid);
+    controlSqlite
+      .prepare("INSERT INTO auth_sessions (id, user_id, active_tenant_id, expires_at) VALUES ('lifecycle-full-session', ?, ?, ?)")
+      .run(fullUser.id, fullTid, Date.now() + DAY);
+    applyPlanToTenant(fullTid, { planKey: "gaa_club", actor: "test" });
+    addNote(fullTid, fullUser.id, "Retention note before offboard");
+    addTask({ tenantId: fullTid, title: "Follow up on cancellation", dueAt: null, assignedTo: fullUser.id, createdBy: fullUser.id });
+    controlSqlite
+      .prepare("INSERT INTO platform_alerts (tenant_id, key, level, title, opened_at, last_seen_at) VALUES (?, 'test_alert', 'warn', 'Test alert', ?, ?)")
+      .run(fullTid, Date.now(), Date.now());
+    const customExercise = controlSqlite
+      .prepare("INSERT INTO exercise_library (tenant_id, name, category) VALUES (?, 'Lifecycle Custom Drill', 'GAA') RETURNING id")
+      .get(fullTid) as { id: number };
+    recordAudit({
+      actorUserId: fullUser.id,
+      actorEmail: "lifecycle-full@test.local",
+      actorRole: "owner",
+      tenantId: fullTid,
+      action: "offboard",
+      reason: "regression test",
+    });
+
+    const archFull = lifecycle.archiveTenant(fullTid, "test", "regression test");
+    assert.ok(archFull.ok, `archiving full tenant succeeds: ${archFull.ok ? "" : archFull.error}`);
+    const purgedFull = lifecycle.purgeTenant(fullTid, "test");
+    assert.ok(purgedFull.ok, `purging full tenant succeeds with zero FK errors: ${purgedFull.ok ? "" : purgedFull.error}`);
+    assert.equal(lifecycle.getTenantLifecycle(fullTid), null, "full tenant row is deleted");
+    assert.equal(
+      controlSqlite.prepare("SELECT 1 FROM exercise_library WHERE id = ?").get(customExercise.id),
+      undefined,
+      "tenant-private custom exercise is deleted on purge",
+    );
+    const survivedAudit = controlSqlite
+      .prepare("SELECT tenant_id FROM platform_audit WHERE actor_email = 'lifecycle-full@test.local' AND action = 'offboard'")
+      .get() as { tenant_id: number | null } | undefined;
+    assert.ok(survivedAudit, "append-only platform_audit row survives purge");
+    assert.equal(survivedAudit!.tenant_id, null, "platform_audit.tenant_id is nulled so the FK is released");
+    for (const n of fs.readdirSync(archiveRoot).filter((n) => n.startsWith("lifecycle-full-"))) {
       fs.rmSync(path.join(archiveRoot, n), { recursive: true, force: true });
     }
 

@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { guardPlatform } from "@/lib/platform/auth";
 import { canDo, requiresReason } from "@/lib/platform/roles";
-import { archiveTenant, purgeTenant, restoreTenant } from "@/lib/platform/lifecycle";
+import { archiveTenant, getTenantLifecycle, purgeTenant, restoreTenant } from "@/lib/platform/lifecycle";
 import { recordAudit, requestIp } from "@/lib/platform/audit";
 import { invoiceBelongs, parseTenantId } from "@/lib/platform/routeTenant";
 import { applyPlanToTenant } from "@/lib/billing/plans";
@@ -249,9 +249,22 @@ export async function POST(
         break;
       }
       case "purge-now": {
+        const life = getTenantLifecycle(id);
         const r = purgeTenant(id, actor);
         if (!r.ok) return refuse(r.error, 400);
-        break;
+        // The tenant row is now gone, so tenant_id must be NULL in platform_audit
+        // (recording tenantId: id would violate platform_audit.tenant_id FK).
+        recordAudit({
+          actorUserId: g.userId,
+          actorEmail: g.email,
+          actorRole: g.role,
+          tenantId: null,
+          action,
+          detail: { ...redact(body), purgedTenantId: id, slug: life?.slug ?? null, name: life?.name ?? null },
+          reason: reason || null,
+          ip,
+        });
+        return NextResponse.json({ ok: true });
       }
       default:
         return NextResponse.json({ error: "Unknown action" }, { status: 404 });

@@ -566,32 +566,62 @@ export function offboardTenant(tenantId: number, actor: string): { archiveDir: s
   logEvent(tenantId, "offboarded", { archiveDir, memberCount: members.length }, actor);
 
   // 4) Delete this tenant's control-plane rows, atomically, FK-safe order.
-  // Three columns reference tenants(id) WITHOUT `ON DELETE CASCADE`
+  // Five columns reference tenants(id) WITHOUT `ON DELETE CASCADE`
   // (users.tenant_id, auth_sessions.active_tenant_id,
-  // cms_library_assets.tenant_id — see control.ts) and must be nulled out
-  // first, or the final `DELETE FROM tenants` throws a foreign-key-constraint
-  // error the moment this tenant has ever had an active session (i.e. every
-  // real tenant). Nulling — never deleting — is what keeps those rows'
-  // *identities* intact: a `users` row stays a valid login with no tenant
-  // bound, an `auth_sessions` row stays a valid session that just has to
-  // reselect an account, a `cms_library_assets` row stays a valid shared
-  // media asset (un-scoped, same as the legacy pre-tenant_id rows already
-  // handled by listLibraryAssets()). Every OTHER tenant_id column in
-  // control.ts (client_credentials → client_sessions, gmail_connections,
-  // billing_invoices, capture_sessions, api_keys, tenant_ai_cap,
-  // form_share_links) IS `ON DELETE CASCADE` and is swept automatically by
-  // the final DELETE FROM tenants below — no need to enumerate them by hand.
+  // cms_library_assets.tenant_id, platform_audit.tenant_id, and
+  // exercise_library.tenant_id — see control.ts). The first four are nulled
+  // (never deleted) so user identities, sessions, shared media assets, and the
+  // append-only platform audit log stay intact; tenant-private custom
+  // exercises in exercise_library are deleted (global exercises have
+  // tenant_id IS NULL and stay untouched). We also sweep any other table whose
+  // live schema still carries a non-cascading FK to tenants(id) (e.g. an older
+  // production DB table created before ON DELETE CASCADE was added) so
+  // DELETE FROM tenants can never fail with FOREIGN KEY constraint failed.
   const run = controlSqlite.transaction(() => {
     controlSqlite.prepare("UPDATE users SET tenant_id = NULL WHERE tenant_id = ?").run(tenantId);
     controlSqlite
       .prepare("UPDATE auth_sessions SET active_tenant_id = NULL WHERE active_tenant_id = ?")
       .run(tenantId);
     controlSqlite.prepare("UPDATE cms_library_assets SET tenant_id = NULL WHERE tenant_id = ?").run(tenantId);
+    controlSqlite.prepare("UPDATE platform_audit SET tenant_id = NULL WHERE tenant_id = ?").run(tenantId);
+    controlSqlite.prepare("DELETE FROM exercise_library WHERE tenant_id = ?").run(tenantId);
     controlSqlite.prepare("DELETE FROM ai_usage WHERE tenant_id = ?").run(tenantId);
     controlSqlite.prepare("DELETE FROM user_invites WHERE tenant_id = ?").run(tenantId);
     controlSqlite.prepare("DELETE FROM site_domains WHERE tenant_id = ?").run(tenantId);
     controlSqlite.prepare("DELETE FROM tenant_billing WHERE tenant_id = ?").run(tenantId);
     controlSqlite.prepare("DELETE FROM memberships WHERE tenant_id = ?").run(tenantId);
+
+    // Defensive sweep for any remaining NO ACTION / RESTRICT FK to tenants(id)
+    // in the live SQLite schema (protects against drifted/older prod tables).
+    const tables = controlSqlite
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+      .all() as Array<{ name: string }>;
+    for (const { name } of tables) {
+      const fks = controlSqlite.prepare(`PRAGMA foreign_key_list("${name.replace(/"/g, '""')}")`).all() as Array<{
+        table: string;
+        from: string;
+        on_delete: string;
+      }>;
+      const blocking = fks.filter(
+        (fk) => fk.table === "tenants" && fk.on_delete !== "CASCADE" && fk.on_delete !== "SET NULL",
+      );
+      if (blocking.length === 0) continue;
+      const cols = controlSqlite.prepare(`PRAGMA table_info("${name.replace(/"/g, '""')}")`).all() as Array<{
+        name: string;
+        notnull: number;
+      }>;
+      const notNullByCol = new Map(cols.map((c) => [c.name, c.notnull === 1]));
+      const quotedTbl = `"${name.replace(/"/g, '""')}"`;
+      for (const fk of blocking) {
+        const quotedCol = `"${fk.from.replace(/"/g, '""')}"`;
+        if (notNullByCol.get(fk.from)) {
+          controlSqlite.prepare(`DELETE FROM ${quotedTbl} WHERE ${quotedCol} = ?`).run(tenantId);
+        } else {
+          controlSqlite.prepare(`UPDATE ${quotedTbl} SET ${quotedCol} = NULL WHERE ${quotedCol} = ?`).run(tenantId);
+        }
+      }
+    }
+
     controlSqlite.prepare("DELETE FROM tenants WHERE id = ?").run(tenantId);
   });
   run();
