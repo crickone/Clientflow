@@ -650,7 +650,7 @@ export async function deleteBodyLogAction(id: number): Promise<{ ok: true } | { 
 
 export async function switchClientBusinessAction(
   targetTenantId: number,
-): Promise<{ ok: true; businessName: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; businessName: string; redirectUrl: string } | { ok: false; error: string }> {
   const parsed = idSchema.safeParse(targetTenantId);
   if (!parsed.success) return { ok: false, error: "Invalid business." };
   const res = await switchClientSessionAccount(parsed.data);

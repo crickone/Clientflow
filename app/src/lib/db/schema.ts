@@ -890,6 +890,17 @@ export const clientSessions = sqliteTable("client_sessions", {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(sql`(unixepoch() * 1000)`),
 });
 
+export const clientSwitchHandoffs = sqliteTable("client_switch_handoffs", {
+  token: text("token").primaryKey(),
+  credentialId: integer("credential_id")
+    .notNull()
+    .references(() => clientCredentials.id, { onDelete: "cascade" }),
+  tenantId: integer("tenant_id").notNull(),
+  clientId: integer("client_id").notNull(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(sql`(unixepoch() * 1000)`),
+});
+
 // Client-app password resets + first-password invites. A single-use, expiring
 // token bound to a client_credentials row. Powers both the migration bulk-invite
 // ("set your password") and the client forgot-password flow. Mirrors the shape

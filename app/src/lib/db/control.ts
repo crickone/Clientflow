@@ -154,6 +154,20 @@ export function ensureControlTables() {
     );
     CREATE INDEX IF NOT EXISTS idx_client_sessions_expires ON client_sessions(expires_at);
 
+    -- Short-lived (60s), single-use handoff tokens so a signed-in member on a
+    -- business's custom domain (e.g. www.inspirehealthandfitness.ie/app) can
+    -- switch in one tap to another linked club/business on app.adonisagent.ie/app
+    -- (or another custom domain) without re-entering their password.
+    CREATE TABLE IF NOT EXISTS client_switch_handoffs (
+      token TEXT PRIMARY KEY,
+      credential_id INTEGER NOT NULL REFERENCES client_credentials(id) ON DELETE CASCADE,
+      tenant_id INTEGER NOT NULL,
+      client_id INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
+    CREATE INDEX IF NOT EXISTS idx_client_switch_handoffs_expires ON client_switch_handoffs(expires_at);
+
     -- Multi-account identity: a person's access to one tenant with a per-tenant
     -- role. Replaces the single users.tenant_id/users.role binding.
     CREATE TABLE IF NOT EXISTS memberships (

@@ -12,6 +12,7 @@ import {
   clientCredentials,
   clientPasswordResets,
   clientSessions,
+  clientSwitchHandoffs,
   clients,
 } from "@/lib/db/schema";
 import {
@@ -460,15 +461,13 @@ export function authenticateClient(input: {
  * Security boundary: only siblings that share BOTH the same email AND the exact
  * same `passwordHash` are included — so a staff member at another business who
  * manually sets an arbitrary password can never bridge into another tenant's
- * account. On a business's own custom domain, returns [] so the app stays
- * scoped to that host.
+ * account. Works on BOTH the shared app host and custom domains (switching off
+ * a custom domain uses a 60s single-use handoff token).
  */
 export function listLinkedClientAccounts(
   current: ClientSessionInfo,
-  hostTenantId?: number | null,
+  _hostTenantId?: number | null,
 ): LinkedClientAccount[] {
-  if (hostTenantId != null) return [];
-
   const curr = authDb
     .select()
     .from(clientCredentials)
@@ -504,6 +503,74 @@ export function listLinkedClientAccounts(
   }
 
   return out.sort((a, b) => a.businessName.localeCompare(b.businessName));
+}
+
+const HANDOFF_TTL_MS = 60 * 1000; // 60 seconds — single-use cross-domain business switch
+
+/** Mint a 60-second single-use handoff token to switch to a linked business on another host. */
+export function createClientSwitchHandoff(target: ClientSessionInfo): string {
+  const raw = newToken();
+  const now = Date.now();
+  authDb.delete(clientSwitchHandoffs).where(lt(clientSwitchHandoffs.expiresAt, new Date(now))).run();
+  authDb
+    .insert(clientSwitchHandoffs)
+    .values({
+      token: tokenKey(raw),
+      credentialId: target.credentialId,
+      tenantId: target.tenantId,
+      clientId: target.clientId,
+      expiresAt: new Date(now + HANDOFF_TTL_MS),
+    })
+    .run();
+  return raw;
+}
+
+/** Atomically consume a single-use switch handoff token and verify tenant/active/non-orphan state. */
+export function consumeClientSwitchHandoff(
+  rawToken: string,
+  hostTenantId?: number | null,
+): AuthenticateClientResult {
+  const clean = (rawToken ?? "").trim();
+  if (!clean) return { ok: false, reason: "invalid" };
+  const hashed = tokenKey(clean);
+
+  const row = authDb.transaction((tx) => {
+    const found = tx
+      .select()
+      .from(clientSwitchHandoffs)
+      .where(eq(clientSwitchHandoffs.token, hashed))
+      .get();
+    if (!found) return null;
+    tx.delete(clientSwitchHandoffs).where(eq(clientSwitchHandoffs.token, hashed)).run();
+    return found;
+  });
+
+  if (!row) return { ok: false, reason: "invalid" };
+  if (row.expiresAt.getTime() < Date.now()) return { ok: false, reason: "invalid" };
+  if (hostTenantId != null && row.tenantId !== hostTenantId) {
+    return { ok: false, reason: "wrong_tenant" };
+  }
+
+  const cred = authDb
+    .select()
+    .from(clientCredentials)
+    .where(eq(clientCredentials.id, row.credentialId))
+    .get();
+  if (!cred || !cred.isActive || cred.tenantId !== row.tenantId || cred.clientId !== row.clientId) {
+    return { ok: false, reason: "invalid" };
+  }
+  if (purgeIfOrphaned(cred)) return { ok: false, reason: "orphaned" };
+
+  authDb
+    .update(clientCredentials)
+    .set({ lastLoginAt: new Date() })
+    .where(eq(clientCredentials.id, cred.id))
+    .run();
+
+  return {
+    ok: true,
+    session: { credentialId: cred.id, tenantId: cred.tenantId, clientId: cred.clientId },
+  };
 }
 
 // ── password resets & onboarding tokens ───────────────────────────────────────

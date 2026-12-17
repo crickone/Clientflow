@@ -156,8 +156,8 @@ export function ClientAppFrame({
         return;
       }
       toast.success(`Switched to ${res.businessName}`);
-      // Full navigation ensures the root layout theme CSS, logo, and bottom tabs refresh cleanly.
-      window.location.href = "/app";
+      // Full navigation handles both same-domain theme/tab refreshes and cross-domain handoffs.
+      window.location.href = res.redirectUrl;
     });
   };
 

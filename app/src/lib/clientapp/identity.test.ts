@@ -31,7 +31,9 @@ const requireLocal = createRequire(import.meta.url);
     authenticateClient,
     bulkInviteClients,
     completeClientPasswordReset,
+    consumeClientSwitchHandoff,
     createClientResetToken,
+    createClientSwitchHandoff,
     enableClientLogin,
     getClientLogin,
     inviteOrSendResetLink,
@@ -264,8 +266,43 @@ const requireLocal = createRequire(import.meta.url);
       assert.ok(linkedList.some((a) => a.tenantId === tb && !a.isCurrent));
       assert.equal(
         listLinkedClientAccounts(loginMultiA.session, ta).length,
-        0,
-        "custom domain disables multi-business switching",
+        2,
+        "switcher also works from custom domains via single-use handoff",
+      );
+
+      // Single-use cross-domain handoff: valid once, rejects replay & wrong custom host
+      const targetB = linkedList.find((a) => a.tenantId === tb)!;
+      const wrongHostTok = createClientSwitchHandoff({
+        credentialId: targetB.credentialId,
+        tenantId: targetB.tenantId,
+        clientId: targetB.clientId,
+      });
+      assert.deepEqual(
+        consumeClientSwitchHandoff(wrongHostTok, ta),
+        { ok: false, reason: "wrong_tenant" },
+        "handoff rejects mismatched custom domain host",
+      );
+      assert.deepEqual(
+        consumeClientSwitchHandoff(wrongHostTok, tb),
+        { ok: false, reason: "invalid" },
+        "failed handoff token is burned immediately (single-use)",
+      );
+
+      const goodTok = createClientSwitchHandoff({
+        credentialId: targetB.credentialId,
+        tenantId: targetB.tenantId,
+        clientId: targetB.clientId,
+      });
+      const consumed = consumeClientSwitchHandoff(goodTok, null);
+      assert.equal(consumed.ok, true, "valid handoff token authenticates target business");
+      if (consumed.ok) {
+        assert.equal(consumed.session.tenantId, tb);
+        assert.equal(consumed.session.clientId, multiB.id);
+      }
+      assert.deepEqual(
+        consumeClientSwitchHandoff(goodTok, null),
+        { ok: false, reason: "invalid" },
+        "replaying a consumed handoff token is rejected",
       );
     }
 

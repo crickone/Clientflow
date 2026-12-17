@@ -8,11 +8,13 @@ import { eq, lt } from "drizzle-orm";
 
 import { authDb, CLIENT_SESSION_COOKIE } from "@/lib/db/control";
 import { getTenantDbById } from "@/lib/db/tenant";
-import { clientAppHost } from "@/lib/clientAppHost";
+import { clientAppBaseUrl, clientAppHost } from "@/lib/clientAppHost";
 import { clientCredentials, clientSessions, clients, type Client } from "@/lib/db/schema";
 import { hashPassword } from "@/lib/auth";
 import {
   authenticateClient,
+  consumeClientSwitchHandoff,
+  createClientSwitchHandoff,
   listLinkedClientAccounts,
   type ClientSessionInfo,
   type LinkedClientAccount,
@@ -20,7 +22,7 @@ import {
 import { onboardingFor } from "@/lib/agreements";
 import { tokenKey } from "@/lib/security/tokenKey";
 
-export { CLIENT_SESSION_COOKIE, hashPassword, listLinkedClientAccounts };
+export { CLIENT_SESSION_COOKIE, consumeClientSwitchHandoff, hashPassword, listLinkedClientAccounts };
 export type { ClientSessionInfo, LinkedClientAccount };
 
 const TTL_MS = 60 * 24 * 60 * 60 * 1000; // 60 days
@@ -114,24 +116,41 @@ export function purgeExpiredClientSessions() {
 }
 
 /**
- * Switch the active client-app session cookie to another linked business the
- * signed-in member belongs to (e.g. from their local gym to their GAA club).
- * Strictly verifies the target is in `listLinkedClientAccounts(current, host)`.
+ * Switch the active client-app session to another linked business the signed-in
+ * member belongs to (e.g. from Inspire Health & Fitness on its custom domain to
+ * Clonmel Commercials on app.adonisagent.ie, or vice versa).
+ * - On the shared app domain: swaps the `client_sessions` row in-place (`/app`).
+ * - On a business's custom domain: mints a 60s single-use handoff token and
+ *   redirects straight to the target business's `/api/client-auth/handoff` URL
+ *   so the user never has to re-enter their password.
  */
 export async function switchClientSessionAccount(
   targetTenantId: number,
-): Promise<{ ok: true; businessName: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; businessName: string; redirectUrl: string } | { ok: false; error: string }> {
   const token = (await cookies()).get(CLIENT_SESSION_COOKIE)?.value;
   if (!token) return { ok: false, error: "Not signed in." };
   const current = getClientSession();
   if (!current) return { ok: false, error: "Not signed in." };
-  const onHost = clientAppHost();
-  if (onHost) return { ok: false, error: "Business switching isn't available on a single-business domain." };
 
-  const linked = listLinkedClientAccounts(current, null);
+  const linked = listLinkedClientAccounts(current);
   const target = linked.find((a) => a.tenantId === targetTenantId);
   if (!target) {
     return { ok: false, error: "That business isn't linked to your current login." };
+  }
+
+  const onHost = clientAppHost();
+  if (onHost && onHost.tenantId !== target.tenantId) {
+    const handoffToken = createClientSwitchHandoff({
+      credentialId: target.credentialId,
+      tenantId: target.tenantId,
+      clientId: target.clientId,
+    });
+    const targetBase = clientAppBaseUrl(target.tenantId);
+    return {
+      ok: true,
+      businessName: target.businessName,
+      redirectUrl: `${targetBase}/api/client-auth/handoff?token=${encodeURIComponent(handoffToken)}`,
+    };
   }
 
   authDb.transaction((tx) => {
@@ -149,5 +168,5 @@ export async function switchClientSessionAccount(
       .run();
   });
 
-  return { ok: true, businessName: target.businessName };
+  return { ok: true, businessName: target.businessName, redirectUrl: "/app" };
 }
