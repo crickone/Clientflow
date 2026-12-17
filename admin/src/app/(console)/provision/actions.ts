@@ -49,7 +49,7 @@ export async function provisionGym(_prev: ProvisionState, formData: FormData): P
 
   if (!name) return { ok: false, error: "Name is required." };
   if (!slug) return { ok: false, error: "Slug is required." };
-  if (venueType !== "gym" && venueType !== "clinic") return { ok: false, error: "Invalid venue type." };
+  if (venueType !== "gym" && venueType !== "clinic" && venueType !== "gaa_club") return { ok: false, error: "Invalid venue type." };
 
   const rawEmails = formData.getAll("adminEmail").map((v) => String(v).trim());
   const rawNames = formData.getAll("adminName").map((v) => String(v).trim());

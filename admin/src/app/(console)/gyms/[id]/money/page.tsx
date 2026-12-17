@@ -180,7 +180,7 @@ export default async function GymMoneyPage(
                 Current
               </div>
               <div style={{ fontSize: 14, textTransform: "capitalize" }}>
-                {tenant.venueType ?? <span style={{ color: "var(--text-tertiary)", textTransform: "none" }}>Not set</span>}
+                {tenant.venueType === "gaa_club" ? "GAA Club" : tenant.venueType ?? <span style={{ color: "var(--text-tertiary)", textTransform: "none" }}>Not set</span>}
               </div>
             </div>
             <div style={{ display: "flex", gap: 8 }}>
@@ -194,10 +194,15 @@ export default async function GymMoneyPage(
                 className={tenant.venueType === "clinic" ? "btn btn--primary btn--sm" : "btn btn--secondary btn--sm"}
                 action={tenantAction.bind(null, tenant.id, "venue-type", { venueType: "clinic" })}
               />
+              <ConfirmButton
+                label="GAA Club"
+                className={tenant.venueType === "gaa_club" ? "btn btn--primary btn--sm" : "btn btn--secondary btn--sm"}
+                action={tenantAction.bind(null, tenant.id, "venue-type", { venueType: "gaa_club" })}
+              />
             </div>
           </div>
           <p style={{ margin: 0, fontSize: 12, color: "var(--text-tertiary)" }}>
-            Drives this business&apos;s own app vocabulary and scheduling mode (Clients/Appointments vs Members/Classes).
+            Drives this business&apos;s own app vocabulary, default modules, and scheduling mode (Clients/Appointments, Members/Classes, or Players/Squads/Fixtures).
           </p>
         </Card>
         {money && <MoneyAdjustments tenantId={id} data={money} isOwner={me.role === "owner"} />}

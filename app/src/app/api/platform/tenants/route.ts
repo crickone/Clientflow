@@ -39,7 +39,7 @@ const schema = z.object({
     .min(2)
     .max(40)
     .regex(/^[a-z0-9-]+$/, "slug must be lowercase letters, digits, hyphens"),
-  venueType: z.enum(["gym", "clinic"]),
+  venueType: z.enum(["gym", "clinic", "gaa_club"]),
   admins: z.array(adminSchema).min(1, "At least one admin is required"),
   /** Grant the provisioning platform admin (g.userId) admin access too. */
   addMe: z.boolean().optional(),

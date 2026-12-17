@@ -181,6 +181,10 @@ export default function ProvisionPage() {
               <input type="radio" name="venueType" value="clinic" />
               Clinic
             </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13.5 }}>
+              <input type="radio" name="venueType" value="gaa_club" />
+              GAA Club
+            </label>
           </div>
         </fieldset>
 

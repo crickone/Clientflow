@@ -76,7 +76,7 @@ export default async function TenantLayout(
             <div className="biz-meta">
               <span className="mono">{tenant.slug}</span>
               <span className="sep">/</span>
-              <span style={{ textTransform: "capitalize" }}>{tenant.venueType ?? "Venue not set"}</span>
+              <span style={{ textTransform: tenant.venueType === "gaa_club" ? "none" : "capitalize" }}>{tenant.venueType === "gaa_club" ? "GAA Club" : (tenant.venueType ?? "Venue not set")}</span>
               <span className="sep">/</span>
               <span>
                 {usage.clients} {usage.clients === 1 ? "member" : "members"}, {usage.staff} staff

@@ -95,7 +95,7 @@ export function BusinessesTable({
           </span>
           <span>
             <Link href={`/gyms/${t.id}`} style={{ fontWeight: 600 }}>{t.name}</Link>
-            {t.venueType && <span style={{ color: "var(--text-tertiary)" }}> · {t.venueType}</span>}
+            {t.venueType && <span style={{ color: "var(--text-tertiary)" }}> · {t.venueType === "gaa_club" ? "GAA Club" : t.venueType}</span>}
           </span>
         </span>
       ),

@@ -81,6 +81,7 @@ export default async function GymsPage(
           <option value="">Any venue</option>
           <option value="gym">Gym</option>
           <option value="clinic">Clinic</option>
+          <option value="gaa_club">GAA Club</option>
         </select>
         <button className="btn btn--secondary btn--md" type="submit">Filter</button>
         {filtered && (

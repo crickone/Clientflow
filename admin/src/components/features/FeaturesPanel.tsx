@@ -107,7 +107,7 @@ export function FeaturesPanel({ tenantId, data, usage = [] }: { tenantId: number
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 20 }}>
           <div>
             <div className="mono-label" style={{ marginBottom: 6 }}>Venue type</div>
-            <div style={{ fontSize: 15 }}>{data.venueType}</div>
+            <div style={{ fontSize: 15 }}>{data.venueType === "gaa_club" ? "GAA Club" : data.venueType}</div>
             <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>
               Drives their vocabulary: members and classes, or clients and therapies. Change it on the Money tab.
             </div>
