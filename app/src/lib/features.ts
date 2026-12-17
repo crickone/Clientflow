@@ -56,6 +56,33 @@ export const MODULE_KEYS: readonly string[] = MODULE_CATALOG.map((m) => m.key);
 /** A tenant's flags. Absent keys, and an absent object, mean on. */
 export type FeatureFlags = Record<string, boolean>;
 
+/**
+ * Default module set for a GAA Club (`venueType === "gaa_club"`): keeps the
+ * sidebar focused on Squads, Fixtures, 1–15 Team Sheets, Workouts/Cardio/Circuits,
+ * Nutrition, Forms, Player App, Inbox, Club Memberships & Staff while switching
+ * off gym/clinic sales clutter (Leads, Timetable, Calendar, Ads/Marketing,
+ * Content Studio, Automations, Voucher Store) unless explicitly enabled in
+ * Admin Console → Features.
+ */
+export const GAA_CLUB_DEFAULT_MODULES: FeatureFlags = {
+  gaa: true,
+  workout: true,
+  nutrition: true,
+  forms: true,
+  client_app: true,
+  communication: true,
+  products: true,
+  staff: true,
+  leads: false,
+  timetable: false,
+  calendar: false,
+  marketing: false,
+  content_studio: false,
+  email_campaigns: false,
+  automations: false,
+  voucher_store: false,
+};
+
 export function parseFeatureFlags(raw: unknown): FeatureFlags {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const out: FeatureFlags = {};

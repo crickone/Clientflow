@@ -9,7 +9,7 @@ import {
   DEFAULT_HEADING_FONT_ID,
 } from "@/lib/image/fonts";
 import { DEFAULT_THEME, findClientAppPreset, HEADING_FONTS, isHexColor, type ThemeConfig } from "@/lib/theme";
-import { applyRollout, parseFeatureFlags, type FeatureFlags } from "@/lib/features";
+import { applyRollout, GAA_CLUB_DEFAULT_MODULES, parseFeatureFlags, type FeatureFlags } from "@/lib/features";
 import { listPlatformFlags } from "@/lib/platform/flags";
 
 export type { VenueType };
@@ -195,9 +195,13 @@ export const FEATURES_KEY = "features";
  * @/lib/features for the catalog and the "unset means on" rule.
  */
 function applyVenueFeatureDefaults(flags: FeatureFlags, venueType: VenueType): FeatureFlags {
-  // GAA Squads & Fixtures is on by default for GAA clubs and off by default for
-  // clinics/gyms unless explicitly switched on in Settings.
-  if (flags.gaa === undefined && venueType !== "gaa_club") {
+  if (venueType === "gaa_club") {
+    // GAA clubs start with a clean GAA-focused module set; explicit stored
+    // overrides (e.g. an admin turning Content Studio or Leads ON) always win.
+    return { ...GAA_CLUB_DEFAULT_MODULES, ...flags };
+  }
+  // GAA Squads & Fixtures is off by default for clinics/gyms unless explicitly switched on.
+  if (flags.gaa === undefined) {
     return { ...flags, gaa: false };
   }
   return flags;

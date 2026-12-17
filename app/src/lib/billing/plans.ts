@@ -4,7 +4,7 @@ import { setTenantCapCents } from "@/lib/ai/usage";
 import { setPriceOverride } from "@/lib/billing/adjustments";
 import { createBillingRow, logEvent, setBillingExempt } from "@/lib/billing/engine";
 import { runWithTenant } from "@/lib/db/tenant";
-import type { FeatureFlags } from "@/lib/features";
+import { GAA_CLUB_DEFAULT_MODULES, type FeatureFlags } from "@/lib/features";
 import { getVenueTypeForTenant, setFeatureFlags } from "@/lib/settings";
 import type { VenueType } from "@/lib/vocabulary";
 
@@ -48,28 +48,11 @@ export const PLAN_CATALOG: Record<Exclude<PlanKey, "custom">, PlanPreset> = {
   gaa_club: {
     key: "gaa_club",
     name: "Adonis GAA Club",
-    tagline: "Squads, fixtures, 1–15 team sheets, cardio & circuits, player app, content & Adonis AI.",
+    tagline: "Squads, fixtures, 1–15 team sheets, cardio & circuits, player app, club memberships & Adonis AI.",
     monthlyPriceCents: 9900, // €99/mo ex-VAT
     aiAllowanceCents: 2000, // €20/mo included AI credits
     venues: ["gaa_club"],
-    modules: () => ({
-      gaa: true,
-      workout: true,
-      nutrition: true,
-      client_app: true,
-      communication: true,
-      forms: true,
-      automations: true,
-      leads: true,
-      marketing: true,
-      content_studio: true,
-      email_campaigns: true,
-      products: true,
-      staff: true,
-      timetable: true,
-      calendar: false,
-      voucher_store: false,
-    }),
+    modules: () => ({ ...GAA_CLUB_DEFAULT_MODULES }),
   },
   coach: {
     key: "coach",

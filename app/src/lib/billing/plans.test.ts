@@ -42,9 +42,14 @@ const req = createRequire(import.meta.url);
     const flags = getFeatureFlagsForTenant(tenantId);
     assert.equal(isModuleOn(flags, "gaa"), true);
     assert.equal(isModuleOn(flags, "workout"), true);
+    assert.equal(isModuleOn(flags, "nutrition"), true);
     assert.equal(isModuleOn(flags, "client_app"), true);
-    assert.equal(isModuleOn(flags, "content_studio"), true);
+    assert.equal(isModuleOn(flags, "products"), true);
+    assert.equal(isModuleOn(flags, "leads"), false);
+    assert.equal(isModuleOn(flags, "timetable"), false);
     assert.equal(isModuleOn(flags, "calendar"), false);
+    assert.equal(isModuleOn(flags, "marketing"), false);
+    assert.equal(isModuleOn(flags, "content_studio"), false);
 
     // Custom override + billing exempt pilot
     const custom = applyPlanToTenant(tenantId, {

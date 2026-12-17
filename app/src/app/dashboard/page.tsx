@@ -5,6 +5,7 @@ import { CalendarPlus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { WidgetSkeleton } from "@/components/ui/Skeleton";
 import { DailyBrief } from "@/components/dashboard/DailyBrief";
+import { GaaClubDashboard } from "@/components/gaa/GaaClubDashboard";
 import { SetupProgressCard } from "@/components/dashboard/SetupProgressCard";
 import { DashboardGrid, type CatalogEntry, type GridItem } from "@/components/dashboard/DashboardGrid";
 import { TabBar } from "@/components/dashboard/TabBar";
@@ -12,7 +13,7 @@ import { WidgetErrorBoundary } from "@/components/dashboard/WidgetErrorBoundary"
 import { RequirementCta } from "@/components/dashboard/views/RequirementCta";
 import { WidgetSlot } from "@/components/dashboard/WidgetSlot";
 import { getCurrentMembership } from "@/lib/auth";
-import { isBriefComplete } from "@/lib/businessProfile";
+import { getBusinessProfile, isBriefComplete } from "@/lib/businessProfile";
 import { CATALOG, CATALOG_BY_KEY } from "@/lib/dashboard/catalog";
 import { PRESETS, presetAppliesTo } from "@/lib/dashboard/presets";
 import { parseRangeKey, previousRange, resolveRange, type RangeKey } from "@/lib/dashboard/range";
@@ -49,7 +50,11 @@ export default async function DashboardPage(
   const searchParams = await props.searchParams;
   const membership = getCurrentMembership();
   if (!membership) return null; // the layout already redirects signed-out users
-  const vocab = getVocab(getVenueType());
+  const venueType = getVenueType();
+  if (venueType === "gaa_club") {
+    return <GaaClubDashboard clubName={getBusinessProfile().businessName} />;
+  }
+  const vocab = getVocab(venueType);
   const tenantId = getCurrentTenant().id;
   const venue: Venue = getSchedulingMode() === "timetable" ? "gym" : "clinic";
   const isAdmin = membership.role === "admin";

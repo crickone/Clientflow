@@ -15,7 +15,7 @@ export const PLAN_OPTIONS: PlanOption[] = [
     name: "Adonis GAA Club",
     monthlyEur: 99,
     aiCreditsEur: 20,
-    tagline: "Squads, fixtures, 1–15 team sheets, cardio & circuits, player app, content & Adonis AI.",
+    tagline: "Squads, fixtures, 1–15 team sheets, cardio & circuits, player app, club memberships & Adonis AI.",
     recommendedFor: ["gaa_club"],
   },
   {

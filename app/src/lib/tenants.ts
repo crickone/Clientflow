@@ -9,6 +9,7 @@ import { memberships, tenants, users, type Tenant } from "@/lib/db/schema";
 import { openTenantDb } from "@/lib/db/tenant";
 import { hashPassword } from "@/lib/password";
 import { createBillingRow } from "@/lib/billing/engine";
+import { GAA_CLUB_DEFAULT_MODULES } from "@/lib/features";
 import type { VenueType } from "@/lib/vocabulary";
 
 /**
@@ -91,7 +92,7 @@ export function seedTenant(
   setIf.run("buffer_minutes", "0");
   setIf.run("venue_type", JSON.stringify(venueType));
   if (venueType === "gaa_club") {
-    setIf.run("features", JSON.stringify({ gaa: true, calendar: false, voucher_store: false }));
+    setIf.run("features", JSON.stringify(GAA_CLUB_DEFAULT_MODULES));
   }
 
   const tagCount = (

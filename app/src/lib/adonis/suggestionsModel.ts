@@ -62,6 +62,72 @@ function cleanUnique(items: string[], max = 6): string[] {
 export function buildAdonisSuggestions(ctx: SuggestionContext): AdonisSuggestions {
   const biz = ctx.businessName.trim() || "my business";
   const city = ctx.city?.trim() || "";
+  if (ctx.venueType === "gaa_club") {
+    return {
+      quick: [
+        "Who is available for our next match?",
+        "Build a 4-week pre-season conditioning program",
+        "Draft our 1–15 starting team sheet",
+        "Schedule next week's pitch training",
+      ],
+      groups: [
+        {
+          id: "gaa-matchday",
+          label: "Squads, fixtures & team sheets",
+          items: [
+            {
+              label: "Check match availability & injuries",
+              prompt: "Check our upcoming matches and show who is In, Doubtful, Out, or injured across our squads.",
+            },
+            {
+              label: "Draft a 1–15 starting team sheet",
+              prompt: "Review available players for our next match and draft a 1–15 starting lineup plus subs bench.",
+            },
+            {
+              label: "Schedule pitch training sessions",
+              prompt: "Schedule Tuesday and Thursday pitch training sessions for our Senior squad next week.",
+            },
+            {
+              label: "Record a match result",
+              prompt: "Record the final GAA Goals-Points scoreline for our most recent match.",
+            },
+          ],
+        },
+        {
+          id: "gaa-conditioning",
+          label: "Strength, cardio & circuits",
+          items: [
+            {
+              label: "Build a pre-season conditioning block",
+              prompt: "Build a 6-week GAA pre-season program mixing gym strength, pitch shuttles/MAS cardio, and finisher circuits, then prepare to assign it to our Senior squad.",
+            },
+            {
+              label: "Assign a program to forwards or backs",
+              prompt: "List our squads and workout programs so I can assign a conditioning block to a specific unit.",
+            },
+            {
+              label: "Create a matchday nutrition plan",
+              prompt: "Create a GAA matchday and training-day nutrition plan focused on carb loading and recovery.",
+            },
+          ],
+        },
+        {
+          id: "gaa-club",
+          label: "Players & club memberships",
+          items: [
+            {
+              label: "Summarise club squad numbers",
+              prompt: "Give me a summary of all our squads, player counts, and current injury flags.",
+            },
+            {
+              label: "Message players about training",
+              prompt: "Check unread messages in the inbox and draft quick replies for any players who messaged.",
+            },
+          ],
+        },
+      ],
+    };
+  }
   const isGym = ctx.schedulingMode === "timetable" || ctx.venueType === "gym";
   const services = cleanUnique(ctx.services, 5);
   const videoTopics = cleanUnique(
