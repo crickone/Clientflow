@@ -5,6 +5,7 @@ import { guardPlatform } from "@/lib/platform/auth";
 import { canDo, requiresReason } from "@/lib/platform/roles";
 import { archiveTenant, purgeTenant, restoreTenant } from "@/lib/platform/lifecycle";
 import { recordAudit, requestIp } from "@/lib/platform/audit";
+import { applyPlanToTenant } from "@/lib/billing/plans";
 import { setTenantVenueType } from "@/lib/platform/queries";
 import { grantAdminMembership } from "@/lib/platform/access";
 import { createOpenToken } from "@/lib/platform/openToken";
@@ -103,6 +104,18 @@ export async function POST(
       case "venue-type": {
         const b = z.object({ venueType: z.enum(["gym", "clinic", "gaa_club"]) }).parse(body);
         setTenantVenueType(id, b.venueType);
+        break;
+      }
+      case "apply-plan": {
+        const b = z
+          .object({
+            planKey: z.enum(["gaa_club", "coach", "book", "studio", "marketing", "growth", "custom"]),
+            monthlyPriceCents: z.number().int().min(0).max(1_000_000).optional(),
+            aiAllowanceCents: z.number().int().min(100).max(100_000).optional(),
+            billingExempt: z.boolean().optional(),
+          })
+          .parse(body);
+        applyPlanToTenant(id, { ...b, actor });
         break;
       }
       case "grant-credits": {

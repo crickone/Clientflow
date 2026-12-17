@@ -5,6 +5,7 @@ import { guardPlatform } from "@/lib/platform/auth";
 import { createTenant, provisionTenantAdmins } from "@/lib/tenants";
 import { grantAdminMembership } from "@/lib/platform/access";
 import { logEvent } from "@/lib/billing/engine";
+import { applyPlanToTenant, defaultPlanForVenue, type PlanKey } from "@/lib/billing/plans";
 import { sendPlatformEmail } from "@/lib/billing/emails";
 import { listTenantSummaries } from "@/lib/platform/queries";
 
@@ -40,6 +41,10 @@ const schema = z.object({
     .max(40)
     .regex(/^[a-z0-9-]+$/, "slug must be lowercase letters, digits, hyphens"),
   venueType: z.enum(["gym", "clinic", "gaa_club"]),
+  planKey: z.enum(["gaa_club", "coach", "book", "studio", "marketing", "growth", "custom"]).optional(),
+  monthlyPriceCents: z.number().int().min(0).max(1_000_000).optional(),
+  aiAllowanceCents: z.number().int().min(100).max(100_000).optional(),
+  billingExempt: z.boolean().optional(),
   admins: z.array(adminSchema).min(1, "At least one admin is required"),
   /** Grant the provisioning platform admin (g.userId) admin access too. */
   addMe: z.boolean().optional(),
@@ -84,6 +89,13 @@ export async function POST(req: NextRequest) {
 
   try {
     const tenant = createTenant({ slug: p.slug, name: p.name, venueType: p.venueType });
+    const appliedPlan = applyPlanToTenant(tenant.id, {
+      planKey: (p.planKey ?? defaultPlanForVenue(p.venueType)) as PlanKey,
+      monthlyPriceCents: p.monthlyPriceCents,
+      aiAllowanceCents: p.aiAllowanceCents,
+      billingExempt: p.billingExempt,
+      actor,
+    });
     const results = provisionTenantAdmins(tenant.id, admins);
 
     if (p.addMe) {
@@ -93,7 +105,16 @@ export async function POST(req: NextRequest) {
     logEvent(
       tenant.id,
       "provisioned",
-      { by: g.email, venueType: p.venueType, admins: results.length, addMe: !!p.addMe },
+      {
+        by: g.email,
+        venueType: p.venueType,
+        planKey: appliedPlan.planKey,
+        monthlyPriceCents: appliedPlan.monthlyPriceCents,
+        aiAllowanceCents: appliedPlan.aiAllowanceCents,
+        billingExempt: appliedPlan.billingExempt,
+        admins: results.length,
+        addMe: !!p.addMe,
+      },
       actor,
     );
 
@@ -123,7 +144,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ ok: true, tenantId: tenant.id, admins: results });
+    return NextResponse.json({ ok: true, tenantId: tenant.id, admins: results, plan: appliedPlan });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to provision tenant" },

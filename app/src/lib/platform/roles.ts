@@ -36,6 +36,7 @@ export const OWNER_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   "comp",
   "refund",
   "price-override",
+  "apply-plan",
   // Fleet-level switches and who else holds the keys.
   "kill-switch",
   "set-staff-role",

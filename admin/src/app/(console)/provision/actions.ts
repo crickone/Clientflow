@@ -2,6 +2,7 @@
 
 import { api, ApiError } from "@/lib/api";
 import { bust } from "@/lib/revalidate";
+import type { PlanKey } from "@/lib/plans";
 
 export interface ProvisionedAdmin {
   email: string;
@@ -13,6 +14,14 @@ export interface ProvisionedAdmin {
   owner: boolean;
 }
 
+export interface ProvisionedPlanSummary {
+  planKey: PlanKey;
+  planName: string;
+  monthlyPriceCents: number;
+  aiAllowanceCents: number;
+  billingExempt: boolean;
+}
+
 export type ProvisionState =
   | { ok: false; error?: string }
   | {
@@ -21,35 +30,55 @@ export type ProvisionState =
       name: string;
       admins: ProvisionedAdmin[];
       addMe: boolean;
+      plan?: ProvisionedPlanSummary;
     };
 
 interface ProvisionResponse {
   ok: true;
   tenantId: number;
   admins: ProvisionedAdmin[];
+  plan?: ProvisionedPlanSummary;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const VALID_PLANS = new Set<string>(["gaa_club", "coach", "book", "studio", "marketing", "growth", "custom"]);
 
-/**
- * `useFormState` action: provisions a REAL tenant via the platform API (new
- * tenant DB + one-or-more admin users + billing row + welcome emails) — not a
- * preview. Admin rows arrive as repeated same-named fields (`adminEmail` /
- * `adminName`, one pair per row, in DOM order) rather than indexed names —
- * the simplest encoding for a dynamically-sized list of rows in a plain
- * `<form>`. Blank rows are dropped; emails are validated and deduped
- * case-insensitively (first occurrence wins, so row 1 stays the owner even if
- * its email is repeated further down).
- */
 export async function provisionGym(_prev: ProvisionState, formData: FormData): Promise<ProvisionState> {
   const name = String(formData.get("name") ?? "").trim();
   const slug = String(formData.get("slug") ?? "").trim();
   const venueType = String(formData.get("venueType") ?? "gym");
+  const planKey = String(formData.get("planKey") ?? (venueType === "gaa_club" ? "gaa_club" : "growth"));
+  const rawPrice = String(formData.get("monthlyPriceEur") ?? "").trim();
+  const rawAi = String(formData.get("aiAllowanceEur") ?? "").trim();
+  const billingExempt = formData.get("billingExempt") === "on";
   const addMe = formData.get("addMe") === "on";
 
   if (!name) return { ok: false, error: "Name is required." };
   if (!slug) return { ok: false, error: "Slug is required." };
-  if (venueType !== "gym" && venueType !== "clinic" && venueType !== "gaa_club") return { ok: false, error: "Invalid venue type." };
+  if (venueType !== "gym" && venueType !== "clinic" && venueType !== "gaa_club") {
+    return { ok: false, error: "Invalid venue type." };
+  }
+  if (!VALID_PLANS.has(planKey)) {
+    return { ok: false, error: "Invalid plan selection." };
+  }
+
+  let monthlyPriceCents: number | undefined;
+  if (rawPrice !== "") {
+    const eur = Number(rawPrice);
+    if (!Number.isFinite(eur) || eur < 0 || eur > 10_000) {
+      return { ok: false, error: "Monthly price must be between €0 and €10,000." };
+    }
+    monthlyPriceCents = Math.round(eur * 100);
+  }
+
+  let aiAllowanceCents: number | undefined;
+  if (rawAi !== "") {
+    const eur = Number(rawAi);
+    if (!Number.isFinite(eur) || eur < 1 || eur > 1_000) {
+      return { ok: false, error: "Included AI credits must be between €1 and €1,000." };
+    }
+    aiAllowanceCents = Math.round(eur * 100);
+  }
 
   const rawEmails = formData.getAll("adminEmail").map((v) => String(v).trim());
   const rawNames = formData.getAll("adminName").map((v) => String(v).trim());
@@ -58,10 +87,10 @@ export async function provisionGym(_prev: ProvisionState, formData: FormData): P
   const admins: Array<{ email: string; name?: string }> = [];
   for (let i = 0; i < rawEmails.length; i++) {
     const email = rawEmails[i];
-    if (!email) continue; // blank row — skip silently
+    if (!email) continue;
     if (!EMAIL_RE.test(email)) return { ok: false, error: `"${email}" isn't a valid email address.` };
     const key = email.toLowerCase();
-    if (seen.has(key)) continue; // dedupe — first occurrence wins
+    if (seen.has(key)) continue;
     seen.add(key);
     const adminName = rawNames[i];
     admins.push(adminName ? { email, name: adminName } : { email });
@@ -71,10 +100,20 @@ export async function provisionGym(_prev: ProvisionState, formData: FormData): P
   try {
     const res = await api<ProvisionResponse>("/tenants", {
       method: "POST",
-      body: { name, slug, venueType, admins, addMe },
+      body: {
+        name,
+        slug,
+        venueType,
+        planKey,
+        ...(monthlyPriceCents !== undefined ? { monthlyPriceCents } : {}),
+        ...(aiAllowanceCents !== undefined ? { aiAllowanceCents } : {}),
+        billingExempt,
+        admins,
+        addMe,
+      },
     });
     bust();
-    return { ok: true, tenantId: res.tenantId, name, admins: res.admins, addMe };
+    return { ok: true, tenantId: res.tenantId, name, admins: res.admins, addMe, plan: res.plan };
   } catch (err) {
     return { ok: false, error: err instanceof ApiError ? err.message : "Failed to provision business." };
   }

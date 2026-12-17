@@ -16,6 +16,7 @@ export type TenantActionName =
   | "waive"
   | "comp"
   | "venue-type"
+  | "apply-plan"
   | "grant-credits"
   | "suspend-marketing"
   | "resume-marketing"

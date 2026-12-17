@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { fmtCents, fmtDate, fmtDay } from "@/lib/format";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { PLAN_OPTIONS } from "@/lib/plans";
 import { GrantCreditsForm } from "@/components/GrantCreditsForm";
 import { Card } from "@/components/ui/Card";
 import { MoneyAdjustments } from "@/components/money/MoneyAdjustments";
@@ -205,6 +206,26 @@ export default async function GymMoneyPage(
             Drives this business&apos;s own app vocabulary, default modules, and scheduling mode (Clients/Appointments, Members/Classes, or Players/Squads/Fixtures).
           </p>
         </Card>
+
+        {/* Quick-apply plan preset (sets monthly price, included monthly AI credits & module preset) */}
+        {me.role === "owner" && (
+          <Card style={{ padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
+            <h2 className="card-title" style={{ margin: 0 }}>Apply plan preset</h2>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {PLAN_OPTIONS.map((p) => (
+                <ConfirmButton
+                  key={p.key}
+                  label={`${p.name.replace(/^Adonis /, "")} · €${p.monthlyEur}/mo (€${p.aiCreditsEur} AI)`}
+                  className="btn btn--secondary btn--sm"
+                  action={tenantAction.bind(null, tenant.id, "apply-plan", { planKey: p.key })}
+                />
+              ))}
+            </div>
+            <p style={{ margin: 0, fontSize: 12, color: "var(--text-tertiary)" }}>
+              Applies the plan&apos;s monthly subscription price (ex-VAT), monthly included AI credit allowance, and module switches in one click.
+            </p>
+          </Card>
+        )}
         {money && <MoneyAdjustments tenantId={id} data={money} isOwner={me.role === "owner"} />}
       </div>
       <div className="money-col">
