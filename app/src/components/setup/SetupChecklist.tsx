@@ -35,19 +35,35 @@ interface Props {
 }
 
 const GROUP_ORDER: SetupGroup[] = ["foundation", "channels", "data"];
-const GROUP_LABELS: Record<SetupGroup, string> = {
-  foundation: "The basics",
-  channels: "Channels",
-  data: "Your data & team",
-};
 
-// A couple of steps carry a secondary link to an alternate/manual path —
-// keyed by step id since the generic "or set up manually" fallback doesn't
-// fit every case (e.g. branding's secondary is the separate theme screen).
-const SECONDARY_LABELS: Record<string, string> = {
-  branding: "or set your theme",
-  clients: "or add one by hand",
-};
+function groupLabelsForVenue(venue: VenueType): Record<SetupGroup, string> {
+  if (venue === "gaa_club") {
+    return {
+      foundation: "Club basics",
+      channels: "Channels",
+      data: "Your panel & management",
+    };
+  }
+  if (venue === "gym") {
+    return {
+      foundation: "The basics",
+      channels: "Channels",
+      data: "Your members & team",
+    };
+  }
+  return {
+    foundation: "The basics",
+    channels: "Channels",
+    data: "Your clients & team",
+  };
+}
+
+function secondaryLabelForStep(stepId: string, venue: VenueType): string {
+  if (stepId === "branding") return "or set your theme";
+  if (stepId === "clients") return venue === "gaa_club" ? "or add a player" : "or add one by hand";
+  if (stepId === "training_plan") return venue === "gaa_club" ? "or gym programmes" : "or build a circuit";
+  return "or set up manually";
+}
 
 export function SetupChecklist({ summary, isAdmin, venue, scheduling, businessDefaults }: Props) {
   const router = useRouter();
@@ -66,6 +82,7 @@ export function SetupChecklist({ summary, isAdmin, venue, scheduling, businessDe
 
   const next = summary.steps.find((s) => !s.done && !s.skipped) ?? null;
   const pct = summary.total ? Math.round((summary.resolved / summary.total) * 100) : 0;
+  const groupLabels = groupLabelsForVenue(venue);
 
   return (
     <div className="su-layout">
@@ -107,7 +124,7 @@ export function SetupChecklist({ summary, isAdmin, venue, scheduling, businessDe
             const doneCount = rows.filter((r) => r.done || r.skipped).length;
             return (
               <a key={group} href={`#group-${group}`} className="su-groupnav-link">
-                <span>{GROUP_LABELS[group]}</span>
+                <span>{groupLabels[group]}</span>
                 <span className={doneCount === rows.length ? "su-count is-full" : "su-count"}>
                   {doneCount}/{rows.length}
                 </span>
@@ -125,7 +142,7 @@ export function SetupChecklist({ summary, isAdmin, venue, scheduling, businessDe
           return (
             <section key={group} id={`group-${group}`} className="su-group" aria-labelledby={`group-${group}-title`}>
               <header className="su-group-head">
-                <h2 id={`group-${group}-title`}>{GROUP_LABELS[group]}</h2>
+                <h2 id={`group-${group}-title`}>{groupLabels[group]}</h2>
                 <span className="su-count">{doneCount} of {rows.length}</span>
               </header>
               <ol className="su-list">
@@ -220,10 +237,10 @@ function StepActions({
 }) {
   const { action } = step;
   if (action.kind === "link") {
-    return <LinkAction step={step} action={action} />;
+    return <LinkAction step={step} action={action} venue={venue} />;
   }
   if (action.kind === "inline-business") {
-    return <InlineBusinessAction defaults={businessDefaults} />;
+    return <InlineBusinessAction defaults={businessDefaults} venue={venue} done={step.done} />;
   }
   return <AckVenueAction venue={venue} scheduling={scheduling} />;
 }
@@ -231,9 +248,11 @@ function StepActions({
 function LinkAction({
   step,
   action,
+  venue,
 }: {
   step: SetupStepStatus;
   action: Extract<SetupAction, { kind: "link" }>;
+  venue: VenueType;
 }) {
   if (step.done) {
     return (
@@ -252,7 +271,7 @@ function LinkAction({
       {action.secondaryHref && (
         <Link href={action.secondaryHref}>
           <Button variant="ghost" size="sm">
-            {SECONDARY_LABELS[step.id] ?? "or set up manually"}
+            {secondaryLabelForStep(step.id, venue)}
           </Button>
         </Link>
       )}
@@ -260,7 +279,15 @@ function LinkAction({
   );
 }
 
-function InlineBusinessAction({ defaults }: { defaults: BusinessEssentialsDefaults }) {
+function InlineBusinessAction({
+  defaults,
+  venue,
+  done,
+}: {
+  defaults: BusinessEssentialsDefaults;
+  venue: VenueType;
+  done: boolean;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startSave] = useTransition();
@@ -269,6 +296,8 @@ function InlineBusinessAction({ defaults }: { defaults: BusinessEssentialsDefaul
   const [location, setLocation] = useState(defaults.location);
   const [phone, setPhone] = useState(defaults.phone);
   const [website, setWebsite] = useState(defaults.website);
+
+  const isClub = venue === "gaa_club";
 
   function onOpenChange(next: boolean) {
     setOpen(next);
@@ -295,7 +324,7 @@ function InlineBusinessAction({ defaults }: { defaults: BusinessEssentialsDefaul
         toast.error(res.error);
         return;
       }
-      toast.success("Business essentials saved");
+      toast.success(isClub ? "Club essentials saved" : "Business essentials saved");
       setOpen(false);
       router.refresh();
     });
@@ -304,18 +333,24 @@ function InlineBusinessAction({ defaults }: { defaults: BusinessEssentialsDefaul
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button size="sm">Fill in</Button>
+        <Button size="sm" variant={done ? "ghost" : "primary"}>
+          {done ? "Edit" : "Fill in"}
+        </Button>
       </DialogTrigger>
       <DialogContent
-        title="Business essentials"
-        description="Shown across the app and used in AI-generated content."
+        title={isClub ? "Club essentials" : "Business essentials"}
+        description={
+          isClub
+            ? "Shown on 1–15 matchday graphics, squad pages and the Player App."
+            : "Shown across the app and used in AI-generated content."
+        }
       >
         <div style={{ display: "grid", gap: 14 }}>
           <div>
-            <Label htmlFor="setup-business-name" srOnly>Business name</Label>
+            <Label htmlFor="setup-business-name" srOnly>{isClub ? "Club name" : "Business name"}</Label>
             <Input
               id="setup-business-name"
-              placeholder="Business name"
+              placeholder={isClub ? "Club name (e.g. Clonmel Commercials)" : "Business name"}
               value={businessName}
               onChange={(e) => setBusinessName(e.target.value)}
               disabled={pending}
@@ -324,20 +359,20 @@ function InlineBusinessAction({ defaults }: { defaults: BusinessEssentialsDefaul
             />
           </div>
           <div>
-            <Label htmlFor="setup-business-tagline" srOnly>Tagline</Label>
+            <Label htmlFor="setup-business-tagline" srOnly>{isClub ? "Club motto or tagline" : "Tagline"}</Label>
             <Input
               id="setup-business-tagline"
               value={tagline}
               onChange={(e) => setTagline(e.target.value)}
               disabled={pending}
-              placeholder="Tagline"
+              placeholder={isClub ? "Club motto or tagline (optional)" : "Tagline"}
             />
           </div>
           <div>
-            <Label htmlFor="setup-business-location" srOnly>Location</Label>
+            <Label htmlFor="setup-business-location" srOnly>{isClub ? "Home pitch & Eircode" : "Location"}</Label>
             <Input
               id="setup-business-location"
-              placeholder="Location"
+              placeholder={isClub ? "Home pitch, town & Eircode (e.g. Clonmel Sportsfield, E91 Y512)" : "Location"}
               value={location}
               onChange={(e) => setLocation(e.target.value)}
               disabled={pending}
@@ -345,20 +380,20 @@ function InlineBusinessAction({ defaults }: { defaults: BusinessEssentialsDefaul
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
             <div>
-              <Label htmlFor="setup-business-phone" srOnly>Phone</Label>
+              <Label htmlFor="setup-business-phone" srOnly>{isClub ? "Club / secretary phone" : "Phone"}</Label>
               <Input
                 id="setup-business-phone"
-                placeholder="Phone"
+                placeholder={isClub ? "Secretary or coach phone" : "Phone"}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 disabled={pending}
               />
             </div>
             <div>
-              <Label htmlFor="setup-business-website" srOnly>Website</Label>
+              <Label htmlFor="setup-business-website" srOnly>{isClub ? "Club website" : "Website"}</Label>
               <Input
                 id="setup-business-website"
-                placeholder="Website"
+                placeholder={isClub ? "Club website (optional)" : "Website"}
                 value={website}
                 onChange={(e) => setWebsite(e.target.value)}
                 disabled={pending}
@@ -384,6 +419,7 @@ function InlineBusinessAction({ defaults }: { defaults: BusinessEssentialsDefaul
 const VENUE_OPTIONS: { value: VenueType; label: string }[] = [
   { value: "clinic", label: "Clinic" },
   { value: "gym", label: "Gym" },
+  { value: "gaa_club", label: "GAA club" },
 ];
 const SCHEDULING_OPTIONS: { value: SchedulingMode; label: string }[] = [
   { value: "appointments", label: "Appointments" },
@@ -410,7 +446,9 @@ function AckVenueAction({ venue, scheduling }: { venue: VenueType; scheduling: S
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
       <ToggleGroup value={v} onChange={setV} options={VENUE_OPTIONS} disabled={pending} />
-      <ToggleGroup value={s} onChange={setS} options={SCHEDULING_OPTIONS} disabled={pending} />
+      {v !== "gaa_club" && (
+        <ToggleGroup value={s} onChange={setS} options={SCHEDULING_OPTIONS} disabled={pending} />
+      )}
       <Button size="sm" onClick={confirm} loading={pending}>
         Confirm
       </Button>

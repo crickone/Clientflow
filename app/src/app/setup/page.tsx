@@ -12,18 +12,31 @@ export default async function SetupPage() {
   const summary = getSetupSummary();
   const isAdmin = true;
   const profile = getBusinessProfile();
+  const venue = getVenueType();
+
+  const heading =
+    venue === "gaa_club"
+      ? {
+          title: "Set up your club",
+          subtitle: "Everything your management team and players need to get running. Each step ticks itself off once it is done.",
+        }
+      : venue === "gym"
+        ? {
+            title: "Set up your gym",
+            subtitle: "Everything your gym needs to run classes, coaching and members. Each step ticks itself off once it is done.",
+          }
+        : {
+            title: "Set up your clinic",
+            subtitle: "Everything your clinic needs to take bookings and run smoothly. Each step ticks itself off once it is done.",
+          };
 
   return (
     <div className="app-page">
-      <PageHeader
-        eyebrow="Get started"
-        title="Set up your account"
-        subtitle="Everything the account needs to run fully. Each step ticks itself off once it is done."
-      />
+      <PageHeader title={heading.title} subtitle={heading.subtitle} />
       <SetupChecklist
         summary={summary}
         isAdmin={isAdmin}
-        venue={getVenueType()}
+        venue={venue}
         scheduling={getSchedulingMode()}
         businessDefaults={{
           businessName: profile.businessName,

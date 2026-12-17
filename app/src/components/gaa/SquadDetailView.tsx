@@ -274,7 +274,7 @@ export function SquadDetailView({
               message="Add club players to build your panel, track injuries, and assign strength & conditioning blocks in bulk."
               action={
                 <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-                  <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setAddOpen(true)}>
                     <UserPlus size={14} />
                     Add player
                   </Button>
