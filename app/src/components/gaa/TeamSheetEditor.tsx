@@ -1,13 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
-import { Copy, Download, Eye, EyeOff, Save, Search, Sparkles } from "lucide-react";
+import { useCallback, useMemo, useRef, useState, useTransition } from "react";
+import { Copy, Download, Eye, EyeOff, GripVertical, Save, Search, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 import { copyPreviousTeamSheetAction, saveTeamSheetAction } from "@/app/fixtures/actions";
-import { GaaPitchBoard, type PitchBoardSlot } from "@/components/gaa/GaaPitchBoard";
+import { formatPitchName, GaaPitchBoard, type PitchBoardSlot } from "@/components/gaa/GaaPitchBoard";
 import { Select, StatusPill } from "@/components/gaa/gaaUi";
+import { useMagneticPitchDrag, type DragPayload } from "@/components/gaa/useMagneticPitchDrag";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input, Label, Textarea } from "@/components/ui/Input";
@@ -62,6 +63,14 @@ export function TeamSheetEditor({
   const [customName, setCustomName] = useState("");
   const [dirty, setDirty] = useState(false);
 
+  const slotsRef = useRef(slots);
+  slotsRef.current = slots;
+
+  const rosterById = useMemo(
+    () => new Map(roster.map((r) => [r.clientId, r])),
+    [roster],
+  );
+
   const slotMap = useMemo(() => new Map(slots.map((s) => [s.slotNumber, s])), [slots]);
   const assignedClientIds = useMemo(
     () => new Set(slots.map((s) => s.clientId).filter((id): id is number => id != null)),
@@ -85,6 +94,81 @@ export function TeamSheetEditor({
     return list;
   }, [slots, format, extraSubCount]);
 
+  /** Magnetic drop handler: snaps player into target position & swaps cleanly if occupied. */
+  const handleDropOnSlot = useCallback(
+    (payload: DragPayload, targetSlot: number): number[] => {
+      const current = slotsRef.current;
+
+      // Resolve effective origin slot (either dragged directly from pitch/bench OR an already-placed squad player)
+      const effectiveSourceSlot =
+        payload.sourceSlot ??
+        (payload.clientId != null
+          ? current.find((s) => s.clientId === payload.clientId)?.slotNumber ?? null
+          : null);
+
+      if (effectiveSourceSlot === targetSlot) return [];
+
+      const targetEntry = current.find(
+        (s) => s.slotNumber === targetSlot && (s.clientId != null || Boolean(s.customLabel)),
+      );
+
+      if (effectiveSourceSlot != null) {
+        const sourceEntry = current.find(
+          (s) => s.slotNumber === effectiveSourceSlot && (s.clientId != null || Boolean(s.customLabel)),
+        );
+        if (!sourceEntry) return [];
+
+        const next = current.filter(
+          (s) => s.slotNumber !== effectiveSourceSlot && s.slotNumber !== targetSlot,
+        );
+        next.push({ ...sourceEntry, slotNumber: targetSlot });
+        if (targetEntry) {
+          next.push({ ...targetEntry, slotNumber: effectiveSourceSlot });
+        }
+
+        setSlots(next);
+        setSelectedSlot(targetSlot);
+        setDirty(true);
+
+        if (targetEntry) {
+          toast.success(`Swapped #${effectiveSourceSlot} and #${targetSlot}`);
+          return [targetSlot, effectiveSourceSlot];
+        }
+        toast.success(`Moved ${formatPitchName(payload.playerName)} to #${targetSlot}`);
+        return [targetSlot];
+      }
+
+      // Unplaced player dragged from the Squad panel directly onto a magnetic dock
+      if (payload.clientId != null) {
+        const row = rosterById.get(payload.clientId);
+        const next = current.filter(
+          (s) => s.clientId !== payload.clientId && s.slotNumber !== targetSlot,
+        );
+        next.push({
+          slotNumber: targetSlot,
+          clientId: payload.clientId,
+          playerName: row?.fullName ?? payload.playerName,
+          customLabel: null,
+          roleBadge: null,
+          note: null,
+          availabilityStatus: row?.availabilityStatus ?? null,
+          rsvpStatus: row?.rsvpStatus ?? null,
+        });
+        setSlots(next);
+        setSelectedSlot(targetSlot);
+        setDirty(true);
+        toast.success(`Placed ${formatPitchName(row?.fullName ?? payload.playerName)} at #${targetSlot}`);
+        return [targetSlot];
+      }
+
+      return [];
+    },
+    [rosterById],
+  );
+
+  const { activeDrag, snappedSlots, ghostRef, beginPointerDrag, wasJustDragged } =
+    useMagneticPitchDrag({ onDropOnSlot: handleDropOnSlot });
+
   function nextEmptySlot(currentSlots: PitchBoardSlot[], afterSlot: number): number | null {
     const starters = startingSlotNumbers(format);
     const occupied = new Set(
@@ -98,28 +182,31 @@ export function TeamSheetEditor({
   }
 
   function handleSelectSlot(slotNumber: number) {
-    if (selectedSlot !== null && selectedSlot !== slotNumber) {
-      const a = slotMap.get(selectedSlot);
-      const b = slotMap.get(slotNumber);
-      if (a && (a.clientId != null || a.customLabel) && b && (b.clientId != null || b.customLabel)) {
-        setSlots((prev) =>
-          prev.map((s) => {
-            if (s.slotNumber === selectedSlot) return { ...b, slotNumber: selectedSlot };
-            if (s.slotNumber === slotNumber) return { ...a, slotNumber };
-            return s;
-          }),
-        );
-        setDirty(true);
-        setSelectedSlot(slotNumber);
-        toast.success(`Swapped #${selectedSlot} and #${slotNumber}`);
-        return;
-      }
-    }
+    if (wasJustDragged()) return;
     setSelectedSlot(slotNumber);
   }
 
   function assignPlayerToSlot(row: EventRosterRow) {
+    if (wasJustDragged()) return;
     const targetSlot = selectedSlot ?? nextEmptySlot(slots, 0) ?? 1;
+    const existing = slots.find((s) => s.clientId === row.clientId);
+
+    // If clicking an already-placed player while another filled slot is selected, swap cleanly
+    if (existing && existing.slotNumber !== targetSlot) {
+      handleDropOnSlot(
+        {
+          sourceSlot: existing.slotNumber,
+          clientId: row.clientId,
+          playerName: row.fullName,
+          roleBadge: existing.roleBadge ?? null,
+          rsvpStatus: row.rsvpStatus,
+          originNumber: existing.slotNumber,
+        },
+        targetSlot,
+      );
+      return;
+    }
+
     setSlots((prev) => {
       const cleaned = prev.filter((s) => s.clientId !== row.clientId && s.slotNumber !== targetSlot);
       const next: PitchBoardSlot[] = [
@@ -358,6 +445,10 @@ export function TeamSheetEditor({
             onSelectSlot={handleSelectSlot}
             onClearSlot={clearSlot}
             onAddSubSlot={() => setExtraSubCount((c) => c + 1)}
+            activeDrag={activeDrag}
+            snappedSlots={snappedSlots}
+            ghostRef={ghostRef}
+            onSlotPointerDown={beginPointerDrag}
           />
 
           <Card style={{ padding: 18, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -376,7 +467,7 @@ export function TeamSheetEditor({
           </Card>
         </div>
 
-        {/* Right Sidebar: Slot Inspector + Squad Panel */}
+        {/* Right Sidebar: Slot Inspector + Draggable Squad Panel */}
         <div style={{ display: "flex", flexDirection: "column", gap: 14, position: "sticky", top: 20 }}>
           <Card style={{ padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
@@ -412,7 +503,7 @@ export function TeamSheetEditor({
               )}
             </div>
             <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.45 }}>
-              Click a player below to place them in #{selectedSlot ?? 1}. Click two filled jerseys on the pitch to swap them.
+              Drag any player on the pitch, bench, or squad list to snap into a position or swap. Click a jersey to set Captain (C/VC).
             </div>
             <form onSubmit={assignCustomLabel} style={{ display: "flex", gap: 8 }}>
               <Input
@@ -455,7 +546,8 @@ export function TeamSheetEditor({
                 </div>
               ) : (
                 sortedRoster.map((row) => {
-                  const placedSlot = slots.find((s) => s.clientId === row.clientId)?.slotNumber ?? null;
+                  const placedEntry = slots.find((s) => s.clientId === row.clientId) ?? null;
+                  const placedSlot = placedEntry?.slotNumber ?? null;
                   const injured =
                     row.availabilityStatus === "injured" || row.availabilityStatus === "unavailable";
                   const rsvpColor =
@@ -467,11 +559,32 @@ export function TeamSheetEditor({
                           ? "var(--danger)"
                           : "var(--text-tertiary)";
 
+                  const isBeingDragged = activeDrag?.clientId === row.clientId;
+
                   return (
                     <button
                       key={row.clientId}
                       type="button"
+                      className="gaa-squad-row"
                       onClick={() => assignPlayerToSlot(row)}
+                      onPointerDown={(e) => {
+                        // On desktop mouse, dragging starts from anywhere on the row;
+                        // on touch, only from the drag handle so scrolling the list stays native.
+                        if (
+                          e.pointerType !== "mouse" &&
+                          !(e.target as HTMLElement).closest("[data-gaa-drag-handle]")
+                        ) {
+                          return;
+                        }
+                        beginPointerDrag(e, {
+                          sourceSlot: placedSlot,
+                          clientId: row.clientId,
+                          playerName: row.fullName,
+                          roleBadge: placedEntry?.roleBadge ?? null,
+                          rsvpStatus: row.rsvpStatus,
+                          originNumber: placedSlot ?? row.defaultJersey,
+                        });
+                      }}
                       style={{
                         display: "flex",
                         alignItems: "center",
@@ -482,32 +595,47 @@ export function TeamSheetEditor({
                         border: placedSlot ? "1px solid var(--accent-ring)" : "1px solid var(--hairline)",
                         background: placedSlot ? "var(--accent-soft)" : "var(--surface-2)",
                         textAlign: "left",
-                        cursor: "pointer",
-                        opacity: injured || row.rsvpStatus === "out" ? 0.65 : 1,
-                        transition: "border-color 120ms ease, background 120ms ease",
+                        cursor: "grab",
+                        opacity: isBeingDragged ? 0.45 : injured || row.rsvpStatus === "out" ? 0.65 : 1,
                       }}
                     >
-                      <div style={{ minWidth: 0 }}>
-                        <div
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                        <span
+                          data-gaa-drag-handle="1"
+                          aria-hidden="true"
                           style={{
-                            fontSize: 13.5,
-                            fontWeight: 500,
-                            color: "var(--text-primary)",
-                            whiteSpace: "nowrap",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            color: "var(--text-tertiary)",
+                            opacity: 0.7,
+                            touchAction: "none",
+                            flexShrink: 0,
                           }}
                         >
-                          {row.fullName}
-                        </div>
-                        <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", display: "flex", gap: 6, marginTop: 2 }}>
-                          {row.primaryPosition && <span>{row.primaryPosition}</span>}
-                          {row.defaultJersey && <span>#{row.defaultJersey}</span>}
-                          {injured && (
-                            <span style={{ color: "var(--danger)", fontWeight: 600 }}>
-                              {GAA_AVAILABILITY_LABEL[row.availabilityStatus]}
-                            </span>
-                          )}
+                          <GripVertical size={13} />
+                        </span>
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontSize: 13.5,
+                              fontWeight: 500,
+                              color: "var(--text-primary)",
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {row.fullName}
+                          </div>
+                          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", display: "flex", gap: 6, marginTop: 2 }}>
+                            {row.primaryPosition && <span>{row.primaryPosition}</span>}
+                            {row.defaultJersey && <span>#{row.defaultJersey}</span>}
+                            {injured && (
+                              <span style={{ color: "var(--danger)", fontWeight: 600 }}>
+                                {GAA_AVAILABILITY_LABEL[row.availabilityStatus]}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 7, flexShrink: 0 }}>

@@ -8429,5 +8429,187 @@ table.dt, .ib-table, .cy-phase-table {
   max-width: 100%;
 }
 
+/* ── GAA Tactical Pitch — boxless circular tokens & magnetic drag-and-drop ── */
+.gaa-pitch-node {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 4px 2px;
+  background: transparent;
+  border: none;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gaa-pitch-node.is-editable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.gaa-pitch-node.is-editable:active {
+  cursor: grabbing;
+}
+
+.gaa-pitch-disc {
+  position: relative;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 150ms ease,
+    border-color 150ms ease;
+  will-change: transform;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .gaa-pitch-node.is-editable:hover .gaa-pitch-disc {
+    transform: scale(1.08);
+  }
+}
+
+.gaa-pitch-node.is-editable:active .gaa-pitch-disc {
+  transform: scale(0.95);
+}
+
+.gaa-pitch-node.is-magnet-target .gaa-pitch-disc {
+  transform: scale(0.86);
+  opacity: 0.28;
+}
+
+.gaa-pitch-node.is-drag-source .gaa-pitch-disc {
+  opacity: 0.88;
+}
+
+.gaa-pitch-clear {
+  position: absolute;
+  top: -5px;
+  left: -6px;
+  width: 19px;
+  height: 19px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(8, 12, 10, 0.86);
+  color: rgba(255, 255, 255, 0.9);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  opacity: 0;
+  transform: scale(0.9);
+  transition: opacity 140ms ease, transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background 140ms ease;
+  z-index: 4;
+}
+
+.gaa-pitch-node:hover .gaa-pitch-clear,
+.gaa-pitch-node:focus-within .gaa-pitch-clear,
+.gaa-pitch-node.is-selected .gaa-pitch-clear {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.gaa-pitch-clear:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
+@keyframes gaaMagnetPulse {
+  0%, 100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.1);
+    opacity: 0.52;
+  }
+}
+
+.gaa-magnet-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 999px;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: gaaMagnetPulse 1.1s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+}
+
+@keyframes gaaSnapPop {
+  0% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.gaa-slot-snapped .gaa-pitch-disc {
+  animation: gaaSnapPop 240ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.gaa-bench-slot {
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 140ms ease,
+    background 140ms ease,
+    box-shadow 160ms ease,
+    opacity 140ms ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gaa-bench-slot.is-editable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.gaa-bench-slot.is-editable:active {
+  cursor: grabbing;
+}
+
+.gaa-bench-slot.is-magnet-target {
+  transform: scale(1.03);
+}
+
+.gaa-bench-slot.is-snapped {
+  animation: gaaSnapPop 240ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.gaa-squad-row {
+  user-select: none;
+  -webkit-user-select: none;
+  transition: border-color 130ms ease, background 130ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .gaa-squad-row:hover {
+    border-color: var(--hairline-strong) !important;
+    background: var(--surface-3) !important;
+  }
+}
+
+.gaa-squad-row:active {
+  transform: scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gaa-pitch-disc,
+  .gaa-bench-slot,
+  .gaa-squad-row,
+  .gaa-magnet-ring,
+  .gaa-slot-snapped .gaa-pitch-disc {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
 
 

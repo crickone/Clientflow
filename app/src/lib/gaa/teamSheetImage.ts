@@ -83,14 +83,14 @@ export async function renderTeamSheetPng(sheet: TeamSheetView): Promise<Buffer> 
           const role = s?.roleBadge === "captain" ? " (C)" : s?.roleBadge === "vice_captain" ? " (VC)" : "";
           const parts = name.trim().split(/\s+/);
           const display = parts.length > 1 ? `${parts[0].charAt(0)}. ${parts.slice(1).join(" ")}` : name;
-          return `<div style="display:flex;flex-direction:column;align-items:center;width:270px;padding:10px 8px;border-radius:14px;background:rgba(7,22,14,0.68);border:1.5px solid rgba(255,255,255,0.22);">
-            <div style="display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:999px;background:${primary};border:3px solid ${secondary};color:#ffffff;font-size:20px;font-weight:700;margin-bottom:6px;">
+          return `<div style="display:flex;flex-direction:column;align-items:center;width:270px;padding:6px 8px;">
+            <div style="display:flex;align-items:center;justify-content:center;width:54px;height:54px;border-radius:999px;background:${primary};border:3.5px solid ${secondary};color:#ffffff;font-size:22px;font-weight:700;margin-bottom:8px;box-shadow:0 6px 18px rgba(0,0,0,0.45);">
               ${def.slot}
             </div>
-            <div style="display:flex;font-size:19px;font-weight:700;color:#ffffff;text-align:center;">
+            <div style="display:flex;font-size:20px;font-weight:700;color:#ffffff;text-align:center;">
               ${esc(display + role)}
             </div>
-            <div style="display:flex;font-size:12px;font-weight:500;color:rgba(255,255,255,0.68);margin-top:2px;">
+            <div style="display:flex;font-size:13px;font-weight:600;color:rgba(255,255,255,0.72);margin-top:2px;">
               ${esc(def.shortLabel)}
             </div>
           </div>`;
