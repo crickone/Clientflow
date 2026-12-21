@@ -5,7 +5,7 @@ import { STUDIO_MEMORY_MAX_CHARS } from "@/lib/adonis/studioMemoryModel";
 
 export const dynamic = "force-dynamic";
 
-/** Read this workspace's plain-Markdown Studio Memory (staff-readable, admin-editable). */
+/** Read this workspace's Studio Memory rules (staff-readable, admin-editable). */
 export async function GET() {
   const denied = await guard("user");
   if (denied) return denied;
@@ -24,7 +24,7 @@ export async function GET() {
   }
 }
 
-/** Persist this workspace's plain-Markdown Studio Memory (admin-only). */
+/** Persist this workspace's Studio Memory rules (admin-only). */
 export async function PUT(req: Request) {
   const denied = await guard("admin");
   if (denied) return denied;
