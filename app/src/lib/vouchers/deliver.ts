@@ -6,18 +6,29 @@ import type { SendResult } from "@/lib/email";
 import type { Voucher, VoucherOrder } from "@/lib/db/schema";
 import { getWhatsAppBridge } from "@/lib/whatsapp";
 import { isWhatsAppConfiguredForTenant } from "@/lib/whatsapp/config";
-import { giftChannel, giftWhatsAppText, isDeliveryDue, parseColourway, phoneForDisplay, voucherTitle } from "./model";
+import { giftChannel, giftWhatsAppText, isDeliveryDue, isEmail, parseColourway, phoneForDisplay, voucherTitle } from "./model";
 import {
   claimDelivery,
+  ensureVoucherPresentation,
   failDelivery,
   getVoucherById,
   getVoucherOrder,
   markDelivered,
+  orderForVoucher,
   pendingGiftOrders,
+  recordVoucherEmailSent,
   resetDelivery,
+  resolveTenantSiteForVoucher,
   therapyName,
 } from "./store";
-import { renderGiftEmail, renderReceiptEmail, sendVoucherEmail, voucherBrand, type VoucherMailer } from "./email";
+import {
+  renderCustomerVoucherEmail,
+  renderGiftEmail,
+  renderReceiptEmail,
+  sendVoucherEmail,
+  voucherBrand,
+  type VoucherMailer,
+} from "./email";
 import { receiptAttachment } from "@/lib/receipts/email";
 
 /**
@@ -204,4 +215,111 @@ export async function sendReceipt(
     console.error(`[vouchers] receipt for order ${order.id} failed:`, err);
     return { ok: false as const, error: err instanceof Error ? err.message : "The receipt could not be sent." };
   }
+}
+
+const DIRECT_SEND_COOLDOWN_MS = 30_000;
+
+/**
+ * Staff-triggered email for ANY voucher (cash, phone, desk or online):
+ * sends a branded gift voucher email to the specified address — either as a
+ * customer copy ("Your <Business> gift voucher") or as a gift to a recipient
+ * ("<From> sent you a gift"). Lazily mints a view token + card colourway for
+ * desk vouchers so customers get a live reveal link when the business has a site.
+ */
+export async function sendVoucherByEmail(
+  tenantId: number,
+  input: {
+    voucherId: number;
+    toEmail: string;
+    template?: "gift" | "copy";
+    message?: string | null;
+  },
+  send: VoucherMailer = sendVoucherEmail,
+  now = Date.now(),
+): Promise<SendResult & { toEmail?: string; revealUrl?: string | null }> {
+  return runWithTenant(tenantId, async () => {
+    const cleanEmail = String(input.toEmail ?? "").trim().toLowerCase();
+    if (!isEmail(cleanEmail)) {
+      return { ok: false as const, error: "Enter a full email address." };
+    }
+    const voucher = getVoucherById(input.voucherId);
+    if (!voucher) return { ok: false as const, error: "Voucher not found." };
+    if (voucher.cancelledAt) return { ok: false as const, error: "Cancelled vouchers cannot be emailed." };
+
+    if (
+      voucher.emailedAt &&
+      voucher.emailedTo?.toLowerCase() === cleanEmail &&
+      now - voucher.emailedAt < DIRECT_SEND_COOLDOWN_MS
+    ) {
+      return { ok: false as const, error: "That was just sent to this address. Try again in a moment." };
+    }
+
+    const pres = ensureVoucherPresentation(voucher.id, tenantId);
+    if (!pres) return { ok: false as const, error: "Voucher not found." };
+
+    const order = orderForVoucher(voucher);
+    const site = order
+      ? { siteId: order.siteId, siteUrl: order.siteUrl }
+      : resolveTenantSiteForVoucher(tenantId);
+    const revealUrl = site.siteUrl && pres.viewToken ? `${site.siteUrl}/v/${pres.viewToken}` : null;
+    const brand = voucherBrand(tenantId, site.siteId, site.siteUrl);
+    const title = voucherTitle({
+      kind: voucher.kind,
+      valueEur: voucher.valueEur,
+      therapyName: therapyName(voucher.therapyId),
+    });
+    const effectiveMessage = input.message !== undefined ? input.message?.trim() || null : voucher.message;
+    const forName = voucher.recipientName?.trim() || voucher.purchaserName;
+
+    const chosenTemplate: "gift" | "copy" =
+      input.template ??
+      (voucher.recipientName && cleanEmail !== (voucher.purchaserEmail ?? "").trim().toLowerCase() ? "gift" : "copy");
+
+    const rendered =
+      chosenTemplate === "gift"
+        ? renderGiftEmail({
+            brand,
+            colourway: pres.colourway,
+            fromName: order?.fromName || voucher.purchaserName,
+            toName: forName,
+            message: effectiveMessage,
+            title,
+            code: voucher.code,
+            expiry: voucher.expiryDate,
+            revealUrl,
+          })
+        : renderCustomerVoucherEmail({
+            brand,
+            colourway: pres.colourway,
+            customerName: voucher.purchaserName,
+            forName,
+            message: effectiveMessage,
+            title,
+            code: voucher.code,
+            expiry: voucher.expiryDate,
+            revealUrl,
+          });
+
+    const r = await send(tenantId, { to: cleanEmail, subject: rendered.subject, html: rendered.html });
+    if (r.ok) {
+      recordVoucherEmailSent(voucher.id, {
+        toEmail: cleanEmail,
+        message: input.message !== undefined ? effectiveMessage : undefined,
+        now,
+      });
+      await logActivity(
+        "voucher.emailed",
+        `Voucher ${voucher.code} emailed to ${cleanEmail} (${chosenTemplate === "gift" ? "gift" : "customer copy"})`,
+        { voucherId: voucher.id, to: cleanEmail, template: chosenTemplate },
+      ).catch((err) => console.error("[vouchers] email activity log failed:", err));
+      return { ...r, toEmail: cleanEmail, revealUrl };
+    }
+
+    await logActivity(
+      "voucher.email_failed",
+      `Emailing voucher ${voucher.code} to ${cleanEmail} failed: ${r.error}`,
+      { voucherId: voucher.id, to: cleanEmail },
+    ).catch((err) => console.error("[vouchers] email failure log failed:", err));
+    return r;
+  });
 }

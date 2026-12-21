@@ -243,6 +243,77 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
     assert.ok((await deliver.resendVoucherEmails(tid, bo!.id, mailer)).ok);
     assert.deepEqual(mails.map((m) => m.to), ["sean@example.ie"], "resend goes to the buyer, not a recipient");
     assert.notEqual(brow().deliveredAt, null, "resend marks the order delivered");
+
+    // ── desk / cash / phone voucher emailed directly by staff ───────────────
+    const [deskV] = tdb
+      .insert(schema.giftVouchers)
+      .values({
+        code: "GC-2026-DESK",
+        purchaserName: "Mary O'Connor",
+        purchaserEmail: "mary@example.ie",
+        recipientName: "Claire Byrne",
+        valueEur: 75,
+        balanceEur: 75,
+        purchaseDate: "2026-12-21",
+        expiryDate: "2031-12-21",
+        source: "staff",
+        paymentMethod: "cash",
+      })
+      .returning()
+      .all();
+
+    mails.length = 0;
+    const t0 = Date.UTC(2026, 11, 21, 14, 0);
+    const deskCopy = await deliver.sendVoucherByEmail(
+      tid,
+      { voucherId: deskV!.id, toEmail: "mary@example.ie", template: "copy", message: "Happy Christmas!" },
+      mailer,
+      t0,
+    );
+    assert.equal(deskCopy.ok, true, "cash/desk voucher emails cleanly as customer copy");
+    assert.equal(mails.length, 1);
+    assert.equal(mails[0]!.to, "mary@example.ie");
+    assert.equal(mails[0]!.subject, "Your Glow & Co gift voucher");
+    assert.ok(mails[0]!.html.includes("GC-2026-DESK"));
+    assert.ok(mails[0]!.html.includes("€75"));
+    assert.ok(mails[0]!.html.includes("Happy Christmas!"));
+    assert.ok(!mails[0]!.html.includes('href="#"'), "omits reveal CTA cleanly when business has no site");
+
+    const updatedDesk = tdb.select().from(schema.giftVouchers).where(eq(schema.giftVouchers.id, deskV!.id)).get()!;
+    assert.equal(updatedDesk.emailedTo, "mary@example.ie");
+    assert.equal(updatedDesk.emailedAt, t0);
+    assert.ok(updatedDesk.viewToken && updatedDesk.viewToken.length >= 20, "lazily mints viewToken");
+    assert.equal(updatedDesk.message, "Happy Christmas!");
+
+    // Rapid duplicate to the same address is refused, while a different address (recipient) succeeds immediately
+    const dupBlocked = await deliver.sendVoucherByEmail(
+      tid,
+      { voucherId: deskV!.id, toEmail: "mary@example.ie", template: "copy" },
+      mailer,
+      t0 + 5_000,
+    );
+    assert.equal(dupBlocked.ok, false, "double-click cooldown blocks rapid duplicate to same address");
+
+    mails.length = 0;
+    const deskGift = await deliver.sendVoucherByEmail(
+      tid,
+      { voucherId: deskV!.id, toEmail: "claire@example.ie", template: "gift" },
+      mailer,
+      t0 + 5_000,
+    );
+    assert.equal(deskGift.ok, true, "sending to recipient email works immediately");
+    assert.equal(mails[0]!.to, "claire@example.ie");
+    assert.equal(mails[0]!.subject, "Mary O'Connor sent you a gift from Glow & Co");
+
+    // Cancelled desk voucher cannot be emailed
+    tdb.update(schema.giftVouchers).set({ cancelledAt: t0 + 60_000 }).where(eq(schema.giftVouchers.id, deskV!.id)).run();
+    const cancelledRes = await deliver.sendVoucherByEmail(
+      tid,
+      { voucherId: deskV!.id, toEmail: "claire@example.ie", template: "gift" },
+      mailer,
+      t0 + 120_000,
+    );
+    assert.equal(cancelledRes.ok, false, "cancelled vouchers refuse direct emailing");
   });
 
   console.log("vouchers email: rendering, logo rule, fallback, delivery; all passed");

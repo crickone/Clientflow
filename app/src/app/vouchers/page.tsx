@@ -56,9 +56,16 @@ export default async function VouchersPage() {
       recipientName: v.recipientName,
       recipientPhone: v.recipientPhone ?? v.order?.recipientPhone ?? null,
       buyerName: v.order?.buyerName ?? null,
-      recipientEmail: v.order?.recipientEmail ?? null,
+      recipientEmail: v.recipientEmail ?? v.order?.recipientEmail ?? null,
+      message: v.message ?? null,
+      emailedTo: v.emailedTo ?? null,
+      emailedAt: v.emailedAt ?? null,
       treatment: t ? { name: t.name, colour: t.colourHex } : null,
-      delivery: v.order ? deliveryStatus(v.order) : null,
+      delivery: v.order
+        ? deliveryStatus(v.order)
+        : v.emailedAt
+          ? { label: `Emailed${v.emailedTo ? ` · ${v.emailedTo}` : ""}`, tone: "green" }
+          : null,
     };
   });
   const figures = voucherFigures(rows, {

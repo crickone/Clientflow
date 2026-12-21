@@ -5,6 +5,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { ArrowUpRight, Check, Copy, Search, Ticket } from "lucide-react";
 
 import { Badge } from "@/components/ui/Badge";
+import { EmailVoucherDialog } from "@/components/vouchers/EmailVoucherDialog";
 import { formatEur } from "@/lib/utils";
 import { phoneForDisplay } from "@/lib/vouchers/model";
 import {
@@ -23,6 +24,9 @@ import {
 
 export interface VoucherListRow extends VoucherLike {
   id: number;
+  message?: string | null;
+  emailedTo?: string | null;
+  emailedAt?: number | null;
   treatment: { name: string; colour: string } | null;
   delivery: { label: string; tone: "green" | "amber" | "red" } | null;
 }
@@ -197,6 +201,26 @@ export function VoucherList({ vouchers, figures, today, help }: { vouchers: Vouc
                     <Badge tone={STATE_TONE[s]}>{STATE_LABEL[s]}</Badge>
                   </div>
                   <div className="vh-acts" role="cell">
+                    {s !== "cancelled" && (
+                      <EmailVoucherDialog
+                        voucher={{
+                          id: v.id,
+                          code: v.code,
+                          valueEur: v.valueEur,
+                          treatmentName: v.treatment?.name ?? null,
+                          purchaserName: from,
+                          purchaserEmail: v.purchaserEmail,
+                          recipientName: v.recipientName,
+                          recipientEmail: v.recipientEmail ?? null,
+                          message: v.message ?? null,
+                          emailedTo: v.emailedTo ?? null,
+                          emailedAt: v.emailedAt ?? null,
+                        }}
+                        triggerLabel="Email"
+                        triggerVariant="outline"
+                        triggerSize="sm"
+                      />
+                    )}
                     {redeemable && (
                       <Link href={`/appointments/new?voucher=${encodeURIComponent(v.code)}`} className="btn btn--outline btn--sm">
                         <Ticket size={13} /> Redeem

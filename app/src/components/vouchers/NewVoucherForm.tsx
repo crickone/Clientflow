@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import { Mail } from "lucide-react";
 import { toast } from "sonner";
 import type { Client, Therapy } from "@/lib/db/schema";
 import { Button } from "@/components/ui/Button";
@@ -23,9 +24,15 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
 
   const [purchaserMode, setPurchaserMode] = useState<Mode>("client");
   const [purchaserClientId, setPurchaserClientId] = useState<number | null>(null);
+  const [guestPurchaserEmail, setGuestPurchaserEmail] = useState("");
 
   const [recipientMode, setRecipientMode] = useState<Mode>("guest");
   const [recipientClientId, setRecipientClientId] = useState<number | null>(null);
+  const [guestRecipientEmail, setGuestRecipientEmail] = useState("");
+  const [sendEmailNow, setSendEmailNow] = useState(false);
+  const [emailTo, setEmailTo] = useState("");
+  const [emailToTouched, setEmailToTouched] = useState(false);
+  const [emailTemplate, setEmailTemplate] = useState<"copy" | "gift">("copy");
   const [saving, startSaving] = useTransition();
 
   function handleClientCreated(c: Client) {
@@ -34,6 +41,11 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
 
   const purchaserClient = clients.find((c) => c.id === purchaserClientId);
   const recipientClient = clients.find((c) => c.id === recipientClientId);
+  const resolvedPurchaserEmail =
+    purchaserMode === "client" ? (purchaserClient?.email ?? "").trim() : guestPurchaserEmail.trim();
+  const resolvedRecipientEmail =
+    recipientMode === "client" ? (recipientClient?.email ?? "").trim() : guestRecipientEmail.trim();
+  const effectiveEmailTo = (emailToTouched ? emailTo : resolvedRecipientEmail || resolvedPurchaserEmail).trim();
 
   const defaultExpiry = useMemo(() => {
     const d = new Date();
@@ -70,9 +82,22 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
         "recipientName",
         `${recipientClient.firstName} ${recipientClient.lastName}`,
       );
+      fd.set("recipientEmail", recipientClient.email ?? "");
       fd.set("recipientPhone", recipientClient.phone ?? "");
     } else {
       fd.delete("recipientClientId");
+    }
+
+    if (sendEmailNow) {
+      if (!effectiveEmailTo) {
+        toast.error("Enter an email address to send the voucher to, or untick Email voucher now.");
+        return;
+      }
+      fd.set("sendEmailNow", "on");
+      fd.set("emailTo", effectiveEmailTo);
+      fd.set("emailTemplate", emailTemplate);
+    } else {
+      fd.delete("sendEmailNow");
     }
 
     startSaving(async () => {
@@ -112,7 +137,14 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
               </div>
               <div>
                 <Label htmlFor="purchaserEmail" srOnly>Email</Label>
-                <Input id="purchaserEmail" name="purchaserEmail" type="email" placeholder="Email" />
+                <Input
+                  id="purchaserEmail"
+                  name="purchaserEmail"
+                  type="email"
+                  placeholder="Email"
+                  value={guestPurchaserEmail}
+                  onChange={(e) => setGuestPurchaserEmail(e.target.value)}
+                />
               </div>
             </div>
             <p style={{ fontSize: 12, color: "var(--text-tertiary)", margin: "8px 0 0" }}>
@@ -152,13 +184,24 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
           />
         ) : (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-            <div>
+            <div style={{ gridColumn: "1 / -1" }}>
               <Label htmlFor="recipientName" srOnly>Recipient name (optional)</Label>
               <Input id="recipientName" name="recipientName" placeholder="Recipient name (optional)" />
             </div>
             <div>
               <Label htmlFor="recipientPhone" srOnly>Recipient mobile (optional)</Label>
               <Input id="recipientPhone" name="recipientPhone" type="tel" inputMode="tel" placeholder="Recipient mobile (optional)" />
+            </div>
+            <div>
+              <Label htmlFor="recipientEmail" srOnly>Recipient email (optional)</Label>
+              <Input
+                id="recipientEmail"
+                name="recipientEmail"
+                type="email"
+                placeholder="Recipient email (optional)"
+                value={guestRecipientEmail}
+                onChange={(e) => setGuestRecipientEmail(e.target.value)}
+              />
             </div>
           </div>
         )}
@@ -237,7 +280,90 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
               <option value="bank_transfer">Bank transfer</option>
             </select>
           </div>
+          <div style={{ gridColumn: "1 / -1" }}>
+            <Label htmlFor="message">Personal note (optional)</Label>
+            <Input
+              id="message"
+              name="message"
+              placeholder="e.g. Happy birthday! Hope you enjoy a relaxing session."
+            />
+          </div>
         </div>
+      </Card>
+
+      <Card>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 10,
+              cursor: "pointer",
+              fontSize: 14,
+              fontWeight: 600,
+              color: "var(--text-primary)",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={sendEmailNow}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setSendEmailNow(checked);
+                if (checked) {
+                  setEmailTemplate(resolvedRecipientEmail ? "gift" : "copy");
+                  if (!emailToTouched) setEmailTo(resolvedRecipientEmail || resolvedPurchaserEmail);
+                }
+              }}
+              style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
+            />
+            <Mail size={15} style={{ color: "var(--accent-ink)" }} />
+            Email this voucher straight away
+          </label>
+          <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+            You can also email it any time from the vouchers list.
+          </span>
+        </div>
+
+        {sendEmailNow && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginTop: 14 }}>
+            <div>
+              <Label htmlFor="emailTo">Send voucher to</Label>
+              <Input
+                id="emailTo"
+                type="email"
+                placeholder="customer@example.ie"
+                value={emailToTouched ? emailTo : resolvedRecipientEmail || resolvedPurchaserEmail}
+                onChange={(e) => {
+                  setEmailToTouched(true);
+                  setEmailTo(e.target.value);
+                }}
+                required={sendEmailNow}
+              />
+            </div>
+            <div>
+              <Label htmlFor="emailTemplate">Email style</Label>
+              <select
+                id="emailTemplate"
+                value={emailTemplate}
+                onChange={(e) => setEmailTemplate(e.target.value as "copy" | "gift")}
+                style={{
+                  width: "100%",
+                  background: "var(--bg)",
+                  border: "1px solid var(--hairline)",
+                  borderRadius: "var(--radius)",
+                  padding: "10px 14px",
+                  color: "var(--text-primary)",
+                  fontSize: 14,
+                  fontFamily: "inherit",
+                }}
+              >
+                <option value="copy">Customer copy (to buyer / self)</option>
+                <option value="gift">Gift email (&ldquo;sent you a gift&rdquo;)</option>
+              </select>
+            </div>
+          </div>
+        )}
       </Card>
 
       <div
@@ -250,7 +376,9 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
         <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>
           A unique code will be generated automatically.
         </span>
-        <Button type="submit" loading={saving}>Create voucher</Button>
+        <Button type="submit" loading={saving}>
+          {sendEmailNow ? "Create & email voucher" : "Create voucher"}
+        </Button>
       </div>
     </form>
   );

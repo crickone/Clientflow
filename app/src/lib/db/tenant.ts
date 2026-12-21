@@ -3659,6 +3659,9 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     // Vouchers are tracked by phone: a buyer always has the recipient's number.
     addGiftColumn("purchaser_phone", "purchaser_phone TEXT");
     addGiftColumn("recipient_phone", "recipient_phone TEXT");
+    addGiftColumn("recipient_email", "recipient_email TEXT");
+    addGiftColumn("emailed_to", "emailed_to TEXT");
+    addGiftColumn("emailed_at", "emailed_at INTEGER");
     sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_gift_vouchers_view_token ON gift_vouchers(view_token) WHERE view_token IS NOT NULL");
     const orderCols = sqlite.prepare("PRAGMA table_info(voucher_orders)").all() as Array<{ name: string }>;
     const addOrderColumn = (column: string, ddl: string) => {

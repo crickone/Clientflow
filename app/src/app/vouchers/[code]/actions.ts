@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { getCurrentTenant } from "@/lib/db/tenant";
 import { logActivity } from "@/lib/queries";
-import { resendVoucherEmails } from "@/lib/vouchers/deliver";
+import { resendVoucherEmails, sendVoucherByEmail } from "@/lib/vouchers/deliver";
 import { isEmail, phoneForDisplay } from "@/lib/vouchers/model";
 import { getVoucherById, orderForVoucher, setRecipientEmail } from "@/lib/vouchers/store";
 
@@ -53,4 +53,36 @@ export async function changeRecipientEmailAction(voucherId: number, email: strin
   );
   revalidatePath(`/vouchers/${encodeURIComponent(v.code)}`);
   return { ok: true };
+}
+
+/**
+ * Staff: email ANY voucher (cash, phone, desk or online) directly to a customer
+ * or recipient email address.
+ */
+export async function emailVoucherAction(input: {
+  voucherId: number;
+  toEmail: string;
+  template?: "gift" | "copy";
+  message?: string | null;
+}): Promise<{ ok: true; toEmail: string } | { ok: false; error: string }> {
+  await requireUser();
+  const voucherId = Number(input?.voucherId);
+  if (!Number.isInteger(voucherId) || voucherId <= 0) {
+    return { ok: false, error: "Invalid voucher." };
+  }
+  const v = getVoucherById(voucherId);
+  if (!v) return { ok: false, error: "Voucher not found." };
+
+  const r = await sendVoucherByEmail(getCurrentTenant().id, {
+    voucherId: v.id,
+    toEmail: String(input?.toEmail ?? ""),
+    template: input?.template === "gift" || input?.template === "copy" ? input.template : undefined,
+    message: input?.message,
+  });
+
+  if (!r.ok) return { ok: false, error: r.error };
+
+  revalidatePath(`/vouchers/${encodeURIComponent(v.code)}`);
+  revalidatePath("/vouchers");
+  return { ok: true, toEmail: r.toEmail ?? String(input.toEmail).trim().toLowerCase() };
 }

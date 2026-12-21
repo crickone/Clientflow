@@ -293,6 +293,7 @@ export const giftVouchers = sqliteTable("gift_vouchers", {
   purchaserPhone: text("purchaser_phone"),
   purchaserClientId: integer("purchaser_client_id").references(() => clients.id),
   recipientName: text("recipient_name"),
+  recipientEmail: text("recipient_email"),
   /** Digits only, as normalizePhone gives it. How a voucher is found when its recipient books. */
   recipientPhone: text("recipient_phone"),
   recipientClientId: integer("recipient_client_id").references(() => clients.id),
@@ -324,6 +325,9 @@ export const giftVouchers = sqliteTable("gift_vouchers", {
   cancelledAt: integer("cancelled_at"),
   /** How a desk sale was paid: cash, card or bank_transfer. Null for online sales and older desk sales. */
   paymentMethod: text("payment_method"),
+  /** Last address this voucher was emailed to by staff (cash/phone/desk send or manual resend). */
+  emailedTo: text("emailed_to"),
+  emailedAt: integer("emailed_at"),
 });
 
 export const payments = sqliteTable(

@@ -122,7 +122,8 @@ export interface GiftEmailInput {
   title: string;
   code: string;
   expiry: string;
-  revealUrl: string;
+  /** Public /v/<token> gift reveal URL, or null if the business has no website yet. */
+  revealUrl: string | null;
   /**
    * True when it goes to the buyer instead, because there is no email for the
    * recipient and no WhatsApp to send it by: the same gift, with a line asking
@@ -131,7 +132,7 @@ export interface GiftEmailInput {
   passOn?: boolean;
 }
 
-/** To the recipient: "<From> sent you a gift", the card and one button. */
+/** To the recipient: "<From> sent you a gift", the card and optional reveal button. */
 export function renderGiftEmail(i: GiftEmailInput): { subject: string; html: string } {
   const c = i.colourway;
   const contact = contactLine(i.brand);
@@ -144,6 +145,7 @@ export function renderGiftEmail(i: GiftEmailInput): { subject: string; html: str
   const passOn = i.passOn
     ? `<tr><td style="padding:18px 24px 0;"><p style="margin:0;padding:12px 14px;border-radius:10px;background:#f3f4f6;font-size:14px;line-height:1.6;color:#374151;text-align:center;">We have no email address for ${escapeHtml(i.toName)}, so this comes to you. Please pass it on.</p></td></tr>`
     : "";
+  const ctaHtml = i.revealUrl && i.revealUrl !== "#" ? button(i.revealUrl, "Open your gift", c) : "";
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(i.fromName)} sent you a gift</title></head>
 <body style="margin:0;background:#f3f4f6;padding:24px 12px;font-family:${FONT};color:#111827;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;">
@@ -152,7 +154,7 @@ export function renderGiftEmail(i: GiftEmailInput): { subject: string; html: str
     <h1 style="margin:0;font-size:26px;line-height:1.25;font-weight:700;color:#111827;">${escapeHtml(i.fromName)} sent you a gift</h1>
   </td></tr>
   <tr><td style="padding:22px 24px 8px;">${cardHtml(c, i.brand.businessName, i.title, i.toName, i.code, i.expiry)}</td></tr>
-  <tr><td style="padding:16px 24px 0;">${message}${button(i.revealUrl, "Open your gift", c)}</td></tr>
+  <tr><td style="padding:16px 24px 0;">${message}${ctaHtml}</td></tr>
   <tr><td align="center" style="padding:10px 24px 28px;font-size:13px;line-height:1.6;color:#6b7280;">
     ${contact ? `To book, ${escapeHtml(contact)}. Give them your code.` : "Give your code when you book."}
   </td></tr>
@@ -163,6 +165,48 @@ export function renderGiftEmail(i: GiftEmailInput): { subject: string; html: str
     ? `Please pass this gift on to ${i.toName}`
     : `${i.fromName} sent you a gift from ${i.brand.businessName}`;
   return { subject, html };
+}
+
+export interface CustomerVoucherEmailInput {
+  brand: VoucherBrand;
+  colourway: Colourway;
+  customerName: string;
+  forName: string;
+  message: string | null;
+  title: string;
+  code: string;
+  expiry: string;
+  revealUrl: string | null;
+}
+
+/**
+ * Direct voucher copy emailed by staff (e.g. paid in cash or over the phone):
+ * clean branded card, code, expiry, optional note & link to open/print.
+ */
+export function renderCustomerVoucherEmail(i: CustomerVoucherEmailInput): { subject: string; html: string } {
+  const first = i.customerName.trim().split(/\s+/)[0] || "";
+  const contact = contactLine(i.brand);
+  const greeting = first ? `Hi ${first}, here is your ${i.brand.businessName} gift voucher.` : `Here is your ${i.brand.businessName} gift voucher.`;
+  const noteHtml = i.message
+    ? `<p style="margin:14px 0 0;font-size:15px;line-height:1.6;font-style:italic;color:#374151;text-align:center;">&ldquo;${escapeHtml(i.message)}&rdquo;</p>`
+    : "";
+  const ctaHtml = i.revealUrl && i.revealUrl !== "#" ? button(i.revealUrl, "Open your voucher", i.colourway) : "";
+  const bodyHtml = `
+    ${textToParagraphs(`${greeting} You can print it, forward this email, or quote the code when booking.`)}
+    <div style="margin:18px 0;">${cardHtml(i.colourway, i.brand.businessName, i.title, i.forName, i.code, i.expiry)}</div>
+    ${noteHtml}
+    ${ctaHtml}
+    ${textToParagraphs(`Code ${i.code}. Valid until ${formatLongDate(i.expiry)}.${contact ? ` To book, ${contact}.` : ""}`)}`;
+  const html = renderEmailShell({
+    businessName: i.brand.businessName,
+    accent: i.colourway.base,
+    heading: "Your gift voucher",
+    bodyHtml,
+    footer: `Sent by ${i.brand.businessName}.`,
+    logoUrl: i.brand.logoUrl ? escapeHtml(i.brand.logoUrl) : undefined,
+    logoWidth: 160,
+  });
+  return { subject: `Your ${i.brand.businessName} gift voucher`, html };
 }
 
 export interface ReceiptEmailInput {

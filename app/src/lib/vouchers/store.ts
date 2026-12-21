@@ -3,9 +3,14 @@ import crypto from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
+import { controlDb } from "@/lib/db/control";
+import { getCurrentTenant } from "@/lib/db/tenant";
+import { getAppBaseUrl } from "@/lib/appUrl";
 import {
   appointments,
   giftVouchers,
+  siteDomains,
+  sites,
   therapies,
   voucherOrders,
   voucherRedemptions,
@@ -20,8 +25,11 @@ import { findSameClient } from "@/lib/people/clients";
 import {
   CODE_ALPHABET,
   checkDeskContacts,
+  colourways,
   firstWord,
   formatCode,
+  isEmail,
+  parseColourway,
   parseStoreSettings,
   type Colourway,
   type GiftChannel,
@@ -268,6 +276,66 @@ export function setRecipientEmail(orderId: number, email: string): void {
   db.update(voucherOrders).set({ recipientEmail: email }).where(eq(voucherOrders.id, orderId)).run();
 }
 
+/**
+ * Ensure a voucher (especially one created at the desk) has a viewToken and
+ * colourway so it can be emailed with a live branded reveal link.
+ */
+export function ensureVoucherPresentation(
+  voucherId: number,
+  tenantId: number,
+): { viewToken: string; colourway: Colourway } | null {
+  const v = getVoucherById(voucherId);
+  if (!v) return null;
+  const colourway = parseColourway(v.colourway) ?? colourways(brandPaletteForTenant(tenantId))[0]!;
+  const viewToken = v.viewToken || newViewToken();
+  if (!v.viewToken || !parseColourway(v.colourway)) {
+    db.update(giftVouchers)
+      .set({ viewToken, colourway: JSON.stringify(colourway) })
+      .where(eq(giftVouchers.id, voucherId))
+      .run();
+  }
+  return { viewToken, colourway };
+}
+
+/** Record that staff emailed this voucher to `toEmail` (and save an edited note if provided). */
+export function recordVoucherEmailSent(
+  voucherId: number,
+  opts: { toEmail: string; message?: string | null; now?: number },
+): void {
+  const patch: Partial<typeof giftVouchers.$inferInsert> = {
+    emailedTo: opts.toEmail,
+    emailedAt: opts.now ?? Date.now(),
+  };
+  if (opts.message !== undefined) {
+    patch.message = opts.message?.trim() || null;
+  }
+  db.update(giftVouchers).set(patch).where(eq(giftVouchers.id, voucherId)).run();
+}
+
+/**
+ * Resolve the tenant's public website for desk voucher reveal links and logo.
+ * Prefers a verified custom domain on the live site; else the platform /site/<slug>
+ * URL when a live site exists; else null when the business has no site yet.
+ */
+export function resolveTenantSiteForVoucher(tenantId: number): { siteId: number | null; siteUrl: string | null } {
+  try {
+    const allSites = db.select({ id: sites.id, slug: sites.slug, status: sites.status }).from(sites).all();
+    const site = allSites.find((s) => s.status === "live") ?? allSites[0] ?? null;
+    if (!site) return { siteId: null, siteUrl: null };
+    const domains = controlDb
+      .select({ host: siteDomains.host, isPrimary: siteDomains.isPrimary, verifiedAt: siteDomains.verifiedAt })
+      .from(siteDomains)
+      .where(and(eq(siteDomains.tenantId, tenantId), eq(siteDomains.siteId, site.id)))
+      .all()
+      .filter((d) => d.verifiedAt !== null);
+    const primary = domains.find((d) => d.isPrimary) ?? domains[0] ?? null;
+    if (primary) return { siteId: site.id, siteUrl: `https://${primary.host}` };
+    return { siteId: site.id, siteUrl: `${getAppBaseUrl()}/site/${site.slug}` };
+  } catch {
+    return { siteId: null, siteUrl: null };
+  }
+}
+
 /** Paid gifts for a recipient that have not gone and have not failed. The caller checks the time. */
 export function pendingGiftOrders(): VoucherOrder[] {
   return db
@@ -323,6 +391,7 @@ export interface DeskVoucherInput {
   /** Picked by staff; else found by the same-person rule. */
   purchaserClientId: number | null;
   recipientName: string | null;
+  recipientEmail?: string | null;
   recipientPhone: string | null;
   /** Picked by staff; else found by the same-person rule. */
   recipientClientId: number | null;
@@ -330,6 +399,8 @@ export interface DeskVoucherInput {
   valueEur: number;
   purchaseDate: string;
   expiryDate: string;
+  /** Optional personal gift note shown on the card & emailed voucher. */
+  message?: string | null;
   /** How it was paid (printed on the receipt): cash, card or bank_transfer. */
   paymentMethod?: "cash" | "card" | "bank_transfer" | null;
 }
@@ -342,14 +413,24 @@ export interface DeskVoucherInput {
 export function createDeskVoucher(i: DeskVoucherInput): { ok: true; voucher: Voucher } | { ok: false; error: string } {
   const c = checkDeskContacts({ ...i, purchaserIsClient: i.purchaserClientId != null, recipientIsClient: i.recipientClientId != null });
   if (!c.ok) return c;
+  const cleanRecipientEmail = (i.recipientEmail ?? "").trim().toLowerCase();
+  if (cleanRecipientEmail && !isEmail(cleanRecipientEmail)) {
+    return { ok: false, error: "Enter a full email address for the recipient, or leave it blank." };
+  }
   const people = voucherPeople({
     buyerName: i.purchaserName,
     buyerEmail: c.value.purchaserEmail,
     buyerPhone: c.value.purchaserPhone,
     recipientName: i.recipientName,
-    recipientEmail: null,
+    recipientEmail: cleanRecipientEmail || null,
     recipientPhone: c.value.recipientPhone,
   });
+  let colourwayJson: string | null = null;
+  try {
+    colourwayJson = JSON.stringify(colourways(brandPaletteForTenant(getCurrentTenant().id))[0]!);
+  } catch {
+    colourwayJson = null;
+  }
   const [voucher] = db
     .insert(giftVouchers)
     .values({
@@ -359,6 +440,7 @@ export function createDeskVoucher(i: DeskVoucherInput): { ok: true; voucher: Vou
       purchaserPhone: c.value.purchaserPhone,
       purchaserClientId: i.purchaserClientId ?? people.purchaserClientId,
       recipientName: i.recipientName?.trim() || null,
+      recipientEmail: cleanRecipientEmail || null,
       recipientPhone: c.value.recipientPhone,
       recipientClientId: i.recipientClientId ?? people.recipientClientId,
       therapyId: i.therapyId,
@@ -367,6 +449,9 @@ export function createDeskVoucher(i: DeskVoucherInput): { ok: true; voucher: Vou
       isRedeemed: false,
       purchaseDate: i.purchaseDate,
       expiryDate: i.expiryDate,
+      message: i.message?.trim() || null,
+      colourway: colourwayJson,
+      viewToken: newViewToken(),
       paymentMethod: i.paymentMethod ?? null,
     })
     .returning()

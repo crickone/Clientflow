@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardLabel } from "@/components/ui/Card";
+import { EmailVoucherDialog } from "@/components/vouchers/EmailVoucherDialog";
 import { RevealCard } from "@/components/vouchers/RevealCard";
 import { VoucherDeliveryActions } from "@/components/vouchers/VoucherDeliveryActions";
 import { getBusinessProfile } from "@/lib/businessProfile";
@@ -23,13 +24,21 @@ import {
   voucherState,
   voucherTitle,
 } from "@/lib/vouchers/model";
-import { brandPaletteForTenant, getVoucherByCode, listRedemptions, orderForVoucher, therapyName } from "@/lib/vouchers/store";
+import {
+  brandPaletteForTenant,
+  getVoucherByCode,
+  listRedemptions,
+  orderForVoucher,
+  resolveTenantSiteForVoucher,
+  therapyName,
+} from "@/lib/vouchers/store";
 import { CopyButton } from "./CopyButton";
 
 export const dynamic = "force-dynamic";
 
 interface Props {
   params: Promise<{ code: string }>;
+  searchParams?: Promise<{ emailed?: string; emailError?: string }>;
 }
 
 const STATE_BADGE = {
@@ -56,6 +65,7 @@ function decodeCode(raw: string): string | null {
  */
 export default async function VoucherDetailPage(props: Props) {
   const params = await props.params;
+  const searchParams = props.searchParams ? await props.searchParams : {};
   const code = decodeCode(params.code);
   const v = code === null ? null : getVoucherByCode(code);
   if (!v) notFound();
@@ -68,8 +78,22 @@ export default async function VoucherDetailPage(props: Props) {
   const state = voucherState(v, dublinDate(Date.now()));
   const title = voucherTitle({ kind: v.kind, valueEur: v.valueEur, therapyName: therapy });
   const delivery = order ? deliveryStatus(order) : null;
-  const giftUrl = order && v.viewToken ? `${order.siteUrl}/v/${v.viewToken}` : null;
+  const site = order ? { siteId: order.siteId, siteUrl: order.siteUrl } : resolveTenantSiteForVoucher(tenantId);
+  const giftUrl = site.siteUrl && v.viewToken ? `${site.siteUrl}/v/${v.viewToken}` : null;
   const usable = state !== "used" && state !== "cancelled";
+  const emailTarget = {
+    id: v.id,
+    code: v.code,
+    valueEur: v.valueEur,
+    treatmentName: therapy,
+    purchaserName: order?.buyerName ?? v.purchaserName,
+    purchaserEmail: order?.buyerEmail ?? v.purchaserEmail,
+    recipientName: v.recipientName,
+    recipientEmail: v.recipientEmail ?? order?.recipientEmail ?? null,
+    message: v.message,
+    emailedTo: v.emailedTo ?? null,
+    emailedAt: v.emailedAt ?? null,
+  };
   const row: React.CSSProperties = { display: "flex", justifyContent: "space-between", gap: 16, padding: "10px 0", borderBottom: "1px solid var(--hairline)", fontSize: 14 };
   const key: React.CSSProperties = { color: "var(--text-tertiary)" };
 
@@ -81,16 +105,60 @@ export default async function VoucherDetailPage(props: Props) {
         title={v.code}
         subtitle={v.source === "online" ? `Bought online by ${order?.buyerName ?? v.purchaserName}` : "Made at the desk"}
         actions={
-          usable ? (
-            <Link href={`/appointments/new?voucher=${encodeURIComponent(v.code)}`}>
-              <Button>
-                <Ticket size={15} />
-                Redeem at a booking
-              </Button>
-            </Link>
-          ) : null
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {state !== "cancelled" && (
+              <EmailVoucherDialog
+                voucher={emailTarget}
+                triggerLabel={v.emailedAt ? "Email again" : "Email voucher"}
+                triggerVariant="secondary"
+              />
+            )}
+            {usable && (
+              <Link href={`/appointments/new?voucher=${encodeURIComponent(v.code)}`}>
+                <Button>
+                  <Ticket size={15} />
+                  Redeem at a booking
+                </Button>
+              </Link>
+            )}
+          </div>
         }
       />
+
+      {searchParams.emailed && (
+        <div
+          role="status"
+          style={{
+            marginBottom: 16,
+            padding: "11px 14px",
+            borderRadius: "var(--radius)",
+            background: "var(--success-soft)",
+            border: "1px solid rgba(63, 185, 80, 0.32)",
+            color: "var(--success)",
+            fontSize: 13.5,
+            fontWeight: 500,
+          }}
+        >
+          Voucher emailed to {searchParams.emailed}.
+        </div>
+      )}
+      {searchParams.emailError && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: 16,
+            padding: "11px 14px",
+            borderRadius: "var(--radius)",
+            background: "var(--danger-soft)",
+            border: "1px solid rgba(248, 81, 73, 0.32)",
+            color: "var(--danger)",
+            fontSize: 13.5,
+            fontWeight: 500,
+          }}
+        >
+          Voucher created, but the email couldn&apos;t be sent: {searchParams.emailError}
+        </div>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 20, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -153,9 +221,18 @@ export default async function VoucherDetailPage(props: Props) {
             <span style={key}>From</span>
             <span>
               {v.purchaserName}
+              {v.purchaserEmail ? `, ${v.purchaserEmail}` : ""}
               {v.purchaserPhone ? `, ${phoneForDisplay(v.purchaserPhone)}` : ""}
             </span>
           </div>
+          {v.emailedTo && v.emailedAt && (
+            <div style={row}>
+              <span style={key}>Last emailed</span>
+              <span>
+                {v.emailedTo} · {formatDate(new Date(v.emailedAt))}
+              </span>
+            </div>
+          )}
           {v.message && (
             <p style={{ margin: "12px 0 0", fontSize: 14, color: "var(--text-secondary)", fontStyle: "italic", lineHeight: 1.6 }}>&ldquo;{v.message}&rdquo;</p>
           )}
