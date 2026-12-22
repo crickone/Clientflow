@@ -34,6 +34,7 @@ ENV NODE_ENV=production \
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
+COPY --from=builder /app/assets/music ./assets/music
 
 # Native artifacts standalone tracing can miss: better-sqlite3's compiled
 # binding and the ffmpeg-static/ffprobe-static binaries (referenced by computed

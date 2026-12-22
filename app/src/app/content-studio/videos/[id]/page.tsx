@@ -6,7 +6,9 @@ import { VideoEditor } from "@/components/content-studio/editor/VideoEditor";
 import { parseTimeline, resolveProjectTimeline } from "@/lib/video/timeline";
 import { CAPTION_FONTS } from "@/lib/video/captions";
 import { getBusinessProfile } from "@/lib/businessProfile";
-import { getTheme } from "@/lib/settings";
+import { getDesignSystem } from "@/lib/design/system";
+import { getTheme, getVenueType } from "@/lib/settings";
+import { resolveVideoBrandStyle } from "@/lib/video/brandStyle";
 import type { Transcript } from "@/lib/ai/transcribe";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +21,11 @@ export default async function VideoProjectPage(props: { params: Promise<{ id: st
   const assets = getAssets(id);
   const theme = getTheme();
   const profile = getBusinessProfile();
+  const brandStyle = resolveVideoBrandStyle({
+    designSystem: getDesignSystem(),
+    theme,
+    venueType: getVenueType(),
+  });
   const businessProfile = {
     businessName: profile.businessName,
     phone: profile.phone,
@@ -41,7 +48,7 @@ export default async function VideoProjectPage(props: { params: Promise<{ id: st
         timelinePersisted={Boolean(persisted && persisted.mainSegments.length > 0)}
         transcript={transcript}
         captionFonts={CAPTION_FONTS.map((f) => ({ name: f.name, label: f.label }))}
-        brandAccentHex={theme.accent}
+        brandAccentHex={brandStyle.captionAccentHex}
         businessProfile={businessProfile}
       />
     );
@@ -50,7 +57,7 @@ export default async function VideoProjectPage(props: { params: Promise<{ id: st
       <ProjectDetail
         initialProject={project}
         initialAssets={assets}
-        brandAccentHex={theme.accent}
+        brandAccentHex={brandStyle.captionAccentHex}
         businessProfile={businessProfile}
       />
     );

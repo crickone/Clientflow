@@ -25,6 +25,7 @@ import {
   renderHookBannerPng,
   renderLowerThirdPng,
 } from "@/lib/video/overlays";
+import type { VideoBrandStyle } from "@/lib/video/brandStyle";
 import {
   cropXExpression,
   findColorGrade,
@@ -90,6 +91,8 @@ export interface RenderInput {
   brandHeadingFont?: string | null;
   /** Tenant business name used as fallback on the branded CTA end card. */
   businessName?: string | null;
+  /** Optional DesignSystem-derived video brand style (ground, ink, accent, fonts). */
+  brandStyle?: VideoBrandStyle | null;
 }
 
 /**
@@ -121,7 +124,12 @@ export async function renderProject(input: RenderInput): Promise<void> {
   const cfg = configFor(input.aspectRatio);
   const font = findFont(input.captionFont);
   const edit = normalizeVideoEditConfig(input.editConfig);
-  const accentHex = edit.captionAccentHex ?? input.brandAccentHex ?? "#ff6a32";
+  const accentHex =
+    edit.captionAccentHex ??
+    input.brandStyle?.captionAccentHex ??
+    input.brandAccentHex ??
+    "#ff6a32";
+  const barAccentHex = input.brandStyle?.accentHex ?? accentHex;
   const gradeFilter = findColorGrade(edit.colorGrade).ffmpegFilter;
   const cropX = cropXExpression(edit.cropOffsetX);
   const runId = crypto.randomBytes(4).toString("hex");
@@ -191,10 +199,11 @@ export async function renderProject(input: RenderInput): Promise<void> {
     if (edit.hookTitle && hookDur > 0.4) {
       const png = await renderHookBannerPng({
         title: edit.hookTitle,
-        accentHex,
+        accentHex: barAccentHex,
         width: cfg.width,
         height: cfg.height,
         headingFont: input.brandHeadingFont,
+        brandStyle: input.brandStyle,
       });
       hookPngPath = path.join(input.workDir, `overlay-hook-${runId}.png`);
       fs.writeFileSync(hookPngPath, png);
@@ -217,10 +226,11 @@ export async function renderProject(input: RenderInput): Promise<void> {
         const png = await renderLowerThirdPng({
           title: edit.lowerThird.title,
           subtitle: edit.lowerThird.subtitle,
-          accentHex,
+          accentHex: barAccentHex,
           width: cfg.width,
           height: cfg.height,
           headingFont: input.brandHeadingFont,
+          brandStyle: input.brandStyle,
         });
         ltPngPath = path.join(input.workDir, `overlay-lt-${runId}.png`);
         fs.writeFileSync(ltPngPath, png);
@@ -524,7 +534,7 @@ export async function renderProject(input: RenderInput): Promise<void> {
     }
 
     if (edit.progressBar && effectiveDuration > 0.5) {
-      const accentRaw = accentHex.replace(/^#/, "");
+      const accentRaw = barAccentHex.replace(/^#/, "");
       const barH = Math.max(6, Math.round(cfg.height * 0.004));
       filters.push(
         `color=c=0x${accentRaw}:s=${cfg.width}x${barH}:r=30:d=${effectiveDuration.toFixed(3)}[pbar]`,
@@ -699,10 +709,11 @@ export async function renderProject(input: RenderInput): Promise<void> {
         headline: edit.endCard.headline,
         cta: edit.endCard.cta,
         contact: edit.endCard.contact,
-        accentHex,
+        accentHex: barAccentHex,
         logoPath: input.logoPath,
         headingFont: input.brandHeadingFont,
         durationSec: edit.endCard.durationSec,
+        brandStyle: input.brandStyle,
       });
 
       await concatWithEndCard({
@@ -735,6 +746,7 @@ export interface BrandedEndCardClipInput {
   logoPath?: string | null;
   headingFont?: string | null;
   durationSec?: number;
+  brandStyle?: VideoBrandStyle | null;
 }
 
 /**
@@ -761,6 +773,7 @@ export async function renderBrandedEndCardClip(
       width: cfg.width,
       height: cfg.height,
       headingFont: args.headingFont,
+      brandStyle: args.brandStyle,
     });
     fs.writeFileSync(pngPath, png);
 

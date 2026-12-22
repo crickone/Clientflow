@@ -10,6 +10,8 @@ import {
   renderHookBannerPng,
   renderLowerThirdPng,
 } from "./overlays";
+import { resolveVideoBrandStyle } from "./brandStyle";
+import { OPTIMAL_HEALTH_DESIGN_SYSTEM } from "@/lib/design/presets";
 
 let passed = 0;
 function ok(name: string, cond: boolean) {
@@ -109,6 +111,49 @@ async function main() {
     assert.strictEqual(endNoLogoMeta.height, 1080, "end card without logo height matches");
     assert.strictEqual(endNoLogoMeta.channels, 4, "end card without logo has RGBA channels");
     passed += 3;
+
+    // Light editorial DesignSystem (Optimal Health Sage Field) end card + hook banner
+    const sageStyle = resolveVideoBrandStyle({
+      designSystem: OPTIMAL_HEALTH_DESIGN_SYSTEM,
+      theme: { accent: "#B84B27" },
+      venueType: "clinic",
+    });
+    const whiteLogoPath = path.join(tmpDir, "white-logo.png");
+    await sharp({
+      create: {
+        width: 240,
+        height: 80,
+        channels: 4,
+        background: { r: 255, g: 255, b: 255, alpha: 1 },
+      },
+    })
+      .png()
+      .toFile(whiteLogoPath);
+    const sageEnd = await renderBrandedEndCardPng({
+      businessName: "Optimal Health",
+      headline: "Start with 5 guided sessions",
+      cta: "Call 083 867 2844",
+      contact: "083 867 2844 · optimalhealthatinspire.ie",
+      logoPath: whiteLogoPath,
+      width: 1080,
+      height: 1920,
+      brandStyle: sageStyle,
+    });
+    const sageCorner = await sharp(sageEnd)
+      .extract({ left: 10, top: 10, width: 2, height: 2 })
+      .raw()
+      .toBuffer();
+    ok(
+      "Optimal Health end card renders on light Plaster ground (#f2f3ed), not dark black",
+      sageCorner[0] > 230 && sageCorner[1] > 230 && sageCorner[2] > 225,
+    );
+    const sageHook = await renderHookBannerPng({
+      title: "What happens on your first visit",
+      width: 1080,
+      height: 1920,
+      brandStyle: sageStyle,
+    });
+    ok("Optimal Health hook banner renders cleanly", sageHook.length > 1000);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

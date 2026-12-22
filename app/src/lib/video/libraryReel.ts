@@ -11,7 +11,9 @@ import { CONTENT_MODEL } from "@/lib/ai/client";
 import { meteredBudgetText } from "@/lib/ai/metered";
 import { AiCapError, assertAiAllowed } from "@/lib/ai/usage";
 import { getBusinessProfile } from "@/lib/businessProfile";
+import { getDesignSystem } from "@/lib/design/system";
 import { getTheme, getVenueType } from "@/lib/settings";
+import { resolveVideoBrandStyle } from "@/lib/video/brandStyle";
 import {
   buildFolderPathMap,
   listLibraryAssets,
@@ -429,6 +431,11 @@ export async function buildAndRenderLibraryReel(
     const venueType = getVenueType();
     const profile = getBusinessProfile();
     const theme = getTheme();
+    const brandStyle = resolveVideoBrandStyle({
+      designSystem: getDesignSystem(),
+      theme,
+      venueType,
+    });
 
     // 2. Audio + scene timings
     let voiceoverPath: string | null = null;
@@ -580,16 +587,26 @@ export async function buildAndRenderLibraryReel(
       profile.phone ||
       profile.website.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
+    // Respect calm editorial DesignSystems (e.g. Optimal Health Sage Field):
+    // never let a light editorial brand accidentally get loud ALL-CAPS TikTok
+    // captions or an off-brand rusty orange accent.
+    const captionStyle = brandStyle.isLightEditorial
+      ? plan.captionStyle === "clean_lower"
+        ? "clean_lower"
+        : "editorial_minimal"
+      : plan.captionStyle;
+
     const editConfig: VideoEditConfig = {
       ...DEFAULT_VIDEO_EDIT_CONFIG,
-      colorGrade: plan.colorGrade,
-      captionStyle: plan.captionStyle,
-      captionAccentHex: theme.accent ?? null,
+      colorGrade: brandStyle.isLightEditorial ? brandStyle.defaultColorGrade : plan.colorGrade,
+      captionStyle,
+      captionAccentHex: brandStyle.captionAccentHex,
       hookTitle: plan.hookTitle,
       hookDurationSec: Math.min(3.0, Math.max(1.8, (timedScenes[0]?.durationSec ?? 3) * 0.85)),
       progressBar: true,
       voiceEnhance: input.style === "voiceover",
       musicAutoDuck: input.style === "voiceover",
+      punchInZoom: !brandStyle.isLightEditorial,
       brollTransition: "dissolve",
       autoPickLibraryBroll: false,
       endCard: {
@@ -619,7 +636,11 @@ export async function buildAndRenderLibraryReel(
       showIntroOutro: false,
       musicFilename,
       musicVolume,
-      captionFont: input.style === "voiceover" ? "Arial Black" : "Inter",
+      captionFont: brandStyle.isLightEditorial
+        ? "Inter"
+        : input.style === "voiceover"
+          ? "Arial Black"
+          : "Inter",
       transcriptJson: JSON.stringify(transcript),
       planJson: JSON.stringify({ brollInserts: [] }),
       timelineJson: JSON.stringify(timeline),

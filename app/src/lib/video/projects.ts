@@ -59,6 +59,8 @@ import {
 } from "@/lib/video/styleModel";
 import { resolveRasterLogoPath } from "@/lib/branding";
 import { getBusinessProfile } from "@/lib/businessProfile";
+import { getDesignSystem } from "@/lib/design/system";
+import { resolveVideoBrandStyle } from "@/lib/video/brandStyle";
 import { getTheme, getVenueType } from "@/lib/settings";
 import { AiCapError } from "@/lib/ai/usage";
 
@@ -1673,6 +1675,11 @@ export async function renderProjectPipeline(
 
     const theme = getTheme();
     const profile = getBusinessProfile();
+    const brandStyle = resolveVideoBrandStyle({
+      designSystem: getDesignSystem(),
+      theme,
+      venueType: getVenueType(),
+    });
     const editConfig = parseVideoEditConfig(effectiveEditConfigJson);
     if (editConfig.endCard?.enabled && !editConfig.endCard.contact) {
       const fallbackContact =
@@ -1708,9 +1715,10 @@ export async function renderProjectPipeline(
       logoPath: await resolveLogo(),
       introDurationSec: project.introDurationSec,
       editConfig,
-      brandAccentHex: theme.accent,
-      brandHeadingFont: theme.headingFont,
+      brandAccentHex: brandStyle.captionAccentHex,
+      brandHeadingFont: brandStyle.headingFont,
       businessName: profile.businessName,
+      brandStyle,
     });
 
     setStatus(projectId, "rendered", {
