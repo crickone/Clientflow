@@ -194,6 +194,14 @@
     "set_gaa_attendance": {
       "eventTitle": "Senior Hurling v Thurles",
       "markAllInAttended": true
+    },
+    "create_library_video": {
+      "topic": "What happens in a 45-minute HBOT session",
+      "name": "Inside HBOT",
+      "style": "voiceover",
+      "aspectRatio": "9:16",
+      "targetSeconds": 30,
+      "preferredFolder": "HBOT"
     }
   },
   "frozenWriteTools": [
@@ -279,7 +287,8 @@
     "delete_gaa_event",
     "set_gaa_rsvp",
     "set_gaa_attendance",
-    "set_team_sheet"
+    "set_team_sheet",
+    "create_library_video"
   ],
   "golden": {
     "upload_invoices_to_drive": [
@@ -613,6 +622,10 @@
     "set_team_sheet": [
       "Publish team sheet (1 player) for Senior Hurling v Thurles",
       "Update team sheet details for match"
+    ],
+    "create_library_video": [
+      "Create 9:16 30s AI voiceover video \"Inside HBOT\" from HBOT",
+      "Create 9:16 25s music + text video \"Untitled video\" from Content Library"
     ]
   },
   "readSamplesAllFalse": [
@@ -639,7 +652,7 @@
     "get_workout_program"
   ],
   "modelTools": {
-    "sha256": "bed44e138f2df2390c77c8ddf2e539d8ea2067dd7c554b071ba26c1ca0f125d2",
+    "sha256": "bf38eea9a4ce18e6ed78b62e720505729bde217615250f4dfc0623669027f62e",
     "names": [
       "business_overview",
       "list_recent_messages",
@@ -767,6 +780,7 @@
       "list_video_projects",
       "get_video_project",
       "list_video_library_clips",
+      "create_library_video",
       "create_video_project",
       "edit_video_project",
       "replan_video_project",

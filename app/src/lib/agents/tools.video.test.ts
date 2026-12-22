@@ -52,6 +52,7 @@ const byName = new Map(VIDEO_TOOLS.map((t) => [t.name, t]));
       assert.equal(byName.get(readName)?.write, undefined, `${readName} must be READ-only`);
     }
     for (const writeName of [
+      "create_library_video",
       "create_video_project",
       "edit_video_project",
       "replan_video_project",

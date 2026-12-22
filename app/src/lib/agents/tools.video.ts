@@ -27,6 +27,8 @@ import { outputDuration, parseTimeline } from "@/lib/video/timeline";
 import type { Transcript } from "@/lib/ai/transcribe";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import { fenceUntrusted, type ToolContext, type ToolResult } from "@/lib/agents/toolKit";
+import { normalizeVideoStyle } from "@/lib/ai/video/videoIdeas.model";
+import { createAndQueueLibraryReel } from "@/lib/video/libraryReel";
 
 function projectUrl(id: number): string {
   return `/content-studio/videos/${id}`;
@@ -86,6 +88,70 @@ export const VIDEO_TOOLS: ToolDefinition[] = [
     category: "content",
     stepLabel: "Browsing video library",
     run: (ctx, input) => listVideoLibraryClipsTool(ctx, input),
+  }),
+
+  defineTool({
+    name: "create_library_video",
+    description:
+      "Create and automatically render a complete Content Studio video (9:16 Reel or 1:1 Square) directly from this business's Content Library clips and photos — NO talking-to-camera clip needed. Supports two styles: 'text_music' (fast-cut B-roll + bold timed on-screen beats + music + hook banner + branded end card) or 'voiceover' (scripted AI voiceover with ElevenLabs narration + karaoke captions + auto-ducked music + matched B-roll + branded end card). Falls back to smoothly animating matching library photos when video clips are scarce. Opens in the full Video Editor so the operator can still tweak clips, captions, or music afterwards.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        topic: {
+          type: "string",
+          description:
+            "What the video is about — include the hook, key points to teach, or concrete offer/angle.",
+        },
+        name: {
+          type: "string",
+          description: "Optional short title for the project in Content Studio.",
+        },
+        style: {
+          type: "string",
+          enum: ["text_music", "voiceover"],
+          description:
+            "'text_music' (default: bold timed on-screen text beats + royalty-free music) or 'voiceover' (AI narration + karaoke captions + auto-ducked music).",
+        },
+        aspectRatio: {
+          type: "string",
+          enum: ["9:16", "1:1"],
+          description: "9:16 for Reels/TikTok/Shorts (default) or 1:1 for Square feed.",
+        },
+        targetSeconds: {
+          type: "integer",
+          description: "Target length in seconds (15–60, default 25).",
+        },
+        voicePreset: {
+          type: "string",
+          enum: ["calm_female", "natural_female", "confident_male", "friendly_male"],
+          description: "Optional narrator voice when style is 'voiceover'.",
+        },
+        preferredFolder: {
+          type: "string",
+          description:
+            "Optional Content Library folder name to pull footage from first (e.g. 'HBOT', 'Infrared', 'Massage').",
+        },
+        toneNotes: {
+          type: "string",
+          description: "Optional pacing, tone, or call-to-action instructions.",
+        },
+      },
+      required: ["topic"],
+    },
+    category: "content",
+    stepLabel: "Building video from library",
+    write: {
+      label: "Create library video",
+      summarize: ({ v }) => {
+        const title = v("name") || v("topic").slice(0, 64) || "Untitled video";
+        const style = v("style") === "voiceover" ? "AI voiceover" : "music + text";
+        const ratio = v("aspectRatio") || "9:16";
+        const secs = v("targetSeconds") || "25";
+        const folder = v("preferredFolder");
+        return `Create ${ratio} ${secs}s ${style} video "${title}"${folder ? ` from ${folder}` : " from Content Library"}`;
+      },
+    },
+    run: (ctx, input) => createLibraryVideoTool(ctx, input),
   }),
 
   defineTool({
@@ -676,4 +742,68 @@ async function renderVideoProjectTool(
       }),
     };
   });
+}
+
+async function createLibraryVideoTool(
+  ctx: ToolContext,
+  input: Record<string, unknown>,
+): Promise<ToolResult> {
+  const topic = typeof input.topic === "string" ? input.topic.trim() : "";
+  if (!topic) {
+    return { text: JSON.stringify({ error: "Provide a topic for the video." }) };
+  }
+  const name = typeof input.name === "string" ? input.name.trim() || undefined : undefined;
+  const style = normalizeVideoStyle(input.style);
+  const aspectRatio = input.aspectRatio === "1:1" ? "1:1" : "9:16";
+  const rawSeconds = Number(input.targetSeconds ?? (style === "voiceover" ? 30 : 20));
+  const targetSeconds = Number.isFinite(rawSeconds)
+    ? Math.max(15, Math.min(60, Math.round(rawSeconds)))
+    : 25;
+  const voicePreset =
+    typeof input.voicePreset === "string" && input.voicePreset.trim()
+      ? input.voicePreset.trim()
+      : null;
+  const preferredFolder =
+    typeof input.preferredFolder === "string" && input.preferredFolder.trim()
+      ? input.preferredFolder.trim()
+      : null;
+  const toneNotes =
+    typeof input.toneNotes === "string" && input.toneNotes.trim()
+      ? input.toneNotes.trim()
+      : null;
+
+  try {
+    const created = await runWithTenant(ctx.tenantId, () =>
+      createAndQueueLibraryReel({
+        topic,
+        name,
+        style,
+        aspectRatio,
+        targetSeconds,
+        voicePreset,
+        preferredFolder,
+        toneNotes,
+      }),
+    );
+    return {
+      text: JSON.stringify({
+        ok: true,
+        result: `Building "${created.name}" (${aspectRatio}, ~${targetSeconds}s, ${style === "voiceover" ? "AI voiceover + captions" : "music + on-screen text"}) from your Content Library.`,
+        projectId: created.projectId,
+        name: created.name,
+        style,
+        aspectRatio,
+        targetSeconds,
+        status: "planning",
+        editorUrl: projectUrl(created.projectId),
+        note: "Adonis is scripting the scenes, matching your Content Library clips/photos, adding music/captions, and rendering the final MP4 in the background (~45-90s). Check progress with get_video_project.",
+      }),
+    };
+  } catch (err) {
+    return {
+      text: JSON.stringify({
+        error: err instanceof Error ? err.message : "Could not start building the library video.",
+      }),
+    };
+  }
 }

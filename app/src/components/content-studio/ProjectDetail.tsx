@@ -48,9 +48,9 @@ const STATUS_COPY: Record<
     hint: "Word-level transcript ready. Generate a plan, review the B-roll picks, then render.",
   },
   planning: {
-    label: "Planning cuts",
+    label: "Building video",
     tone: "#7c3aed",
-    hint: "Claude is reading the transcript and picking where B-roll should drop in. You'll be able to review before rendering.",
+    hint: "Adonis is writing scenes, pulling matching footage from your Content Library, and assembling your edit. You can leave this page and you'll be notified when it's ready.",
   },
   rendering: {
     label: "Rendering",

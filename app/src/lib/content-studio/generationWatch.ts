@@ -22,14 +22,18 @@
  * exception thrown into the shell that renders every authenticated page.
  */
 
+export type GenerationWatchKind = "image" | "video";
+
 /** One generation we are waiting on. */
 export type GenerationWatch = {
-  /** The design (carousel) id — also what /content-studio/images/<id> keys on. */
+  /** The design (carousel) or video project id. */
   id: number;
-  /** The design's name at the time it started, for the notification copy. */
+  /** The item's name at the time it started, for the notification copy. */
   name: string;
   /** Epoch ms when the run was started, for the expiry rule below. */
   startedAt: number;
+  /** Defaults to "image" for legacy entries. */
+  kind?: GenerationWatchKind;
 };
 
 /**
@@ -97,7 +101,9 @@ function parseEntry(raw: unknown): GenerationWatch | null {
   const startedAt = Number(e.startedAt);
   if (!Number.isFinite(startedAt)) return null;
   const name = typeof e.name === "string" ? e.name : "";
-  return { id, name, startedAt };
+  const kind: GenerationWatchKind | undefined =
+    e.kind === "video" ? "video" : e.kind === "image" ? "image" : undefined;
+  return kind ? { id, name, startedAt, kind } : { id, name, startedAt };
 }
 
 /**
@@ -155,14 +161,17 @@ export function addWatch(
 ): GenerationWatch[] {
   const storage = resolveStorage(opts.storage);
   const now = opts.now ?? Date.now();
-  const next = readWatches({ storage, now }).filter((w) => w.id !== entry.id);
+  const entryKind = entry.kind ?? "image";
+  const next = readWatches({ storage, now }).filter(
+    (w) => !(w.id === entry.id && (w.kind ?? "image") === entryKind),
+  );
   next.push(entry);
   writeWatches(next, storage);
   return next;
 }
 
 /**
- * Stop watching a design, and say whether THIS call is the one that removed it.
+ * Stop watching a design or video, and say whether THIS call is the one that removed it.
  *
  * That boolean is the cross-tab claim: two tabs both running the watcher both
  * see the same completion, and whichever one removes the entry is the one that
@@ -171,11 +180,14 @@ export function addWatch(
 export function removeWatch(
   id: number,
   opts: WatchOptions = {},
+  kind: GenerationWatchKind = "image",
 ): boolean {
   const storage = resolveStorage(opts.storage);
   const now = opts.now ?? Date.now();
   const current = readWatches({ storage, now });
-  const next = current.filter((w) => w.id !== id);
+  const next = current.filter(
+    (w) => !(w.id === id && (w.kind ?? "image") === kind),
+  );
   if (next.length === current.length) return false;
   // If the write itself fails we have not actually claimed anything — another
   // tab can still read the entry — so report the claim as lost rather than

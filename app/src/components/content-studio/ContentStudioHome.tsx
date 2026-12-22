@@ -62,7 +62,7 @@ function KindIcon({ kind }: { kind: ContentKind }) {
 }
 
 const CREATE = [
-  { href: "/content-studio/videos/new", Icon: Video, title: "New video", sub: "Upload a clip → auto-captioned reel" },
+  { href: "/content-studio/videos/new", Icon: Video, title: "New video", sub: "Suggest ideas from your library, or upload a clip" },
   { href: "/content-studio/images/new", Icon: ImageIcon, title: "New image", sub: "Pick a template, build a carousel" },
   { href: "/content-studio/blogs/new", Icon: FileText, title: "New blog", sub: "Draft a post from a prompt" },
   { href: "/content-studio/ads/new", Icon: Megaphone, title: "New ad", sub: "Image or video, three versions to test" },

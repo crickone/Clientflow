@@ -1,15 +1,18 @@
-import { PageHeader } from "@/components/layout/PageHeader";
-import { NewProjectForm } from "@/components/content-studio/NewProjectForm";
+import { StartVideo } from "@/components/content-studio/StartVideo";
+import { summariseCurrentLibraryInventory } from "@/lib/ai/video/videoIdeas";
+import { getVenueType } from "@/lib/settings";
+
+export const dynamic = "force-dynamic";
 
 export default function NewVideoPage() {
+  const inventory = summariseCurrentLibraryInventory();
+  const venueType = getVenueType();
   return (
     <>
-      <PageHeader
-        eyebrow="New video"
-        title="Upload Clips"
-        subtitle="Drop your main talking-head clip and (optionally) any B-roll. Whisper transcribes the main video so we can plan the cut."
-      />
-      <NewProjectForm />
+      <header className="nc-head">
+        <h1 className="nc-title">New video</h1>
+      </header>
+      <StartVideo inventory={inventory} venueType={venueType} />
     </>
   );
 }

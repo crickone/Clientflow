@@ -381,6 +381,19 @@ export function VideoEditor({
     return undefined;
   }, [refresh]);
 
+  // If the editor opens while a background auto-render or plan is already
+  // running (e.g. straight after "Create from Content Library"), keep polling
+  // until the finished MP4 lands so the user never needs to refresh manually.
+  useEffect(() => {
+    if (!["transcribing", "planning", "rendering", "queued"].includes(project.status)) {
+      return;
+    }
+    const iv = setInterval(() => {
+      void refresh();
+    }, 2500);
+    return () => clearInterval(iv);
+  }, [project.status, refresh]);
+
   const flushTimeline = useCallback(async () => {
     savedTimelineRef.current = JSON.stringify(timelineSnapshotRef.current);
     savedEditConfigRef.current = JSON.stringify(editConfigSnapshotRef.current);

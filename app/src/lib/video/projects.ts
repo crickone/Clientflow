@@ -522,6 +522,8 @@ export function updateProjectFields(
     autoTrimSilence?: boolean;
     showIntroOutro?: boolean;
     introDurationSec?: number;
+    targetSeconds?: number;
+    toneNotes?: string | null;
   },
 ): void {
   const update: Record<string, unknown> = { updatedAt: new Date() };
@@ -535,6 +537,10 @@ export function updateProjectFields(
   if (patch.captionFont !== undefined) update.captionFont = patch.captionFont;
   if (patch.musicFilename !== undefined)
     update.musicFilename = patch.musicFilename;
+  if (patch.targetSeconds !== undefined)
+    update.targetSeconds = patch.targetSeconds;
+  if (patch.toneNotes !== undefined)
+    update.toneNotes = patch.toneNotes;
   if (patch.musicVolume !== undefined) update.musicVolume = patch.musicVolume;
   if (patch.autoTrimSilence !== undefined)
     update.autoTrimSilence = patch.autoTrimSilence;

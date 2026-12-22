@@ -124,6 +124,7 @@ export const TOOL_PACKS: readonly ToolPackSpec[] = [
       "list_video_projects",
       "get_video_project",
       "list_video_library_clips",
+      "create_library_video",
       "create_video_project",
       "edit_video_project",
       "replan_video_project",

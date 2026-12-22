@@ -85,7 +85,8 @@ export function GenerationWatcher() {
       }
       for (const watch of watches) {
         if (stopped) return;
-        const status = await fetchStatus(watch.id);
+        const kind = watch.kind ?? "image";
+        const status = await fetchStatus(watch.id, kind);
         const outcome = decideOutcome(watch, status, Date.now());
         if (outcome.kind === "running") continue;
         // CLAIM BEFORE NOTIFYING. Two tabs both running this watcher both see
@@ -98,7 +99,7 @@ export function GenerationWatcher() {
         // window is tiny (the ticks would have to land together), the cost is
         // one duplicate toast, and closing it properly needs a lock protocol
         // that is not worth it for a notification.
-        const claimed = removeWatch(watch.id);
+        const claimed = removeWatch(watch.id, {}, kind);
         if (!claimed) continue;
         if (outcome.kind === "expired") {
           // Say nothing. We do not know whether it finished; a run usually ends
@@ -130,8 +131,27 @@ export function GenerationWatcher() {
  * decideOutcome reads as "still running" — a dropped request is not a result,
  * and the TTL ends a watch whose design is genuinely gone.
  */
-async function fetchStatus(id: number) {
+async function fetchStatus(id: number, kind: "image" | "video") {
   try {
+    if (kind === "video") {
+      const res = await fetch(`/api/content-studio/projects/${id}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      if (!json?.ok || !json.project) return null;
+      const s = String(json.project.status ?? "");
+      if (["queued", "transcribing", "planning", "rendering"].includes(s)) {
+        return { generationStatus: "writing", generationError: null };
+      }
+      if (s === "failed") {
+        return {
+          generationStatus: "failed",
+          generationError: json.project.error ?? null,
+        };
+      }
+      return { generationStatus: null, generationError: null };
+    }
     const res = await fetch(`/api/content-studio/carousels/${id}`, {
       cache: "no-store",
     });
@@ -147,27 +167,29 @@ async function fetchStatus(id: number) {
   }
 }
 
-function designHref(id: number) {
-  return `/content-studio/images/${id}`;
+function itemHref(watch: GenerationWatch) {
+  return watch.kind === "video"
+    ? `/content-studio/videos/${watch.id}`
+    : `/content-studio/images/${watch.id}`;
 }
 
 /** The name is the notification's whole subject line, so give it a fallback. */
 function labelFor(watch: GenerationWatch) {
-  return watch.name.trim() || "Your design";
+  return watch.name.trim() || (watch.kind === "video" ? "Your video" : "Your design");
 }
 
 function notifyDone(watch: GenerationWatch, router: ReturnType<typeof useRouter>) {
-  const href = designHref(watch.id);
+  const href = itemHref(watch);
+  const body =
+    watch.kind === "video"
+      ? "Adonis finished cutting and rendering your video."
+      : "Adonis finished writing the slides.";
   toast.success(`${labelFor(watch)} is ready`, {
-    description: "Adonis finished writing the slides.",
+    description: body,
     duration: 10_000,
     action: { label: "Open", onClick: () => router.push(href) },
   });
-  showBrowserNotification(
-    `${labelFor(watch)} is ready`,
-    "Adonis finished writing the slides.",
-    href,
-  );
+  showBrowserNotification(`${labelFor(watch)} is ready`, body, href);
 }
 
 function notifyFailed(
@@ -175,14 +197,22 @@ function notifyFailed(
   error: string | null,
   router: ReturnType<typeof useRouter>,
 ) {
-  const href = designHref(watch.id);
-  const detail = error ?? "No reason was recorded. Open it and generate again.";
-  toast.error(`Writing ${labelFor(watch)} failed`, {
+  const href = itemHref(watch);
+  const isVideo = watch.kind === "video";
+  const title = isVideo
+    ? `Making ${labelFor(watch)} failed`
+    : `Writing ${labelFor(watch)} failed`;
+  const detail =
+    error ??
+    (isVideo
+      ? "No reason was recorded. Open the project to retry."
+      : "No reason was recorded. Open it and generate again.");
+  toast.error(title, {
     description: detail,
     duration: 12_000,
     action: { label: "Open", onClick: () => router.push(href) },
   });
-  showBrowserNotification(`Writing ${labelFor(watch)} failed`, detail, href);
+  showBrowserNotification(title, detail, href);
 }
 
 /**
@@ -226,8 +256,16 @@ function showBrowserNotification(title: string, body: string, href: string) {
  * A denial is fine: the toast path is unaffected.
  */
 export function watchGeneration(id: number, name: string) {
+  startWatch({ id, name, startedAt: Date.now(), kind: "image" });
+}
+
+export function watchVideoGeneration(id: number, name: string) {
+  startWatch({ id, name, startedAt: Date.now(), kind: "video" });
+}
+
+function startWatch(entry: GenerationWatch) {
   try {
-    addWatch({ id, name, startedAt: Date.now() });
+    addWatch(entry);
     window.dispatchEvent(new Event(WATCH_ADDED_EVENT));
   } catch {
     // A watch is a nicety on top of a run that is already underway. Losing it
