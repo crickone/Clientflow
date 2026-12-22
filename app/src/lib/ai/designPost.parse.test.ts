@@ -208,6 +208,11 @@ check("and the no-br rule", DESIGN_RULES.includes("NEVER write <br>"));
 // stacked than as two columns at feed size.
 check("headings are pushed to the top of the scale", DESIGN_RULES.includes("SET HEADINGS LARGE"));
 check("and ties are broken upwards", DESIGN_RULES.includes("take the larger one"));
+check(
+  "body copy is protected at mobile-legible size",
+  DESIGN_RULES.includes("SET BODY COPY FOR A PHONE SCREEN") &&
+    DESIGN_RULES.includes("at least 28px"),
+);
 check("comparisons stack rather than sitting side by side", DESIGN_RULES.includes("SIDE BY SIDE"));
 check("and are not boxed into cards", DESIGN_RULES.includes("shut inside cards"));
 check(

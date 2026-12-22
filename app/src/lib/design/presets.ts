@@ -62,22 +62,22 @@ export const OPTIMAL_HEALTH_DESIGN_SYSTEM: DesignSystem = {
 
   // Section 5 — the type scale, authored for a 1080px field.
   //
-  // ONE DELIBERATE DEPARTURE from the document, at the client's request
-  // (2026-09-08): headline is 64px here, not the document's 50. Social posts
-  // are read at thumbnail size in a feed, where 50px on a 1080 field is merely
-  // legible rather than the emphasis a headline is for — the operator looked at
-  // real generated carousels and asked for bigger headings twice. Changing the
-  // SCALE rather than the prompt is what makes it hold: the size a heading
-  // takes is brand-system data, and asking a model to override its own type
-  // scale is a rule that quietly stops being followed. The website build made
-  // two similar departures for the same reason. Every other level is the
-  // document's.
+  // TWO DELIBERATE DEPARTURES from the document, both for phone-feed legibility
+  // at the client's request:
+  // 1. (2026-09-08) headline is 64px here, not the document's 50 — social posts
+  //    are read at thumbnail size in a feed, where 50px on a 1080 field is
+  //    merely legible rather than the emphasis a headline is for.
+  // 2. (2026-12-22) body is raised from 23px to 28px (with subhead 30 -> 35px
+  //    and label 15 -> 18px to hold the hierarchy) — 21–24px on a 1080 canvas
+  //    renders at ~7–8px on a phone screen and made generated body paragraphs
+  //    hard to read. Changing the SCALE rather than only the prompt is what
+  //    makes it hold.
   type: {
     display: { size: 84, leading: 0.96, tracking: -0.035, weight: 600 },
     headline: { size: 64, leading: 1.02, tracking: -0.03, weight: 600 },
-    subhead: { size: 30, leading: 1.26, tracking: -0.01, weight: 500 },
-    body: { size: 23, leading: 1.52, tracking: 0, weight: 400 },
-    label: { size: 15, leading: 1, tracking: 0.2, weight: 600, upper: true },
+    subhead: { size: 35, leading: 1.26, tracking: -0.01, weight: 500 },
+    body: { size: 28, leading: 1.46, tracking: 0, weight: 400 },
+    label: { size: 18, leading: 1, tracking: 0.2, weight: 600, upper: true },
   },
 
   // Section 7 — six columns on a 1080px field. Margins 76, gutters 28, which

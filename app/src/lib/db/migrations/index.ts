@@ -3,6 +3,7 @@ import { DEFAULT_STAGES, LEGACY_KEY_TO_ROLE, type StageRole } from "@/lib/pipeli
 import { isFollowUpKey, planFollowUpColumns, type ColumnSlot } from "@/lib/pipeline/followUpColumns";
 import { runExerciseLibraryBootstrap } from "./exerciseLibraryBootstrap";
 import { dropWorkoutExerciseIdForeignKeys } from "./dropExerciseIdFk";
+import { raiseDesignBodyTypeForTenant } from "./raiseDesignBodyType";
 import { healReceipts } from "@/lib/receipts/backfill";
 import { CATALOG_BY_KEY, MAX_WIDGETS_PER_TAB } from "@/lib/dashboard/catalog";
 import { resetClinicOverview, resetGymOverview } from "@/lib/dashboard/presets";
@@ -503,6 +504,14 @@ export const TENANT_MIGRATIONS: Migration[] = [
       for (const key of ["appointment_confirmed", "appointment_reminder"]) {
         if (!exists.get(key)) insert.run(key, now);
       }
+    },
+  },
+  {
+    id: "0020-raise-design-body-type",
+    description:
+      "Raise legacy small body, subhead, and label sizes in stored design_system settings (e.g. 21-24px -> 28-30px on a 1080px canvas) so generated social posts stay comfortably legible on mobile feeds, while preserving explicit operator type overrides.",
+    up: (sqlite) => {
+      raiseDesignBodyTypeForTenant(sqlite);
     },
   },
 ];

@@ -387,7 +387,8 @@ export function overflowViolation(
 ): string {
   return (
     `The content runs about ${overflowPx}px past the bottom of the ${width}x${height} canvas, ` +
-    `so the last lines are cut off. Cut copy or reduce the font-size until everything fits ` +
-    `inside the canvas with the margins intact -- do not just shrink the padding.`
+    `so the last lines are cut off. Cut copy, tighten vertical spacing, or reduce the heading size ` +
+    `until everything fits inside the canvas with the margins intact -- keep body text at the ` +
+    `system's body size and do not just shrink the padding.`
   );
 }
