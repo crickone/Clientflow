@@ -6,6 +6,9 @@ import {
   assignClientCircuit,
   assignClientNutritionPlan,
   assignClientWorkoutProgram,
+  unassignClientCircuit,
+  unassignClientNutritionPlan,
+  unassignClientWorkoutProgram,
   type TriggerNotifier,
 } from "@/lib/coaching/assignments";
 import { db } from "@/lib/db";
@@ -365,6 +368,35 @@ export async function assignToSquad(input: {
     }
   }
   return { assignedCount, alreadyAssignedCount, totalTargeted: members.length };
+}
+
+/**
+ * Bulk remove a workout program, standalone circuit, or nutrition plan from
+ * every player in a squad (optionally filtered by position group).
+ */
+export function unassignFromSquad(input: {
+  squadId: number;
+  kind: "workout_program" | "circuit" | "nutrition_plan";
+  targetId: number;
+  positionGroup?: GaaPositionGroup | null;
+}): { removedCount: number; notAssignedCount: number; totalTargeted: number } {
+  const members = listSquadMembers(input.squadId).filter((m) =>
+    input.positionGroup ? m.positionGroup === input.positionGroup : true,
+  );
+  let removedCount = 0;
+  let notAssignedCount = 0;
+
+  for (const m of members) {
+    const res =
+      input.kind === "workout_program"
+        ? unassignClientWorkoutProgram(m.clientId, input.targetId)
+        : input.kind === "circuit"
+          ? unassignClientCircuit(m.clientId, input.targetId)
+          : unassignClientNutritionPlan(m.clientId, input.targetId);
+    if (res.removed) removedCount++;
+    else notAssignedCount++;
+  }
+  return { removedCount, notAssignedCount, totalTargeted: members.length };
 }
 
 // ── Fixtures & Pitch Training Sessions ────────────────────────────────────────
@@ -1166,6 +1198,75 @@ export function getClientPublishedTeamSheet(clientId: number, eventId: number): 
     .get();
   if (!sheet) return null;
   return getTeamSheet(sheet.id);
+}
+
+export interface SquadTeamSheetListRow {
+  id: number;
+  squadId: number;
+  squadName: string;
+  eventId: number | null;
+  eventTitle: string | null;
+  eventDate: string | null;
+  title: string;
+  format: GaaFormat;
+  status: GaaTeamSheetStatus;
+  publishedAt: number | null;
+  slotCount: number;
+  updatedAt: number;
+}
+
+/** List team sheets (both draft and published) for a squad or the entire club. */
+export function listSquadTeamSheets(squadId?: number, limit = 40): SquadTeamSheetListRow[] {
+  const rows = db
+    .select({
+      sheet: gaaTeamSheets,
+      squadName: gaaSquads.name,
+    })
+    .from(gaaTeamSheets)
+    .innerJoin(gaaSquads, eq(gaaSquads.id, gaaTeamSheets.squadId))
+    .where(squadId ? eq(gaaTeamSheets.squadId, squadId) : undefined)
+    .orderBy(desc(gaaTeamSheets.updatedAt))
+    .limit(limit)
+    .all();
+
+  if (rows.length === 0) return [];
+  const sheetIds = rows.map((r) => r.sheet.id);
+  const eventIds = rows.map((r) => r.sheet.eventId).filter((id): id is number => id != null);
+
+  const slots = db
+    .select({ teamSheetId: gaaTeamSheetSlots.teamSheetId })
+    .from(gaaTeamSheetSlots)
+    .where(inArray(gaaTeamSheetSlots.teamSheetId, sheetIds))
+    .all();
+  const countBySheet = new Map<number, number>();
+  for (const s of slots) countBySheet.set(s.teamSheetId, (countBySheet.get(s.teamSheetId) ?? 0) + 1);
+
+  const events = eventIds.length
+    ? db
+        .select({ id: gaaEvents.id, title: gaaEvents.title, date: gaaEvents.date })
+        .from(gaaEvents)
+        .where(inArray(gaaEvents.id, eventIds))
+        .all()
+    : [];
+  const eventById = new Map(events.map((e) => [e.id, e]));
+
+  return rows.map(({ sheet, squadName }) => {
+    const ev = sheet.eventId != null ? (eventById.get(sheet.eventId) ?? null) : null;
+    return {
+      id: sheet.id,
+      squadId: sheet.squadId,
+      squadName,
+      eventId: sheet.eventId,
+      eventTitle: ev?.title ?? null,
+      eventDate: ev?.date ?? null,
+      title: sheet.title,
+      format: normaliseGaaFormat(sheet.format),
+      status: sheet.status,
+      publishedAt: sheet.publishedAt,
+      slotCount: countBySheet.get(sheet.id) ?? 0,
+      updatedAt: sheet.updatedAt,
+    };
+  });
 }
 
 /** Look up a published team sheet by ID for any authenticated member of this club tenant. */

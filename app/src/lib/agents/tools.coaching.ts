@@ -9,12 +9,17 @@ import type { PlanInput } from "@/lib/nutritionModel";
 import { deleteProgram, getProgram, listPrograms, saveProgram, setProgramStatus } from "@/lib/workout";
 import { checkProgramLimits, cleanLoad, dayLabel, shapeLabel, type BlockType, type CardioModality, type CircuitMode, type ProgramInput, type Section, type WorkoutDayInput } from "@/lib/workoutModel";
 import {
+  assignClientCircuit,
   assignClientNutritionPlan,
   assignClientWorkoutProgram,
+  assignedClientCircuits,
   setClientWorkoutStartPosition,
+  unassignClientCircuit,
   unassignClientNutritionPlan,
   unassignClientWorkoutProgram,
 } from "@/lib/coaching/assignments";
+import { deleteCircuit, duplicateCircuit, getCircuit, listCircuits, saveCircuit } from "@/lib/circuits";
+import { circuits } from "@/lib/db/schema";
 import { dailyTarget, mealsBetween, targetSource } from "@/lib/meals";
 import { summarisePeriod } from "@/lib/mealsModel";
 import { runWithTenant } from "@/lib/db/tenant";
@@ -461,6 +466,76 @@ export const COACHING_TOOLS = {
       summarize: ({ v, who }) => `Remove nutrition plan “${v("planTitle")}” from ${who || "a client"}`,
     },
     run: (ctx, input) => unassignNutritionPlan(ctx, input),
+  }),
+  list_circuits: defineTool({
+    name: "list_circuits",
+    description:
+      "List standalone conditioning/finisher circuits (rounds, exercise counts, tags). Pass circuitId or circuitName to inspect a circuit's full stations/exercises, rest times, and instructions, or pass clientName to see circuits currently assigned to a client/player.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        circuitId: { type: "integer" },
+        circuitName: { type: "string" },
+        clientName: { type: "string", description: "Optional: include circuits assigned to this client/player." },
+      },
+    },
+    category: "coaching",
+    stepLabel: "Checking standalone circuits",
+    run: (ctx, input) => listCircuitsTool(ctx, input),
+  }),
+  manage_circuit: defineTool({
+    name: "manage_circuit",
+    description:
+      "Full control over standalone conditioning/finisher circuits: create a new circuit, update an existing circuit's rounds/rest/instructions/exercises, duplicate or delete a circuit, or assign/unassign a circuit for an individual client/player.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["create", "update", "duplicate", "delete", "assign_to_client", "unassign_from_client"],
+        },
+        circuitId: { type: "integer" },
+        circuitName: { type: "string", description: "Name of the circuit to create or look up." },
+        newName: { type: "string", description: "For update: rename the circuit." },
+        tags: { type: "string", description: "Comma-separated tags, e.g. 'GAA, Conditioning'." },
+        rounds: { type: "integer", description: "Number of rounds (default 3)." },
+        restBetweenSeconds: { type: "integer", description: "Rest between rounds in seconds (default 60)." },
+        instructions: { type: "string" },
+        clientName: { type: "string", description: "For assign_to_client / unassign_from_client." },
+        exercises: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              sets: { type: "integer" },
+              reps: { type: "string", description: "e.g. '40s', '12', '200m'." },
+              restSeconds: { type: "integer" },
+              notes: { type: "string" },
+              muscleGroups: { type: "array", items: { type: "string" } },
+            },
+            required: ["name"],
+          },
+        },
+      },
+      required: ["action"],
+    },
+    category: "coaching",
+    stepLabel: "Updating circuit",
+    write: {
+      label: "Manage conditioning circuit",
+      summarize: ({ v, who, input }) => {
+        const act = String(input.action || "");
+        const cname = v("circuitName") || (v("circuitId") ? `#${v("circuitId")}` : "circuit");
+        if (act === "create") return `Create circuit “${cname}”`;
+        if (act === "delete") return `Delete circuit “${cname}”`;
+        if (act === "duplicate") return `Duplicate circuit “${cname}”`;
+        if (act === "assign_to_client") return `Assign circuit “${cname}” to ${who || "player"}`;
+        if (act === "unassign_from_client") return `Remove circuit “${cname}” from ${who || "player"}`;
+        return `Update circuit “${cname}”`;
+      },
+    },
+    run: (ctx, input) => manageCircuitTool(ctx, input),
   }),
 } satisfies Record<string, ToolDefinition>;
 
@@ -1116,4 +1191,158 @@ function unassignNutritionPlan(ctx: ToolContext, input: Record<string, unknown>)
     return JSON.stringify({ result: `${c.name} does not currently have "${p.title}" assigned.` });
   }
   return JSON.stringify({ result: `Removed "${p.title}" from ${c.name}.` });
+}
+
+function resolveCircuitTarget(
+  ctx: ToolContext,
+  input: Record<string, unknown>,
+): { id: number; name: string } | { error: string } {
+  const db = tdb(ctx);
+  const rawId = Number(input.circuitId);
+  if (Number.isInteger(rawId) && rawId > 0) {
+    const row = db.select({ id: circuits.id, name: circuits.name }).from(circuits).where(eq(circuits.id, rawId)).get();
+    if (!row) return { error: `No circuit with id ${rawId}.` };
+    return row;
+  }
+  const term = String(input.circuitName || "").trim();
+  if (!term) return { error: "Provide circuitId or circuitName." };
+  const rows = db
+    .select({ id: circuits.id, title: circuits.name })
+    .from(circuits)
+    .where(like(circuits.name, `%${term}%`))
+    .limit(10)
+    .all();
+  const hit = findByTitle(rows, term);
+  if (!hit) return { error: `No circuit matching "${term}".` };
+  if ("ambiguous" in hit) return { error: `Multiple circuits match: ${hit.ambiguous.join(", ")}. Pass circuitId.` };
+  return { id: hit.id, name: hit.title };
+}
+
+function listCircuitsTool(ctx: ToolContext, input: Record<string, unknown>): string {
+  return runWithTenant(ctx.tenantId, () => {
+    const wantsOne = input.circuitId != null || Boolean(str(input.circuitName));
+    if (wantsOne) {
+      const target = resolveCircuitTarget(ctx, input);
+      if ("error" in target) return JSON.stringify({ error: target.error });
+      const full = getCircuit(target.id);
+      if (!full) return JSON.stringify({ error: "Circuit not found." });
+      return JSON.stringify({ circuit: full });
+    }
+    const all = listCircuits();
+    const cname = str(input.clientName);
+    if (cname) {
+      const c = findOneClient(tdb(ctx), cname);
+      if (!c) return JSON.stringify({ error: `No client matching "${cname}".` });
+      if ("ambiguous" in c) return JSON.stringify({ error: `Multiple clients match: ${c.ambiguous.join(", ")}.` });
+      return JSON.stringify({
+        client: c.name,
+        assignedCircuits: assignedClientCircuits(c.id),
+        allCircuits: all,
+      });
+    }
+    return JSON.stringify({ circuits: all });
+  });
+}
+
+async function manageCircuitTool(ctx: ToolContext, input: Record<string, unknown>): Promise<string> {
+  const action = String(input.action || "");
+  if (action === "create") {
+    const name = str(input.circuitName);
+    if (!name) return JSON.stringify({ error: "Provide circuitName." });
+    const rawEx = Array.isArray(input.exercises) ? (input.exercises as Array<Record<string, unknown>>) : [];
+    const id = runWithTenant(ctx.tenantId, () =>
+      saveCircuit({
+        name,
+        tags: (str(input.tags) ?? "").split(",").map((t) => t.trim()).filter(Boolean),
+        rounds: Math.max(1, Math.round(num(input.rounds, 3))),
+        restBetweenSeconds: Math.max(0, Math.round(num(input.restBetweenSeconds, 60))),
+        instructions: str(input.instructions),
+        exercises: rawEx
+          .map((e) => ({
+            exerciseId: null,
+            section: "workout" as const,
+            name: String(e.name || "").trim(),
+            sets: Math.max(1, Math.round(num(e.sets, 1))),
+            reps: str(e.reps) ?? "40s",
+            restSeconds: Math.max(0, Math.round(num(e.restSeconds, 20))),
+            notes: str(e.notes),
+            muscleGroups: Array.isArray(e.muscleGroups) ? e.muscleGroups.map((g) => String(g).trim()).filter(Boolean) : [],
+          }))
+          .filter((e) => e.name.length > 0),
+      }),
+    );
+    return JSON.stringify({ result: `Created circuit "${name}" (#${id}).`, circuitId: id, url: `/workout/circuits/${id}` });
+  }
+
+  const target = resolveCircuitTarget(ctx, input);
+  if ("error" in target) return JSON.stringify({ error: target.error });
+
+  if (action === "delete") {
+    runWithTenant(ctx.tenantId, () => deleteCircuit(target.id));
+    return JSON.stringify({ result: `Deleted circuit "${target.name}".`, circuitId: target.id });
+  }
+
+  if (action === "duplicate") {
+    const copyId = runWithTenant(ctx.tenantId, () => duplicateCircuit(target.id));
+    if (!copyId) return JSON.stringify({ error: "Could not duplicate circuit." });
+    return JSON.stringify({ result: `Duplicated "${target.name}" as circuit #${copyId}.`, circuitId: copyId, url: `/workout/circuits/${copyId}` });
+  }
+
+  if (action === "assign_to_client" || action === "unassign_from_client") {
+    const c = findOneClient(tdb(ctx), String(input.clientName || ""));
+    if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}".` });
+    if ("ambiguous" in c) return JSON.stringify({ error: `Multiple clients match: ${c.ambiguous.join(", ")}.` });
+    if (action === "assign_to_client") {
+      const res = await runWithTenant(ctx.tenantId, () => assignClientCircuit(c.id, target.id));
+      return JSON.stringify({
+        result: res.alreadyAssigned
+          ? `${c.name} already has circuit "${target.name}" assigned.`
+          : `Assigned circuit "${target.name}" to ${c.name}.`,
+      });
+    }
+    const res = runWithTenant(ctx.tenantId, () => unassignClientCircuit(c.id, target.id));
+    return JSON.stringify({
+      result: res.removed
+        ? `Removed circuit "${target.name}" from ${c.name}.`
+        : `${c.name} does not currently have circuit "${target.name}" assigned.`,
+    });
+  }
+
+  if (action === "update") {
+    const existing = runWithTenant(ctx.tenantId, () => getCircuit(target.id));
+    if (!existing) return JSON.stringify({ error: "Circuit not found." });
+    const rawEx = Array.isArray(input.exercises) ? (input.exercises as Array<Record<string, unknown>>) : null;
+    const nextExercises = rawEx
+      ? rawEx
+          .map((e) => ({
+            exerciseId: null,
+            section: "workout" as const,
+            name: String(e.name || "").trim(),
+            sets: Math.max(1, Math.round(num(e.sets, 1))),
+            reps: str(e.reps) ?? "40s",
+            restSeconds: Math.max(0, Math.round(num(e.restSeconds, 20))),
+            notes: str(e.notes),
+            muscleGroups: Array.isArray(e.muscleGroups) ? e.muscleGroups.map((g) => String(g).trim()).filter(Boolean) : [],
+          }))
+          .filter((e) => e.name.length > 0)
+      : existing.exercises;
+    const nextName = str(input.newName) || existing.name;
+    runWithTenant(ctx.tenantId, () =>
+      saveCircuit({
+        id: existing.id,
+        name: nextName,
+        tags: input.tags !== undefined ? (str(input.tags) ?? "").split(",").map((t) => t.trim()).filter(Boolean) : existing.tags,
+        rounds: input.rounds != null ? Math.max(1, Math.round(num(input.rounds, existing.rounds))) : existing.rounds,
+        restBetweenSeconds:
+          input.restBetweenSeconds != null
+            ? Math.max(0, Math.round(num(input.restBetweenSeconds, existing.restBetweenSeconds)))
+            : existing.restBetweenSeconds,
+        instructions: input.instructions !== undefined ? str(input.instructions) : existing.instructions,
+        exercises: nextExercises,
+      }),
+    );
+    return JSON.stringify({ result: `Updated circuit "${nextName}".`, circuitId: existing.id, url: `/workout/circuits/${existing.id}` });
+  }
+
+  return JSON.stringify({ error: `Unknown circuit action "${action}".` });
 }

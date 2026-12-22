@@ -81,6 +81,8 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   COACHING_TOOLS.add_workout_program_days,
   COACHING_TOOLS.unassign_workout_program,
   COACHING_TOOLS.unassign_nutrition_plan,
+  COACHING_TOOLS.list_circuits,
+  COACHING_TOOLS.manage_circuit,
   CLIENT_TOOLS.create_lead,
   MEMBERSHIP_TOOLS.assign_membership,
   CLASS_TOOLS.list_classes,

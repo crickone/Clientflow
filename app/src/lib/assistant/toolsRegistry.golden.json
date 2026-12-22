@@ -170,6 +170,30 @@
           "playerName": "Brian Hogan"
         }
       ]
+    },
+    "manage_circuit": {
+      "action": "create",
+      "circuitName": "GAA Match Finisher",
+      "rounds": 4
+    },
+    "unassign_from_squad": {
+      "squadName": "Senior Hurling",
+      "kind": "circuit",
+      "targetTitle": "GAA Match Finisher",
+      "positionGroup": "backs"
+    },
+    "delete_gaa_event": {
+      "eventId": 4,
+      "eventTitle": "Senior Hurling v Thurles"
+    },
+    "set_gaa_rsvp": {
+      "eventTitle": "Senior Hurling v Thurles",
+      "playerName": "Paudie Maher",
+      "status": "in"
+    },
+    "set_gaa_attendance": {
+      "eventTitle": "Senior Hurling v Thurles",
+      "markAllInAttended": true
     }
   },
   "frozenWriteTools": [
@@ -191,6 +215,7 @@
     "add_workout_program_days",
     "unassign_workout_program",
     "unassign_nutrition_plan",
+    "manage_circuit",
     "create_lead",
     "assign_membership",
     "create_class",
@@ -248,8 +273,12 @@
     "run_sandbox_task",
     "manage_squad",
     "assign_to_squad",
+    "unassign_from_squad",
     "create_gaa_event",
     "update_gaa_event",
+    "delete_gaa_event",
+    "set_gaa_rsvp",
+    "set_gaa_attendance",
     "set_team_sheet"
   ],
   "golden": {
@@ -324,6 +353,10 @@
     "unassign_nutrition_plan": [
       "Remove nutrition plan “Plan A” from Jane Doe",
       "Remove nutrition plan “” from a client"
+    ],
+    "manage_circuit": [
+      "Create circuit “GAA Match Finisher”",
+      "Update circuit “circuit”"
     ],
     "create_lead": [
       "Create lead Jane Doe",
@@ -553,17 +586,33 @@
       "Assign Pre-Season to Senior Hurling (forwards)",
       "Assign item to squad"
     ],
+    "unassign_from_squad": [
+      "Remove GAA Match Finisher from Senior Hurling (backs)",
+      "Remove item from squad"
+    ],
     "create_gaa_event": [
       "Schedule v Thurles Sarsfields on 2026-12-27 at 14:00",
       "Schedule event on date at time"
     ],
     "update_gaa_event": [
       "Update fixture Senior Hurling v Thurles",
-      "Update fixture "
+      "Update fixture"
+    ],
+    "delete_gaa_event": [
+      "Delete fixture Senior Hurling v Thurles",
+      "Delete fixture"
+    ],
+    "set_gaa_rsvp": [
+      "Mark Paudie Maher as in for Senior Hurling v Thurles",
+      "Mark player as updated for fixture"
+    ],
+    "set_gaa_attendance": [
+      "Mark all 'In' players attended for Senior Hurling v Thurles",
+      "Record attendance for player (session)"
     ],
     "set_team_sheet": [
-      "Publish team sheet (1 players) for Senior Hurling v Thurles",
-      "Save draft team sheet (0 players) for match"
+      "Publish team sheet (1 player) for Senior Hurling v Thurles",
+      "Update team sheet details for match"
     ]
   },
   "readSamplesAllFalse": [
@@ -590,7 +639,7 @@
     "get_workout_program"
   ],
   "modelTools": {
-    "sha256": "49dc389f4688fc188f250f7a1080a3130da5f460a2a0d61dd5f741b77dd7bc95",
+    "sha256": "bed44e138f2df2390c77c8ddf2e539d8ea2067dd7c554b071ba26c1ca0f125d2",
     "names": [
       "business_overview",
       "list_recent_messages",
@@ -623,6 +672,8 @@
       "add_workout_program_days",
       "unassign_workout_program",
       "unassign_nutrition_plan",
+      "list_circuits",
+      "manage_circuit",
       "create_lead",
       "assign_membership",
       "list_classes",
@@ -725,10 +776,15 @@
       "list_squads",
       "manage_squad",
       "assign_to_squad",
+      "unassign_from_squad",
       "list_gaa_events",
       "create_gaa_event",
       "update_gaa_event",
+      "delete_gaa_event",
       "get_squad_availability",
+      "set_gaa_rsvp",
+      "set_gaa_attendance",
+      "get_team_sheet",
       "set_team_sheet"
     ]
   }

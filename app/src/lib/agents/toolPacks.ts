@@ -135,8 +135,8 @@ export const TOOL_PACKS: readonly ToolPackSpec[] = [
   },
   {
     key: "coaching",
-    label: "Nutrition & Workout Programming",
-    summary: "Client nutrition lookups, food library, nutrition plans, exercise library, workout programs, and importing programs from attached files.",
+    label: "Nutrition, Workouts & Circuits",
+    summary: "Client nutrition lookups, food library, nutrition plans, exercise library, workout programs, standalone conditioning circuits, and importing programs from attached files.",
     toolNames: new Set([
       "get_client_nutrition",
       "add_food",
@@ -152,18 +152,12 @@ export const TOOL_PACKS: readonly ToolPackSpec[] = [
       "add_workout_program_days",
       "unassign_workout_program",
       "unassign_nutrition_plan",
+      "list_circuits",
+      "manage_circuit",
       "draft_program_from_file",
-      "list_squads",
-      "manage_squad",
-      "assign_to_squad",
-      "list_gaa_events",
-      "create_gaa_event",
-      "update_gaa_event",
-      "get_squad_availability",
-      "set_team_sheet",
     ]),
     matchRe:
-      /\b(workout|workouts|exercise|exercises|program|programme|programs|programmes|circuit|circuits|cardio|conditioning|shuttles?|emom|amrap|nutrition|meal|meals|macro|macros|calorie|calories|diet|food|foods|training\s+plan|coaching|spreadsheet|xlsx|csv|attached\s+file|macrocycle|mesocycle|off-?season|pre-?season|in-?season|strength|hypertrophy|gaa|hurling|camogie|football|lgfa|squad|squads|panel|fixture|fixtures|match|matches|throw-?in|team\s*sheet|lineup|starting\s*15|rsvp|availability|pitch|unassign|start\s+week|week\s+\d+)\b/i,
+      /\b(workout|workouts|exercise|exercises|program|programme|programs|programmes|circuit|circuits|finisher|rounds|cardio|conditioning|shuttles?|emom|amrap|nutrition|meal|meals|macro|macros|calorie|calories|diet|food|foods|training\s+plan|coaching|spreadsheet|xlsx|csv|attached\s+file|macrocycle|mesocycle|off-?season|pre-?season|in-?season|strength|hypertrophy|unassign|start\s+week|week\s+\d+)\b/i,
   },
 ];
 

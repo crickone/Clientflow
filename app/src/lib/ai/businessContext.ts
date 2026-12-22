@@ -3,8 +3,8 @@ import "server-only";
 import type { ConfiguredFacts } from "@/lib/ai/factCheck";
 
 import { db } from "@/lib/db";
-import { therapies } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { gaaEvents, gaaSquadMembers, gaaSquads, gaaTeamSheets, therapies } from "@/lib/db/schema";
+import { asc, eq, inArray } from "drizzle-orm";
 import { getSettings, getVenueType } from "@/lib/settings";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getPlanBriefing } from "@/lib/marketing/calendarNotes";
@@ -132,6 +132,81 @@ export function getConfiguredFacts(): ConfiguredFacts {
   };
 }
 
+/** Active GAA squads & upcoming fixtures snapshot for GAA club tenants. */
+function formatGaaClubSnapshot(): string | null {
+  try {
+    const squads = db
+      .select()
+      .from(gaaSquads)
+      .where(eq(gaaSquads.isArchived, false))
+      .orderBy(asc(gaaSquads.name))
+      .all();
+    if (squads.length === 0) return null;
+
+    const squadIds = squads.map((s) => s.id);
+    const members = db
+      .select({
+        squadId: gaaSquadMembers.squadId,
+        availabilityStatus: gaaSquadMembers.availabilityStatus,
+      })
+      .from(gaaSquadMembers)
+      .where(inArray(gaaSquadMembers.squadId, squadIds))
+      .all();
+
+    const today = new Date().toISOString().slice(0, 10);
+    const events = db
+      .select()
+      .from(gaaEvents)
+      .where(inArray(gaaEvents.squadId, squadIds))
+      .orderBy(asc(gaaEvents.date), asc(gaaEvents.startTime))
+      .all();
+    const upcoming = events
+      .filter((e) => (e.status === "scheduled" || e.status === "postponed") && e.date >= today)
+      .slice(0, 8);
+    const recent = upcoming.length === 0 ? events.slice(-4).reverse() : [];
+    const shownEvents = upcoming.length > 0 ? upcoming : recent;
+
+    const eventIds = shownEvents.map((e) => e.id);
+    const sheets = eventIds.length
+      ? db
+          .select({ eventId: gaaTeamSheets.eventId, status: gaaTeamSheets.status })
+          .from(gaaTeamSheets)
+          .where(inArray(gaaTeamSheets.eventId, eventIds))
+          .all()
+      : [];
+    const sheetStatusByEvent = new Map(
+      sheets.filter((s) => s.eventId != null).map((s) => [s.eventId!, s.status]),
+    );
+    const squadNameById = new Map(squads.map((s) => [s.id, s.name]));
+
+    const lines: string[] = ["GAA club squads:"];
+    for (const sq of squads) {
+      const ms = members.filter((m) => m.squadId === sq.id);
+      const injured = ms.filter(
+        (m) => m.availabilityStatus === "injured" || m.availabilityStatus === "unavailable",
+      ).length;
+      lines.push(
+        `- ${sq.name} (id #${sq.id}, ${sq.code}, ${sq.defaultFormat}-a-side, ${ms.length} players${injured ? `, ${injured} injured` : ""})`,
+      );
+    }
+
+    if (shownEvents.length > 0) {
+      lines.push("", upcoming.length > 0 ? "Upcoming fixtures & pitch sessions:" : "Recent fixtures & pitch sessions:");
+      for (const ev of shownEvents) {
+        const sheetStatus = sheetStatusByEvent.get(ev.id);
+        const sheetNote = sheetStatus ? ` · team sheet ${sheetStatus}` : "";
+        lines.push(
+          `- #${ev.id} [${squadNameById.get(ev.squadId) ?? "Squad"}] ${ev.title} — ${ev.date} ${ev.startTime}${ev.venueName ? ` at ${ev.venueName}` : ""} (${ev.kind}, ${ev.status}${sheetNote})`,
+        );
+      }
+    }
+
+    return lines.join("\n");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The composed system-prompt header: identity + services + venue voice.
  * Generators prepend this to their own format/structure rules.
@@ -146,6 +221,13 @@ export function getBusinessContext(): string {
     "Services offered:",
     formatServices(),
   ];
+
+  if (venueType === "gaa_club") {
+    const gaaSnapshot = formatGaaClubSnapshot();
+    if (gaaSnapshot) {
+      parts.push("", gaaSnapshot);
+    }
+  }
 
   if (profile.brief.trim()) {
     parts.push("", "About the business:", profile.brief.trim());
