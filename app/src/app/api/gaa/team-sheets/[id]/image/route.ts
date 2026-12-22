@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentMembership } from "@/lib/auth";
 import { getCurrentClient } from "@/lib/clientAuth";
 import { runWithTenant } from "@/lib/db/tenant";
-import { getClientPublishedTeamSheet, getTeamSheet } from "@/lib/gaa/store";
+import { getClientPublishedTeamSheetById, getTeamSheet } from "@/lib/gaa/store";
 import { renderTeamSheetPng } from "@/lib/gaa/teamSheetImage";
 
 export const dynamic = "force-dynamic";
@@ -30,9 +30,8 @@ export async function GET(
     const found = getTeamSheet(sheetId);
     if (!found) return null;
     if (membership) return found;
-    // Player access: only published sheets for a fixture belonging to their squad
-    if (found.status !== "published" || !found.eventId) return null;
-    return getClientPublishedTeamSheet(clientSession!.clientId, found.eventId);
+    // Player access: any authenticated member of this club can download published sheets
+    return getClientPublishedTeamSheetById(clientSession!.clientId, sheetId);
   });
 
   if (!sheet) {

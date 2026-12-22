@@ -4,7 +4,7 @@ import { ChevronRight, Clock, MapPin, Shield, Sparkles } from "lucide-react";
 
 import { memberCheckin } from "@/lib/checkins";
 import { GaaRsvpButtons } from "@/components/clientapp/GaaRsvpButtons";
-import { listClientGaaEvents } from "@/lib/gaa/store";
+import { listClientGaaEvents, listClientPublishedTeamSheets } from "@/lib/gaa/store";
 import { db } from "@/lib/db";
 import { packages } from "@/lib/db/schema";
 import { buildBiometricRecommendations } from "@/lib/clientapp/biometricCoach";
@@ -96,9 +96,34 @@ export default async function ClientHome(props: {
   });
   const nextWhen = next ? `${next.date === todayIso() ? "Today" : dayLabel(next.date, { weekday: "short" })} ${clockLabel(next.startTime)}` : null;
   const tiles = homeTiles({ week: { done, planned }, streak: t.streak });
+  const todayDate = todayIso();
+  const cFlags = getFeatureFlagsForTenant(tenantId);
+  const schedulingMode = getSchedulingModeForTenant(tenantId);
+  const showClasses = isModuleOn(cFlags, "timetable") && schedulingMode === "timetable";
+  const showFixtures = isModuleOn(cFlags, "gaa");
+
+  const gaaEvents = showFixtures
+    ? listClientGaaEvents(clientId, { limit: 40, includeClubFallback: true, includeCompleted: true })
+    : [];
+  const gaaPublishedSheets = showFixtures ? listClientPublishedTeamSheets(clientId, { limit: 10 }) : [];
+  const upcomingGaaEvents = gaaEvents.filter(
+    (e) => (e.status === "scheduled" || e.status === "postponed") && e.date >= todayDate,
+  );
+  const nextFixture =
+    upcomingGaaEvents[0] ??
+    [...gaaEvents].reverse().find((e) => e.publishedTeamSheetId != null) ??
+    gaaEvents[gaaEvents.length - 1] ??
+    null;
+  const featuredTeamSheet =
+    gaaPublishedSheets.find((s) => s.eventId !== nextFixture?.id) ?? null;
+
   const buttons = featureButtons({
     proteinToday: mealsToday.protein,
     nextClass: next && nextWhen ? { name: next.name, when: nextWhen } : null,
+    showClasses,
+    fixtures: showFixtures
+      ? { upcomingCount: upcomingGaaEvents.length, teamSheetCount: gaaPublishedSheets.length }
+      : null,
     checkin: checkin
       ? {
           due: checkin.due,
@@ -125,11 +150,6 @@ export default async function ClientHome(props: {
       totalSessions: p.totalSessions,
       expiryDate: p.expiryDate,
     }));
-  const todayDate = todayIso();
-  const cFlags = getFeatureFlagsForTenant(tenantId);
-  const schedulingMode = getSchedulingModeForTenant(tenantId);
-  const showClasses = isModuleOn(cFlags, "timetable") && schedulingMode === "timetable";
-  const nextFixture = isModuleOn(cFlags, "gaa") ? (listClientGaaEvents(clientId, 1)[0] ?? null) : null;
 
   const actionCues = buildBiometricRecommendations({
     readiness,
@@ -175,13 +195,21 @@ export default async function ClientHome(props: {
     if (next && nextWhen) {
       readyItems.push(`First class booked: ${next.name} (${nextWhen})`);
     }
+    if (showFixtures && nextFixture) {
+      readyItems.push(`Fixture: ${nextFixture.title} (${dayLabel(nextFixture.date)})`);
+    }
+    if (showFixtures && gaaPublishedSheets.length > 0) {
+      readyItems.push(`Published team sheet ready to view`);
+    }
 
     const primaryAction =
-      showClasses && !next
-        ? { label: "Book your first class", href: "/app/timetable" }
-        : hero && (hero.kind === "program" || hero.kind === "plan")
-          ? { label: "Start Day 1", href: hero.kind === "program" ? "/app/programs/mine" : "/app/workouts" }
-          : { label: "Set your goal", href: "/app/goal" };
+      showFixtures && (nextFixture || gaaPublishedSheets.length > 0)
+        ? { label: "View fixtures & team sheets", href: "/app/fixtures" }
+        : showClasses && !next
+          ? { label: "Book your first class", href: "/app/timetable" }
+          : hero && (hero.kind === "program" || hero.kind === "plan")
+            ? { label: "Start Day 1", href: hero.kind === "program" ? "/app/programs/mine" : "/app/workouts" }
+            : { label: "Set your goal", href: "/app/goal" };
 
     const secondaryAction =
       primaryAction.href !== "/app/goal"
@@ -220,7 +248,12 @@ export default async function ClientHome(props: {
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--accent-ink)" }}>
-              {nextFixture.kind === "match" ? "Next match" : "Next pitch training"} · {nextFixture.squadName}
+              {nextFixture.date >= todayDate
+                ? nextFixture.kind === "match"
+                  ? "Next match"
+                  : "Next pitch training"
+                : "Recent fixture"}{" "}
+              · {nextFixture.squadName}
             </span>
             <Link
               href="/app/fixtures"
@@ -244,7 +277,7 @@ export default async function ClientHome(props: {
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 12.5, color: "var(--text-secondary)" }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
               <Clock size={13} style={{ color: "var(--text-tertiary)" }} />
-              {nextFixture.date} · {nextFixture.startTime}
+              {dayLabel(nextFixture.date)} · {nextFixture.startTime}
               {nextFixture.meetTime ? ` (Meet ${nextFixture.meetTime})` : ""}
             </span>
             {nextFixture.venueName && (
@@ -254,18 +287,96 @@ export default async function ClientHome(props: {
               </span>
             )}
           </div>
-          <GaaRsvpButtons eventId={nextFixture.id} initialStatus={nextFixture.myRsvp} compact />
-          {nextFixture.publishedTeamSheetId && (
+          {nextFixture.isMySquad && nextFixture.status === "scheduled" && nextFixture.date >= todayDate && (
+            <GaaRsvpButtons eventId={nextFixture.id} initialStatus={nextFixture.myRsvp} compact />
+          )}
+          {nextFixture.publishedTeamSheetId ? (
             <Link
               href={`/app/fixtures/${nextFixture.id}`}
               className="btn btn--primary btn--sm"
               style={{ width: "100%", justifyContent: "center", textDecoration: "none" }}
             >
               <Shield size={14} />
-              View 1–15 team sheet
+              {nextFixture.mySelectedSlot != null
+                ? `View team sheet · You're #${nextFixture.mySelectedSlot}`
+                : `View 1–${nextFixture.publishedTeamSheetFormat ?? 15} team sheet`}
+            </Link>
+          ) : (
+            <Link
+              href={`/app/fixtures/${nextFixture.id}`}
+              className="btn btn--secondary btn--sm"
+              style={{ width: "100%", justifyContent: "center", textDecoration: "none" }}
+            >
+              Fixture details
+              <ChevronRight size={14} />
             </Link>
           )}
         </div>
+      )}
+
+      {featuredTeamSheet && (
+        <Link
+          href={
+            featuredTeamSheet.eventId != null
+              ? `/app/fixtures/${featuredTeamSheet.eventId}`
+              : "/app/fixtures?tab=sheets"
+          }
+          style={{
+            padding: "13px 15px",
+            borderRadius: "var(--radius-lg)",
+            border: "1px solid var(--hairline)",
+            background: "var(--surface-1)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            textDecoration: "none",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+            <span
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                background: "var(--accent-soft)",
+                border: "1px solid var(--accent-ring)",
+                color: "var(--accent-ink)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+              }}
+            >
+              <Shield size={17} />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: "var(--accent-ink)" }}>
+                Published team sheet · {featuredTeamSheet.squadName}
+              </div>
+              <div
+                style={{
+                  fontSize: 14.5,
+                  fontWeight: 600,
+                  color: "var(--text-primary)",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {featuredTeamSheet.eventTitle ?? featuredTeamSheet.title}
+              </div>
+              <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                {featuredTeamSheet.mySelectedSlot != null
+                  ? `You're named at #${featuredTeamSheet.mySelectedSlot}`
+                  : featuredTeamSheet.eventDate
+                    ? `${dayLabel(featuredTeamSheet.eventDate)} · ${featuredTeamSheet.format}-a-side lineup`
+                    : `${featuredTeamSheet.format}-a-side lineup`}
+              </div>
+            </div>
+          </div>
+          <ChevronRight size={17} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
+        </Link>
       )}
 
       {welcomeCard && (

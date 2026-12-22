@@ -196,7 +196,9 @@ export default async function ClientProfile(
   const workoutOn = isModuleOn(flags, "workout");
   const gaaOn = venueType === "gaa_club" && isModuleOn(flags, "gaa");
   const playerSquads = gaaOn ? listClientSquads(id) : [];
-  const playerGaaEvents = gaaOn ? listClientGaaEvents(id, 40) : [];
+  const playerGaaEvents = gaaOn
+    ? listClientGaaEvents(id, { limit: 40, includeClubFallback: false })
+    : [];
   const programsEnabled = membership ? programsOn(membership.tenant.id) : false;
   const personLinks = membership && mapEnabled(membership.tenant.id) ? personLinksForClient(membership.tenant.id, id) : null;
   const activeMembership = clientMembership(id);

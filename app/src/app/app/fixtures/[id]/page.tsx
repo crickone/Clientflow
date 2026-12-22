@@ -7,10 +7,16 @@ import { Card, dayLabel } from "@/components/clientapp/ui";
 import { GaaPitchBoard } from "@/components/gaa/GaaPitchBoard";
 import { LinkButton, StatusPill } from "@/components/gaa/gaaUi";
 import { requireClientPage } from "@/lib/clientAuth";
-import { venueMapsHref } from "@/lib/gaa/model";
+import {
+  firstSubSlotNumber,
+  formatGaaScore,
+  gaaMatchOutcome,
+  venueMapsHref,
+} from "@/lib/gaa/model";
 import {
   getClientPublishedTeamSheet,
   getGaaEvent,
+  getSquad,
   listClientGaaEvents,
   listClientSquads,
 } from "@/lib/gaa/store";
@@ -26,17 +32,33 @@ export default async function PlayerFixtureDetailPage(props: { params: Promise<{
   const ev = getGaaEvent(eventId);
   if (!ev) notFound();
 
-  // Security: ensure player belongs to this fixture's squad
-  const mySquads = listClientSquads(clientId);
-  if (!mySquads.some((s) => s.id === ev.squadId)) notFound();
+  const squad = getSquad(ev.squadId);
+  if (!squad || squad.isArchived) notFound();
 
-  const myEventRow = listClientGaaEvents(clientId, 100).find((e) => e.id === eventId);
+  const mySquads = listClientSquads(clientId);
+  const isMySquad = mySquads.some((s) => s.id === ev.squadId);
+
+  const myEventRow = listClientGaaEvents(clientId, {
+    limit: 120,
+    includeAllClub: true,
+    includeCompleted: true,
+  }).find((e) => e.id === eventId);
   const sheet = getClientPublishedTeamSheet(clientId, eventId);
   const maps = venueMapsHref(ev);
 
   const mySlot = sheet?.slots.find((s) => s.clientId === clientId) ?? null;
   const homeLabel =
     ev.homeAway === "home" ? "Home" : ev.homeAway === "away" ? "Away" : "Neutral";
+  const ourScore = formatGaaScore(ev.ourGoals, ev.ourPoints, true);
+  const oppScore = formatGaaScore(ev.oppGoals, ev.oppPoints, true);
+  const outcome = gaaMatchOutcome({
+    ourGoals: ev.ourGoals,
+    ourPoints: ev.ourPoints,
+    oppGoals: ev.oppGoals,
+    oppPoints: ev.oppPoints,
+  });
+
+  const firstSub = sheet ? firstSubSlotNumber(sheet.format) : 16;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingBottom: 28 }}>
@@ -54,13 +76,19 @@ export default async function PlayerFixtureDetailPage(props: { params: Promise<{
           }}
         >
           <ArrowLeft size={14} />
-          Fixtures
+          Fixtures &amp; team sheets
         </Link>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
           <StatusPill tone={ev.kind === "match" ? "accent" : "success"} dot>
             {ev.kind === "match" ? `Match · ${homeLabel}` : "Pitch training"}
           </StatusPill>
+          {ev.status === "postponed" && <StatusPill tone="warning">Postponed</StatusPill>}
+          {outcome && (
+            <StatusPill tone={outcome === "win" ? "success" : outcome === "loss" ? "danger" : "neutral"}>
+              {outcome === "win" ? "Win" : outcome === "loss" ? "Loss" : "Draw"}
+            </StatusPill>
+          )}
           <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
             {ev.squadName}
             {ev.competition ? ` · ${ev.competition}` : ""}
@@ -79,6 +107,33 @@ export default async function PlayerFixtureDetailPage(props: { params: Promise<{
           {ev.title}
         </h1>
       </div>
+
+      {/* Recorded GAA Scoreline (completed matches) */}
+      {ourScore && oppScore && (
+        <Card
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            padding: "14px 16px",
+          }}
+        >
+          <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-secondary)" }}>
+            Full-time score
+          </span>
+          <span
+            style={{
+              fontSize: 16,
+              fontWeight: 700,
+              color: "var(--text-primary)",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {ourScore} – {oppScore}
+          </span>
+        </Card>
+      )}
 
       {/* Match / Session Logistics Card */}
       <Card style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -144,16 +199,27 @@ export default async function PlayerFixtureDetailPage(props: { params: Promise<{
           </div>
         )}
 
-        <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 12 }}>
-          <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginBottom: 7 }}>
-            Your availability
+        {ev.status === "scheduled" && (
+          <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 12 }}>
+            {isMySquad ? (
+              <>
+                <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginBottom: 7 }}>
+                  Your availability
+                </div>
+                <GaaRsvpButtons
+                  eventId={ev.id}
+                  initialStatus={myEventRow?.myRsvp ?? null}
+                  initialReason={myEventRow?.myReason ?? null}
+                />
+              </>
+            ) : (
+              <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.45 }}>
+                Viewing {ev.squadName} as a club member. Ask management to add you to this squad to
+                confirm availability.
+              </div>
+            )}
           </div>
-          <GaaRsvpButtons
-            eventId={ev.id}
-            initialStatus={myEventRow?.myRsvp ?? null}
-            initialReason={myEventRow?.myReason ?? null}
-          />
-        </div>
+        )}
       </Card>
 
       {/* Published 1-15 GAA Team Sheet */}
@@ -200,7 +266,9 @@ export default async function PlayerFixtureDetailPage(props: { params: Promise<{
               }}
             >
               <span>
-                You are named at #{mySlot.slotNumber}
+                {mySlot.slotNumber >= firstSub
+                  ? `You are named on the bench at #${mySlot.slotNumber}`
+                  : `You are named at #${mySlot.slotNumber}`}
                 {mySlot.roleBadge === "captain"
                   ? " · Captain"
                   : mySlot.roleBadge === "vice_captain"

@@ -171,6 +171,18 @@ assert.deepEqual(featureButtons({ ...feat, habits: null }).map((b) => b.key), ["
 assert.deepEqual(featureButtons({ ...feat, checkin: null, habits: null }).map((b) => b.key), ["meal", "class"]);
 assert.deepEqual(featureButtons({ ...feat, habits: { done: 0, total: 0 } }).map((b) => b.key), ["meal", "class", "checkin"], "no habits to tick, no button");
 assert.equal(featureButtons({ ...feat, habits: { done: 0, total: 3 } })[3].line, "0 of 3 today", "0 of 3 is a count of habits to do");
+const gaaButtons = featureButtons({
+  ...feat,
+  nextClass: null,
+  showClasses: false,
+  fixtures: { upcomingCount: 2, teamSheetCount: 1 },
+  checkin: null,
+  habits: null,
+});
+assert.deepEqual(gaaButtons.map((b) => b.key), ["meal", "fixtures"], "GAA club replaces class button with fixtures & team sheets");
+assert.equal(gaaButtons[1].href, "/app/fixtures");
+assert.equal(gaaButtons[1].badge, "Lineup");
+assert.equal(gaaButtons[1].line, "2 upcoming · 1 team sheet");
 
 // the strength chart: two points and a lift logged twice, else nothing to draw
 const pts = [{ at: 1, value: 0 }, { at: 2, value: 3.2 }, { at: 3, value: 6.44 }];

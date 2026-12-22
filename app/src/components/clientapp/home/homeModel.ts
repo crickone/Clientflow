@@ -149,7 +149,7 @@ export function homeTiles(input: { week: { done: number; planned: number } | nul
 }
 
 export interface FeatureButton {
-  key: "meal" | "class" | "checkin" | "habits";
+  key: "meal" | "class" | "fixtures" | "checkin" | "habits";
   label: string;
   line: string;
   href: string;
@@ -158,20 +158,45 @@ export interface FeatureButton {
 }
 
 /**
- * The plain buttons under the tiles. A meal and a class are always there (the
- * member app has both screens); the check-in and habits only where the business
- * has set them up.
+ * The plain buttons under the tiles. A meal and a class (or fixtures & team
+ * sheets for a GAA club) lead; check-in and habits appear when enabled.
  */
 export function featureButtons(input: {
   proteinToday: number;
   nextClass: { name: string; when: string } | null;
+  showClasses?: boolean;
+  fixtures?: { upcomingCount: number; teamSheetCount: number } | null;
   checkin: { due: boolean; daysLate: number; dueSince: string; next: string } | null;
   habits: { done: number; total: number } | null;
 }): FeatureButton[] {
   const out: FeatureButton[] = [
     { key: "meal", label: "Log a meal", line: input.proteinToday > 0 ? `${Math.round(input.proteinToday)} g protein today` : "Add what you ate", href: "/app/nutrition" },
-    { key: "class", label: "Book a class", line: input.nextClass ? `${input.nextClass.name}, ${input.nextClass.when}` : "See the timetable", href: "/app/timetable" },
   ];
+  if (input.fixtures) {
+    const parts: string[] = [];
+    if (input.fixtures.upcomingCount > 0) {
+      parts.push(`${input.fixtures.upcomingCount} upcoming`);
+    }
+    if (input.fixtures.teamSheetCount > 0) {
+      parts.push(
+        `${input.fixtures.teamSheetCount} ${input.fixtures.teamSheetCount === 1 ? "team sheet" : "team sheets"}`,
+      );
+    }
+    out.push({
+      key: "fixtures",
+      label: "Fixtures & teams",
+      line: parts.length > 0 ? parts.join(" · ") : "Matches, training & lineups",
+      href: "/app/fixtures",
+      ...(input.fixtures.teamSheetCount > 0 ? { badge: "Lineup" } : {}),
+    });
+  } else if (input.showClasses !== false) {
+    out.push({
+      key: "class",
+      label: "Book a class",
+      line: input.nextClass ? `${input.nextClass.name}, ${input.nextClass.when}` : "See the timetable",
+      href: "/app/timetable",
+    });
+  }
   const c = input.checkin;
   if (c) {
     out.push({

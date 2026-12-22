@@ -40,8 +40,10 @@ const req = createRequire(import.meta.url);
     createGaaEvent,
     createSquad,
     getClientPublishedTeamSheet,
+    getClientPublishedTeamSheetById,
     getOrCreateTeamSheetForEvent,
     listClientGaaEvents,
+    listClientPublishedTeamSheets,
     listEventAvailability,
     listSquads,
     saveTeamSheet,
@@ -157,9 +159,24 @@ const req = createRequire(import.meta.url);
       const playerEvents = listClientGaaEvents(p1.id);
       assert.equal(playerEvents.length, 1);
       assert.equal(playerEvents[0].myRsvp, "in");
+      assert.equal(playerEvents[0].isMySquad, true);
       assert.equal(playerEvents[0].publishedTeamSheetId, sheet1.id);
+      assert.equal(playerEvents[0].mySelectedSlot, 14);
 
-      // Match 2 copies slots from Match 1
+      // Club member not yet assigned to any squad still sees active club fixtures & published team sheets (never drafts)
+      const pClubOnly = db.insert(schema.clients).values({ firstName: "Club", lastName: "Member", phone: "+353871000099" }).returning().get();
+      const clubMemberEvents = listClientGaaEvents(pClubOnly.id);
+      assert.equal(clubMemberEvents.length, 1, "unassigned club member sees active club fixtures");
+      assert.equal(clubMemberEvents[0].isMySquad, false);
+      assert.equal(clubMemberEvents[0].publishedTeamSheetId, sheet1.id);
+      assert.equal(getClientPublishedTeamSheet(pClubOnly.id, match1.id)?.slots.length, 3, "unassigned club member can view published team sheet");
+      assert.equal(getClientPublishedTeamSheetById(pClubOnly.id, sheet1.id)?.slots.length, 3, "unassigned club member can fetch published sheet image by id");
+      const clubMemberSheets = listClientPublishedTeamSheets(pClubOnly.id);
+      assert.equal(clubMemberSheets.length, 1);
+      assert.equal(clubMemberSheets[0].starterCount, 2);
+      assert.equal(clubMemberSheets[0].subCount, 1);
+
+      // Match 2 copies slots from Match 1 (draft remains hidden from all players)
       const match2 = createGaaEvent({
         squadId: senior.id,
         kind: "match",
@@ -170,12 +187,17 @@ const req = createRequire(import.meta.url);
       const sheet2 = getOrCreateTeamSheetForEvent(match2.id)!;
       const copied = copyPreviousTeamSheetSlots(sheet2.id)!;
       assert.equal(copied.slots.length, 3, "copies previous match lineup");
+      assert.equal(getClientPublishedTeamSheet(pClubOnly.id, match2.id), null, "draft sheet stays hidden from unassigned club member too");
+      assert.equal(getClientPublishedTeamSheetById(pClubOnly.id, sheet2.id), null, "draft sheet image stays hidden from players");
 
-      // Post-match scoreline
+      // Post-match scoreline — completed fixture remains visible to players alongside its published team sheet
       assert.equal(
         updateGaaEvent(match1.id, { status: "completed", ourGoals: 2, ourPoints: 18, oppGoals: 1, oppPoints: 15 }),
         true,
       );
+      const afterComplete = listClientGaaEvents(p1.id);
+      assert.equal(afterComplete.length, 2, "completed match remains visible in player fixtures & results");
+      assert.equal(afterComplete.find((e) => e.id === match1.id)?.ourGoals, 2);
 
       // Phase 2: Cardio & Circuit blocks in a workout program + standalone circuit logging + session RPE
       const condProgId = saveProgram({

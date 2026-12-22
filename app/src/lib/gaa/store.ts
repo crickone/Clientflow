@@ -682,22 +682,98 @@ export function listEventAvailability(eventId: number): EventRosterRow[] {
 export interface ClientGaaEventView extends GaaEvent {
   squadName: string;
   squadCode: GaaCode;
+  primaryColour: string | null;
+  secondaryColour: string | null;
+  isMySquad: boolean;
   myRsvp: GaaRsvpStatus | null;
   myReason: string | null;
   publishedTeamSheetId: number | null;
+  publishedTeamSheetTitle: string | null;
+  publishedTeamSheetFormat: GaaFormat | null;
+  mySelectedSlot: number | null;
+  myRoleBadge: GaaRoleBadge | null;
 }
 
-/** Upcoming & recent fixtures/pitch sessions across all squads this player belongs to. */
-export function listClientGaaEvents(clientId: number, limit = 40): ClientGaaEventView[] {
+export interface ClientPublishedTeamSheetSummary {
+  id: number;
+  squadId: number;
+  squadName: string;
+  squadCode: GaaCode;
+  primaryColour: string | null;
+  secondaryColour: string | null;
+  isMySquad: boolean;
+  eventId: number | null;
+  eventTitle: string | null;
+  eventDate: string | null;
+  eventStartTime: string | null;
+  eventOpponent: string | null;
+  eventVenueName: string | null;
+  eventCompetition: string | null;
+  title: string;
+  format: GaaFormat;
+  publishedAt: number | null;
+  starterCount: number;
+  subCount: number;
+  mySelectedSlot: number | null;
+  myRoleBadge: GaaRoleBadge | null;
+}
+
+export interface ListClientGaaEventsOptions {
+  limit?: number;
+  /** When true (default), unassigned club members see all active club squads' fixtures. */
+  includeClubFallback?: boolean;
+  /** When true, return fixtures across all active club squads (tagged with `isMySquad`). */
+  includeAllClub?: boolean;
+  /** When true (default), include completed and postponed fixtures alongside scheduled ones. */
+  includeCompleted?: boolean;
+}
+
+/**
+ * Fixtures & pitch sessions visible to a club member in the Player App.
+ *
+ * - Players assigned to one or more squads see their squad(s)' events by default
+ *   (or all club squads tagged with `isMySquad` when `includeAllClub` is true).
+ * - Club members not yet assigned to a specific squad still see all active club
+ *   squads' fixtures and published team sheets so app access works immediately.
+ */
+export function listClientGaaEvents(
+  clientId: number,
+  limitOrOpts: number | ListClientGaaEventsOptions = 40,
+): ClientGaaEventView[] {
+  const opts: ListClientGaaEventsOptions =
+    typeof limitOrOpts === "number" ? { limit: limitOrOpts } : limitOrOpts;
+  const limit = opts.limit ?? 40;
+  const includeClubFallback = opts.includeClubFallback ?? true;
+  const includeAllClub = opts.includeAllClub ?? false;
+  const includeCompleted = opts.includeCompleted ?? true;
+
   const mySquads = listClientSquads(clientId);
-  if (mySquads.length === 0) return [];
-  const squadIds = mySquads.map((s) => s.id);
-  const squadMap = new Map(mySquads.map((s) => [s.id, s]));
+  const mySquadIds = new Set(mySquads.map((s) => s.id));
+
+  let targetSquads: GaaSquad[];
+  if (includeAllClub || (mySquads.length === 0 && includeClubFallback)) {
+    targetSquads = db
+      .select()
+      .from(gaaSquads)
+      .where(eq(gaaSquads.isArchived, false))
+      .orderBy(asc(gaaSquads.name))
+      .all();
+  } else {
+    targetSquads = mySquads;
+  }
+
+  if (targetSquads.length === 0) return [];
+  const squadIds = targetSquads.map((s) => s.id);
+  const squadMap = new Map(targetSquads.map((s) => [s.id, s]));
+
+  const allowedStatuses: GaaEventStatus[] = includeCompleted
+    ? ["scheduled", "completed", "postponed"]
+    : ["scheduled"];
 
   const rows = db
     .select()
     .from(gaaEvents)
-    .where(and(inArray(gaaEvents.squadId, squadIds), eq(gaaEvents.status, "scheduled")))
+    .where(and(inArray(gaaEvents.squadId, squadIds), inArray(gaaEvents.status, allowedStatuses)))
     .orderBy(asc(gaaEvents.date), asc(gaaEvents.startTime))
     .limit(limit)
     .all();
@@ -712,22 +788,146 @@ export function listClientGaaEvents(clientId: number, limit = 40): ClientGaaEven
   const rsvpMap = new Map(myRsvps.map((r) => [r.eventId, r]));
 
   const publishedSheets = db
-    .select({ id: gaaTeamSheets.id, eventId: gaaTeamSheets.eventId })
+    .select({
+      id: gaaTeamSheets.id,
+      eventId: gaaTeamSheets.eventId,
+      title: gaaTeamSheets.title,
+      format: gaaTeamSheets.format,
+    })
     .from(gaaTeamSheets)
     .where(and(inArray(gaaTeamSheets.eventId, eventIds), eq(gaaTeamSheets.status, "published")))
     .all();
-  const sheetByEvent = new Map(publishedSheets.filter((s) => s.eventId != null).map((s) => [s.eventId!, s.id]));
+  const sheetByEvent = new Map(
+    publishedSheets.filter((s) => s.eventId != null).map((s) => [s.eventId!, s]),
+  );
+
+  const sheetIds = publishedSheets.map((s) => s.id);
+  const mySlots = sheetIds.length
+    ? db
+        .select({
+          teamSheetId: gaaTeamSheetSlots.teamSheetId,
+          slotNumber: gaaTeamSheetSlots.slotNumber,
+          roleBadge: gaaTeamSheetSlots.roleBadge,
+        })
+        .from(gaaTeamSheetSlots)
+        .where(
+          and(
+            inArray(gaaTeamSheetSlots.teamSheetId, sheetIds),
+            eq(gaaTeamSheetSlots.clientId, clientId),
+          ),
+        )
+        .all()
+    : [];
+  const mySlotBySheet = new Map(mySlots.map((s) => [s.teamSheetId, s]));
 
   return rows.map((ev) => {
     const sq = squadMap.get(ev.squadId);
     const r = rsvpMap.get(ev.id);
+    const sheet = sheetByEvent.get(ev.id);
+    const mySlot = sheet ? mySlotBySheet.get(sheet.id) : undefined;
     return {
       ...ev,
       squadName: sq?.name ?? "Squad",
       squadCode: sq?.code ?? "hurling",
+      primaryColour: sq?.primaryColour ?? null,
+      secondaryColour: sq?.secondaryColour ?? null,
+      isMySquad: mySquadIds.has(ev.squadId),
       myRsvp: r?.status ?? null,
       myReason: r?.reason ?? null,
-      publishedTeamSheetId: sheetByEvent.get(ev.id) ?? null,
+      publishedTeamSheetId: sheet?.id ?? null,
+      publishedTeamSheetTitle: sheet?.title ?? null,
+      publishedTeamSheetFormat: sheet ? normaliseGaaFormat(sheet.format) : null,
+      mySelectedSlot: mySlot?.slotNumber ?? null,
+      myRoleBadge: mySlot?.roleBadge ?? null,
+    };
+  });
+}
+
+/**
+ * Published team sheets visible to a club member in the Player App.
+ * Never returns draft team sheets; includes active non-archived squads in this club.
+ */
+export function listClientPublishedTeamSheets(
+  clientId: number,
+  opts: { includeAllClub?: boolean; limit?: number } = {},
+): ClientPublishedTeamSheetSummary[] {
+  const limit = opts.limit ?? 30;
+  const mySquads = listClientSquads(clientId);
+  const mySquadIds = new Set(mySquads.map((s) => s.id));
+
+  const targetSquads =
+    opts.includeAllClub || mySquads.length === 0
+      ? db
+          .select()
+          .from(gaaSquads)
+          .where(eq(gaaSquads.isArchived, false))
+          .orderBy(asc(gaaSquads.name))
+          .all()
+      : mySquads;
+
+  if (targetSquads.length === 0) return [];
+  const squadIds = targetSquads.map((s) => s.id);
+  const squadMap = new Map(targetSquads.map((s) => [s.id, s]));
+
+  const sheets = db
+    .select()
+    .from(gaaTeamSheets)
+    .where(and(inArray(gaaTeamSheets.squadId, squadIds), eq(gaaTeamSheets.status, "published")))
+    .orderBy(desc(gaaTeamSheets.publishedAt), desc(gaaTeamSheets.updatedAt))
+    .limit(limit)
+    .all();
+
+  if (sheets.length === 0) return [];
+
+  const eventIds = sheets.map((s) => s.eventId).filter((id): id is number => id != null);
+  const events = eventIds.length
+    ? db.select().from(gaaEvents).where(inArray(gaaEvents.id, eventIds)).all()
+    : [];
+  const eventMap = new Map(events.map((e) => [e.id, e]));
+
+  const sheetIds = sheets.map((s) => s.id);
+  const allSlots = db
+    .select({
+      teamSheetId: gaaTeamSheetSlots.teamSheetId,
+      slotNumber: gaaTeamSheetSlots.slotNumber,
+      clientId: gaaTeamSheetSlots.clientId,
+      roleBadge: gaaTeamSheetSlots.roleBadge,
+    })
+    .from(gaaTeamSheetSlots)
+    .where(inArray(gaaTeamSheetSlots.teamSheetId, sheetIds))
+    .all();
+
+  return sheets.map((sheet) => {
+    const sq = squadMap.get(sheet.squadId);
+    const ev = sheet.eventId != null ? (eventMap.get(sheet.eventId) ?? null) : null;
+    const fmt = normaliseGaaFormat(sheet.format);
+    const firstSub = fmt === 9 ? 10 : 16;
+    const slots = allSlots.filter((s) => s.teamSheetId === sheet.id);
+    const starterCount = slots.filter((s) => s.slotNumber < firstSub).length;
+    const subCount = slots.filter((s) => s.slotNumber >= firstSub).length;
+    const mine = slots.find((s) => s.clientId === clientId) ?? null;
+    return {
+      id: sheet.id,
+      squadId: sheet.squadId,
+      squadName: sq?.name ?? "Squad",
+      squadCode: sq?.code ?? "hurling",
+      primaryColour: sq?.primaryColour ?? null,
+      secondaryColour: sq?.secondaryColour ?? null,
+      isMySquad: mySquadIds.has(sheet.squadId),
+      eventId: sheet.eventId,
+      eventTitle: ev?.title ?? null,
+      eventDate: ev?.date ?? null,
+      eventStartTime: ev?.startTime ?? null,
+      eventOpponent: ev?.opponent ?? null,
+      eventVenueName: ev?.venueName ?? null,
+      eventCompetition: ev?.competition ?? null,
+      title: sheet.title,
+      format: fmt,
+      publishedAt: sheet.publishedAt,
+      starterCount,
+      subCount,
+      mySelectedSlot: mine?.slotNumber ?? null,
+      myRoleBadge: mine?.roleBadge ?? null,
     };
   });
 }
@@ -933,21 +1133,66 @@ export function copyPreviousTeamSheetSlots(teamSheetId: number): TeamSheetView |
   return getTeamSheet(teamSheetId);
 }
 
-/** Look up a published team sheet for a fixture only if the client belongs to that fixture's squad. */
+/**
+ * Look up a published team sheet for a fixture for any authenticated member of
+ * this club tenant (never returns drafts or sheets from archived squads).
+ */
 export function getClientPublishedTeamSheet(clientId: number, eventId: number): TeamSheetView | null {
-  const ev = db.select({ squadId: gaaEvents.squadId }).from(gaaEvents).where(eq(gaaEvents.id, eventId)).get();
-  if (!ev) return null;
-  const member = db
-    .select({ id: gaaSquadMembers.id })
-    .from(gaaSquadMembers)
-    .where(and(eq(gaaSquadMembers.squadId, ev.squadId), eq(gaaSquadMembers.clientId, clientId)))
+  const clientRow = db
+    .select({ id: clients.id })
+    .from(clients)
+    .where(eq(clients.id, clientId))
     .get();
-  if (!member) return null;
+  if (!clientRow) return null;
+
+  const ev = db
+    .select({ squadId: gaaEvents.squadId })
+    .from(gaaEvents)
+    .where(eq(gaaEvents.id, eventId))
+    .get();
+  if (!ev) return null;
+
+  const squad = db
+    .select({ id: gaaSquads.id, isArchived: gaaSquads.isArchived })
+    .from(gaaSquads)
+    .where(eq(gaaSquads.id, ev.squadId))
+    .get();
+  if (!squad || squad.isArchived) return null;
+
   const sheet = db
     .select({ id: gaaTeamSheets.id })
     .from(gaaTeamSheets)
     .where(and(eq(gaaTeamSheets.eventId, eventId), eq(gaaTeamSheets.status, "published")))
     .get();
   if (!sheet) return null;
+  return getTeamSheet(sheet.id);
+}
+
+/** Look up a published team sheet by ID for any authenticated member of this club tenant. */
+export function getClientPublishedTeamSheetById(
+  clientId: number,
+  teamSheetId: number,
+): TeamSheetView | null {
+  const clientRow = db
+    .select({ id: clients.id })
+    .from(clients)
+    .where(eq(clients.id, clientId))
+    .get();
+  if (!clientRow) return null;
+
+  const sheet = db
+    .select({ id: gaaTeamSheets.id, squadId: gaaTeamSheets.squadId, status: gaaTeamSheets.status })
+    .from(gaaTeamSheets)
+    .where(eq(gaaTeamSheets.id, teamSheetId))
+    .get();
+  if (!sheet || sheet.status !== "published") return null;
+
+  const squad = db
+    .select({ id: gaaSquads.id, isArchived: gaaSquads.isArchived })
+    .from(gaaSquads)
+    .where(eq(gaaSquads.id, sheet.squadId))
+    .get();
+  if (!squad || squad.isArchived) return null;
+
   return getTeamSheet(sheet.id);
 }
