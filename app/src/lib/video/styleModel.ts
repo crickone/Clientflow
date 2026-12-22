@@ -96,6 +96,7 @@ export function findColorGrade(id: string | null | undefined): ColorGradePreset 
 }
 
 export type CaptionStyleId =
+  | "brand"
   | "bold_highlight"
   | "editorial_minimal"
   | "pill_box"
@@ -110,14 +111,20 @@ export interface CaptionStyleMeta {
 
 export const CAPTION_STYLES: readonly CaptionStyleMeta[] = [
   {
-    id: "bold_highlight",
-    label: "Bold Highlight",
-    description: "Uppercase pop-in captions with the active word highlighted in brand accent.",
+    id: "brand",
+    label: "Brand (Auto)",
+    description:
+      "Automatically matches your business design system — sleek typography, brand palette, and a subtle readability scrim.",
   },
   {
     id: "editorial_minimal",
     label: "Editorial Minimal",
     description: "Refined sentence-case typography with soft drop shadow.",
+  },
+  {
+    id: "bold_highlight",
+    label: "Bold Highlight",
+    description: "Uppercase pop-in captions with the active word highlighted in brand accent.",
   },
   {
     id: "pill_box",
@@ -184,7 +191,7 @@ export interface VideoEditConfig {
 
 export const DEFAULT_VIDEO_EDIT_CONFIG: VideoEditConfig = {
   colorGrade: "none",
-  captionStyle: "bold_highlight",
+  captionStyle: "brand",
   captionAccentHex: null,
   voiceEnhance: true,
   musicAutoDuck: true,
@@ -237,15 +244,28 @@ export function hexToAssBgr(
   hex: string | null | undefined,
   fallback = "#ff6a32",
 ): string {
+  return hexToAssBgrWithAlpha(hex, "00", fallback);
+}
+
+/**
+ * Convert a CSS hex colour (`#RRGGBB` or `#RGB`) into ASS `&HAA BB GG RR&`
+ * notation (`00` = opaque, `FF` = transparent).
+ */
+export function hexToAssBgrWithAlpha(
+  hex: string | null | undefined,
+  alphaHex = "00",
+  fallback = "#ffffff",
+): string {
   const norm =
     normalizeHexColor(hex) ??
     normalizeHexColor(fallback) ??
-    "#ff6a32";
+    "#ffffff";
   const body = norm.slice(1).toUpperCase();
   const rr = body.slice(0, 2);
   const gg = body.slice(2, 4);
   const bb = body.slice(4, 6);
-  return `&H00${bb}${gg}${rr}&`;
+  const aa = alphaHex.toUpperCase().padStart(2, "0").slice(0, 2);
+  return `&H${aa}${bb}${gg}${rr}&`;
 }
 
 /**

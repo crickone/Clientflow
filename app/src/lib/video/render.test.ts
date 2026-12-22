@@ -6,6 +6,8 @@ import path from "node:path";
 
 import { probe } from "./ffmpeg";
 import { renderProject, runFfmpeg } from "./render";
+import { resolveVideoBrandStyle } from "./brandStyle";
+import { OPTIMAL_HEALTH_DESIGN_SYSTEM } from "@/lib/design/presets";
 import type { Transcript } from "@/lib/ai/transcribe";
 
 let passed = 0;
@@ -236,6 +238,52 @@ async function main() {
       silentMeta.durationSeconds >= 1.2 && silentMeta.durationSeconds <= 2.0,
     );
     passed += 3;
+
+    // ── Test 3: Brand (Auto) caption style + bottom readability scrim + Sage Field brandStyle ─
+    const sageBrand = resolveVideoBrandStyle({
+      designSystem: OPTIMAL_HEALTH_DESIGN_SYSTEM,
+      theme: { accent: "#B84B27" },
+      venueType: "clinic",
+    });
+    const outBrand = path.join(workDir, "out-brand.mp4");
+    await renderProject({
+      mainPath,
+      brollAssets: [],
+      plan: { brollInserts: [] },
+      transcript,
+      aspectRatio: "9:16",
+      outputPath: outBrand,
+      workDir,
+      captionFont: "Inter",
+      brandStyle: sageBrand,
+      businessName: "Optimal Health",
+      editConfig: {
+        colorGrade: "clean_clinical",
+        captionStyle: "brand",
+        captionAccentHex: null,
+        voiceEnhance: false,
+        musicAutoDuck: false,
+        punchInZoom: false,
+        brollTransition: "dissolve",
+        hookTitle: "Your first visit explained",
+        hookDurationSec: 1.2,
+        lowerThird: null,
+        endCard: null,
+        cropOffsetX: 0,
+      },
+    });
+    ok("brand-auto render output exists", fs.existsSync(outBrand));
+    const brandMeta = await probe(outBrand);
+    assert.strictEqual(brandMeta.width, 1080, "brand render width is 1080");
+    assert.strictEqual(brandMeta.height, 1920, "brand render height is 1920");
+    ok(
+      `brand render duration (${brandMeta.durationSeconds.toFixed(2)}s) matches 2.2s without scrim truncation`,
+      brandMeta.durationSeconds >= 1.8 && brandMeta.durationSeconds <= 2.7,
+    );
+    const assText = fs.readFileSync(path.join(workDir, "captions.ass"), "utf8");
+    ok("brand light-editorial ASS uses BrandEditorial style", assText.includes("Style: BrandEditorial,"));
+    ok("brand light-editorial ASS stays sentence case", assText.includes("recovery"));
+    passed += 4;
 
     console.log(`render.test.ts: all ${passed} assertions passed`);
   } finally {

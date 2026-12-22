@@ -190,7 +190,7 @@ async function planLibraryReel(opts: {
       "- NEVER invent prices, offers, session durations, phone numbers, or study statistics not in the business context above.\n" +
       "- Plain text only. No emojis, no hashtags inside on-screen text or voiceover (you may write clean plain-English social copy in `caption`).\n\n" +
       "Return ONLY valid JSON matching:\n" +
-      `{"hookTitle":"short 3-6 word hook banner","ctaHeadline":"short closing line","ctaSubline":"e.g. Book online or DM us","caption":"ready-to-post Instagram/Facebook caption","musicMood":"calm"|"uplifting"|"energetic"|"editorial","colorGrade":"clean_clinical"|"warm_luxury"|"high_contrast_gym"|"natural_film"|"crisp_daylight","captionStyle":"bold_highlight"|"editorial_minimal"|"pill_box"|"clean_lower","scenes":[{"text":"...","visualQuery":"...","categoryHint":"exact folder name or null","durationSec":3.5}]}`,
+      `{"hookTitle":"short 3-6 word hook banner","ctaHeadline":"short closing line","ctaSubline":"e.g. Book online or DM us","caption":"ready-to-post Instagram/Facebook caption","musicMood":"calm"|"uplifting"|"energetic"|"editorial","colorGrade":"clean_clinical"|"warm_luxury"|"high_contrast_gym"|"natural_film"|"crisp_daylight","captionStyle":"brand"|"editorial_minimal"|"bold_highlight"|"pill_box"|"clean_lower","scenes":[{"text":"...","visualQuery":"...","categoryHint":"exact folder name or null","durationSec":3.5}]}`,
     prompt:
       `Topic / brief:\n${opts.topic.trim()}\n` +
       (opts.preferredFolder ? `\nPreferred library folder to feature: ${opts.preferredFolder}` : "") +
@@ -587,20 +587,14 @@ export async function buildAndRenderLibraryReel(
       profile.phone ||
       profile.website.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
-    // Respect calm editorial DesignSystems (e.g. Optimal Health Sage Field):
-    // never let a light editorial brand accidentally get loud ALL-CAPS TikTok
-    // captions or an off-brand rusty orange accent.
-    const captionStyle = brandStyle.isLightEditorial
-      ? plan.captionStyle === "clean_lower"
-        ? "clean_lower"
-        : "editorial_minimal"
-      : plan.captionStyle;
-
+    // Always default to "brand" (Brand Auto) with captionAccentHex: null so
+    // every video automatically inherits the business's design system and slick
+    // scrim + typography without manual switching in the editor.
     const editConfig: VideoEditConfig = {
       ...DEFAULT_VIDEO_EDIT_CONFIG,
       colorGrade: brandStyle.isLightEditorial ? brandStyle.defaultColorGrade : plan.colorGrade,
-      captionStyle,
-      captionAccentHex: brandStyle.captionAccentHex,
+      captionStyle: "brand",
+      captionAccentHex: null,
       hookTitle: plan.hookTitle,
       hookDurationSec: Math.min(3.0, Math.max(1.8, (timedScenes[0]?.durationSec ?? 3) * 0.85)),
       progressBar: true,
@@ -636,11 +630,7 @@ export async function buildAndRenderLibraryReel(
       showIntroOutro: false,
       musicFilename,
       musicVolume,
-      captionFont: brandStyle.isLightEditorial
-        ? "Inter"
-        : input.style === "voiceover"
-          ? "Arial Black"
-          : "Inter",
+      captionFont: "Inter",
       transcriptJson: JSON.stringify(transcript),
       planJson: JSON.stringify({ brollInserts: [] }),
       timelineJson: JSON.stringify(timeline),

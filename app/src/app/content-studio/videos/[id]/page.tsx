@@ -49,6 +49,7 @@ export default async function VideoProjectPage(props: { params: Promise<{ id: st
         transcript={transcript}
         captionFonts={CAPTION_FONTS.map((f) => ({ name: f.name, label: f.label }))}
         brandAccentHex={brandStyle.captionAccentHex}
+        brandStyle={brandStyle}
         businessProfile={businessProfile}
       />
     );

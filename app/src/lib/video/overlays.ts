@@ -439,3 +439,31 @@ export async function renderBrandedEndCardPng(
   const raw = await renderDesignToPng(html, width, height, fonts);
   return ensureRgbaExact(raw, width, height);
 }
+
+/**
+ * Feather-smooth bottom gradient scrim PNG composited underneath sleek brand /
+ * editorial captions so refined typography stays effortless to read over bright
+ * clinic or studio footage without heavy black comic strokes or boxy bars.
+ */
+export async function renderCaptionScrimPng(input: {
+  width: number;
+  height: number;
+  brandStyle?: VideoBrandStyle | null;
+}): Promise<Buffer> {
+  const { width, height, brandStyle } = input;
+  const isLightBrand = Boolean(brandStyle?.isLightEditorial);
+  // Subtle warm-charcoal fade for calm editorial brands; slightly deeper obsidian for dark/athletic brands.
+  const bottomAlpha = isLightBrand ? 0.64 : 0.68;
+  const midAlpha = isLightBrand ? 0.30 : 0.34;
+  const rgb = isLightBrand ? "24,23,20" : "10,11,14";
+  const scrimH = Math.round(height * 0.42);
+
+  const html = `
+    <div style="display:flex;flex-direction:column;justify-content:flex-end;width:${width}px;height:${height}px;background:transparent;">
+      <div style="display:flex;width:${width}px;height:${scrimH}px;background:linear-gradient(180deg, rgba(${rgb},0) 0%, rgba(${rgb},${midAlpha}) 48%, rgba(${rgb},${bottomAlpha}) 100%);"></div>
+    </div>
+  `;
+  const fonts = await loadDesignFonts("Inter");
+  const raw = await renderDesignToPng(html, width, height, fonts);
+  return ensureRgbaExact(raw, width, height);
+}

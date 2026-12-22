@@ -24,7 +24,7 @@ import { resolveVideoBrandStyle } from "./brandStyle";
   assert.equal(style.accentHex, "#b0844f", "uses Timber accent instead of legacy #B84B27");
   assert.equal(style.captionAccentHex, "#c7d2bb", "respects neverType=['timber'] with calm Sage caption tint");
   assert.equal(style.headingFont, "Inter");
-  assert.equal(style.defaultCaptionStyle, "editorial_minimal");
+  assert.equal(style.defaultCaptionStyle, "brand");
   assert.equal(style.defaultColorGrade, "clean_clinical");
 }
 
@@ -54,7 +54,7 @@ import { resolveVideoBrandStyle } from "./brandStyle";
   assert.equal(style.captionAccentHex, "#d4af37");
   assert.equal(style.headingFont, "Anton");
   assert.equal(style.bodyFont, "Inter");
-  assert.equal(style.defaultCaptionStyle, "bold_highlight");
+  assert.equal(style.defaultCaptionStyle, "brand");
   assert.equal(style.defaultColorGrade, "high_contrast_gym");
 }
 
@@ -67,7 +67,7 @@ import { resolveVideoBrandStyle } from "./brandStyle";
   });
   assert.equal(style.fromDesignSystem, false);
   assert.equal(style.accentHex, "#2f7f6f");
-  assert.equal(style.defaultCaptionStyle, "editorial_minimal");
+  assert.equal(style.defaultCaptionStyle, "brand");
 }
 
 console.log("video/brandStyle.test.ts: all assertions passed");

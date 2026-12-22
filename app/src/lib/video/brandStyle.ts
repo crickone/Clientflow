@@ -177,11 +177,7 @@ export function resolveVideoBrandStyle(opts: {
         : designSystem.font;
     const bodyFont = designSystem.bodyFont ?? designSystem.font;
 
-    const defaultCaptionStyle: CaptionStyleId = isLightEditorial
-      ? "editorial_minimal"
-      : isAthletic
-        ? "bold_highlight"
-        : "editorial_minimal";
+    const defaultCaptionStyle: CaptionStyleId = "brand";
 
     const defaultColorGrade: ColorGradeId = isAthletic
       ? "high_contrast_gym"
@@ -218,7 +214,7 @@ export function resolveVideoBrandStyle(opts: {
     captionAccentHex: accentHex,
     headingFont,
     bodyFont: "Inter",
-    defaultCaptionStyle: isAthletic ? "bold_highlight" : "editorial_minimal",
+    defaultCaptionStyle: "brand",
     defaultColorGrade: isAthletic ? "high_contrast_gym" : "clean_clinical",
     fromDesignSystem: false,
   };

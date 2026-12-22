@@ -726,7 +726,11 @@ const requireLocal = createRequire(import.meta.url);
         const mergedCfg = parseVideoEditConfig(afterTranscribe.editConfigJson);
         assert.strictEqual(mergedCfg.hookTitle, "FASTER RECOVERY");
         assert.strictEqual(mergedCfg.colorGrade, "clean_clinical");
-        assert.strictEqual(mergedCfg.captionStyle, "pill_box");
+        assert.strictEqual(
+          mergedCfg.captionStyle,
+          "brand",
+          "automatic brand captions are preserved and never clobbered by AI cut planning",
+        );
         assert.strictEqual(mergedCfg.cropOffsetX, 0.25);
         passed += 11;
 

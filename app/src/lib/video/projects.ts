@@ -129,11 +129,43 @@ export interface CreateProjectInput {
   autoPickLibraryBroll?: boolean;
 }
 
+function resolveBrandCaptionFont(bodyFont: string | null | undefined): string {
+  const wanted = (bodyFont ?? "").trim().toLowerCase();
+  if (wanted) {
+    const exact = CAPTION_FONTS.find((f) => f.name.toLowerCase() === wanted);
+    if (exact) return exact.name;
+  }
+  return "Inter";
+}
+
 export function createProject(input: CreateProjectInput): VideoProject {
-  const editConfig =
-    input.autoPickLibraryBroll === false
-      ? { ...DEFAULT_VIDEO_EDIT_CONFIG, autoPickLibraryBroll: false }
-      : DEFAULT_VIDEO_EDIT_CONFIG;
+  let brandStyle = null;
+  try {
+    brandStyle = resolveVideoBrandStyle({
+      designSystem: getDesignSystem(),
+      theme: getTheme(),
+      venueType: getVenueType(),
+    });
+  } catch {
+    brandStyle = null;
+  }
+
+  const editConfig: VideoEditConfig = {
+    ...DEFAULT_VIDEO_EDIT_CONFIG,
+    captionStyle: "brand",
+    captionAccentHex: null,
+    ...(brandStyle?.fromDesignSystem
+      ? {
+          colorGrade: brandStyle.defaultColorGrade,
+          punchInZoom: !brandStyle.isLightEditorial,
+        }
+      : {}),
+    ...(input.autoPickLibraryBroll === false
+      ? { autoPickLibraryBroll: false }
+      : {}),
+  };
+  const captionFont = resolveBrandCaptionFont(brandStyle?.bodyFont);
+
   const [row] = db
     .insert(schema.videoProjects)
     .values({
@@ -141,6 +173,7 @@ export function createProject(input: CreateProjectInput): VideoProject {
       aspectRatio: input.aspectRatio,
       targetSeconds: input.targetSeconds,
       toneNotes: input.toneNotes,
+      captionFont,
       // "Auto-cut a reel": trim silence on the first cut by default. Users can
       // turn it off via the pre-transcribe "First cut" toggle before
       // transcribing. Existing projects keep whatever value they already have.
@@ -1247,8 +1280,11 @@ function mergeDirectorSuggestions(
   if (next.colorGrade === "none" && plan.suggestedColorGrade) {
     next.colorGrade = plan.suggestedColorGrade;
   }
+  // Preserve automatic brand-matched captions ("brand") so every video keeps
+  // its slick business design-system look without manual switching.
   if (
     isInitialPlan &&
+    next.captionStyle !== "brand" &&
     next.captionStyle === DEFAULT_VIDEO_EDIT_CONFIG.captionStyle &&
     plan.suggestedCaptionStyle
   ) {

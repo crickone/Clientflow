@@ -175,7 +175,7 @@ A post that breaks none of these and teaches nothing has still failed. These rul
 4. **Motion Graphics & Caption Hierarchy:**
    - Hook banner: 4-7 punchy plain words for the first 2.5-3.5 seconds, zero emojis.
    - Lower-third: introduce the speaker, treatment, or location cleanly once without colliding with captions.
-   - Captions: use bold_highlight (kinetic word-pop) for high-energy promos/ads or editorial_minimal for calm clinic explainers.
+   - Captions: keep "brand" (Brand Auto) by default so every video automatically matches the business's design system with sleek typography and readability scrim; only switch to editorial_minimal, bold_highlight, pill_box, or clean_lower if the operator explicitly asks for a different style.
    - Progress bar: subtle top brand-accent retention bar for 30-60s explainers and offers.
    - Branded CTA end card (2.5-3s): clear headline, single action button, and real website/phone from the studio profile.
 5. **Broadcast Audio & Colour Polish:**

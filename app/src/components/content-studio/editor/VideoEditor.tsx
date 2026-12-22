@@ -28,6 +28,7 @@ import {
   parseVideoEditConfig,
   type VideoEditConfig,
 } from "@/lib/video/styleModel";
+import type { VideoBrandStyle } from "@/lib/video/brandStyle";
 import type { ProjectEditableFields } from "@/lib/video/aiEditModel";
 import { AiEditBar, type AiEditAppliedPayload } from "./AiEditBar";
 import { PreviewStage, type PreviewHandle } from "./PreviewStage";
@@ -51,6 +52,7 @@ interface Props {
   transcript: Transcript;
   captionFonts: Array<{ name: string; label: string }>;
   brandAccentHex?: string;
+  brandStyle?: VideoBrandStyle | null;
   businessProfile?: BusinessProfileSummary;
 }
 
@@ -64,6 +66,7 @@ export function VideoEditor({
   transcript: initialTranscript,
   captionFonts,
   brandAccentHex = "#ff6a32",
+  brandStyle = null,
   businessProfile,
 }: Props) {
   const projectId = initialProject.id;
@@ -932,6 +935,7 @@ export function VideoEditor({
           musicVolume={project.musicVolume}
           editConfig={editConfig}
           brandAccentHex={brandAccentHex}
+          brandStyle={brandStyle}
           businessName={businessProfile?.businessName}
           onPlayheadChange={setPlayhead}
         />

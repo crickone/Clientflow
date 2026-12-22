@@ -7,6 +7,7 @@ import sharp from "sharp";
 
 import {
   renderBrandedEndCardPng,
+  renderCaptionScrimPng,
   renderHookBannerPng,
   renderLowerThirdPng,
 } from "./overlays";
@@ -154,6 +155,28 @@ async function main() {
       brandStyle: sageStyle,
     });
     ok("Optimal Health hook banner renders cleanly", sageHook.length > 1000);
+
+    // 4. Bottom caption readability scrim (transparent top, soft dark bottom)
+    const scrimBuf = await renderCaptionScrimPng({
+      width: 1080,
+      height: 1920,
+      brandStyle: sageStyle,
+    });
+    const scrimMeta = await sharp(scrimBuf).metadata();
+    assert.strictEqual(scrimMeta.width, 1080, "scrim width matches 1080");
+    assert.strictEqual(scrimMeta.height, 1920, "scrim height matches 1920");
+    assert.strictEqual(scrimMeta.channels, 4, "scrim has RGBA channels");
+    const scrimTop = await sharp(scrimBuf)
+      .extract({ left: 10, top: 10, width: 2, height: 2 })
+      .raw()
+      .toBuffer();
+    const scrimBottom = await sharp(scrimBuf)
+      .extract({ left: 540, top: 1900, width: 2, height: 2 })
+      .raw()
+      .toBuffer();
+    assert.strictEqual(scrimTop[3], 0, "scrim top is fully transparent");
+    ok("scrim bottom has soft readability alpha", scrimBottom[3] > 100 && scrimBottom[3] < 220);
+    passed += 4;
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

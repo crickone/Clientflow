@@ -22,6 +22,7 @@ import {
 } from "@/lib/video/ffmpeg";
 import {
   renderBrandedEndCardPng,
+  renderCaptionScrimPng,
   renderHookBannerPng,
   renderLowerThirdPng,
 } from "@/lib/video/overlays";
@@ -184,6 +185,7 @@ export async function renderProject(input: RenderInput): Promise<void> {
       const ass = buildAssCaptions(renderWords, cfg, font.name, {
         style: edit.captionStyle,
         accentHex,
+        brandStyle: input.brandStyle,
       });
       assPath = path.join(input.workDir, "captions.ass");
       fs.writeFileSync(assPath, ass, "utf8");
@@ -192,6 +194,20 @@ export async function renderProject(input: RenderInput): Promise<void> {
     const mainHasAudio = await hasAudioStream(input.mainPath);
 
     // ── Pre-render Satori PNG motion graphics (never drawtext) ──────────
+    let scrimPngPath: string | null = null;
+    if (
+      assPath !== null &&
+      (edit.captionStyle === "brand" || edit.captionStyle === "editorial_minimal")
+    ) {
+      const scrimPng = await renderCaptionScrimPng({
+        width: cfg.width,
+        height: cfg.height,
+        brandStyle: input.brandStyle,
+      });
+      scrimPngPath = path.join(input.workDir, `overlay-scrim-${runId}.png`);
+      fs.writeFileSync(scrimPngPath, scrimPng);
+      tempFiles.push(scrimPngPath);
+    }
     let hookPngPath: string | null = null;
     const hookDur = edit.hookTitle
       ? Math.min(edit.hookDurationSec, Math.max(0.8, effectiveDuration))
@@ -324,6 +340,11 @@ export async function renderProject(input: RenderInput): Promise<void> {
         "-i",
         input.logoPath as string,
       );
+    }
+
+    let scrimInputIndex: number | null = null;
+    if (scrimPngPath) {
+      scrimInputIndex = addInput("-i", scrimPngPath);
     }
 
     let hookInputIndex: number | null = null;
@@ -484,6 +505,14 @@ export async function renderProject(input: RenderInput): Promise<void> {
         )},${ins.endSec.toFixed(3)})':eof_action=pass[${out}]`,
       );
       currentVideo = out;
+    }
+
+    if (scrimInputIndex !== null) {
+      filters.push(`[${scrimInputIndex}:v]format=rgba[cap_scrim]`);
+      filters.push(
+        `[${currentVideo}][cap_scrim]overlay=0:0:eof_action=repeat[v_scrim]`,
+      );
+      currentVideo = "v_scrim";
     }
 
     if (assPath) {

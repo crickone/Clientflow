@@ -9,6 +9,7 @@ import {
   cropXExpression,
   findColorGrade,
   hexToAssBgr,
+  hexToAssBgrWithAlpha,
   normalizeHexColor,
   normalizeVideoEditConfig,
   parseVideoEditConfig,
@@ -39,11 +40,17 @@ for (const g of COLOR_GRADES) {
 }
 assert.strictEqual(findColorGrade("unknown_grade").id, "none", "unknown grade falls back to none");
 passed++;
-assert.strictEqual(CAPTION_STYLES.length, 5, "five caption style presets");
+assert.strictEqual(CAPTION_STYLES.length, 6, "six caption style presets (including Brand Auto)");
+passed++;
+assert.strictEqual(CAPTION_STYLES[0].id, "brand", "Brand (Auto) is the primary caption style");
+passed++;
+assert.strictEqual(DEFAULT_VIDEO_EDIT_CONFIG.captionStyle, "brand", "default captionStyle is brand");
 passed++;
 
-// ── hexToAssBgr ────────────────────────────────────────────────────────────
+// ── hexToAssBgr & hexToAssBgrWithAlpha ─────────────────────────────────────
 assert.strictEqual(hexToAssBgr("#ff6a32"), "&H00326AFF&", "#ff6a32 -> &H00326AFF&");
+passed++;
+assert.strictEqual(hexToAssBgrWithAlpha("#f2f3ed", "56"), "&H56EDF3F2&", "alpha BGR conversion works");
 passed++;
 assert.strictEqual(hexToAssBgr("#5B95FF"), "&H00FF955B&", "#5B95FF -> &H00FF955B&");
 passed++;

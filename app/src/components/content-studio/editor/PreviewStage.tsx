@@ -24,6 +24,7 @@ import {
   type AspectRatio,
 } from "@/lib/video/captionPhrases";
 import { coverFitStyle } from "@/lib/video/rotationStyle";
+import type { VideoBrandStyle } from "@/lib/video/brandStyle";
 import {
   DEFAULT_VIDEO_EDIT_CONFIG,
   cropObjectPosition,
@@ -32,6 +33,15 @@ import {
   segmentZoomFactor,
   type VideoEditConfig,
 } from "@/lib/video/styleModel";
+
+function hexToRgba(hex: string, alpha: number): string {
+  const norm = normalizeHexColor(hex);
+  if (!norm) return `rgba(10, 12, 16, ${alpha})`;
+  const r = parseInt(norm.slice(1, 3), 16);
+  const g = parseInt(norm.slice(3, 5), 16);
+  const b = parseInt(norm.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
 /**
  * Map bundled caption font names to their next/font CSS vars so browser
@@ -105,6 +115,8 @@ interface Props {
   editConfig?: VideoEditConfig;
   /** Tenant brand accent hex (e.g. "#5B95FF") used for captions and overlays. */
   brandAccentHex?: string;
+  /** Tenant DesignSystem-derived video brand style for exact preview/export parity. */
+  brandStyle?: VideoBrandStyle | null;
   /** Optional tenant business name for end-card fallback display. */
   businessName?: string;
   /** Fires as the output playhead moves (so a parent timeline can follow). */
@@ -133,16 +145,21 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
     musicVolume = 0.2,
     editConfig,
     brandAccentHex = "#ff6a32",
+    brandStyle = null,
     onPlayheadChange,
     onPlayingChange,
   },
   ref,
 ) {
   const edit = editConfig ?? DEFAULT_VIDEO_EDIT_CONFIG;
+  const isLightBrand = Boolean(brandStyle?.isLightEditorial);
   const effectiveAccent =
     normalizeHexColor(edit.captionAccentHex) ??
+    normalizeHexColor(brandStyle?.captionAccentHex) ??
     normalizeHexColor(brandAccentHex) ??
     "#ff6a32";
+  const barAccent =
+    normalizeHexColor(brandStyle?.accentHex) ?? effectiveAccent;
   const grade = useMemo(() => findColorGrade(edit.colorGrade), [edit.colorGrade]);
   const videoFilter = grade.cssFilter !== "none" ? grade.cssFilter : undefined;
   const objectPos = useMemo(
@@ -184,9 +201,11 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
       return broadcastLinesForDisplay(out);
     }
     const uppercase =
-      edit.captionStyle === "bold_highlight" || edit.captionStyle === "pill_box";
+      edit.captionStyle === "bold_highlight" ||
+      edit.captionStyle === "pill_box" ||
+      (edit.captionStyle === "brand" && !isLightBrand);
     return phrasesForDisplay(out, { uppercase });
-  }, [words, laid, edit.captionStyle]);
+  }, [words, laid, edit.captionStyle, isLightBrand]);
 
   const cfg = useMemo(() => configFor(aspectRatio), [aspectRatio]);
 
@@ -448,6 +467,98 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
   const renderCaption = () => {
     if (!caption || edit.captionStyle === "none") return null;
     const fontFamily = `${captionFontFamily(captionFont)}, Arial, sans-serif`;
+
+    if (edit.captionStyle === "brand") {
+      if (isLightBrand) {
+        const baseColor = brandStyle?.surfaceHex ?? "#f2f3ed";
+        return (
+          <div
+            style={{
+              position: "absolute",
+              left: "7.5%",
+              right: "7.5%",
+              bottom: `${capBottomPct * 0.72}%`,
+              textAlign: "center",
+              pointerEvents: "none",
+              fontFamily,
+              fontWeight: 600,
+              fontSize: `${(capFontVw * 0.58).toFixed(2)}cqw`,
+              lineHeight: 1.22,
+              letterSpacing: "0.005em",
+              color: baseColor,
+              textShadow:
+                "0 2px 12px rgba(0,0,0,0.55), 0 1px 2px rgba(0,0,0,0.5)",
+            }}
+          >
+            {caption.words && caption.words.length > 0
+              ? caption.words.map((w, i) => {
+                  const live = playhead >= w.start && playhead < w.end;
+                  const spoken = playhead >= w.end;
+                  return (
+                    <span
+                      key={`${w.start}-${i}`}
+                      style={{
+                        color: live ? effectiveAccent : baseColor,
+                        opacity: live ? 1 : spoken ? 0.94 : 0.66,
+                        transition: "color 0.08s ease, opacity 0.08s ease",
+                      }}
+                    >
+                      {w.text}
+                      {i < caption.words.length - 1 ? " " : ""}
+                    </span>
+                  );
+                })
+              : caption.text}
+          </div>
+        );
+      }
+
+      const chalkColor = brandStyle?.inkHex ?? "#ffffff";
+      return (
+        <div
+          style={{
+            position: "absolute",
+            left: "6%",
+            right: "6%",
+            bottom: `${capBottomPct * 0.82}%`,
+            textAlign: "center",
+            pointerEvents: "none",
+            fontFamily,
+            fontWeight: 800,
+            fontSize: `${(capFontVw * 0.72).toFixed(2)}cqw`,
+            lineHeight: 1.1,
+            letterSpacing: "0.02em",
+            textTransform: "uppercase",
+            color: chalkColor,
+            textShadow:
+              "0 2px 14px rgba(0,0,0,0.72), 0 1px 3px rgba(0,0,0,0.85)",
+          }}
+        >
+          {caption.words && caption.words.length > 0
+            ? caption.words.map((w, i) => {
+                const live = playhead >= w.start && playhead < w.end;
+                const spoken = playhead >= w.end;
+                return (
+                  <span
+                    key={`${w.start}-${i}`}
+                    style={{
+                      color: live ? effectiveAccent : chalkColor,
+                      opacity: live ? 1 : spoken ? 0.96 : 0.78,
+                      display: "inline-block",
+                      transform: live ? "scale(1.05)" : "none",
+                      transition:
+                        "color 0.06s linear, opacity 0.08s ease, transform 0.06s linear",
+                    }}
+                  >
+                    {w.text}
+                    {i < caption.words.length - 1 ? "\u00a0" : ""}
+                  </span>
+                );
+              })
+            : caption.text}
+        </div>
+      );
+    }
 
     if (edit.captionStyle === "editorial_minimal") {
       return (
@@ -725,10 +836,27 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
               style={{
                 height: "100%",
                 width: `${Math.min(100, Math.max(0, (playhead / total) * 100))}%`,
-                background: effectiveAccent,
+                background: barAccent,
               }}
             />
           </div>
+        )}
+
+        {/* Feather-smooth bottom caption readability scrim (matches renderCaptionScrimPng) */}
+        {(edit.captionStyle === "brand" || edit.captionStyle === "editorial_minimal") && (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: "42%",
+              pointerEvents: "none",
+              background: isLightBrand
+                ? "linear-gradient(180deg, rgba(24,23,20,0) 0%, rgba(24,23,20,0.30) 48%, rgba(24,23,20,0.64) 100%)"
+                : "linear-gradient(180deg, rgba(10,11,14,0) 0%, rgba(10,11,14,0.34) 48%, rgba(10,11,14,0.68) 100%)",
+            }}
+          />
         )}
 
         {/* Caption overlay */}
@@ -753,9 +881,15 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
             <div
               style={{
                 maxWidth: "100%",
-                background: "rgba(10, 12, 16, 0.86)",
-                border: "1px solid rgba(255, 255, 255, 0.16)",
-                borderRadius: "2.2cqw",
+                background: isLightBrand && brandStyle
+                  ? hexToRgba(brandStyle.surfaceHex, 0.94)
+                  : brandStyle?.surfaceHex
+                    ? hexToRgba(brandStyle.surfaceHex, 0.9)
+                    : "rgba(10, 12, 16, 0.86)",
+                border: isLightBrand && brandStyle
+                  ? `1px solid ${hexToRgba(brandStyle.inkHex, 0.14)}`
+                  : "1px solid rgba(255, 255, 255, 0.16)",
+                borderRadius: isLightBrand ? "1.4cqw" : "2.2cqw",
                 padding: "2.6cqw 4.2cqw",
                 display: "flex",
                 flexDirection: "column",
@@ -766,25 +900,25 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
               <span
                 style={{
                   display: "block",
-                  width: "8.5cqw",
-                  height: "0.7cqw",
+                  width: isLightBrand ? "9cqw" : "8.5cqw",
+                  height: isLightBrand ? "0.45cqw" : "0.7cqw",
                   minHeight: 2,
-                  borderRadius: 999,
-                  background: effectiveAccent,
+                  borderRadius: isLightBrand ? 0 : 999,
+                  background: barAccent,
                 }}
               />
               <span
                 style={{
-                  color: "#fff",
-                  fontWeight: 700,
+                  color: brandStyle?.inkHex ?? "#fff",
+                  fontWeight: isLightBrand ? 600 : 700,
                   fontSize:
                     edit.hookTitle.length > 42
-                      ? "4.0cqw"
+                      ? "3.8cqw"
                       : edit.hookTitle.length > 26
-                        ? "4.8cqw"
-                        : "5.4cqw",
-                  lineHeight: 1.14,
-                  letterSpacing: "-0.015em",
+                        ? "4.5cqw"
+                        : "5.2cqw",
+                  lineHeight: 1.15,
+                  letterSpacing: isLightBrand ? "-0.025em" : "-0.015em",
                   textAlign: "center",
                 }}
               >
@@ -814,18 +948,24 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
               style={{
                 display: "flex",
                 alignItems: "stretch",
-                background: "rgba(10, 12, 16, 0.88)",
-                border: "1px solid rgba(255, 255, 255, 0.14)",
-                borderRadius: "1.6cqw",
+                background: isLightBrand && brandStyle
+                  ? hexToRgba(brandStyle.surfaceHex, 0.95)
+                  : brandStyle?.surfaceHex
+                    ? hexToRgba(brandStyle.surfaceHex, 0.9)
+                    : "rgba(10, 12, 16, 0.88)",
+                border: isLightBrand && brandStyle
+                  ? `1px solid ${hexToRgba(brandStyle.inkHex, 0.14)}`
+                  : "1px solid rgba(255, 255, 255, 0.14)",
+                borderRadius: "1.4cqw",
                 overflow: "hidden",
               }}
             >
               <span
                 style={{
                   display: "block",
-                  width: "1cqw",
+                  width: "0.85cqw",
                   minWidth: 3,
-                  background: effectiveAccent,
+                  background: barAccent,
                   flexShrink: 0,
                 }}
               />
@@ -839,8 +979,8 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
               >
                 <span
                   style={{
-                    color: "#fff",
-                    fontWeight: 700,
+                    color: brandStyle?.inkHex ?? "#fff",
+                    fontWeight: isLightBrand ? 600 : 700,
                     fontSize: "3.6cqw",
                     lineHeight: 1.18,
                   }}
@@ -850,7 +990,9 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
                 {edit.lowerThird.subtitle && (
                   <span
                     style={{
-                      color: "rgba(242, 244, 247, 0.8)",
+                      color: isLightBrand && brandStyle
+                        ? brandStyle.mutedInkHex
+                        : "rgba(242, 244, 247, 0.8)",
                       fontWeight: 500,
                       fontSize: "2.5cqw",
                       lineHeight: 1.25,

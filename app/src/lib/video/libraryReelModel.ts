@@ -119,8 +119,8 @@ function defaultGradeForVenue(venueType?: string | null): ColorGradeId {
   return "clean_clinical";
 }
 
-function defaultCaptionForStyle(style: VideoReelStyle): CaptionStyleId {
-  return style === "voiceover" ? "bold_highlight" : "pill_box";
+function defaultCaptionForStyle(_style: VideoReelStyle): CaptionStyleId {
+  return "brand";
 }
 
 function extractJsonObject(raw: string): Record<string, unknown> | null {

@@ -67,7 +67,7 @@ Your job:
 1. Place B-roll cutaways over moments where the spoken words visually match what the B-roll actually shows.
 2. Suggest a punchy 4-7 word on-screen hook title ("suggestedHookTitle") grounded strictly in what the speaker says (plain words, zero emojis, no clickbait hype).
 3. Recommend a fitting colour grade ("suggestedColorGrade") from: ${VALID_GRADES_LIST}.
-4. Recommend a fitting caption style ("suggestedCaptionStyle") from: ${VALID_CAP_STYLES_LIST}.
+4. Recommend a fitting caption style ("suggestedCaptionStyle") from: ${VALID_CAP_STYLES_LIST}. Prefer "brand" unless operator tone notes specifically request another caption style.
 ${storyRule}
 B-roll placement rules:
 - Use each B-roll's visual summary, tags, and label/folder name to match spoken moments accurately (recognising phonetic Whisper typos against the business's services, e.g. "Hyphen" -> HIFEM/PEMF, "Lymph Drainage" -> Lymphatic Boots).

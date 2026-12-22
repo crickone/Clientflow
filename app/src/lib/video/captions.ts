@@ -11,7 +11,12 @@ import {
   type CaptionConfig,
   type CaptionPhrase,
 } from "@/lib/video/captionPhrases";
-import { hexToAssBgr, type CaptionStyleId } from "@/lib/video/styleModel";
+import {
+  hexToAssBgr,
+  hexToAssBgrWithAlpha,
+  type CaptionStyleId,
+} from "@/lib/video/styleModel";
+import type { VideoBrandStyle } from "@/lib/video/brandStyle";
 
 const BASE_COLOUR = "&H00FFFFFF&";
 
@@ -110,20 +115,55 @@ function escapeAssText(input: string): string {
 export interface BuildAssOptions {
   style?: CaptionStyleId;
   accentHex?: string | null;
+  brandStyle?: VideoBrandStyle | null;
+}
+
+/** ASS `[V4+ Styles]` colour value (`&HAABBGGRR` with no trailing `&`). */
+function styleAssColour(
+  hex: string | null | undefined,
+  alphaHex = "00",
+  fallback = "#ffffff",
+): string {
+  return hexToAssBgrWithAlpha(hex, alphaHex, fallback).replace(/&$/, "");
 }
 
 function styleDefinitionLine(
   style: CaptionStyleId,
   fontName: string,
   cfg: CaptionConfig,
+  brandStyle?: VideoBrandStyle | null,
 ): { styleName: string; line: string } {
   switch (style) {
+    case "brand": {
+      const isLightEditorial = Boolean(brandStyle?.isLightEditorial);
+      if (isLightEditorial) {
+        // Sleek editorial caption: refined Inter, sentence case, soft warm-Plaster
+        // upcoming words (~66% opacity) gliding smoothly into crisp 100% brand
+        // highlight and settling cleanly at ~94% Plaster over the smooth scrim.
+        const size = Math.round(cfg.fontSize * 0.58);
+        const marginV = Math.round(cfg.marginVBottom * 0.72);
+        const upcomingBase = styleAssColour(brandStyle?.surfaceHex ?? "#f2f3ed", "56", "#f2f3ed");
+        return {
+          styleName: "BrandEditorial",
+          line: `Style: BrandEditorial,${fontName},${size},${upcomingBase},${upcomingBase},&H72000000,&H96000000,1,0,0,0,100,100,0.4,0,1,1.0,2.4,2,72,72,${marginV},1`,
+        };
+      }
+      // Sleek dark/athletic brand caption: tight crisp uppercase, refined shadow
+      // (no bloated 8px comic stroke), clean muted chalk popping to brand accent.
+      const size = Math.round(cfg.fontSize * 0.72);
+      const marginV = Math.round(cfg.marginVBottom * 0.82);
+      const upcomingChalk = styleAssColour(brandStyle?.inkHex ?? "#ffffff", "38", "#ffffff");
+      return {
+        styleName: "BrandBold",
+        line: `Style: BrandBold,${fontName},${size},${upcomingChalk},${upcomingChalk},&H54000000,&H8C000000,1,0,0,0,100,100,0.6,0,1,2.0,3.0,2,56,56,${marginV},1`,
+      };
+    }
     case "editorial_minimal": {
-      const size = Math.round(cfg.fontSize * 0.64);
+      const size = Math.round(cfg.fontSize * 0.62);
       const marginV = Math.round(cfg.marginVBottom * 0.72);
       return {
         styleName: "Editorial",
-        line: `Style: Editorial,${fontName},${size},&H00FFFFFF,&H00FFFFFF,&H50000000,&H96000000,0,0,0,0,100,100,1.5,0,1,2.5,3,2,60,60,${marginV},1`,
+        line: `Style: Editorial,${fontName},${size},&H00FFFFFF,&H00FFFFFF,&H78000000,&H96000000,0,0,0,0,100,100,1.0,0,1,1.4,2.8,2,64,64,${marginV},1`,
       };
     }
     case "pill_box": {
@@ -170,9 +210,18 @@ export function buildAssCaptions(
   fontName: string = "Arial Black",
   opts: BuildAssOptions = {},
 ): string {
-  const style: CaptionStyleId = opts.style ?? "bold_highlight";
-  const accentAss = hexToAssBgr(opts.accentHex, "#ff6a32");
-  const { styleName, line: styleLine } = styleDefinitionLine(style, fontName, cfg);
+  const style: CaptionStyleId = opts.style ?? "brand";
+  const brandStyle = opts.brandStyle ?? null;
+  const accentAss = hexToAssBgr(
+    opts.accentHex ?? brandStyle?.captionAccentHex,
+    "#ff6a32",
+  );
+  const { styleName, line: styleLine } = styleDefinitionLine(
+    style,
+    fontName,
+    cfg,
+    brandStyle,
+  );
 
   const header = [
     "[Script Info]",
@@ -210,7 +259,38 @@ export function buildAssCaptions(
 
     let prefix = "";
     let body = "";
-    if (style === "bold_highlight") {
+    if (style === "brand") {
+      const isLightEditorial = Boolean(brandStyle?.isLightEditorial);
+      if (isLightEditorial) {
+        // Calm editorial glide: upcoming words sit softly in warm Plaster (~66%),
+        // active word illuminates to 100% opaque Sage/Plaster highlight, then
+        // settles cleanly at ~94% opaque warm Plaster.
+        const crispActive = hexToAssBgr(
+          opts.accentHex ?? brandStyle?.captionAccentHex ?? "#f2f3ed",
+          "#f2f3ed",
+        );
+        prefix = "{\\fad(120,120)\\blur0.8}";
+        body = buildWordHighlightBody(p, start, crispActive, {
+          uppercase: false,
+          scalePop: false,
+          activeAlphaHex: "00",
+          spokenColour: hexToAssBgr(brandStyle?.surfaceHex ?? "#f2f3ed", "#f2f3ed"),
+          spokenAlphaHex: "10",
+        });
+      } else {
+        // Sleek modern athletic caption: tight uppercase Chalk gliding into 100%
+        // brand accent with restrained 1.05x lift, settling to 96% Chalk.
+        prefix = "{\\fad(70,70)\\blur0.5}";
+        body = buildWordHighlightBody(p, start, accentAss, {
+          uppercase: true,
+          scalePop: true,
+          scalePct: 105,
+          activeAlphaHex: "00",
+          spokenColour: hexToAssBgr(brandStyle?.inkHex ?? "#ffffff", "#ffffff"),
+          spokenAlphaHex: "0A",
+        });
+      }
+    } else if (style === "bold_highlight") {
       prefix =
         "{\\fad(40,60)\\fscx80\\fscy80\\t(0,80,\\fscx112\\fscy112)\\t(80,180,\\fscx100\\fscy100)}";
       body = buildWordHighlightBody(p, start, accentAss, {
@@ -247,7 +327,17 @@ function buildWordHighlightBody(
   phrase: CaptionPhrase,
   dialogueStart: number,
   accentAss: string,
-  opts: { uppercase: boolean; scalePop: boolean },
+  opts: {
+    uppercase: boolean;
+    scalePop: boolean;
+    scalePct?: number;
+    baseColour?: string;
+    spokenColour?: string;
+    /** Optional inline ASS alpha hex ("00" opaque .. "FF" transparent) for active word. */
+    activeAlphaHex?: string;
+    /** Optional inline ASS alpha hex for word after it finishes speaking. */
+    spokenAlphaHex?: string;
+  },
 ): string {
   const formatWord = (s: string) => {
     const escaped = escapeAssText(s);
@@ -256,6 +346,10 @@ function buildWordHighlightBody(
   if (!phrase.words || phrase.words.length === 0) {
     return formatWord(phrase.text);
   }
+  const restColour = opts.spokenColour ?? opts.baseColour ?? BASE_COLOUR;
+  const activeAlpha = opts.activeAlphaHex ? `\\1a&H${opts.activeAlphaHex}&` : "";
+  const spokenAlpha = opts.spokenAlphaHex ? `\\1a&H${opts.spokenAlphaHex}&` : "";
+  const pop = opts.scalePct ?? 118;
   const off = (t: number) => Math.max(0, Math.round((t - dialogueStart) * 1000));
   const parts = phrase.words.map((w) => {
     const word = formatWord(w.text);
@@ -264,13 +358,13 @@ function buildWordHighlightBody(
     const done = Math.max(on + 60, off(w.end));
     if (opts.scalePop) {
       return (
-        `{\\t(${on},${on + 60},\\1c${accentAss}\\fscx118\\fscy118)` +
-        `\\t(${done},${done + 80},\\1c${BASE_COLOUR}\\fscx100\\fscy100)}${word}`
+        `{\\t(${on},${on + 60},\\1c${accentAss}${activeAlpha}\\fscx${pop}\\fscy${pop})` +
+        `\\t(${done},${done + 80},\\1c${restColour}${spokenAlpha}\\fscx100\\fscy100)}${word}`
       );
     }
     return (
-      `{\\t(${on},${on + 50},\\1c${accentAss})` +
-      `\\t(${done},${done + 70},\\1c${BASE_COLOUR})}${word}`
+      `{\\t(${on},${on + 70},\\1c${accentAss}${activeAlpha})` +
+      `\\t(${done},${done + 100},\\1c${restColour}${spokenAlpha})}${word}`
     );
   });
   return parts.filter(Boolean).join(" ");
