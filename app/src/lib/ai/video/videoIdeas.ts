@@ -107,6 +107,11 @@ export async function generateVideoIdeas(
         `${inventoryText}\n\n` +
         "You are proposing short-form vertical video (Reel / TikTok / Square) ideas that Adonis will build directly from this business's Content Library footage and photos.\n\n" +
         "DEPTH AND VISUAL PROOF ARE THE POINT. Every idea must teach something concrete or show real studio proof a knowledgeable practitioner or coach would be proud to put their name to. Reject filler ('stay motivated', '5 tips', generic quotes with no substance).\n\n" +
+        "SOUND LIKE A REAL PERSON, NEVER LIKE AI:\n" +
+        "- Write every hook and summary the way a real Irish owner, therapist, or coach actually talks to a client across the desk — warm, direct, natural contractions (don't, you'll, we'll, it's), digits for numbers (30 mins, 5 sessions, 45 mins).\n" +
+        "- NEVER parrot the angle prompt phrasing back verbatim as a title, NEVER use stiff uncontracted English ('You do not need', 'is not simply', 'are not for'), and NEVER use robotic binary contrasts ('X isn't just Y, it's Z') or clinical-essay words ('rarely representative', 'fitness baseline', 'start to finish.').\n" +
+        "- BAD hooks (robotic AI): 'The part of a deep tissue massage that decides how it goes happens before the therapist starts.' / 'Who the machines here are not for, and what suits them better.' / 'You do not need to be fit to start here.' / 'What forty-five minutes here actually looks like.'\n" +
+        "- GOOD hooks (real human): 'How we pick the right pressure before your deep tissue massage' / 'Massage or the oxygen chamber? How to pick the right one' / 'Never tried a recovery clinic before? Here's what visit 1 is like' / 'Fitting a 30-min HIFEM session into a busy weekday'\n\n" +
         "GROUND EVERY IDEA IN THE REAL LIBRARY ABOVE:\n" +
         "- Check what video folders and photo folders actually exist. Pick subjects that match real footage in the library whenever available, and name those visual beats in `visualPlan` (e.g. '4 quick cuts from the HBOT chamber and clinic arrival folders').\n" +
         "- Spread ideas ACROSS content pillars and across different library folders so the operator gets variety.\n" +

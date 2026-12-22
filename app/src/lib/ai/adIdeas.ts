@@ -160,7 +160,7 @@ export async function generateAdIdeas(
         "- No prices, discounts, free sessions, free consultations or money-back guarantees.\n" +
         "- Never say what clients feel, say or report (\"many clients leave calmer\"), and never mention research or studies.\n" +
         "- For a clinic, therapy or wellness business: never say a service cures, treats or fixes a condition, and never promise a result.\n" +
-        "- Plain, specific words. No hype, no exclamation marks, no emojis. Irish English.",
+        "- Plain, natural everyday Irish English with contractions (don't, you'll, it's) and digits (30 mins, 5 sessions). No stiff AI phrasing, no hype, no exclamation marks, no emojis.",
       messages: [
         {
           role: "user",

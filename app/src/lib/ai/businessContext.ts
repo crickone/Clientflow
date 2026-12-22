@@ -9,6 +9,7 @@ import { getSettings, getVenueType } from "@/lib/settings";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getPlanBriefing } from "@/lib/marketing/calendarNotes";
 import { signoffRule, type CopyFormat } from "@/lib/ai/signoff";
+import { NATURAL_WRITING_RULES } from "@/lib/ai/naturalVoice";
 import { formatCatalog } from "@/lib/ai/businessCatalog";
 import type { VenueType } from "@/lib/vocabulary";
 
@@ -251,6 +252,8 @@ export function getBusinessContext(): string {
   if (profile.voiceNotes.trim()) {
     parts.push("", `Additional tone notes: ${profile.voiceNotes.trim()}`);
   }
+
+  parts.push("", NATURAL_WRITING_RULES);
 
   // The operator's own plan for the year + the notes on the months coming up
   // (from the seasonal calendar). This is direction the AI cannot infer from a

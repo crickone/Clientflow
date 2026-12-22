@@ -4,6 +4,7 @@ import { isFollowUpKey, planFollowUpColumns, type ColumnSlot } from "@/lib/pipel
 import { runExerciseLibraryBootstrap } from "./exerciseLibraryBootstrap";
 import { dropWorkoutExerciseIdForeignKeys } from "./dropExerciseIdFk";
 import { raiseDesignBodyTypeForTenant } from "./raiseDesignBodyType";
+import { humanizeLegacyOptimalHealthProfile } from "@/lib/ai/naturalVoice";
 import { healReceipts } from "@/lib/receipts/backfill";
 import { CATALOG_BY_KEY, MAX_WIDGETS_PER_TAB } from "@/lib/dashboard/catalog";
 import { resetClinicOverview, resetGymOverview } from "@/lib/dashboard/presets";
@@ -512,6 +513,39 @@ export const TENANT_MIGRATIONS: Migration[] = [
       "Raise legacy small body, subhead, and label sizes in stored design_system settings (e.g. 21-24px -> 28-30px on a 1080px canvas) so generated social posts stay comfortably legible on mobile feeds, while preserving explicit operator type overrides.",
     up: (sqlite) => {
       raiseDesignBodyTypeForTenant(sqlite);
+    },
+  },
+  {
+    id: "0021-humanize-optimal-health-voice",
+    description:
+      "Replace legacy stiff, contraction-free phrasing in Optimal Health's seeded business_profile (brief, voiceNotes, marketingBrain) with natural Irish English while keeping every fact, service, pillar, and compliance rule intact, and clear any stale pre-fix video_idea_batches on that tenant.",
+    up: (sqlite) => {
+      const row = sqlite
+        .prepare("SELECT value FROM settings WHERE key = 'business_profile'")
+        .get() as { value: string } | undefined;
+      if (!row) return;
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(row.value) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+      const res = humanizeLegacyOptimalHealthProfile(parsed);
+      if (!res.changed) return;
+      sqlite
+        .prepare("UPDATE settings SET value = ? WHERE key = 'business_profile'")
+        .run(JSON.stringify(res.next));
+      // Clear un-bookmarked legacy video idea batches so the next Suggest Ideas
+      // click generates fresh natural ideas without avoiding good topics.
+      for (const tbl of ["video_idea_batches", "video_idea_seen"]) {
+        const exists = sqlite
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+          .get(tbl);
+        if (exists) {
+          sqlite.prepare(`DELETE FROM ${tbl}`).run();
+        }
+      }
     },
   },
 ];

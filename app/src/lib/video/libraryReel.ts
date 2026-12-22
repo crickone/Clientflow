@@ -168,11 +168,11 @@ async function planLibraryReel(opts: {
   const styleRules =
     opts.style === "voiceover"
       ? `STYLE: AI VOICEOVER + KARAOKE CAPTIONS (~${target}s total, roughly ${Math.round(target * 2.4)} words spoken across ${sceneCount} scenes).
-- Each scene's "text" is ONE crisp, natural spoken sentence (10–22 words) meant to be read aloud by a warm human narrator — write for the ear, not a brochure. No emojis, no bullet symbols, no markdown.
-- Together, the scenes form a tight hook → mechanism/proof → takeaway → clear call-to-action script that takes ~${target} seconds at normal conversational speed.`
+- Each scene's "text" is ONE crisp, natural spoken sentence (10–22 words) written for a warm human voice — use everyday contractions (don't, you'll, we'll, it's), digits (30 minutes, 5 sessions), and plain conversational Irish English. Never sound like a textbook or an AI essay; no "X isn't just Y" contrasts, no emojis, no bullet symbols, no markdown.
+- Together, the scenes flow naturally from a real human hook -> simple explanation -> clear takeaway -> friendly next step (~${target}s spoken aloud).`
       : `STYLE: MUSIC + BOLD ON-SCREEN TEXT BEATS (~${target}s total across ${sceneCount} fast visual cuts of 2.5–4.5s each, no voiceover).
-- Each scene's "text" is a punchy, scannable on-screen line (4–11 words max) that reads effortlessly on a phone screen while fast studio footage cuts beneath it.
-- Scene 1 hooks attention immediately; middle scenes teach concrete facts/mechanisms or bust a myth; final scene lands the takeaway cleanly.`;
+- Each scene's "text" is a punchy, natural on-screen line (4–10 words max) that sounds like a real person talking, using contractions (don't, it's, you'll) and digits (30 mins, 5 sessions). Never use stiff textbook phrasing or "not X, Y" contrasts.
+- Scene 1 hooks attention cleanly; middle scenes share concrete useful facts; final scene lands a clear, human takeaway.`;
 
   const res = await meteredBudgetText({ tenantId: opts.tenantId, agentKey: "video" }, () => ({
     fallbackModel: CONTENT_MODEL,

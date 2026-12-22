@@ -38,20 +38,20 @@ export interface LibraryInventorySummary {
  * hooks, studio proof, and pacing.
  */
 export const VIDEO_IDEA_ANGLES: readonly string[] = [
-  "Walk the viewer through what a real session actually looks like from start to finish in 4–5 quick visual beats.",
-  "Open on the #1 myth or mistake clients make, then show what to do instead across crisp studio clips.",
-  "Answer the exact question nervous first-timers ask before booking, paired with calming behind-the-scenes footage.",
-  "Explain a real physical mechanism in plain English while showing the equipment or movement in action.",
-  "Compare two services or training approaches visually — who each one suits and how to pick.",
-  "Show one small coaching or treatment detail that most people overlook, and why it changes the result.",
-  "Set an honest 4-week or 12-week expectation timeline — what changes first, what takes patience.",
-  "Reveal who this service or programme is NOT for, and what fits them better — earns instant trust.",
-  "Turn a real 'what happens in 45 minutes here' breakdown into a fast, high-energy visual tour.",
-  "Break down a number or measurement clients hear often (e.g. pressure, reps, recovery window) in 25 seconds.",
-  "Show the contrast between feeling busy/tired and actually recovering or progressing properly.",
-  "Spotlight one popular service or class with a punchy hook, three concrete facts, and a clean booking CTA.",
-  "Address the classic 'is it too late / am I fit enough to start?' objection with warm, grounded studio scenes.",
-  "Share a practical before-and-after routine cue (what to do before or right after a session to get more from it).",
+  "Give a quick, friendly walkthrough of what actually happens from the moment someone walks in.",
+  "Clear up a common myth or mistake clients bring in, in plain everyday language.",
+  "Answer a real question first-timers always ask at the desk before they book.",
+  "Explain how a treatment, machine, or training method works in simple words anyone can follow.",
+  "Help someone choose between two popular options based on how they feel right now.",
+  "Show one small coaching or treatment detail that makes a big difference to how a session feels.",
+  "Explain honestly why regular sessions build up better than a one-off visit.",
+  "Help someone figure out whether hands-on work or a machine/class is the better match for them.",
+  "Show how easily a session fits around work, school runs, or training without eating up half the day.",
+  "Break down a number or term clients hear all the time (pressure, session time, reps, recovery) simply.",
+  "Spotlight one service or class for a specific local group (runners, desk workers, parents, shift workers, over-50s).",
+  "Share one practical before-or-after habit that helps people get more out of coming in.",
+  "Reassure someone who's never tried anything like this before and feels a bit nervous about walking in.",
+  "Tie one helpful service or tip to what's happening locally right now (winter tiredness, race prep, match week, getting back after a break).",
 ];
 
 export function pickVideoAngles(

@@ -144,20 +144,20 @@ function coerce(raw: Record<string, unknown>): PostIdea | null {
  * same set.
  */
 export const IDEA_ANGLES: readonly string[] = [
-  "Explain a mechanism the reader has heard named but could not actually explain.",
-  "Correct a common mistake, and say precisely why it is wrong rather than just that it is.",
-  "Help the reader choose between two reasonable options, and say what should decide it.",
-  "Answer a question clients genuinely ask in the room, in the words they ask it.",
-  "Take a widely repeated claim and separate the part that holds up from the part that does not.",
-  "Walk through what a first visit or first session actually involves, and why it is structured that way.",
-  "Set expectations over a realistic timeline: what changes, when, and what does not change at all.",
-  "Name a real trade-off (time, cost, effort, recovery) and give the reader a way to weigh it.",
-  "Say who a service is NOT for, and what would suit that person better.",
-  "Unpack a number or measure the reader keeps seeing and does not know how to read.",
-  "Explain why something that feels like it is working may not be — or the reverse.",
-  "Take one small, specific detail of practice and show what it reveals about the whole approach.",
-  "Contrast what a beginner should do with what someone experienced should do differently.",
-  "Explain the reasoning behind a rule of thumb, so the reader knows when to break it.",
+  "Explain how a service or training method actually works in simple, everyday words.",
+  "Clear up a common myth or mistake clients bring in, and share what works better.",
+  "Help someone choose between two popular options depending on how they feel or what they want.",
+  "Answer a real question clients ask at the desk or on the gym floor, in normal everyday language.",
+  "Separate what's true from what's hype around a popular health or fitness claim.",
+  "Walk through what a first visit or first session is actually like so nerves disappear.",
+  "Be upfront about what to expect over the first few weeks or a block of sessions.",
+  "Talk honestly about a practical trade-off (time, effort, consistency) and how to make it work.",
+  "Help someone figure out which service suits them best — and when another option is a better fit.",
+  "Break down a common number or term clients keep seeing (pressure, protein targets, reps, duration) simply.",
+  "Explain why something that feels hard or intense isn't always the thing getting the best result.",
+  "Spotlight one small practical detail in how you coach or treat that makes a real difference.",
+  "Compare what someone brand new should focus on versus someone who's been coming for months.",
+  "Explain why a simple rule of thumb works — and when it's fine to bend it.",
 ];
 
 /**
@@ -279,6 +279,9 @@ export async function generatePostIdeas(
         "it's wrong, a misunderstood principle, a decision the reader has to make. " +
         "Reject anything that reads like filler: no 'stay motivated', no '5 quick " +
         "tips', no 'consistency is key', no listicles with nothing inside them.\n\n" +
+        "SOUND LIKE A REAL PERSON, NOT AN AI:\n" +
+        "- Write hooks and takeaways the way a knowledgeable, friendly local coach or therapist actually talks — natural contractions (don't, isn't, you'll, we'll), digits for times and counts (30 mins, 5 sessions), short plain words.\n" +
+        "- Never echo the angle prompt phrasing back as a title, never write stiff uncontracted lines ('You do not need', 'is not simply'), and never use AI binary contrasts ('Not X, Y') or journal jargon ('rarely representative', 'fitness baseline').\n\n" +
         "Spread the ideas ACROSS the content pillars in the marketing brain above. " +
         "If pillars are not stated, infer sensible ones from the business and name them. " +
         "No two ideas in this batch may sit in the same pillar unless there are fewer " +
