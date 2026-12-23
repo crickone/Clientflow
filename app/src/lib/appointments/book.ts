@@ -1,6 +1,6 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { appointments, clients, leads, packages, packageTemplates } from "@/lib/db/schema";
@@ -220,18 +220,50 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
       }
     }
   } else {
-    // A walk-in who is already a client (same email or phone and a compatible
-    // first name, lib/people) is booked on their record, not a second one.
-    const walkIn = findOrCreateClient({
-      firstName: walkInFirstName!.trim(),
-      lastName: (input.walkIn?.lastName ?? "").trim() || "—",
-      email: (input.walkIn?.email ?? "").trim() || null,
-      phone: (input.walkIn?.phone ?? "").trim() || "—",
-    });
-    resolvedClientId = walkIn.client.id;
-    if (walkIn.created) {
-      createdWalkInId = resolvedClientId;
-      createdClientLabel = `${walkInFirstName} ${input.walkIn?.lastName ?? ""}`.trim();
+    const cleanFirst = walkInFirstName!.trim();
+    const cleanLast = (input.walkIn?.lastName ?? "").trim();
+    const cleanEmail = (input.walkIn?.email ?? "").trim() || null;
+    const cleanPhone = (input.walkIn?.phone ?? "").trim();
+    const hasContact = Boolean(cleanEmail || (cleanPhone && cleanPhone !== "—"));
+
+    // Guard against empty walk-in duplicates (e.g. staff typing an existing
+    // client's full name without email/phone): if there is ONE unambiguous
+    // existing client with the exact same first + last name who already has
+    // contact details, book onto their real record so confirmations & reminders go out.
+    let matchedByName: number | null = null;
+    if (!hasContact && cleanFirst && cleanLast && cleanLast !== "—") {
+      const candidates = db
+        .select({ id: clients.id, phone: clients.phone, email: clients.email })
+        .from(clients)
+        .where(
+          and(
+            sql`lower(trim(${clients.firstName})) = ${cleanFirst.toLowerCase()}`,
+            sql`lower(trim(${clients.lastName})) = ${cleanLast.toLowerCase()}`,
+          ),
+        )
+        .all()
+        .filter((c) => Boolean(c.email?.trim()) || Boolean(c.phone?.trim() && c.phone.trim() !== "—"));
+      if (candidates.length === 1) {
+        matchedByName = candidates[0]!.id;
+      }
+    }
+
+    if (matchedByName != null) {
+      resolvedClientId = matchedByName;
+    } else {
+      // A walk-in who is already a client (same email or phone and a compatible
+      // first name, lib/people) is booked on their record, not a second one.
+      const walkIn = findOrCreateClient({
+        firstName: cleanFirst,
+        lastName: cleanLast || "—",
+        email: cleanEmail,
+        phone: cleanPhone || "—",
+      });
+      resolvedClientId = walkIn.client.id;
+      if (walkIn.created) {
+        createdWalkInId = resolvedClientId;
+        createdClientLabel = `${cleanFirst} ${cleanLast}`.trim();
+      }
     }
   }
 

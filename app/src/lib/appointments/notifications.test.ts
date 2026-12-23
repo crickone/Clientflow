@@ -136,9 +136,27 @@ const req = createRequire(import.meta.url);
       assert.equal(await dispatchAppointmentReminders(tenantId, now24h, { transport }), 0, "24h reminder deduplicated");
 
       const now2h = Date.parse("2026-12-21T13:00:00Z"); // exactly 2h before 2026-12-21 15:00
-      assert.equal(await dispatchAppointmentReminders(tenantId, now2h, { transport }), 1, "2h reminder dispatched");
+      assert.equal(await dispatchAppointmentReminders(tenantId, now2h, { transport }), 1, "24h reminder dispatched");
       assert.equal(await dispatchAppointmentReminders(tenantId, now2h, { transport }), 0, "2h reminder deduplicated");
       assert.equal(sentWa.length, 3, "1 confirm + 1 24h + 1 2h via WhatsApp");
+
+      // 5. Walk-in booking with exact full name & blank phone/email reuses the
+      //    existing client record instead of creating an empty ghost duplicate.
+      const { bookAppointment } = req("./book") as typeof import("./book");
+      const walkInRes = await bookAppointment({
+        walkIn: { firstName: "Declan", lastName: "Bourke", phone: "", email: "" },
+        date: "2026-12-28",
+        startTime: "10:00",
+        durationMinutes: 60,
+        therapyIds: [therapy.id],
+        totalPriceEur: 80,
+        paymentMethod: "unpaid",
+      });
+      assert.equal(walkInRes.ok, true, "walk-in booking succeeds");
+      if (walkInRes.ok) {
+        assert.equal(walkInRes.clientId, client.id, "reused existing Declan Bourke profile instead of creating empty duplicate");
+        assert.equal(walkInRes.createdClient, false, "did not create duplicate client row");
+      }
     });
   });
 

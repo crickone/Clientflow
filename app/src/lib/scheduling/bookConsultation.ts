@@ -9,6 +9,7 @@ import { firstNameKey } from "@/lib/people/samePersonModel";
 import { appointmentStatusDates } from "@/lib/statusDates";
 import { onAppointmentBooked } from "@/lib/pipeline/stage";
 import { fireTrigger } from "@/lib/automations";
+import { sendAppointmentConfirmation } from "@/lib/appointments/notifications";
 import { consultationConfig } from "./availability";
 import { check } from "./bookingRules";
 import { dayPlan } from "./bookingRulesRepo";
@@ -170,6 +171,9 @@ export function bookConsultation(input: BookInput): BookResult {
     // A lead that became a client here gets the "New client" automation, as
     // a client added on the screen does. fireTrigger never throws.
     if (createdClient) void fireTrigger("new_client_created", result.clientId);
+    // Send instant booking confirmation (WhatsApp first, email fallback) with
+    // the 12-hour cancellation policy, matching bookAppointment().
+    void sendAppointmentConfirmation(result.appointmentId);
   }
   return result;
 }

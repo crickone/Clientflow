@@ -42,6 +42,31 @@ export function ClientCard({ clients, mode, onMode, clientId, onClientId, walkIn
   const selected = clientId != null ? clients.find((c) => c.id === clientId) ?? null : null;
   const member = vocab.member.toLowerCase();
 
+  // Catch accidental walk-in duplicates: when staff type a name/email/phone
+  // that already belongs to an existing client, offer a 1-click switch so
+  // confirmations, reminders, and history stay on the real profile.
+  const walkInMatches = useMemo(() => {
+    if (mode !== "walk_in") return [];
+    const fn = walkIn.firstName.trim().toLowerCase();
+    const ln = walkIn.lastName.trim().toLowerCase();
+    const em = walkIn.email.trim().toLowerCase();
+    const ph = walkIn.phone.replace(/\D+/g, "");
+    if (!em && ph.length < 7 && (!fn || !ln)) return [];
+    return clients
+      .filter((c) => {
+        if (em && c.email && c.email.trim().toLowerCase() === em) return true;
+        if (ph.length >= 7 && c.phone) {
+          const cp = c.phone.replace(/\D+/g, "");
+          if (cp.length >= 7 && cp.slice(-7) === ph.slice(-7)) return true;
+        }
+        if (fn && ln && c.firstName.trim().toLowerCase() === fn && c.lastName.trim().toLowerCase() === ln) {
+          return true;
+        }
+        return false;
+      })
+      .slice(0, 3);
+  }, [clients, mode, walkIn.firstName, walkIn.lastName, walkIn.email, walkIn.phone]);
+
   return (
     <Card>
       <div className={s.cardHead}>
@@ -170,6 +195,42 @@ export function ClientCard({ clients, mode, onMode, clientId, onClientId, walkIn
               />
             </div>
           </div>
+          {walkInMatches.length > 0 && (
+            <div
+              style={{
+                marginTop: 10,
+                padding: "9px 11px",
+                borderRadius: 8,
+                border: "1px solid var(--hairline-strong, var(--hairline))",
+                background: "var(--surface-2, rgba(255,255,255,0.03))",
+                display: "grid",
+                gap: 6,
+              }}
+            >
+              <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                Already a {member}? Select their existing profile so reminders and history stay linked:
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {walkInMatches.map((m) => {
+                  const detail = [m.phone && m.phone !== "—" ? m.phone : "", m.email ?? ""].filter(Boolean).join(" · ");
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={`${s.chip} ${s.chipSm}`}
+                      onClick={() => {
+                        onMode("existing");
+                        onClientId(m.id);
+                      }}
+                    >
+                      Use {displayName(m.firstName, m.lastName)}
+                      {detail ? ` (${detail})` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </>
       )}
     </Card>
