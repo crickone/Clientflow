@@ -161,6 +161,7 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
           {
             value: check.order.valueCents / 100,
             currency: "EUR",
+            content_name: title,
             content_ids: [check.order.kind === "treatment" ? `voucher-therapy-${check.order.therapyId}` : "gift-voucher"],
             content_type: "product",
             num_items: 1,
@@ -168,10 +169,14 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
           { eventID: eventId },
         );
       }
-      const res = await fetch("/api/vouchers/checkout", {
+    } catch {
+      /* the Pixel is optional and must never block checkout */
+    }
+    try {
+      const res = await fetch("/api/voucher-store/checkout", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token: p.token, draft, eventId }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: p.token, order: draft, eventId }),
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; url?: string; error?: string; field?: OrderDraftField } | null;
       if (res.ok && data?.ok && data.url) {

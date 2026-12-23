@@ -9,8 +9,10 @@
 //   - Stripe failing marks the order failed and says nothing was charged;
 //   - the store switched off, or the flag off, opens nothing.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import Module from "node:module";
 import { createRequire } from "node:module";
+import path from "node:path";
 
 process.env.EMAIL_TOKEN_SECRET = "voucher-test-secret";
 process.env.STRIPE_SECRET_KEY = "sk_test_vouchers";
@@ -150,7 +152,26 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     assert.equal(orders().length, ordersBefore, "flag off: no new voucher_orders row");
   });
 
-  console.log("vouchers checkout: token, order, Stripe call, refusals; all passed");
+  // Guard client-to-server contract: VoucherBuilder must POST to the public
+  // /api/voucher-store/checkout endpoint with an `order` field (not /api/vouchers/checkout).
+  const builderSrc = fs.readFileSync(
+    path.join(process.cwd(), "src", "components", "vouchers", "VoucherBuilder.tsx"),
+    "utf8",
+  );
+  assert.ok(
+    builderSrc.includes('fetch("/api/voucher-store/checkout"'),
+    "VoucherBuilder must POST to /api/voucher-store/checkout",
+  );
+  assert.ok(
+    !builderSrc.includes("/api/vouchers/checkout"),
+    "VoucherBuilder must never reference nonexistent /api/vouchers/checkout",
+  );
+  assert.ok(
+    builderSrc.includes("order: draft"),
+    "VoucherBuilder must send order: draft matching checkout route schema",
+  );
+
+  console.log("vouchers checkout: token, order, Stripe call, refusals, client contract; all passed");
 })().catch((err) => {
   console.error(err);
   process.exit(1);
