@@ -18,6 +18,7 @@ import { syncBundledSites } from "@/lib/cms/syncBundledSite";
 import { renderEmailShell, sendEmailForTenant, textToParagraphs } from "@/lib/email";
 import { searchExerciseVideoDetailed } from "@/lib/youtube";
 import { publishDueScheduledPosts } from "@/lib/cms/blog";
+import { dispatchDueVoucherGifts } from "@/lib/vouchers/deliver";
 import { runBillingForDate } from "@/lib/billing/engine";
 import { dublinToday } from "@/lib/billing/dates";
 import { placesConfigured } from "@/lib/research/places";
@@ -255,6 +256,14 @@ export async function runDailyAutomations(): Promise<{ tenants: number; birthday
       postsPublished += published;
     } catch (err) {
       console.error(`[blog-schedule] tenant ${t.id} failed (will retry next daily tick):`, err);
+    }
+    // Idempotent backstop alongside the minute dispatch ticker so a scheduled
+    // gift voucher due today is never stranded if the ticker had not fired yet.
+    try {
+      const gifts = await dispatchDueVoucherGifts(t.id);
+      if (gifts > 0) console.log(`[vouchers] daily backstop delivered ${gifts} scheduled gift(s) for tenant ${t.id}`);
+    } catch (err) {
+      console.error(`[vouchers] daily backstop failed for tenant ${t.id}:`, err);
     }
   }
 

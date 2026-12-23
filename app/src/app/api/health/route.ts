@@ -2,6 +2,8 @@ import { controlSqlite } from "@/lib/db/control";
 
 export const dynamic = "force-dynamic";
 
+let tickerBooted = false;
+
 /**
  * Unauthenticated liveness/readiness probe (Batch 1 — production safety net,
  * improvement-plan-2026-08.md Theme A3). Railway (or any uptime monitor) hits
@@ -13,8 +15,19 @@ export const dynamic = "force-dynamic";
  * "Healthy" means the control DB (the tenant registry + auth store — see
  * lib/db/control.ts) answers a trivial query. Every request in the app
  * touches it sooner or later, so it's the one dependency worth probing.
+ *
+ * In the live Next.js Node runtime, the first healthcheck also ensures the
+ * minute dispatch ticker (scheduled gift vouchers, reminders, campaigns) is
+ * started on container boot even before any user opens a page.
  */
 export async function GET() {
+  if (!tickerBooted && process.env.NEXT_RUNTIME === "nodejs") {
+    tickerBooted = true;
+    void import("@/lib/dispatch/ticker").catch((err) => {
+      tickerBooted = false;
+      console.error("[health] dispatch ticker boot failed:", err);
+    });
+  }
   try {
     controlSqlite.prepare("SELECT 1").get();
     return Response.json({ ok: true, ts: new Date().toISOString() });

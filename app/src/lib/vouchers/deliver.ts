@@ -2,6 +2,7 @@ import "server-only";
 
 import { runWithTenant } from "@/lib/db/tenant";
 import { logActivity } from "@/lib/queries";
+import { notifyVoucherDeliveryFailed } from "@/lib/notifications/notify";
 import type { SendResult } from "@/lib/email";
 import type { Voucher, VoucherOrder } from "@/lib/db/schema";
 import { getWhatsAppBridge } from "@/lib/whatsapp";
@@ -22,6 +23,7 @@ import {
   therapyName,
 } from "./store";
 import {
+  isTransientDeliveryError,
   renderCustomerVoucherEmail,
   renderGiftEmail,
   renderReceiptEmail,
@@ -94,7 +96,12 @@ export async function deliverGift(
     try {
       const brand = voucherBrand(tenantId, order.siteId, order.siteUrl);
       if (channel === "whatsapp") {
-        r = await whatsapp.send(tenantId, order.recipientPhone!, giftWhatsAppText({ fromName: order.fromName, businessName: brand.businessName, revealUrl }));
+        const text = giftWhatsAppText({ fromName: order.fromName, businessName: brand.businessName, revealUrl });
+        r = await whatsapp.send(tenantId, order.recipientPhone!, text);
+        if (!r.ok && isTransientDeliveryError(r.error)) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          r = await whatsapp.send(tenantId, order.recipientPhone!, text);
+        }
       } else {
         const { subject, html } = renderGiftEmail({
           brand,
@@ -115,6 +122,9 @@ export async function deliverGift(
     }
     const what = channel === "whatsapp" ? "WhatsApp message" : "email";
     if (r.ok) {
+      console.log(
+        `[vouchers] tenant ${tenantId} delivered order #${order.id} (${voucher.code}) to ${to} via ${channel}${order.deliverOn ? ` (scheduled ${order.deliverOn})` : ""}`,
+      );
       if (channel !== "email") {
         await logActivity(
           channel === "whatsapp" ? "voucher_gift_whatsapp" : "voucher_gift_to_buyer",
@@ -127,6 +137,14 @@ export async function deliverGift(
       return "sent";
     }
     failDelivery(order.id, r.error);
+    console.error(`[vouchers] tenant ${tenantId} failed to deliver order #${order.id} (${voucher.code}) to ${to} via ${channel}: ${r.error}`);
+    notifyVoucherDeliveryFailed({
+      orderId: order.id,
+      code: voucher.code,
+      recipientName: order.recipientName,
+      to,
+      error: r.error,
+    });
     await logActivity("voucher_gift_failed", `The gift ${what} for voucher ${voucher.code} to ${to} failed: ${r.error}`, {
       orderId: order.id,
       voucherId: voucher.id,

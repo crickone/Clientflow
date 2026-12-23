@@ -195,6 +195,25 @@ export function notifyVoucherSale(s: { orderId: number; title: string; cents: nu
   );
 }
 
+/** A gift voucher email or WhatsApp delivery failed even after fallbacks. Admins only. */
+export function notifyVoucherDeliveryFailed(s: {
+  orderId: number;
+  code: string;
+  recipientName: string;
+  to: string;
+  error: string;
+}): number | null {
+  return safely(null, () =>
+    notify({
+      kind: "sale",
+      title: `Gift voucher delivery failed: ${s.code}`,
+      body: `Could not send to ${s.recipientName} (${s.to}): ${s.error}`,
+      href: `/vouchers/${encodeURIComponent(s.code)}`,
+      key: `voucher:delivery-failed:${s.orderId}:${new Date().toISOString().slice(0, 10)}`,
+    }),
+  );
+}
+
 /** A member booked a class in the app. `key` makes a repeat of the same booking a no-op. */
 export function notifyClassBooked(sessionId: number, clientId: number, key: string): number | null {
   return safely(null, () => {

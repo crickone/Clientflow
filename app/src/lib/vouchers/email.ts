@@ -69,6 +69,12 @@ export function voucherBrand(tenantId: number, siteId: number | null, siteUrl: s
   return { businessName: p.businessName, email: p.email, phone: p.phone, website: p.website, logoUrl };
 }
 
+const TRANSIENT_ERROR_RE = /timeout|timed out|429|rate limit|too many requests|5\d\d|econnreset|etimedout|enotfound|eai_again|socket|fetch failed|temporarily unavailable|service unavailable/i;
+
+export function isTransientDeliveryError(error: string | undefined | null): boolean {
+  return Boolean(error && TRANSIENT_ERROR_RE.test(error));
+}
+
 export async function sendVoucherEmail(tenantId: number, mail: VoucherMail): Promise<SendResult> {
   if (getEmailProviderForTenant(tenantId) !== "none") {
     const r = await sendEmailForTenant(tenantId, mail);
@@ -76,7 +82,13 @@ export async function sendVoucherEmail(tenantId: number, mail: VoucherMail): Pro
     console.error(`[vouchers] tenant ${tenantId} sender failed, trying the platform sender:`, r.error);
   }
   const p = getBusinessProfileForTenant(tenantId);
-  return sendPlatformEmail({ ...mail, fromName: `${p.businessName} via AdonisAgent`, replyTo: p.email || undefined });
+  const platformOpts = { ...mail, fromName: `${p.businessName} via AdonisAgent`, replyTo: p.email || undefined };
+  const first = await sendPlatformEmail(platformOpts);
+  if (first.ok || !isTransientDeliveryError(first.error)) return first;
+  // One short automatic retry on transient provider/network blips (e.g. peak holiday morning traffic).
+  console.warn(`[vouchers] tenant ${tenantId} platform fallback hit transient error (${first.error}); retrying once...`);
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  return sendPlatformEmail(platformOpts);
 }
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
