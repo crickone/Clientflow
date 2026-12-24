@@ -139,6 +139,7 @@ export function createSerperProvider(opts: SerperOptions = {}): SerpProvider {
       const totalPages = Math.ceil(maxDepth / 10);
 
       const organicEntries: OrganicEntry[] = [];
+      const seenOrganicUrls = new Set<string>();
       let localPackEntries: MapsEntry[] = [];
       let relatedSearches: string[] = [];
       let peopleAlsoAsk: string[] = [];
@@ -174,20 +175,31 @@ export function createSerperProvider(opts: SerperOptions = {}): SerpProvider {
         }
 
         const pageOrganic = Array.isArray(payload.organic) ? payload.organic : [];
-        pageOrganic.forEach((item, idx) => {
+        if (pageOrganic.length === 0) {
+          break;
+        }
+
+        for (const item of pageOrganic) {
+          if (organicEntries.length >= maxDepth) break;
           const url = item.link?.trim() || "";
-          const rank = (page - 1) * 10 + (item.position ?? idx + 1);
+          const dedupKey = url.toLowerCase().replace(/\/+$/, "");
+          if (dedupKey && seenOrganicUrls.has(dedupKey)) {
+            continue;
+          }
+          if (dedupKey) {
+            seenOrganicUrls.add(dedupKey);
+          }
           organicEntries.push({
-            rank,
+            rank: organicEntries.length + 1,
             title: item.title?.trim() || url || "Untitled",
             url,
             domain: normalizeDomain(url),
             snippet: item.snippet?.trim(),
             isSponsored: false,
           });
-        });
+        }
 
-        if (pageOrganic.length < 10) {
+        if (organicEntries.length >= maxDepth) {
           break;
         }
       }

@@ -430,7 +430,24 @@ export function SerpInspectorDrawer({
                                     {entry.rating} ({entry.reviewCount ?? 0} reviews)
                                   </span>
                                 )}
-                                {entry.domain && <span>{entry.domain}</span>}
+                                {entry.url ? (
+                                  <a
+                                    href={entry.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-[var(--text-primary)] underline decoration-[var(--hairline-strong)] hover:text-[var(--accent-ink)] inline-flex items-center gap-1 break-all"
+                                  >
+                                    {entry.url}
+                                    <ExternalLink className="w-3 h-3 shrink-0" />
+                                  </a>
+                                ) : (
+                                  entry.domain && <span>{entry.domain}</span>
+                                )}
+                                {entry.category && (
+                                  <span className="px-1.5 py-0.2 bg-[var(--surface-2)] border border-[var(--hairline)] text-[10px] uppercase">
+                                    {entry.category}
+                                  </span>
+                                )}
                                 {entry.address && (
                                   <span className="text-[var(--text-tertiary)]">
                                     {entry.address}

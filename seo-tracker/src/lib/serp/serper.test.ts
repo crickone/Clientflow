@@ -13,6 +13,8 @@ async function run() {
       const page = body.page ?? 1;
       pagesRequested.push(page);
       if (page === 1) {
+        // Real Google page 1 with a Local Pack frequently returns < 10 organic rows (e.g. 7);
+        // Serper must still paginate into page 2 and page 3 until depth is reached or page is empty.
         return new Response(
           JSON.stringify({
             places: [
@@ -25,7 +27,7 @@ async function run() {
                 ratingCount: 112,
               },
             ],
-            organic: Array.from({ length: 10 }, (_, idx) => ({
+            organic: Array.from({ length: 7 }, (_, idx) => ({
               position: idx + 1,
               title: `Result ${idx + 1}`,
               link: `https://site${idx + 1}.ie/page`,
@@ -34,14 +36,30 @@ async function run() {
           { status: 200 },
         );
       }
-      // Page 2 returns only 4 results -> should stop early without requesting page 3
+      if (page === 2) {
+        return new Response(
+          JSON.stringify({
+            organic: [
+              // Duplicate from page 1 should be skipped
+              {
+                position: 1,
+                title: "Result 7",
+                link: "https://site7.ie/page/",
+              },
+              ...Array.from({ length: 4 }, (_, idx) => ({
+                position: idx + 2,
+                title: `Page2 Result ${idx + 1}`,
+                link: `https://page2-${idx + 1}.ie/`,
+              })),
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      // Page 3 returns empty organic array -> should stop cleanly
       return new Response(
         JSON.stringify({
-          organic: Array.from({ length: 4 }, (_, idx) => ({
-            position: idx + 1,
-            title: `Page2 Result ${idx + 1}`,
-            link: `https://page2-${idx + 1}.ie/`,
-          })),
+          organic: [],
         }),
         { status: 200 },
       );
@@ -82,12 +100,17 @@ async function run() {
     organicDepth: 30,
   });
 
-  assert.deepEqual(pagesRequested, [1, 2], "stops early when page returns < 10");
-  assert.equal(organic.organicEntries.length, 14);
-  assert.equal(organic.organicEntries[10].rank, 11);
+  assert.deepEqual(
+    pagesRequested,
+    [1, 2, 3],
+    "continues past <10 page 1 results and stops when page returns empty",
+  );
+  assert.equal(organic.organicEntries.length, 11);
+  assert.equal(organic.organicEntries[7].rank, 8);
+  assert.equal(organic.organicEntries[7].domain, "page2-1.ie");
   assert.equal(organic.localPackEntries.length, 1);
   assert.equal(organic.localPackEntries[0].domain, "inspirefitness.ie");
-  assert.equal(organic.costUsd, 0.002);
+  assert.equal(organic.costUsd, 0.003);
 
   const maps = await provider.fetchMaps({
     term: "gym clonmel",
