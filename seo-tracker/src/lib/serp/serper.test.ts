@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import { createSerperProvider } from "./serper";
+import { SerpProviderError } from "./types";
+
+async function run() {
+  const pagesRequested: number[] = [];
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const body = JSON.parse(String(init?.body ?? "{}")) as { page?: number };
+
+    if (url.endsWith("/search")) {
+      const page = body.page ?? 1;
+      pagesRequested.push(page);
+      if (page === 1) {
+        return new Response(
+          JSON.stringify({
+            places: [
+              {
+                position: 1,
+                title: "Inspire Fitness",
+                website: "https://www.inspirefitness.ie",
+                placeId: "ChIJ_INSPIRE",
+                rating: 4.8,
+                ratingCount: 112,
+              },
+            ],
+            organic: Array.from({ length: 10 }, (_, idx) => ({
+              position: idx + 1,
+              title: `Result ${idx + 1}`,
+              link: `https://site${idx + 1}.ie/page`,
+            })),
+          }),
+          { status: 200 },
+        );
+      }
+      // Page 2 returns only 4 results -> should stop early without requesting page 3
+      return new Response(
+        JSON.stringify({
+          organic: Array.from({ length: 4 }, (_, idx) => ({
+            position: idx + 1,
+            title: `Page2 Result ${idx + 1}`,
+            link: `https://page2-${idx + 1}.ie/`,
+          })),
+        }),
+        { status: 200 },
+      );
+    }
+
+    if (url.endsWith("/maps")) {
+      return new Response(
+        JSON.stringify({
+          places: [
+            {
+              position: 1,
+              title: "Inspire Fitness",
+              website: "https://inspirefitness.ie",
+              rating: 4.8,
+              ratingCount: 112,
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+
+    return new Response("not found", { status: 404 });
+  };
+
+  const provider = createSerperProvider({
+    apiKey: "test-key",
+    unitCostUsd: 0.001,
+    fetchImpl: mockFetch,
+  });
+
+  const organic = await provider.fetchOrganic({
+    term: "gym clonmel",
+    location: "Clonmel",
+    countryCode: "IE",
+    languageCode: "en",
+    device: "desktop",
+    organicDepth: 30,
+  });
+
+  assert.deepEqual(pagesRequested, [1, 2], "stops early when page returns < 10");
+  assert.equal(organic.organicEntries.length, 14);
+  assert.equal(organic.organicEntries[10].rank, 11);
+  assert.equal(organic.localPackEntries.length, 1);
+  assert.equal(organic.localPackEntries[0].domain, "inspirefitness.ie");
+  assert.equal(organic.costUsd, 0.002);
+
+  const maps = await provider.fetchMaps({
+    term: "gym clonmel",
+    location: "Clonmel",
+    countryCode: "IE",
+    languageCode: "en",
+    device: "desktop",
+    organicDepth: 30,
+  });
+  assert.equal(maps.mapsEntries.length, 1);
+  assert.equal(maps.costUsd, 0.001);
+
+  const badAuth = createSerperProvider({
+    apiKey: "bad",
+    fetchImpl: async () => new Response("unauthorized", { status: 401 }),
+  });
+
+  await assert.rejects(
+    () =>
+      badAuth.fetchMaps({
+        term: "gym",
+        location: "Dublin",
+        countryCode: "IE",
+        languageCode: "en",
+        device: "desktop",
+        organicDepth: 20,
+      }),
+    (err: unknown) =>
+      err instanceof SerpProviderError &&
+      err.code === "AUTH_FAILED" &&
+      err.retryable === false,
+  );
+
+  console.log("serper.test.ts passed");
+}
+
+run();
