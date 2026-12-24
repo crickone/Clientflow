@@ -17,6 +17,7 @@ export default function LookupPage() {
       <LookupClient
         defaultLocation={shell.settings.default_location || "Dublin, Ireland"}
         defaultCountry={shell.settings.default_country_code || "IE"}
+        activeProvider={shell.activeProvider}
         providerLabel={shell.providerLabel}
       />
     </AppShell>

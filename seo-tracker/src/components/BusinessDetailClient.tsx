@@ -54,6 +54,7 @@ interface BusinessDetailClientProps {
   initialCompetitorMatrix: CompetitorMatrix;
   initialRuns: RunWithErrors[];
   initialShares: ShareLinkRecord[];
+  activeProvider: "dataforseo" | "serper" | "demo";
 }
 
 const WEEKDAYS = [
@@ -73,6 +74,7 @@ export function BusinessDetailClient({
   initialCompetitorMatrix,
   initialRuns,
   initialShares,
+  activeProvider,
 }: BusinessDetailClientProps) {
   const router = useRouter();
   const [business, setBusiness] = useState(initialBusiness);
@@ -217,7 +219,7 @@ export function BusinessDetailClient({
     setBanner(null);
     try {
       const terms = newTermsText
-        .split(/\r?\n/)
+        .split(/[,\r\n]+/)
         .map((t) => t.trim())
         .filter(Boolean);
       const tags = newKwTags
@@ -583,6 +585,20 @@ export function BusinessDetailClient({
           </div>
         </div>
       </div>
+
+      {activeProvider === "demo" && (
+        <div className="px-4 py-3 rounded-xl bg-[var(--warning-soft)] border border-[rgba(229,180,73,0.35)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-[var(--warning)]">
+          <span>
+            <strong>Demo Mode active — simulated rankings only.</strong> Add
+            Serper.dev or DataForSEO credentials in{" "}
+            <code>seo-tracker/.env.local</code> and restart the server for live
+            Google rankings.
+          </span>
+          <Link href="/settings" className="underline font-semibold shrink-0">
+            Configure SERP Source
+          </Link>
+        </div>
+      )}
 
       {banner && (
         <div
@@ -1305,7 +1321,7 @@ export function BusinessDetailClient({
             <form onSubmit={handleAddKeywords} className="space-y-3.5">
               <div>
                 <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  Keywords (one per line) *
+                  Keywords (one per line or comma-separated) *
                 </label>
                 <textarea
                   required

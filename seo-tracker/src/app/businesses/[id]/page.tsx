@@ -47,6 +47,7 @@ export default async function BusinessDetailPage(props: {
         initialCompetitorMatrix={getCompetitorMatrix(db, businessId)}
         initialRuns={listCheckRuns(db, businessId, 25)}
         initialShares={listShareLinks(db, businessId)}
+        activeProvider={shell.activeProvider}
       />
     </AppShell>
   );

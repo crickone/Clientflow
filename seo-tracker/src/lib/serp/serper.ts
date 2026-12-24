@@ -172,6 +172,25 @@ export function createSerperProvider(opts: SerperOptions = {}): SerpProvider {
         }
       }
 
+      // Serper's /search frequently omits embedded local pack results; fall back
+      // to /places (top 3) so Local 3-Pack tracking reflects Google's live pack.
+      if (localPackEntries.length === 0) {
+        try {
+          const placesPayload = await postSerper<{ places?: SerperPlaceItem[] }>(
+            "/places",
+            { q: query.term, gl, hl, location },
+          );
+          callsMade++;
+          if (Array.isArray(placesPayload.places)) {
+            localPackEntries = placesPayload.places
+              .slice(0, 3)
+              .map((p, idx) => ({ ...mapSerperPlace(p, idx + 1), rank: idx + 1 }));
+          }
+        } catch {
+          // Keep organic result even if /places is unavailable
+        }
+      }
+
       return {
         organicEntries,
         localPackEntries,

@@ -16,12 +16,14 @@ import { RankBadge } from "./RankBadge";
 interface LookupClientProps {
   defaultLocation: string;
   defaultCountry: string;
+  activeProvider: "dataforseo" | "serper" | "demo";
   providerLabel: string;
 }
 
 export function LookupClient({
   defaultLocation,
   defaultCountry,
+  activeProvider,
   providerLabel,
 }: LookupClientProps) {
   const router = useRouter();
@@ -45,7 +47,7 @@ export function LookupClient({
     setResult(null);
 
     const terms = termsText
-      .split(/\r?\n/)
+      .split(/[,\r\n]+/)
       .map((l) => l.trim())
       .filter(Boolean);
 
@@ -105,6 +107,15 @@ export function LookupClient({
           Using <strong>{providerLabel}</strong>.
         </p>
       </div>
+
+      {activeProvider === "demo" && (
+        <div className="px-4 py-3 rounded-xl bg-[var(--warning-soft)] border border-[rgba(229,180,73,0.35)] text-xs text-[var(--warning)]">
+          <strong>Demo Mode active — not live Google results.</strong> Add{" "}
+          <code>SERPER_API_KEY</code> or DataForSEO credentials in{" "}
+          <code>seo-tracker/.env.local</code> and restart the server to query
+          real Google SERPs.
+        </div>
+      )}
 
       <form onSubmit={handleRunLookup} className="panel p-5 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">

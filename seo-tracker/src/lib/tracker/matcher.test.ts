@@ -19,6 +19,10 @@ assert.equal(normalizeDomain(""), "");
 assert.equal(normalizeBusinessName("Optimal Health & Wellness Ltd."), "optimal health and wellness");
 assert.equal(normalizeBusinessName("Inspire Fitness, Inc."), "inspire fitness");
 assert.equal(normalizeBusinessName("Café Santé Limited"), "cafe sante");
+assert.equal(
+  normalizeBusinessName("Niamh's Restaurant & Delicatessen"),
+  normalizeBusinessName("Niamhs Restaurant & Delicatessen"),
+);
 
 // Organic matching: skips ads, matches root and subdomain, picks highest rank
 const organicEntries: OrganicEntry[] = [

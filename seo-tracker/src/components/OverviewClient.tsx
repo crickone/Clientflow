@@ -68,7 +68,7 @@ export function OverviewClient({
     setBanner(null);
     try {
       const initialKeywords = keywordsText
-        .split(/\r?\n/)
+        .split(/[,\r\n]+/)
         .map((line) => line.trim())
         .filter(Boolean);
 
@@ -560,7 +560,7 @@ export function OverviewClient({
 
               <div>
                 <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  Initial Keywords (one per line, optional)
+                  Initial Keywords (one per line or comma-separated, optional)
                 </label>
                 <textarea
                   rows={4}

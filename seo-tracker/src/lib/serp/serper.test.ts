@@ -100,6 +100,49 @@ async function run() {
   assert.equal(maps.mapsEntries.length, 1);
   assert.equal(maps.costUsd, 0.001);
 
+  // Fallback to /places when /search omits embedded places[]
+  let placesCalled = false;
+  const fallbackProvider = createSerperProvider({
+    apiKey: "test-key",
+    unitCostUsd: 0.001,
+    fetchImpl: async (input) => {
+      const u = String(input);
+      if (u.endsWith("/search")) {
+        return new Response(
+          JSON.stringify({
+            organic: [{ position: 1, title: "Site", link: "https://site.ie" }],
+          }),
+          { status: 200 },
+        );
+      }
+      if (u.endsWith("/places")) {
+        placesCalled = true;
+        return new Response(
+          JSON.stringify({
+            places: [
+              { position: 1, title: "Bodega 1830", website: "https://bodega1830.com" },
+              { position: 2, title: "Habibi", website: "https://habibiclonmel.ie" },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+  const fbRes = await fallbackProvider.fetchOrganic({
+    term: "restaurant clonmel",
+    location: "Clonmel",
+    countryCode: "IE",
+    languageCode: "en",
+    device: "desktop",
+    organicDepth: 10,
+  });
+  assert.equal(placesCalled, true, "falls back to /places when /search omits places");
+  assert.equal(fbRes.localPackEntries.length, 2);
+  assert.equal(fbRes.localPackEntries[0].title, "Bodega 1830");
+  assert.equal(fbRes.costUsd, 0.002);
+
   const badAuth = createSerperProvider({
     apiKey: "bad",
     fetchImpl: async () => new Response("unauthorized", { status: 401 }),
