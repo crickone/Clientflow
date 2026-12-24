@@ -35,6 +35,12 @@ interface SerperPlaceItem {
 interface SerperSearchResponse {
   organic?: SerperOrganicItem[];
   places?: SerperPlaceItem[];
+  relatedSearches?: Array<{ query?: string }>;
+  peopleAlsoAsk?: Array<{ question?: string }>;
+}
+
+interface SerperAutocompleteResponse {
+  suggestions?: Array<{ value?: string }>;
 }
 
 export interface SerperOptions {
@@ -134,6 +140,8 @@ export function createSerperProvider(opts: SerperOptions = {}): SerpProvider {
 
       const organicEntries: OrganicEntry[] = [];
       let localPackEntries: MapsEntry[] = [];
+      let relatedSearches: string[] = [];
+      let peopleAlsoAsk: string[] = [];
       let callsMade = 0;
 
       for (let page = 1; page <= totalPages; page++) {
@@ -147,10 +155,22 @@ export function createSerperProvider(opts: SerperOptions = {}): SerpProvider {
         });
         callsMade++;
 
-        if (page === 1 && Array.isArray(payload.places)) {
-          localPackEntries = payload.places.map((p, idx) =>
-            mapSerperPlace(p, idx + 1),
-          );
+        if (page === 1) {
+          if (Array.isArray(payload.places)) {
+            localPackEntries = payload.places.map((p, idx) =>
+              mapSerperPlace(p, idx + 1),
+            );
+          }
+          if (Array.isArray(payload.relatedSearches)) {
+            relatedSearches = payload.relatedSearches
+              .map((r) => r.query?.trim() || "")
+              .filter(Boolean);
+          }
+          if (Array.isArray(payload.peopleAlsoAsk)) {
+            peopleAlsoAsk = payload.peopleAlsoAsk
+              .map((q) => q.question?.trim() || "")
+              .filter(Boolean);
+          }
         }
 
         const pageOrganic = Array.isArray(payload.organic) ? payload.organic : [];
@@ -194,8 +214,35 @@ export function createSerperProvider(opts: SerperOptions = {}): SerpProvider {
       return {
         organicEntries,
         localPackEntries,
+        relatedSearches,
+        peopleAlsoAsk,
         costUsd: Number((callsMade * unitCostUsd).toFixed(6)),
         provider: "serper",
+      };
+    },
+
+    async fetchAutocomplete(query: {
+      term: string;
+      countryCode: string;
+      languageCode: string;
+    }) {
+      const payload = await postSerper<SerperAutocompleteResponse>(
+        "/autocomplete",
+        {
+          q: query.term,
+          gl: query.countryCode.trim().toLowerCase(),
+          hl: query.languageCode.trim().toLowerCase(),
+        },
+      );
+      const suggestions = Array.isArray(payload.suggestions)
+        ? payload.suggestions
+            .map((s) => s.value?.trim() || "")
+            .filter(Boolean)
+        : [];
+      return {
+        suggestions,
+        costUsd: Number(unitCostUsd.toFixed(6)),
+        provider: "serper" as const,
       };
     },
 

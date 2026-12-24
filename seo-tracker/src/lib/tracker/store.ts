@@ -220,14 +220,21 @@ export function getMonthToDateSpendUsd(
   const monthStart = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0),
   ).toISOString();
-  const row = db
+  const checkRow = db
     .prepare(
       `SELECT COALESCE(SUM(estimated_cost_usd), 0) AS total
        FROM check_runs
        WHERE started_at >= ?`,
     )
     .get(monthStart) as { total: number };
-  return Number(row.total ?? 0);
+  const researchRow = db
+    .prepare(
+      `SELECT COALESCE(SUM(estimated_cost_usd), 0) AS total
+       FROM research_sessions
+       WHERE created_at >= ?`,
+    )
+    .get(monthStart) as { total: number };
+  return Number(((checkRow.total ?? 0) + (researchRow.total ?? 0)).toFixed(6));
 }
 
 export function listBusinesses(db: Database.Database): BusinessRecord[] {

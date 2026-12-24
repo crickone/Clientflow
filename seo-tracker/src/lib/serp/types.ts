@@ -44,9 +44,29 @@ export interface MapsEntry {
 export interface OrganicSerpResult {
   organicEntries: OrganicEntry[];
   localPackEntries: MapsEntry[];
+  relatedSearches?: string[];
+  peopleAlsoAsk?: string[];
   costUsd: number;
   provider: ProviderId;
   rawTotalResults?: number;
+}
+
+export interface AutocompleteResult {
+  suggestions: string[];
+  costUsd: number;
+  provider: ProviderId;
+}
+
+export interface KeywordVolumeEntry {
+  term: string;
+  monthlyVolume: number | null;
+  cpcUsd: number | null;
+  competition: number | null;
+}
+
+export interface KeywordVolumeBatchResult {
+  entries: KeywordVolumeEntry[];
+  costUsd: number;
 }
 
 export interface MapsSerpResult {
@@ -86,5 +106,10 @@ export interface SerpProvider {
   isConfigured(): boolean;
   fetchOrganic(query: SerpQuery): Promise<OrganicSerpResult>;
   fetchMaps(query: SerpQuery): Promise<MapsSerpResult>;
+  fetchAutocomplete?(query: {
+    term: string;
+    countryCode: string;
+    languageCode: string;
+  }): Promise<AutocompleteResult>;
   testConnection(): Promise<{ ok: boolean; message: string }>;
 }

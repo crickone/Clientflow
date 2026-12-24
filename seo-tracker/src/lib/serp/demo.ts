@@ -218,12 +218,50 @@ export function createDemoProvider(opts: DemoProviderOptions = {}): SerpProvider
       const mapsRes = await this.fetchMaps(query);
       const localPackEntries = mapsRes.mapsEntries.slice(0, 3);
 
+      const cleanTerm = query.term.trim();
+      const relatedSearches = [
+        `best ${cleanTerm}`,
+        `${cleanTerm} open now`,
+        `${cleanTerm} prices`,
+        `${cleanTerm} reviews`,
+      ];
+      const peopleAlsoAsk = [
+        `What is the best ${cleanTerm}?`,
+        `How much does ${cleanTerm} cost?`,
+        `Where can I book ${cleanTerm}?`,
+      ];
+
       return {
         organicEntries,
         localPackEntries,
+        relatedSearches,
+        peopleAlsoAsk,
         costUsd: 0,
         provider: "demo",
         rawTotalResults: 48200,
+      };
+    },
+
+    async fetchAutocomplete(query: {
+      term: string;
+      countryCode: string;
+      languageCode: string;
+    }) {
+      const base = query.term.trim();
+      const suggestions = [
+        base,
+        `${base} open now`,
+        `best ${base}`,
+        `${base} menu`,
+        `${base} prices`,
+        `${base} near me`,
+        `${base} reviews`,
+        `harbour ${base}`,
+      ];
+      return {
+        suggestions,
+        costUsd: 0,
+        provider: "demo" as const,
       };
     },
 

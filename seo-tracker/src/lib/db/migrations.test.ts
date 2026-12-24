@@ -20,6 +20,9 @@ const expectedTables = [
   "competitors",
   "keywords",
   "rank_history",
+  "research_clusters",
+  "research_keywords",
+  "research_sessions",
   "scheduler_locks",
   "schema_migrations",
   "serp_snapshots",
@@ -35,7 +38,7 @@ const migrationCount = (
     c: number;
   }
 ).c;
-assert.equal(migrationCount, 1, "migrations should run once idempotently");
+assert.equal(migrationCount, 2, "migrations should run once idempotently");
 
 // Default settings seeded
 const settings = db

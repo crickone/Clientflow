@@ -6,6 +6,7 @@ import {
   Activity,
   Building2,
   LayoutDashboard,
+  Lightbulb,
   LogOut,
   Menu,
   Search,
@@ -43,6 +44,7 @@ export function AppShell({
   const navItems = [
     { href: "/", label: "Overview", icon: LayoutDashboard },
     { href: "/lookup", label: "Quick Lookup", icon: Search },
+    { href: "/research", label: "Keyword Research", icon: Lightbulb },
     { href: "/settings", label: "Settings", icon: Settings },
   ];
 

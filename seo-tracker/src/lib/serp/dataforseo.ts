@@ -1,7 +1,10 @@
 import { normalizeDomain } from "@/lib/tracker/matcher";
-import { formatDataForSeoLocation } from "./locations";
+import { countryNameFromCode, formatDataForSeoLocation } from "./locations";
 import {
   SerpProviderError,
+  type AutocompleteResult,
+  type KeywordVolumeBatchResult,
+  type KeywordVolumeEntry,
   type MapsEntry,
   type MapsSerpResult,
   type OrganicEntry,
@@ -210,6 +213,8 @@ export function createDataForSeoProvider(
 
       const organicEntries: OrganicEntry[] = [];
       const localPackEntries: MapsEntry[] = [];
+      const relatedSearches: string[] = [];
+      const peopleAlsoAsk: string[] = [];
 
       for (const item of items) {
         const type = asString(item.type);
@@ -244,6 +249,16 @@ export function createDataForSeoProvider(
               parseLocalItem(item, localPackEntries.length + 1),
             );
           }
+        } else if (type === "people_also_ask" && Array.isArray(item.items)) {
+          for (const sub of item.items as Array<Record<string, unknown>>) {
+            const q = asString(sub.title);
+            if (q) peopleAlsoAsk.push(q);
+          }
+        } else if (type === "related_searches" && Array.isArray(item.items)) {
+          for (const sub of item.items as Array<unknown>) {
+            const q = typeof sub === "string" ? sub.trim() : "";
+            if (q) relatedSearches.push(q);
+          }
         }
       }
 
@@ -255,9 +270,35 @@ export function createDataForSeoProvider(
       return {
         organicEntries,
         localPackEntries: cleanedLocalPack,
+        relatedSearches,
+        peopleAlsoAsk,
         costUsd: Number(task?.cost ?? data.cost ?? 0),
         provider: "dataforseo",
         rawTotalResults: asNumber(result?.se_results_count) ?? undefined,
+      };
+    },
+
+    async fetchAutocomplete(query: {
+      term: string;
+      countryCode: string;
+      languageCode: string;
+    }): Promise<AutocompleteResult> {
+      const data = await postJson("/serp/google/autocomplete/live/advanced", [
+        {
+          keyword: query.term,
+          location_name: countryNameFromCode(query.countryCode),
+          language_code: query.languageCode.toLowerCase(),
+        },
+      ]);
+      const task = data.tasks?.[0];
+      const items = task?.result?.[0]?.items ?? [];
+      const suggestions = items
+        .map((i) => asString(i.suggestion) || asString(i.title) || "")
+        .filter(Boolean);
+      return {
+        suggestions,
+        costUsd: Number(task?.cost ?? data.cost ?? 0),
+        provider: "dataforseo",
       };
     },
 
@@ -336,5 +377,106 @@ export function createDataForSeoProvider(
         };
       }
     },
+  };
+}
+
+export async function fetchDataForSeoSearchVolumes(
+  keywords: string[],
+  opts: {
+    countryCode: string;
+    languageCode: string;
+    login?: string;
+    password?: string;
+    fetchImpl?: typeof fetch;
+  },
+): Promise<KeywordVolumeBatchResult> {
+  const login = (opts.login ?? process.env.DATAFORSEO_LOGIN ?? "").trim();
+  const password = (opts.password ?? process.env.DATAFORSEO_PASSWORD ?? "").trim();
+  if (!login || !password) {
+    throw new SerpProviderError("DataForSEO credentials not configured.", {
+      code: "UNCONFIGURED",
+      retryable: false,
+    });
+  }
+
+  const uniqueKeywords = Array.from(
+    new Set(keywords.map((k) => k.trim()).filter(Boolean)),
+  ).slice(0, 700);
+  if (uniqueKeywords.length === 0) {
+    return { entries: [], costUsd: 0 };
+  }
+
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const encoded = Buffer.from(`${login}:${password}`).toString("base64");
+  const response = await fetchImpl(
+    `${BASE_URL}/keywords_data/google_ads/search_volume/live`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${encoded}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify([
+        {
+          keywords: uniqueKeywords,
+          location_name: countryNameFromCode(opts.countryCode),
+          language_code: opts.languageCode.toLowerCase(),
+        },
+      ]),
+    },
+  );
+
+  if (!response.ok) {
+    throw new SerpProviderError(
+      `DataForSEO Search Volume HTTP ${response.status} error.`,
+      { code: "UPSTREAM_ERROR", retryable: response.status >= 500 },
+    );
+  }
+
+  const data = (await response.json()) as {
+    cost?: number;
+    tasks?: Array<{
+      status_code?: number;
+      status_message?: string;
+      cost?: number;
+      result?: Array<{
+        keyword?: string;
+        search_volume?: number | null;
+        cpc?: number | null;
+        competition_index?: number | null;
+        competition?: string | number | null;
+      }>;
+    }>;
+  };
+
+  const task = data.tasks?.[0];
+  if (!task || task.status_code !== 20000) {
+    throw new SerpProviderError(
+      `DataForSEO Search Volume error: ${task?.status_message || "Unknown"}`,
+      { code: "UPSTREAM_ERROR", retryable: false },
+    );
+  }
+
+  const entries: KeywordVolumeEntry[] = (task.result ?? [])
+    .filter((r) => typeof r.keyword === "string" && r.keyword.trim())
+    .map((r) => {
+      let comp: number | null = null;
+      if (typeof r.competition_index === "number") {
+        comp = Number((r.competition_index / 100).toFixed(2));
+      } else if (typeof r.competition === "number") {
+        comp = Number(r.competition.toFixed(2));
+      }
+      return {
+        term: r.keyword!.trim(),
+        monthlyVolume:
+          typeof r.search_volume === "number" ? r.search_volume : null,
+        cpcUsd: typeof r.cpc === "number" ? Number(r.cpc.toFixed(2)) : null,
+        competition: comp,
+      };
+    });
+
+  return {
+    entries,
+    costUsd: Number(task.cost ?? data.cost ?? 0),
   };
 }

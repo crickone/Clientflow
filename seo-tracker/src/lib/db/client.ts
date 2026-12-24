@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { runMigrations } from "./migrations";
+import { LATEST_MIGRATION_VERSION, runMigrations } from "./migrations";
 
 export function openDatabase(dbPath?: string): Database.Database {
   const resolved =
@@ -25,6 +25,7 @@ export function openDatabase(dbPath?: string): Database.Database {
 const globalForDb = globalThis as unknown as {
   __seoTrackerDb?: Database.Database;
   __seoTrackerDbPath?: string;
+  __seoTrackerMigrationVersion?: number;
 };
 
 export function getDb(): Database.Database {
@@ -36,6 +37,10 @@ export function getDb(): Database.Database {
     globalForDb.__seoTrackerDb &&
     globalForDb.__seoTrackerDbPath === targetPath
   ) {
+    if (globalForDb.__seoTrackerMigrationVersion !== LATEST_MIGRATION_VERSION) {
+      runMigrations(globalForDb.__seoTrackerDb);
+      globalForDb.__seoTrackerMigrationVersion = LATEST_MIGRATION_VERSION;
+    }
     return globalForDb.__seoTrackerDb;
   }
 
@@ -50,5 +55,6 @@ export function getDb(): Database.Database {
   const db = openDatabase(targetPath);
   globalForDb.__seoTrackerDb = db;
   globalForDb.__seoTrackerDbPath = targetPath;
+  globalForDb.__seoTrackerMigrationVersion = LATEST_MIGRATION_VERSION;
   return db;
 }

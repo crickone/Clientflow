@@ -189,7 +189,89 @@ const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 2,
+    name: "keyword_research_page_planner",
+    sql: `
+      CREATE TABLE IF NOT EXISTS research_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        business_id INTEGER REFERENCES businesses(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        seeds_json TEXT NOT NULL DEFAULT '[]',
+        location TEXT NOT NULL,
+        country_code TEXT NOT NULL DEFAULT 'IE',
+        language_code TEXT NOT NULL DEFAULT 'en',
+        provider TEXT NOT NULL CHECK (provider IN ('dataforseo', 'serper', 'demo')),
+        volume_source TEXT NOT NULL DEFAULT 'autocomplete_signal'
+          CHECK (volume_source IN ('dataforseo', 'autocomplete_signal')),
+        estimated_cost_usd REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL CHECK (status IN ('running', 'completed', 'failed')),
+        error_message TEXT,
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_research_sessions_created
+        ON research_sessions(created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS research_clusters (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id INTEGER NOT NULL REFERENCES research_sessions(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        primary_keyword TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        intent TEXT NOT NULL,
+        keyword_count INTEGER NOT NULL DEFAULT 1,
+        demand_score INTEGER NOT NULL DEFAULT 0,
+        total_monthly_volume INTEGER,
+        difficulty_score INTEGER NOT NULL DEFAULT 50,
+        opportunity_score INTEGER NOT NULL DEFAULT 50,
+        weak_serp_signals_json TEXT NOT NULL DEFAULT '[]',
+        top_competitors_json TEXT NOT NULL DEFAULT '[]',
+        paa_questions_json TEXT NOT NULL DEFAULT '[]',
+        business_current_rank INTEGER,
+        business_ranking_url TEXT,
+        gap_status TEXT NOT NULL DEFAULT 'unlinked'
+          CHECK (gap_status IN ('content_gap', 'page_2_plus', 'top_10', 'top_3', 'unlinked')),
+        blueprint_json TEXT NOT NULL DEFAULT '{}',
+        build_status TEXT NOT NULL DEFAULT 'planned'
+          CHECK (build_status IN ('planned', 'in_progress', 'published')),
+        published_url TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_research_clusters_session
+        ON research_clusters(session_id, opportunity_score DESC);
+
+      CREATE TABLE IF NOT EXISTS research_keywords (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id INTEGER NOT NULL REFERENCES research_sessions(id) ON DELETE CASCADE,
+        cluster_id INTEGER REFERENCES research_clusters(id) ON DELETE SET NULL,
+        term TEXT NOT NULL,
+        normalized_term TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('seed', 'autocomplete', 'related', 'paa')),
+        intent TEXT NOT NULL CHECK (intent IN ('local_commercial', 'transactional', 'informational', 'branded_rival')),
+        is_branded_rival INTEGER NOT NULL DEFAULT 0,
+        autocomplete_hits INTEGER NOT NULL DEFAULT 0,
+        best_autocomplete_pos INTEGER,
+        demand_score INTEGER NOT NULL DEFAULT 0,
+        monthly_volume INTEGER,
+        cpc_usd REAL,
+        competition REAL,
+        opportunity_score INTEGER NOT NULL DEFAULT 0,
+        tracked_keyword_id INTEGER REFERENCES keywords(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(session_id, normalized_term)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_research_keywords_session
+        ON research_keywords(session_id, is_branded_rival, demand_score DESC);
+    `,
+  },
 ];
+
+export const LATEST_MIGRATION_VERSION = 2;
 
 export function runMigrations(db: Database.Database): void {
   db.exec(`
