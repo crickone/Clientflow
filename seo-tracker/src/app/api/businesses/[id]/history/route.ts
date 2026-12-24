@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/client";
-import { getBusinessTrendSeries } from "@/lib/tracker/analytics";
+import {
+  getBusinessTrendSeries,
+  getKeywordCheckLog,
+} from "@/lib/tracker/analytics";
 import { getBusiness } from "@/lib/tracker/store";
 
 export const dynamic = "force-dynamic";
@@ -29,5 +32,6 @@ export async function GET(
 
   return NextResponse.json({
     series: getBusinessTrendSeries(db, businessId, keywordId),
+    log: keywordId ? getKeywordCheckLog(db, businessId, keywordId) : [],
   });
 }

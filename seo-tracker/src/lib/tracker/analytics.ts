@@ -13,6 +13,24 @@ import {
   type ScheduleCadence,
 } from "./store";
 
+export interface RankHistorySample {
+  checkedAt: string;
+  rank: number | null;
+}
+
+export interface KeywordCheckLogEntry {
+  id: number;
+  checkedAt: string;
+  organicRank: number | null;
+  organicUrl: string | null;
+  localPackRank: number | null;
+  mapsRank: number | null;
+  mapsRating: number | null;
+  mapsReviewCount: number | null;
+  organicSnapshotId: number | null;
+  mapsSnapshotId: number | null;
+}
+
 export interface KeywordRankingView {
   keywordId: number;
   term: string;
@@ -21,20 +39,29 @@ export interface KeywordRankingView {
   device: DeviceType;
   tags: string[];
   isActive: boolean;
+  checkCount: number;
   organicRank: number | null;
   previousOrganicRank: number | null;
+  firstOrganicRank: number | null;
+  bestOrganicRank: number | null;
   organicDelta: number | null;
   organicUrl: string | null;
   organicSnapshotId: number | null;
   organicChecked: boolean;
+  hasPreviousOrganicCheck: boolean;
+  organicHistory: RankHistorySample[];
   localPackRank: number | null;
   mapsRank: number | null;
   previousMapsRank: number | null;
+  firstMapsRank: number | null;
+  bestMapsRank: number | null;
   mapsDelta: number | null;
   mapsRating: number | null;
   mapsReviewCount: number | null;
   mapsSnapshotId: number | null;
   mapsChecked: boolean;
+  hasPreviousMapsCheck: boolean;
+  mapsHistory: RankHistorySample[];
   lastCheckedAt: string | null;
 }
 
@@ -139,26 +166,50 @@ function extractLatestAndPrevious(rowsDesc: RawHistoryRow[]) {
 
   const curOrg = validOrg[0] ?? null;
   const prevOrg = validOrg[1] ?? null;
+  const firstOrg = validOrg[validOrg.length - 1] ?? null;
   const curMaps = validMaps[0] ?? null;
   const prevMaps = validMaps[1] ?? null;
+  const firstMaps = validMaps[validMaps.length - 1] ?? null;
+
+  const orgNumeric = validOrg
+    .map((r) => r.organic_rank)
+    .filter((v): v is number => v !== null);
+  const mapsNumeric = validMaps
+    .map((r) => r.maps_rank)
+    .filter((v): v is number => v !== null);
 
   const latestCheckedAt = rowsDesc[0]?.checked_at ?? null;
 
   return {
+    checkCount: rowsDesc.length,
     organicRank: curOrg?.organic_rank ?? null,
     previousOrganicRank: prevOrg?.organic_rank ?? null,
+    firstOrganicRank: firstOrg?.organic_rank ?? null,
+    bestOrganicRank: orgNumeric.length > 0 ? Math.min(...orgNumeric) : null,
     organicDelta: computeDelta(curOrg?.organic_rank ?? null, prevOrg?.organic_rank ?? null),
     organicUrl: curOrg?.organic_url ?? null,
     organicSnapshotId: curOrg?.organic_snapshot_id ?? null,
     organicChecked: curOrg !== null,
+    hasPreviousOrganicCheck: prevOrg !== null,
+    organicHistory: [...validOrg]
+      .reverse()
+      .slice(-14)
+      .map((r) => ({ checkedAt: r.checked_at, rank: r.organic_rank })),
     localPackRank: curOrg?.local_pack_rank ?? null,
     mapsRank: curMaps?.maps_rank ?? null,
     previousMapsRank: prevMaps?.maps_rank ?? null,
+    firstMapsRank: firstMaps?.maps_rank ?? null,
+    bestMapsRank: mapsNumeric.length > 0 ? Math.min(...mapsNumeric) : null,
     mapsDelta: computeDelta(curMaps?.maps_rank ?? null, prevMaps?.maps_rank ?? null),
     mapsRating: curMaps?.maps_rating ?? curOrg?.maps_rating ?? null,
     mapsReviewCount: curMaps?.maps_review_count ?? curOrg?.maps_review_count ?? null,
     mapsSnapshotId: curMaps?.maps_snapshot_id ?? null,
     mapsChecked: curMaps !== null,
+    hasPreviousMapsCheck: prevMaps !== null,
+    mapsHistory: [...validMaps]
+      .reverse()
+      .slice(-14)
+      .map((r) => ({ checkedAt: r.checked_at, rank: r.maps_rank })),
     lastCheckedAt: latestCheckedAt,
   };
 }
@@ -310,13 +361,14 @@ export function getBusinessTrendSeries(
   const rows = keywordId
     ? (db
         .prepare(
-          `SELECT keyword_id, organic_snapshot_id, maps_snapshot_id,
+          `SELECT check_run_id, keyword_id, organic_snapshot_id, maps_snapshot_id,
                   organic_rank, local_pack_rank, maps_rank, checked_at
            FROM rank_history
            WHERE business_id = ? AND subject_type = 'self' AND keyword_id = ?
            ORDER BY checked_at ASC, id ASC`,
         )
         .all(businessId, keywordId) as Array<{
+        check_run_id: number;
         keyword_id: number;
         organic_snapshot_id: number | null;
         maps_snapshot_id: number | null;
@@ -327,13 +379,14 @@ export function getBusinessTrendSeries(
       }>)
     : (db
         .prepare(
-          `SELECT keyword_id, organic_snapshot_id, maps_snapshot_id,
+          `SELECT check_run_id, keyword_id, organic_snapshot_id, maps_snapshot_id,
                   organic_rank, local_pack_rank, maps_rank, checked_at
            FROM rank_history
            WHERE business_id = ? AND subject_type = 'self'
            ORDER BY checked_at ASC, id ASC`,
         )
         .all(businessId) as Array<{
+        check_run_id: number;
         keyword_id: number;
         organic_snapshot_id: number | null;
         maps_snapshot_id: number | null;
@@ -343,30 +396,48 @@ export function getBusinessTrendSeries(
         checked_at: string;
       }>);
 
-  // Group by UTC date (YYYY-MM-DD), keeping the latest observation per keyword on each day
-  const byDay = new Map<
+  const distinctDays = new Set(rows.map((r) => r.checked_at.slice(0, 10)));
+  const distinctRuns = new Set(rows.map((r) => r.check_run_id));
+  const useRunBuckets = distinctDays.size === 1 && distinctRuns.size > 1;
+
+  // Group by UTC date (YYYY-MM-DD) across multi-day spans, or by check_run_id
+  // (labeled YYYY-MM-DD HH:MM) when multiple runs happened on the same day so
+  // Day-1 users immediately see movement between checks instead of one dot.
+  const byBucket = new Map<
     string,
-    Map<
-      number,
-      {
-        organicRank: number | null;
-        mapsRank: number | null;
-        localPackRank: number | null;
-        organicChecked: boolean;
-        mapsChecked: boolean;
-      }
-    >
+    {
+      label: string;
+      sortKey: string;
+      kwMap: Map<
+        number,
+        {
+          organicRank: number | null;
+          mapsRank: number | null;
+          localPackRank: number | null;
+          organicChecked: boolean;
+          mapsChecked: boolean;
+        }
+      >;
+    }
   >();
 
   for (const r of rows) {
-    const day = r.checked_at.slice(0, 10);
-    let dayMap = byDay.get(day);
-    if (!dayMap) {
-      dayMap = new Map();
-      byDay.set(day, dayMap);
+    const bucketKey = useRunBuckets
+      ? `run:${r.check_run_id}`
+      : r.checked_at.slice(0, 10);
+    let bucket = byBucket.get(bucketKey);
+    if (!bucket) {
+      bucket = {
+        label: useRunBuckets
+          ? `${r.checked_at.slice(0, 10)} ${r.checked_at.slice(11, 16)}`
+          : r.checked_at.slice(0, 10),
+        sortKey: r.checked_at,
+        kwMap: new Map(),
+      };
+      byBucket.set(bucketKey, bucket);
     }
-    const prev = dayMap.get(r.keyword_id);
-    dayMap.set(r.keyword_id, {
+    const prev = bucket.kwMap.get(r.keyword_id);
+    bucket.kwMap.set(r.keyword_id, {
       organicRank:
         r.organic_snapshot_id !== null
           ? r.organic_rank
@@ -383,9 +454,9 @@ export function getBusinessTrendSeries(
     });
   }
 
-  return Array.from(byDay.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, kwMap]) => {
+  return Array.from(byBucket.values())
+    .sort((a, b) => a.sortKey.localeCompare(b.sortKey))
+    .map(({ label: date, kwMap }) => {
       const items = Array.from(kwMap.values());
       const orgRanks = items
         .map((i) => i.organicRank)
@@ -420,6 +491,49 @@ export function getBusinessTrendSeries(
 
       return point;
     });
+}
+
+export function getKeywordCheckLog(
+  db: Database.Database,
+  businessId: number,
+  keywordId: number,
+  limit: number = 50,
+): KeywordCheckLogEntry[] {
+  const rows = db
+    .prepare(
+      `SELECT id, checked_at, organic_rank, organic_url, local_pack_rank,
+              maps_rank, maps_rating, maps_review_count,
+              organic_snapshot_id, maps_snapshot_id
+       FROM rank_history
+       WHERE business_id = ? AND subject_type = 'self' AND keyword_id = ?
+       ORDER BY checked_at DESC, id DESC
+       LIMIT ?`,
+    )
+    .all(businessId, keywordId, limit) as Array<{
+    id: number;
+    checked_at: string;
+    organic_rank: number | null;
+    organic_url: string | null;
+    local_pack_rank: number | null;
+    maps_rank: number | null;
+    maps_rating: number | null;
+    maps_review_count: number | null;
+    organic_snapshot_id: number | null;
+    maps_snapshot_id: number | null;
+  }>;
+
+  return rows.map((r) => ({
+    id: r.id,
+    checkedAt: r.checked_at,
+    organicRank: r.organic_rank,
+    organicUrl: r.organic_url,
+    localPackRank: r.local_pack_rank,
+    mapsRank: r.maps_rank,
+    mapsRating: r.maps_rating,
+    mapsReviewCount: r.maps_review_count,
+    organicSnapshotId: r.organic_snapshot_id,
+    mapsSnapshotId: r.maps_snapshot_id,
+  }));
 }
 
 export function getCompetitorMatrix(

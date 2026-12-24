@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import type {
   CompetitorMatrix,
+  KeywordCheckLogEntry,
   KeywordRankingView,
   TrendPoint,
 } from "@/lib/tracker/analytics";
@@ -38,7 +39,7 @@ import type {
   ScheduleCadence,
   ShareLinkRecord,
 } from "@/lib/tracker/store";
-import { DeltaBadge, RankBadge } from "./RankBadge";
+import { DeltaBadge, RankBadge, RankSparkline } from "./RankBadge";
 import { SerpInspectorDrawer } from "./SerpInspectorDrawer";
 import { TrendChart } from "./TrendChart";
 
@@ -110,6 +111,7 @@ export function BusinessDetailClient({
   const [trendMode, setTrendMode] = useState<"ranks" | "visibility">("ranks");
   const [trendKwId, setTrendKwId] = useState<string>("all");
   const [singleKwTrend, setSingleKwTrend] = useState<TrendPoint[] | null>(null);
+  const [singleKwLog, setSingleKwLog] = useState<KeywordCheckLogEntry[]>([]);
   const [loadingKwTrend, setLoadingKwTrend] = useState(false);
 
   const [compView, setCompView] = useState<"both" | "organic" | "maps">("both");
@@ -166,6 +168,9 @@ export function BusinessDetailClient({
     setCompMatrix(data.competitorMatrix);
     setRuns(data.runs);
     setShares(data.shareLinks);
+    if (trendKwId !== "all") {
+      void handleTrendKeywordChange(trendKwId);
+    }
     router.refresh();
   }
 
@@ -301,20 +306,28 @@ export function BusinessDetailClient({
     setTrendKwId(val);
     if (val === "all") {
       setSingleKwTrend(null);
+      setSingleKwLog([]);
       return;
     }
     setLoadingKwTrend(true);
     try {
       const res = await fetch(
         `/api/businesses/${business.id}/history?keywordId=${val}`,
+        { cache: "no-store" },
       );
       if (res.ok) {
         const data = await res.json();
         setSingleKwTrend(data.series ?? []);
+        setSingleKwLog(data.log ?? []);
       }
     } finally {
       setLoadingKwTrend(false);
     }
+  }
+
+  function openKeywordHistory(keywordId: number) {
+    setActiveTab("trends");
+    void handleTrendKeywordChange(String(keywordId));
   }
 
   async function handleSaveSchedule(e: React.FormEvent) {
@@ -755,6 +768,7 @@ export function BusinessDetailClient({
                       <th className="py-3 px-3 font-medium text-center">Organic</th>
                       <th className="py-3 px-3 font-medium text-center">Local 3-Pack</th>
                       <th className="py-3 px-3 font-medium text-center">Google Maps</th>
+                      <th className="py-3 px-3 font-medium text-center">Progress</th>
                       <th className="py-3 px-3 font-medium">Ranking URL</th>
                       <th className="py-3 px-3 font-medium">Audited</th>
                       <th className="py-3 px-5 font-medium text-right">Actions</th>
@@ -772,19 +786,9 @@ export function BusinessDetailClient({
                           <td className="py-4 px-5">
                             <button
                               type="button"
-                              disabled={!snapId}
-                              onClick={() =>
-                                snapId &&
-                                setInspector({
-                                  open: true,
-                                  keywordId: kw.keywordId,
-                                  keywordTerm: kw.term,
-                                  snapshotId: snapId,
-                                })
-                              }
-                              className={`text-left group ${
-                                snapId ? "cursor-pointer" : "cursor-default"
-                              }`}
+                              onClick={() => openKeywordHistory(kw.keywordId)}
+                              className="text-left group cursor-pointer"
+                              title="View keyword ranking history"
                             >
                               <div className="font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-ink)]">
                                 {kw.term}
@@ -811,7 +815,12 @@ export function BusinessDetailClient({
                                 checked={kw.organicChecked}
                                 size="sm"
                               />
-                              <DeltaBadge delta={kw.organicDelta} />
+                              <DeltaBadge
+                                delta={kw.organicDelta}
+                                current={kw.organicRank}
+                                previous={kw.previousOrganicRank}
+                                hasPreviousCheck={kw.hasPreviousOrganicCheck}
+                              />
                             </div>
                           </td>
                           <td className="py-4 px-3 text-center">
@@ -829,10 +838,37 @@ export function BusinessDetailClient({
                                 checked={kw.mapsChecked}
                                 size="sm"
                               />
-                              <DeltaBadge delta={kw.mapsDelta} />
+                              <DeltaBadge
+                                delta={kw.mapsDelta}
+                                current={kw.mapsRank}
+                                previous={kw.previousMapsRank}
+                                hasPreviousCheck={kw.hasPreviousMapsCheck}
+                              />
                             </div>
                           </td>
-                          <td className="py-4 px-3 font-mono text-xs max-w-[240px]">
+                          <td className="py-4 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => openKeywordHistory(kw.keywordId)}
+                              className="inline-flex flex-col items-center gap-1 group cursor-pointer"
+                              title="Inspect full rank history for this keyword"
+                            >
+                              <RankSparkline
+                                organic={kw.organicHistory}
+                                maps={kw.mapsHistory}
+                              />
+                              <span className="font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--text-tertiary)] group-hover:text-[var(--accent-ink)] tabular-nums">
+                                {kw.checkCount}{" "}
+                                {kw.checkCount === 1 ? "CHECK" : "CHECKS"}
+                                {kw.bestOrganicRank !== null
+                                  ? ` / BEST #${kw.bestOrganicRank}`
+                                  : kw.bestMapsRank !== null
+                                    ? ` / MAPS #${kw.bestMapsRank}`
+                                    : ""}
+                              </span>
+                            </button>
+                          </td>
+                          <td className="py-4 px-3 font-mono text-xs max-w-[220px]">
                             {kw.organicUrl ? (
                               <a
                                 href={kw.organicUrl}
@@ -854,6 +890,15 @@ export function BusinessDetailClient({
                           </td>
                           <td className="py-4 px-5 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openKeywordHistory(kw.keywordId)}
+                                className="btn-secondary !py-1.5 !px-3 !text-xs"
+                                title="View ranking history over time"
+                              >
+                                <TrendingUp className="w-3.5 h-3.5" />
+                                History
+                              </button>
                               {snapId && (
                                 <button
                                   type="button"
@@ -907,72 +952,422 @@ export function BusinessDetailClient({
       )}
 
       {/* TAB 2: TRENDS */}
-      {activeTab === "trends" && (
-        <div className="panel p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[var(--hairline)] pb-4">
-            <div>
-              <div className="spec-label">HISTORICAL TELEMETRY</div>
-              <h2 className="text-lg font-semibold tracking-tight mt-0.5">
-                Ranking Trajectory
-              </h2>
+      {activeTab === "trends" && (() => {
+        const selectedKw =
+          trendKwId === "all"
+            ? null
+            : keywords.find((k) => String(k.keywordId) === trendKwId) ?? null;
+
+        return (
+          <div className="space-y-5">
+            {/* 01 / PER-KEYWORD PROGRESS SCOREBOARD */}
+            <div className="panel overflow-hidden">
+              <div className="px-5 py-4 border-b border-[var(--hairline)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <div className="spec-label">01 / KEYWORD PROGRESS SCOREBOARD</div>
+                  <h2 className="text-base font-semibold tracking-tight mt-0.5">
+                    Click any keyword to inspect its chart &amp; check-by-check log
+                  </h2>
+                </div>
+                <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--text-tertiary)]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-block w-2.5 h-0.5 bg-[var(--text-primary)]" />
+                    Organic
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-block w-2.5 h-0.5 bg-[var(--accent)]" />
+                    Google Maps
+                  </span>
+                  {trendKwId !== "all" && (
+                    <button
+                      type="button"
+                      onClick={() => void handleTrendKeywordChange("all")}
+                      className="btn-secondary !py-1 !px-2.5 !text-[10px]"
+                    >
+                      Show All Avg
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b-2 border-[var(--rule-hard)] bg-[var(--surface-2)] font-mono text-[11px] uppercase tracking-[0.07em] text-[var(--text-tertiary)]">
+                      <th className="py-3 px-5 font-medium">Keyword</th>
+                      <th className="py-3 px-3 font-medium text-center">Checks</th>
+                      <th className="py-3 px-3 font-medium text-center">First Check</th>
+                      <th className="py-3 px-3 font-medium text-center">Current</th>
+                      <th className="py-3 px-3 font-medium text-center">Best Ever</th>
+                      <th className="py-3 px-3 font-medium text-center">Last Change</th>
+                      <th className="py-3 px-5 font-medium text-right">Trajectory</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--hairline)] text-sm">
+                    {keywords.map((kw) => {
+                      const isSelected = String(kw.keywordId) === trendKwId;
+                      return (
+                        <tr
+                          key={kw.keywordId}
+                          onClick={() =>
+                            void handleTrendKeywordChange(String(kw.keywordId))
+                          }
+                          className={`cursor-pointer transition-colors ${
+                            isSelected
+                              ? "bg-[var(--accent-soft)] border-l-[3px] border-l-[var(--accent)]"
+                              : "hover:bg-[var(--surface-2)]"
+                          }`}
+                        >
+                          <td className="py-3.5 px-5">
+                            <div className="font-semibold text-[var(--text-primary)]">
+                              {kw.term}
+                            </div>
+                            <div className="font-mono text-[10px] uppercase text-[var(--text-tertiary)] mt-0.5">
+                              {kw.location} / {kw.device}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-3 text-center font-mono text-xs tabular-nums text-[var(--text-secondary)]">
+                            {kw.checkCount}
+                          </td>
+                          <td className="py-3.5 px-3 text-center">
+                            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                              <span>
+                                ORG{" "}
+                                {kw.firstOrganicRank !== null
+                                  ? `#${kw.firstOrganicRank}`
+                                  : "--"}
+                              </span>
+                              <span className="text-[var(--hairline-strong)]">/</span>
+                              <span>
+                                MAPS{" "}
+                                {kw.firstMapsRank !== null
+                                  ? `#${kw.firstMapsRank}`
+                                  : "--"}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-3 text-center">
+                            <div className="inline-flex items-center gap-1.5">
+                              <RankBadge
+                                rank={kw.organicRank}
+                                checked={kw.organicChecked}
+                                emptyLabel="ORG --"
+                                size="sm"
+                              />
+                              <RankBadge
+                                rank={kw.mapsRank}
+                                checked={kw.mapsChecked}
+                                emptyLabel="MAP --"
+                                size="sm"
+                              />
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-3 text-center font-mono text-[11px] tabular-nums">
+                            <span className="text-[var(--text-primary)] font-semibold">
+                              ORG{" "}
+                              {kw.bestOrganicRank !== null
+                                ? `#${kw.bestOrganicRank}`
+                                : "--"}
+                            </span>
+                            <span className="mx-1.5 text-[var(--hairline-strong)]">
+                              /
+                            </span>
+                            <span className="text-[var(--accent-ink)] font-semibold">
+                              MAPS{" "}
+                              {kw.bestMapsRank !== null
+                                ? `#${kw.bestMapsRank}`
+                                : "--"}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-3 text-center">
+                            <div className="inline-flex flex-col items-center gap-0.5">
+                              <div className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-tertiary)]">
+                                <span>ORG</span>
+                                <DeltaBadge
+                                  delta={kw.organicDelta}
+                                  current={kw.organicRank}
+                                  previous={kw.previousOrganicRank}
+                                  hasPreviousCheck={kw.hasPreviousOrganicCheck}
+                                />
+                              </div>
+                              <div className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-tertiary)]">
+                                <span>MAP</span>
+                                <DeltaBadge
+                                  delta={kw.mapsDelta}
+                                  current={kw.mapsRank}
+                                  previous={kw.previousMapsRank}
+                                  hasPreviousCheck={kw.hasPreviousMapsCheck}
+                                />
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-5 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              <RankSparkline
+                                organic={kw.organicHistory}
+                                maps={kw.mapsHistory}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <select
-                value={trendKwId}
-                onChange={(e) => handleTrendKeywordChange(e.target.value)}
-                className="input-field sm:w-64"
-              >
-                <option value="all">All keywords (portfolio average)</option>
-                {keywords.map((kw) => (
-                  <option key={kw.keywordId} value={String(kw.keywordId)}>
-                    {kw.term}
-                  </option>
-                ))}
-              </select>
-              {trendKwId === "all" && (
-                <div className="inline-flex border border-[var(--hairline-strong)]">
-                  <button
-                    type="button"
-                    onClick={() => setTrendMode("ranks")}
-                    className={`px-3.5 py-2 font-mono text-xs uppercase ${
-                      trendMode === "ranks"
-                        ? "bg-[var(--ink-fill)] text-[var(--ink-on-fill)] font-semibold"
-                        : "bg-[var(--surface-1)] text-[var(--text-secondary)]"
-                    }`}
+
+            {/* 02 / TRAJECTORY CHART */}
+            <div className="panel p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[var(--hairline)] pb-4">
+                <div>
+                  <div className="spec-label">02 / RANKING TRAJECTORY (#1 AT TOP)</div>
+                  <h2 className="text-lg font-semibold tracking-tight mt-0.5">
+                    {selectedKw
+                      ? `${selectedKw.term} — Position Over Time`
+                      : "All Keywords — Portfolio Average"}
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <select
+                    value={trendKwId}
+                    onChange={(e) => handleTrendKeywordChange(e.target.value)}
+                    className="input-field sm:w-64"
                   >
-                    Avg Ranks
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTrendMode("visibility")}
-                    className={`px-3.5 py-2 font-mono text-xs uppercase border-l border-[var(--hairline-strong)] ${
-                      trendMode === "visibility"
-                        ? "bg-[var(--ink-fill)] text-[var(--ink-on-fill)] font-semibold"
-                        : "bg-[var(--surface-1)] text-[var(--text-secondary)]"
-                    }`}
-                  >
-                    Top-3 / Top-10
-                  </button>
+                    <option value="all">All keywords (portfolio average)</option>
+                    {keywords.map((kw) => (
+                      <option key={kw.keywordId} value={String(kw.keywordId)}>
+                        {kw.term}
+                      </option>
+                    ))}
+                  </select>
+                  {trendKwId === "all" && (
+                    <div className="inline-flex border border-[var(--hairline-strong)]">
+                      <button
+                        type="button"
+                        onClick={() => setTrendMode("ranks")}
+                        className={`px-3.5 py-2 font-mono text-xs uppercase ${
+                          trendMode === "ranks"
+                            ? "bg-[var(--ink-fill)] text-[var(--ink-on-fill)] font-semibold"
+                            : "bg-[var(--surface-1)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        Avg Ranks
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTrendMode("visibility")}
+                        className={`px-3.5 py-2 font-mono text-xs uppercase border-l border-[var(--hairline-strong)] ${
+                          trendMode === "visibility"
+                            ? "bg-[var(--ink-fill)] text-[var(--ink-on-fill)] font-semibold"
+                            : "bg-[var(--surface-1)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        Top-3 / Top-10
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {selectedKw && (
+                <div className="grid grid-cols-2 lg:grid-cols-4 border border-[var(--hairline)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--hairline)] bg-[var(--surface-2)]">
+                  <div className="p-3.5">
+                    <div className="spec-label">Current Organic</div>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <RankBadge
+                        rank={selectedKw.organicRank}
+                        checked={selectedKw.organicChecked}
+                        size="sm"
+                      />
+                      <DeltaBadge
+                        delta={selectedKw.organicDelta}
+                        current={selectedKw.organicRank}
+                        previous={selectedKw.previousOrganicRank}
+                        hasPreviousCheck={selectedKw.hasPreviousOrganicCheck}
+                      />
+                    </div>
+                  </div>
+                  <div className="p-3.5">
+                    <div className="spec-label">Best Organic</div>
+                    <div className="mt-1 font-display text-xl font-semibold tabular-nums">
+                      {selectedKw.bestOrganicRank !== null
+                        ? `#${selectedKw.bestOrganicRank}`
+                        : "--"}
+                    </div>
+                  </div>
+                  <div className="p-3.5">
+                    <div className="spec-label">Current Google Maps</div>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <RankBadge
+                        rank={selectedKw.mapsRank}
+                        checked={selectedKw.mapsChecked}
+                        size="sm"
+                      />
+                      <DeltaBadge
+                        delta={selectedKw.mapsDelta}
+                        current={selectedKw.mapsRank}
+                        previous={selectedKw.previousMapsRank}
+                        hasPreviousCheck={selectedKw.hasPreviousMapsCheck}
+                      />
+                    </div>
+                  </div>
+                  <div className="p-3.5">
+                    <div className="spec-label">Best Google Maps</div>
+                    <div className="mt-1 font-display text-xl font-semibold tabular-nums text-[var(--accent-ink)]">
+                      {selectedKw.bestMapsRank !== null
+                        ? `#${selectedKw.bestMapsRank}`
+                        : "--"}
+                    </div>
+                  </div>
                 </div>
               )}
-            </div>
-          </div>
 
-          {loadingKwTrend ? (
-            <div className="h-[320px] flex items-center justify-center font-mono text-xs uppercase tracking-wider text-[var(--text-secondary)] gap-2">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Loading keyword history...
+              {loadingKwTrend ? (
+                <div className="h-[320px] flex items-center justify-center font-mono text-xs uppercase tracking-wider text-[var(--text-secondary)] gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Loading keyword history...
+                </div>
+              ) : (
+                <TrendChart
+                  data={trendKwId === "all" ? trend : singleKwTrend ?? []}
+                  mode={trendKwId === "all" ? trendMode : "ranks"}
+                  singleKeyword={trendKwId !== "all"}
+                  height={340}
+                />
+              )}
             </div>
-          ) : (
-            <TrendChart
-              data={trendKwId === "all" ? trend : singleKwTrend ?? []}
-              mode={trendKwId === "all" ? trendMode : "ranks"}
-              singleKeyword={trendKwId !== "all"}
-              height={340}
-            />
-          )}
-        </div>
-      )}
+
+            {/* 03 / CHECK-BY-CHECK HISTORY LEDGER */}
+            {selectedKw && (
+              <div className="panel overflow-hidden">
+                <div className="px-5 py-4 border-b border-[var(--hairline)] flex items-center justify-between gap-3">
+                  <div>
+                    <div className="spec-label">03 / CHECK-BY-CHECK LOG</div>
+                    <h3 className="text-base font-semibold tracking-tight mt-0.5">
+                      Every recorded audit for &ldquo;{selectedKw.term}&rdquo; ({singleKwLog.length})
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={checkingKwId === selectedKw.keywordId}
+                    onClick={() =>
+                      handleRunCheck({ keywordIds: [selectedKw.keywordId] })
+                    }
+                    className="btn-signal !py-1.5 !px-3.5 !text-xs"
+                  >
+                    {checkingKwId === selectedKw.keywordId ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    Check Now
+                  </button>
+                </div>
+
+                {singleKwLog.length === 0 ? (
+                  <div className="p-8 text-center font-mono text-xs uppercase text-[var(--text-tertiary)]">
+                    No checks logged yet for this keyword.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b-2 border-[var(--rule-hard)] bg-[var(--surface-2)] font-mono text-[11px] uppercase tracking-[0.07em] text-[var(--text-tertiary)]">
+                          <th className="py-3 px-5 font-medium">Date &amp; Time</th>
+                          <th className="py-3 px-3 font-medium text-center">Organic</th>
+                          <th className="py-3 px-3 font-medium text-center">Local 3-Pack</th>
+                          <th className="py-3 px-3 font-medium text-center">Google Maps</th>
+                          <th className="py-3 px-3 font-medium">Ranking URL</th>
+                          <th className="py-3 px-5 font-medium text-right">Snapshot</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--hairline)] text-sm">
+                        {singleKwLog.map((entry) => {
+                          const snapId =
+                            entry.organicSnapshotId || entry.mapsSnapshotId;
+                          return (
+                            <tr
+                              key={entry.id}
+                              className="hover:bg-[var(--surface-2)] transition-colors"
+                            >
+                              <td className="py-3 px-5 font-mono text-xs tabular-nums text-[var(--text-primary)] whitespace-nowrap">
+                                {new Date(entry.checkedAt).toLocaleString()}
+                              </td>
+                              <td className="py-3 px-3 text-center">
+                                <RankBadge
+                                  rank={entry.organicRank}
+                                  checked={entry.organicSnapshotId !== null}
+                                  size="sm"
+                                />
+                              </td>
+                              <td className="py-3 px-3 text-center">
+                                <RankBadge
+                                  rank={entry.localPackRank}
+                                  checked={entry.organicSnapshotId !== null}
+                                  emptyLabel="NONE"
+                                  size="sm"
+                                />
+                              </td>
+                              <td className="py-3 px-3 text-center">
+                                <RankBadge
+                                  rank={entry.mapsRank}
+                                  checked={entry.mapsSnapshotId !== null}
+                                  size="sm"
+                                />
+                              </td>
+                              <td className="py-3 px-3 font-mono text-xs max-w-[260px]">
+                                {entry.organicUrl ? (
+                                  <a
+                                    href={entry.organicUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-[var(--text-primary)] underline decoration-[var(--hairline-strong)] hover:text-[var(--accent-ink)] inline-flex items-center gap-1 max-w-full"
+                                  >
+                                    <span className="truncate">
+                                      {entry.organicUrl}
+                                    </span>
+                                    <ExternalLink className="w-3 h-3 shrink-0" />
+                                  </a>
+                                ) : (
+                                  <span className="text-[var(--text-tertiary)]">--</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-5 text-right whitespace-nowrap">
+                                {snapId ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setInspector({
+                                        open: true,
+                                        keywordId: selectedKw.keywordId,
+                                        keywordTerm: selectedKw.term,
+                                        snapshotId: snapId,
+                                      })
+                                    }
+                                    className="btn-secondary !py-1.5 !px-3 !text-xs"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                    SERP
+                                  </button>
+                                ) : (
+                                  <span className="font-mono text-xs text-[var(--text-tertiary)]">
+                                    --
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* TAB 3: COMPETITORS */}
       {activeTab === "competitors" && (

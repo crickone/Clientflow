@@ -10,6 +10,7 @@ import {
 import { runBusinessCheck } from "./runner";
 import {
   getBusinessTrendSeries,
+  getKeywordCheckLog,
   getKeywordTable,
   getPortfolioSummary,
   getPublicReportPayload,
@@ -121,11 +122,22 @@ async function run() {
 
   const table = getKeywordTable(db, biz.id);
   assert.equal(table.length, 2);
+  assert.equal(table[0].checkCount, 2);
   assert.equal(table[0].organicRank, 3);
+  assert.equal(table[0].firstOrganicRank, 8);
+  assert.equal(table[0].bestOrganicRank, 3);
   assert.equal(table[0].organicDelta, 5, "moved from #8 to #3 => +5");
+  assert.equal(table[0].organicHistory.length, 2);
   assert.equal(table[0].localPackRank, 2);
   assert.equal(table[0].mapsRank, 2);
+  assert.equal(table[0].firstMapsRank, 5);
+  assert.equal(table[0].bestMapsRank, 2);
   assert.equal(table[0].mapsDelta, 3, "moved from #5 to #2 => +3");
+
+  const log = getKeywordCheckLog(db, biz.id, added[0].id);
+  assert.equal(log.length, 2);
+  assert.equal(log[0].organicRank, 3);
+  assert.equal(log[1].organicRank, 8);
 
   const summary = getPortfolioSummary(db, new Date("2026-12-23T08:00:00.000Z"));
   assert.equal(summary.kpis.totalBusinesses, 1);
