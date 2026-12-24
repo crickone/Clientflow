@@ -1,25 +1,42 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { IBM_Plex_Mono, Inter, Inter_Tight } from "next/font/google";
+import { ThemeProvider } from "@/components/ThemeProvider";
 import { startScheduler } from "@/lib/scheduler/ticker";
 import "./globals.css";
 
-const inter = Inter({
+const interTight = Inter_Tight({
   subsets: ["latin"],
-  variable: "--font-inter",
+  weight: ["500", "600", "700"],
+  variable: "--font-display",
   display: "swap",
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const inter = Inter({
   subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-body",
+  display: "swap",
+});
+
+const ibmPlexMono = IBM_Plex_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500"],
   variable: "--font-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "RankPulse — Local & Organic Google Rank Tracker",
+  title: "Walshe & Co. — Search Authority",
   description:
-    "Internal agency SEO rank tracker for Google Organic Search and Google Local Pack / Maps rankings.",
+    "Google Organic, Local Pack, Google Maps rank monitoring and SEO page planning by Walshe & Co.",
 };
+
+const themeInitScript = `
+  try {
+    var t = localStorage.getItem('walshe_polarity');
+    document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+  } catch (e) {}
+`;
 
 export default function RootLayout({
   children,
@@ -29,8 +46,17 @@ export default function RootLayout({
   startScheduler();
 
   return (
-    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className="font-sans antialiased min-h-screen">{children}</body>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${interTight.variable} ${inter.variable} ${ibmPlexMono.variable}`}
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
+      <body className="font-sans antialiased min-h-screen">
+        <ThemeProvider>{children}</ThemeProvider>
+      </body>
     </html>
   );
 }

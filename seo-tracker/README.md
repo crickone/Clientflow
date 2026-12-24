@@ -1,6 +1,8 @@
-# RankPulse — Standalone Google Organic & Maps Rank Tracker
+# Walshe & Co. — Search Authority
 
-Self-contained Next.js 15 + SQLite agency SEO rank tracking application. Tracks Google Organic Search (#1-#100), Local 3-Pack, and Google Maps (#1-#20) positions for clients, prospects, and local competitors.
+Self-contained Next.js 15 + SQLite search intelligence workbench for Walshe & Co. Tracks Google Organic Search (#1-#100), Local 3-Pack, and Google Maps (#1-#20) positions for clients, prospects, and local competitors, and runs live keyword research to generate page-by-page content blueprints.
+
+Built to the Walshe & Co. Swiss Brutalist design system with Archival Light default polarity and Obsidian Dark toggle.
 
 ## Quick Start (Local)
 

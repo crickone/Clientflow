@@ -6,7 +6,6 @@ import { useState } from "react";
 import {
   ArrowUpRight,
   FileText,
-  Lightbulb,
   Loader2,
   MapPin,
   Search,
@@ -76,7 +75,7 @@ export function ResearchHubClient({
       .slice(0, 5);
 
     if (seeds.length === 0) {
-      setError("Enter 1 to 5 seed services or topics (e.g. cafe, restaurant, deli, breakfast).");
+      setError("Enter 1 to 5 seed services or topics.");
       setRunning(false);
       return;
     }
@@ -110,38 +109,38 @@ export function ResearchHubClient({
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
+    <div className="space-y-7">
+      <div className="pb-6 border-b-2 border-[var(--rule-hard)]">
+        <div className="spec-label flex items-center gap-2 mb-2">
+          <span className="signal-square" />
+          <span>03 / PAGE ARCHITECTURE &amp; DEMAND DISCOVERY · {providerLabel}</span>
+        </div>
+        <h1 className="text-3xl sm:text-4xl font-semibold tracking-[-0.03em] leading-[1.05]">
           Keyword Research &amp; Page Planner
         </h1>
-        <p className="text-sm text-[var(--text-secondary)] mt-1">
-          Discover what local customers actually search on Google, separate
-          competitor brand searches, spot weak SERPs, and generate copy-ready
-          SEO page blueprints. Using <strong>{providerLabel}</strong>.
+        <p className="text-sm text-[var(--text-secondary)] mt-2 max-w-[68ch]">
+          Discover local search demand, isolate competitor brand searches, audit
+          top-10 SERPs for weak pages, and assemble copy-ready page blueprints.
         </p>
       </div>
 
       {activeProvider === "demo" && (
-        <div className="px-4 py-3 rounded-xl bg-[var(--warning-soft)] border border-[rgba(229,180,73,0.35)] text-xs text-[var(--warning)]">
-          <strong>Demo Mode active — simulated keyword suggestions only.</strong>{" "}
-          Add Serper.dev or DataForSEO credentials in{" "}
-          <code>seo-tracker/.env.local</code> for live Google Autocomplete and
-          SERP opportunity audits.
+        <div className="px-4 py-3 border-2 border-[var(--warning)] bg-[var(--warning-soft)] text-xs text-[var(--warning)]">
+          <strong>DEMO MODE ACTIVE.</strong> Configure Serper.dev or DataForSEO
+          credentials in <code className="font-mono">seo-tracker/.env.local</code>{" "}
+          for live Google Autocomplete and SERP opportunity audits.
         </div>
       )}
 
-      {/* New Research Form */}
-      <form onSubmit={handleRunResearch} className="panel p-5 space-y-4">
-        <div className="flex items-center gap-2 text-sm font-semibold">
-          <Lightbulb className="w-4 h-4 text-[var(--accent)]" />
-          Start New Research Session
-        </div>
+      {/* New Research Session Form */}
+      <form onSubmit={handleRunResearch} className="panel-hard p-6 space-y-5">
+        <div className="corner-index" />
+        <div className="spec-label">NEW RESEARCH MANDATE</div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div className="md:col-span-2">
-            <label className="block text-xs text-[var(--text-secondary)] mb-1">
-              Link to Tracked Business (optional — enables Content Gap detection)
+            <label className="block spec-label mb-1.5">
+              Link to Tracked Business (optional — Content Gap detection)
             </label>
             <select
               value={businessId}
@@ -158,9 +157,7 @@ export function ResearchHubClient({
           </div>
 
           <div>
-            <label className="block text-xs text-[var(--text-secondary)] mb-1">
-              Target Town / City *
-            </label>
+            <label className="block spec-label mb-1.5">Target Town / City *</label>
             <input
               required
               value={location}
@@ -171,21 +168,19 @@ export function ResearchHubClient({
           </div>
 
           <div>
-            <label className="block text-xs text-[var(--text-secondary)] mb-1">
-              Country (ISO)
-            </label>
+            <label className="block spec-label mb-1.5">Country (ISO)</label>
             <input
               required
               maxLength={2}
               value={countryCode}
               onChange={(e) => setCountryCode(e.target.value.toUpperCase())}
-              className="input-field uppercase"
+              className="input-field uppercase font-mono"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-xs text-[var(--text-secondary)] mb-1">
+          <label className="block spec-label mb-1.5">
             Seed Services or Topics (1 to 5, comma-separated or one per line) *
           </label>
           <textarea
@@ -196,101 +191,97 @@ export function ResearchHubClient({
             placeholder="cafe, restaurant, deli, breakfast, catering"
             className="input-field font-mono text-xs"
           />
-          <p className="text-[11px] text-[var(--text-tertiary)] mt-1">
-            We automatically localize each seed to your town, expand real Google
-            Autocomplete + Related Searches, audit top-10 Google SERPs for weak
-            competitors, and group terms into non-cannibalizing page blueprints.
+          <p className="text-xs text-[var(--text-tertiary)] mt-1.5">
+            Expands live Google Autocomplete and Related Searches for your town,
+            audits top-10 SERPs for weak competitors, and merges overlapping
+            queries into non-cannibalizing page blueprints.
           </p>
         </div>
 
         {error && (
-          <div className="p-3 rounded-lg bg-[var(--danger-soft)] border border-[rgba(248,81,73,0.3)] text-sm text-[var(--danger)]">
+          <div className="p-3.5 bg-[var(--danger-soft)] border-2 border-[var(--danger)] text-sm text-[var(--danger)]">
             {error}
           </div>
         )}
 
-        <div className="flex items-center justify-end">
-          <button type="submit" disabled={running} className="btn-primary">
+        <div className="flex items-center justify-end pt-2 border-t border-[var(--hairline)]">
+          <button type="submit" disabled={running} className="btn-signal">
             {running ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <Search className="w-4 h-4" />
             )}
             {running
-              ? "Discovering keywords & auditing SERPs..."
+              ? "Auditing demand & SERPs..."
               : "Find Page Opportunities"}
           </button>
         </div>
       </form>
 
-      {/* Saved Research Sessions */}
+      {/* Saved Sessions Ledger */}
       <div className="panel overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[var(--hairline)] flex items-center justify-between">
-          <div className="text-sm font-semibold">
+        <div className="px-5 py-3.5 border-b-2 border-[var(--rule-hard)] bg-[var(--surface-2)] flex items-center justify-between">
+          <span className="font-mono text-xs font-semibold uppercase tracking-[0.08em]">
             Saved Research Sessions ({sessions.length})
-          </div>
+          </span>
         </div>
 
         {sessions.length === 0 ? (
           <div className="p-10 text-center text-sm text-[var(--text-tertiary)]">
             No keyword research sessions saved yet. Enter 1-5 core services
-            above to generate your first prioritized page plan.
+            above to generate your first prioritized page roadmap.
           </div>
         ) : (
           <div className="divide-y divide-[var(--hairline)]">
             {sessions.map((s) => (
               <div
                 key={s.id}
-                className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 hover:bg-[var(--surface-2)]/50 transition-colors"
+                className="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 hover:bg-[var(--surface-2)] transition-colors"
               >
                 <div className="min-w-0">
                   <Link
                     href={`/research/${s.id}`}
-                    className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-ink)] inline-flex items-center gap-1"
+                    className="font-display text-base font-semibold text-[var(--text-primary)] hover:text-[var(--accent-ink)] inline-flex items-center gap-1.5"
                   >
                     {s.title}
-                    <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+                    <ArrowUpRight className="w-4 h-4 opacity-60" />
                   </Link>
-                  <div className="text-xs text-[var(--text-tertiary)] mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)] mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="inline-flex items-center gap-1">
                       <MapPin className="w-3 h-3" />
                       {s.location}
                     </span>
-                    {s.businessName && <span>Linked: {s.businessName}</span>}
+                    {s.businessName && <span>ENTITY: {s.businessName}</span>}
                     <span className="tabular-nums">
-                      {s.keywordCount} keywords &middot; {s.rivalKeywordCount}{" "}
-                      rival brands
+                      {s.keywordCount} TERMS · {s.rivalKeywordCount} RIVALS
                     </span>
                     <span>
                       {s.volumeSource === "dataforseo"
-                        ? "DataForSEO Monthly Volume"
-                        : "Google Demand Signal"}
+                        ? "DATAFORSEO VOLUMES"
+                        : "GOOGLE DEMAND SIGNAL"}
                     </span>
                     <span>{new Date(s.createdAt).toLocaleDateString()}</span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--hairline)] text-xs tabular-nums">
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[var(--hairline-strong)] bg-[var(--surface-2)] font-mono text-xs tabular-nums">
                     <FileText className="w-3.5 h-3.5 text-[var(--accent)]" />
-                    <span>
-                      <strong>{s.builtCount}</strong>/{s.clusterCount} pages
-                      built
-                    </span>
+                    <strong>{s.builtCount}</strong>/{s.clusterCount} BUILT
                   </span>
                   <Link
                     href={`/research/${s.id}`}
-                    className="btn-secondary !py-1.5 !px-3 !text-xs"
+                    className="btn-primary !py-1.5 !px-3.5 !text-xs"
                   >
                     Open Plan
                   </Link>
                   <button
                     type="button"
                     onClick={() => handleDeleteSession(s.id)}
-                    className="btn-secondary !py-1.5 !px-2 !text-xs hover:!text-[var(--danger)]"
+                    className="btn-secondary btn-icon hover:!border-[var(--danger)] hover:!text-[var(--danger)]"
                     title="Delete session"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </div>

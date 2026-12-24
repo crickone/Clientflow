@@ -12,18 +12,15 @@ import {
   Download,
   ExternalLink,
   Eye,
-  Globe,
   History,
   Link2,
   Loader2,
-  MapPin,
   Pencil,
   Play,
   Plus,
   RefreshCw,
   Search,
   Share2,
-  Star,
   Trash2,
   TrendingUp,
   Users,
@@ -91,7 +88,6 @@ export function BusinessDetailClient({
     null,
   );
 
-  // Filters
   const [searchFilter, setSearchFilter] = useState("");
   const [bucketFilter, setBucketFilter] = useState<
     "all" | "top3" | "top10" | "unranked"
@@ -100,12 +96,10 @@ export function BusinessDetailClient({
     "all",
   );
 
-  // Check execution states
   const [checkingAll, setCheckingAll] = useState(false);
   const [checkingKwId, setCheckingKwId] = useState<number | null>(null);
   const [retryingRunId, setRetryingRunId] = useState<number | null>(null);
 
-  // SERP Inspector drawer state
   const [inspector, setInspector] = useState<{
     open: boolean;
     keywordId: number | null;
@@ -113,19 +107,16 @@ export function BusinessDetailClient({
     snapshotId: number | null;
   }>({ open: false, keywordId: null, keywordTerm: "", snapshotId: null });
 
-  // Trends tab state
   const [trendMode, setTrendMode] = useState<"ranks" | "visibility">("ranks");
   const [trendKwId, setTrendKwId] = useState<string>("all");
   const [singleKwTrend, setSingleKwTrend] = useState<TrendPoint[] | null>(null);
   const [loadingKwTrend, setLoadingKwTrend] = useState(false);
 
-  // Competitors tab state
   const [compView, setCompView] = useState<"both" | "organic" | "maps">("both");
   const [compName, setCompName] = useState("");
   const [compDomain, setCompDomain] = useState("");
   const [addingComp, setAddingComp] = useState(false);
 
-  // Schedule state
   const [cadence, setCadence] = useState<ScheduleCadence>(
     initialBusiness.scheduleCadence,
   );
@@ -133,7 +124,6 @@ export function BusinessDetailClient({
   const [hourUtc, setHourUtc] = useState(initialBusiness.scheduleHour);
   const [savingSchedule, setSavingSchedule] = useState(false);
 
-  // Modals
   const [showAddKeywords, setShowAddKeywords] = useState(false);
   const [newTermsText, setNewTermsText] = useState("");
   const [newKwLocation, setNewKwLocation] = useState(
@@ -157,7 +147,7 @@ export function BusinessDetailClient({
 
   const [showShareModal, setShowShareModal] = useState(false);
   const [shareLabel, setShareLabel] = useState(
-    `${initialBusiness.name} SEO Report`,
+    `${initialBusiness.name} — Search Authority Report`,
   );
   const [shareIncludeComps, setShareIncludeComps] = useState(true);
   const [shareExpiryDays, setShareExpiryDays] = useState("30");
@@ -199,7 +189,7 @@ export function BusinessDetailClient({
       await refreshAll();
       setBanner({
         type: data.run.status === "failed" ? "err" : "ok",
-        text: `Check finished (${data.run.status}): ${data.run.completedKeywords}/${data.run.totalKeywords} keywords checked ($${data.run.estimatedCostUsd.toFixed(4)}).`,
+        text: `Check finished (${data.run.status}): ${data.run.completedKeywords}/${data.run.totalKeywords} keywords audited ($${data.run.estimatedCostUsd.toFixed(4)}).`,
       });
     } catch (err) {
       setBanner({
@@ -442,7 +432,6 @@ export function BusinessDetailClient({
     setTimeout(() => setCopiedShareId(null), 2000);
   }
 
-  // Computed summary stats
   const activeKws = keywords.filter((k) => k.isActive);
   const orgRanks = activeKws
     .map((k) => k.organicRank)
@@ -494,35 +483,35 @@ export function BusinessDetailClient({
   const activeShares = shares.filter((s) => !s.revokedAt);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       {/* Header */}
-      <div className="space-y-3">
+      <div className="space-y-4 pb-6 border-b-2 border-[var(--rule-hard)]">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+          className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          All Businesses
+          All Entities
         </Link>
 
-        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-semibold tracking-tight">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-3xl sm:text-4xl font-semibold tracking-[-0.03em] leading-[1.06]">
                 {business.name}
               </h1>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--hairline)] text-[var(--text-secondary)] capitalize">
+              <span className="px-2 py-0.5 border border-[var(--hairline-strong)] bg-[var(--surface-2)] font-mono text-[10px] uppercase tracking-wider text-[var(--text-primary)]">
                 {business.scheduleCadence}
               </span>
             </div>
-            <div className="text-sm text-[var(--text-secondary)] mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="font-mono text-xs text-[var(--text-secondary)] mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
               <span>{business.domain}</span>
-              <span>&middot;</span>
+              <span>/</span>
               <span>{business.defaultLocation}</span>
               <span>({business.countryCode})</span>
               {business.gbpName && business.gbpName !== business.name && (
                 <>
-                  <span>&middot;</span>
+                  <span>/</span>
                   <span>GBP: {business.gbpName}</span>
                 </>
               )}
@@ -534,19 +523,19 @@ export function BusinessDetailClient({
               type="button"
               disabled={checkingAll || activeKws.length === 0}
               onClick={() => handleRunCheck()}
-              className="btn-primary"
+              className="btn-signal"
             >
               {checkingAll ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <Play className="w-4 h-4" />
               )}
-              {checkingAll ? "Checking SERPs..." : "Run Check"}
+              {checkingAll ? "Auditing SERPs..." : "Run Check"}
             </button>
             <button
               type="button"
               onClick={() => setShowAddKeywords(true)}
-              className="btn-secondary"
+              className="btn-primary"
             >
               <Plus className="w-4 h-4" />
               Add Keywords
@@ -569,7 +558,7 @@ export function BusinessDetailClient({
             <button
               type="button"
               onClick={() => setShowEditBiz(true)}
-              className="btn-secondary !px-2.5"
+              className="btn-secondary btn-icon"
               title="Edit business"
             >
               <Pencil className="w-4 h-4" />
@@ -577,7 +566,7 @@ export function BusinessDetailClient({
             <button
               type="button"
               onClick={handleDeleteBusiness}
-              className="btn-danger !px-2.5"
+              className="btn-danger btn-icon"
               title="Delete business"
             >
               <Trash2 className="w-4 h-4" />
@@ -587,91 +576,83 @@ export function BusinessDetailClient({
       </div>
 
       {activeProvider === "demo" && (
-        <div className="px-4 py-3 rounded-xl bg-[var(--warning-soft)] border border-[rgba(229,180,73,0.35)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-[var(--warning)]">
+        <div className="px-4 py-3 border-2 border-[var(--warning)] bg-[var(--warning-soft)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-[var(--warning)]">
           <span>
-            <strong>Demo Mode active — simulated rankings only.</strong> Add
+            <strong>DEMO MODE ACTIVE — SIMULATED RANKINGS ONLY.</strong> Add
             Serper.dev or DataForSEO credentials in{" "}
-            <code>seo-tracker/.env.local</code> and restart the server for live
-            Google rankings.
+            <code className="font-mono">seo-tracker/.env.local</code> for live
+            Google data.
           </span>
-          <Link href="/settings" className="underline font-semibold shrink-0">
-            Configure SERP Source
+          <Link
+            href="/settings"
+            className="font-mono uppercase tracking-wider underline font-semibold shrink-0"
+          >
+            Configure Source
           </Link>
         </div>
       )}
 
       {banner && (
         <div
-          className={`px-4 py-3 rounded-xl text-sm border flex items-center justify-between gap-3 ${
+          className={`px-4 py-3 text-sm border-2 flex items-center justify-between gap-3 ${
             banner.type === "ok"
-              ? "bg-[var(--success-soft)] border-[rgba(63,185,80,0.3)] text-[var(--success)]"
-              : "bg-[var(--danger-soft)] border-[rgba(248,81,73,0.3)] text-[var(--danger)]"
+              ? "bg-[var(--success-soft)] border-[var(--success)] text-[var(--success)]"
+              : "bg-[var(--danger-soft)] border-[var(--danger)] text-[var(--danger)]"
           }`}
         >
           <span>{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)}>
+          <button type="button" onClick={() => setBanner(null)} className="p-1">
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* KPI cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="panel p-4">
-          <div className="text-xs text-[var(--text-tertiary)] flex items-center justify-between">
-            <span>Avg Organic Rank</span>
-            <Globe className="w-4 h-4 text-[var(--accent)]" />
-          </div>
-          <div className="text-2xl font-semibold tabular-nums mt-1.5">
+      {/* Hard Swiss KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 border-2 border-[var(--rule-hard)] bg-[var(--surface-1)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--hairline)]">
+        <div className="p-5">
+          <div className="spec-label">01 / Avg Organic</div>
+          <div className="font-display text-3xl font-bold tabular-nums mt-2 tracking-tight">
             {avgOrg === "--" ? "--" : `#${avgOrg}`}
           </div>
-          <div className="text-xs text-[var(--text-tertiary)] mt-0.5 tabular-nums">
-            {top10Org} of {activeKws.length} in Top 10
+          <div className="font-mono text-[11px] text-[var(--text-tertiary)] mt-1 tabular-nums">
+            {top10Org} OF {activeKws.length} IN TOP 10
           </div>
         </div>
 
-        <div className="panel p-4">
-          <div className="text-xs text-[var(--text-tertiary)] flex items-center justify-between">
-            <span>Avg Google Maps</span>
-            <MapPin className="w-4 h-4 text-[var(--success)]" />
-          </div>
-          <div className="text-2xl font-semibold tabular-nums mt-1.5">
+        <div className="p-5">
+          <div className="spec-label">02 / Avg Google Maps</div>
+          <div className="font-display text-3xl font-bold tabular-nums mt-2 tracking-tight">
             {avgMaps === "--" ? "--" : `#${avgMaps}`}
           </div>
-          <div className="text-xs text-[var(--text-tertiary)] mt-0.5 tabular-nums">
-            {mapRanks.length} ranked in top 20
+          <div className="font-mono text-[11px] text-[var(--text-tertiary)] mt-1 tabular-nums">
+            {mapRanks.length} RANKED IN TOP 20
           </div>
         </div>
 
-        <div className="panel p-4">
-          <div className="text-xs text-[var(--text-tertiary)] flex items-center justify-between">
-            <span>Local 3-Pack Hits</span>
-            <Star className="w-4 h-4 text-[var(--warning)]" />
-          </div>
-          <div className="text-2xl font-semibold tabular-nums mt-1.5 text-[var(--success)]">
+        <div className="p-5 relative">
+          <div className="corner-index" />
+          <div className="spec-label">03 / Local 3-Pack</div>
+          <div className="font-display text-3xl font-bold tabular-nums mt-2 tracking-tight text-[var(--success)]">
             {top3Pack}
           </div>
-          <div className="text-xs text-[var(--text-tertiary)] mt-0.5 tabular-nums">
-            out of {activeKws.length} keywords
+          <div className="font-mono text-[11px] text-[var(--text-tertiary)] mt-1 tabular-nums">
+            OF {activeKws.length} KEYWORDS
           </div>
         </div>
 
-        <div className="panel p-4">
-          <div className="text-xs text-[var(--text-tertiary)] flex items-center justify-between">
-            <span>Tracked Competitors</span>
-            <Users className="w-4 h-4" />
-          </div>
-          <div className="text-2xl font-semibold tabular-nums mt-1.5">
+        <div className="p-5 bg-[var(--surface-2)]">
+          <div className="spec-label">04 / Tracked Rivals</div>
+          <div className="font-display text-3xl font-bold tabular-nums mt-2 tracking-tight">
             {compMatrix.competitors.length}
           </div>
-          <div className="text-xs text-[var(--text-tertiary)] mt-0.5">
-            Shared snapshot matching ($0 extra)
+          <div className="font-mono text-[11px] text-[var(--text-tertiary)] mt-1">
+            SHARED SNAPSHOTS ($0 EXTRA)
           </div>
         </div>
       </div>
 
-      {/* Sub-navigation tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--hairline)] pb-3">
+      {/* Brutalist Tab Bar */}
+      <div className="flex flex-wrap items-center border-b-2 border-[var(--rule-hard)]">
         {[
           { id: "keywords", label: `Keywords (${keywords.length})`, icon: Search },
           { id: "trends", label: "History & Trends", icon: TrendingUp },
@@ -693,10 +674,10 @@ export function BusinessDetailClient({
                   t.id as "keywords" | "trends" | "competitors" | "runs",
                 )
               }
-              className={`px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border transition-colors ${
+              className={`px-4 py-2.5 font-mono text-xs uppercase tracking-[0.07em] inline-flex items-center gap-2 border-t border-r border-l -ml-px transition-colors ${
                 active
-                  ? "bg-[var(--surface-2)] text-[var(--text-primary)] border-[var(--hairline-strong)]"
-                  : "bg-transparent text-[var(--text-secondary)] border-transparent hover:text-[var(--text-primary)] hover:bg-[var(--surface-1)]"
+                  ? "bg-[var(--ink-fill)] text-[var(--ink-on-fill)] border-[var(--rule-hard)] font-semibold"
+                  : "bg-[var(--surface-1)] text-[var(--text-secondary)] border-[var(--hairline)] hover:bg-[var(--surface-2)] hover:text-[var(--text-primary)]"
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -709,14 +690,14 @@ export function BusinessDetailClient({
       {/* TAB 1: KEYWORDS */}
       {activeTab === "keywords" && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[var(--text-tertiary)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[var(--text-tertiary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
                 placeholder="Filter keywords or locations..."
-                className="input-field !pl-9"
+                className="input-field !pl-10"
               />
             </div>
             <select
@@ -726,9 +707,9 @@ export function BusinessDetailClient({
                   e.target.value as "all" | "top3" | "top10" | "unranked",
                 )
               }
-              className="input-field sm:w-44"
+              className="input-field sm:w-52"
             >
-              <option value="all">All ranks</option>
+              <option value="all">All rank tiers</option>
               <option value="top3">Top 3 (Organic or Maps)</option>
               <option value="top10">Top 10</option>
               <option value="unranked">Not ranked</option>
@@ -738,7 +719,7 @@ export function BusinessDetailClient({
               onChange={(e) =>
                 setDeviceFilter(e.target.value as "all" | "desktop" | "mobile")
               }
-              className="input-field sm:w-36"
+              className="input-field sm:w-40"
             >
               <option value="all">All devices</option>
               <option value="desktop">Desktop</option>
@@ -757,7 +738,7 @@ export function BusinessDetailClient({
                 <button
                   type="button"
                   onClick={() => setShowAddKeywords(true)}
-                  className="btn-primary"
+                  className="btn-signal"
                 >
                   <Plus className="w-4 h-4" />
                   Add Keywords
@@ -769,14 +750,14 @@ export function BusinessDetailClient({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-[var(--hairline)] text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
-                      <th className="py-3 px-5 font-semibold">Keyword</th>
-                      <th className="py-3 px-3 font-semibold text-center">Organic</th>
-                      <th className="py-3 px-3 font-semibold text-center">Local 3-Pack</th>
-                      <th className="py-3 px-3 font-semibold text-center">Google Maps</th>
-                      <th className="py-3 px-3 font-semibold">Ranking URL</th>
-                      <th className="py-3 px-3 font-semibold">Checked</th>
-                      <th className="py-3 px-5 font-semibold text-right">Actions</th>
+                    <tr className="border-b-2 border-[var(--rule-hard)] bg-[var(--surface-2)] font-mono text-[11px] uppercase tracking-[0.07em] text-[var(--text-tertiary)]">
+                      <th className="py-3 px-5 font-medium">Keyword</th>
+                      <th className="py-3 px-3 font-medium text-center">Organic</th>
+                      <th className="py-3 px-3 font-medium text-center">Local 3-Pack</th>
+                      <th className="py-3 px-3 font-medium text-center">Google Maps</th>
+                      <th className="py-3 px-3 font-medium">Ranking URL</th>
+                      <th className="py-3 px-3 font-medium">Audited</th>
+                      <th className="py-3 px-5 font-medium text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--hairline)] text-sm">
@@ -786,9 +767,9 @@ export function BusinessDetailClient({
                       return (
                         <tr
                           key={kw.keywordId}
-                          className="hover:bg-[var(--surface-2)]/60 transition-colors"
+                          className="hover:bg-[var(--surface-2)] transition-colors"
                         >
-                          <td className="py-3.5 px-5">
+                          <td className="py-4 px-5">
                             <button
                               type="button"
                               disabled={!snapId}
@@ -805,17 +786,17 @@ export function BusinessDetailClient({
                                 snapId ? "cursor-pointer" : "cursor-default"
                               }`}
                             >
-                              <div className="font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-ink)]">
+                              <div className="font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-ink)]">
                                 {kw.term}
                               </div>
-                              <div className="text-xs text-[var(--text-tertiary)] flex flex-wrap items-center gap-1.5 mt-0.5">
+                              <div className="font-mono text-[11px] text-[var(--text-tertiary)] flex flex-wrap items-center gap-1.5 mt-0.5 uppercase">
                                 <span>{kw.location}</span>
-                                <span>&middot;</span>
-                                <span className="uppercase">{kw.device}</span>
+                                <span>/</span>
+                                <span>{kw.device}</span>
                                 {kw.tags.map((tag) => (
                                   <span
                                     key={tag}
-                                    className="px-1.5 py-0.2 rounded bg-[var(--surface-2)] border border-[var(--hairline)] text-[10px]"
+                                    className="px-1.5 py-0.2 bg-[var(--surface-2)] border border-[var(--hairline)] text-[10px]"
                                   >
                                     {tag}
                                   </span>
@@ -823,8 +804,8 @@ export function BusinessDetailClient({
                               </div>
                             </button>
                           </td>
-                          <td className="py-3.5 px-3 text-center">
-                            <div className="inline-flex flex-col items-center gap-0.5">
+                          <td className="py-4 px-3 text-center">
+                            <div className="inline-flex flex-col items-center gap-1">
                               <RankBadge
                                 rank={kw.organicRank}
                                 checked={kw.organicChecked}
@@ -833,16 +814,16 @@ export function BusinessDetailClient({
                               <DeltaBadge delta={kw.organicDelta} />
                             </div>
                           </td>
-                          <td className="py-3.5 px-3 text-center">
+                          <td className="py-4 px-3 text-center">
                             <RankBadge
                               rank={kw.localPackRank}
                               checked={kw.organicChecked}
-                              emptyLabel="Not in pack"
+                              emptyLabel="NONE"
                               size="sm"
                             />
                           </td>
-                          <td className="py-3.5 px-3 text-center">
-                            <div className="inline-flex flex-col items-center gap-0.5">
+                          <td className="py-4 px-3 text-center">
+                            <div className="inline-flex flex-col items-center gap-1">
                               <RankBadge
                                 rank={kw.mapsRank}
                                 checked={kw.mapsChecked}
@@ -851,13 +832,13 @@ export function BusinessDetailClient({
                               <DeltaBadge delta={kw.mapsDelta} />
                             </div>
                           </td>
-                          <td className="py-3.5 px-3 text-xs text-[var(--text-secondary)] max-w-[240px]">
+                          <td className="py-4 px-3 font-mono text-xs max-w-[240px]">
                             {kw.organicUrl ? (
                               <a
                                 href={kw.organicUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="text-[var(--accent-ink)] hover:underline inline-flex items-center gap-1 max-w-full"
+                                className="text-[var(--text-primary)] underline decoration-[var(--hairline-strong)] hover:text-[var(--accent-ink)] inline-flex items-center gap-1 max-w-full"
                               >
                                 <span className="truncate">{kw.organicUrl}</span>
                                 <ExternalLink className="w-3 h-3 shrink-0" />
@@ -866,12 +847,12 @@ export function BusinessDetailClient({
                               <span className="text-[var(--text-tertiary)]">--</span>
                             )}
                           </td>
-                          <td className="py-3.5 px-3 text-xs text-[var(--text-tertiary)] tabular-nums whitespace-nowrap">
+                          <td className="py-4 px-3 font-mono text-xs text-[var(--text-tertiary)] tabular-nums whitespace-nowrap">
                             {kw.lastCheckedAt
                               ? new Date(kw.lastCheckedAt).toLocaleDateString()
-                              : "Pending"}
+                              : "PENDING"}
                           </td>
-                          <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                          <td className="py-4 px-5 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
                               {snapId && (
                                 <button
@@ -884,7 +865,7 @@ export function BusinessDetailClient({
                                       snapshotId: snapId,
                                     })
                                   }
-                                  className="btn-secondary !py-1 !px-2 !text-xs"
+                                  className="btn-secondary !py-1.5 !px-3 !text-xs"
                                   title="Inspect SERP snapshot"
                                 >
                                   <Eye className="w-3.5 h-3.5" />
@@ -897,7 +878,7 @@ export function BusinessDetailClient({
                                 onClick={() =>
                                   handleRunCheck({ keywordIds: [kw.keywordId] })
                                 }
-                                className="btn-secondary !py-1 !px-2 !text-xs"
+                                className="btn-secondary btn-icon"
                                 title="Re-check this keyword"
                               >
                                 <RefreshCw
@@ -907,7 +888,7 @@ export function BusinessDetailClient({
                               <button
                                 type="button"
                                 onClick={() => handleDeleteKeyword(kw.keywordId)}
-                                className="btn-secondary !py-1 !px-2 !text-xs hover:!text-[var(--danger)]"
+                                className="btn-secondary btn-icon hover:!border-[var(--danger)] hover:!text-[var(--danger)]"
                                 title="Delete keyword"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -927,16 +908,15 @@ export function BusinessDetailClient({
 
       {/* TAB 2: TRENDS */}
       {activeTab === "trends" && (
-        <div className="panel p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="panel p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[var(--hairline)] pb-4">
             <div>
-              <h2 className="text-base font-semibold">Ranking Trajectory</h2>
-              <p className="text-xs text-[var(--text-secondary)]">
-                Inverted Y-axis places #1 at the top. Track portfolio averages
-                or drill into a single keyword.
-              </p>
+              <div className="spec-label">HISTORICAL TELEMETRY</div>
+              <h2 className="text-lg font-semibold tracking-tight mt-0.5">
+                Ranking Trajectory
+              </h2>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <select
                 value={trendKwId}
                 onChange={(e) => handleTrendKeywordChange(e.target.value)}
@@ -950,14 +930,14 @@ export function BusinessDetailClient({
                 ))}
               </select>
               {trendKwId === "all" && (
-                <div className="inline-flex rounded-lg border border-[var(--hairline-strong)] overflow-hidden">
+                <div className="inline-flex border border-[var(--hairline-strong)]">
                   <button
                     type="button"
                     onClick={() => setTrendMode("ranks")}
-                    className={`px-3 py-1.5 text-xs font-medium ${
+                    className={`px-3.5 py-2 font-mono text-xs uppercase ${
                       trendMode === "ranks"
-                        ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]"
-                        : "bg-[var(--surface-2)] text-[var(--text-secondary)]"
+                        ? "bg-[var(--ink-fill)] text-[var(--ink-on-fill)] font-semibold"
+                        : "bg-[var(--surface-1)] text-[var(--text-secondary)]"
                     }`}
                   >
                     Avg Ranks
@@ -965,13 +945,13 @@ export function BusinessDetailClient({
                   <button
                     type="button"
                     onClick={() => setTrendMode("visibility")}
-                    className={`px-3 py-1.5 text-xs font-medium ${
+                    className={`px-3.5 py-2 font-mono text-xs uppercase border-l border-[var(--hairline-strong)] ${
                       trendMode === "visibility"
-                        ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]"
-                        : "bg-[var(--surface-2)] text-[var(--text-secondary)]"
+                        ? "bg-[var(--ink-fill)] text-[var(--ink-on-fill)] font-semibold"
+                        : "bg-[var(--surface-1)] text-[var(--text-secondary)]"
                     }`}
                   >
-                    Top-3 / Top-10 Counts
+                    Top-3 / Top-10
                   </button>
                 </div>
               )}
@@ -979,7 +959,7 @@ export function BusinessDetailClient({
           </div>
 
           {loadingKwTrend ? (
-            <div className="h-[320px] flex items-center justify-center text-sm text-[var(--text-secondary)] gap-2">
+            <div className="h-[320px] flex items-center justify-center font-mono text-xs uppercase tracking-wider text-[var(--text-secondary)] gap-2">
               <Loader2 className="w-4 h-4 animate-spin" />
               Loading keyword history...
             </div>
@@ -1005,28 +985,28 @@ export function BusinessDetailClient({
                 domain: compDomain.trim() || null,
               });
             }}
-            className="panel p-4 flex flex-col sm:flex-row items-end gap-3"
+            className="panel p-5 flex flex-col sm:flex-row items-end gap-3.5"
           >
             <div className="flex-1 w-full">
-              <label className="block text-xs text-[var(--text-secondary)] mb-1">
+              <label className="block spec-label mb-1.5">
                 Competitor Business Name *
               </label>
               <input
                 required
                 value={compName}
                 onChange={(e) => setCompName(e.target.value)}
-                placeholder="e.g. Suir Valley Wellness Centre"
+                placeholder="Bodega Cafe"
                 className="input-field"
               />
             </div>
             <div className="flex-1 w-full">
-              <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                Competitor Domain (optional, for Organic matching)
+              <label className="block spec-label mb-1.5">
+                Competitor Domain (optional)
               </label>
               <input
                 value={compDomain}
                 onChange={(e) => setCompDomain(e.target.value)}
-                placeholder="e.g. suirwellness.ie"
+                placeholder="bodegacafe.ie"
                 className="input-field"
               />
             </div>
@@ -1044,21 +1024,20 @@ export function BusinessDetailClient({
             </button>
           </form>
 
-          <div className="flex items-center justify-between">
-            <div className="text-xs text-[var(--text-secondary)]">
-              Adding a competitor automatically scans all saved snapshots at $0 API
-              cost.
+          <div className="flex items-center justify-between gap-3">
+            <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
+              Retroactive backfill runs over stored SERP snapshots at $0 API cost.
             </div>
-            <div className="inline-flex rounded-lg border border-[var(--hairline-strong)] overflow-hidden">
+            <div className="inline-flex border border-[var(--hairline-strong)]">
               {(["both", "organic", "maps"] as const).map((mode) => (
                 <button
                   key={mode}
                   type="button"
                   onClick={() => setCompView(mode)}
-                  className={`px-3 py-1 text-xs capitalize ${
+                  className={`px-3 py-1.5 font-mono text-[11px] uppercase border-l first:border-l-0 border-[var(--hairline-strong)] ${
                     compView === mode
-                      ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]"
-                      : "bg-[var(--surface-2)] text-[var(--text-secondary)]"
+                      ? "bg-[var(--ink-fill)] text-[var(--ink-on-fill)] font-semibold"
+                      : "bg-[var(--surface-1)] text-[var(--text-secondary)]"
                   }`}
                 >
                   {mode}
@@ -1071,17 +1050,17 @@ export function BusinessDetailClient({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-[var(--hairline)] text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
-                    <th className="py-3 px-5 font-semibold">Keyword</th>
-                    <th className="py-3 px-3 font-semibold text-center bg-[var(--accent-soft)]/40 text-[var(--accent-ink)]">
+                  <tr className="border-b-2 border-[var(--rule-hard)] bg-[var(--surface-2)] font-mono text-[11px] uppercase tracking-[0.07em] text-[var(--text-tertiary)]">
+                    <th className="py-3 px-5 font-medium">Keyword</th>
+                    <th className="py-3 px-3 font-medium text-center text-[var(--text-primary)] bg-[var(--accent-soft)]">
                       {business.name} (Target)
                     </th>
                     {compMatrix.competitors.map((comp) => (
                       <th
                         key={comp.id}
-                        className="py-3 px-3 font-semibold text-center"
+                        className="py-3 px-3 font-medium text-center"
                       >
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center gap-1.5 text-[var(--text-primary)]">
                           <span>{comp.name}</span>
                           <button
                             type="button"
@@ -1093,7 +1072,7 @@ export function BusinessDetailClient({
                           </button>
                         </div>
                         {comp.domain && (
-                          <div className="text-[10px] font-normal normal-case text-[var(--text-tertiary)]">
+                          <div className="text-[10px] font-normal lowercase text-[var(--text-tertiary)]">
                             {comp.domain}
                           </div>
                         )}
@@ -1104,17 +1083,17 @@ export function BusinessDetailClient({
                 <tbody className="divide-y divide-[var(--hairline)] text-sm">
                   {compMatrix.rows.map((row) => (
                     <tr key={row.keywordId}>
-                      <td className="py-3 px-5">
+                      <td className="py-3.5 px-5">
                         <div className="font-medium">{row.term}</div>
-                        <div className="text-xs text-[var(--text-tertiary)]">
+                        <div className="font-mono text-[11px] text-[var(--text-tertiary)]">
                           {row.location}
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-center bg-[var(--accent-soft)]/15">
+                      <td className="py-3.5 px-3 text-center bg-[var(--accent-soft)]/50">
                         <CompetitorCell cell={row.self} view={compView} />
                       </td>
                       {compMatrix.competitors.map((comp) => (
-                        <td key={comp.id} className="py-3 px-3 text-center">
+                        <td key={comp.id} className="py-3.5 px-3 text-center">
                           <CompetitorCell
                             cell={row.byCompetitor[comp.id]}
                             view={compView}
@@ -1134,15 +1113,13 @@ export function BusinessDetailClient({
       {activeTab === "runs" && (
         <div className="space-y-5">
           <form onSubmit={handleSaveSchedule} className="panel p-5 space-y-4">
-            <div className="flex items-center gap-2 text-sm font-semibold">
+            <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider border-b border-[var(--hairline)] pb-3">
               <Clock className="w-4 h-4 text-[var(--accent)]" />
               Automated Rank Check Schedule
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  Cadence
-                </label>
+                <label className="block spec-label mb-1.5">Cadence</label>
                 <select
                   value={cadence}
                   onChange={(e) =>
@@ -1157,7 +1134,7 @@ export function BusinessDetailClient({
               </div>
               {cadence === "weekly" && (
                 <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
+                  <label className="block spec-label mb-1.5">
                     Day of Week (UTC)
                   </label>
                   <select
@@ -1175,7 +1152,7 @@ export function BusinessDetailClient({
               )}
               {cadence !== "manual" && (
                 <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
+                  <label className="block spec-label mb-1.5">
                     Run After Hour (UTC)
                   </label>
                   <select
@@ -1205,8 +1182,8 @@ export function BusinessDetailClient({
           </form>
 
           <div className="panel overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[var(--hairline)] text-sm font-semibold">
-              Check Run History
+            <div className="px-5 py-3.5 border-b-2 border-[var(--rule-hard)] bg-[var(--surface-2)] font-mono text-xs font-semibold uppercase tracking-wider">
+              Check Run Audit Log
             </div>
             {runs.length === 0 ? (
               <div className="p-8 text-center text-sm text-[var(--text-tertiary)]">
@@ -1217,29 +1194,29 @@ export function BusinessDetailClient({
                 {runs.map((run) => (
                   <div key={run.id} className="p-4 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-                      <div className="flex flex-wrap items-center gap-2.5">
+                      <div className="flex flex-wrap items-center gap-3">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-xs font-medium capitalize border ${
+                          className={`px-2 py-0.5 font-mono text-[11px] uppercase border ${
                             run.status === "completed"
-                              ? "bg-[var(--success-soft)] text-[var(--success)] border-[rgba(63,185,80,0.3)]"
+                              ? "bg-[var(--success-soft)] text-[var(--success)] border-[var(--success)]"
                               : run.status === "partial"
-                                ? "bg-[var(--warning-soft)] text-[var(--warning)] border-[rgba(229,180,73,0.3)]"
-                                : "bg-[var(--danger-soft)] text-[var(--danger)] border-[rgba(248,81,73,0.3)]"
+                                ? "bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning)]"
+                                : "bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger)]"
                           }`}
                         >
                           {run.status}
                         </span>
-                        <span className="text-xs text-[var(--text-secondary)] capitalize">
-                          {run.trigger.replace("_", " ")} &middot; {run.provider}
+                        <span className="font-mono text-xs uppercase text-[var(--text-secondary)]">
+                          {run.trigger.replace("_", " ")} / {run.provider}
                         </span>
-                        <span className="text-xs tabular-nums text-[var(--text-tertiary)]">
-                          {run.completedKeywords}/{run.totalKeywords} keywords
-                          &middot; ${run.estimatedCostUsd.toFixed(4)}
+                        <span className="font-mono text-xs tabular-nums text-[var(--text-tertiary)]">
+                          {run.completedKeywords}/{run.totalKeywords} KWS · $
+                          {run.estimatedCostUsd.toFixed(4)}
                         </span>
                       </div>
 
                       <div className="flex items-center gap-3">
-                        <span className="text-xs text-[var(--text-tertiary)] tabular-nums">
+                        <span className="font-mono text-xs text-[var(--text-tertiary)] tabular-nums">
                           {new Date(run.startedAt).toLocaleString()}
                         </span>
                         {run.errors.length > 0 && (
@@ -1249,7 +1226,7 @@ export function BusinessDetailClient({
                             onClick={() =>
                               handleRunCheck({ retryRunId: run.id })
                             }
-                            className="btn-secondary !py-1 !px-2.5 !text-xs"
+                            className="btn-secondary !py-1.5 !px-3 !text-xs"
                           >
                             {retryingRunId === run.id ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1263,7 +1240,7 @@ export function BusinessDetailClient({
                     </div>
 
                     {run.errors.length > 0 && (
-                      <div className="mt-2 p-3 rounded-lg bg-[var(--danger-soft)]/50 border border-[rgba(248,81,73,0.22)] space-y-1">
+                      <div className="mt-2 p-3 bg-[var(--danger-soft)] border border-[var(--danger)] space-y-1">
                         {run.errors.map((err) => (
                           <div
                             key={err.id}
@@ -1307,20 +1284,24 @@ export function BusinessDetailClient({
             className="fixed inset-0 bg-black/75"
             onClick={() => setShowAddKeywords(false)}
           />
-          <div className="relative z-10 w-full max-w-lg panel p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Add Keywords</h2>
+          <div className="relative z-10 w-full max-w-lg panel-hard p-6 space-y-4">
+            <div className="corner-index" />
+            <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-4">
+              <div>
+                <div className="spec-label">KEYWORD INTAKE</div>
+                <h2 className="text-xl font-semibold mt-0.5">Add Keywords</h2>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowAddKeywords(false)}
-                className="text-[var(--text-secondary)]"
+                className="btn-icon border border-[var(--hairline)] text-[var(--text-secondary)]"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleAddKeywords} className="space-y-3.5">
+            <form onSubmit={handleAddKeywords} className="space-y-4">
               <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
+                <label className="block spec-label mb-1.5">
                   Keywords (one per line or comma-separated) *
                 </label>
                 <textarea
@@ -1328,15 +1309,13 @@ export function BusinessDetailClient({
                   rows={5}
                   value={newTermsText}
                   onChange={(e) => setNewTermsText(e.target.value)}
-                  placeholder={"hyperbaric oxygen therapy clonmel\ninfrared sauna tipperary"}
+                  placeholder={"cafe clonmel\nrestaurant clonmel\ndeli clonmel"}
                   className="input-field font-mono text-xs"
                 />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                    Location
-                  </label>
+                  <label className="block spec-label mb-1.5">Location</label>
                   <input
                     value={newKwLocation}
                     onChange={(e) => setNewKwLocation(e.target.value)}
@@ -1344,9 +1323,7 @@ export function BusinessDetailClient({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                    Device
-                  </label>
+                  <label className="block spec-label mb-1.5">Device</label>
                   <select
                     value={newKwDevice}
                     onChange={(e) =>
@@ -1360,7 +1337,7 @@ export function BusinessDetailClient({
                 </div>
               </div>
               <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
+                <label className="block spec-label mb-1.5">
                   Tags (comma-separated, optional)
                 </label>
                 <input
@@ -1370,7 +1347,7 @@ export function BusinessDetailClient({
                   className="input-field"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2.5 pt-2 border-t border-[var(--hairline)]">
                 <button
                   type="button"
                   onClick={() => setShowAddKeywords(false)}
@@ -1381,7 +1358,7 @@ export function BusinessDetailClient({
                 <button
                   type="submit"
                   disabled={addingKeywords}
-                  className="btn-primary"
+                  className="btn-signal"
                 >
                   {addingKeywords && (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -1401,22 +1378,24 @@ export function BusinessDetailClient({
             className="fixed inset-0 bg-black/75"
             onClick={() => setShowEditBiz(false)}
           />
-          <div className="relative z-10 w-full max-w-lg panel p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Edit Business</h2>
+          <div className="relative z-10 w-full max-w-lg panel-hard p-6 space-y-4">
+            <div className="corner-index" />
+            <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-4">
+              <div>
+                <div className="spec-label">ENTITY RECORD</div>
+                <h2 className="text-xl font-semibold mt-0.5">Edit Business</h2>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowEditBiz(false)}
-                className="text-[var(--text-secondary)]"
+                className="btn-icon border border-[var(--hairline)] text-[var(--text-secondary)]"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveBusinessEdit} className="space-y-3">
+            <form onSubmit={handleSaveBusinessEdit} className="space-y-3.5">
               <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  Business Name *
-                </label>
+                <label className="block spec-label mb-1.5">Business Name *</label>
                 <input
                   required
                   value={editName}
@@ -1424,11 +1403,9 @@ export function BusinessDetailClient({
                   className="input-field"
                 />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                    Domain *
-                  </label>
+                  <label className="block spec-label mb-1.5">Domain *</label>
                   <input
                     required
                     value={editDomain}
@@ -1437,9 +1414,7 @@ export function BusinessDetailClient({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                    GBP Listing Name
-                  </label>
+                  <label className="block spec-label mb-1.5">GBP Listing Name</label>
                   <input
                     value={editGbp}
                     onChange={(e) => setEditGbp(e.target.value)}
@@ -1447,11 +1422,9 @@ export function BusinessDetailClient({
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                    Default Location *
-                  </label>
+                  <label className="block spec-label mb-1.5">Default Location *</label>
                   <input
                     required
                     value={editLocation}
@@ -1460,21 +1433,19 @@ export function BusinessDetailClient({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                    Country (ISO)
-                  </label>
+                  <label className="block spec-label mb-1.5">Country</label>
                   <input
                     required
                     maxLength={2}
                     value={editCountry}
                     onChange={(e) => setEditCountry(e.target.value.toUpperCase())}
-                    className="input-field uppercase"
+                    className="input-field uppercase font-mono"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  Google Place ID / CID (optional, exact Maps match)
+                <label className="block spec-label mb-1.5">
+                  Google Place ID / CID (optional)
                 </label>
                 <input
                   value={editPlaceId}
@@ -1484,9 +1455,7 @@ export function BusinessDetailClient({
                 />
               </div>
               <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  Internal Agency Notes
-                </label>
+                <label className="block spec-label mb-1.5">Internal Notes</label>
                 <textarea
                   rows={2}
                   value={editNotes}
@@ -1494,7 +1463,7 @@ export function BusinessDetailClient({
                   className="input-field"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2.5 pt-2 border-t border-[var(--hairline)]">
                 <button
                   type="button"
                   onClick={() => setShowEditBiz(false)}
@@ -1505,7 +1474,7 @@ export function BusinessDetailClient({
                 <button
                   type="submit"
                   disabled={savingBiz}
-                  className="btn-primary"
+                  className="btn-signal"
                 >
                   {savingBiz && <Loader2 className="w-4 h-4 animate-spin" />}
                   Save Changes
@@ -1523,28 +1492,30 @@ export function BusinessDetailClient({
             className="fixed inset-0 bg-black/75"
             onClick={() => setShowShareModal(false)}
           />
-          <div className="relative z-10 w-full max-w-lg panel p-6 space-y-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Link2 className="w-4 h-4 text-[var(--accent)]" />
-                <h2 className="text-lg font-semibold">
+          <div className="relative z-10 w-full max-w-lg panel-hard p-6 space-y-5">
+            <div className="corner-index" />
+            <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-4">
+              <div>
+                <div className="spec-label flex items-center gap-1.5">
+                  <Link2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  CLIENT DISTRIBUTION
+                </div>
+                <h2 className="text-xl font-semibold mt-0.5">
                   Shareable Client Reports
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setShowShareModal(false)}
-                className="text-[var(--text-secondary)]"
+                className="btn-icon border border-[var(--hairline)] text-[var(--text-secondary)]"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateShare} className="panel-inset p-4 space-y-3">
+            <form onSubmit={handleCreateShare} className="panel-inset p-4 space-y-3.5">
               <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  Report Title
-                </label>
+                <label className="block spec-label mb-1.5">Report Title</label>
                 <input
                   required
                   value={shareLabel}
@@ -1558,27 +1529,24 @@ export function BusinessDetailClient({
                     type="checkbox"
                     checked={shareIncludeComps}
                     onChange={(e) => setShareIncludeComps(e.target.checked)}
-                    className="rounded"
                   />
                   Include competitor table
                 </label>
-                <div>
-                  <select
-                    value={shareExpiryDays}
-                    onChange={(e) => setShareExpiryDays(e.target.value)}
-                    className="input-field text-xs"
-                  >
-                    <option value="">No expiration</option>
-                    <option value="7">Expires in 7 days</option>
-                    <option value="30">Expires in 30 days</option>
-                    <option value="90">Expires in 90 days</option>
-                  </select>
-                </div>
+                <select
+                  value={shareExpiryDays}
+                  onChange={(e) => setShareExpiryDays(e.target.value)}
+                  className="input-field !text-xs"
+                >
+                  <option value="">No expiration</option>
+                  <option value="7">Expires in 7 days</option>
+                  <option value="30">Expires in 30 days</option>
+                  <option value="90">Expires in 90 days</option>
+                </select>
               </div>
               <button
                 type="submit"
                 disabled={creatingShare}
-                className="btn-primary w-full"
+                className="btn-signal w-full"
               >
                 {creatingShare && <Loader2 className="w-4 h-4 animate-spin" />}
                 Generate Public Report Link
@@ -1586,7 +1554,7 @@ export function BusinessDetailClient({
             </form>
 
             <div className="space-y-2 max-h-60 overflow-y-auto">
-              <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
+              <div className="spec-label">
                 Active Links ({activeShares.length})
               </div>
               {activeShares.length === 0 ? (
@@ -1603,18 +1571,18 @@ export function BusinessDetailClient({
                       <div className="text-sm font-medium truncate">
                         {share.label}
                       </div>
-                      <div className="text-[11px] text-[var(--text-tertiary)]">
+                      <div className="font-mono text-[11px] text-[var(--text-tertiary)] uppercase">
                         {share.expiresAt
-                          ? `Expires ${new Date(share.expiresAt).toLocaleDateString()}`
-                          : "No expiry"}
-                        {share.includeCompetitors ? " · With rivals" : ""}
+                          ? `EXP ${new Date(share.expiresAt).toLocaleDateString()}`
+                          : "NO EXPIRY"}
+                        {share.includeCompetitors ? " · WITH RIVALS" : ""}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => copyShareUrl(share)}
-                        className="btn-secondary !py-1 !px-2 !text-xs"
+                        className="btn-secondary !py-1.5 !px-3 !text-xs"
                       >
                         {copiedShareId === share.id ? (
                           <Check className="w-3.5 h-3.5 text-[var(--success)]" />
@@ -1627,7 +1595,7 @@ export function BusinessDetailClient({
                         href={`/r/${share.token}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="btn-secondary !py-1 !px-2 !text-xs"
+                        className="btn-secondary btn-icon"
                         title="Open report"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
@@ -1635,8 +1603,7 @@ export function BusinessDetailClient({
                       <button
                         type="button"
                         onClick={() => handleRevokeShare(share.id)}
-                        className="btn-danger !py-1 !px-2 !text-xs"
-                        title="Revoke link"
+                        className="btn-danger !py-1.5 !px-2.5 !text-xs"
                       >
                         Revoke
                       </button>
@@ -1664,20 +1631,20 @@ function CompetitorCell({
   view: "both" | "organic" | "maps";
 }) {
   if (!cell) {
-    return <span className="text-xs text-[var(--text-tertiary)]">--</span>;
+    return <span className="font-mono text-xs text-[var(--text-tertiary)]">--</span>;
   }
 
   return (
     <div className="inline-flex flex-col items-center gap-1">
       {(view === "both" || view === "organic") && (
-        <div className="inline-flex items-center gap-1 text-[11px] text-[var(--text-tertiary)]">
-          <span>Org</span>
+        <div className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase text-[var(--text-tertiary)]">
+          <span>ORG</span>
           <RankBadge rank={cell.organicRank} emptyLabel="--" size="sm" />
         </div>
       )}
       {(view === "both" || view === "maps") && (
-        <div className="inline-flex items-center gap-1 text-[11px] text-[var(--text-tertiary)]">
-          <span>Map</span>
+        <div className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase text-[var(--text-tertiary)]">
+          <span>MAP</span>
           <RankBadge rank={cell.mapsRank} emptyLabel="--" size="sm" />
         </div>
       )}

@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Activity, Loader2, Lock } from "lucide-react";
+import { Loader2, Lock } from "lucide-react";
+import { WalsheLogo } from "@/components/WalsheLogo";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -33,24 +34,19 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-[var(--bg)]">
-      <div className="w-full max-w-sm panel p-6 space-y-5">
-        <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-lg bg-[var(--accent-soft)] border border-[rgba(91,149,255,0.3)] flex items-center justify-center text-[var(--accent)]">
-            <Activity className="w-4 h-4" />
-          </span>
-          <div>
-            <h1 className="text-base font-semibold">RankPulse Sign In</h1>
-            <p className="text-xs text-[var(--text-tertiary)]">
-              Internal Agency Rank Tracker
-            </p>
+      <div className="w-full max-w-md panel-hard p-7 space-y-6">
+        <div className="corner-index" />
+        <div className="space-y-3 border-b border-[var(--hairline)] pb-5">
+          <WalsheLogo variant="lockup" className="h-[26px] w-auto" />
+          <div className="spec-label flex items-center gap-2">
+            <span className="signal-square" />
+            <span>Access Control · Search Authority</span>
           </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs text-[var(--text-secondary)] mb-1">
-              Agency Password
-            </label>
+            <label className="block spec-label mb-2">Studio Password</label>
             <input
               type="password"
               required
@@ -63,18 +59,18 @@ export default function LoginPage() {
           </div>
 
           {error && (
-            <div className="p-2.5 rounded-lg bg-[var(--danger-soft)] border border-[rgba(248,81,73,0.3)] text-xs text-[var(--danger)]">
+            <div className="p-3 bg-[var(--danger-soft)] border border-[var(--danger)] text-xs text-[var(--danger)] font-mono">
               {error}
             </div>
           )}
 
-          <button type="submit" disabled={loading} className="btn-primary w-full">
+          <button type="submit" disabled={loading} className="btn-signal w-full">
             {loading ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <Lock className="w-4 h-4" />
             )}
-            {loading ? "Signing in..." : "Sign In"}
+            {loading ? "Authenticating..." : "Enter Workspace"}
           </button>
         </form>
       </div>

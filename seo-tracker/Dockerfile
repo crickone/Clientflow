@@ -21,6 +21,7 @@ ENV NODE_ENV=production \
 
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder /app/public ./public
 
 # Native SQLite artifacts that standalone output tracing can miss.
 COPY --from=builder /app/node_modules/better-sqlite3 ./node_modules/better-sqlite3

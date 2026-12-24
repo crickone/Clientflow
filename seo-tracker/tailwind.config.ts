@@ -4,25 +4,28 @@ const config: Config = {
   content: ["./src/**/*.{js,ts,jsx,tsx,mdx}"],
   theme: {
     extend: {
-      colors: {
-        bg: "var(--bg)",
-        surface1: "var(--surface-1)",
-        surface2: "var(--surface-2)",
-        surface3: "var(--surface-3)",
-        sidebar: "var(--sidebar-bg)",
-        accent: "var(--accent)",
-      },
       fontFamily: {
+        display: [
+          "var(--font-display)",
+          "'Inter Tight'",
+          "'Neue Haas Grotesk Display Pro'",
+          "'Helvetica Neue'",
+          "Helvetica",
+          "Arial",
+          "sans-serif",
+        ],
         sans: [
-          "var(--font-inter)",
-          "-apple-system",
-          "BlinkMacSystemFont",
-          "Segoe UI",
-          "Roboto",
+          "var(--font-body)",
+          "'Inter'",
+          "'Neue Haas Grotesk Text Pro'",
+          "'Helvetica Neue'",
+          "Helvetica",
+          "Arial",
           "sans-serif",
         ],
         mono: [
           "var(--font-mono)",
+          "'IBM Plex Mono'",
           "ui-monospace",
           "SFMono-Regular",
           "Menlo",

@@ -33,46 +33,42 @@ interface ResearchSessionClientProps {
 
 function scoreTone(score: number): string {
   if (score >= 70) {
-    return "bg-[var(--success-soft)] text-[var(--success)] border-[rgba(63,185,80,0.32)]";
+    return "bg-[var(--success-soft)] text-[var(--success)] border-[var(--success)] font-bold";
   }
   if (score >= 45) {
-    return "bg-[var(--accent-soft)] text-[var(--accent-ink)] border-[rgba(91,149,255,0.32)]";
+    return "bg-[var(--info-soft)] text-[var(--info)] border-[var(--info)] font-semibold";
   }
-  return "bg-[var(--surface-2)] text-[var(--text-secondary)] border-[var(--hairline-strong)]";
+  return "bg-[var(--surface-2)] text-[var(--text-secondary)] border-[var(--hairline)]";
 }
 
 function difficultyTone(score: number): string {
-  if (score <= 38) {
-    return "text-[var(--success)]";
-  }
-  if (score <= 62) {
-    return "text-[var(--warning)]";
-  }
+  if (score <= 38) return "text-[var(--success)]";
+  if (score <= 62) return "text-[var(--warning)]";
   return "text-[var(--danger)]";
 }
 
 function gapLabel(status: ResearchClusterRecord["gapStatus"], rank: number | null) {
   if (status === "content_gap") {
     return {
-      text: "Content Gap",
-      cls: "bg-[var(--success-soft)] text-[var(--success)] border-[rgba(63,185,80,0.35)]",
+      text: "CONTENT GAP",
+      cls: "bg-[var(--success-soft)] text-[var(--success)] border-[var(--success)]",
     };
   }
   if (status === "page_2_plus") {
     return {
-      text: rank ? `Ranks #${rank} (Page 2+)` : "Page 2+",
-      cls: "bg-[var(--warning-soft)] text-[var(--warning)] border-[rgba(229,180,73,0.35)]",
+      text: rank ? `RANKS #${rank} (PAGE 2+)` : "PAGE 2+",
+      cls: "bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning)]",
     };
   }
   if (status === "top_10") {
     return {
-      text: rank ? `Ranks #${rank}` : "Top 10",
-      cls: "bg-[var(--accent-soft)] text-[var(--accent-ink)] border-[rgba(91,149,255,0.35)]",
+      text: rank ? `RANKS #${rank}` : "TOP 10",
+      cls: "bg-[var(--info-soft)] text-[var(--info)] border-[var(--info)]",
     };
   }
   if (status === "top_3") {
     return {
-      text: rank ? `Already #${rank}` : "Top 3",
+      text: rank ? `TOP 3 (#${rank})` : "TOP 3",
       cls: "bg-[var(--surface-2)] text-[var(--text-secondary)] border-[var(--hairline-strong)]",
     };
   }
@@ -144,7 +140,7 @@ export function ResearchSessionClient({
     if (!targetBusinessId) {
       setBanner({
         type: "err",
-        text: "Create or select a tracked business first before sending keywords to Rank Tracker.",
+        text: "Create or select a tracked business first before sending keywords to the rank tracker.",
       });
       return;
     }
@@ -239,40 +235,44 @@ export function ResearchSessionClient({
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       {/* Header */}
-      <div className="space-y-3">
+      <div className="space-y-4 pb-6 border-b-2 border-[var(--rule-hard)]">
         <Link
           href="/research"
-          className="inline-flex items-center gap-1.5 text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+          className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           All Research Sessions
         </Link>
 
-        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">
+            <div className="spec-label flex items-center gap-2 mb-1.5">
+              <span className="signal-square" />
+              <span>PAGE OPPORTUNITY DOSSIER</span>
+            </div>
+            <h1 className="text-3xl sm:text-4xl font-semibold tracking-[-0.03em] leading-[1.06]">
               {session.title}
             </h1>
-            <div className="text-sm text-[var(--text-secondary)] mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="font-mono text-xs text-[var(--text-secondary)] mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
               <span>{session.location}</span>
-              <span>&middot;</span>
+              <span>/</span>
               <span>
                 {session.volumeSource === "dataforseo"
-                  ? "DataForSEO Exact Volumes"
-                  : "Google Demand Signal (Serper)"}
+                  ? "DATAFORSEO VOLUMES"
+                  : "GOOGLE DEMAND SIGNAL"}
               </span>
-              <span>&middot;</span>
+              <span>/</span>
               <span className="tabular-nums">
-                Cost: ${session.estimatedCostUsd.toFixed(4)}
+                COST ${session.estimatedCostUsd.toFixed(4)}
               </span>
               {detail.business && (
                 <>
-                  <span>&middot;</span>
+                  <span>/</span>
                   <Link
                     href={`/businesses/${detail.business.id}`}
-                    className="text-[var(--accent-ink)] hover:underline"
+                    className="text-[var(--accent-ink)] underline font-semibold"
                   >
                     {detail.business.name}
                   </Link>
@@ -286,7 +286,7 @@ export function ResearchSessionClient({
               <select
                 value={targetBusinessId}
                 onChange={(e) => setTargetBusinessId(e.target.value)}
-                className="input-field !w-auto !py-1.5 !text-xs"
+                className="input-field !w-auto !py-2 !text-xs"
                 title="Target business for Send to Rank Tracker"
               >
                 {businesses.map((b) => (
@@ -300,20 +300,20 @@ export function ResearchSessionClient({
               type="button"
               disabled={!targetBusinessId || sendingId === "all-primary"}
               onClick={() => handleSendToTracker({ key: "all-primary" })}
-              className="btn-primary !py-1.5 !text-xs"
+              className="btn-signal"
             >
               {sendingId === "all-primary" ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <Send className="w-3.5 h-3.5" />
+                <Send className="w-4 h-4" />
               )}
               Track Primary Keywords
             </button>
             <a
               href={`/api/research/${session.id}/export.csv`}
-              className="btn-secondary !py-1.5 !text-xs"
+              className="btn-secondary"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-4 h-4" />
               CSV
             </a>
           </div>
@@ -322,65 +322,56 @@ export function ResearchSessionClient({
 
       {banner && (
         <div
-          className={`px-4 py-3 rounded-xl text-sm border flex items-center justify-between gap-3 ${
+          className={`px-4 py-3 text-sm border-2 flex items-center justify-between gap-3 ${
             banner.type === "ok"
-              ? "bg-[var(--success-soft)] border-[rgba(63,185,80,0.3)] text-[var(--success)]"
-              : "bg-[var(--danger-soft)] border-[rgba(248,81,73,0.3)] text-[var(--danger)]"
+              ? "bg-[var(--success-soft)] border-[var(--success)] text-[var(--success)]"
+              : "bg-[var(--danger-soft)] border-[var(--danger)] text-[var(--danger)]"
           }`}
         >
           <span>{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)}>
+          <button type="button" onClick={() => setBanner(null)} className="p-1">
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
-        <div className="panel p-4">
-          <div className="text-xs text-[var(--text-tertiary)]">
-            Recommended Pages
-          </div>
-          <div className="text-2xl font-semibold tabular-nums mt-1">
+      {/* Hard Swiss KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 border-2 border-[var(--rule-hard)] bg-[var(--surface-1)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--hairline)]">
+        <div className="p-5">
+          <div className="spec-label">01 / Pages</div>
+          <div className="font-display text-3xl font-bold tabular-nums mt-2 tracking-tight">
             {clusters.length}
           </div>
         </div>
-        <div className="panel p-4">
-          <div className="text-xs text-[var(--text-tertiary)]">
-            Content Gaps / Page 2+
-          </div>
-          <div className="text-2xl font-semibold tabular-nums mt-1 text-[var(--success)]">
+        <div className="p-5 relative">
+          <div className="corner-index" />
+          <div className="spec-label">02 / Content Gaps</div>
+          <div className="font-display text-3xl font-bold tabular-nums mt-2 tracking-tight text-[var(--success)]">
             {detail.business ? contentGapCount : "--"}
           </div>
         </div>
-        <div className="panel p-4">
-          <div className="text-xs text-[var(--text-tertiary)]">
-            Non-Branded Terms
-          </div>
-          <div className="text-2xl font-semibold tabular-nums mt-1">
+        <div className="p-5">
+          <div className="spec-label">03 / Non-Branded</div>
+          <div className="font-display text-3xl font-bold tabular-nums mt-2 tracking-tight">
             {keywords.length}
           </div>
         </div>
-        <div className="panel p-4">
-          <div className="text-xs text-[var(--text-tertiary)]">
-            Rival Brand Searches
-          </div>
-          <div className="text-2xl font-semibold tabular-nums mt-1 text-[var(--warning)]">
+        <div className="p-5">
+          <div className="spec-label">04 / Rival Brands</div>
+          <div className="font-display text-3xl font-bold tabular-nums mt-2 tracking-tight text-[var(--warning)]">
             {rivalKeywords.length}
           </div>
         </div>
-        <div className="panel p-4 col-span-2 lg:col-span-1">
-          <div className="text-xs text-[var(--text-tertiary)]">
-            Pages Published
-          </div>
-          <div className="text-2xl font-semibold tabular-nums mt-1 text-[var(--accent-ink)]">
+        <div className="p-5 col-span-2 lg:col-span-1 bg-[var(--surface-2)]">
+          <div className="spec-label">05 / Published</div>
+          <div className="font-display text-3xl font-bold tabular-nums mt-2 tracking-tight">
             {builtCount} / {clusters.length}
           </div>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--hairline)] pb-3">
+      {/* Brutalist Tabs */}
+      <div className="flex flex-wrap items-center border-b-2 border-[var(--rule-hard)]">
         {[
           {
             id: "pages",
@@ -399,15 +390,16 @@ export function ResearchSessionClient({
           },
         ].map((t) => {
           const Icon = t.icon;
+          const active = tab === t.id;
           return (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id as "pages" | "keywords" | "rivals")}
-              className={`px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border transition-colors ${
-                tab === t.id
-                  ? "bg-[var(--surface-2)] text-[var(--text-primary)] border-[var(--hairline-strong)]"
-                  : "bg-transparent text-[var(--text-secondary)] border-transparent hover:text-[var(--text-primary)] hover:bg-[var(--surface-1)]"
+              className={`px-4 py-2.5 font-mono text-xs uppercase tracking-[0.07em] inline-flex items-center gap-2 border-t border-r border-l -ml-px transition-colors ${
+                active
+                  ? "bg-[var(--ink-fill)] text-[var(--ink-on-fill)] border-[var(--rule-hard)] font-semibold"
+                  : "bg-[var(--surface-1)] text-[var(--text-secondary)] border-[var(--hairline)] hover:bg-[var(--surface-2)] hover:text-[var(--text-primary)]"
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -420,7 +412,7 @@ export function ResearchSessionClient({
       {/* TAB 1: RECOMMENDED PAGES */}
       {tab === "pages" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
                 ["all", "All Pages"],
@@ -434,10 +426,10 @@ export function ResearchSessionClient({
                 key={key}
                 type="button"
                 onClick={() => setStatusFilter(key)}
-                className={`px-3 py-1.5 rounded-lg text-xs border ${
+                className={`px-3.5 py-1.5 font-mono text-xs uppercase tracking-wider border ${
                   statusFilter === key
-                    ? "bg-[var(--accent-soft)] text-[var(--accent-ink)] border-[rgba(91,149,255,0.35)]"
-                    : "bg-[var(--surface-1)] text-[var(--text-secondary)] border-[var(--hairline)]"
+                    ? "bg-[var(--ink-fill)] text-[var(--ink-on-fill)] border-[var(--rule-hard)] font-semibold"
+                    : "bg-[var(--surface-1)] text-[var(--text-secondary)] border-[var(--hairline-strong)] hover:bg-[var(--surface-2)]"
                 }`}
               >
                 {label}
@@ -445,8 +437,8 @@ export function ResearchSessionClient({
             ))}
           </div>
 
-          <div className="grid grid-cols-1 gap-3.5">
-            {visibleClusters.map((cluster) => {
+          <div className="grid grid-cols-1 gap-4">
+            {visibleClusters.map((cluster, idx) => {
               const gap = gapLabel(
                 cluster.gapStatus,
                 cluster.businessCurrentRank,
@@ -457,54 +449,59 @@ export function ResearchSessionClient({
               const allTracked =
                 clusterKws.length > 0 &&
                 clusterKws.every((k) => k.trackedKeywordId !== null);
+              const isPriority = idx < 3 && cluster.opportunityScore >= 70;
 
               return (
                 <div
                   key={cluster.id}
-                  className="panel p-5 flex flex-col lg:flex-row lg:items-start justify-between gap-4 hover:border-[var(--hairline-strong)] transition-colors"
+                  className={`${isPriority ? "panel-hard" : "panel"} p-5 flex flex-col lg:flex-row lg:items-start justify-between gap-5`}
                 >
-                  <div className="min-w-0 space-y-2.5 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-xs font-semibold tabular-nums border ${scoreTone(cluster.opportunityScore)}`}
-                      >
-                        Opp {cluster.opportunityScore}
+                  {isPriority && <div className="corner-index" />}
+                  <div className="min-w-0 space-y-3 flex-1">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-mono text-xs text-[var(--accent-ink)] font-semibold tabular-nums">
+                        {String(idx + 1).padStart(2, "0")}
                       </span>
-                      <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                      <span
+                        className={`px-2 py-0.5 font-mono text-xs uppercase tabular-nums border ${scoreTone(cluster.opportunityScore)}`}
+                      >
+                        OPP {cluster.opportunityScore}
+                      </span>
+                      <h3 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
                         {cluster.title}
                       </h3>
-                      <span className="font-mono text-xs text-[var(--accent-ink)]">
+                      <span className="font-mono text-xs text-[var(--text-secondary)] bg-[var(--surface-2)] border border-[var(--hairline)] px-2 py-0.5">
                         {cluster.slug}
                       </span>
                       {gap && (
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${gap.cls}`}
+                          className={`px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider border ${gap.cls}`}
                         >
                           {gap.text}
                         </span>
                       )}
                     </div>
 
-                    <div className="text-xs text-[var(--text-secondary)] flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+                    <div className="font-mono text-xs text-[var(--text-secondary)] flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
                       <span>
-                        Primary:{" "}
+                        PRIMARY:{" "}
                         <strong className="text-[var(--text-primary)]">
                           {cluster.primaryKeyword}
                         </strong>
                       </span>
                       <span>
                         {cluster.totalMonthlyVolume !== null
-                          ? `Volume: ${cluster.totalMonthlyVolume.toLocaleString()}/mo`
-                          : `Demand Signal: ${cluster.demandScore}/100`}
+                          ? `VOLUME ${cluster.totalMonthlyVolume.toLocaleString()}/MO`
+                          : `DEMAND ${cluster.demandScore}/100`}
                       </span>
                       <span>
-                        SERP Difficulty:{" "}
+                        DIFFICULTY{" "}
                         <strong className={difficultyTone(cluster.difficultyScore)}>
                           {cluster.difficultyScore}/100
                         </strong>
                       </span>
-                      <span className="capitalize">
-                        Intent: {cluster.intent.replace("_", " ")}
+                      <span className="uppercase">
+                        {cluster.intent.replace("_", " ")}
                       </span>
                     </div>
 
@@ -513,7 +510,7 @@ export function ResearchSessionClient({
                         {cluster.weakSerpSignals.map((sig) => (
                           <span
                             key={sig}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] bg-[var(--success-soft)] text-[var(--success)] border border-[rgba(63,185,80,0.28)]"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 font-mono text-[11px] bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success)]"
                           >
                             <Sparkles className="w-3 h-3" />
                             {sig}
@@ -526,9 +523,9 @@ export function ResearchSessionClient({
                       {clusterKws.slice(0, 8).map((kw) => (
                         <span
                           key={kw.id}
-                          className={`px-2 py-0.5 rounded text-[11px] border ${
+                          className={`px-2 py-0.5 font-mono text-[11px] border ${
                             kw.trackedKeywordId
-                              ? "bg-[var(--accent-soft)] text-[var(--accent-ink)] border-[rgba(91,149,255,0.3)]"
+                              ? "bg-[var(--ink-fill)] text-[var(--ink-on-fill)] border-[var(--rule-hard)]"
                               : "bg-[var(--surface-2)] text-[var(--text-secondary)] border-[var(--hairline)]"
                           }`}
                         >
@@ -536,14 +533,14 @@ export function ResearchSessionClient({
                         </span>
                       ))}
                       {clusterKws.length > 8 && (
-                        <span className="text-[11px] text-[var(--text-tertiary)] self-center">
-                          +{clusterKws.length - 8} more
+                        <span className="font-mono text-[11px] text-[var(--text-tertiary)] self-center">
+                          +{clusterKws.length - 8} MORE
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex flex-row lg:flex-col items-center lg:items-end gap-2 shrink-0">
+                  <div className="flex flex-row lg:flex-col items-center lg:items-end gap-2.5 shrink-0">
                     <select
                       value={cluster.buildStatus}
                       onChange={(e) =>
@@ -551,7 +548,7 @@ export function ResearchSessionClient({
                           buildStatus: e.target.value as BuildStatus,
                         })
                       }
-                      className="input-field !w-36 !py-1.5 !text-xs capitalize"
+                      className="input-field !w-40 !py-1.5 !text-xs capitalize"
                     >
                       <option value="planned">Planned</option>
                       <option value="in_progress">In Progress</option>
@@ -562,10 +559,10 @@ export function ResearchSessionClient({
                       <button
                         type="button"
                         onClick={() => setActiveClusterId(cluster.id)}
-                        className="btn-primary !py-1.5 !px-3 !text-xs"
+                        className="btn-primary !py-1.5 !px-3.5 !text-xs"
                       >
                         <FileText className="w-3.5 h-3.5" />
-                        Page Blueprint
+                        Blueprint
                       </button>
 
                       <button
@@ -581,7 +578,7 @@ export function ResearchSessionClient({
                             clusterId: cluster.id,
                           })
                         }
-                        className="btn-secondary !py-1.5 !px-2.5 !text-xs"
+                        className="btn-secondary !py-1.5 !px-3 !text-xs"
                       >
                         {sendingId === `cl-${cluster.id}` ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -606,12 +603,12 @@ export function ResearchSessionClient({
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-[var(--text-tertiary)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[var(--text-tertiary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 value={kwSearch}
                 onChange={(e) => setKwSearch(e.target.value)}
                 placeholder="Filter discovered keywords..."
-                className="input-field !pl-9"
+                className="input-field !pl-10"
               />
             </div>
 
@@ -625,7 +622,7 @@ export function ResearchSessionClient({
                     keywordIds: Array.from(selectedKwIds),
                   })
                 }
-                className="btn-primary !text-xs"
+                className="btn-signal"
               >
                 {sendingId === "selected" ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -641,7 +638,7 @@ export function ResearchSessionClient({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-[var(--hairline)] text-[11px] uppercase tracking-wider text-[var(--text-tertiary)]">
+                  <tr className="border-b-2 border-[var(--rule-hard)] bg-[var(--surface-2)] font-mono text-[11px] uppercase tracking-[0.07em] text-[var(--text-tertiary)]">
                     <th className="py-3 px-4 w-8">
                       <input
                         type="checkbox"
@@ -660,24 +657,24 @@ export function ResearchSessionClient({
                         }}
                       />
                     </th>
-                    <th className="py-3 px-3 font-semibold">Keyword</th>
-                    <th className="py-3 px-3 font-semibold">Assigned Page</th>
-                    <th className="py-3 px-3 font-semibold text-center">Intent</th>
-                    <th className="py-3 px-3 font-semibold text-right">
+                    <th className="py-3 px-3 font-medium">Keyword</th>
+                    <th className="py-3 px-3 font-medium">Assigned Page</th>
+                    <th className="py-3 px-3 font-medium text-center">Intent</th>
+                    <th className="py-3 px-3 font-medium text-right">
                       {session.volumeSource === "dataforseo"
-                        ? "Volume / mo"
+                        ? "Volume / Mo"
                         : "Demand Signal"}
                     </th>
-                    <th className="py-3 px-3 font-semibold text-right">Opp Score</th>
-                    <th className="py-3 px-4 font-semibold text-right">Tracker</th>
+                    <th className="py-3 px-3 font-medium text-right">Opp</th>
+                    <th className="py-3 px-4 font-medium text-right">Tracker</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--hairline)] text-sm">
                   {filteredKeywords.map((kw) => {
                     const cl = kw.clusterId ? clusterById.get(kw.clusterId) : null;
                     return (
-                      <tr key={kw.id} className="hover:bg-[var(--surface-2)]/50">
-                        <td className="py-3 px-4">
+                      <tr key={kw.id} className="hover:bg-[var(--surface-2)]">
+                        <td className="py-3.5 px-4">
                           <input
                             type="checkbox"
                             checked={selectedKwIds.has(kw.id)}
@@ -689,21 +686,21 @@ export function ResearchSessionClient({
                             }}
                           />
                         </td>
-                        <td className="py-3 px-3">
-                          <div className="font-medium">{kw.term}</div>
-                          <div className="text-[11px] text-[var(--text-tertiary)]">
-                            Source: {kw.source}
+                        <td className="py-3.5 px-3">
+                          <div className="font-semibold">{kw.term}</div>
+                          <div className="font-mono text-[11px] uppercase text-[var(--text-tertiary)]">
+                            {kw.source}
                             {kw.bestAutocompletePos
-                              ? ` · Suggest #${kw.bestAutocompletePos}`
+                              ? ` · SUGGEST #${kw.bestAutocompletePos}`
                               : ""}
                           </div>
                         </td>
-                        <td className="py-3 px-3 text-xs">
+                        <td className="py-3.5 px-3 text-xs">
                           {cl ? (
                             <button
                               type="button"
                               onClick={() => setActiveClusterId(cl.id)}
-                              className="text-[var(--accent-ink)] hover:underline text-left"
+                              className="text-[var(--text-primary)] underline decoration-[var(--hairline-strong)] hover:text-[var(--accent-ink)] text-left font-medium"
                             >
                               {cl.title}
                             </button>
@@ -711,22 +708,22 @@ export function ResearchSessionClient({
                             "--"
                           )}
                         </td>
-                        <td className="py-3 px-3 text-center">
-                          <span className="px-2 py-0.5 rounded bg-[var(--surface-2)] border border-[var(--hairline)] text-[11px] text-[var(--text-secondary)] capitalize">
+                        <td className="py-3.5 px-3 text-center">
+                          <span className="px-2 py-0.5 bg-[var(--surface-2)] border border-[var(--hairline)] font-mono text-[10px] uppercase text-[var(--text-secondary)]">
                             {kw.intent.replace("_", " ")}
                           </span>
                         </td>
-                        <td className="py-3 px-3 text-right tabular-nums text-xs">
+                        <td className="py-3.5 px-3 text-right font-mono tabular-nums text-xs">
                           {kw.monthlyVolume !== null
                             ? `${kw.monthlyVolume.toLocaleString()}/mo`
                             : `${kw.demandScore}/100`}
                         </td>
-                        <td className="py-3 px-3 text-right tabular-nums font-semibold">
+                        <td className="py-3.5 px-3 text-right font-mono tabular-nums font-bold">
                           {kw.opportunityScore}
                         </td>
-                        <td className="py-3 px-4 text-right text-xs">
+                        <td className="py-3.5 px-4 text-right font-mono text-xs">
                           {kw.trackedKeywordId ? (
-                            <span className="inline-flex items-center gap-1 text-[var(--success)]">
+                            <span className="inline-flex items-center gap-1 text-[var(--success)] uppercase">
                               <Check className="w-3.5 h-3.5" />
                               Tracked
                             </span>
@@ -740,7 +737,7 @@ export function ResearchSessionClient({
                                   keywordIds: [kw.id],
                                 })
                               }
-                              className="text-[var(--accent-ink)] hover:underline"
+                              className="text-[var(--accent-ink)] uppercase font-semibold hover:underline"
                             >
                               + Track
                             </button>
@@ -759,10 +756,10 @@ export function ResearchSessionClient({
       {/* TAB 3: COMPETITOR BRAND SEARCHES */}
       {tab === "rivals" && (
         <div className="panel overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[var(--hairline)] text-xs text-[var(--text-secondary)]">
-            Local rival brand searches caught in Google Autocomplete — isolated
-            automatically so they never pollute your page roadmap, while giving
-            you direct visibility into which competitors locals search by name.
+          <div className="px-5 py-3.5 border-b-2 border-[var(--rule-hard)] bg-[var(--surface-2)] text-xs text-[var(--text-secondary)]">
+            Local rival brand searches detected in Google Autocomplete —
+            isolated automatically from your page roadmap so you never build
+            pages around competitor names.
           </div>
           {rivalKeywords.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--text-tertiary)]">
@@ -776,11 +773,11 @@ export function ResearchSessionClient({
                   className="px-5 py-3.5 flex items-center justify-between gap-3 text-sm"
                 >
                   <div>
-                    <div className="font-medium">{rk.term}</div>
-                    <div className="text-xs text-[var(--text-tertiary)] tabular-nums">
-                      Demand Signal: {rk.demandScore}/100
+                    <div className="font-semibold">{rk.term}</div>
+                    <div className="font-mono text-[11px] uppercase text-[var(--text-tertiary)] tabular-nums mt-0.5">
+                      DEMAND SIGNAL {rk.demandScore}/100
                       {rk.bestAutocompletePos
-                        ? ` · Google Suggest #${rk.bestAutocompletePos}`
+                        ? ` · SUGGEST #${rk.bestAutocompletePos}`
                         : ""}
                     </div>
                   </div>
@@ -789,7 +786,7 @@ export function ResearchSessionClient({
                       type="button"
                       disabled={trackingRival === rk.term}
                       onClick={() => handleTrackRivalFromBrand(rk.term)}
-                      className="btn-secondary !py-1.5 !px-2.5 !text-xs shrink-0"
+                      className="btn-secondary !py-1.5 !px-3 !text-xs shrink-0"
                     >
                       {trackingRival === rk.term ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
