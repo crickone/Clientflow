@@ -5,7 +5,13 @@ import { getCurrentMembership } from "@/lib/auth";
 import { isGenericBlogTitle, parseBlogDraft, readingTimeMinutes } from "@/lib/blog/blogModel";
 import { resolvePublicSite, siteUrl } from "@/lib/cms/resolveHost";
 import { getPostBySlugForPreview, getPublishedPostBySlug } from "@/lib/cms/blog";
-import { renderMarkdown, excerptFromMarkdown } from "@/lib/cms/markdown";
+import { renderMarkdown } from "@/lib/cms/markdown";
+import {
+  buildArticleJsonLd,
+  formatBlogMetaTitle,
+  resolveBlogDescription,
+  serializeJsonLd,
+} from "@/lib/cms/siteSchema";
 import { getSiteChrome, CHROME_CONTENT_CSS } from "@/lib/cms/siteChrome";
 import { getSitePhotos } from "@/lib/cms/sitePhotos";
 import { topicWords } from "@/lib/cms/sitePhotosModel";
@@ -59,20 +65,24 @@ export async function generateMetadata(
   const displayTagline = post.excerpt?.trim() || parsed.excerpt || "";
   const bodyText = parsed.body || rawContent;
   const title = post.seoTitle && !isGenericBlogTitle(post.seoTitle) ? post.seoTitle : displayTitle;
-  const description =
-    post.seoDescription || displayTagline || excerptFromMarkdown(bodyText);
+  const formattedTitle = formatBlogMetaTitle(title, resolved.site.name);
+  const description = resolveBlogDescription({
+    seoDescription: post.seoDescription,
+    excerpt: displayTagline,
+    bodyMarkdown: bodyText,
+  });
   const heroImageUrl =
     post.coverImageUrl ||
     getSitePhotos(resolved.db, resolved.site.id, topicWords(displayTitle, displayTagline, bodyText.slice(0, 500)), 1)[0] ||
     null;
   const canonical = siteUrl(resolved, `/blog/${post.slug}`, host);
   return {
-    title: `${title} — ${resolved.site.name}`,
+    title: formattedTitle,
     description,
     alternates: { canonical },
     verification: siteVerificationMeta(resolved.site),
     openGraph: {
-      title,
+      title: displayTitle,
       description,
       type: "article",
       url: canonical,
@@ -96,8 +106,16 @@ export default async function PublicBlogPost(
   const rawContent = post.content ?? "";
   const parsed = parseBlogDraft(rawContent, post.title);
   const displayTitle = isGenericBlogTitle(post.title) ? parsed.title : post.title;
-  const displayTagline = post.excerpt?.trim() || parsed.excerpt || "";
+  const rawTagline = post.excerpt?.trim() || parsed.excerpt || "";
   const bodyMarkdown = parsed.body || rawContent;
+  const displayTagline = rawTagline
+    ? resolveBlogDescription({ excerpt: rawTagline, bodyMarkdown })
+    : "";
+  const description = resolveBlogDescription({
+    seoDescription: post.seoDescription,
+    excerpt: rawTagline,
+    bodyMarkdown,
+  });
   const html = renderMarkdown(bodyMarkdown);
   const readMins = readingTimeMinutes(bodyMarkdown);
   const heroImageUrl =
@@ -111,20 +129,16 @@ export default async function PublicBlogPost(
     null;
   const url = siteUrl(resolved, `/blog/${post.slug}`, host);
 
-  const jsonLd = {
-    "@context": "https://schema.org",
-    "@type": "Article",
+  const jsonLd = buildArticleJsonLd({
+    siteSlug: resolved.site.slug,
+    siteName: resolved.site.name,
     headline: displayTitle,
-    description:
-      post.seoDescription || displayTagline || excerptFromMarkdown(bodyMarkdown),
-    datePublished: post.publishedAt
-      ? new Date(post.publishedAt).toISOString()
-      : undefined,
+    description,
+    url,
+    datePublished: post.publishedAt ? new Date(post.publishedAt).toISOString() : undefined,
     dateModified: new Date(post.updatedAt).toISOString(),
-    mainEntityOfPage: url,
     image: heroImageUrl ? siteUrl(resolved, heroImageUrl, host) : undefined,
-    publisher: { "@type": "Organization", name: resolved.site.name },
-  };
+  });
 
   const chrome = getSiteChrome(resolved.db, resolved.site.id, resolved.resolvedVia === "host" ? resolved.site.slug : null);
   // A mapped domain serves the site at its root; everything else at the mount.
@@ -148,7 +162,7 @@ export default async function PublicBlogPost(
 
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
 
       <main className="cms-shell cms-shell--narrow">

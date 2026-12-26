@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { isGenericBlogTitle, parseBlogDraft } from "@/lib/blog/blogModel";
 import { resolvePublicSite, siteUrl } from "@/lib/cms/resolveHost";
 import { listPublishedPosts } from "@/lib/cms/blog";
-import { excerptFromMarkdown } from "@/lib/cms/markdown";
+import { resolveBlogDescription } from "@/lib/cms/siteSchema";
 import { getSiteChrome, CHROME_CONTENT_CSS } from "@/lib/cms/siteChrome";
 import { getSitePhotos } from "@/lib/cms/sitePhotos";
 import { topicWords } from "@/lib/cms/sitePhotosModel";
@@ -107,7 +107,10 @@ export default async function PublicBlogIndex(
       const parsed = parseBlogDraft(rawContent, p.title);
       const cardTitle = isGenericBlogTitle(p.title) ? parsed.title : p.title;
       const bodyText = parsed.body || rawContent;
-      const cardExcerpt = p.excerpt?.trim() || parsed.excerpt || excerptFromMarkdown(bodyText);
+      const cardExcerpt = resolveBlogDescription({
+        excerpt: p.excerpt?.trim() || parsed.excerpt,
+        bodyMarkdown: bodyText,
+      });
       const cardImage =
         p.coverImageUrl ||
         getSitePhotos(db, site.id, topicWords(cardTitle, cardExcerpt, bodyText.slice(0, 400)), 1)[0] ||
@@ -183,7 +186,10 @@ export default async function PublicBlogIndex(
               const parsed = parseBlogDraft(rawContent, p.title);
               const cardTitle = isGenericBlogTitle(p.title) ? parsed.title : p.title;
               const bodyText = parsed.body || rawContent;
-              const cardExcerpt = p.excerpt?.trim() || parsed.excerpt || excerptFromMarkdown(bodyText);
+              const cardExcerpt = resolveBlogDescription({
+                excerpt: p.excerpt?.trim() || parsed.excerpt,
+                bodyMarkdown: bodyText,
+              });
               const cardImage =
                 p.coverImageUrl ||
                 getSitePhotos(db, site.id, topicWords(cardTitle, cardExcerpt, bodyText.slice(0, 400)), 1)[0] ||
