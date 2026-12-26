@@ -25,13 +25,15 @@ h1,h2,h3,h4{font-family:"Bebas Neue",sans-serif;font-weight:400;letter-spacing:.
 .btn:hover{border-color:var(--gold);color:var(--gold)}.btn:hover .arw{transform:translateX(5px)}
 .btn--gold{background:var(--gold-grad);color:var(--ink-on-gold);border:none;font-weight:700}
 .btn--gold:hover{color:var(--ink-on-gold);box-shadow:0 0 0 1px var(--gold),0 14px 40px -10px rgba(201,162,76,.55)}
-.head{position:fixed;top:0;left:0;right:0;z-index:50;display:flex;align-items:center;justify-content:space-between;padding:18px var(--pad);transition:top .4s var(--ease),background .4s var(--ease),backdrop-filter .4s var(--ease)}
-.head.is-stuck{background:rgba(8,8,10,.74);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.head{position:fixed;top:0;left:0;right:0;z-index:50;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px var(--pad);background:linear-gradient(180deg,rgba(8,8,10,.78) 0%,rgba(8,8,10,0) 100%);transition:top .4s var(--ease),background .4s var(--ease),backdrop-filter .4s var(--ease)}
+.head.is-stuck{background:rgba(8,8,10,.86);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
 .head.is-hidden{top:-100px}
 .brand img{height:34px;width:auto;display:block}
-.nav{display:flex;align-items:center;gap:28px}
-.nav a.lk{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-dim);transition:color .25s}
+.nav{display:flex;align-items:center;gap:clamp(14px,1.8vw,24px)}
+.nav a.lk{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-dim);transition:color .25s;white-space:nowrap}
 .nav a.lk:hover,.nav a.lk.active{color:var(--gold)}
+.nav a.lk--phone{color:var(--gold-2);font-weight:600;letter-spacing:.05em;padding-left:clamp(14px,1.5vw,20px);border-left:1px solid var(--line-strong)}
+.nav a.lk--phone:hover{color:var(--ink)}
 .menu-btn{display:none;position:relative;z-index:60;background:none;border:1px solid var(--line-strong);color:var(--ink);width:46px;height:46px;border-radius:4px;font-size:22px;line-height:1;cursor:pointer}
 .section{padding:clamp(80px,12vw,150px) 0;position:relative}
 .sec-head{display:grid;grid-template-columns:1.1fr 1fr;gap:30px;align-items:end;margin-bottom:54px}
@@ -137,14 +139,17 @@ h1,h2,h3,h4{font-family:"Bebas Neue",sans-serif;font-weight:400;letter-spacing:.
 .foot a:hover{color:var(--gold)}
 .js [data-rise]{opacity:0;transform:translateY(34px)}.js [data-stagger]>*{opacity:0;transform:translateY(28px)}
 .head.nav-open::before{content:"";position:fixed;inset:0;z-index:48;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
-@media(max-width:760px){
+@media(max-width:980px){
   .menu-btn{display:grid;place-items:center}
-  .nav{position:fixed;top:0;right:0;bottom:0;width:min(82vw,340px);height:100vh;flex-direction:column;align-items:flex-start;justify-content:center;gap:26px;padding:96px var(--pad) 40px;background:var(--surface);border-left:1px solid var(--line);transform:translateX(100%);transition:transform .45s var(--ease);box-shadow:-30px 0 60px -20px rgba(0,0,0,.6);z-index:49}
+  .nav{position:fixed;top:0;right:0;bottom:0;width:min(82vw,340px);height:100vh;flex-direction:column;align-items:flex-start;justify-content:center;gap:22px;padding:96px var(--pad) 40px;background:var(--surface);border-left:1px solid var(--line);transform:translateX(100%);transition:transform .45s var(--ease);box-shadow:-30px 0 60px -20px rgba(0,0,0,.6);z-index:49}
   .head.nav-open .nav{transform:translateX(0)}
-  .nav a.lk{font-size:26px;color:var(--ink)}
-  .nav .btn--gold{margin-top:14px}
+  .nav a.lk{font-size:24px;color:var(--ink)}
+  .nav a.lk--phone{font-size:20px;color:var(--gold-2);padding-left:0;border-left:none;margin-top:6px}
+  .nav .btn--gold{margin-top:10px}
+}
+@media(max-width:760px){
   .sec-head{margin-bottom:34px;grid-template-columns:1fr}
-  .hero{min-height:92svh;padding-bottom:64px}
+  .hero{min-height:92svh;padding:112px 0 76px}
 }
 </style>
 </head>
@@ -153,7 +158,7 @@ h1,h2,h3,h4{font-family:"Bebas Neue",sans-serif;font-weight:400;letter-spacing:.
 <header class="head" id="head">
   <a class="brand" href="index.html"><img src="assets/logo.avif" alt="Inspire Health & Fitness" /></a>
   <button class="menu-btn" id="menuBtn" aria-label="Menu" aria-expanded="false">≡</button>
-  <nav class="nav" id="nav"><a class="lk" href="classes.html">Classes</a><a class="lk" href="nutrition.html">Nutrition</a><a class="lk" href="timetable.html">Timetable</a><a class="lk" href="about.html">About</a><a class="lk" href="blog.html">Blog</a><a class="lk active" href="contact.html">Contact</a>
+  <nav class="nav" id="nav"><a class="lk" href="classes.html">Classes</a><a class="lk" href="nutrition.html">Nutrition</a><a class="lk" href="timetable.html">Timetable</a><a class="lk" href="about.html">About</a><a class="lk" href="blog.html">Blog</a><a class="lk active" href="contact.html">Contact</a><a class="lk lk--phone" href="tel:+353862422388">086 242 2388</a>
     <a class="btn btn--gold" href="sign-up.html"><span>Sign Up</span><span class="arw">→</span></a>
   </nav>
 </header>

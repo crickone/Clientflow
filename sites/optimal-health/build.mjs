@@ -79,18 +79,18 @@ ${NAV_LINKS.map(([h, t]) => `    <a href="${h}">${t}</a>`).join("\n")}
 
 const footer = () => `<footer class="foot on-ink">
   <div class="foot__top">
-    <p class="foot__say">A recovery clinic inside Inspire, Clonmel.</p>
+    <p class="foot__say">A wellness and recovery clinic inside Inspire, Clonmel.</p>
     <div>
       <p class="foot__k">Find us</p>
-      <p class="foot__v">Unit 12m, Ard Gaoithe Business Park,<br />Clonmel, Co. Tipperary, E91 E049</p>
+      <p class="foot__v">Inside Inspire, Unit 12m,<br />Ard Gaoithe Business Park, Cashel Road,<br />Clonmel, Co. Tipperary, E91 E049<a href="https://www.google.com/maps?cid=12501022291482346616" target="_blank" rel="noopener noreferrer">Directions on Google Maps</a></p>
     </div>
     <div>
       <p class="foot__k">Get in touch</p>
-      <p class="foot__v"><a href="tel:+353838672844">083 867 2844</a><a href="mailto:info@optimalhealthatinspire.ie">info@optimalhealthatinspire.ie</a><a href="${LOGIN}">Client login</a></p>
+      <p class="foot__v"><a href="tel:+353838672844">083 867 2844</a><a href="mailto:info@optimalhealthatinspire.ie">info@optimalhealthatinspire.ie</a><a href="${LOGIN}">Client login</a><a href="https://www.instagram.com/optimal_health_at_inspire" target="_blank" rel="noopener noreferrer">Instagram</a><a href="https://www.facebook.com/profile.php?id=61582674766771" target="_blank" rel="noopener noreferrer">Facebook</a></p>
     </div>
     <div>
       <p class="foot__k">Therapies</p>
-      <p class="foot__v"><a href="hbot.html">Hyperbaric oxygen</a><a href="infrared.html">Infrared</a><a href="hifem.html">HIFEM</a><a href="massage.html">Massage</a><a href="collagen.html">Skin and collagen</a><a href="testimonials.html">What people say</a><a href="blog.html">Blog</a></p>
+      <p class="foot__v"><a href="hbot.html">Hyperbaric oxygen</a><a href="infrared.html">Red light &amp; infrared</a><a href="hifem.html">HIFEM pelvic floor chair</a><a href="massage.html">Massage</a><a href="sports-massage-clonmel.html">Sports massage</a><a href="lymphatic-drainage-clonmel.html">Lymphatic drainage</a><a href="reflexology-clonmel.html">Reflexology</a><a href="collagen.html">Skin and collagen</a><a href="testimonials.html">What people say</a><a href="blog.html">Blog</a></p>
     </div>
   </div>
   <div class="foot__bar">
@@ -852,87 +852,105 @@ ${scripts()}
 const META = {
   home: {
     file: "index.html",
-    title: "HBOT, Infrared & HIFEM in Clonmel | Optimal Health",
+    title: "Wellness & Recovery Clinic Clonmel | HBOT, Red Light & Massage | Optimal Health",
     description:
-      "Recovery clinic inside Inspire, Clonmel. Hyperbaric oxygen, infrared, HIFEM and massage, with sessions from 12 minutes. Book online or call 083 867 2844.",
+      "Wellness and recovery clinic in Clonmel, Co. Tipperary. HBOT, red light therapy, HIFEM pelvic floor chair and massage. Book online or call 083 867 2844.",
   },
   therapies: {
     file: "therapies.html",
     title: "Recovery Therapies in Clonmel | Optimal Health",
     description:
-      "Hyperbaric oxygen, infrared, HIFEM and massage at our Clonmel clinic. What each treatment is for and how long a session takes. Book your first session online.",
+      "Hyperbaric oxygen, red light and infrared therapy, HIFEM pelvic floor chair and massage at our Clonmel clinic. Book online or call 083 867 2844.",
   },
   hbot: {
     file: "hbot.html",
-    title: "Hyperbaric Oxygen Therapy (HBOT) Clonmel | Optimal Health",
+    title: "Hyperbaric Oxygen Therapy (HBOT) Clonmel, Tipperary | Optimal Health",
     description:
-      "Hyperbaric oxygen therapy at our clinic inside Inspire, Clonmel. Each session lasts 60 minutes in a pressurised chamber. Book online or call 083 867 2844.",
+      "Hyperbaric oxygen therapy (HBOT) in Clonmel, Co. Tipperary. Guided 60-minute sessions in our 1.4 ATA chamber with free parking. Book or call 083 867 2844.",
   },
   infrared: {
     file: "infrared.html",
-    title: "Infrared Light Therapy Clonmel | Optimal Health",
+    title: "Red Light & Infrared Therapy Clonmel, Tipperary | Optimal Health",
     description:
-      "Red and near-infrared light therapy in Clonmel. A 12-minute session on a full-length bed, on your own in the room. Book online or call 083 867 2844.",
+      "Red light and near-infrared light therapy bed in Clonmel, Co. Tipperary. 12-minute full-body sessions on your own in the room. Book or call 083 867 2844.",
   },
   hifem: {
     file: "hifem.html",
-    title: "HIFEM & Pelvic Floor Treatment Clonmel | Optimal Health",
+    title: "HIFEM Pelvic Floor Chair & Therapy Clonmel, Tipperary | Optimal Health",
     description:
-      "HIFEM treatment in Clonmel, including pelvic floor. You sit fully clothed for 30 minutes while the chair contracts the muscles. Book online today.",
+      "HIFEM pelvic floor chair and pelvic floor therapy in Clonmel, Co. Tipperary. Sit fully clothed for 30 minutes while the chair works deep muscles. Book online.",
   },
   pricing: {
     file: "pricing.html",
     title: "HBOT, Infrared & Massage Prices Clonmel | Optimal Health",
     description:
-      "Prices for hyperbaric oxygen, infrared, HIFEM and massage at our Clonmel clinic, from single sessions to blocks of ten. Book online or call 083 867 2844.",
+      "Prices for hyperbaric oxygen, red light therapy, HIFEM pelvic floor chair and massage at our Clonmel clinic, from single sessions to blocks. Call 083 867 2844.",
   },
   about: {
     file: "about.html",
     title: "About Us & Our Team | Optimal Health Clonmel",
     description:
-      "Optimal Health & Recovery is a clinic inside Inspire, Ard Gaoithe Business Park, Clonmel. Meet our therapists and see what happens on your first visit.",
+      "Optimal Health & Recovery is a wellness clinic inside Inspire, Ard Gaoithe Business Park, Clonmel. Meet our therapists and see what happens on your first visit.",
   },
   massage: {
     file: "massage.html",
-    title: "Massage & Reflexology Clonmel | Optimal Health",
+    title: "Massage, Sports Massage, Lymphatic Drainage & Reflexology Clonmel | Optimal Health",
     description:
-      "Massage, reflexology and lymphatic drainage in Clonmel from clinical therapists. Eleven treatments, 30 to 90 minutes. Book online or call 083 867 2844.",
+      "Clinical massage, sports massage, lymphatic drainage and reflexology in Clonmel, Co. Tipperary. Eleven treatments from 30 to 90 minutes. Call 083 867 2844.",
+  },
+  "sports-massage-clonmel": {
+    file: "sports-massage-clonmel.html",
+    title: "Sports Massage Clonmel, Tipperary | Optimal Health",
+    description:
+      "Clinical sports massage in Clonmel, Co. Tipperary with neuromuscular therapist Sandra and team. 30 min (€50) or 60 min (€80). Book online or call 083 867 2844.",
+  },
+  "lymphatic-drainage-clonmel": {
+    file: "lymphatic-drainage-clonmel.html",
+    title: "Lymphatic Drainage Massage Clonmel, Tipperary | Optimal Health",
+    description:
+      "Lymphatic drainage massage in Clonmel, Co. Tipperary. Gentle 60-minute full-body sessions (€80) with clinical therapists inside Inspire. Call 083 867 2844.",
+  },
+  "reflexology-clonmel": {
+    file: "reflexology-clonmel.html",
+    title: "Reflexology Clonmel, Tipperary | Optimal Health",
+    description:
+      "Qualified reflexology in Clonmel, Co. Tipperary with Sandra at Optimal Health. 60-minute sessions (€80), VHI claimable on eligible plans. Call 083 867 2844.",
   },
   recovery: {
     file: "recovery.html",
     title: "Recovery & Everyday Health Clinic Clonmel | Optimal Health",
     description:
-      "For long working weeks, poor sleep and stiffness. Infrared, hyperbaric oxygen and HIFEM at our Clonmel clinic, no diagnosis needed. Book your first session.",
+      "For long working weeks, poor sleep and stiffness. Red light therapy, hyperbaric oxygen, HIFEM and massage at our Clonmel clinic. Book your first session.",
   },
   athletes: {
     file: "athletes.html",
     title: "Sports Recovery Clonmel | Optimal Health",
     description:
-      "Sports recovery in Clonmel. Infrared, hyperbaric oxygen, HIFEM and massage, and how each one fits into a training week. Book online or call 083 867 2844.",
+      "Sports recovery in Clonmel. Red light therapy, hyperbaric oxygen, HIFEM and sports massage, and how each one fits into a training week. Call 083 867 2844.",
   },
   collagen: {
     file: "collagen.html",
-    title: "Infrared for Skin & Collagen Clonmel | Optimal Health",
+    title: "Red Light & Infrared for Skin & Collagen Clonmel | Optimal Health",
     description:
-      "Infrared light for skin at our Clonmel clinic. What collagen is, what a 12-minute session involves and what to expect over the first twelve weeks. Book online.",
+      "Red light and infrared therapy for skin at our Clonmel clinic. What collagen is, what a 12-minute session involves and what to expect over twelve weeks.",
   },
   testimonials: {
     file: "testimonials.html",
     title: "Client Reviews | Optimal Health Clonmel",
     description:
-      "Clients of our Clonmel clinic talk on camera about HIFEM and the infrared bed, and how they got on. Watch the videos, then book your first session online.",
+      "Clients of our Clonmel clinic talk on camera about HIFEM and the red light infrared bed, and how they got on. Watch the videos, then book your session online.",
   },
   contact: {
     file: "contact.html",
-    title: "Contact & Directions | Optimal Health Clonmel",
+    title: "Contact, Opening Hours & Directions | Optimal Health Clonmel",
     description:
-      "Optimal Health & Recovery, inside Inspire, Ard Gaoithe Business Park, Clonmel. Call 083 867 2844, send us a message or book a session online.",
+      "Optimal Health & Recovery, inside Inspire, Ard Gaoithe Business Park, Cashel Road, Clonmel, E91 E049. Free parking, opening hours, Google Maps & phone 083 867 2844.",
   },
   blog: {
     file: "blog.html",
     title: "Blog | Optimal Health Clonmel",
     description:
-      "Articles from our Clonmel clinic on hyperbaric oxygen, infrared and HIFEM: what each treatment is, how a session works and what clients report.",
+      "Articles from our Clonmel clinic on hyperbaric oxygen, red light infrared therapy and HIFEM: what each treatment is, how a session works and what clients report.",
   },
 };
 

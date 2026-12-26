@@ -15,6 +15,8 @@ import { SiteTracking } from "@/components/cms/SiteTracking";
 import { SiteBeacon } from "@/components/cms/SiteBeacon";
 import { StudioCanvas } from "@/components/cms/StudioCanvas";
 import { StudioUneditablePanel } from "@/components/cms/StudioUneditablePanel";
+import { getBlockValue } from "@/lib/cms/blocks";
+import { buildPageStructuredData, serializeJsonLd } from "@/lib/cms/siteSchema";
 import { siteRequestHost } from "@/lib/cms/requestHost";
 
 export const dynamic = "force-dynamic";
@@ -108,6 +110,13 @@ export default async function PublicSitePage(props: Props) {
       </>
     );
   }
+  const pageBody = getBlockValue(pc.ctx.db, pc.ctx.siteId, pc.ctx.pageId, "body")?.value ?? null;
+  const pageSchema = buildPageStructuredData({
+    siteSlug: pc.resolved.site.slug,
+    pagePath: pc.path,
+    pageHtml: pageBody,
+  });
+
   return (
     <>
       {/* Public surface, so the client's pixel belongs here. Deliberately
@@ -120,6 +129,12 @@ export default async function PublicSitePage(props: Props) {
         googleTagId={pc.resolved.site.googleTagId}
       />
       <SiteBeacon />
+      {pageSchema && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: serializeJsonLd(pageSchema) }}
+        />
+      )}
       <T ctx={pc.ctx} page={pc.page} />
     </>
   );

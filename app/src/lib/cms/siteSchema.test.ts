@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { excerptFromMarkdown, truncateAtWordBoundary } from "./markdown";
 import {
   buildArticleJsonLd,
+  buildPageStructuredData,
   buildSiteGlobalJsonLd,
+  extractVisibleFaqItems,
   formatBlogMetaTitle,
   resolveBlogDescription,
   serializeJsonLd,
@@ -89,13 +91,138 @@ import {
   assert.equal(website["@id"], "https://www.inspirehealthandfitness.ie/#website");
   assert.deepEqual(website.publisher, { "@id": "https://www.inspirehealthandfitness.ie/#gym" });
 
-  // Multi-tenant isolation: unconfigured sites never receive Inspire's schema.
-  assert.equal(buildSiteGlobalJsonLd("optimal-health"), null);
+  // Multi-tenant isolation: unconfigured sites never receive Inspire's or Optimal Health's schema.
   assert.equal(buildSiteGlobalJsonLd("healthwise"), null);
   assert.equal(buildSiteGlobalJsonLd("unknown-site"), null);
 
   // Script breakout safety.
   assert.ok(!serializeJsonLd({ x: "</script>" }).includes("</script>"));
+}
+
+// 1b. Global JSON-LD @graph for Optimal Health & Recovery at Inspire
+{
+  const graph = buildSiteGlobalJsonLd("optimal-health") as {
+    "@context": string;
+    "@graph": Array<Record<string, unknown>>;
+  };
+  assert.ok(graph, "optimal-health returns a global JSON-LD @graph");
+  assert.equal(graph["@context"], "https://schema.org");
+  assert.equal(graph["@graph"].length, 2);
+
+  const clinic = graph["@graph"][0]!;
+  assert.deepEqual(clinic["@type"], ["HealthAndBeautyBusiness", "MedicalClinic"]);
+  assert.equal(clinic["@id"], "https://www.optimalhealthatinspire.ie/#clinic");
+  assert.equal(clinic.name, "Optimal Health & Recovery at Inspire");
+  assert.equal(clinic.alternateName, "Optimal Health at Inspire");
+  assert.equal(clinic.url, "https://www.optimalhealthatinspire.ie/");
+  assert.equal(clinic.telephone, "+353838672844");
+  assert.equal(clinic.email, "info@optimalhealthatinspire.ie");
+  assert.equal(clinic.priceRange, "€€");
+  assert.equal(clinic.image, "https://www.optimalhealthatinspire.ie/sites/optimal-health/assets/reception.jpg");
+  assert.equal(
+    (clinic.logo as Record<string, unknown>).url,
+    "https://www.optimalhealthatinspire.ie/sites/optimal-health/assets/logo-ink.png",
+  );
+  assert.deepEqual(clinic.address, {
+    "@type": "PostalAddress",
+    streetAddress: "Inside Inspire, Ard Gaoithe Business Park, Cashel Road, Lawlesstown",
+    addressLocality: "Clonmel",
+    addressRegion: "Co. Tipperary",
+    postalCode: "E91 E049",
+    addressCountry: "IE",
+  });
+  assert.deepEqual(clinic.geo, {
+    "@type": "GeoCoordinates",
+    latitude: 52.3749883,
+    longitude: -7.7222597,
+  });
+  assert.equal(clinic.hasMap, "https://www.google.com/maps?cid=12501022291482346616");
+  assert.deepEqual(clinic.areaServed, [
+    { "@type": "City", name: "Clonmel" },
+    { "@type": "AdministrativeArea", name: "County Tipperary" },
+  ]);
+  assert.deepEqual(clinic.sameAs, [
+    "https://www.instagram.com/optimal_health_at_inspire",
+    "https://www.facebook.com/profile.php?id=61582674766771",
+  ]);
+  const hours = clinic.openingHoursSpecification as Array<Record<string, unknown>>;
+  assert.equal(hours.length, 3);
+  assert.deepEqual(hours[0], {
+    "@type": "OpeningHoursSpecification",
+    dayOfWeek: ["Monday", "Tuesday", "Thursday"],
+    opens: "09:00",
+    closes: "19:00",
+  });
+  assert.deepEqual(hours[1], {
+    "@type": "OpeningHoursSpecification",
+    dayOfWeek: ["Wednesday", "Friday"],
+    opens: "09:00",
+    closes: "17:00",
+  });
+  assert.deepEqual(hours[2], {
+    "@type": "OpeningHoursSpecification",
+    dayOfWeek: "Saturday",
+    opens: "09:00",
+    closes: "14:00",
+  });
+
+  const website = graph["@graph"][1]!;
+  assert.equal(website["@type"], "WebSite");
+  assert.equal(website["@id"], "https://www.optimalhealthatinspire.ie/#website");
+  assert.deepEqual(website.publisher, { "@id": "https://www.optimalhealthatinspire.ie/#clinic" });
+}
+
+// 1c. Optimal Health per-page Service + BreadcrumbList + visible FAQPage extraction
+{
+  const sampleHtml = `
+    <section class="band"><div class="qa">
+      <details class="qa__row">
+        <summary class="qa__q">How much is sports massage?</summary>
+        <div class="qa__a"><p>A 30-minute session is &euro;50 and a 60-minute session is &euro;80.</p></div>
+      </details>
+      <details class="qa__row">
+        <summary class="qa__q">Can I claim on health insurance?</summary>
+        <div class="qa__a"><p>Irish Life and Laya members may be able to claim back depending on their plan.</p></div>
+      </details>
+    </div></section>`;
+
+  const faqs = extractVisibleFaqItems(sampleHtml);
+  assert.equal(faqs.length, 2);
+  assert.equal(faqs[0]!.question, "How much is sports massage?");
+  assert.equal(faqs[0]!.answer, "A 30-minute session is €50 and a 60-minute session is €80.");
+
+  const pageSchema = buildPageStructuredData({
+    siteSlug: "optimal-health",
+    pagePath: "/sports-massage-clonmel",
+    pageHtml: sampleHtml,
+  }) as { "@context": string; "@graph": Array<Record<string, unknown>> };
+
+  assert.ok(pageSchema, "returns structured data for optimal-health treatment page");
+  assert.equal(pageSchema["@graph"].length, 3, "emits Service + BreadcrumbList + FAQPage");
+  const svc = pageSchema["@graph"].find((n) => n["@type"] === "Service")!;
+  assert.deepEqual(svc.provider, { "@id": "https://www.optimalhealthatinspire.ie/#clinic" });
+  assert.equal((svc.offers as Array<unknown>).length, 2);
+
+  const bc = pageSchema["@graph"].find((n) => n["@type"] === "BreadcrumbList")!;
+  assert.equal((bc.itemListElement as Array<unknown>).length, 3);
+
+  const faqNode = pageSchema["@graph"].find((n) => n["@type"] === "FAQPage")!;
+  assert.equal((faqNode.mainEntity as Array<unknown>).length, 2);
+
+  // Pages without visible FAQs (e.g. /collagen) emit Service + BreadcrumbList, NO empty FAQPage.
+  const collagenSchema = buildPageStructuredData({
+    siteSlug: "optimal-health",
+    pagePath: "/collagen",
+    pageHtml: "<section><p>No FAQ accordion here.</p></section>",
+  }) as { "@graph": Array<Record<string, unknown>> };
+  assert.equal(collagenSchema["@graph"].length, 2);
+  assert.ok(!collagenSchema["@graph"].some((n) => n["@type"] === "FAQPage"));
+
+  // Unconfigured sites get null.
+  assert.equal(
+    buildPageStructuredData({ siteSlug: "healthwise", pagePath: "/hbot", pageHtml: sampleHtml }),
+    null,
+  );
 }
 
 // 2. Article JSON-LD publisher @id + logo + coaching team author
@@ -131,16 +258,16 @@ import {
     "@id": "https://www.inspirehealthandfitness.ie/#website",
   });
 
-  // Other tenants get clean generic author + publisher without Inspire's @id.
+  // Unconfigured tenants get clean generic author + publisher without Inspire's @id.
   const other = buildArticleJsonLd({
-    siteSlug: "optimal-health",
-    siteName: "Optimal Health",
+    siteSlug: "healthwise",
+    siteName: "Healthwise",
     headline: "Recovery Guide",
     description: "How recovery works.",
-    url: "https://optimalhealthatinspire.ie/blog/recovery",
+    url: "https://healthwiseclonmel.ie/blog/recovery",
   });
-  assert.deepEqual(other.publisher, { "@type": "Organization", name: "Optimal Health" });
-  assert.deepEqual(other.author, { "@type": "Organization", name: "Optimal Health" });
+  assert.deepEqual(other.publisher, { "@type": "Organization", name: "Healthwise" });
+  assert.deepEqual(other.author, { "@type": "Organization", name: "Healthwise" });
 }
 
 // 3. Blog <title> deduplication (never doubles "| Inspire Health & Fitness — Inspire Health & Fitness")
@@ -198,7 +325,6 @@ import {
   const trimmed = truncateAtWordBoundary(longNoSentence, 120);
   assert.ok(trimmed.length <= 120);
   assert.ok(trimmed.endsWith("…"));
-  // Verify the last word before "…" is a complete word from the source.
   const withoutEllipsis = trimmed.slice(0, -1);
   const nextChar = longNoSentence[withoutEllipsis.length];
   assert.ok(nextChar === " " || nextChar === undefined, `expected word boundary after '${withoutEllipsis}'`);

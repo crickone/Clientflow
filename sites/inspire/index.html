@@ -18,34 +18,37 @@ a{color:inherit;text-decoration:none}img{display:block;max-width:100%}
 .display{font-family:"Bebas Neue",sans-serif;font-weight:400;line-height:.9;letter-spacing:.01em;text-transform:uppercase}
 h1,h2,h3,h4{font-family:"Bebas Neue",sans-serif;font-weight:400;letter-spacing:.02em;text-transform:uppercase;line-height:.92}
 .eyebrow{display:inline-flex;align-items:center;gap:10px;color:var(--gold);text-transform:uppercase;letter-spacing:.22em;font-size:12px;font-weight:600}
-.eyebrow::before{content:"";width:26px;height:2px;background:var(--gold)}
+.eyebrow::before{content:"";width:26px;height:2px;background:var(--gold);flex:none}
 .gold{color:var(--gold)}
 .btn{display:inline-flex;align-items:center;gap:10px;font-weight:600;font-size:13px;letter-spacing:.04em;text-transform:uppercase;padding:15px 26px;border-radius:2px;border:1px solid var(--line-strong);background:transparent;color:var(--ink);cursor:pointer;transition:.4s var(--ease);white-space:nowrap}
 .btn .arw{transition:transform .4s var(--ease)}
 .btn:hover{border-color:var(--gold);color:var(--gold)}.btn:hover .arw{transform:translateX(5px)}
 .btn--gold{background:var(--gold-grad);color:var(--ink-on-gold);border:none;font-weight:700}
 .btn--gold:hover{color:var(--ink-on-gold);box-shadow:0 0 0 1px var(--gold),0 14px 40px -10px rgba(201,162,76,.55)}
-.head{position:fixed;top:0;left:0;right:0;z-index:50;display:flex;align-items:center;justify-content:space-between;padding:18px var(--pad);transition:top .4s var(--ease),background .4s var(--ease),backdrop-filter .4s var(--ease)}
-.head.is-stuck{background:rgba(8,8,10,.74);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.head{position:fixed;top:0;left:0;right:0;z-index:50;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px var(--pad);background:linear-gradient(180deg,rgba(8,8,10,.78) 0%,rgba(8,8,10,0) 100%);transition:top .4s var(--ease),background .4s var(--ease),backdrop-filter .4s var(--ease)}
+.head.is-stuck{background:rgba(8,8,10,.86);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
 .head.is-hidden{top:-100px}
 .brand img{height:34px;width:auto;display:block}
-.nav{display:flex;align-items:center;gap:28px}
-.nav a.lk{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-dim);transition:color .25s}
+.nav{display:flex;align-items:center;gap:clamp(14px,1.8vw,24px)}
+.nav a.lk{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-dim);transition:color .25s;white-space:nowrap}
 .nav a.lk:hover,.nav a.lk.active{color:var(--gold)}
+.nav a.lk--phone{color:var(--gold-2);font-weight:600;letter-spacing:.05em;padding-left:clamp(14px,1.5vw,20px);border-left:1px solid var(--line-strong)}
+.nav a.lk--phone:hover{color:var(--ink)}
 .menu-btn{display:none;position:relative;z-index:60;background:none;border:1px solid var(--line-strong);color:var(--ink);width:46px;height:46px;border-radius:4px;font-size:22px;line-height:1;cursor:pointer}
 .section{padding:clamp(80px,12vw,150px) 0;position:relative}
 .sec-head{display:grid;grid-template-columns:1.1fr 1fr;gap:30px;align-items:end;margin-bottom:54px}
 .sec-head h2{font-size:clamp(44px,6.5vw,104px)}.sec-head p{color:var(--ink-dim);font-size:17px}
-.hero{position:relative;min-height:100svh;display:flex;align-items:flex-end;padding:0 0 92px;overflow:hidden}
+.hero{position:relative;min-height:100svh;display:flex;flex-direction:column;justify-content:center;padding:clamp(124px,15vh,160px) 0 clamp(84px,10vh,112px);overflow:hidden}
 .hero-media{position:absolute;inset:0;z-index:0}
-.hero-media img{width:100%;height:100%;object-fit:cover;filter:grayscale(.25) brightness(.46)}
-.hero::after{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(8,8,10,.5) 0%,rgba(8,8,10,.18) 38%,rgba(8,8,10,.92) 100%)}
+.hero-media img{width:100%;height:100%;object-fit:cover;object-position:center 32%;filter:grayscale(.22) brightness(.44)}
+.hero::after{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(8,8,10,.72) 0%,rgba(8,8,10,.34) 38%,rgba(8,8,10,.94) 100%)}
 .hero-inner{position:relative;z-index:2;width:100%}
-.hero h1{font-size:clamp(50px,8.6vw,148px);margin:18px 0 0}
+.hero h1{font-size:clamp(46px,6.1vw,98px);line-height:.92;margin:16px 0 0}
 .hero h1 .ln{display:block;overflow:hidden}
 .hero h1 .ln span{display:block}
-.hero-sub{color:var(--ink-dim);font-size:clamp(16px,1.5vw,20px);max-width:62ch;margin-top:24px}
-.hero-cta{display:flex;gap:14px;flex-wrap:wrap;margin-top:30px}
+.hero-sub{color:rgba(243,241,236,.78);font-size:clamp(16px,1.25vw,18.5px);line-height:1.6;max-width:58ch;margin-top:22px}
+.hero-cta{display:flex;gap:14px;flex-wrap:wrap;margin-top:28px}
+.hero-foot{position:absolute;left:var(--pad);right:var(--pad);bottom:22px;z-index:2;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px 18px;padding-top:14px;border-top:1px solid var(--line);color:var(--ink-faint);text-transform:uppercase;letter-spacing:.16em;font-size:11px}
 .marquee{border-block:1px solid var(--line);overflow:hidden;white-space:nowrap;padding:18px 0;background:var(--surface)}
 .marquee .track{display:inline-flex;will-change:transform}
 .marquee span{font-family:"Bebas Neue",sans-serif;font-size:30px;letter-spacing:.08em;color:var(--gold);padding-right:30px}
@@ -119,9 +122,11 @@ h1,h2,h3,h4{font-family:"Bebas Neue",sans-serif;font-weight:400;letter-spacing:.
 .band .btn--dark{background:var(--ink-on-gold);color:var(--gold);border:none}
 @media(max-width:820px){.band{grid-template-columns:1fr}.band .b-cta{justify-content:flex-start}}
 .quotes{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
-.quote{border:1px solid var(--line);border-radius:6px;padding:30px;background:var(--surface)}
-.quote .stars{color:var(--gold);letter-spacing:3px;margin-bottom:14px}.quote p{font-size:18px;line-height:1.5}
-.quote .who{margin-top:18px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.1em;font-size:12px}
+.quote{border:1px solid var(--line);border-radius:6px;padding:28px;background:var(--surface);display:flex;flex-direction:column}
+.quote .stars{color:var(--gold);letter-spacing:3px;font-size:14px;margin-bottom:14px}.quote p{font-size:15.5px;line-height:1.65;color:rgba(243,241,236,.86)}
+.quote .who{margin-top:20px;padding-top:16px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--ink-dim);text-transform:uppercase;letter-spacing:.1em;font-size:11.5px}
+.quote .who span:last-child{color:var(--gold);font-weight:600}
+.quote-spacer{flex:1}
 @media(max-width:880px){.quotes{grid-template-columns:1fr}}
 .values{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
 .val{border:1px solid var(--line);border-radius:100px;padding:11px 20px;text-transform:uppercase;letter-spacing:.06em;font-size:13px;font-weight:600}
@@ -137,14 +142,18 @@ h1,h2,h3,h4{font-family:"Bebas Neue",sans-serif;font-weight:400;letter-spacing:.
 .foot a:hover{color:var(--gold)}
 .js [data-rise]{opacity:0;transform:translateY(34px)}.js [data-stagger]>*{opacity:0;transform:translateY(28px)}
 .head.nav-open::before{content:"";position:fixed;inset:0;z-index:48;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
-@media(max-width:760px){
+@media(max-width:980px){
   .menu-btn{display:grid;place-items:center}
-  .nav{position:fixed;top:0;right:0;bottom:0;width:min(82vw,340px);height:100vh;flex-direction:column;align-items:flex-start;justify-content:center;gap:26px;padding:96px var(--pad) 40px;background:var(--surface);border-left:1px solid var(--line);transform:translateX(100%);transition:transform .45s var(--ease);box-shadow:-30px 0 60px -20px rgba(0,0,0,.6);z-index:49}
+  .nav{position:fixed;top:0;right:0;bottom:0;width:min(82vw,340px);height:100vh;flex-direction:column;align-items:flex-start;justify-content:center;gap:22px;padding:96px var(--pad) 40px;background:var(--surface);border-left:1px solid var(--line);transform:translateX(100%);transition:transform .45s var(--ease);box-shadow:-30px 0 60px -20px rgba(0,0,0,.6);z-index:49}
   .head.nav-open .nav{transform:translateX(0)}
-  .nav a.lk{font-size:26px;color:var(--ink)}
-  .nav .btn--gold{margin-top:14px}
+  .nav a.lk{font-size:24px;color:var(--ink)}
+  .nav a.lk--phone{font-size:20px;color:var(--gold-2);padding-left:0;border-left:none;margin-top:6px}
+  .nav .btn--gold{margin-top:10px}
+}
+@media(max-width:760px){
   .sec-head{margin-bottom:34px;grid-template-columns:1fr}
-  .hero{min-height:92svh;padding-bottom:64px}
+  .hero{min-height:92svh;padding:112px 0 76px}
+  .hero-foot{position:static;margin-top:34px;padding-inline:var(--pad)}
 }
 </style>
 </head>
@@ -153,7 +162,7 @@ h1,h2,h3,h4{font-family:"Bebas Neue",sans-serif;font-weight:400;letter-spacing:.
 <header class="head" id="head">
   <a class="brand" href="index.html"><img src="assets/logo.avif" alt="Inspire Health & Fitness" /></a>
   <button class="menu-btn" id="menuBtn" aria-label="Menu" aria-expanded="false">≡</button>
-  <nav class="nav" id="nav"><a class="lk" href="classes.html">Classes</a><a class="lk" href="nutrition.html">Nutrition</a><a class="lk" href="timetable.html">Timetable</a><a class="lk" href="about.html">About</a><a class="lk" href="blog.html">Blog</a><a class="lk" href="contact.html">Contact</a>
+  <nav class="nav" id="nav"><a class="lk" href="classes.html">Classes</a><a class="lk" href="nutrition.html">Nutrition</a><a class="lk" href="timetable.html">Timetable</a><a class="lk" href="about.html">About</a><a class="lk" href="blog.html">Blog</a><a class="lk" href="contact.html">Contact</a><a class="lk lk--phone" href="tel:+353862422388">086 242 2388</a>
     <a class="btn btn--gold" href="sign-up.html"><span>Sign Up</span><span class="arw">→</span></a>
   </nav>
 </header>
@@ -162,11 +171,11 @@ h1,h2,h3,h4{font-family:"Bebas Neue",sans-serif;font-weight:400;letter-spacing:.
   <div class="hero-media"><img src="assets/gym-interior.jpg" alt="Inside Inspire Health & Fitness gym, Ard Gaoithe Business Park, Clonmel" /></div>
   <div class="hero-inner shell">
     <span class="eyebrow">Clonmel · Ard Gaoithe Business Park</span>
-    <h1 class="display"><span class="ln"><span>Clonmel's Best Gym</span></span><span class="ln"><span>for Strength, Conditioning</span></span><span class="ln"><span class="gold">&amp; Real Results.</span></span></h1>
-    <p class="hero-sub">Looking for a friendly, results-driven gym in Clonmel? Inspire Health and Fitness is your community-focused gym in Ard Gaoithe Business Park — welcoming both men and women of all fitness levels. Whether you're just starting your journey or building serious strength, we offer expert coaching, modern equipment, and inclusive workouts to help you train with purpose and get real results.</p>
+    <h1 class="display"><span class="ln"><span>Clonmel's Best Gym</span></span><span class="ln"><span>For Strength &amp; Conditioning</span></span><span class="ln"><span class="gold">&amp; Real Results.</span></span></h1>
+    <p class="hero-sub">Coach-led small-group strength and conditioning in Ard Gaoithe Business Park. Structured sessions for men and women of every level, with real coaching and InBody tracking from day one.</p>
     <div class="hero-cta"><a class="btn btn--gold" href="sign-up.html"><span>Sign Up</span><span class="arw">→</span></a><a class="btn" href="timetable.html"><span>Timetable</span><span class="arw">↗</span></a></div>
   </div>
-  <div class="hero-foot" style="position:absolute;left:var(--pad);right:var(--pad);bottom:24px;z-index:2;display:flex;justify-content:space-between;gap:14px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.16em;font-size:11px"><span>Strength · Conditioning · Nutrition · Community</span><span>Men &amp; women · all levels welcome</span></div>
+  <div class="hero-foot"><span>Strength · Conditioning · Nutrition · Community</span><span>Men &amp; women · all levels welcome</span></div>
 </section>
 <div class="marquee" aria-hidden="true"><div class="track"><span>Strength <i class="star">✦</i> Conditioning <i class="star">✦</i> Nutrition <i class="star">✦</i> InBody <i class="star">✦</i> Community <i class="star">✦</i> Coaching <i class="star">✦</i> </span><span>Strength <i class="star">✦</i> Conditioning <i class="star">✦</i> Nutrition <i class="star">✦</i> InBody <i class="star">✦</i> Community <i class="star">✦</i> Coaching <i class="star">✦</i> </span></div></div>
 
@@ -249,11 +258,14 @@ h1,h2,h3,h4{font-family:"Bebas Neue",sans-serif;font-weight:400;letter-spacing:.
 <section class="section"><div class="shell"><div class="band" data-rise><div><h2>Your transformation<br/>starts here.</h2><p>Six weeks. Coach-led training, simple nutrition support and weekly accountability — built to help you get consistent, feel stronger, and build momentum that lasts.</p></div><div class="b-cta"><a class="btn btn--dark" href="sign-up.html"><span>Sign Up</span><span class="arw">→</span></a><a class="btn" href="tel:+353862422388"><span>086 242 2388</span><span class="arw">↗</span></a></div></div></div></section>
 
 <section class="section"><div class="shell">
-  <div class="sec-head"><div><span class="eyebrow" data-rise>Member Testimonials</span><h2 class="display" data-rise style="margin-top:14px">Hear what our<br/>members say.</h2></div><p data-rise>Hear what our members have to say!</p></div>
+  <div class="sec-head"><div><span class="eyebrow" data-rise>Google Reviews</span><h2 class="display" data-rise style="margin-top:14px">Hear what our<br/>members say.</h2></div><div data-rise><p>Real 5-star reviews from Inspire Health &amp; Fitness members training in Clonmel.</p><div style="margin-top:16px"><a class="btn" href="https://www.google.com/maps?cid=8874441663517915361" target="_blank" rel="noopener noreferrer"><span>Read all Google reviews</span><span class="arw">↗</span></a></div></div></div>
   <div class="quotes" data-stagger>
-    <div class="quote"><div class="stars">★★★★★</div><p>"Inspire gym has transformed my fitness journey completely!"</p><div class="who">Inspire Member</div></div>
-    <div class="quote"><div class="stars">★★★★★</div><p>"The community here is incredibly supportive and motivating!"</p><div class="who">Inspire Member</div></div>
-    <div class="quote"><div class="stars">★★★★★</div><p>"I love the variety of the workouts available!"</p><div class="who">Inspire Member</div></div>
+    <div class="quote"><div class="stars" aria-label="5 out of 5 stars">★★★★★</div><p>"Highly supportive environment helping you achieve your fitness and wellbeing goals, however modest or ambitious they may be. As someone who was very uncomfortable attending a gym and don't know one end of a dumbbell from another I can highly recommend Inspire and the team of coaches who are so genuinely supportive and interested. The small group classes ensure individual attention so you get the best out of each session."</p><div class="quote-spacer"></div><div class="who"><span>Therese Walsh</span><span>Google Review</span></div></div>
+    <div class="quote"><div class="stars" aria-label="5 out of 5 stars">★★★★★</div><p>"Started lifting weights here, really like the smaller classes and full instruction. You can push yourself hard increasing weights as you go. Great workout, can be tailored to everyone and not an intimidating gym at all. You can do the monthly body scans to monitor body fat and muscle mass progress which is motivating. Use the app to book classes. Love it."</p><div class="quote-spacer"></div><div class="who"><span>Louise Farrell</span><span>Google Review</span></div></div>
+    <div class="quote"><div class="stars" aria-label="5 out of 5 stars">★★★★★</div><p>"This fantastic place gave me everything I expected. I love the individual approach and working out in small, friendly groups under a trainer's supervision. The varied workout program changes periodically, ensuring well-rounded development. Regular progress tests really boost my motivation to work harder. I highly recommend it!"</p><div class="quote-spacer"></div><div class="who"><span>Anna Michalowska</span><span>Google Review</span></div></div>
+    <div class="quote"><div class="stars" aria-label="5 out of 5 stars">★★★★★</div><p>"Small class size with great coaches, very friendly but always driving you on to push harder and do better. Loads of variation with the workouts changing every 4 weeks. Definitely recommend"</p><div class="quote-spacer"></div><div class="who"><span>Chris Maher</span><span>Google Review</span></div></div>
+    <div class="quote"><div class="stars" aria-label="5 out of 5 stars">★★★★★</div><p>"Class gym, deadly coaches!! Relaxed vibe with hard work and a nice schedule to book in the sessions you want!"</p><div class="quote-spacer"></div><div class="who"><span>John English</span><span>Google Review</span></div></div>
+    <div class="quote"><div class="stars" aria-label="5 out of 5 stars">★★★★★</div><p>"Excellent gym with good equipment and professional trainers. Perfect for beginners or anyone looking for set classes each week."</p><div class="quote-spacer"></div><div class="who"><span>George Barrett</span><span>Google Review</span></div></div>
   </div>
   <div class="values" data-stagger><span class="val"><b>◇</b> Community</span><span class="val"><b>◇</b> Consistency</span><span class="val"><b>◇</b> Support</span><span class="val"><b>◇</b> Everyone belongs</span></div>
 </div></section>
