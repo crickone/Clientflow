@@ -63,7 +63,7 @@ const NAV_LINKS = [
 // text: the row clears 1440 at both sizes and every narrower width is behind
 // the disclosure. A seventh link in this array would need that measurement
 // taken again, not assumed.
-const nav = () => `<header class="nav">
+const nav = (callToBook = false) => `<header class="nav">
   <a href="index.html" aria-label="Optimal Health and Recovery at Inspire, home">
     <img class="nav__logo" src="assets/logo-ink.png" alt="Optimal Health and Recovery at Inspire" />
   </a>
@@ -72,7 +72,7 @@ ${NAV_LINKS.map(([h, t]) => `    <a href="${h}">${t}</a>`).join("\n")}
     <a href="${VOUCHERS}">Vouchers</a>
   </nav>
   <div class="nav__cta">
-    <a class="nav__book" href="${BOOK}">Book</a>
+    ${callToBook ? `<a class="nav__book" href="${CALL_HREF}">Call to book</a>` : `<a class="nav__book" href="${BOOK}">Book</a>`}
     <button class="nav__menu" type="button" aria-expanded="false" aria-controls="nav-links">Menu</button>
   </div>
 </header>`;
@@ -599,6 +599,14 @@ const scripts = () => `<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dis
    failure mode of every hand-written table of contents.
 --------------------------------------------------------------------- */
 const BOOK = "https://optimalhealthatinspire.simplybook.it/v2";
+const CALL_HREF = "tel:+353838672844";
+const CALL_LABEL = "Call 083 867 2844";
+const CALL_TO_BOOK_PAGES = new Set([
+  "pages/massage.html",
+  "pages/sports-massage-clonmel.html",
+  "pages/lymphatic-drainage-clonmel.html",
+  "pages/reflexology-clonmel.html",
+]);
 const LOGIN = "https://optimalhealthatinspire.simplybook.it/v2/#client/sign-in";
 const VOUCHERS = "vouchers.html";
 const CHAPTER_RE = /<section\b([^>]*?)\sdata-chapter="([^"]+)"([^>]*)>/g;
@@ -738,13 +746,17 @@ function documentise(body, page) {
   }
   const end = endMark === -1 ? marked.length : endMark;
 
+  const isCallToBook = CALL_TO_BOOK_PAGES.has(page);
+  const ctaHref = isCallToBook ? CALL_HREF : BOOK;
+  const ctaLabel = isCallToBook ? CALL_LABEL : "Book a session";
+
   const rail = `<aside class="rail" aria-label="On this page">
   <div class="rail__in">
     <p class="rail__k">On this page</p>
     <nav class="rail__nav">
 ${chapters.map((c) => `      <a class="rail__a" href="#${c.id}" data-rail="${c.id}"><span class="rail__n">${c.n}</span><span class="rail__l">${esc(c.label)}</span></a>`).join("\n")}
     </nav>
-    <a class="btn btn--rail" href="${BOOK}">Book a session</a>
+    <a class="btn btn--rail" href="${ctaHref}">${ctaLabel}</a>
   </div>
 </aside>`;
 
@@ -755,7 +767,7 @@ ${chapters.map((c) => `    <a class="strip__a" href="#${c.id}" data-rail="${c.id
 </nav>`;
 
   // The bar's ground is ink, so the default ink button has no edge on it.
-  const bar = `<div class="bookbar"><a class="btn btn--light" href="${BOOK}">Book a session</a></div>`;
+  const bar = `<div class="bookbar"><a class="btn btn--light" href="${ctaHref}">${ctaLabel}</a></div>`;
 
   return [
     marked.slice(0, start),
@@ -821,7 +833,7 @@ const undocumented = (html, page) => {
 // (found 2026-10-01, the day the site went onto the platform). Healthwise
 // and Inspire both put it at the top of <body>, which the template keeps,
 // and it still runs before any of the body paints.
-const shell = ({ title, description, body }) => `<!doctype html>
+const shell = ({ title, description, body, callToBook = false }) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -838,7 +850,7 @@ ${css.trim()}
 <body>
 <script>document.documentElement.className+=' js';</script>
 
-${nav()}
+${nav(callToBook)}
 
 ${body.trim()}
 
@@ -902,7 +914,7 @@ const META = {
     file: "sports-massage-clonmel.html",
     title: "Sports Massage Clonmel, Tipperary | Optimal Health",
     description:
-      "Clinical sports massage in Clonmel, Co. Tipperary with neuromuscular therapist Sandra and team. 30 min (€50) or 60 min (€80). Book online or call 083 867 2844.",
+      "Clinical sports massage in Clonmel, Co. Tipperary with neuromuscular therapist Sandra and team. 30 min (€50) or 60 min (€80). Call 083 867 2844 to book.",
   },
   "lymphatic-drainage-clonmel": {
     file: "lymphatic-drainage-clonmel.html",
@@ -1111,8 +1123,13 @@ for (const name of readdirSync(join(here, "pages"))) {
     }
     raw = raw.replace(CARDS_MARK, cards());
   }
-  const body = undocumented(documentise(raw, `pages/${name}`), `pages/${name}`);
-  composed.push({ file: meta.file, chars: body.length, html: shell({ ...meta, body }) });
+  const pageRef = `pages/${name}`;
+  const body = undocumented(documentise(raw, pageRef), pageRef);
+  composed.push({
+    file: meta.file,
+    chars: body.length,
+    html: shell({ ...meta, body, callToBook: CALL_TO_BOOK_PAGES.has(pageRef) }),
+  });
 }
 
 // The articles, composed the same way and written into the same tree. A
