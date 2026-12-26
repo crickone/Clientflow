@@ -246,10 +246,10 @@ const OPTIMAL_HEALTH_PAGE_SCHEMAS: Record<string, PageSchemaConfig> = {
       { name: "HIFEM Pelvic Floor Chair", path: "/hifem" },
     ],
     service: {
-      name: "HIFEM Pelvic Floor Chair & Therapy in Clonmel, Tipperary",
+      name: "HIFEM Pelvic Floor Chair & Therapy in Clonmel, Tipperary, Ireland",
       serviceType: "HIFEM Pelvic Floor Chair Therapy",
       description:
-        "Non-invasive 30-minute seated HIFEM pelvic floor chair therapy in Clonmel, Co. Tipperary. Stay fully clothed while focused electromagnetic pulses work deep pelvic floor and core muscles.",
+        "Non-invasive 30-minute seated HIFEM pelvic floor chair therapy in Clonmel, Co. Tipperary, Ireland. Transparent pricing (€70 single, €375 for 6, €670 for 12) with free parking.",
       lowPrice: "70",
       highPrice: "670",
       offers: [
