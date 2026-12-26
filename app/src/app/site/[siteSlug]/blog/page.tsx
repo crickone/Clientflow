@@ -75,6 +75,7 @@ export async function generateMetadata(
   if (!resolved) return { title: "Not found" };
   return {
     title: `Blog — ${resolved.site.name}`,
+    description: `Training, nutrition and recovery articles from ${resolved.site.name}.`,
     alternates: { canonical: siteUrl(resolved, "/blog", host) },
     verification: siteVerificationMeta(resolved.site),
   };
