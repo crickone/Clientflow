@@ -3,8 +3,17 @@ import "server-only";
 import type { ConfiguredFacts } from "@/lib/ai/factCheck";
 
 import { db } from "@/lib/db";
-import { gaaEvents, gaaSquadMembers, gaaSquads, gaaTeamSheets, therapies } from "@/lib/db/schema";
-import { asc, eq, inArray } from "drizzle-orm";
+import {
+  blockOuts,
+  gaaEvents,
+  gaaSquadMembers,
+  gaaSquads,
+  gaaTeamSheets,
+  googleReviews,
+  therapies,
+} from "@/lib/db/schema";
+import { asc, desc, eq, inArray } from "drizzle-orm";
+import type { BrandFooterMeta } from "@/lib/design/archetypes";
 import { getSettings, getVenueType } from "@/lib/settings";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getPlanBriefing } from "@/lib/marketing/calendarNotes";
@@ -280,16 +289,141 @@ const DOW = [
   "Saturday",
 ];
 
-/** Opening hours as readable lines, from clinic settings (Mon→Sun). */
+/** Opening hours as readable lines, from clinic settings (Mon to Sun). */
 export function formatOpeningHours(): string {
   const { openingHours } = getSettings();
   const byDow = new Map(openingHours.map((h) => [h.dow, h]));
   const fmt = (d: number) => {
     const h = byDow.get(d);
     const open = h && !h.closed && h.open && h.close;
-    return `- ${DOW[d]}: ${open ? `${h!.open}–${h!.close}` : "closed"}`;
+    return `- ${DOW[d]}: ${open ? `${h!.open} to ${h!.close}` : "closed"}`;
   };
   return [1, 2, 3, 4, 5, 6, 0].map(fmt).join("\n");
+}
+
+/**
+ * Compact brand footer metadata for compiled social slide templates.
+ */
+export function getBrandFooterMeta(): BrandFooterMeta {
+  const p = getBusinessProfile();
+  // Trim full street addresses down to a clean footer-length location when possible.
+  const rawLoc = (p.location ?? "").trim();
+  let shortLocation = rawLoc;
+  if (rawLoc.length > 36) {
+    const parts = rawLoc
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    shortLocation =
+      parts.length >= 2 ? `${parts[parts.length - 2]}, ${parts[parts.length - 1]}` : rawLoc.slice(0, 36);
+  }
+  return {
+    businessName: p.businessName.trim() || "Studio",
+    shortLocation: shortLocation || undefined,
+    website: p.website?.trim() || undefined,
+    phone: p.phone?.trim() || undefined,
+  };
+}
+
+/**
+ * Live situational grounding for social content generation:
+ * - Today's exact Irish date and day of week (Europe/Dublin)
+ * - Standard opening hours + upcoming one-off closures / holiday schedule notes
+ * - Up to 5 recent real 5-star Google reviews (so review slides quote verbatim, never invented)
+ */
+export function getLiveSocialContext(): string {
+  const now = new Date();
+  const todayLabel = new Intl.DateTimeFormat("en-IE", {
+    timeZone: "Europe/Dublin",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(now);
+
+  const dublinIso = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Dublin",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+
+  const horizon = new Date(now.getTime() + 21 * 24 * 60 * 60 * 1000);
+  const horizonIso = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Dublin",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(horizon);
+
+  const parts: string[] = [
+    `LIVE BUSINESS SNAPSHOT (use only when relevant to the post topic; never force irrelevant hours or reviews in):`,
+    `Today's date: ${todayLabel} (${dublinIso}).`,
+    "",
+    "Standard opening hours:",
+    formatOpeningHours(),
+  ];
+
+  // Upcoming one-off closures or special hours over the next 3 weeks
+  try {
+    const blocks = db
+      .select()
+      .from(blockOuts)
+      .where(eq(blockOuts.type, "one_off"))
+      .orderBy(asc(blockOuts.date), asc(blockOuts.startTime))
+      .all()
+      .filter((b) => {
+        if (!b.date) return false;
+        const end = b.endDate || b.date;
+        return end >= dublinIso && b.date <= horizonIso;
+      })
+      .slice(0, 10);
+
+    if (blocks.length > 0) {
+      parts.push("", "Upcoming schedule overrides / closures (next 21 days):");
+      for (const b of blocks) {
+        const range = b.endDate && b.endDate !== b.date ? `${b.date} to ${b.endDate}` : b.date;
+        const times =
+          b.startTime === "00:00" && (b.endTime === "23:59" || b.endTime === "24:00")
+            ? "all day"
+            : `${b.startTime} to ${b.endTime}`;
+        parts.push(`- ${range} (${times}): ${b.reason}`);
+      }
+    }
+  } catch {
+    // Non-critical: table may not exist in minimal test fixtures
+  }
+
+  // Real 5-star Google reviews
+  try {
+    const reviews = db
+      .select({
+        reviewer: googleReviews.reviewer,
+        rating: googleReviews.rating,
+        comment: googleReviews.comment,
+      })
+      .from(googleReviews)
+      .where(eq(googleReviews.rating, 5))
+      .orderBy(desc(googleReviews.reviewedAt))
+      .all()
+      .filter((r) => r.comment.trim().length >= 30 && r.comment.trim().length <= 320)
+      .slice(0, 5);
+
+    if (reviews.length > 0) {
+      parts.push(
+        "",
+        "Real 5-star Google reviews (ONLY use these verbatim if you include a review-spotlight slide; never invent or embellish a review):",
+      );
+      for (const r of reviews) {
+        const cleanComment = r.comment.replace(/\s+/g, " ").trim();
+        parts.push(`- "${cleanComment}" — ${r.reviewer}`);
+      }
+    }
+  } catch {
+    // Non-critical
+  }
+
+  return parts.join("\n");
 }
 
 /**

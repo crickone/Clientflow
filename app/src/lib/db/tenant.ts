@@ -1438,6 +1438,13 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       height INTEGER,
       label TEXT,
       folder_id INTEGER REFERENCES library_folders(id) ON DELETE SET NULL,
+      ai_description TEXT,
+      ai_tags TEXT,
+      focal_x REAL,
+      focal_y REAL,
+      ai_quality INTEGER,
+      exclude_from_ai INTEGER NOT NULL DEFAULT 0,
+      ai_indexed_at INTEGER,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
 
@@ -1920,8 +1927,31 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     if (designCols.length > 0 && !designCols.some((c) => c.name === "snapshot_filename")) {
       sqlite.exec("ALTER TABLE carousel_slides ADD COLUMN snapshot_filename TEXT");
     }
+    if (designCols.length > 0 && !designCols.some((c) => c.name === "archetype_spec")) {
+      sqlite.exec("ALTER TABLE carousel_slides ADD COLUMN archetype_spec TEXT");
+    }
   } catch (err) {
     console.error("[db] carousel_slides design columns migration failed:", err);
+  }
+
+  // Vision index metadata & AI exclusion flag for image_library_assets.
+  // Additive/idempotent on every tenant DB open.
+  try {
+    const libCols = sqlite
+      .prepare("PRAGMA table_info(image_library_assets)")
+      .all() as Array<{ name: string }>;
+    if (libCols.length > 0) {
+      const has = (name: string) => libCols.some((c) => c.name === name);
+      if (!has("ai_description")) sqlite.exec("ALTER TABLE image_library_assets ADD COLUMN ai_description TEXT");
+      if (!has("ai_tags")) sqlite.exec("ALTER TABLE image_library_assets ADD COLUMN ai_tags TEXT");
+      if (!has("focal_x")) sqlite.exec("ALTER TABLE image_library_assets ADD COLUMN focal_x REAL");
+      if (!has("focal_y")) sqlite.exec("ALTER TABLE image_library_assets ADD COLUMN focal_y REAL");
+      if (!has("ai_quality")) sqlite.exec("ALTER TABLE image_library_assets ADD COLUMN ai_quality INTEGER");
+      if (!has("exclude_from_ai")) sqlite.exec("ALTER TABLE image_library_assets ADD COLUMN exclude_from_ai INTEGER NOT NULL DEFAULT 0");
+      if (!has("ai_indexed_at")) sqlite.exec("ALTER TABLE image_library_assets ADD COLUMN ai_indexed_at INTEGER");
+    }
+  } catch (err) {
+    console.error("[db] image_library_assets AI index columns migration failed:", err);
   }
 
   // AI-suggested rotation for video clips shot with the camera physically

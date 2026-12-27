@@ -5,6 +5,7 @@ import { runExerciseLibraryBootstrap } from "./exerciseLibraryBootstrap";
 import { dropWorkoutExerciseIdForeignKeys } from "./dropExerciseIdFk";
 import { raiseDesignBodyTypeForTenant } from "./raiseDesignBodyType";
 import { humanizeLegacyOptimalHealthProfile } from "@/lib/ai/naturalVoice";
+import { INSPIRE_DESIGN_SYSTEM } from "@/lib/design/presets";
 import { healReceipts } from "@/lib/receipts/backfill";
 import { CATALOG_BY_KEY, MAX_WIDGETS_PER_TAB } from "@/lib/dashboard/catalog";
 import { resetClinicOverview, resetGymOverview } from "@/lib/dashboard/presets";
@@ -546,6 +547,38 @@ export const TENANT_MIGRATIONS: Migration[] = [
           sqlite.prepare(`DELETE FROM ${tbl}`).run();
         }
       }
+    },
+  },
+  {
+    id: "0022-content-studio-photo-index-and-brand-kits",
+    description:
+      "Seed Inspire Health & Fitness's authored black/paper/gold design_system if no design_system is configured yet (never overwriting an operator-edited system).",
+    up: (sqlite) => {
+      const existing = sqlite
+        .prepare("SELECT value FROM settings WHERE key = 'design_system'")
+        .get() as { value: string } | undefined;
+      if (existing && existing.value && existing.value !== "null") return;
+
+      const profileRow = sqlite
+        .prepare("SELECT value FROM settings WHERE key = 'business_profile'")
+        .get() as { value: string } | undefined;
+      if (!profileRow) return;
+      let profile: Record<string, unknown>;
+      try {
+        profile = JSON.parse(profileRow.value) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      const name = typeof profile.businessName === "string" ? profile.businessName.toLowerCase() : "";
+      const site = typeof profile.website === "string" ? profile.website.toLowerCase() : "";
+      const isInspireGym =
+        (name.includes("inspire health") && !name.includes("optimal")) ||
+        site.includes("inspirehealthandfitness");
+      if (!isInspireGym) return;
+
+      sqlite
+        .prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('design_system', ?)")
+        .run(JSON.stringify(INSPIRE_DESIGN_SYSTEM));
     },
   },
 ];

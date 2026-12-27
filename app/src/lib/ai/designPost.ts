@@ -26,6 +26,8 @@ import {
   type GenerateInput,
   type GenerateResult,
 } from "@/lib/ai/generateCarousel";
+import { artDirectPost, redesignArchetypeSlide } from "@/lib/ai/artDirectPost";
+import { parseStoredArchetypeSpec } from "@/lib/ai/artDirectPost.parse";
 import { meteredCreateStreamed, type MeterContext } from "@/lib/ai/metered";
 import { logoBox } from "@/lib/design/renderDesign";
 import { collisionViolation, logoViolation } from "@/lib/design/layoutBoxes";
@@ -84,6 +86,8 @@ export interface DesignedSlide {
   /** The authored markup, with the photo placeholder still in it. Source of
    *  truth: the render is derived and can be rebuilt from this. */
   html: string;
+  /** Structured JSON archetype spec compiled into `html` (lib/design/archetypes.ts). */
+  archetypeSpec?: string | null;
   /** The stored PNG, or null when the markup would not render. */
   renderFilename: string | null;
   /** The scene the design asked for, in the designer's words. Kept so a slide
@@ -307,6 +311,19 @@ export async function designPost(
 
   if (input.slideCount < 1 || input.slideCount > 10) {
     throw new Error("Slide count must be between 1 and 10.");
+  }
+
+  // Organic posts and carousels use the 4-stage Brand-Kit Archetype +
+  // Real-Photo-First + Vision QA pipeline (artDirectPost). Paid ad creatives
+  // (`options.ad`) keep their dedicated ad-variant path below.
+  if (!options.ad) {
+    return artDirectPost(input, system, meter, model, {
+      aspectRatio: options.aspectRatio ?? "4:5",
+      photos: options.photos,
+      makePhoto: options.makePhoto,
+      logoPath: options.logoPath,
+      onProgress: options.onProgress,
+    });
   }
 
   const aspectRatio = options.aspectRatio ?? "1:1";
@@ -600,6 +617,12 @@ export async function redesignSlide(
     topic: string;
     /** The markup being revised. */
     previousHtml: string;
+    /** Stored archetype JSON when the slide was built with the brand-kit compiler. */
+    previousArchetypeSpec?: string | null;
+    /** 0-based index of this slide in its carousel (for counter preservation). */
+    slideIndex?: number;
+    /** Total slides in this carousel (for counter preservation). */
+    slideCount?: number;
     /** The operator's instruction, or null for a plain regenerate. */
     note: string | null;
     aspectRatio?: "1:1" | "4:5" | "9:16";
@@ -633,6 +656,26 @@ export async function redesignSlide(
 ): Promise<{ slide: DesignedSlide; usage: GenerateResult["usage"] } | null> {
   const system = getDesignSystem();
   if (!system) return null;
+
+  const storedArchetype = parseStoredArchetypeSpec(input.previousArchetypeSpec);
+  if (storedArchetype) {
+    return redesignArchetypeSlide(
+      {
+        topic: input.topic,
+        previousSpec: storedArchetype,
+        slideIndex: input.slideIndex ?? 0,
+        slideCount: input.slideCount ?? 1,
+        note: input.note,
+        aspectRatio: input.aspectRatio ?? "4:5",
+        photo: input.photo,
+        logoPath: input.logoPath,
+        makePhoto: input.makePhoto,
+      },
+      system,
+      meter,
+      model,
+    );
+  }
 
   const aspectRatio = input.aspectRatio ?? "1:1";
   const { width, height } = canvasFor(aspectRatio);

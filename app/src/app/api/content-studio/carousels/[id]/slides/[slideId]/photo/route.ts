@@ -7,6 +7,7 @@ import { editPostImage } from "@/lib/ai/image/editPostImage";
 import { isImageEditConfigured } from "@/lib/ai/image/openaiImageClient";
 import { photoChoiceFor, photoChoices } from "@/lib/image/library";
 import { DESIGNED_TEMPLATE_ID } from "@/lib/image/paintSlide";
+import { archetypePhotoGrade } from "@/lib/design/archetypes";
 import { getDesignSystem } from "@/lib/design/system";
 import { renderDesignedSlide } from "@/lib/design/renderDesignedSlide";
 import { redesignSlide } from "@/lib/ai/designPost";
@@ -355,10 +356,15 @@ export async function POST(req: Request, props: { params: Promise<{ id: string; 
   // typically photographs one slide in five.
   if (!usesPhoto(slide.designHtml)) {
     try {
+      const slotSlides = carousel.slides.filter((s) => s.slotKey === slide.slotKey);
+      const slideIndex = Math.max(0, slotSlides.findIndex((s) => s.id === slide.id));
       const result = await redesignSlide(
         {
           topic: carousel.name,
           previousHtml: slide.designHtml,
+          previousArchetypeSpec: slide.archetypeSpec ?? null,
+          slideIndex,
+          slideCount: Math.max(1, slotSlides.length),
           note: "Use the photograph on this slide.",
           aspectRatio: slide.aspectRatio,
           photo,
@@ -395,6 +401,7 @@ export async function POST(req: Request, props: { params: Promise<{ id: string; 
       }
       updateSlide(slide.id, {
         designHtml: result.slide.html,
+        archetypeSpec: result.slide.archetypeSpec ?? null,
         renderFilename: result.slide.renderFilename,
         // Written explicitly, never skipped: `undefined` means "leave the
         // column" to drizzle, so a redesign that came back using only
@@ -497,12 +504,15 @@ export async function POST(req: Request, props: { params: Promise<{ id: string; 
     // route's response shape yet; it is computed all the same, because the
     // alternative is a render path that cannot tell a clipped slide from a
     // clean one.
+    const isArchetype = Boolean(slide.archetypeSpec);
     const { filename: renderFilename } = await renderDesignedSlide({
       html: slide.designHtml,
       aspectRatio: slide.aspectRatio,
       photos,
       logoPath: carousel.showLogo ? resolveLogoPath() : null,
       system,
+      gradePerSlot: isArchetype,
+      photoGradeOverride: isArchetype ? archetypePhotoGrade(system) : undefined,
     });
     // designHtml is untouched: the placeholder is the source of truth, and the
     // photograph is what it resolves to. Storing the resolved markup would bake

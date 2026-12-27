@@ -29,13 +29,25 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
   if (!Number.isInteger(id) || id <= 0) {
     return NextResponse.json({ ok: false, error: "Invalid asset id." }, { status: 400 });
   }
-  let body: { label?: string | null; folderId?: number | null };
+  let body: {
+    label?: string | null;
+    folderId?: number | null;
+    excludeFromAi?: boolean;
+    focalX?: number | null;
+    focalY?: number | null;
+  };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ ok: false, error: "Invalid JSON body." }, { status: 400 });
   }
-  const patch: { label?: string | null; folderId?: number | null } = {};
+  const patch: {
+    label?: string | null;
+    folderId?: number | null;
+    excludeFromAi?: boolean;
+    focalX?: number | null;
+    focalY?: number | null;
+  } = {};
   if ("label" in body) {
     patch.label = body.label == null ? null : String(body.label);
   }
@@ -48,6 +60,21 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
         return NextResponse.json({ ok: false, error: "Invalid folder id." }, { status: 400 });
       }
       patch.folderId = fid;
+    }
+  }
+  if ("excludeFromAi" in body && typeof body.excludeFromAi === "boolean") {
+    patch.excludeFromAi = body.excludeFromAi;
+  }
+  if ("focalX" in body) {
+    if (body.focalX === null) patch.focalX = null;
+    else if (typeof body.focalX === "number" && Number.isFinite(body.focalX)) {
+      patch.focalX = body.focalX;
+    }
+  }
+  if ("focalY" in body) {
+    if (body.focalY === null) patch.focalY = null;
+    else if (typeof body.focalY === "number" && Number.isFinite(body.focalY)) {
+      patch.focalY = body.focalY;
     }
   }
   try {

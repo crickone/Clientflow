@@ -71,6 +71,7 @@ export function StartDesign(props: StartDesignProps) {
   const [topic, setTopic] = useState("");
   const [kind, setKind] = useState<Kind>("carousel");
   const [slides, setSlides] = useState(5);
+  const [aspectRatio, setAspectRatio] = useState<"4:5" | "1:1" | "9:16">("4:5");
   const [busy, setBusy] = useState<null | "ai" | "manual">(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -103,6 +104,7 @@ export function StartDesign(props: StartDesignProps) {
           seedSlotKey: carousel ? CAROUSEL_SLOT : DEFAULT_SLOT,
           seedTemplateId: carousel ? CAROUSEL_SLOT : "bold-headline",
           seedSlideCount,
+          seedAspectRatio: aspectRatio,
         }),
       });
     } catch {
@@ -179,6 +181,7 @@ export function StartDesign(props: StartDesignProps) {
           topic: topic.trim(),
           slideCount: kind === "single" ? 1 : slides,
           slotKey: kind === "single" ? DEFAULT_SLOT : CAROUSEL_SLOT,
+          aspectRatio,
         }),
         signal: AbortSignal.timeout(GENERATE_TIMEOUT_MS),
       });
@@ -281,6 +284,16 @@ export function StartDesign(props: StartDesignProps) {
                   ))}
                 </select>
               )}
+              <select
+                aria-label="Aspect ratio"
+                className="nc-slides"
+                value={aspectRatio}
+                onChange={(e) => setAspectRatio(e.target.value as "4:5" | "1:1" | "9:16")}
+              >
+                <option value="4:5">4:5 Portrait</option>
+                <option value="1:1">1:1 Square</option>
+                <option value="9:16">9:16 Story</option>
+              </select>
               <span className="nc-bar-gap" />
               <button type="button" className="nc-self" onClick={startManually} disabled={working}>
                 <PenLine size={14} /> I&rsquo;ll write it myself

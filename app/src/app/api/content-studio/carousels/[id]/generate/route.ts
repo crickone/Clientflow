@@ -58,6 +58,11 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
   const tone = body?.tone ? String(body.tone).trim() : null;
   const slotKey = String(body?.slotKey ?? "default");
   const replaceExisting = body?.replaceExisting !== false; // default true
+  const rawAspect = String(body?.aspectRatio ?? "4:5");
+  const aspectRatio: "4:5" | "1:1" | "9:16" =
+    rawAspect === "1:1" || rawAspect === "9:16" || rawAspect === "4:5"
+      ? rawAspect
+      : "4:5";
 
   if (!topic) {
     return NextResponse.json(
@@ -104,6 +109,7 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
     tone,
     slotKey,
     replaceExisting,
+    aspectRatio,
   });
 
   return NextResponse.json({

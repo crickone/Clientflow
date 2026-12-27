@@ -243,6 +243,53 @@ export interface PhotoGrade {
   brightness: number;
 }
 
+/** Optional focal-point crop instructions (0..1 normalised coordinates + optional zoom >= 1). */
+export interface PhotoCrop {
+  focalX?: number | null;
+  focalY?: number | null;
+  zoom?: number | null;
+}
+
+/**
+ * Compute a safe source extract rectangle that honours a normalised focal point
+ * `(focalX, focalY)` and optional `zoom` (>= 1) while maintaining the exact
+ * target aspect ratio `targetW / targetH`.
+ */
+export function computeFocalCropRect(
+  srcW: number,
+  srcH: number,
+  targetW: number,
+  targetH: number,
+  crop: PhotoCrop,
+): { left: number; top: number; width: number; height: number } {
+  const fx = Math.max(0, Math.min(1, crop.focalX ?? 0.5));
+  const fy = Math.max(0, Math.min(1, crop.focalY ?? 0.5));
+  const zoom = Math.max(1, Math.min(2, crop.zoom ?? 1));
+
+  const targetAspect = targetW / targetH;
+  const srcAspect = srcW / srcH;
+
+  let baseW: number;
+  let baseH: number;
+  if (srcAspect > targetAspect) {
+    baseH = srcH;
+    baseW = srcH * targetAspect;
+  } else {
+    baseW = srcW;
+    baseH = srcW / targetAspect;
+  }
+
+  const cropW = Math.max(1, Math.min(srcW, Math.round(baseW / zoom)));
+  const cropH = Math.max(1, Math.min(srcH, Math.round(baseH / zoom)));
+
+  const centerX = fx * srcW;
+  const centerY = fy * srcH;
+  const left = Math.max(0, Math.min(srcW - cropW, Math.round(centerX - cropW / 2)));
+  const top = Math.max(0, Math.min(srcH - cropH, Math.round(centerY - cropH / 2)));
+
+  return { left, top, width: cropW, height: cropH };
+}
+
 /**
  * Grade a photograph to the design system's numbers BEFORE it is embedded.
  *
@@ -250,19 +297,44 @@ export interface PhotoGrade {
  * saturation/contrast/brightness cannot be applied in markup and has to be
  * baked into the pixels. And it cannot fetch a relative URL, so the result has
  * to be handed over as a data URI.
+ *
+ * When `crop` is omitted or null, preserves the exact legacy `position: "attention"`
+ * cover resize byte-for-byte. When `crop` carries focal coordinates or zoom > 1,
+ * extracts around the focal point before resizing so subjects stay centered and
+ * distracting edges are cropped cleanly.
  */
 export async function gradedPhotoDataUri(
   source: Buffer | string,
   width: number,
   height: number,
   grade: PhotoGrade | null,
+  crop?: PhotoCrop | null,
 ): Promise<string> {
-  let img = sharp(source).resize(width, height, {
-    fit: "cover",
-    // Crop toward whatever the image is actually about, rather than its centre
-    // -- a room photograph cropped square from the middle loses the subject.
-    position: "attention",
-  });
+  const hasExplicitCrop =
+    crop != null &&
+    (crop.focalX != null || crop.focalY != null || (crop.zoom != null && crop.zoom > 1));
+
+  let img: ReturnType<typeof sharp>;
+  if (hasExplicitCrop) {
+    // Auto-orient EXIF rotation into a buffer first so metadata width/height match
+    // the oriented pixels before computing the extract box.
+    const oriented = await sharp(source).rotate().toBuffer({ resolveWithObject: true });
+    const rect = computeFocalCropRect(
+      oriented.info.width,
+      oriented.info.height,
+      width,
+      height,
+      crop!,
+    );
+    img = sharp(oriented.data).extract(rect).resize(width, height, { fit: "fill" });
+  } else {
+    img = sharp(source).resize(width, height, {
+      fit: "cover",
+      // Crop toward whatever the image is actually about, rather than its centre
+      // -- a room photograph cropped square from the middle loses the subject.
+      position: "attention",
+    });
+  }
   if (grade) {
     img = img
       .modulate({ saturation: grade.saturate, brightness: grade.brightness })

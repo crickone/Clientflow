@@ -6,6 +6,8 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Eye,
+  EyeOff,
   FileText,
   Film,
   Folder,
@@ -38,6 +40,8 @@ export type LibraryAssetItem = {
   kind: string;
   label: string | null;
   folderId?: number | null;
+  aiDescription?: string | null;
+  excludeFromAi?: boolean;
 };
 
 export type LibraryFolderItem = {
@@ -163,6 +167,7 @@ export function LibraryManager({
   const [editAsset, setEditAsset] = useState<LibraryAssetItem | null>(null);
   const [editLabel, setEditLabel] = useState("");
   const [editFolderId, setEditFolderId] = useState<string>("");
+  const [editExcludeFromAi, setEditExcludeFromAi] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -610,6 +615,29 @@ export function LibraryManager({
     setEditAsset(asset);
     setEditLabel(asset.label ?? "");
     setEditFolderId(asset.folderId != null ? String(asset.folderId) : "");
+    setEditExcludeFromAi(Boolean(asset.excludeFromAi));
+  }
+
+  async function toggleExcludeFromAi(asset: LibraryAssetItem) {
+    const next = !asset.excludeFromAi;
+    setBusyId(asset.id);
+    try {
+      const res = await fetch(`/api/content-studio/image-library/${asset.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ excludeFromAi: next }),
+      }).then((r) => r.json());
+      if (!res.ok) {
+        toast.error(res.error ?? "Could not update AI visibility.");
+        return;
+      }
+      setAssets((prev) => prev.map((a) => (a.id === asset.id ? res.asset : a)));
+      toast.success(next ? "Hidden from AI auto-selection" : "Visible to AI again");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setBusyId(null);
+    }
   }
 
   async function saveEditAsset(e: React.FormEvent) {
@@ -624,6 +652,7 @@ export function LibraryManager({
         body: JSON.stringify({
           label: editLabel.trim() || null,
           folderId: nextFolderId,
+          excludeFromAi: editExcludeFromAi,
         }),
       }).then((r) => r.json());
       if (!res.ok) {
@@ -1503,6 +1532,28 @@ export function LibraryManager({
                       )}
                       {isFile ? "File" : isVideo ? "Video" : "Image"}
                     </span>
+                    {!isFile && !isVideo && a.excludeFromAi && (
+                      <span
+                        style={{
+                          position: "absolute",
+                          bottom: 8,
+                          left: 8,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          padding: "2px 7px",
+                          borderRadius: 999,
+                          background: "rgba(180,50,40,0.86)",
+                          color: "#fff",
+                          fontSize: 10,
+                          fontWeight: 600,
+                          letterSpacing: ".04em",
+                        }}
+                      >
+                        <EyeOff size={10} />
+                        Hidden from AI
+                      </span>
+                    )}
 
                     <button
                       type="button"
@@ -1547,6 +1598,37 @@ export function LibraryManager({
                       >
                         {a.label || a.originalName}
                       </div>
+                      {!isFile && !isVideo && (
+                        <Tooltip
+                          label={
+                            a.excludeFromAi
+                              ? "Allow AI to pick this photo"
+                              : "Hide from AI auto-selection"
+                          }
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleExcludeFromAi(a)}
+                            disabled={busyId === a.id}
+                            aria-label={
+                              a.excludeFromAi
+                                ? "Allow AI to pick this photo"
+                                : "Hide from AI auto-selection"
+                            }
+                            style={{
+                              border: "none",
+                              background: "transparent",
+                              color: a.excludeFromAi ? "#ef4444" : "var(--text-tertiary)",
+                              cursor: "pointer",
+                              padding: 3,
+                              display: "grid",
+                              placeItems: "center",
+                            }}
+                          >
+                            {a.excludeFromAi ? <EyeOff size={13} /> : <Eye size={13} />}
+                          </button>
+                        </Tooltip>
+                      )}
                       <Tooltip label="Rename or move">
                         <button
                           type="button"
@@ -1710,6 +1792,27 @@ export function LibraryManager({
                 ))}
               </select>
             </div>
+
+            {editAsset && editAsset.kind === "image" && (
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  fontSize: 13,
+                  color: "var(--text-secondary)",
+                  cursor: "pointer",
+                  userSelect: "none",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={editExcludeFromAi}
+                  onChange={(e) => setEditExcludeFromAi(e.target.checked)}
+                />
+                <span>Exclude from AI post auto-selection (you can still pick it manually)</span>
+              </label>
+            )}
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <Button type="button" variant="ghost" onClick={() => setEditAsset(null)}>

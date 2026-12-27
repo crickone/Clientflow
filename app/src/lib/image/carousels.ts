@@ -172,6 +172,8 @@ export interface AddSlideInput {
   layoutJson?: string | null;
   /** AI-authored HTML for a designed slide (lib/design/renderDesign.ts). */
   designHtml?: string | null;
+  /** Structured JSON archetype spec compiled into designHtml (lib/design/archetypes.ts). */
+  archetypeSpec?: string | null;
   /** Filename of the PNG rendered from it (lib/image/renderStore.ts). */
   renderFilename?: string | null;
 }
@@ -220,6 +222,7 @@ export function addSlide(input: AddSlideInput): CarouselSlide {
       photoScenes: input.photoScenes ?? null,
       layoutJson: input.layoutJson ?? null,
       designHtml: input.designHtml ?? null,
+      archetypeSpec: input.archetypeSpec ?? null,
       renderFilename: input.renderFilename ?? null,
     })
     .returning()

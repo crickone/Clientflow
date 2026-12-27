@@ -110,6 +110,9 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
       `<span style="font-size:28px;width:928px">${escapeText(slide.bodyText)}</span>` +
       `</div>`;
 
+  const slotSlides = carousel.slides.filter((s) => s.slotKey === slide.slotKey);
+  const slideIndex = Math.max(0, slotSlides.findIndex((s) => s.id === slide.id));
+
   let result;
   try {
     result = await redesignSlide(
@@ -117,6 +120,9 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
         // The design's name is the topic it was generated from.
         topic: carousel.name,
         previousHtml,
+        previousArchetypeSpec: slide.archetypeSpec ?? null,
+        slideIndex,
+        slideCount: Math.max(1, slotSlides.length),
         note: note || null,
         aspectRatio: slide.aspectRatio,
         photo,
@@ -171,6 +177,7 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
     // its painter and its slots no longer describe what is on screen.
     templateId: DESIGNED_TEMPLATE_ID,
     designHtml: result.slide.html,
+    archetypeSpec: result.slide.archetypeSpec ?? null,
     renderFilename: result.slide.renderFilename,
     // Explicit null, never `undefined`: drizzle reads undefined as "leave the
     // column", so a redesign that came back using only {{PHOTO:2}} stored the

@@ -272,12 +272,24 @@ export function getLibraryAsset(id: number) {
  * through here so they cannot drift apart: they did, and the result was a
  * seven-slide set with `listLibraryAssets()[0]` on every photo slide.
  */
-export function photoChoices(): { id: number; path: string }[] {
+export function photoChoices(opts: { includeExcluded?: boolean } = {}): {
+  id: number;
+  path: string;
+  focalX?: number | null;
+  focalY?: number | null;
+}[] {
   return listLibraryAssets()
-    .filter((a: { kind?: string | null }) => a.kind !== "video" && a.kind !== "file")
-    .map((a: { id: number; filename: string }) => ({
+    .filter(
+      (a) =>
+        a.kind !== "video" &&
+        a.kind !== "file" &&
+        (opts.includeExcluded || !a.excludeFromAi),
+    )
+    .map((a) => ({
       id: a.id,
       path: libraryFilePath(a.filename),
+      focalX: a.focalX,
+      focalY: a.focalY,
     }));
 }
 
@@ -296,9 +308,12 @@ export function photoChoices(): { id: number; path: string }[] {
  */
 export function photoChoiceFor(
   assetId: number | null | undefined,
-): { id: number; path: string } | null {
+): { id: number; path: string; focalX?: number | null; focalY?: number | null } | null {
+  if (assetId != null) {
+    const all = photoChoices({ includeExcluded: true });
+    return all.find((p) => p.id === assetId) ?? null;
+  }
   const all = photoChoices();
-  if (assetId != null) return all.find((p) => p.id === assetId) ?? null;
   return all[0] ?? null;
 }
 
@@ -325,11 +340,23 @@ export function addLibraryAsset(input: {
 
 export function updateLibraryAsset(
   id: number,
-  patch: { label?: string | null; folderId?: number | null },
+  patch: {
+    label?: string | null;
+    folderId?: number | null;
+    excludeFromAi?: boolean;
+    focalX?: number | null;
+    focalY?: number | null;
+  },
 ) {
   const existing = getLibraryAsset(id);
   if (!existing) return null;
-  const values: { label?: string | null; folderId?: number | null } = {};
+  const values: {
+    label?: string | null;
+    folderId?: number | null;
+    excludeFromAi?: boolean;
+    focalX?: number | null;
+    focalY?: number | null;
+  } = {};
   if (patch.label !== undefined) {
     const trimmed = patch.label === null ? null : patch.label.trim() || null;
     values.label = trimmed;
@@ -340,6 +367,18 @@ export function updateLibraryAsset(
     }
     values.folderId = patch.folderId;
   }
+  if (patch.excludeFromAi !== undefined) {
+    values.excludeFromAi = Boolean(patch.excludeFromAi);
+  }
+  if (patch.focalX !== undefined) {
+    values.focalX =
+      patch.focalX == null ? null : Math.max(0, Math.min(1, Number(patch.focalX)));
+  }
+  if (patch.focalY !== undefined) {
+    values.focalY =
+      patch.focalY == null ? null : Math.max(0, Math.min(1, Number(patch.focalY)));
+  }
+  if (Object.keys(values).length === 0) return existing;
   const [updated] = db
     .update(schema.imageLibraryAssets)
     .set(values)

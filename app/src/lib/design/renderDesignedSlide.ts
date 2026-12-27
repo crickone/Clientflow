@@ -13,6 +13,7 @@ import {
   renderDesignToPng,
   stampLogo,
   type LogoBox,
+  type PhotoGrade,
 } from "./renderDesign";
 import { safeRect } from "./safeZones";
 
@@ -60,6 +61,10 @@ export function canvasFor(aspectRatio: string | null | undefined): {
  *  module needing to know about either. */
 export interface SlidePhoto {
   path: string;
+  /** Optional normalised focal point (0..1) and zoom (>= 1) for smart cropping. */
+  focalX?: number | null;
+  focalY?: number | null;
+  zoom?: number | null;
 }
 
 export interface RenderDesignedSlideInput {
@@ -82,6 +87,14 @@ export interface RenderDesignedSlideInput {
   logoPath?: string | null;
   /** The tenant's design system -- supplies the photo grade and the faces. */
   system: DesignSystem;
+  /**
+   * When true, even single-slot slides grade their photograph to the `<img>`'s
+   * declared pixel box (e.g. a 936x400 landscape frame) rather than the full
+   * canvas. Left false by default so legacy single-slot renders stay byte-identical.
+   */
+  gradePerSlot?: boolean;
+  /** Optional photo grade override (e.g. moderated natural warmth for archetype slides). */
+  photoGradeOverride?: PhotoGrade | null;
 }
 
 export interface DesignedSlideRender {
@@ -133,41 +146,14 @@ async function withPhotos(
   width: number,
   height: number,
   system: DesignSystem,
+  gradePerSlot = false,
+  photoGradeOverride?: PhotoGrade | null,
 ): Promise<{ html: string; boxes: Map<string, { width: number; height: number }> }> {
   const slots = photoSlotsUsed(html);
   if (slots.length === 0) return { html, boxes: new Map() };
 
-  // Each slot is graded at ITS OWN box, not at the whole canvas -- but only
-  // once the slide actually HAS more than one slot. A stacked comparison
-  // gives each <img> half the canvas, and grading both at the full canvas
-  // embedded two full-size JPEGs in one slide: measured on real library
-  // photographs, a two-slot 1:1 slide took 51.6s that way against 10.4s
-  // grading each slot at 1080x540 -- satori and sharp are paid by the byte,
-  // and three of the editor's client paths abort at 180s while the server
-  // keeps writing, so the operator sees an error on a change that landed.
-  //
-  // The gate is deliberate, not an oversight. A one-photograph slide can
-  // ALSO pin a sub-canvas box (a half-height band is a common design), and
-  // grading it at that box rather than the canvas is genuinely a better
-  // photograph -- the whole scene sharp hands satori, instead of a crop of a
-  // crop. But it is a visible re-frame of a slide that may already be
-  // published, and it would land the first time anything re-renders that
-  // slide at all -- a one-word text edit, a photo swap, a redesign -- with
-  // no operator having asked for new framing. This fix's job is the cost win
-  // for slides a two-photograph comparison creates; it is not licence to
-  // silently re-frame slides that predate it. So: only a slide using MORE
-  // THAN ONE slot is graded per-box. A single-slot slide is graded at the
-  // canvas exactly as it always has been, and renders byte-identically
-  // forever. Extending the better framing to single-slot slides is one
-  // condition away -- drop the `slots.length > 1` check below -- whenever
-  // someone decides re-framing existing work is an acceptable trade.
-  //
-  // Only a box declared in px on both axes is used; anything else (a
-  // percentage, a flex-grown box) falls back to the canvas exactly as before,
-  // which is what keeps a full-bleed one-photograph slide byte-identical.
-  // Clamped to the canvas so this can never make a grade LARGER than today's.
   const declared =
-    slots.length > 1
+    slots.length > 1 || gradePerSlot
       ? photoSlotBoxes(html)
       : new Map<number, { width: number; height: number }>();
   const boxFor = (slot: number): { width: number; height: number } => {
@@ -179,24 +165,20 @@ async function withPhotos(
     };
   };
 
-  // Grade each PHOTOGRAPH once, before substitution: fillPhotoSlots is
-  // synchronous, and grading is the expensive step (~30ms of sharp work) -- a
-  // slot that appears twice in the markup must not pay for it twice.
-  //
-  // Keyed by the photograph's PATH AND BOX, not by the slot: two slots can
-  // hold the same picture, and they do whenever the tenant library has only
-  // one, since the generator's rotation then hands the same choice to both.
-  // Keying by slot graded the identical file twice. The box is part of the key
-  // because the same photograph in two differently sized slots is genuinely
-  // two different grades. The PROMISE is memoised, not the result, so the
-  // second slot waits on the first slot's grade rather than starting a
-  // duplicate of it.
+  const grade = photoGradeOverride !== undefined ? photoGradeOverride : system.photo;
   const gradeByKey = new Map<string, Promise<string>>();
   const gradeOf = (photo: SlidePhoto, box: { width: number; height: number }): Promise<string> => {
-    const key = `${box.width}x${box.height}|${photo.path}`;
+    const cropKey =
+      photo.focalX != null || photo.focalY != null || (photo.zoom != null && photo.zoom > 1)
+        ? `|${photo.focalX ?? 0.5},${photo.focalY ?? 0.5},${photo.zoom ?? 1}`
+        : "";
+    const key = `${box.width}x${box.height}|${photo.path}${cropKey}`;
     const started = gradeByKey.get(key);
     if (started) return started;
-    const grading = gradedPhotoDataUri(photo.path, box.width, box.height, system.photo);
+    const crop = cropKey
+      ? { focalX: photo.focalX, focalY: photo.focalY, zoom: photo.zoom }
+      : null;
+    const grading = gradedPhotoDataUri(photo.path, box.width, box.height, grade, crop);
     gradeByKey.set(key, grading);
     return grading;
   };
@@ -329,7 +311,15 @@ export async function renderDesignedSlide(
   const { width, height } = canvasFor(input.aspectRatio);
   // `photos` wins over `photo`; `photo` is the one-slot shorthand.
   const photos = input.photos ?? (input.photo ? [input.photo] : []);
-  const { html, boxes } = await withPhotos(input.html, photos, width, height, input.system);
+  const { html, boxes } = await withPhotos(
+    input.html,
+    photos,
+    width,
+    height,
+    input.system,
+    Boolean(input.gradePerSlot),
+    input.photoGradeOverride,
+  );
 
   const fonts = await loadDesignFonts(
     input.system.font,

@@ -1,11 +1,13 @@
 import { guard } from "@/lib/api/guard";
 import { NextResponse } from "next/server";
+import { getCurrentMembership } from "@/lib/auth";
 import {
   ingestLibraryFile,
   LibraryPolicyError,
   listLibraryAssets,
   listLibraryFolders,
 } from "@/lib/image/library";
+import { queuePhotoIndexing } from "@/lib/image/photoIndex";
 import {
   resolveLibraryUploadPolicy,
   SUPPORTED_LIBRARY_TYPES_MESSAGE,
@@ -101,6 +103,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: err.message }, { status: err.status });
     }
     throw err;
+  }
+
+  const tenantId = getCurrentMembership()?.tenant.id;
+  if (tenantId) {
+    const newImageIds = created.filter((a) => a.kind === "image").map((a) => a.id);
+    if (newImageIds.length > 0) queuePhotoIndexing(tenantId, newImageIds);
   }
 
   return NextResponse.json({ ok: true, assets: created });

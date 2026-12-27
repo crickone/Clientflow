@@ -8,12 +8,13 @@
  * Pure module (zero runtime imports) so it can be imported and tested anywhere.
  */
 
-export const NATURAL_WRITING_RULES = `How the writing must sound (non-negotiable — applies on top of every tone note above):
-- Sound like a real, friendly person in Ireland talking across the counter — never like an AI, a press release, or a textbook.
+export const NATURAL_WRITING_RULES = `How the writing must sound (non-negotiable, applies on top of every tone note above):
+- Sound like a real, friendly person in Ireland talking across the counter, never like an AI, a press release, or a textbook.
+- NEVER use em dashes (—) or en dashes (–) anywhere in slide headlines, body copy, bullet points, or captions. Use full stops, commas, colons, or plain words like "to" (e.g. "10am to 4pm", "Mon to Thu") instead.
 - ALWAYS use natural everyday contractions: "don't", "won't", "isn't", "aren't", "can't", "you'll", "we'll", "it's", "that's", "here's". Never write stiff uncontracted lines like "you do not need", "it is not", "we will point you", or "they are not".
-- Use digits for times, ages, and session counts ("30 mins", "45 minutes", "5 sessions", "over-40s") — never spell out "thirty minutes" or "forty-five minutes" in headlines or hooks.
+- Use digits for times, ages, and session counts ("30 mins", "45 minutes", "5 sessions", "over-40s"), never spell out "thirty minutes" or "forty-five minutes" in headlines or hooks.
 - Never use AI sentence formulas:
-  - NO binary contrasts ("X isn't just Y — it's Z", "X is not simply Y", "A 30-minute session is not a 30-minute trip", "Not a X, a Y"). Just state the actual point directly.
+  - NO binary contrasts ("X isn't just Y, it's Z", "X is not simply Y", "A 30-minute session is not a 30-minute trip", "Not a X, a Y"). Just state the actual point directly.
   - NO convoluted faux-insight setups ("The part of X that decides how it goes happens before...", "Here's what nobody tells you", "What most people miss", "The uncomfortable truth").
   - NO stiff colon reveals ("What actually happens: you arrive...") or robotic endings ("...start to finish.").
   - NO academic, clinical-journal, or corporate-AI words ("rarely representative", "fitness baseline", "modality", "delve", "elevate", "unlock", "transformative", "harness", "seamless", "game-changer", "journey").

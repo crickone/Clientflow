@@ -1348,6 +1348,20 @@ export const imageLibraryAssets = sqliteTable("image_library_assets", {
   folderId: integer("folder_id").references(() => libraryFolders.id, {
     onDelete: "set null",
   }),
+  /** Concise 1-sentence vision description of what is actually in the photo. */
+  aiDescription: text("ai_description"),
+  /** JSON array of lowercase subject/scene tags (e.g. ["hbot","chamber","client"]). */
+  aiTags: text("ai_tags"),
+  /** Horizontal focal point (0 = left edge, 0.5 = center, 1 = right edge) for smart cropping. */
+  focalX: real("focal_x"),
+  /** Vertical focal point (0 = top edge, 0.5 = center, 1 = bottom edge) for smart cropping. */
+  focalY: real("focal_y"),
+  /** Usability rating for social graphics (1 = poor/unusable, 5 = crisp hero shot). */
+  aiQuality: integer("ai_quality"),
+  /** Operator toggle: when true, AI auto-selection will never pick this photo. */
+  excludeFromAi: integer("exclude_from_ai", { mode: "boolean" }).notNull().default(false),
+  /** Timestamp when vision tagging last ran on this asset. */
+  aiIndexedAt: integer("ai_indexed_at", { mode: "timestamp_ms" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(unixepoch() * 1000)`),
@@ -1487,6 +1501,13 @@ export const carouselSlides = sqliteTable("carousel_slides", {
    * new aspect ratio, a fix to the renderer -- without paying the model again.
    */
   designHtml: text("design_html"),
+  /**
+   * Structured JSON slide spec compiled into `design_html` by the brand-kit
+   * archetype engine (lib/design/archetypes.ts). Null for legacy raw-HTML or
+   * fixed-template slides; enables clean focal-point tweaks, vision QA patches,
+   * and fast archetype swaps without losing content structure.
+   */
+  archetypeSpec: text("archetype_spec"),
   /**
    * Filename of the PNG rendered from `design_html`, in data/renders. This is
    * what the editor shows AND what the operator exports: the same bytes, which

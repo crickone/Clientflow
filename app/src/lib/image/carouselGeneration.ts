@@ -57,6 +57,7 @@ export interface CarouselGenerationInput {
   tone: string | null;
   slotKey: string;
   replaceExisting: boolean;
+  aspectRatio?: "4:5" | "1:1" | "9:16";
 }
 
 /**
@@ -185,6 +186,7 @@ export async function runCarouselGeneration(
 ): Promise<void> {
   const { tenantId, carouselId, topic, slideCount, tone, slotKey, replaceExisting } =
     input;
+  const aspectRatio: "4:5" | "1:1" | "9:16" = input.aspectRatio ?? "4:5";
   const carousel = getCarousel(carouselId);
   if (!carousel) throw new Error("The design was deleted while it was being written.");
 
@@ -223,7 +225,7 @@ export async function runCarouselGeneration(
           const asset = await generatePostImage(
             {
               prompt: buildImagePrompt({ houseStyle, scene: scene || topic }),
-              aspectRatio: "1:1",
+              aspectRatio,
             },
             { tenantId, agentKey: "carousel" },
           );
@@ -232,14 +234,14 @@ export async function runCarouselGeneration(
       : undefined;
 
   // designPost is the entry point for BOTH paths: with a tenant design system
-  // the AI designs each slide as HTML and this renders it; without one it
-  // delegates to generateCarouselSlides unchanged and returns designed:false.
+  // the AI designs each slide via brand-kit archetypes + real-photo matching +
+  // vision QA; without one it delegates to generateCarouselSlides unchanged.
   const result = await designPost(
     { topic, slideCount, tone, styleSlot: slotKey },
     { tenantId, agentKey: "carousel" },
     undefined,
     {
-      aspectRatio: "1:1",
+      aspectRatio,
       photos,
       makePhoto: makePhoto
         ? async (scene) => {
@@ -289,12 +291,13 @@ export async function runCarouselGeneration(
           carouselSetId: carouselId,
           slotKey,
           templateId: DESIGNED_TEMPLATE_ID,
-          aspectRatio: "1:1",
+          aspectRatio,
           // A designed slide has no slots; its copy lives inside the markup.
           headingText: "",
           bodyText: "",
           caption: i === 0 ? result.caption : "",
           designHtml: slide.html,
+          archetypeSpec: slide.archetypeSpec ?? null,
           renderFilename: slide.renderFilename,
           // Recorded so the slide can be re-rendered, or re-photographed,
           // against what it actually asked for. Inert for painting -- a

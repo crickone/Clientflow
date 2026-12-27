@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { guard } from "@/lib/api/guard";
 import { getCarousel, updateSlide } from "@/lib/image/carousels";
 import { DESIGNED_TEMPLATE_ID } from "@/lib/image/paintSlide";
+import { archetypePhotoGrade } from "@/lib/design/archetypes";
 import { buildHitMapHtml } from "@/lib/design/buildHitMap";
 import { pickBand } from "@/lib/design/hitMap";
 import { findTextRuns, runAt, replaceRunText } from "@/lib/design/textRuns";
@@ -173,12 +174,15 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
     // measured here too -- this route has nowhere to report it yet, but the
     // render path no longer differs from the generator's by which steps it
     // happens to run.
+    const isArchetype = Boolean(slide.archetypeSpec);
     const { filename: renderFilename } = await renderDesignedSlide({
       html: nextHtml,
       aspectRatio: slide.aspectRatio,
       photos,
       logoPath,
       system,
+      gradePerSlot: isArchetype,
+      photoGradeOverride: isArchetype ? archetypePhotoGrade(system) : undefined,
     });
     updateSlide(slide.id, { designHtml: nextHtml, renderFilename });
 

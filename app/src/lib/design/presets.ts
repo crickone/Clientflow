@@ -102,7 +102,57 @@ export const OPTIMAL_HEALTH_DESIGN_SYSTEM: DesignSystem = {
   },
 };
 
+/**
+ * Inspire Health & Fitness (Clonmel) — Black, Paper & Gold coaching system.
+ * Condensed Anton display paired with crisp Inter body copy, dark photographic
+ * posters alternating with warm paper editorial slides, and disciplined gold
+ * rules and accent emphasis lines.
+ */
+export const INSPIRE_DESIGN_SYSTEM: DesignSystem = {
+  version: 1,
+  font: "Anton",
+  bodyFont: "Inter",
+  templates: [],
+  motifs: [
+    "A full-bleed dark-scrimmed gym photograph with a condensed Anton display headline, one emphasis line in gold, a clean Inter subhead, and a crisp swipe footer.",
+    "A warm paper editorial slide with a short gold accent bar under the headline and three generously spaced numbered rows (01, 02, 03) separated by subtle hairlines.",
+    "A framed landscape gym photograph inset on a matte black ground with a bold display headline and a clean bordered CTA callout box beneath.",
+    "A high-contrast dark card featuring a real 5-star Google review quote with five gold stars and clear member attribution.",
+  ],
+  values: [
+    { key: "black", hex: "#0b0b0b", role: "ground" },
+    { key: "paper", hex: "#f7f7f4", role: "ground" },
+    { key: "ink", hex: "#111111", role: "type" },
+    { key: "chalk", hex: "#ffffff", role: "type" },
+    { key: "gold", hex: "#d4af37", role: "accent" },
+    { key: "graphite", hex: "#6b6b66", role: "type" },
+  ],
+  grounds: [
+    { value: "black", share: 0.5, maxRun: 2 },
+    { value: "paper", share: 0.5, maxRun: 2 },
+  ],
+  type: {
+    display: { size: 96, leading: 0.94, tracking: 0.01, weight: 400, upper: true },
+    headline: { size: 68, leading: 1.0, tracking: 0.01, weight: 400, upper: true },
+    subhead: { size: 34, leading: 1.28, tracking: -0.01, weight: 700 },
+    body: { size: 29, leading: 1.44, tracking: 0, weight: 400 },
+    label: { size: 18, leading: 1.1, tracking: 0.16, weight: 700, upper: true },
+  },
+  grid: { columns: 6, margin: 72, gutter: 24, field: 1080 },
+  photo: {
+    saturate: 0.92,
+    contrast: 1.08,
+    brightness: 0.96,
+  },
+  rules: {
+    minContrastBody: 4.5,
+    minContrastLarge: 3,
+    neverType: [],
+  },
+};
+
 /** Presets by a stable id, for seeding. */
 export const DESIGN_SYSTEM_PRESETS: Record<string, DesignSystem> = {
   "optimal-health": OPTIMAL_HEALTH_DESIGN_SYSTEM,
+  inspire: INSPIRE_DESIGN_SYSTEM,
 };
