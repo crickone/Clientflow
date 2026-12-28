@@ -3,17 +3,19 @@ import "server-only";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { and, eq } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { getCurrentTenant, runWithTenant } from "@/lib/db/tenant";
-import { getBusinessContext } from "@/lib/ai/businessContext";
+import { getBusinessContext, getLiveSocialContext } from "@/lib/ai/businessContext";
 import { CONTENT_MODEL } from "@/lib/ai/client";
 import { meteredBudgetText } from "@/lib/ai/metered";
 import { AiCapError, assertAiAllowed } from "@/lib/ai/usage";
 import { getBusinessProfile } from "@/lib/businessProfile";
+import type { DesignSystem } from "@/lib/design/parse";
 import { getDesignSystem } from "@/lib/design/system";
-import { getTheme, getVenueType } from "@/lib/settings";
-import { resolveVideoBrandStyle } from "@/lib/video/brandStyle";
+import { getTheme, getVenueType, readKey, setKey } from "@/lib/settings";
+import { resolveVideoBrandStyle, type VideoBrandStyle } from "@/lib/video/brandStyle";
 import {
   buildFolderPathMap,
   listLibraryAssets,
@@ -21,6 +23,8 @@ import {
   resolveOwnedLibraryFile,
 } from "@/lib/image/library";
 import { isImageExt, isVideoExt } from "@/lib/image/libraryPolicy";
+import { ensureLibraryIndexed } from "@/lib/image/photoIndex";
+import { parseAiTags } from "@/lib/image/photoIndex.parse";
 import { listClips, parseClipCategory, resolveLibraryClip } from "@/lib/video/brollLibrary";
 import { probe, runFfmpeg, transposeFor } from "@/lib/video/ffmpeg";
 import { listTracks } from "@/lib/video/music";
@@ -57,6 +61,30 @@ import {
   type PhotoMotionKind,
   type ReelDirectorPlan,
 } from "./libraryReelModel";
+import {
+  buildXfadePlan,
+  focalCropExpressions,
+  focalKenBurnsExpr,
+  formatReelMediaCatalogForPrompt,
+  pickReelStyle,
+  rememberRecentReelStyles,
+  type ReelStyleSpec,
+  type XfadePlan,
+} from "./reelStyles";
+import {
+  reelMediaWindowBox,
+  renderGraphicBeatCardPng,
+  renderSceneBeatOverlayPng,
+  renderStructuredReelFramePng,
+} from "./reelMotionOverlays";
+import { inspectRenderedReelStoryboard } from "./reelQa";
+
+const RECENT_REEL_STYLES_KEY = "recent_reel_styles";
+
+function readRecentReelStyles(): string[] {
+  const raw = readKey<unknown>(RECENT_REEL_STYLES_KEY, null);
+  return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : [];
+}
 
 export interface CreateLibraryReelInput {
   /** Topic or full brief (from the composer box, a picked video idea, or chat). */
@@ -80,17 +108,26 @@ interface ResolvedReelMediaItem extends LibraryMediaItem {
 }
 
 /**
- * Load all tenant-owned videos (first) and photos (fallback) from the Content
- * Studio Media Library, with verified on-disk file paths and folder categories.
+ * Load all eligible tenant-owned videos (first) and photos (fallback) from the
+ * Content Studio Media Library, respecting `excludeFromAi`, skipping quality-1
+ * blurry/unusable shots, and carrying vision descriptions, tags, and focal points.
  */
 export async function listTenantReelMedia(): Promise<ResolvedReelMediaItem[]> {
   const out: ResolvedReelMediaItem[] = [];
   const seenAssetIds = new Set<number>();
 
+  const allAssets = listLibraryAssets();
+  const assetById = new Map(allAssets.map((a) => [a.id, a]));
+  const folderPaths = buildFolderPathMap(listLibraryFolders());
+
   // 1. Video clips (via brollLibrary, which probes duration/dimensions and caches).
   const clips = await listClips();
   for (const clip of clips) {
     if (clip.source !== "media_library" || clip.assetId == null) continue;
+    const dbRow = assetById.get(clip.assetId);
+    if (dbRow?.excludeFromAi) continue;
+    if (dbRow?.aiQuality != null && dbRow.aiQuality < 2) continue;
+
     const resolved = resolveLibraryClip(clip.filename);
     if (!resolved || !fs.existsSync(resolved.path)) continue;
     let rotation = 0;
@@ -112,15 +149,21 @@ export async function listTenantReelMedia(): Promise<ResolvedReelMediaItem[]> {
       height: clip.height,
       rotation,
       filePath: resolved.path,
+      aiDescription: dbRow?.aiDescription ?? null,
+      aiTags: parseAiTags(dbRow?.aiTags),
+      focalX: dbRow?.focalX ?? null,
+      focalY: dbRow?.focalY ?? null,
+      aiQuality: dbRow?.aiQuality ?? null,
     });
   }
 
-  // 2. Photos from Media Library (for smooth Ken Burns fallback when video clips
+  // 2. Photos from Media Library (for smooth focal Ken Burns when video clips
   //    are scarce or absent for a topic/business).
-  const assets = listLibraryAssets();
-  const folderPaths = buildFolderPathMap(listLibraryFolders());
-  for (const a of assets) {
+  for (const a of allAssets) {
     if (seenAssetIds.has(a.id)) continue;
+    if (a.excludeFromAi) continue;
+    if (a.aiQuality != null && a.aiQuality < 2) continue;
+
     const isVid = a.mimeType?.startsWith("video/") || isVideoExt(a.filename);
     const isImg = !isVid && (a.mimeType?.startsWith("image/") || isImageExt(a.filename));
     if (!isImg) continue;
@@ -142,6 +185,11 @@ export async function listTenantReelMedia(): Promise<ResolvedReelMediaItem[]> {
       height: a.height ?? null,
       rotation: 0,
       filePath: owned.filePath,
+      aiDescription: a.aiDescription ?? null,
+      aiTags: parseAiTags(a.aiTags),
+      focalX: a.focalX ?? null,
+      focalY: a.focalY ?? null,
+      aiQuality: a.aiQuality ?? null,
     });
   }
 
@@ -149,14 +197,18 @@ export async function listTenantReelMedia(): Promise<ResolvedReelMediaItem[]> {
 }
 
 /**
- * Ask Claude to direct a paced 4–8 scene reel tailored to the topic, style,
- * business voice, and real Media Library folders.
+ * Ask Claude to direct a paced 4–8 scene reel tailored to the topic, rotated
+ * Brand-Kit Reel Style, live business snapshot (date, hours, real 5-star reviews),
+ * and vision-indexed Content Library clips & photos.
  */
 async function planLibraryReel(opts: {
   tenantId: number;
   topic: string;
   style: VideoReelStyle;
   targetSeconds: number;
+  reelStyle: ReelStyleSpec;
+  liveContext: string;
+  mediaCatalogText: string;
   preferredFolder?: string | null;
   toneNotes?: string | null;
 }): Promise<ReelDirectorPlan> {
@@ -165,37 +217,50 @@ async function planLibraryReel(opts: {
   const profile = getBusinessProfile();
   const venueType = getVenueType();
   const target = Math.max(15, Math.min(60, Math.round(opts.targetSeconds)));
-  const sceneCount = Math.max(4, Math.min(8, Math.round(target / (opts.style === "voiceover" ? 5.2 : 3.4))));
+  const sceneCount = Math.max(
+    4,
+    Math.min(8, Math.round(target / (opts.style === "voiceover" ? 5.2 : 3.4))),
+  );
 
   const styleRules =
     opts.style === "voiceover"
-      ? `STYLE: AI VOICEOVER + KARAOKE CAPTIONS (~${target}s total, roughly ${Math.round(target * 2.4)} words spoken across ${sceneCount} scenes).
-- Each scene's "text" is ONE crisp, natural spoken sentence (10–22 words) written for a warm human voice — use everyday contractions (don't, you'll, we'll, it's), digits (30 minutes, 5 sessions), and plain conversational Irish English. Never sound like a textbook or an AI essay; no "X isn't just Y" contrasts, no emojis, no bullet symbols, no markdown.
-- Together, the scenes flow naturally from a real human hook -> simple explanation -> clear takeaway -> friendly next step (~${target}s spoken aloud).`
-      : `STYLE: MUSIC + BOLD ON-SCREEN TEXT BEATS (~${target}s total across ${sceneCount} fast visual cuts of 2.5–4.5s each, no voiceover).
-- Each scene's "text" is a punchy, natural on-screen line (4–10 words max) that sounds like a real person talking, using contractions (don't, it's, you'll) and digits (30 mins, 5 sessions). Never use stiff textbook phrasing or "not X, Y" contrasts.
-- Scene 1 hooks attention cleanly; middle scenes share concrete useful facts; final scene lands a clear, human takeaway.`;
+      ? `AUDIO STYLE: AI VOICEOVER + BRAND CAPTIONS (~${target}s total, roughly ${Math.round(target * 2.4)} words spoken across ${sceneCount} scenes).
+- Each scene's "text" is ONE crisp, natural spoken sentence (10 to 22 words) written for a warm Irish human voice with everyday contractions (don't, you'll, we'll, it's) and digits (30 minutes, 5 sessions).
+- ZERO em dashes (—) or en dashes (–) anywhere. Never sound like a textbook or an AI essay; no "X isn't just Y" contrasts, no emojis, no bullet symbols, no markdown.`
+      : `AUDIO STYLE: MUSIC + BRAND-KIT MOTION TYPOGRAPHY BEATS (~${target}s total across ${sceneCount} visual cuts of 2.6 to 4.5s each, no voiceover).
+- Each scene's "text" is a punchy, natural on-screen headline beat (4 to 10 words max) rendered in the brand's own Satori motion graphics typography. Use natural contractions and digits ("12 mins", "8 max", "5 sessions").
+- ZERO em dashes (—) or en dashes (–) anywhere. Never use stiff textbook phrasing or "not X, Y" contrasts.`;
 
   const res = await meteredBudgetText({ tenantId: opts.tenantId, agentKey: "video" }, () => ({
     fallbackModel: CONTENT_MODEL,
-    maxTokens: 2800,
+    maxTokens: 3200,
     system:
       `${getBusinessContext()}\n\n` +
+      `${opts.liveContext}\n\n` +
       `${inventoryText}\n\n` +
-      `You are directing a short-form social video (${opts.style === "voiceover" ? "narrated reel" : "music + kinetic text reel"}) built directly from this business's Content Library.\n\n` +
+      (opts.mediaCatalogText ? `${opts.mediaCatalogText}\n\n` : "") +
+      `You are directing a short-form social Reel (${opts.style === "voiceover" ? "narrated reel" : "music + brand motion graphics reel"}) built directly from this business's verified Content Library.\n\n` +
+      `CHOSEN VISUAL REEL FORMAT: "${opts.reelStyle.id}" (${opts.reelStyle.label})\n` +
+      `${opts.reelStyle.directorGuidance}\n\n` +
       `${styleRules}\n\n` +
-      "VISUAL MATCHING RULES:\n" +
-      "- For every scene, set `categoryHint` to the EXACT folder name from the Media Library inventory above that best matches the shot (or null if general), and set `visualQuery` to a concrete 4–10 word visual description matching real clips/photos in that folder.\n" +
-      "- Vary shots across scenes so the edit feels dynamic and purposeful.\n" +
-      "- NEVER invent prices, offers, session durations, phone numbers, or study statistics not in the business context above.\n" +
-      "- Plain text only. No emojis, no hashtags inside on-screen text or voiceover (you may write clean plain-English social copy in `caption`).\n\n" +
+      "VISUAL MATCHING & GRAPHIC BEAT RULES:\n" +
+      "- For every footage scene (`visualMode`: \"footage\"), choose the EXACT best matching integer `#id` from VERIFIED REAL MEDIA LIBRARY above and put it in `assetId`. Strongly prefer video clips over photos when a good clip matches; never repeat the same `assetId` back-to-back.\n" +
+      "- Also set `categoryHint` to the best folder name and `visualQuery` to a concrete 4 to 8 word description as fallback.\n" +
+      "- Set `kicker` (optional 2 to 4 word eyebrow label like \"Small Groups\", \"Red Light\", \"How It Works\") on scenes where it adds clarity.\n" +
+      "- Graphic beat cards (use at most 1 to 2 per reel when the chosen visual format calls for them):\n" +
+      "  * `visualMode`: \"stat_card\" -> include short punchy `stat` (e.g. \"8 MAX\", \"12 MIN\", \"60 SEC\", \"€50\") and `statLabel` (2 to 4 words).\n" +
+      "  * `visualMode`: \"statement_card\" -> full-screen bold brand typography beat.\n" +
+      "  * `visualMode`: \"review_card\" -> ONLY use with a REAL 5-star Google review verbatim from the live snapshot above (`reviewQuote` + `reviewAuthor`). Never invent a review.\n" +
+      "  * `visualMode`: \"hours_card\" -> ONLY when sharing specific opening hours/dates (`hoursRows`: [{\"day\":\"Tue 29 Dec\",\"hours\":\"10am to 4pm\"}]).\n" +
+      "- ZERO em dashes (—) and ZERO en dashes (–) in any field including `caption`. Use commas, full stops, or \"to\".\n" +
+      "- NEVER invent prices, offers, session durations, phone numbers, opening hours, or reviews not in the business context above.\n\n" +
       "Return ONLY valid JSON matching:\n" +
-      `{"hookTitle":"short 3-6 word hook banner","ctaHeadline":"short closing line","ctaSubline":"e.g. Book online or DM us","caption":"ready-to-post Instagram/Facebook caption","musicMood":"calm"|"uplifting"|"energetic"|"editorial","colorGrade":"clean_clinical"|"warm_luxury"|"high_contrast_gym"|"natural_film"|"crisp_daylight","captionStyle":"brand"|"editorial_minimal"|"bold_highlight"|"pill_box"|"clean_lower","scenes":[{"text":"...","visualQuery":"...","categoryHint":"exact folder name or null","durationSec":3.5}]}`,
+      `{"hookTitle":"short 3-6 word hook","ctaHeadline":"short closing headline","ctaSubline":"e.g. Book online or call ...","caption":"natural Instagram/Facebook caption with zero em dashes","musicMood":"calm"|"uplifting"|"energetic"|"editorial","colorGrade":"clean_clinical"|"warm_luxury"|"high_contrast_gym"|"natural_film"|"crisp_daylight","captionStyle":"brand","scenes":[{"text":"...","kicker":"optional short label","visualMode":"footage"|"stat_card"|"statement_card"|"review_card"|"hours_card","assetId":123,"visualQuery":"...","categoryHint":"folder or null","durationSec":3.4,"stat":"optional","statLabel":"optional","reviewQuote":"optional","reviewAuthor":"optional","hoursRows":[{"day":"...","hours":"..."}]}]}`,
     prompt:
       `Topic / brief:\n${opts.topic.trim()}\n` +
       (opts.preferredFolder ? `\nPreferred library folder to feature: ${opts.preferredFolder}` : "") +
       (opts.toneNotes ? `\nAdditional tone/direction notes: ${opts.toneNotes}` : "") +
-      `\n\nCreate a ${sceneCount}-scene plan totalling about ${target} seconds.`,
+      `\n\nCreate a ${sceneCount}-scene "${opts.reelStyle.label}" reel totalling about ${target} seconds.`,
     validate: (text) =>
       parseReelDirectorPlan(text, {
         topic: opts.topic,
@@ -222,111 +287,318 @@ async function planLibraryReel(opts: {
 
 /**
  * Render one scene into a normalized, frame-accurate 30fps H.264 MP4 (video-only)
- * at exact target canvas dimensions so all scenes concat with zero drift.
+ * at exact target canvas dimensions. Supports:
+ * - Full-screen animated Brand-Kit Graphic Beat Cards (`stat_card`, `statement_card`, `review_card`, `hours_card`)
+ * - Split-Screen (`split_top`) and Magazine-Frame (`framed_window`) transparent Satori mattes
+ * - Full-bleed video clips with focal-point cropping & photos with focal-point Ken Burns
+ * - Smooth fade-in/fade-out Satori scene beat typography overlays in `text_music` mode
  */
-async function renderNormalizedSceneClip(opts: {
+export async function renderNormalizedSceneClip(opts: {
   scene: MatchedSceneMedia;
+  sceneCount: number;
+  renderDurationSec: number;
   filePath: string;
   rotation: number;
   width: number;
   height: number;
+  reelStyle: ReelStyleSpec;
+  videoStyle: VideoReelStyle;
+  businessName: string;
+  designSystem: DesignSystem | null;
+  brandStyle: VideoBrandStyle;
   outputPath: string;
   workDir: string;
 }): Promise<void> {
-  const { scene, filePath, rotation, width, height, outputPath, workDir } = opts;
-  const dur = Math.max(1.0, scene.durationSec);
+  const {
+    scene,
+    sceneCount,
+    renderDurationSec,
+    filePath,
+    rotation,
+    width,
+    height,
+    reelStyle,
+    videoStyle,
+    businessName,
+    designSystem,
+    brandStyle,
+    outputPath,
+    workDir,
+  } = opts;
+  const dur = Math.max(1.0, renderDurationSec);
+  const frames = Math.max(30, Math.round(dur * 30));
+  const tag = crypto.randomBytes(3).toString("hex");
+  const tempPngs: string[] = [];
 
-  if (scene.media.kind === "video") {
-    const transpose = transposeFor(rotation);
-    const clipDur = scene.media.durationSeconds ?? 0;
-    const needsLoop = clipDur > 0 && clipDur - scene.trimStartSec < dur + 0.15;
+  try {
+    // 1. Full-screen Brand-Kit Graphic Beat Card (animated with gentle 1.00 -> 1.04 zoom)
+    const mode = scene.visualMode ?? "footage";
+    if (
+      mode === "stat_card" ||
+      mode === "statement_card" ||
+      mode === "review_card" ||
+      mode === "hours_card"
+    ) {
+      const cardPng = await renderGraphicBeatCardPng({
+        mode,
+        heading: scene.text,
+        kicker: scene.kicker,
+        stat: scene.stat,
+        statLabel: scene.statLabel,
+        reviewQuote: scene.reviewQuote,
+        reviewAuthor: scene.reviewAuthor,
+        hoursRows: scene.hoursRows,
+        businessName,
+        width,
+        height,
+        designSystem,
+        brandStyle,
+      });
+      const pngPath = path.join(workDir, `beat-card-${scene.sceneIndex}-${tag}.png`);
+      fs.writeFileSync(pngPath, cardPng);
+      tempPngs.push(pngPath);
+
+      const supW = Math.ceil((width * 1.06) / 2) * 2;
+      const supH = Math.ceil((height * 1.06) / 2) * 2;
+      const vf =
+        `scale=${supW}:${supH}:flags=lanczos,setsar=1,` +
+        `zoompan=z='min(1.045,1.0+0.045*on/${frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${width}x${height}:fps=30,` +
+        `format=yuv420p`;
+
+      await runFfmpeg(
+        [
+          "-y",
+          "-i",
+          pngPath,
+          "-vf",
+          vf,
+          "-t",
+          dur.toFixed(3),
+          "-an",
+          "-r",
+          "30",
+          "-video_track_timescale",
+          "30000",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "veryfast",
+          "-crf",
+          "19",
+          "-pix_fmt",
+          "yuv420p",
+          outputPath,
+        ],
+        { cwd: workDir, logPrefix: `[library-reel:card-s${scene.sceneIndex}]` },
+      );
+      return;
+    }
+
+    // 2. Determine target footage box (full canvas OR split_top / framed_window aperture)
+    const isStructured =
+      reelStyle.frameLayout === "split_top" || reelStyle.frameLayout === "framed_window";
+    const win = isStructured
+      ? reelMediaWindowBox(reelStyle.frameLayout as "split_top" | "framed_window", width, height)
+      : { left: 0, top: 0, width, height };
+
+    // Build optional overlay PNG (matte frame for structured styles, or animated beat typography for full-bleed text_music)
+    let overlayPngPath: string | null = null;
+    let fadeOverlay = false;
+
+    if (isStructured) {
+      const mattePng = await renderStructuredReelFramePng({
+        layout: reelStyle.frameLayout as "split_top" | "framed_window",
+        text: scene.text,
+        kicker: scene.kicker,
+        businessName,
+        sceneIndex: scene.sceneIndex,
+        sceneCount,
+        width,
+        height,
+        leaveRoomForCaptions: videoStyle === "voiceover",
+        designSystem,
+        brandStyle,
+      });
+      overlayPngPath = path.join(workDir, `matte-${scene.sceneIndex}-${tag}.png`);
+      fs.writeFileSync(overlayPngPath, mattePng);
+      tempPngs.push(overlayPngPath);
+    } else if (videoStyle === "text_music" && scene.text.trim()) {
+      const beatPng = await renderSceneBeatOverlayPng({
+        reelStyle: reelStyle.id,
+        text: scene.text,
+        kicker: scene.kicker,
+        sceneIndex: scene.sceneIndex,
+        sceneCount,
+        width,
+        height,
+        designSystem,
+        brandStyle,
+      });
+      overlayPngPath = path.join(workDir, `beat-ov-${scene.sceneIndex}-${tag}.png`);
+      fs.writeFileSync(overlayPngPath, beatPng);
+      tempPngs.push(overlayPngPath);
+      fadeOverlay = true;
+    }
+
+    const { xExpr, yExpr } = focalCropExpressions(scene.focalX, scene.focalY);
     const args: string[] = ["-y"];
-    if (needsLoop) {
-      args.push("-stream_loop", "-1");
+
+    if (scene.media.kind === "video") {
+      const clipDur = scene.media.durationSeconds ?? 0;
+      const needsLoop = clipDur > 0 && clipDur - scene.trimStartSec < dur + 0.15;
+      if (needsLoop) args.push("-stream_loop", "-1");
+      args.push("-noautorotate");
+      if (scene.trimStartSec > 0 && !needsLoop) {
+        args.push("-ss", scene.trimStartSec.toFixed(3));
+      }
+      args.push("-i", filePath);
+    } else {
+      args.push("-i", filePath);
     }
-    args.push("-noautorotate");
-    if (scene.trimStartSec > 0 && !needsLoop) {
-      args.push("-ss", scene.trimStartSec.toFixed(3));
+
+    if (overlayPngPath) {
+      args.push("-loop", "1", "-framerate", "30", "-t", dur.toFixed(3), "-i", overlayPngPath);
     }
+
+    // Build media filter chain sized cleanly to `win.width x win.height`
+    let mediaChain: string;
+    if (scene.media.kind === "video") {
+      const transpose = transposeFor(rotation);
+      mediaChain = `[0:v]${transpose}scale=${win.width}:${win.height}:force_original_aspect_ratio=increase,crop=${win.width}:${win.height}:${xExpr}:${yExpr},setsar=1,fps=30,trim=duration=${dur.toFixed(3)},setpts=PTS-STARTPTS[med]`;
+    } else {
+      const motion: PhotoMotionKind = scene.photoMotion ?? "zoom_in";
+      const supW = Math.ceil((win.width * 1.25) / 2) * 2;
+      const supH = Math.ceil((win.height * 1.25) / 2) * 2;
+      const zpExpr = focalKenBurnsExpr({
+        motion,
+        focalX: scene.focalX,
+        focalY: scene.focalY,
+        frames,
+      });
+      mediaChain =
+        `[0:v]scale=${supW}:${supH}:force_original_aspect_ratio=increase,` +
+        `crop=${supW}:${supH}:${xExpr}:${yExpr},setsar=1,` +
+        `zoompan=${zpExpr}:d=${frames}:s=${win.width}x${win.height}:fps=30,` +
+        `trim=duration=${dur.toFixed(3)},setpts=PTS-STARTPTS[med]`;
+    }
+
+    const filters: string[] = [mediaChain];
+    let baseLabel = "med";
+
+    if (isStructured) {
+      // Place footage cleanly into its aperture on a full-size dark canvas
+      filters.push(`color=c=0x111111:s=${width}x${height}:r=30:d=${dur.toFixed(3)}[bg]`);
+      filters.push(`[bg][med]overlay=${win.left}:${win.top}:shortest=1[placed]`);
+      baseLabel = "placed";
+    }
+
+    if (overlayPngPath) {
+      if (fadeOverlay) {
+        const fadeIn = Math.min(0.28, dur * 0.16);
+        const fadeOut = Math.min(0.24, dur * 0.14);
+        const fadeOutSt = Math.max(fadeIn + 0.2, scene.durationSec - fadeOut - 0.08);
+        filters.push(
+          `[1:v]format=rgba,fade=t=in:st=0.04:d=${fadeIn.toFixed(3)}:alpha=1,fade=t=out:st=${fadeOutSt.toFixed(3)}:d=${fadeOut.toFixed(3)}:alpha=1[ov]`,
+        );
+      } else {
+        filters.push(`[1:v]format=rgba[ov]`);
+      }
+      filters.push(`[${baseLabel}][ov]overlay=0:0:shortest=1,format=yuv420p[vout]`);
+    } else {
+      filters.push(`[${baseLabel}]format=yuv420p[vout]`);
+    }
+
     args.push(
-      "-i",
-      filePath,
+      "-filter_complex",
+      filters.join(";"),
+      "-map",
+      "[vout]",
       "-t",
       dur.toFixed(3),
       "-an",
-      "-vf",
-      `${transpose}scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=30,format=yuv420p`,
+      "-r",
+      "30",
+      "-video_track_timescale",
+      "30000",
       "-c:v",
       "libx264",
       "-preset",
       "veryfast",
       "-crf",
-      "20",
+      "19",
       "-pix_fmt",
       "yuv420p",
       outputPath,
     );
-    await runFfmpeg(args, { cwd: workDir, logPrefix: `[library-reel:s${scene.sceneIndex}]` });
-    return;
+
+    await runFfmpeg(args, {
+      cwd: workDir,
+      logPrefix: `[library-reel:s${scene.sceneIndex}]`,
+    });
+  } finally {
+    for (const p of tempPngs) {
+      try {
+        fs.rmSync(p, { force: true });
+      } catch {
+        // ignore
+      }
+    }
   }
-
-  // Photo -> smooth 30fps Ken Burns clip (zoom_in / zoom_out / pan_left / pan_right).
-  // Supersample slightly (1.2x target) before zoompan so motion is silky smooth.
-  const frames = Math.max(30, Math.round(dur * 30));
-  const motion: PhotoMotionKind = scene.photoMotion ?? "zoom_in";
-  const supW = Math.ceil((width * 1.25) / 2) * 2;
-  const supH = Math.ceil((height * 1.25) / 2) * 2;
-
-  let zpExpr: string;
-  if (motion === "zoom_out") {
-    zpExpr = `z='max(1.0,1.12-0.12*on/${frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
-  } else if (motion === "pan_left") {
-    zpExpr = `z='1.12':x='(iw-iw/zoom)*(1-on/${frames})':y='ih/2-(ih/zoom/2)'`;
-  } else if (motion === "pan_right") {
-    zpExpr = `z='1.12':x='(iw-iw/zoom)*(on/${frames})':y='ih/2-(ih/zoom/2)'`;
-  } else {
-    zpExpr = `z='min(1.12,1.0+0.12*on/${frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
-  }
-
-  const vf =
-    `scale=${supW}:${supH}:force_original_aspect_ratio=increase,crop=${supW}:${supH},setsar=1,` +
-    `zoompan=${zpExpr}:d=${frames}:s=${width}x${height}:fps=30,format=yuv420p`;
-
-  await runFfmpeg(
-    [
-      "-y",
-      "-i",
-      filePath,
-      "-vf",
-      vf,
-      "-t",
-      dur.toFixed(3),
-      "-an",
-      "-c:v",
-      "libx264",
-      "-preset",
-      "veryfast",
-      "-crf",
-      "20",
-      "-pix_fmt",
-      "yuv420p",
-      outputPath,
-    ],
-    { cwd: workDir, logPrefix: `[library-reel:photo-s${scene.sceneIndex}]` },
-  );
 }
 
 /**
- * Stitch normalized 30fps scene MP4s into the project's base `main` MP4,
- * optionally muxing the AI voiceover MP3.
+ * Stitch normalized 30fps scene MP4s into the project's base `main` MP4 using
+ * exact duration-preserving FFmpeg `xfade` transitions (gracefully falling back
+ * to clean `concat` for 1-scene sets or unexpected filter issues), optionally
+ * muxing the AI voiceover MP3.
  */
-async function assembleMainMontage(opts: {
+export async function assembleMainMontage(opts: {
   scenePaths: string[];
+  xfadePlan: XfadePlan;
   voiceoverPath: string | null;
   outputPath: string;
   workDir: string;
 }): Promise<void> {
-  const { scenePaths, voiceoverPath, outputPath, workDir } = opts;
+  const { scenePaths, xfadePlan, voiceoverPath, outputPath, workDir } = opts;
+  const hasVoice = Boolean(voiceoverPath && fs.existsSync(voiceoverPath));
+
+  if (scenePaths.length >= 2 && xfadePlan.filters.length === scenePaths.length - 1) {
+    try {
+      const args: string[] = ["-y"];
+      for (const p of scenePaths) {
+        args.push("-i", p);
+      }
+      const audioIdx = hasVoice ? scenePaths.length : null;
+      if (hasVoice) args.push("-i", voiceoverPath!);
+
+      args.push("-filter_complex", xfadePlan.filters.join(";"));
+      args.push("-map", "[vout]");
+      if (audioIdx != null) {
+        args.push("-map", `${audioIdx}:a:0`, "-c:a", "aac", "-b:a", "192k", "-shortest");
+      } else {
+        args.push("-an");
+      }
+      args.push(
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "19",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        outputPath,
+      );
+      await runFfmpeg(args, { cwd: workDir, logPrefix: "[library-reel:xfade]" });
+      return;
+    } catch (err) {
+      console.warn("[library-reel] xfade stitch failed, falling back to concat:", err);
+    }
+  }
+
+  // Fallback concat path
   const listPath = path.join(workDir, `concat-${crypto.randomBytes(4).toString("hex")}.txt`);
   const listContent = scenePaths
     .map((p) => `file '${p.replace(/'/g, "'\\''")}'`)
@@ -334,7 +606,7 @@ async function assembleMainMontage(opts: {
   fs.writeFileSync(listPath, listContent, "utf8");
 
   try {
-    if (voiceoverPath && fs.existsSync(voiceoverPath)) {
+    if (hasVoice) {
       await runFfmpeg(
         [
           "-y",
@@ -345,7 +617,7 @@ async function assembleMainMontage(opts: {
           "-i",
           listPath,
           "-i",
-          voiceoverPath,
+          voiceoverPath!,
           "-map",
           "0:v:0",
           "-map",
@@ -387,16 +659,18 @@ async function assembleMainMontage(opts: {
     try {
       fs.rmSync(listPath, { force: true });
     } catch {
-      // best effort cleanup
+      // ignore
     }
   }
 }
 
 /**
- * Execute the full background library-reel pipeline:
- * plan scenes -> TTS (if voiceover) -> match library clips/photos ->
- * stitch normalized montage -> save transcript + timeline + look ->
- * run broadcast FFmpeg renderProjectPipeline() to produce final MP4.
+ * Execute the full upgraded 5-stage library-reel pipeline:
+ * 1. Vision-index unindexed clips & photos + load eligible non-excluded media
+ * 2. Pick rotated Brand-Kit Reel Style + direct scenes with live business context
+ * 3. Align TTS (if voiceover) + match real clips/photos + compute exact xfade plan
+ * 4. Render Brand-Kit Satori scenes/mattes/cards + stitch with smooth xfade transitions
+ * 5. Run broadcast FFmpeg renderProjectPipeline() + Storyboard Vision QA pass!
  */
 export async function buildAndRenderLibraryReel(
   projectId: number,
@@ -407,37 +681,62 @@ export async function buildAndRenderLibraryReel(
   try {
     setStatus(projectId, "planning", { error: null });
 
+    // Stage 1: Opportunistically vision-index unindexed videos & photos
+    try {
+      await ensureLibraryIndexed(tenantId, {
+        limit: 12,
+        agentKey: "video",
+        includeVideos: true,
+      });
+    } catch (err) {
+      console.warn("[library-reel] opportunistic media indexing skipped:", err);
+    }
+
     const mediaItems = await listTenantReelMedia();
     if (mediaItems.length === 0) {
       throw new Error(
-        "Your Media Library has no videos or photos yet. Upload a few clips or photos in Content Studio → Library first.",
+        "Your Media Library has no usable videos or photos yet. Upload a few clips or photos in Content Studio → Library first.",
       );
     }
 
     const mediaByAssetId = new Map(mediaItems.map((m) => [m.assetId, m]));
+    const venueType = getVenueType();
+    const profile = getBusinessProfile();
+    const theme = getTheme();
+    const designSystem = getDesignSystem();
+    const brandStyle = resolveVideoBrandStyle({
+      designSystem,
+      theme,
+      venueType,
+    });
+    const liveContext = getLiveSocialContext();
+    const hasRealReviews = liveContext.includes("Real 5-star Google reviews");
+    const recentStyles = readRecentReelStyles();
+    const reelStyle = pickReelStyle({
+      topic: input.topic,
+      venueType,
+      hasRealReviews,
+      recentStyles,
+    });
+    const mediaCatalogText = formatReelMediaCatalogForPrompt(mediaItems, 50);
 
-    // 1. Direct the reel with Claude
+    // Stage 2: Direct the reel with Claude using rotated style + vision catalog + live context
     const plan = await planLibraryReel({
       tenantId,
       topic: input.topic,
       style: input.style,
       targetSeconds: input.targetSeconds,
+      reelStyle,
+      liveContext,
+      mediaCatalogText,
       preferredFolder: input.preferredFolder,
       toneNotes: input.toneNotes,
     });
 
     const projectDir = ensureUploadDir(projectId);
     const runTag = crypto.randomBytes(4).toString("hex");
-    const venueType = getVenueType();
-    const profile = getBusinessProfile();
-    const theme = getTheme();
-    const brandStyle = resolveVideoBrandStyle({
-      designSystem: getDesignSystem(),
-      theme,
-      venueType,
-    });
 
-    // 2. Audio + scene timings
+    // Stage 3: Audio + exact scene timings
     let voiceoverPath: string | null = null;
     let transcript;
     let timedScenes: Array<{
@@ -448,6 +747,16 @@ export async function buildAndRenderLibraryReel(
       startSec: number;
       endSec: number;
       durationSec: number;
+      assetId?: number | null;
+      visualMode?: MatchedSceneMedia["visualMode"];
+      kicker?: string | null;
+      stat?: string | null;
+      statLabel?: string | null;
+      reviewQuote?: string | null;
+      reviewAuthor?: string | null;
+      hoursRows?: Array<{ day: string; hours: string }>;
+      focalX?: number | null;
+      focalY?: number | null;
     }>;
 
     if (input.style === "voiceover") {
@@ -472,6 +781,16 @@ export async function buildAndRenderLibraryReel(
         ...a,
         visualQuery: plan.scenes[idx].visualQuery,
         categoryHint: plan.scenes[idx].categoryHint,
+        assetId: plan.scenes[idx].assetId,
+        visualMode: plan.scenes[idx].visualMode,
+        kicker: plan.scenes[idx].kicker,
+        stat: plan.scenes[idx].stat,
+        statLabel: plan.scenes[idx].statLabel,
+        reviewQuote: plan.scenes[idx].reviewQuote,
+        reviewAuthor: plan.scenes[idx].reviewAuthor,
+        hoursRows: plan.scenes[idx].hoursRows,
+        focalX: plan.scenes[idx].focalX,
+        focalY: plan.scenes[idx].focalY,
       }));
     } else {
       let cursor = 0;
@@ -487,35 +806,66 @@ export async function buildAndRenderLibraryReel(
           startSec,
           endSec,
           durationSec: s.durationSec,
+          assetId: s.assetId,
+          visualMode: s.visualMode,
+          kicker: s.kicker,
+          stat: s.stat,
+          statLabel: s.statLabel,
+          reviewQuote: s.reviewQuote,
+          reviewAuthor: s.reviewAuthor,
+          hoursRows: s.hoursRows,
+          focalX: s.focalX,
+          focalY: s.focalY,
         };
       });
       transcript = beatsToTranscript(timedScenes);
     }
 
-    // 3. Match library videos (first) + photos (Ken Burns fallback) to each scene
-    const matched = matchMediaToScenes(timedScenes, mediaItems, {
+    // Match vision-indexed library videos + photos to every scene
+    let matched = matchMediaToScenes(timedScenes, mediaItems, {
       aspectRatio: input.aspectRatio,
       preferredFolder: input.preferredFolder,
     });
 
-    // 4. Normalize each scene clip to exact target WxH @ 30fps and stitch main-reel.mp4
     const cfg = configFor(input.aspectRatio);
+    const xfadePlan = buildXfadePlan(
+      matched.map((m) => m.durationSec),
+      reelStyle.xfadeTransition,
+      reelStyle.xfadeDurationSec,
+    );
+
+    // Stage 4: Render each scene clip with Satori motion graphics / focal framing
     const scenePaths: string[] = [];
-    for (const m of matched) {
-      const resolved = mediaByAssetId.get(m.media.assetId);
-      if (!resolved) continue;
-      const sceneFile = path.join(projectDir, `scene-${runTag}-${m.sceneIndex}.mp4`);
+    const renderSceneAt = async (idx: number, scene: MatchedSceneMedia): Promise<string | null> => {
+      const resolved = mediaByAssetId.get(scene.media.assetId);
+      if (!resolved) return null;
+      const sceneFile = path.join(
+        projectDir,
+        `scene-${runTag}-${idx}-${crypto.randomBytes(2).toString("hex")}.mp4`,
+      );
       tempFiles.push(sceneFile);
       await renderNormalizedSceneClip({
-        scene: m,
+        scene,
+        sceneCount: matched.length,
+        renderDurationSec: xfadePlan.renderDurations[idx] ?? scene.durationSec,
         filePath: resolved.filePath,
         rotation: resolved.rotation,
         width: cfg.width,
         height: cfg.height,
+        reelStyle,
+        videoStyle: input.style,
+        businessName: profile.businessName,
+        designSystem,
+        brandStyle,
         outputPath: sceneFile,
         workDir: projectDir,
       });
-      scenePaths.push(sceneFile);
+      return sceneFile;
+    };
+
+    for (let i = 0; i < matched.length; i++) {
+      const f = await renderSceneAt(i, matched[i]);
+      if (f) scenePaths.push(f);
     }
 
     if (scenePaths.length === 0) {
@@ -526,6 +876,7 @@ export async function buildAndRenderLibraryReel(
     const mainOutputPath = path.join(projectDir, mainFilename);
     await assembleMainMontage({
       scenePaths,
+      xfadePlan,
       voiceoverPath,
       outputPath: mainOutputPath,
       workDir: projectDir,
@@ -538,14 +889,13 @@ export async function buildAndRenderLibraryReel(
       mainMeta.durationSeconds || transcript.durationSeconds,
     );
 
-    // Ensure transcript duration matches actual assembled video duration cleanly
     transcript = {
       ...transcript,
       durationSeconds: Number(actualDuration.toFixed(3)),
     };
 
-    // Persist assembled montage as the project's `main` video_asset row
-    db.insert(schema.videoAssets)
+    const [mainAssetRow] = db
+      .insert(schema.videoAssets)
       .values({
         projectId,
         kind: "main",
@@ -559,10 +909,10 @@ export async function buildAndRenderLibraryReel(
         rotation: 0,
         metaRotation: 0,
       })
-      .run();
+      .returning()
+      .all();
 
-    // Attach distinct chosen library video clips as broll assets so the operator
-    // can easily see or swap them later inside the CapCut-style VideoEditor.
+    // Attach distinct chosen library video clips as broll assets for editor visibility
     const uniqueVideoFilenames = [
       ...new Set(
         matched
@@ -578,7 +928,7 @@ export async function buildAndRenderLibraryReel(
       }
     }
 
-    // 5. Pick background music + build broadcast post-production VideoEditConfig
+    // Stage 5: Music + brand-matched VideoEditConfig
     const tracks = listTracks();
     const musicFilename = chooseMusicTrack(tracks, plan.musicMood, venueType);
     const musicVolume = input.style === "voiceover" ? 0.16 : 0.42;
@@ -587,20 +937,29 @@ export async function buildAndRenderLibraryReel(
       profile.phone ||
       profile.website.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
-    // Always default to "brand" (Brand Auto) with captionAccentHex: null so
-    // every video automatically inherits the business's design system and slick
-    // scrim + typography without manual switching in the editor.
+    // In `text_music` mode, every scene already renders custom Satori Brand-Kit
+    // typography / split panels / graphic beat cards, so skip redundant karaoke
+    // ASS captions and the generic floating hook box! In `voiceover` mode, keep
+    // Brand Auto captions cleanly synced to the spoken voiceover.
+    const isTextMusic = input.style === "text_music";
+    const isStructuredLayout = reelStyle.frameLayout !== "full_bleed";
+
     const editConfig: VideoEditConfig = {
       ...DEFAULT_VIDEO_EDIT_CONFIG,
-      colorGrade: brandStyle.isLightEditorial ? brandStyle.defaultColorGrade : plan.colorGrade,
-      captionStyle: "brand",
+      colorGrade:
+        isStructuredLayout
+          ? "none" // preserve exact brand ground hexes on split/framed mattes
+          : brandStyle.isLightEditorial
+            ? brandStyle.defaultColorGrade
+            : plan.colorGrade,
+      captionStyle: isTextMusic ? "none" : "brand",
       captionAccentHex: null,
-      hookTitle: plan.hookTitle,
-      hookDurationSec: Math.min(3.0, Math.max(1.8, (timedScenes[0]?.durationSec ?? 3) * 0.85)),
+      hookTitle: isTextMusic || isStructuredLayout ? null : plan.hookTitle,
+      hookDurationSec: Math.min(2.8, Math.max(1.6, (timedScenes[0]?.durationSec ?? 3) * 0.8)),
       progressBar: true,
       voiceEnhance: input.style === "voiceover",
       musicAutoDuck: input.style === "voiceover",
-      punchInZoom: !brandStyle.isLightEditorial,
+      punchInZoom: false, // smooth focal Ken Burns & xfade already drive motion
       brollTransition: "dissolve",
       autoPickLibraryBroll: false,
       endCard: {
@@ -608,7 +967,7 @@ export async function buildAndRenderLibraryReel(
         headline: plan.ctaHeadline,
         cta: plan.ctaSubline,
         contact: fallbackContact,
-        durationSec: 2.5,
+        durationSec: 2.6,
       },
     };
 
@@ -617,8 +976,8 @@ export async function buildAndRenderLibraryReel(
       brollInserts: [],
     };
 
-    // Persist social caption alongside brief in toneNotes so it's immediately visible
     const notesParts = [
+      `Reel style: ${reelStyle.label}`,
       `Suggested caption:\n${plan.caption}`,
       input.toneNotes?.trim() ? `Notes: ${input.toneNotes.trim()}` : "",
     ].filter(Boolean);
@@ -637,8 +996,99 @@ export async function buildAndRenderLibraryReel(
       editConfigJson: JSON.stringify(editConfig),
     });
 
-    // 6. Auto-render the finished broadcast MP4 immediately
-    await renderProjectPipeline(projectId, { useSavedPlan: true });
+    // Stage 6: Broadcast FFmpeg render
+    const firstRender = await renderProjectPipeline(projectId, { useSavedPlan: true });
+
+    // Stage 7: Post-Render Storyboard Vision QA Pass (1 contact sheet check, surgical 1-pass patch!)
+    try {
+      const qa = await inspectRenderedReelStoryboard({
+        mp4Path: firstRender.outputPath,
+        durationSec: actualDuration + (editConfig.endCard?.durationSec ?? 0),
+        aspectRatio: input.aspectRatio,
+        topic: input.topic,
+        isVoiceover: input.style === "voiceover",
+        scenes: matched,
+        catalogText: mediaCatalogText,
+        meter: { tenantId, agentKey: "video" },
+      });
+
+      if (!qa.approved && qa.patches.length > 0 && scenePaths.length === matched.length) {
+        let patchedAny = false;
+        const nextMatched = [...matched];
+        const nextScenePaths = [...scenePaths];
+
+        for (const patch of qa.patches) {
+          const idx = patch.sceneIndex;
+          const prev = nextMatched[idx];
+          if (!prev) continue;
+
+          const replacementMedia =
+            patch.assetId != null ? mediaByAssetId.get(patch.assetId) ?? prev.media : prev.media;
+          const updatedScene: MatchedSceneMedia = {
+            ...prev,
+            media: replacementMedia,
+            focalX: patch.focalX ?? replacementMedia.focalX ?? prev.focalX,
+            focalY: patch.focalY ?? replacementMedia.focalY ?? prev.focalY,
+            text:
+              input.style === "text_music" && patch.text
+                ? patch.text
+                : prev.text,
+          };
+
+          const reRendered = await renderSceneAt(idx, updatedScene);
+          if (reRendered) {
+            nextMatched[idx] = updatedScene;
+            nextScenePaths[idx] = reRendered;
+            patchedAny = true;
+          }
+        }
+
+        if (patchedAny) {
+          matched = nextMatched;
+          const patchedMainFilename = `main-library-${runTag}-qa.mp4`;
+          const patchedMainPath = path.join(projectDir, patchedMainFilename);
+          await assembleMainMontage({
+            scenePaths: nextScenePaths,
+            xfadePlan,
+            voiceoverPath,
+            outputPath: patchedMainPath,
+            workDir: projectDir,
+          });
+          const patchedStat = fs.statSync(patchedMainPath);
+          if (mainAssetRow) {
+            db.update(schema.videoAssets)
+              .set({
+                filename: patchedMainFilename,
+                sizeBytes: patchedStat.size,
+              })
+              .where(
+                and(
+                  eq(schema.videoAssets.id, mainAssetRow.id),
+                  eq(schema.videoAssets.projectId, projectId),
+                ),
+              )
+              .run();
+          }
+          await renderProjectPipeline(projectId, { useSavedPlan: true });
+        }
+      }
+    } catch (err) {
+      if (err instanceof AiCapError) {
+        console.warn("[library-reel] storyboard QA skipped due to AI cap:", err.message);
+      } else {
+        console.warn("[library-reel] storyboard QA skipped:", err);
+      }
+    }
+
+    // Stage 8: Remember this reel's visual style so the next reel rotates to a fresh look
+    try {
+      setKey(
+        RECENT_REEL_STYLES_KEY,
+        rememberRecentReelStyles(recentStyles, reelStyle.id),
+      );
+    } catch {
+      // non-critical
+    }
   } catch (err) {
     const message =
       err instanceof AiCapError
@@ -684,7 +1134,10 @@ export async function createAndQueueLibraryReel(
 
   const name = (input.name?.trim() || titleFrom(topic, 80) || "Untitled video").slice(0, 120);
   const aspectRatio: AspectRatio = input.aspectRatio === "1:1" ? "1:1" : "9:16";
-  const targetSeconds = Math.max(15, Math.min(60, Math.round(Number(input.targetSeconds) || 25)));
+  const targetSeconds = Math.max(
+    15,
+    Math.min(60, Math.round(Number(input.targetSeconds) || 25)),
+  );
 
   const project = createProject({
     name,
@@ -694,7 +1147,6 @@ export async function createAndQueueLibraryReel(
     autoPickLibraryBroll: false,
   });
 
-  // Mark planning right away so the editor & Content Studio hub immediately show active work.
   setStatus(project.id, "planning", { error: null });
   uploadDir(project.id);
 

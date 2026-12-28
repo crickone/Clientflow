@@ -107,8 +107,10 @@ export async function POST(req: Request) {
 
   const tenantId = getCurrentMembership()?.tenant.id;
   if (tenantId) {
-    const newImageIds = created.filter((a) => a.kind === "image").map((a) => a.id);
-    if (newImageIds.length > 0) queuePhotoIndexing(tenantId, newImageIds);
+    const newMediaIds = created
+      .filter((a) => a.kind === "image" || a.kind === "video")
+      .map((a) => a.id);
+    if (newMediaIds.length > 0) queuePhotoIndexing(tenantId, newMediaIds);
   }
 
   return NextResponse.json({ ok: true, assets: created });

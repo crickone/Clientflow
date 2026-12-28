@@ -12,8 +12,10 @@ import {
   type CaptionStyleId,
   type ColorGradeId,
 } from "@/lib/video/styleModel";
+import { stripAiDashes } from "@/lib/design/archetypes";
 import type { TranscriptWord } from "@/lib/ai/transcribe";
 import type { VideoReelStyle } from "@/lib/ai/video/videoIdeas.model";
+import type { ReelSceneVisualMode } from "@/lib/video/reelStyles";
 
 export interface LibraryMediaItem {
   kind: "video" | "photo";
@@ -25,6 +27,15 @@ export interface LibraryMediaItem {
   width: number | null;
   height: number | null;
   rotation?: number;
+  /** Vision-indexed description of what is actually shown in the clip/photo. */
+  aiDescription?: string | null;
+  /** Vision-indexed lowercase subject tags. */
+  aiTags?: string[];
+  /** Normalised focal point (0..1) for smart vertical cropping & Ken Burns. */
+  focalX?: number | null;
+  focalY?: number | null;
+  /** Usability rating (1..5) from vision indexer. */
+  aiQuality?: number | null;
 }
 
 export interface ReelScenePlan {
@@ -36,6 +47,25 @@ export interface ReelScenePlan {
   categoryHint: string | null;
   /** Target scene duration in seconds (2.0–7.0s). */
   durationSec: number;
+  /** Optional exact Media Library `#assetId` selected by Claude from the vision catalog. */
+  assetId?: number | null;
+  /** Optional visual presentation mode ("footage" default, or full-screen graphic beat card). */
+  visualMode?: ReelSceneVisualMode;
+  /** Optional short kicker label above the scene beat headline. */
+  kicker?: string | null;
+  /** Optional bold short stat for `stat_card` (e.g. "8 MAX", "12 MIN", "60 SEC"). */
+  stat?: string | null;
+  /** Optional label under `stat` (e.g. "People per coached group"). */
+  statLabel?: string | null;
+  /** Verbatim real 5-star Google review quote for `review_card`. */
+  reviewQuote?: string | null;
+  /** Reviewer name for `review_card`. */
+  reviewAuthor?: string | null;
+  /** Schedule rows for `hours_card`. */
+  hoursRows?: Array<{ day: string; hours: string }>;
+  /** Optional crop override (0..1). */
+  focalX?: number | null;
+  focalY?: number | null;
 }
 
 export interface ReelDirectorPlan {
@@ -63,6 +93,16 @@ export interface MatchedSceneMedia {
   /** Subtle Ken Burns motion when `media.kind === "photo"`. */
   photoMotion: PhotoMotionKind | null;
   reason: string;
+  /** Optional visual mode & graphic beat metadata carried from the director plan. */
+  visualMode?: ReelSceneVisualMode;
+  kicker?: string | null;
+  stat?: string | null;
+  statLabel?: string | null;
+  reviewQuote?: string | null;
+  reviewAuthor?: string | null;
+  hoursRows?: Array<{ day: string; hours: string }>;
+  focalX?: number | null;
+  focalY?: number | null;
 }
 
 const PHOTO_MOTIONS: readonly PhotoMotionKind[] = [
@@ -139,11 +179,25 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
 
 function cleanLine(v: unknown, maxLen: number): string {
   if (typeof v !== "string") return "";
-  return v
-    .replace(/[*_`#]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLen);
+  return stripAiDashes(
+    v
+      .replace(/[*_`#]+/g, "")
+      .replace(/\s+/g, " ")
+      .trim(),
+  ).slice(0, maxLen);
+}
+
+const VALID_VISUAL_MODES = new Set<string>([
+  "footage",
+  "stat_card",
+  "statement_card",
+  "review_card",
+  "hours_card",
+]);
+
+function clampFocalOpt(v: unknown): number | undefined {
+  if (typeof v !== "number" || !Number.isFinite(v)) return undefined;
+  return Number(Math.max(0.05, Math.min(0.95, v)).toFixed(2));
 }
 
 /**
@@ -179,7 +233,53 @@ export function parseReelDirectorPlan(
       : opts.style === "voiceover"
         ? 4.0
         : 3.2;
-    scenes.push({ text, visualQuery, categoryHint, durationSec });
+    const rawAssetId = s.assetId ?? s.mediaAssetId;
+    const assetId =
+      typeof rawAssetId === "number" && Number.isInteger(rawAssetId) && rawAssetId > 0
+        ? rawAssetId
+        : typeof rawAssetId === "string" && /^\d+$/.test(rawAssetId.trim())
+          ? Number(rawAssetId.trim())
+          : undefined;
+    const rawMode = typeof s.visualMode === "string" ? s.visualMode.trim() : "";
+    const visualMode: ReelSceneVisualMode | undefined = VALID_VISUAL_MODES.has(rawMode)
+      ? (rawMode as ReelSceneVisualMode)
+      : undefined;
+    const kicker = cleanLine(s.kicker, 48) || undefined;
+    const stat = cleanLine(s.stat, 18) || undefined;
+    const statLabel = cleanLine(s.statLabel, 48) || undefined;
+    const reviewQuote = cleanLine(s.reviewQuote, 260) || undefined;
+    const reviewAuthor = cleanLine(s.reviewAuthor, 60) || undefined;
+    const hoursRows = Array.isArray(s.hoursRows)
+      ? s.hoursRows
+          .slice(0, 6)
+          .map((r) => {
+            if (!r || typeof r !== "object") return null;
+            const o = r as Record<string, unknown>;
+            const day = cleanLine(o.day ?? o.title, 44);
+            const hours = cleanLine(o.hours ?? o.meta, 44);
+            return day && hours ? { day, hours } : null;
+          })
+          .filter((x): x is { day: string; hours: string } => x !== null)
+      : undefined;
+    const focalX = clampFocalOpt(s.focalX);
+    const focalY = clampFocalOpt(s.focalY);
+
+    scenes.push({
+      text,
+      visualQuery,
+      categoryHint,
+      durationSec,
+      ...(assetId != null ? { assetId } : {}),
+      ...(visualMode ? { visualMode } : {}),
+      ...(kicker ? { kicker } : {}),
+      ...(stat ? { stat } : {}),
+      ...(statLabel ? { statLabel } : {}),
+      ...(reviewQuote ? { reviewQuote } : {}),
+      ...(reviewAuthor ? { reviewAuthor } : {}),
+      ...(hoursRows && hoursRows.length > 0 ? { hoursRows } : {}),
+      ...(focalX !== undefined ? { focalX } : {}),
+      ...(focalY !== undefined ? { focalY } : {}),
+    });
     if (scenes.length >= 10) break;
   }
 
@@ -349,6 +449,16 @@ export function matchMediaToScenes(
     startSec: number;
     endSec: number;
     durationSec: number;
+    assetId?: number | null;
+    visualMode?: ReelSceneVisualMode;
+    kicker?: string | null;
+    stat?: string | null;
+    statLabel?: string | null;
+    reviewQuote?: string | null;
+    reviewAuthor?: string | null;
+    hoursRows?: Array<{ day: string; hours: string }>;
+    focalX?: number | null;
+    focalY?: number | null;
   }>,
   mediaLibrary: readonly LibraryMediaItem[],
   opts: {
@@ -359,6 +469,7 @@ export function matchMediaToScenes(
 ): MatchedSceneMedia[] {
   if (mediaLibrary.length === 0 || timedScenes.length === 0) return [];
 
+  const byId = new Map(mediaLibrary.map((m) => [m.assetId, m]));
   const usageCount = new Map<number, number>();
   const lastOffsetUsed = new Map<number, number>();
   let prevAssetId: number | null = null;
@@ -367,67 +478,83 @@ export function matchMediaToScenes(
   const prefFolderNorm = opts.preferredFolder?.trim().toLowerCase() || null;
 
   return timedScenes.map((scene) => {
-    const queryTokens = expandTokens(
-      tokenise(`${scene.categoryHint ?? ""} ${scene.visualQuery} ${scene.text}`),
-    );
-    const hintNorm = scene.categoryHint?.trim().toLowerCase() || "";
-
+    // 0. If Claude selected a specific vision-indexed assetId from the catalog
+    //    and it isn't repeating the immediately preceding scene, honour it directly!
+    const explicitPick =
+      scene.assetId != null ? byId.get(scene.assetId) ?? null : null;
     let bestItem: LibraryMediaItem = mediaLibrary[0];
-    let bestScore = -Infinity;
 
-    for (const item of mediaLibrary) {
-      let score = 0;
-      const catNorm = (item.category ?? "").trim().toLowerCase();
-      const labelNorm = item.label.toLowerCase();
-      const hayTokens = expandTokens(tokenise(`${catNorm} ${labelNorm}`));
+    if (explicitPick && (prevAssetId !== explicitPick.assetId || mediaLibrary.length <= 1)) {
+      bestItem = explicitPick;
+    } else {
+      const queryTokens = expandTokens(
+        tokenise(`${scene.categoryHint ?? ""} ${scene.visualQuery} ${scene.text}`),
+      );
+      const hintNorm = scene.categoryHint?.trim().toLowerCase() || "";
+      let bestScore = -Infinity;
 
-      // 1. Video clips strongly preferred over photos (photos fill gaps nicely).
-      if (item.kind === "video") {
-        score += 30;
-        // Skip ultra-short corrupted clips (<0.8s)
-        if (item.durationSeconds != null && item.durationSeconds < 0.8) {
-          score -= 40;
-        } else if (item.durationSeconds != null && item.durationSeconds >= scene.durationSec) {
-          score += 6;
+      for (const item of mediaLibrary) {
+        let score = 0;
+        const catNorm = (item.category ?? "").trim().toLowerCase();
+        const labelNorm = item.label.toLowerCase();
+        const descNorm = (item.aiDescription ?? "").toLowerCase();
+        const tagsNorm = (item.aiTags ?? []).join(" ").toLowerCase();
+        const hayTokens = expandTokens(
+          tokenise(`${catNorm} ${labelNorm} ${descNorm} ${tagsNorm}`),
+        );
+
+        // 1. Video clips strongly preferred over photos (photos fill gaps nicely).
+        if (item.kind === "video") {
+          score += 30;
+          if (item.durationSeconds != null && item.durationSeconds < 0.8) {
+            score -= 40;
+          } else if (item.durationSeconds != null && item.durationSeconds >= scene.durationSec) {
+            score += 6;
+          }
         }
-      }
 
-      // 2. Preferred folder override (e.g. "HBOT" from chat)
-      if (prefFolderNorm && (catNorm.includes(prefFolderNorm) || labelNorm.includes(prefFolderNorm))) {
-        score += 32;
-      }
-
-      // 3. Claude's category hint match
-      if (hintNorm && catNorm) {
-        if (catNorm === hintNorm || catNorm.endsWith(`/ ${hintNorm}`)) score += 35;
-        else if (catNorm.includes(hintNorm) || hintNorm.includes(catNorm)) score += 22;
-      }
-
-      // 4. Token overlap between scene visualQuery/text and clip folder+label
-      let overlap = 0;
-      for (const t of queryTokens) {
-        if (hayTokens.has(t)) overlap++;
-      }
-      score += Math.min(36, overlap * 7);
-
-      // 5. Orientation match
-      if (item.width && item.height) {
-        const isPortrait = item.height >= item.width;
-        if (opts.aspectRatio === "9:16" && isPortrait) score += 8;
-        if (opts.aspectRatio === "1:1" && Math.abs(item.width - item.height) / Math.max(item.width, item.height) < 0.3) {
-          score += 5;
+        // Vision quality weighting (+0..+15 for crisp shots)
+        if (item.aiQuality != null) {
+          score += (item.aiQuality - 2) * 5;
         }
-      }
 
-      // 6. Strong anti-repeat penalty so every beat gets a fresh shot
-      const used = usageCount.get(item.assetId) ?? 0;
-      if (used === 0) score += 45;
-      else score -= used * 28;
-      if (prevAssetId === item.assetId && mediaLibrary.length > 1) score -= 50;
+        // 2. Preferred folder override (e.g. "HBOT" from chat)
+        if (prefFolderNorm && (catNorm.includes(prefFolderNorm) || labelNorm.includes(prefFolderNorm))) {
+          score += 32;
+        }
 
-      if (score > bestScore) {
-        bestScore = score;
-        bestItem = item;
+        // 3. Claude's category hint match
+        if (hintNorm && catNorm) {
+          if (catNorm === hintNorm || catNorm.endsWith(`/ ${hintNorm}`)) score += 35;
+          else if (catNorm.includes(hintNorm) || hintNorm.includes(catNorm)) score += 22;
+        }
+
+        // 4. Token overlap between scene visualQuery/text and clip vision description + tags + folder + label
+        let overlap = 0;
+        for (const t of queryTokens) {
+          if (hayTokens.has(t)) overlap++;
+        }
+        score += Math.min(42, overlap * 7);
+
+        // 5. Orientation match
+        if (item.width && item.height) {
+          const isPortrait = item.height >= item.width;
+          if (opts.aspectRatio === "9:16" && isPortrait) score += 8;
+          if (opts.aspectRatio === "1:1" && Math.abs(item.width - item.height) / Math.max(item.width, item.height) < 0.3) {
+            score += 5;
+          }
+        }
+
+        // 6. Strong anti-repeat penalty so every beat gets a fresh shot
+        const used = usageCount.get(item.assetId) ?? 0;
+        if (used === 0) score += 45;
+        else score -= used * 28;
+        if (prevAssetId === item.assetId && mediaLibrary.length > 1) score -= 50;
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestItem = item;
+        }
       }
     }
 
@@ -435,8 +562,6 @@ export function matchMediaToScenes(
     usageCount.set(bestItem.assetId, usedBefore + 1);
     prevAssetId = bestItem.assetId;
 
-    // Pick a clean non-shaky start offset on longer video clips (and advance
-    // offset if a long clip must be reused across scenes).
     let trimStartSec = 0;
     if (bestItem.kind === "video" && bestItem.durationSeconds && bestItem.durationSeconds > scene.durationSec + 0.8) {
       const prevOff = lastOffsetUsed.get(bestItem.assetId);
@@ -467,6 +592,15 @@ export function matchMediaToScenes(
         bestItem.kind === "photo"
           ? `Animated photo from ${bestItem.category || "Library"}: ${bestItem.label}`
           : `Library clip from ${bestItem.category || "Library"}: ${bestItem.label}`,
+      ...(scene.visualMode ? { visualMode: scene.visualMode } : {}),
+      ...(scene.kicker ? { kicker: scene.kicker } : {}),
+      ...(scene.stat ? { stat: scene.stat } : {}),
+      ...(scene.statLabel ? { statLabel: scene.statLabel } : {}),
+      ...(scene.reviewQuote ? { reviewQuote: scene.reviewQuote } : {}),
+      ...(scene.reviewAuthor ? { reviewAuthor: scene.reviewAuthor } : {}),
+      ...(scene.hoursRows ? { hoursRows: scene.hoursRows } : {}),
+      focalX: scene.focalX ?? bestItem.focalX ?? null,
+      focalY: scene.focalY ?? bestItem.focalY ?? null,
     };
   });
 }

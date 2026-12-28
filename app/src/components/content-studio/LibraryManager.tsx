@@ -1532,7 +1532,7 @@ export function LibraryManager({
                       )}
                       {isFile ? "File" : isVideo ? "Video" : "Image"}
                     </span>
-                    {!isFile && !isVideo && a.excludeFromAi && (
+                    {!isFile && a.excludeFromAi && (
                       <span
                         style={{
                           position: "absolute",
@@ -1598,11 +1598,11 @@ export function LibraryManager({
                       >
                         {a.label || a.originalName}
                       </div>
-                      {!isFile && !isVideo && (
+                      {!isFile && (
                         <Tooltip
                           label={
                             a.excludeFromAi
-                              ? "Allow AI to pick this photo"
+                              ? "Allow AI to pick this media"
                               : "Hide from AI auto-selection"
                           }
                         >
@@ -1612,7 +1612,7 @@ export function LibraryManager({
                             disabled={busyId === a.id}
                             aria-label={
                               a.excludeFromAi
-                                ? "Allow AI to pick this photo"
+                                ? "Allow AI to pick this media"
                                 : "Hide from AI auto-selection"
                             }
                             style={{
@@ -1793,7 +1793,7 @@ export function LibraryManager({
               </select>
             </div>
 
-            {editAsset && editAsset.kind === "image" && (
+            {editAsset && (editAsset.kind === "image" || editAsset.kind === "video") && (
               <label
                 style={{
                   display: "flex",
@@ -1810,7 +1810,7 @@ export function LibraryManager({
                   checked={editExcludeFromAi}
                   onChange={(e) => setEditExcludeFromAi(e.target.checked)}
                 />
-                <span>Exclude from AI post auto-selection (you can still pick it manually)</span>
+                <span>Exclude from AI post &amp; reel auto-selection (you can still pick it manually)</span>
               </label>
             )}
 
