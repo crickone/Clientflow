@@ -24,13 +24,25 @@ import {
   type VisionQaPatch,
 } from "@/lib/ai/artDirectPost.parse";
 import {
+  LANDSCAPE_PHOTO_ARCHETYPES,
   PHOTO_ARCHETYPES,
+  PORTRAIT_PHOTO_ARCHETYPES,
   archetypePhotoGrade,
   compileArchetypeSlide,
   describeArchetypesForPrompt,
+  resolveBrandKit,
   type ArchetypeSlideSpec,
-  type BrandFooterMeta,
 } from "@/lib/design/archetypes";
+import {
+  RECENT_CLOSER_LIMIT,
+  RECENT_COVER_LIMIT,
+  RECENT_MIDDLE_LIMIT,
+  RECENT_SINGLE_LIMIT,
+  pickPostLayoutPlan,
+  pickRedesignAlternatives,
+  rememberRecentArchetypes,
+} from "@/lib/ai/layoutRotation";
+import { readKey, setKey } from "@/lib/settings";
 import type { DesignSystem } from "@/lib/design/parse";
 import { logoBox, type LogoBox } from "@/lib/design/renderDesign";
 import {
@@ -55,8 +67,20 @@ import {
 } from "@/lib/image/photoIndex.parse";
 import { renderFilePath } from "@/lib/image/renderStore";
 
+import type { BrandFooterMeta } from "@/lib/design/archetypes";
+
 const WRITER_MAX_TOKENS = 10000;
 const QA_MAX_TOKENS = 2200;
+
+const RECENT_COVERS_KEY = "recent_archetype_covers";
+const RECENT_CLOSERS_KEY = "recent_archetype_closers";
+const RECENT_SINGLES_KEY = "recent_archetype_singles";
+const RECENT_MIDDLES_KEY = "recent_archetype_middles";
+
+function readRecentList(key: string): string[] {
+  const val = readKey<unknown>(key, null);
+  return Array.isArray(val) ? val.filter((v): v is string => typeof v === "string") : [];
+}
 
 const ART_DIRECTOR_RULES = `ART DIRECTION & COPY RULES (follow strictly):
 1. Return ONLY valid JSON wrapped in <post>...</post> with keys "caption" (string) and "slides" (array of slide objects).
@@ -65,18 +89,18 @@ const ART_DIRECTOR_RULES = `ART DIRECTION & COPY RULES (follow strictly):
    - "heading": 2 to 6 punchy words (never a long paragraph).
    - "accentLine": optional 2 to 5 words that finish the thought with visual punch (e.g. heading: "Feeling sluggish", accentLine: "after Christmas week?").
    - "body": 1 to 2 short, plain-spoken sentences (max ~170 characters). Avoid awkward 1-word trailing lines.
-   - "items": 3 items max on numbered-list (4 only if very short); 2 cards on comparison-cards (3 max); 3 to 6 rows on schedule-hours.
-4. Pacing across a multi-slide carousel:
-   - Slide 1: ALWAYS start with "photo-poster-cover" (high-impact visual hook) unless the post is purely a schedule/hours announcement ("schedule-hours").
-   - Middle slides: alternate clean editorial archetypes ("numbered-list", "comparison-cards", "dossier-callout", "myth-vs-fact", or "review-spotlight" ONLY when quoting a REAL 5-star Google review from the live snapshot). NEVER use the exact same archetype twice in a row.
-   - Final slide: finish with "framed-photo-cta" (or "schedule-hours" if closing on opening times) with a clear, practical CTA, real booking method, phone/website from the business profile.
-   - Single-slide posts (1 slide): use "single-poster" (or "schedule-hours" for an opening hours card, or "review-spotlight" for a real review card).
+   - "stat" & "statLabel": when using "big-stat-callout", put the short punchy metric in "stat" (e.g. "8 MAX", "12 MIN", "60 SEC", "€50", "5x") and a 2-4 word descriptor in "statLabel".
+   - "items": 3 items max on numbered-list (4 only if very short); 2 items on side-by-side-compare; 2 cards on comparison-cards (3 max); 3 to 6 rows on schedule-hours.
+4. VISUAL VARIETY & LAYOUT RHYTHM (non-negotiable):
+   - Follow the post's rotated LAYOUT BLUEPRINT in the user prompt so consecutive posts on the brand's feed look genuinely varied (split heroes, top-headline splits, magazine insets, vertical 50/50 side splits, giant stat heroes, panoramic mid-bands, minimalist pull-quotes, 2-column comparisons, bold typographic statements, floating-card overlays — NOT the same dark-scrimmed poster every time!).
+   - NEVER use the exact same archetype twice in one carousel.
+   - Alternate "ground" ("dark", "light", "signature") cleanly across slides so consecutive slides have strong visual contrast.
 5. REAL PHOTO SELECTION (critical):
-   - For every slide using a photo archetype ("photo-poster-cover", "framed-photo-cta", "single-poster"), pick the BEST matching authentic photo from the REAL BUSINESS PHOTO LIBRARY above and put its integer ID in "photoAssetId".
+   - For every slide using a photo archetype ("photo-poster-cover", "split-hero-cover", "top-headline-photo-cover", "inset-photo-editorial", "photo-side-split", "photo-band-middle", "framed-photo-cta", "photo-overlay-cta", "single-poster"), pick the BEST matching authentic photo from the REAL BUSINESS PHOTO LIBRARY above and put its integer ID in "photoAssetId".
    - NEVER pick the same "photoAssetId" twice in one carousel.
-   - Match photo orientation when possible: "framed-photo-cta" uses a wide landscape frame, so landscape shots work best there; "photo-poster-cover" and "single-poster" work well with portrait or wide shots with clear subject framing.
-   - Set "focalX" (0.0 to 1.0) and "focalY" (0.0 to 1.0) if you want to nudge the crop onto the subject (and optional "zoom" between 1.0 and 1.15 to keep distracting edges out).
-   - Also provide a short "photoScene" fallback description in case the library is empty.
+   - Match photo orientation when possible: "split-hero-cover", "top-headline-photo-cover", "inset-photo-editorial", "photo-band-middle", and "framed-photo-cta" suit landscape photos; "photo-side-split" suits portrait or vertically framed photos.
+   - Set "focalX" (0.0 to 1.0) and "focalY" (0.0 to 1.0) to keep faces/subjects cleanly centered (and optional "zoom" 1.0 to 1.15 to crop out distracting edges).
+   - Provide a short "photoScene" fallback description in case the library is empty.
 6. Grounding & honesty:
    - Only quote prices, session lengths, opening hours, and reviews that actually appear in the business profile, services list, or live business snapshot.
    - Write the Instagram/Facebook "caption" like a real local owner/coach: 2 to 4 short, natural paragraphs, clear CTA, max 3 to 5 tasteful local hashtags at the end, ZERO em/en dashes, ZERO AI clichés.`;
@@ -192,7 +216,11 @@ async function resolvePhotoForSlide(args: {
   const query = [spec.photoScene, spec.heading, spec.accentLine, spec.kicker, topic]
     .filter(Boolean)
     .join(" ");
-  const preferOrient = spec.archetype === "framed-photo-cta" ? "landscape" : null;
+  const preferOrient = LANDSCAPE_PHOTO_ARCHETYPES.has(spec.archetype)
+    ? "landscape"
+    : PORTRAIT_PHOTO_ARCHETYPES.has(spec.archetype)
+      ? "portrait"
+      : null;
   const matched =
     pickBestLibraryPhoto(query, eligible, usedIds, folderPaths, preferOrient) ??
     pickBestLibraryPhoto(query, eligible, new Set(), folderPaths, preferOrient);
@@ -425,6 +453,21 @@ export async function artDirectPost(
 
   const logoReserve = options.logoPath ? await logoBox(options.logoPath, width, height) : null;
   const brand = getBrandFooterMeta();
+  const kit = resolveBrandKit(system);
+
+  const history = {
+    recentCovers: readRecentList(RECENT_COVERS_KEY),
+    recentClosers: readRecentList(RECENT_CLOSERS_KEY),
+    recentSingles: readRecentList(RECENT_SINGLES_KEY),
+    recentMiddles: readRecentList(RECENT_MIDDLES_KEY),
+  };
+  const layoutPlan = pickPostLayoutPlan({
+    slideCount: input.slideCount,
+    hasPhotography,
+    hasSignatureGround: Boolean(kit.signatureGround),
+    topic: input.topic,
+    history,
+  });
 
   const systemPrompt = [
     getBusinessContext(),
@@ -442,6 +485,8 @@ export async function artDirectPost(
     `Number of slides: ${input.slideCount}`,
     `Canvas format: ${aspectRatio} (${width}x${height}px)`,
     input.tone ? `Requested tone: ${input.tone}` : null,
+    "",
+    layoutPlan.directive,
     "",
     `Create a cohesive ${input.slideCount}-slide ${input.slideCount === 1 ? "social post" : "carousel"} that feels like a senior studio art director made it for ${brand.businessName}.`,
     "Return ONLY valid JSON inside <post>...</post>.",
@@ -634,6 +679,35 @@ export async function artDirectPost(
     }
   }
 
+  // Persist the archetypes actually used so the next post rotates to a fresh visual silhouette
+  try {
+    const used = records.map((r) => r.spec.archetype);
+    if (used.length === 1) {
+      setKey(
+        RECENT_SINGLES_KEY,
+        rememberRecentArchetypes(history.recentSingles, [used[0]], RECENT_SINGLE_LIMIT),
+      );
+    } else if (used.length >= 2) {
+      setKey(
+        RECENT_COVERS_KEY,
+        rememberRecentArchetypes(history.recentCovers, [used[0]], RECENT_COVER_LIMIT),
+      );
+      setKey(
+        RECENT_CLOSERS_KEY,
+        rememberRecentArchetypes(history.recentClosers, [used[used.length - 1]], RECENT_CLOSER_LIMIT),
+      );
+      const mid = used.slice(1, -1);
+      if (mid.length > 0) {
+        setKey(
+          RECENT_MIDDLES_KEY,
+          rememberRecentArchetypes(history.recentMiddles, mid, RECENT_MIDDLE_LIMIT),
+        );
+      }
+    }
+  } catch {
+    // Non-critical: never fail a finished post because history couldn't be written
+  }
+
   const slides: DesignedSlide[] = records.map((r) => ({
     html: r.html,
     archetypeSpec: JSON.stringify(r.spec),
@@ -697,9 +771,15 @@ export async function redesignArchetypeSlide(
     .filter(Boolean)
     .join("\n\n");
 
+  const alts = pickRedesignAlternatives(
+    input.previousSpec.archetype,
+    hasPhotography,
+    input.slideIndex,
+    input.slideCount,
+  );
   const instruction = input.note?.trim()
-    ? `Operator instruction: "${input.note.trim()}"\nUpdate this slide accordingly while keeping everything not mentioned consistent and on-brand.`
-    : `Redesign this slide with a fresh archetype (choose a DIFFERENT archetype from "${input.previousSpec.archetype}") while keeping the core message sharp and concise.`;
+    ? `Operator instruction: "${input.note.trim()}"\nUpdate this slide accordingly while keeping everything not mentioned consistent and on-brand. If the instruction asks for a different style or layout (such as Poster, Dossier page, Data point, Ledger, Definition list, Closing card, split, stat, or minimal), switch "archetype" to the closest matching silhouette from the 20 archetypes above.`
+    : `Redesign this slide with a COMPLETELY DIFFERENT visual silhouette! You MUST switch "archetype" away from "${input.previousSpec.archetype}" to one of these contrasting layouts: ${alts.map((a) => `"${a}"`).join(", ")} (and vary "ground" if appropriate). Keep the core message sharp and concise.`;
 
   const userPrompt = [
     `Post topic: ${input.topic}`,

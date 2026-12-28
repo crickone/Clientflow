@@ -4,17 +4,13 @@
  * Pure module (zero runtime / DB / server-only imports) so it can be unit-tested
  * directly and shared across generation, vision QA patching, and slide redesign.
  *
- * Why structured archetypes compiled to Satori HTML instead of raw model-written HTML:
- * 1. Typography, margins, contrast, logo clearance, safe zones, and visual rhythm
- *    are enforced by tested layout code rather than hoped for in a prompt.
- * 2. Every compiled slide is standard Satori HTML with `{{PHOTO}}` slots, so it
- *    renders through the existing `renderDesignedSlide` pipeline (~150ms/slide,
- *    no Chromium needed) and stays 100% compatible with click-to-edit text
- *    (`hitMap.ts` + `slide-text/route.ts`), instant photo swaps (`photo/route.ts`),
- *    logo stamping, and PNG export.
- * 3. Adapts automatically to ANY tenant's `DesignSystem` (Optimal Health's Sage Field,
- *    Inspire's Black/Paper/Gold Anton system, Editorial, Clinical, Swiss, Warm, Bold,
- *    Evidence, or any custom palette) using WCAG luminance & contrast checks.
+ * 19 genuinely distinct visual compositions across Cover, Interior, Closing, and
+ * Single-Post silhouettes — varying photo placement (full-bleed, top split,
+ * bottom split, vertical 50/50 side split, panoramic mid-band, magazine inset,
+ * floating card overlay, pure type), visual chrome (borderless minimal, bold
+ * color-block split, editorial rule, two-column compare, giant 200px stat hero),
+ * and ground rhythm (dark, light, signature) while locking every colour, contrast
+ * ratio, font, logo reserve, and safe zone to the tenant's DesignSystem.
  */
 
 import type { DesignSystem } from "./parse";
@@ -22,32 +18,77 @@ import { PHOTO_TOKEN } from "./photoSlots";
 import { safeZone } from "./safeZones";
 
 export type SlideArchetypeId =
+  // ── Cover & Single-Post Heroes (6 distinct silhouettes + standalone poster) ──
   | "photo-poster-cover"
+  | "split-hero-cover"
+  | "top-headline-photo-cover"
+  | "inset-photo-editorial"
+  | "photo-side-split"
+  | "editorial-statement-cover"
+  | "single-poster"
+  // ── Interior / Body Slides (10 distinct silhouettes) ─────────────────────────
+  | "big-stat-callout"
+  | "photo-band-middle"
+  | "pull-quote-minimal"
+  | "side-by-side-compare"
   | "numbered-list"
   | "comparison-cards"
   | "dossier-callout"
-  | "review-spotlight"
   | "myth-vs-fact"
+  | "review-spotlight"
   | "schedule-hours"
+  // ── Closing / CTA Slides (3 distinct silhouettes) ────────────────────────────
   | "framed-photo-cta"
-  | "single-poster";
+  | "bold-cta-card"
+  | "photo-overlay-cta";
 
 export const SLIDE_ARCHETYPE_IDS: readonly SlideArchetypeId[] = [
   "photo-poster-cover",
+  "split-hero-cover",
+  "top-headline-photo-cover",
+  "inset-photo-editorial",
+  "photo-side-split",
+  "editorial-statement-cover",
+  "single-poster",
+  "big-stat-callout",
+  "photo-band-middle",
+  "pull-quote-minimal",
+  "side-by-side-compare",
   "numbered-list",
   "comparison-cards",
   "dossier-callout",
-  "review-spotlight",
   "myth-vs-fact",
+  "review-spotlight",
   "schedule-hours",
   "framed-photo-cta",
-  "single-poster",
+  "bold-cta-card",
+  "photo-overlay-cta",
 ] as const;
 
 export const PHOTO_ARCHETYPES: ReadonlySet<SlideArchetypeId> = new Set([
   "photo-poster-cover",
-  "framed-photo-cta",
+  "split-hero-cover",
+  "top-headline-photo-cover",
+  "inset-photo-editorial",
+  "photo-side-split",
   "single-poster",
+  "photo-band-middle",
+  "framed-photo-cta",
+  "photo-overlay-cta",
+]);
+
+/** Archetypes whose photo slot is clearly landscape-oriented (helpful for photo matching). */
+export const LANDSCAPE_PHOTO_ARCHETYPES: ReadonlySet<SlideArchetypeId> = new Set([
+  "split-hero-cover",
+  "top-headline-photo-cover",
+  "inset-photo-editorial",
+  "photo-band-middle",
+  "framed-photo-cta",
+]);
+
+/** Archetypes whose photo slot is tall/vertical (portrait shots shine here). */
+export const PORTRAIT_PHOTO_ARCHETYPES: ReadonlySet<SlideArchetypeId> = new Set([
+  "photo-side-split",
 ]);
 
 export interface ArchetypeListItem {
@@ -62,7 +103,7 @@ export interface ArchetypeListItem {
 }
 
 export interface ArchetypeCallout {
-  /** Bold lead-in line inside the callout box or footer band. */
+  /** Bold lead-in line inside the callout box, CTA button, or footer band. */
   title?: string;
   /** Main callout / CTA text. */
   body: string;
@@ -96,9 +137,15 @@ export interface ArchetypeSlideSpec {
   accentLine?: string;
   /** Short lead paragraph or explanatory note. */
   body?: string;
-  /** Structured rows/cards for `numbered-list`, `comparison-cards`, and `schedule-hours`. */
+  /** Oversized display stat/metric for `big-stat-callout` (e.g. "8 MAX", "12 MIN", "60 SEC", "€50"). */
+  stat?: string;
+  /** Short uppercase descriptor right under/beside `stat` (e.g. "PEOPLE PER GROUP"). */
+  statLabel?: string;
+  /** Which side holds the photograph on `photo-side-split` ("left" | "right"). */
+  photoSide?: "left" | "right";
+  /** Structured rows/cards/columns for `numbered-list`, `comparison-cards`, `side-by-side-compare`, `schedule-hours`. */
   items?: ArchetypeListItem[];
-  /** Highlighted callout / CTA box for `dossier-callout`, `framed-photo-cta`, `schedule-hours`, `single-poster`. */
+  /** Highlighted callout / CTA box for `dossier-callout`, `framed-photo-cta`, `bold-cta-card`, `photo-overlay-cta`, `schedule-hours`, `single-poster`. */
   callout?: ArchetypeCallout;
   /** Split myth-vs-fact payload for `myth-vs-fact`. */
   mythFact?: ArchetypeMythFact;
@@ -284,19 +331,16 @@ export function resolveBrandKit(system: DesignSystem): BrandKitPalette {
     (a, b) => relativeLuminance(a.hex) - relativeLuminance(b.hex),
   );
 
-  // Darkest ground (prefer actual ground < 0.16 luminance, else darkest non-reserved value)
   const darkCandidate =
     sortedByLum.find((v) => relativeLuminance(v.hex) < 0.18) ??
     allSortedByLum.find((v) => relativeLuminance(v.hex) < 0.18);
   const darkGround = darkCandidate?.hex ?? "#141414";
 
-  // Lightest ground
   const lightCandidate =
     [...sortedByLum].reverse().find((v) => relativeLuminance(v.hex) > 0.65) ??
     [...allSortedByLum].reverse().find((v) => relativeLuminance(v.hex) > 0.65);
   const lightGround = lightCandidate?.hex ?? "#f7f7f4";
 
-  // Mid/tinted signature ground (e.g. sage #c7d2bb, mist #dfe7e4, tint #e6dccb, terracotta #a34a2a)
   const signatureCandidate = groundValues.find(
     (v) =>
       v.hex.toLowerCase() !== darkGround.toLowerCase() &&
@@ -306,9 +350,7 @@ export function resolveBrandKit(system: DesignSystem): BrandKitPalette {
   );
   const signatureGround = signatureCandidate?.hex ?? null;
 
-  // Type candidates allowed by rules.neverType: ALWAYS prefer the brand's own
-  // highest-contrast palette value that meets WCAG body contrast (>= 4.5:1),
-  // only falling back to generic black/white when no palette value qualifies.
+  // ALWAYS prefer the brand's own highest-contrast palette value meeting >= 4.5:1
   const allowedType = nonReserved.filter((v) => !neverType.has(v.key));
   const bestTextOn = (bg: string, fallbackDark: string, fallbackLight: string) => {
     let bestBrand: string | null = null;
@@ -333,7 +375,6 @@ export function resolveBrandKit(system: DesignSystem): BrandKitPalette {
   const accentVal = values.find((v) => v.role === "accent");
   const accent = accentVal?.hex ?? "#b0844f";
 
-  // Secondary chromatic type (e.g. Optimal Health deep-green #5e6b4e, Clinical deep teal #0f3b3a)
   const secondaryTypeVal = values.find(
     (v) =>
       v.role === "type" &&
@@ -343,10 +384,6 @@ export function resolveBrandKit(system: DesignSystem): BrandKitPalette {
       contrastRatio(v.hex, lightGround) >= 4.2,
   );
 
-  // Emphasis line color on dark ground:
-  // 1) Accent if allowed as type & contrast >= 3.5 on dark (Inspire gold #d4af37 -> 10.1:1!)
-  // 2) Else signatureGround if contrast >= 4.5 on dark (Optimal Health sage #c7d2bb -> 10.0:1!)
-  // 3) Else inkOnDark
   let emphasisOnDark = inkOnDark;
   if (
     accentVal &&
@@ -358,10 +395,6 @@ export function resolveBrandKit(system: DesignSystem): BrandKitPalette {
     emphasisOnDark = signatureGround;
   }
 
-  // Emphasis line color on light ground:
-  // 1) Accent if allowed as type & contrast >= 4.2 on light (e.g. Editorial deep red, Clinical teal)
-  // 2) Else distinct chromatic secondary type (e.g. Optimal Health deep-green #5e6b4e -> 5.2:1!)
-  // 3) Else underline style (e.g. Inspire gold on paper -> ink headline with crisp gold underline!)
   const isChromatic = (hex: string) => {
     const [r, g, b] = parseHex(hex);
     return Math.max(r, g, b) - Math.min(r, g, b) >= 18;
@@ -380,10 +413,8 @@ export function resolveBrandKit(system: DesignSystem): BrandKitPalette {
     lightEmphasisStyle = "color";
   }
 
-  // Readable accent tint for numbers (01, 02, 03) on light ground
   let accentOnLight = accent;
   if (contrastRatio(accentOnLight, lightGround) < 2.8) {
-    // Darken bright gold/yellow gently so numbers read clearly while keeping the hue
     for (const f of [0.85, 0.72, 0.6, 0.5]) {
       const candidate = darkenHex(accent, f);
       if (contrastRatio(candidate, lightGround) >= 3.0) {
@@ -408,7 +439,9 @@ export function resolveBrandKit(system: DesignSystem): BrandKitPalette {
     system.bodyFont ?? (DISPLAY_ONLY_FONTS.has(displayFont) ? "Inter" : displayFont);
   const displayUpper = Boolean(system.type?.display?.upper || displayFont === "Anton");
   const displayWeight =
-    displayFont === "Anton" ? 400 : Math.min(700, Math.max(400, system.type?.display?.weight ?? 600));
+    displayFont === "Anton"
+      ? 400
+      : Math.min(700, Math.max(400, system.type?.display?.weight ?? 600));
   const headlineWeight =
     displayFont === "Anton"
       ? 400
@@ -444,9 +477,76 @@ export function resolveBrandKit(system: DesignSystem): BrandKitPalette {
 }
 
 /**
+ * Resolve surface colour tokens for a requested ground ("dark" | "light" | "signature"),
+ * cleanly falling back when a 2-ground brand has no signature ground.
+ */
+function resolveSurface(
+  kit: BrandKitPalette,
+  requested: "dark" | "light" | "signature" | undefined,
+  fallback: "dark" | "light" | "signature",
+): {
+  mode: "dark" | "light" | "signature";
+  bg: string;
+  onDark: boolean;
+  ink: string;
+  bodyInk: string;
+  muted: string;
+  rule: string;
+  emphasis: string;
+  useUnderlineEmphasis: boolean;
+} {
+  let mode = requested ?? fallback;
+  if (mode === "signature" && !kit.signatureGround) {
+    mode = fallback === "dark" ? "dark" : "light";
+  }
+
+  if (mode === "signature" && kit.signatureGround) {
+    const sigDark = relativeLuminance(kit.signatureGround) < 0.35;
+    const emphCandidate = sigDark ? kit.inkOnSignature : kit.emphasisOnLight;
+    const emphReadable = contrastRatio(emphCandidate, kit.signatureGround) >= 4.0;
+    return {
+      mode: "signature",
+      bg: kit.signatureGround,
+      onDark: sigDark,
+      ink: kit.inkOnSignature,
+      bodyInk: rgba(kit.inkOnSignature, 0.88),
+      muted: rgba(kit.inkOnSignature, 0.72),
+      rule: rgba(kit.inkOnSignature, 0.22),
+      emphasis: emphReadable ? emphCandidate : kit.inkOnSignature,
+      useUnderlineEmphasis: kit.displayUpper && (!emphReadable || emphCandidate.toLowerCase() === kit.inkOnSignature.toLowerCase()),
+    };
+  }
+
+  if (mode === "dark") {
+    return {
+      mode: "dark",
+      bg: kit.darkGround,
+      onDark: true,
+      ink: kit.inkOnDark,
+      bodyInk: rgba(kit.inkOnDark, 0.88),
+      muted: kit.mutedOnDark,
+      rule: kit.ruleOnDark,
+      emphasis: kit.emphasisOnDark,
+      useUnderlineEmphasis: false,
+    };
+  }
+
+  return {
+    mode: "light",
+    bg: kit.lightGround,
+    onDark: false,
+    ink: kit.inkOnLight,
+    bodyInk: mixHex(kit.inkOnLight, kit.lightGround, 0.16),
+    muted: kit.mutedOnLight,
+    rule: kit.ruleOnLight,
+    emphasis: kit.emphasisOnLight,
+    useUnderlineEmphasis: kit.lightEmphasisStyle === "underline",
+  };
+}
+
+/**
  * Gently moderates heavy desaturation on archetype photo slides so real clinic/gym
- * photography keeps natural warmth and skin tones while still respecting monochrome
- * systems (saturate === 0 stays monochrome).
+ * photography keeps natural warmth and skin tones while preserving monochrome (0).
  */
 export function archetypePhotoGrade(
   system: DesignSystem,
@@ -470,7 +570,6 @@ interface FrameMetrics {
   padTop: number;
   padBottom: number;
   innerW: number;
-  /** Space reserved in top bar so the stamped logo never collides with counter/kicker. */
   topBarH: number;
   logoClearLeft: number;
   isSquare: boolean;
@@ -494,13 +593,12 @@ function frameMetrics(
   const usableH = height - padTop - padBottom;
   const scaleY = isSquare ? 0.84 : isStory ? 0.88 : 1;
 
-  // When a logo is stamped in top-left, push the top-bar bottom cleanly below it
-  // and keep any right-aligned counter/kicker clear of the logo's right edge.
   const logoBottom = logoReserve ? logoReserve.top + logoReserve.height + 16 : padTop + 44;
   const topBarH = Math.max(44, logoBottom - padTop);
-  const logoClearLeft = logoReserve ? Math.max(0, logoReserve.left + logoReserve.width + 24 - padX) : 0;
+  const logoClearLeft = logoReserve
+    ? Math.max(0, logoReserve.left + logoReserve.width + 24 - padX)
+    : 0;
 
-  // Guard against absurdly tall logo boxes eating the canvas
   const cappedTopBarH = Math.min(topBarH, Math.round(usableH * 0.16));
 
   return {
@@ -587,23 +685,30 @@ function renderFooterBar(opts: {
   highlightLeft?: boolean;
   highlightRight?: boolean;
   uppercase?: boolean;
+  borderColorOverride?: string;
+  leftColorOverride?: string;
+  rightColorOverride?: string;
 }): string {
   const { frame, kit, onDark, left, right, highlightLeft, highlightRight, uppercase = true } = opts;
-  const borderColor = onDark ? kit.ruleOnDark : kit.ruleOnLight;
-  const leftColor = highlightLeft
-    ? onDark
-      ? kit.emphasisOnDark
-      : kit.inkOnLight
-    : onDark
-      ? kit.mutedOnDark
-      : kit.mutedOnLight;
-  const rightColor = highlightRight
-    ? onDark
-      ? kit.emphasisOnDark
-      : kit.inkOnLight
-    : onDark
-      ? kit.mutedOnDark
-      : kit.inkOnLight;
+  const borderColor = opts.borderColorOverride ?? (onDark ? kit.ruleOnDark : kit.ruleOnLight);
+  const leftColor =
+    opts.leftColorOverride ??
+    (highlightLeft
+      ? onDark
+        ? kit.emphasisOnDark
+        : kit.inkOnLight
+      : onDark
+        ? kit.mutedOnDark
+        : kit.mutedOnLight);
+  const rightColor =
+    opts.rightColorOverride ??
+    (highlightRight
+      ? onDark
+        ? kit.emphasisOnDark
+        : kit.inkOnLight
+      : onDark
+        ? kit.mutedOnDark
+        : kit.inkOnLight);
   const textTransform = uppercase ? "text-transform:uppercase;letter-spacing:0.12em;" : "letter-spacing:0em;";
   const fontSize = uppercase ? 19 : 21;
 
@@ -615,11 +720,6 @@ function renderFooterBar(opts: {
   );
 }
 
-/**
- * Split a long headline cleanly into balanced lines only when needed, and apply
- * a smart size reduction if a headline is longer than typical so it never wraps
- * into 5+ lines or clips.
- */
 function headlineFontSize(
   baseSize: number,
   text: string,
@@ -647,24 +747,32 @@ function renderHeadlineBlock(opts: {
   baseSize: number;
   scaleY: number;
   maxWidth: number;
+  mainColorOverride?: string;
+  emphasisColorOverride?: string;
+  useUnderlineOverride?: boolean;
 }): string {
   const { kit, heading, accentLine, onDark, baseSize, scaleY, maxWidth } = opts;
   const isCondensed = kit.displayFont === "Anton";
   const size = headlineFontSize(baseSize, heading, accentLine, scaleY, isCondensed);
-  const mainColor = onDark ? kit.inkOnDark : kit.inkOnLight;
+  const mainColor = opts.mainColorOverride ?? (onDark ? kit.inkOnDark : kit.inkOnLight);
   const leading = isCondensed ? 1.0 : 1.05;
   const tracking = isCondensed ? "0.01em" : "-0.03em";
   const upperCss = kit.displayUpper ? "text-transform:uppercase;" : "";
   const weight = isCondensed ? 400 : kit.displayWeight;
 
+  const useUnderline =
+    opts.useUnderlineOverride !== undefined
+      ? opts.useUnderlineOverride
+      : !onDark && kit.lightEmphasisStyle === "underline";
+  const emphColor =
+    opts.emphasisColorOverride ?? (onDark ? kit.emphasisOnDark : kit.emphasisOnLight);
+
   const accentHtml = accentLine
-    ? onDark
-      ? `<div style="font-family:${kit.displayFont};font-size:${size}px;font-weight:${weight};line-height:${leading};letter-spacing:${tracking};${upperCss}color:${kit.emphasisOnDark};margin-top:4px;">${esc(accentLine)}</div>`
-      : kit.lightEmphasisStyle === "color"
-        ? `<div style="font-family:${kit.displayFont};font-size:${size}px;font-weight:${weight};line-height:${leading};letter-spacing:${tracking};${upperCss}color:${kit.emphasisOnLight};margin-top:4px;">${esc(accentLine)}</div>`
-        : `<div style="display:flex;flex-direction:column;align-items:flex-start;margin-top:4px;">` +
-          `<div style="font-family:${kit.displayFont};font-size:${size}px;font-weight:${weight};line-height:${leading};letter-spacing:${tracking};${upperCss}color:${kit.inkOnLight};padding-bottom:6px;border-bottom:7px solid ${kit.accent};">${esc(accentLine)}</div>` +
-          `</div>`
+    ? useUnderline
+      ? `<div style="display:flex;flex-direction:column;align-items:flex-start;margin-top:4px;">` +
+        `<div style="font-family:${kit.displayFont};font-size:${size}px;font-weight:${weight};line-height:${leading};letter-spacing:${tracking};${upperCss}color:${mainColor};padding-bottom:6px;border-bottom:7px solid ${kit.accent};">${esc(accentLine)}</div>` +
+        `</div>`
+      : `<div style="font-family:${kit.displayFont};font-size:${size}px;font-weight:${weight};line-height:${leading};letter-spacing:${tracking};${upperCss}color:${emphColor};margin-top:4px;">${esc(accentLine)}</div>`
     : "";
 
   return (
@@ -675,8 +783,9 @@ function renderHeadlineBlock(opts: {
   );
 }
 
-// ─── Individual Archetype Compilers ──────────────────────────────────────────
+// ─── Cover & Single-Post Archetypes ──────────────────────────────────────────
 
+/** 1 & 7. Full-bleed dark-scrimmed hero poster, headline anchored low. */
 function compilePhotoPoster(
   spec: ArchetypeSlideSpec,
   kit: BrandKitPalette,
@@ -696,8 +805,6 @@ function compilePhotoPoster(
     ? `<img src="${PHOTO_TOKEN}" style="position:absolute;top:0;left:0;width:${frame.width}px;height:${frame.height}px;object-fit:cover;" />`
     : "";
 
-  // Rich multi-stop editorial scrim that keeps top logo crisp, lets the middle of
-  // the real photograph shine through, and gives WCAG AAA legibility under the headline.
   const scrim =
     `<div style="display:flex;position:absolute;top:0;left:0;width:${frame.width}px;height:${frame.height}px;` +
     `background:linear-gradient(180deg, rgba(${sr},${sg},${sb},0.74) 0%, rgba(${sr},${sg},${sb},0.28) 32%, rgba(${sr},${sg},${sb},0.80) 60%, rgba(${sr},${sg},${sb},0.97) 100%);"></div>`;
@@ -728,13 +835,7 @@ function compilePhotoPoster(
     bgImg +
     scrim +
     `<div style="display:flex;flex-direction:column;justify-content:space-between;position:relative;width:${frame.width}px;height:${frame.height}px;padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;">` +
-    renderTopBar({
-      frame,
-      kit,
-      onDark: true,
-      counter,
-      showRule: false,
-    }) +
+    renderTopBar({ frame, kit, onDark: true, counter, showRule: false }) +
     `<div style="display:flex;flex-direction:column;margin-top:auto;padding-bottom:${Math.round(42 * frame.scaleY)}px;width:${frame.innerW}px;">` +
     `<div style="display:flex;width:104px;height:4px;background:${kit.accent};margin-bottom:26px;"></div>` +
     kickerHtml +
@@ -765,18 +866,687 @@ function compilePhotoPoster(
   );
 }
 
+/** 2. Clean 52/48 horizontal split: un-scrimmed bright photo TOP + solid brand block BOTTOM! */
+function compileSplitHeroCover(
+  spec: ArchetypeSlideSpec,
+  kit: BrandKitPalette,
+  frame: FrameMetrics,
+  opts: CompileArchetypeOptions,
+): string {
+  const isSingle = opts.slideCount === 1;
+  const counter = counterLabel(opts.slideIndex, opts.slideCount);
+  const footL = spec.footerLeft ?? defaultFooterLeft(opts.brand, isSingle);
+  const footR = spec.footerRight ?? defaultFooterRight(opts.brand, opts.slideIndex, opts.slideCount, isSingle);
+  const hasPhoto = opts.hasPhoto !== false;
+  const [sr, sg, sb] = kit.scrimRgb;
+
+  // Prefer signature ground (sage!) or light paper so this feels totally distinct from dark photo-poster-cover
+  const defaultGround = kit.signatureGround ? "signature" : "light";
+  const surface = resolveSurface(kit, spec.ground, defaultGround);
+
+  const photoH = frame.isStory
+    ? Math.round(frame.height * 0.44)
+    : frame.isSquare
+      ? Math.round(frame.height * 0.48)
+      : Math.round(frame.height * 0.51);
+  const panelH = frame.height - photoH;
+
+  const headBase = kit.displayFont === "Anton" ? (frame.isSquare ? 72 : 84) : frame.isSquare ? 54 : 64;
+  const bodySize = Math.round(28 * frame.scaleY);
+
+  return (
+    `<div style="display:flex;flex-direction:column;width:${frame.width}px;height:${frame.height}px;background:${surface.bg};overflow:hidden;font-family:${kit.bodyFont};">` +
+    // Top bright photo half with only a gentle top-edge scrim behind the logo & counter
+    `<div style="display:flex;position:relative;width:${frame.width}px;height:${photoH}px;background:${kit.darkGround};overflow:hidden;">` +
+    (hasPhoto
+      ? `<img src="${PHOTO_TOKEN}" style="position:absolute;top:0;left:0;width:${frame.width}px;height:${photoH}px;object-fit:cover;" />`
+      : "") +
+    `<div style="display:flex;position:absolute;top:0;left:0;width:${frame.width}px;height:${Math.round(photoH * 0.36)}px;background:linear-gradient(180deg, rgba(${sr},${sg},${sb},0.62) 0%, rgba(${sr},${sg},${sb},0) 100%);"></div>` +
+    `<div style="display:flex;position:relative;width:${frame.width}px;padding:${frame.padTop}px ${frame.padX}px 0 ${frame.padX}px;">` +
+    renderTopBar({ frame, kit, onDark: true, counter, showRule: false, counterColor: kit.inkOnDark }) +
+    `</div>` +
+    `</div>` +
+    // Bottom clean brand field separated by a crisp accent bar
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${panelH}px;background:${surface.bg};border-top:5px solid ${kit.accent};padding:${frame.isSquare ? 28 : 40}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;">` +
+    `<div style="display:flex;flex-direction:column;width:${frame.innerW}px;">` +
+    (spec.kicker
+      ? `<div style="font-family:${kit.bodyFont};font-size:18px;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;color:${surface.muted};margin-bottom:14px;">${esc(spec.kicker)}</div>`
+      : "") +
+    renderHeadlineBlock({
+      kit,
+      heading: spec.heading,
+      accentLine: spec.accentLine,
+      onDark: surface.onDark,
+      baseSize: headBase,
+      scaleY: frame.scaleY,
+      maxWidth: frame.innerW,
+      mainColorOverride: surface.ink,
+      emphasisColorOverride: surface.emphasis,
+      useUnderlineOverride: surface.useUnderlineEmphasis,
+    }) +
+    (spec.body
+      ? `<div style="font-family:${kit.bodyFont};font-size:${bodySize}px;font-weight:400;line-height:1.42;color:${surface.bodyInk};margin-top:20px;width:${frame.innerW}px;">${esc(spec.body)}</div>`
+      : "") +
+    `</div>` +
+    renderFooterBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      left: footL,
+      right: footR,
+      highlightRight: !isSingle,
+      highlightLeft: isSingle,
+      uppercase: !isSingle,
+      borderColorOverride: surface.rule,
+      leftColorOverride: surface.muted,
+      rightColorOverride: surface.ink,
+    }) +
+    `</div>` +
+    `</div>`
+  );
+}
+
+/** 3. Inverted split: solid brand headline panel TOP + clean edge-to-edge photo BOTTOM! */
+function compileTopHeadlinePhotoCover(
+  spec: ArchetypeSlideSpec,
+  kit: BrandKitPalette,
+  frame: FrameMetrics,
+  opts: CompileArchetypeOptions,
+): string {
+  const isSingle = opts.slideCount === 1;
+  const counter = counterLabel(opts.slideIndex, opts.slideCount);
+  const footL = spec.footerLeft ?? defaultFooterLeft(opts.brand, isSingle);
+  const footR = spec.footerRight ?? defaultFooterRight(opts.brand, opts.slideIndex, opts.slideCount, isSingle);
+  const hasPhoto = opts.hasPhoto !== false;
+  const [sr, sg, sb] = kit.scrimRgb;
+
+  const surface = resolveSurface(kit, spec.ground, "light");
+  const topH = frame.isStory
+    ? Math.round(frame.height * 0.52)
+    : frame.isSquare
+      ? Math.round(frame.height * 0.5)
+      : Math.round(frame.height * 0.47);
+  const photoH = frame.height - topH;
+
+  const headBase = kit.displayFont === "Anton" ? (frame.isSquare ? 72 : 84) : frame.isSquare ? 54 : 64;
+  const bodySize = Math.round(28 * frame.scaleY);
+
+  return (
+    `<div style="display:flex;flex-direction:column;width:${frame.width}px;height:${frame.height}px;background:${surface.bg};overflow:hidden;font-family:${kit.bodyFont};">` +
+    // Top solid brand editorial panel
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${topH}px;background:${surface.bg};padding:${frame.padTop}px ${frame.padX}px ${frame.isSquare ? 24 : 34}px ${frame.padX}px;">` +
+    renderTopBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      counter,
+      kicker: spec.kicker,
+      showRule: false,
+      counterColor: surface.muted,
+    }) +
+    `<div style="display:flex;flex-direction:column;margin-top:auto;width:${frame.innerW}px;">` +
+    renderHeadlineBlock({
+      kit,
+      heading: spec.heading,
+      accentLine: spec.accentLine,
+      onDark: surface.onDark,
+      baseSize: headBase,
+      scaleY: frame.scaleY,
+      maxWidth: frame.innerW,
+      mainColorOverride: surface.ink,
+      emphasisColorOverride: surface.emphasis,
+      useUnderlineOverride: surface.useUnderlineEmphasis,
+    }) +
+    (spec.body
+      ? `<div style="font-family:${kit.bodyFont};font-size:${bodySize}px;font-weight:400;line-height:1.42;color:${surface.bodyInk};margin-top:18px;width:${frame.innerW}px;">${esc(spec.body)}</div>`
+      : "") +
+    `</div>` +
+    `</div>` +
+    // Bottom edge-to-edge photograph with clean bottom scrim strip for footer inside safe zone
+    `<div style="display:flex;position:relative;width:${frame.width}px;height:${photoH}px;background:${kit.darkGround};border-top:5px solid ${kit.accent};overflow:hidden;">` +
+    (hasPhoto
+      ? `<img src="${PHOTO_TOKEN}" style="position:absolute;top:0;left:0;width:${frame.width}px;height:${photoH}px;object-fit:cover;" />`
+      : "") +
+    `<div style="display:flex;position:absolute;bottom:0;left:0;width:${frame.width}px;height:${frame.padBottom + 124}px;background:linear-gradient(180deg, rgba(${sr},${sg},${sb},0) 0%, rgba(${sr},${sg},${sb},0.72) 55%, rgba(${sr},${sg},${sb},0.94) 100%);"></div>` +
+    `<div style="display:flex;flex-direction:column;justify-content:flex-end;position:relative;width:${frame.width}px;height:${photoH}px;padding:0 ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;">` +
+    renderFooterBar({
+      frame,
+      kit,
+      onDark: true,
+      left: footL,
+      right: footR,
+      highlightRight: !isSingle,
+      highlightLeft: isSingle,
+      uppercase: !isSingle,
+    }) +
+    `</div>` +
+    `</div>` +
+    `</div>`
+  );
+}
+
+/** 4. Magazine / Editorial Inset Cover: wide paper/signature margins around a crisp framed photo. */
+function compileInsetPhotoEditorial(
+  spec: ArchetypeSlideSpec,
+  kit: BrandKitPalette,
+  frame: FrameMetrics,
+  opts: CompileArchetypeOptions,
+): string {
+  const isSingle = opts.slideCount === 1;
+  const counter = counterLabel(opts.slideIndex, opts.slideCount);
+  const footL = spec.footerLeft ?? defaultFooterLeft(opts.brand, isSingle);
+  const footR = spec.footerRight ?? defaultFooterRight(opts.brand, opts.slideIndex, opts.slideCount, isSingle);
+  const hasPhoto = opts.hasPhoto !== false;
+
+  const surface = resolveSurface(kit, spec.ground, "light");
+  const photoH = frame.isStory ? 440 : frame.isSquare ? 360 : 510;
+  const headBase = kit.displayFont === "Anton" ? (frame.isSquare ? 72 : 84) : frame.isSquare ? 54 : 64;
+  const bodySize = Math.round(28 * frame.scaleY);
+
+  return (
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${frame.height}px;background:${surface.bg};padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;font-family:${kit.bodyFont};">` +
+    renderTopBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      counter,
+      kicker: spec.kicker,
+      showRule: false,
+      counterColor: surface.muted,
+    }) +
+    `<div style="display:flex;flex-direction:column;flex:1;justify-content:center;width:${frame.innerW}px;padding:14px 0;">` +
+    (hasPhoto
+      ? `<div style="display:flex;width:${frame.innerW}px;height:${photoH}px;overflow:hidden;border:1.5px solid ${surface.rule};margin-bottom:${frame.isSquare ? 24 : 34}px;">` +
+        `<img src="${PHOTO_TOKEN}" style="width:${frame.innerW}px;height:${photoH}px;object-fit:cover;" />` +
+        `</div>`
+      : "") +
+    `<div style="display:flex;width:82px;height:4px;background:${kit.accent};margin-bottom:20px;"></div>` +
+    renderHeadlineBlock({
+      kit,
+      heading: spec.heading,
+      accentLine: spec.accentLine,
+      onDark: surface.onDark,
+      baseSize: headBase,
+      scaleY: frame.scaleY,
+      maxWidth: frame.innerW,
+      mainColorOverride: surface.ink,
+      emphasisColorOverride: surface.emphasis,
+      useUnderlineOverride: surface.useUnderlineEmphasis,
+    }) +
+    (spec.body
+      ? `<div style="font-family:${kit.bodyFont};font-size:${bodySize}px;font-weight:400;line-height:1.44;color:${surface.bodyInk};margin-top:18px;width:${frame.innerW}px;">${esc(spec.body)}</div>`
+      : "") +
+    `</div>` +
+    renderFooterBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      left: footL,
+      right: footR,
+      highlightRight: !isSingle,
+      highlightLeft: isSingle,
+      uppercase: !isSingle,
+      borderColorOverride: surface.rule,
+      leftColorOverride: surface.muted,
+      rightColorOverride: surface.ink,
+    }) +
+    `</div>`
+  );
+}
+
+/** 5. Asymmetric Vertical 48/52 Side Split: full-height photo on one side, crisp brand panel on the other! */
+function compilePhotoSideSplit(
+  spec: ArchetypeSlideSpec,
+  kit: BrandKitPalette,
+  frame: FrameMetrics,
+  opts: CompileArchetypeOptions,
+): string {
+  const isSingle = opts.slideCount === 1;
+  const isClosing = opts.slideIndex === opts.slideCount - 1;
+  const counter = counterLabel(opts.slideIndex, opts.slideCount);
+  const footR = spec.footerRight ?? defaultFooterRight(opts.brand, opts.slideIndex, opts.slideCount, isSingle || isClosing);
+  const hasPhoto = opts.hasPhoto !== false;
+  const [sr, sg, sb] = kit.scrimRgb;
+
+  const photoSide: "left" | "right" = spec.photoSide ?? (opts.slideIndex % 2 === 1 ? "left" : "right");
+  const defaultGround = kit.signatureGround && opts.slideIndex % 2 === 0 ? "signature" : "dark";
+  const surface = resolveSurface(kit, spec.ground, defaultGround);
+
+  const photoW = Math.round(frame.width * 0.46); // 497px
+  const panelW = frame.width - photoW; // 583px
+  const padLeft = photoSide === "left" ? 44 : frame.padX;
+  const padRight = photoSide === "left" ? frame.padX : 44;
+  const textW = panelW - padLeft - padRight;
+  const headBase = kit.displayFont === "Anton" ? (frame.isSquare ? 68 : 78) : frame.isSquare ? 48 : 56;
+  const bodySize = Math.round(27 * frame.scaleY);
+
+  // If photo is on the RIGHT, the top-left logo sits over the text panel, so reserve topBarH in the text panel!
+  const topClear = photoSide === "right" ? frame.topBarH + 24 : 24;
+
+  const photoCol =
+    `<div style="display:flex;position:relative;width:${photoW}px;height:${frame.height}px;background:${kit.darkGround};overflow:hidden;">` +
+    (hasPhoto
+      ? `<img src="${PHOTO_TOKEN}" style="position:absolute;top:0;left:0;width:${photoW}px;height:${frame.height}px;object-fit:cover;" />`
+      : "") +
+    (photoSide === "left"
+      ? `<div style="display:flex;position:absolute;top:0;left:0;width:${photoW}px;height:${Math.round(frame.height * 0.24)}px;background:linear-gradient(180deg, rgba(${sr},${sg},${sb},0.64) 0%, rgba(${sr},${sg},${sb},0) 100%);"></div>`
+      : "") +
+    `</div>`;
+
+  const borderSide = photoSide === "left" ? `border-left:5px solid ${kit.accent};` : `border-right:5px solid ${kit.accent};`;
+  const textCol =
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${panelW}px;height:${frame.height}px;background:${surface.bg};${borderSide}padding:${frame.padTop}px ${padRight}px ${frame.padBottom}px ${padLeft}px;">` +
+    `<div style="display:flex;flex-direction:row;justify-content:${photoSide === "right" ? "flex-end" : "space-between"};align-items:center;height:${topClear}px;width:${textW}px;">` +
+    (counter
+      ? `<div style="font-family:${kit.bodyFont};font-size:18px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:${surface.muted};">${esc(counter)}</div>`
+      : `<div style="display:flex;width:1px;height:1px;"></div>`) +
+    `</div>` +
+    `<div style="display:flex;flex-direction:column;justify-content:center;flex:1;width:${textW}px;padding:16px 0;">` +
+    `<div style="display:flex;width:72px;height:4px;background:${kit.accent};margin-bottom:22px;"></div>` +
+    (spec.kicker
+      ? `<div style="font-family:${kit.bodyFont};font-size:18px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:${surface.muted};margin-bottom:14px;">${esc(spec.kicker)}</div>`
+      : "") +
+    renderHeadlineBlock({
+      kit,
+      heading: spec.heading,
+      accentLine: spec.accentLine,
+      onDark: surface.onDark,
+      baseSize: headBase,
+      scaleY: frame.scaleY,
+      maxWidth: textW,
+      mainColorOverride: surface.ink,
+      emphasisColorOverride: surface.emphasis,
+      useUnderlineOverride: surface.useUnderlineEmphasis,
+    }) +
+    (spec.body
+      ? `<div style="font-family:${kit.bodyFont};font-size:${bodySize}px;font-weight:400;line-height:1.45;color:${surface.bodyInk};margin-top:22px;width:${textW}px;">${esc(spec.body)}</div>`
+      : "") +
+    `</div>` +
+    `<div style="display:flex;flex-direction:row;justify-content:space-between;align-items:center;width:${textW}px;padding-top:18px;border-top:1.5px solid ${surface.rule};">` +
+    `<div style="font-family:${kit.bodyFont};font-size:18px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:${surface.ink};">${esc(footR)}</div>` +
+    `</div>` +
+    `</div>`;
+
+  return (
+    `<div style="display:flex;flex-direction:row;width:${frame.width}px;height:${frame.height}px;background:${surface.bg};overflow:hidden;font-family:${kit.bodyFont};">` +
+    (photoSide === "left" ? photoCol + textCol : textCol + photoCol) +
+    `</div>`
+  );
+}
+
+/** 6. Pure Typographic Statement Poster (NO photo): massive bold display type on signature / dark / paper! */
+function compileEditorialStatementCover(
+  spec: ArchetypeSlideSpec,
+  kit: BrandKitPalette,
+  frame: FrameMetrics,
+  opts: CompileArchetypeOptions,
+): string {
+  const isSingle = opts.slideCount === 1;
+  const counter = counterLabel(opts.slideIndex, opts.slideCount);
+  const footL = spec.footerLeft ?? defaultFooterLeft(opts.brand, isSingle);
+  const footR = spec.footerRight ?? defaultFooterRight(opts.brand, opts.slideIndex, opts.slideCount, isSingle);
+
+  const defaultGround = kit.signatureGround ? "signature" : "dark";
+  const surface = resolveSurface(kit, spec.ground, defaultGround);
+
+  const displayBase = kit.displayFont === "Anton" ? 124 : 92;
+  const bodySize = Math.round(32 * frame.scaleY);
+
+  return (
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${frame.height}px;background:${surface.bg};padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;font-family:${kit.bodyFont};">` +
+    renderTopBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      counter,
+      showRule: false,
+      counterColor: surface.muted,
+    }) +
+    `<div style="display:flex;flex-direction:column;flex:1;justify-content:center;width:${frame.innerW}px;padding:24px 0;">` +
+    `<div style="display:flex;width:120px;height:5px;background:${kit.accent};margin-bottom:32px;"></div>` +
+    (spec.kicker
+      ? `<div style="font-family:${kit.bodyFont};font-size:20px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:${surface.muted};margin-bottom:20px;">${esc(spec.kicker)}</div>`
+      : "") +
+    renderHeadlineBlock({
+      kit,
+      heading: spec.heading,
+      accentLine: spec.accentLine,
+      onDark: surface.onDark,
+      baseSize: displayBase,
+      scaleY: frame.scaleY,
+      maxWidth: frame.innerW,
+      mainColorOverride: surface.ink,
+      emphasisColorOverride: surface.emphasis,
+      useUnderlineOverride: surface.useUnderlineEmphasis,
+    }) +
+    (spec.body
+      ? `<div style="font-family:${kit.bodyFont};font-size:${bodySize}px;font-weight:400;line-height:1.45;color:${surface.bodyInk};margin-top:34px;width:${Math.min(frame.innerW, 840)}px;">${esc(spec.body)}</div>`
+      : "") +
+    `</div>` +
+    renderFooterBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      left: footL,
+      right: footR,
+      highlightRight: !isSingle,
+      highlightLeft: isSingle,
+      uppercase: !isSingle,
+      borderColorOverride: surface.rule,
+      leftColorOverride: surface.muted,
+      rightColorOverride: surface.ink,
+    }) +
+    `</div>`
+  );
+}
+
+// ─── Interior / Body Archetypes ──────────────────────────────────────────────
+
+/** 8. Giant Oversized Stat / Metric Hero (180-210px display number!). */
+function compileBigStatCallout(
+  spec: ArchetypeSlideSpec,
+  kit: BrandKitPalette,
+  frame: FrameMetrics,
+  opts: CompileArchetypeOptions,
+): string {
+  const isSingle = opts.slideCount === 1;
+  const counter = counterLabel(opts.slideIndex, opts.slideCount);
+  const footL = spec.footerLeft ?? defaultFooterLeft(opts.brand, isSingle);
+  const footR = spec.footerRight ?? defaultFooterRight(opts.brand, opts.slideIndex, opts.slideCount, isSingle);
+
+  const surface = resolveSurface(kit, spec.ground, "dark");
+  const statText = (spec.stat || spec.heading).trim();
+  const statLen = statText.length;
+  const statBase =
+    statLen <= 4 ? 210 : statLen <= 7 ? 172 : statLen <= 11 ? 132 : 98;
+  const statSize = Math.round(statBase * frame.scaleY);
+  const statColor = surface.onDark
+    ? kit.emphasisOnDark
+    : surface.useUnderlineEmphasis
+      ? kit.accentOnLight
+      : surface.emphasis;
+
+  const subTitle = spec.stat ? spec.heading : spec.accentLine || "";
+  const bodySize = Math.round(31 * frame.scaleY);
+
+  return (
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${frame.height}px;background:${surface.bg};padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;font-family:${kit.bodyFont};">` +
+    renderTopBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      counter,
+      kicker: spec.kicker,
+      showRule: false,
+      counterColor: surface.muted,
+    }) +
+    `<div style="display:flex;flex-direction:column;flex:1;justify-content:center;width:${frame.innerW}px;padding:18px 0;">` +
+    `<div style="font-family:${kit.displayFont};font-size:${statSize}px;font-weight:${kit.displayWeight};line-height:0.94;letter-spacing:${kit.displayFont === "Anton" ? "0.01em" : "-0.04em"};${kit.displayUpper ? "text-transform:uppercase;" : ""}color:${statColor};">${esc(statText)}</div>` +
+    (spec.statLabel
+      ? `<div style="font-family:${kit.bodyFont};font-size:21px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:${surface.muted};margin-top:16px;">${esc(spec.statLabel)}</div>`
+      : "") +
+    `<div style="display:flex;width:110px;height:4px;background:${kit.accent};margin-top:32px;margin-bottom:28px;"></div>` +
+    (subTitle
+      ? `<div style="font-family:${kit.bodyFont};font-size:${Math.round(42 * frame.scaleY)}px;font-weight:700;letter-spacing:-0.02em;line-height:1.18;color:${surface.ink};width:${frame.innerW}px;">${esc(subTitle)}</div>`
+      : "") +
+    (spec.body
+      ? `<div style="font-family:${kit.bodyFont};font-size:${bodySize}px;font-weight:400;line-height:1.46;color:${surface.bodyInk};margin-top:18px;width:${Math.min(frame.innerW, 860)}px;">${esc(spec.body)}</div>`
+      : "") +
+    `</div>` +
+    renderFooterBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      left: footL,
+      right: footR,
+      highlightRight: !isSingle,
+      highlightLeft: isSingle,
+      uppercase: !isSingle,
+      borderColorOverride: surface.rule,
+      leftColorOverride: surface.muted,
+      rightColorOverride: surface.ink,
+    }) +
+    `</div>`
+  );
+}
+
+/** 9. 3-Tier Editorial Sandwich: Headline TOP + Edge-to-Edge Panoramic Photo Strip MIDDLE + Takeaway BOTTOM! */
+function compilePhotoBandMiddle(
+  spec: ArchetypeSlideSpec,
+  kit: BrandKitPalette,
+  frame: FrameMetrics,
+  opts: CompileArchetypeOptions,
+): string {
+  const isSingle = opts.slideCount === 1;
+  const counter = counterLabel(opts.slideIndex, opts.slideCount);
+  const footL = spec.footerLeft ?? defaultFooterLeft(opts.brand, isSingle);
+  const footR = spec.footerRight ?? defaultFooterRight(opts.brand, opts.slideIndex, opts.slideCount, isSingle);
+  const hasPhoto = opts.hasPhoto !== false;
+
+  const surface = resolveSurface(kit, spec.ground, "light");
+  const bandH = frame.isStory ? 420 : frame.isSquare ? 310 : 410;
+  const headBase = kit.displayFont === "Anton" ? (frame.isSquare ? 68 : 78) : frame.isSquare ? 50 : 58;
+  const bodySize = Math.round(29 * frame.scaleY);
+
+  return (
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${frame.height}px;background:${surface.bg};overflow:hidden;font-family:${kit.bodyFont};">` +
+    `<div style="display:flex;flex-direction:column;padding:${frame.padTop}px ${frame.padX}px 22px ${frame.padX}px;width:${frame.width}px;">` +
+    renderTopBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      counter,
+      kicker: spec.kicker,
+      showRule: false,
+      counterColor: surface.muted,
+    }) +
+    `<div style="display:flex;flex-direction:column;margin-top:20px;width:${frame.innerW}px;">` +
+    renderHeadlineBlock({
+      kit,
+      heading: spec.heading,
+      accentLine: spec.accentLine,
+      onDark: surface.onDark,
+      baseSize: headBase,
+      scaleY: frame.scaleY,
+      maxWidth: frame.innerW,
+      mainColorOverride: surface.ink,
+      emphasisColorOverride: surface.emphasis,
+      useUnderlineOverride: surface.useUnderlineEmphasis,
+    }) +
+    `</div>` +
+    `</div>` +
+    // Full-bleed panoramic strip bleeding off left and right edges!
+    (hasPhoto
+      ? `<div style="display:flex;width:${frame.width}px;height:${bandH}px;overflow:hidden;border-top:3px solid ${kit.accent};border-bottom:3px solid ${kit.accent};">` +
+        `<img src="${PHOTO_TOKEN}" style="width:${frame.width}px;height:${bandH}px;object-fit:cover;" />` +
+        `</div>`
+      : `<div style="display:flex;width:${frame.width}px;height:4px;background:${kit.accent};"></div>`) +
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;flex:1;padding:28px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;width:${frame.width}px;">` +
+    (spec.body
+      ? `<div style="font-family:${kit.bodyFont};font-size:${bodySize}px;font-weight:400;line-height:1.45;color:${surface.bodyInk};width:${frame.innerW}px;">${esc(spec.body)}</div>`
+      : `<div style="display:flex;width:1px;height:1px;"></div>`) +
+    renderFooterBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      left: footL,
+      right: footR,
+      highlightRight: !isSingle,
+      highlightLeft: isSingle,
+      uppercase: !isSingle,
+      borderColorOverride: surface.rule,
+      leftColorOverride: surface.muted,
+      rightColorOverride: surface.ink,
+    }) +
+    `</div>` +
+    `</div>`
+  );
+}
+
+/** 10. Ultra-Quiet Editorial Pause Slide: borderless minimalist core insight with generous whitespace. */
+function compilePullQuoteMinimal(
+  spec: ArchetypeSlideSpec,
+  kit: BrandKitPalette,
+  frame: FrameMetrics,
+  opts: CompileArchetypeOptions,
+): string {
+  const counter = counterLabel(opts.slideIndex, opts.slideCount);
+  const footL = spec.footerLeft ?? defaultFooterLeft(opts.brand, false);
+  const footR = spec.footerRight ?? defaultFooterRight(opts.brand, opts.slideIndex, opts.slideCount, false);
+
+  const defaultGround = kit.signatureGround ? "signature" : "light";
+  const surface = resolveSurface(kit, spec.ground, defaultGround);
+  const quoteText = spec.body ? `${spec.heading} ${spec.body}` : spec.heading;
+  const statementSize = Math.round(
+    (quoteText.length > 160 ? 38 : quoteText.length > 100 ? 44 : 52) * frame.scaleY,
+  );
+
+  return (
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${frame.height}px;background:${surface.bg};padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;font-family:${kit.bodyFont};">` +
+    renderTopBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      counter,
+      showRule: false,
+      counterColor: surface.muted,
+    }) +
+    `<div style="display:flex;flex-direction:row;align-items:stretch;flex:1;padding:60px 0;width:${frame.innerW}px;">` +
+    `<div style="display:flex;width:6px;background:${kit.accent};margin-right:38px;"></div>` +
+    `<div style="display:flex;flex-direction:column;justify-content:center;width:${frame.innerW - 44}px;">` +
+    (spec.kicker
+      ? `<div style="font-family:${kit.bodyFont};font-size:19px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:${surface.muted};margin-bottom:24px;">${esc(spec.kicker)}</div>`
+      : "") +
+    `<div style="font-family:${kit.bodyFont};font-size:${statementSize}px;font-weight:600;letter-spacing:-0.025em;line-height:1.3;color:${surface.ink};">${esc(spec.heading)}</div>` +
+    (spec.accentLine
+      ? `<div style="font-family:${kit.bodyFont};font-size:${statementSize}px;font-weight:600;letter-spacing:-0.025em;line-height:1.3;color:${surface.emphasis};margin-top:8px;">${esc(spec.accentLine)}</div>`
+      : "") +
+    (spec.body
+      ? `<div style="font-family:${kit.bodyFont};font-size:${Math.round(30 * frame.scaleY)}px;font-weight:400;line-height:1.48;color:${surface.bodyInk};margin-top:28px;">${esc(spec.body)}</div>`
+      : "") +
+    `</div>` +
+    `</div>` +
+    renderFooterBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      left: footL,
+      right: footR,
+      highlightRight: true,
+      borderColorOverride: surface.rule,
+      leftColorOverride: surface.muted,
+      rightColorOverride: surface.ink,
+    }) +
+    `</div>`
+  );
+}
+
+/** 11. True 2-Column Side-by-Side Comparison Grid (Left vs Right!). */
+function compileSideBySideCompare(
+  spec: ArchetypeSlideSpec,
+  kit: BrandKitPalette,
+  frame: FrameMetrics,
+  opts: CompileArchetypeOptions,
+): string {
+  const counter = counterLabel(opts.slideIndex, opts.slideCount);
+  const footL = spec.footerLeft ?? defaultFooterLeft(opts.brand, false);
+  const footR = spec.footerRight ?? defaultFooterRight(opts.brand, opts.slideIndex, opts.slideCount, false);
+
+  const surface = resolveSurface(kit, spec.ground, "light");
+  const pair = (spec.items ?? []).slice(0, 2);
+  const gap = 24;
+  const colW = Math.floor((frame.innerW - gap) / 2);
+  const colPad = 30;
+  const colTextW = colW - colPad * 2;
+  const headBase = kit.displayFont === "Anton" ? (frame.isSquare ? 70 : 82) : frame.isSquare ? 52 : 62;
+
+  const colsHtml = pair
+    .map((item, idx) => {
+      const isRight = idx === 1;
+      const colBg = isRight ? kit.signatureGround ?? kit.darkGround : kit.cardLightBg;
+      const isDarkCol = isRight && !kit.signatureGround;
+      const ink = isRight
+        ? kit.signatureGround
+          ? kit.inkOnSignature
+          : kit.inkOnDark
+        : kit.inkOnLight;
+      const bodyInk = isDarkCol ? rgba(kit.inkOnDark, 0.88) : ink;
+      const topBar = isRight ? kit.accent : kit.inkOnLight;
+      const labelText = item.label || (idx === 0 ? "OPTION 01" : "OPTION 02");
+      const labelColor = isDarkCol ? kit.emphasisOnDark : kit.mutedOnLight;
+
+      return (
+        `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${colW}px;background:${colBg};border:1.5px solid ${isDarkCol ? rgba(kit.accent, 0.35) : rgba(kit.inkOnLight, 0.16)};border-top:7px solid ${topBar};padding:${colPad}px;">` +
+        `<div style="display:flex;flex-direction:column;width:${colTextW}px;">` +
+        `<div style="font-family:${kit.bodyFont};font-size:17px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:${labelColor};margin-bottom:16px;">${esc(labelText)}</div>` +
+        `<div style="font-family:${kit.bodyFont};font-size:${frame.isSquare ? 30 : 33}px;font-weight:700;letter-spacing:-0.02em;line-height:1.18;color:${ink};margin-bottom:18px;">${esc(item.title)}</div>` +
+        `<div style="font-family:${kit.bodyFont};font-size:${frame.isSquare ? 24 : 27}px;font-weight:400;line-height:1.45;color:${bodyInk};">${esc(item.detail)}</div>` +
+        `</div>` +
+        (item.meta
+          ? `<div style="font-family:${kit.bodyFont};font-size:22px;font-weight:700;color:${isDarkCol ? kit.emphasisOnDark : ink};padding-top:18px;margin-top:24px;border-top:1px solid ${rgba(ink, 0.2)};">${esc(item.meta)}</div>`
+          : `<div style="display:flex;width:1px;height:1px;"></div>`) +
+        `</div>`
+      );
+    })
+    .join("");
+
+  return (
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${frame.height}px;background:${surface.bg};padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;font-family:${kit.bodyFont};">` +
+    renderTopBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      counter,
+      kicker: spec.kicker,
+      showRule: true,
+      ruleColor: kit.accent,
+      counterColor: surface.muted,
+    }) +
+    `<div style="display:flex;flex-direction:column;flex:1;justify-content:center;width:${frame.innerW}px;padding:18px 0;">` +
+    renderHeadlineBlock({
+      kit,
+      heading: spec.heading,
+      accentLine: spec.accentLine,
+      onDark: surface.onDark,
+      baseSize: headBase,
+      scaleY: frame.scaleY,
+      maxWidth: frame.innerW,
+      mainColorOverride: surface.ink,
+      emphasisColorOverride: surface.emphasis,
+      useUnderlineOverride: surface.useUnderlineEmphasis,
+    }) +
+    `<div style="display:flex;flex-direction:row;align-items:stretch;gap:${gap}px;margin-top:${frame.isSquare ? 24 : 36}px;width:${frame.innerW}px;">` +
+    colsHtml +
+    `</div>` +
+    `</div>` +
+    renderFooterBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      left: footL,
+      right: footR,
+      highlightRight: true,
+      borderColorOverride: surface.rule,
+      leftColorOverride: surface.muted,
+      rightColorOverride: surface.ink,
+    }) +
+    `</div>`
+  );
+}
+
+/** 12. Clean Numbered Rows (now supports light, dark, AND signature grounds!). */
 function compileNumberedList(
   spec: ArchetypeSlideSpec,
   kit: BrandKitPalette,
   frame: FrameMetrics,
   opts: CompileArchetypeOptions,
 ): string {
-  const onDark = spec.ground === "dark";
-  const bg = onDark ? kit.darkGround : kit.lightGround;
-  const textPrimary = onDark ? kit.inkOnDark : kit.inkOnLight;
-  const textSecondary = onDark ? rgba(kit.inkOnDark, 0.84) : mixHex(kit.inkOnLight, kit.lightGround, 0.16);
-  const numColor = onDark ? kit.emphasisOnDark : kit.accentOnLight;
-  const borderColor = onDark ? kit.ruleOnDark : kit.ruleOnLight;
+  const surface = resolveSurface(kit, spec.ground, "light");
+  const numColor = surface.onDark
+    ? kit.emphasisOnDark
+    : surface.mode === "signature"
+      ? surface.ink
+      : kit.accentOnLight;
 
   const counter = counterLabel(opts.slideIndex, opts.slideCount);
   const footL = spec.footerLeft ?? defaultFooterLeft(opts.brand, false);
@@ -795,11 +1565,11 @@ function compileNumberedList(
     .map((item, idx) => {
       const badge = item.label?.trim() || String(idx + 1).padStart(2, "0");
       return (
-        `<div style="display:flex;flex-direction:row;align-items:flex-start;width:${frame.innerW}px;padding:${rowPadY}px 0;border-top:1.5px solid ${borderColor};">` +
+        `<div style="display:flex;flex-direction:row;align-items:flex-start;width:${frame.innerW}px;padding:${rowPadY}px 0;border-top:1.5px solid ${surface.rule};">` +
         `<div style="font-family:${kit.displayFont};font-size:${compact ? 42 : 48}px;font-weight:${kit.displayWeight};line-height:1;color:${numColor};width:${numW}px;margin-right:26px;padding-top:2px;">${esc(badge)}</div>` +
         `<div style="display:flex;flex-direction:column;width:${textColW}px;">` +
-        `<div style="font-family:${kit.bodyFont};font-size:${termSize}px;font-weight:700;letter-spacing:-0.01em;line-height:1.22;color:${textPrimary};margin-bottom:8px;">${esc(item.title)}</div>` +
-        `<div style="font-family:${kit.bodyFont};font-size:${detailSize}px;font-weight:400;line-height:1.42;color:${textSecondary};">${esc(item.detail)}</div>` +
+        `<div style="font-family:${kit.bodyFont};font-size:${termSize}px;font-weight:700;letter-spacing:-0.01em;line-height:1.22;color:${surface.ink};margin-bottom:8px;">${esc(item.title)}</div>` +
+        `<div style="font-family:${kit.bodyFont};font-size:${detailSize}px;font-weight:400;line-height:1.42;color:${surface.bodyInk};">${esc(item.detail)}</div>` +
         `</div>` +
         `</div>`
       );
@@ -807,25 +1577,29 @@ function compileNumberedList(
     .join("");
 
   return (
-    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${frame.height}px;background:${bg};padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;font-family:${kit.bodyFont};">` +
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${frame.height}px;background:${surface.bg};padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;font-family:${kit.bodyFont};">` +
     renderTopBar({
       frame,
       kit,
-      onDark,
+      onDark: surface.onDark,
       counter,
       kicker: spec.kicker,
       showRule: true,
-      ruleColor: onDark ? kit.ruleOnDark : kit.inkOnLight,
+      ruleColor: surface.onDark ? kit.ruleOnDark : surface.ink,
+      counterColor: surface.muted,
     }) +
     `<div style="display:flex;flex-direction:column;flex:1;justify-content:space-between;padding:${compact ? 24 : 34}px 0 ${compact ? 14 : 22}px 0;width:${frame.innerW}px;">` +
     renderHeadlineBlock({
       kit,
       heading: spec.heading,
       accentLine: spec.accentLine,
-      onDark,
+      onDark: surface.onDark,
       baseSize: headBase,
       scaleY: frame.scaleY,
       maxWidth: frame.innerW,
+      mainColorOverride: surface.ink,
+      emphasisColorOverride: surface.emphasis,
+      useUnderlineOverride: surface.useUnderlineEmphasis,
     }) +
     `<div style="display:flex;flex-direction:column;flex:1;justify-content:space-around;margin-top:${compact ? 16 : 24}px;width:${frame.innerW}px;">` +
     rowsHtml +
@@ -834,15 +1608,19 @@ function compileNumberedList(
     renderFooterBar({
       frame,
       kit,
-      onDark,
+      onDark: surface.onDark,
       left: footL,
       right: footR,
       highlightRight: true,
+      borderColorOverride: surface.rule,
+      leftColorOverride: surface.muted,
+      rightColorOverride: surface.ink,
     }) +
     `</div>`
   );
 }
 
+/** 13. Stacked Contrasting Feature Cards. */
 function compileComparisonCards(
   spec: ArchetypeSlideSpec,
   kit: BrandKitPalette,
@@ -864,11 +1642,8 @@ function compileComparisonCards(
 
   const cardsHtml = cards
     .map((card, idx) => {
-      // Alternate card 1 (crisp white + accent/secondary left rule) and card 2 (signature ground or dark accent card!)
       const isSecond = idx % 2 === 1;
-      const cardBg = isSecond
-        ? kit.signatureGround ?? kit.darkGround
-        : kit.cardLightBg;
+      const cardBg = isSecond ? kit.signatureGround ?? kit.darkGround : kit.cardLightBg;
       const isDarkCard = isSecond && !kit.signatureGround;
       const ink = isSecond
         ? kit.signatureGround
@@ -943,16 +1718,14 @@ function compileComparisonCards(
   );
 }
 
+/** 14. Editorial Deep-Dive + Highlighted Callout Box. */
 function compileDossierCallout(
   spec: ArchetypeSlideSpec,
   kit: BrandKitPalette,
   frame: FrameMetrics,
   opts: CompileArchetypeOptions,
 ): string {
-  const onDark = spec.ground === "dark";
-  const bg = onDark ? kit.darkGround : kit.lightGround;
-  const ink = onDark ? kit.inkOnDark : kit.inkOnLight;
-  const bodyColor = onDark ? rgba(kit.inkOnDark, 0.88) : mixHex(kit.inkOnLight, kit.lightGround, 0.12);
+  const surface = resolveSurface(kit, spec.ground, "light");
   const counter = counterLabel(opts.slideIndex, opts.slideCount);
   const footL = spec.footerLeft ?? defaultFooterLeft(opts.brand, false);
   const footR = spec.footerRight ?? defaultFooterRight(opts.brand, opts.slideIndex, opts.slideCount, false);
@@ -960,18 +1733,22 @@ function compileDossierCallout(
   const headBase = kit.displayFont === "Anton" ? 90 : 70;
   const bodySize = Math.round(31 * frame.scaleY);
 
-  const calloutBg = onDark
-    ? rgba(kit.inkOnDark, 0.06)
-    : kit.signatureGround ?? kit.cardLightBg;
-  const calloutInk = onDark
+  const calloutBg = surface.onDark
+    ? rgba(kit.inkOnDark, 0.07)
+    : surface.mode === "signature"
+      ? kit.cardLightBg
+      : kit.signatureGround ?? kit.cardLightBg;
+  const calloutInk = surface.onDark
     ? kit.inkOnDark
-    : kit.signatureGround
-      ? kit.inkOnSignature
-      : kit.inkOnLight;
-  const calloutTitleColor = onDark ? kit.emphasisOnDark : calloutInk;
+    : surface.mode === "signature"
+      ? kit.inkOnLight
+      : kit.signatureGround
+        ? kit.inkOnSignature
+        : kit.inkOnLight;
+  const calloutTitleColor = surface.onDark ? kit.emphasisOnDark : calloutInk;
 
   const calloutHtml = spec.callout?.body
-    ? `<div style="display:flex;flex-direction:column;gap:10px;width:${frame.innerW}px;background:${calloutBg};border:1.5px solid ${onDark ? rgba(kit.accent, 0.45) : rgba(kit.inkOnLight, 0.16)};border-left:7px solid ${kit.accent};padding:32px 36px;margin-top:34px;">` +
+    ? `<div style="display:flex;flex-direction:column;gap:10px;width:${frame.innerW}px;background:${calloutBg};border:1.5px solid ${surface.onDark ? rgba(kit.accent, 0.45) : rgba(kit.inkOnLight, 0.16)};border-left:7px solid ${kit.accent};padding:32px 36px;margin-top:34px;">` +
       (spec.callout.title
         ? `<div style="font-family:${kit.bodyFont};font-size:28px;font-weight:700;line-height:1.3;color:${calloutTitleColor};">${esc(spec.callout.title)}</div>`
         : "") +
@@ -980,56 +1757,60 @@ function compileDossierCallout(
     : "";
 
   return (
-    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${frame.height}px;background:${bg};padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;font-family:${kit.bodyFont};">` +
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${frame.height}px;background:${surface.bg};padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;font-family:${kit.bodyFont};">` +
     renderTopBar({
       frame,
       kit,
-      onDark,
+      onDark: surface.onDark,
       counter,
       kicker: spec.kicker,
       showRule: true,
-      ruleColor: onDark ? kit.ruleOnDark : kit.accent,
+      ruleColor: surface.onDark ? kit.ruleOnDark : kit.accent,
+      counterColor: surface.muted,
     }) +
     `<div style="display:flex;flex-direction:column;flex:1;justify-content:center;width:${frame.innerW}px;padding:24px 0;">` +
     renderHeadlineBlock({
       kit,
       heading: spec.heading,
       accentLine: spec.accentLine,
-      onDark,
+      onDark: surface.onDark,
       baseSize: headBase,
       scaleY: frame.scaleY,
       maxWidth: frame.innerW,
+      mainColorOverride: surface.ink,
+      emphasisColorOverride: surface.emphasis,
+      useUnderlineOverride: surface.useUnderlineEmphasis,
     }) +
     `<div style="display:flex;width:96px;height:4px;background:${kit.accent};margin-top:28px;margin-bottom:28px;"></div>` +
     (spec.body
-      ? `<div style="font-family:${kit.bodyFont};font-size:${bodySize}px;font-weight:400;line-height:1.48;color:${bodyColor};width:${frame.innerW}px;">${esc(spec.body)}</div>`
+      ? `<div style="font-family:${kit.bodyFont};font-size:${bodySize}px;font-weight:400;line-height:1.48;color:${surface.bodyInk};width:${frame.innerW}px;">${esc(spec.body)}</div>`
       : "") +
     calloutHtml +
     `</div>` +
     renderFooterBar({
       frame,
       kit,
-      onDark,
+      onDark: surface.onDark,
       left: footL,
       right: footR,
       highlightRight: true,
+      borderColorOverride: surface.rule,
+      leftColorOverride: surface.muted,
+      rightColorOverride: surface.ink,
     }) +
     `</div>`
   );
 }
 
+/** 15. Real 5-Star Google Review Spotlight. */
 function compileReviewSpotlight(
   spec: ArchetypeSlideSpec,
   kit: BrandKitPalette,
   frame: FrameMetrics,
   opts: CompileArchetypeOptions,
 ): string {
-  const useSignature = spec.ground === "signature" && Boolean(kit.signatureGround);
-  const onDark = !useSignature && spec.ground !== "light";
-  const bg = useSignature ? kit.signatureGround! : onDark ? kit.darkGround : kit.lightGround;
-  const ink = useSignature ? kit.inkOnSignature : onDark ? kit.inkOnDark : kit.inkOnLight;
-  const muted = useSignature ? rgba(kit.inkOnSignature, 0.72) : onDark ? kit.mutedOnDark : kit.mutedOnLight;
-  const starColor = onDark ? kit.emphasisOnDark : kit.accentOnLight;
+  const surface = resolveSurface(kit, spec.ground, "dark");
+  const starColor = surface.onDark ? kit.emphasisOnDark : kit.accentOnLight;
 
   const counter = counterLabel(opts.slideIndex, opts.slideCount);
   const footL = spec.footerLeft ?? defaultFooterLeft(opts.brand, false);
@@ -1047,39 +1828,42 @@ function compileReviewSpotlight(
   );
 
   return (
-    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${frame.height}px;background:${bg};padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;font-family:${kit.bodyFont};">` +
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${frame.height}px;background:${surface.bg};padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;font-family:${kit.bodyFont};">` +
     renderTopBar({
       frame,
       kit,
-      onDark,
+      onDark: surface.onDark,
       counter,
       kicker: spec.kicker || source,
-      showRule: true,
-      ruleColor: onDark ? kit.ruleOnDark : kit.ruleOnLight,
-      counterColor: onDark ? kit.emphasisOnDark : muted,
+      showRule: false,
+      counterColor: surface.muted,
     }) +
     `<div style="display:flex;flex-direction:column;flex:1;justify-content:center;width:${frame.innerW}px;padding:24px 0;">` +
     `<div style="font-family:${kit.bodyFont};font-size:34px;letter-spacing:0.16em;color:${starColor};margin-bottom:26px;">${stars}</div>` +
     (spec.heading && spec.review?.quote
-      ? `<div style="font-family:${kit.displayFont};font-size:${Math.round((kit.displayFont === "Anton" ? 56 : 44) * frame.scaleY)}px;font-weight:${kit.headlineWeight};line-height:1.06;${kit.displayUpper ? "text-transform:uppercase;" : ""}color:${onDark ? kit.emphasisOnDark : kit.emphasisOnLight};margin-bottom:24px;">${esc(spec.heading)}</div>`
+      ? `<div style="font-family:${kit.displayFont};font-size:${Math.round((kit.displayFont === "Anton" ? 56 : 44) * frame.scaleY)}px;font-weight:${kit.headlineWeight};line-height:1.06;${kit.displayUpper ? "text-transform:uppercase;" : ""}color:${surface.emphasis};margin-bottom:24px;">${esc(spec.heading)}</div>`
       : "") +
-    `<div style="font-family:${kit.bodyFont};font-size:${quoteSize}px;font-weight:500;line-height:1.42;letter-spacing:-0.015em;color:${ink};width:${frame.innerW}px;">&ldquo;${esc(quote)}&rdquo;</div>` +
+    `<div style="font-family:${kit.bodyFont};font-size:${quoteSize}px;font-weight:500;line-height:1.42;letter-spacing:-0.015em;color:${surface.ink};width:${frame.innerW}px;">&ldquo;${esc(quote)}&rdquo;</div>` +
     `<div style="display:flex;width:88px;height:4px;background:${kit.accent};margin-top:34px;margin-bottom:22px;"></div>` +
-    `<div style="font-family:${kit.bodyFont};font-size:28px;font-weight:700;color:${ink};">${esc(reviewer)}</div>` +
-    `<div style="font-family:${kit.bodyFont};font-size:21px;font-weight:500;letter-spacing:0.08em;text-transform:uppercase;color:${muted};margin-top:6px;">${esc(source)}</div>` +
+    `<div style="font-family:${kit.bodyFont};font-size:28px;font-weight:700;color:${surface.ink};">${esc(reviewer)}</div>` +
+    `<div style="font-family:${kit.bodyFont};font-size:21px;font-weight:500;letter-spacing:0.08em;text-transform:uppercase;color:${surface.muted};margin-top:6px;">${esc(source)}</div>` +
     `</div>` +
     renderFooterBar({
       frame,
       kit,
-      onDark,
+      onDark: surface.onDark,
       left: footL,
       right: footR,
       highlightRight: true,
+      borderColorOverride: surface.rule,
+      leftColorOverride: surface.muted,
+      rightColorOverride: surface.ink,
     }) +
     `</div>`
   );
 }
 
+/** 16. Split Myth vs Reality Panels. */
 function compileMythVsFact(
   spec: ArchetypeSlideSpec,
   kit: BrandKitPalette,
@@ -1145,6 +1929,7 @@ function compileMythVsFact(
   );
 }
 
+/** 17. Opening Hours / Schedule Grid. */
 function compileScheduleHours(
   spec: ArchetypeSlideSpec,
   kit: BrandKitPalette,
@@ -1221,6 +2006,9 @@ function compileScheduleHours(
   );
 }
 
+// ─── Closing / CTA Archetypes ────────────────────────────────────────────────
+
+/** 18. Dark ground + bordered landscape photo + headline + CTA box / signature footer band. */
 function compileFramedPhotoCta(
   spec: ArchetypeSlideSpec,
   kit: BrandKitPalette,
@@ -1250,8 +2038,6 @@ function compileFramedPhotoCta(
       `</div>`
     : "";
 
-  // Variant A: Brand has a signature ground (e.g. Optimal Health Sage #c7d2bb) ->
-  // Dark ink upper with framed photo + headline + note, anchored by a signature footer band!
   if (hasSignatureBand) {
     const bandBg = kit.signatureGround!;
     const bandInk = kit.inkOnSignature;
@@ -1304,8 +2090,6 @@ function compileFramedPhotoCta(
     );
   }
 
-  // Variant B: Two-ground high-contrast brand (e.g. Inspire Black + Gold) ->
-  // Dark matte ground, framed photo with accent border, display headline, bordered CTA box, crisp footer!
   const ctaTitle = spec.callout?.title || "";
   const ctaBody = spec.callout?.body || spec.body || "";
 
@@ -1358,6 +2142,149 @@ function compileFramedPhotoCta(
   );
 }
 
+/** 19. Pure Typographic Closing Card on full Signature or Dark ground (NO photo — bold CTA pill!). */
+function compileBoldCtaCard(
+  spec: ArchetypeSlideSpec,
+  kit: BrandKitPalette,
+  frame: FrameMetrics,
+  opts: CompileArchetypeOptions,
+): string {
+  const counter = counterLabel(opts.slideIndex, opts.slideCount);
+  const footL = spec.footerLeft ?? defaultFooterLeft(opts.brand, true);
+  const footR = spec.footerRight ?? defaultFooterRight(opts.brand, opts.slideIndex, opts.slideCount, true);
+
+  const defaultGround = kit.signatureGround ? "signature" : "dark";
+  const surface = resolveSurface(kit, spec.ground, defaultGround);
+  const headBase = kit.displayFont === "Anton" ? 112 : 84;
+  const bodySize = Math.round(31 * frame.scaleY);
+
+  // Contrasting solid action button/pill block
+  const pillBg = surface.onDark ? kit.emphasisOnDark : kit.darkGround;
+  const pillInk = surface.onDark
+    ? contrastRatio(kit.darkGround, pillBg) >= 4.5
+      ? kit.darkGround
+      : "#111111"
+    : kit.inkOnDark;
+  const actionLabel = spec.callout?.title || spec.callout?.body || "Book your session";
+  const actionDetail = spec.callout?.title ? spec.callout?.body : spec.callout?.sub || "";
+
+  return (
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;width:${frame.width}px;height:${frame.height}px;background:${surface.bg};padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;font-family:${kit.bodyFont};">` +
+    renderTopBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      counter,
+      kicker: spec.kicker,
+      showRule: false,
+      counterColor: surface.muted,
+    }) +
+    `<div style="display:flex;flex-direction:column;flex:1;justify-content:center;width:${frame.innerW}px;padding:20px 0;">` +
+    `<div style="display:flex;width:110px;height:5px;background:${kit.accent};margin-bottom:30px;"></div>` +
+    renderHeadlineBlock({
+      kit,
+      heading: spec.heading,
+      accentLine: spec.accentLine,
+      onDark: surface.onDark,
+      baseSize: headBase,
+      scaleY: frame.scaleY,
+      maxWidth: frame.innerW,
+      mainColorOverride: surface.ink,
+      emphasisColorOverride: surface.emphasis,
+      useUnderlineOverride: surface.useUnderlineEmphasis,
+    }) +
+    (spec.body
+      ? `<div style="font-family:${kit.bodyFont};font-size:${bodySize}px;font-weight:400;line-height:1.45;color:${surface.bodyInk};margin-top:26px;width:${Math.min(frame.innerW, 840)}px;">${esc(spec.body)}</div>`
+      : "") +
+    `<div style="display:flex;flex-direction:column;align-items:flex-start;margin-top:38px;gap:16px;width:${frame.innerW}px;">` +
+    `<div style="display:flex;background:${pillBg};padding:22px 36px;">` +
+    `<div style="font-family:${kit.bodyFont};font-size:27px;font-weight:700;letter-spacing:-0.01em;color:${pillInk};">${esc(actionLabel)}</div>` +
+    `</div>` +
+    (actionDetail
+      ? `<div style="font-family:${kit.bodyFont};font-size:26px;font-weight:500;line-height:1.4;color:${surface.ink};">${esc(actionDetail)}</div>`
+      : "") +
+    `</div>` +
+    `</div>` +
+    renderFooterBar({
+      frame,
+      kit,
+      onDark: surface.onDark,
+      left: footL,
+      right: footR,
+      highlightLeft: true,
+      highlightRight: false,
+      uppercase: false,
+      borderColorOverride: surface.rule,
+      leftColorOverride: surface.ink,
+      rightColorOverride: surface.muted,
+    }) +
+    `</div>`
+  );
+}
+
+/** 20. Full-Bleed Photo + Floating Solid Brand-Colour Card over the lower half! */
+function compilePhotoOverlayCta(
+  spec: ArchetypeSlideSpec,
+  kit: BrandKitPalette,
+  frame: FrameMetrics,
+  opts: CompileArchetypeOptions,
+): string {
+  const isSingle = opts.slideCount === 1;
+  const isClosing = opts.slideIndex === opts.slideCount - 1;
+  const counter = counterLabel(opts.slideIndex, opts.slideCount);
+  const footL = spec.footerLeft ?? defaultFooterLeft(opts.brand, isClosing || isSingle);
+  const footR = spec.footerRight ?? defaultFooterRight(opts.brand, opts.slideIndex, opts.slideCount, isClosing || isSingle);
+  const hasPhoto = opts.hasPhoto !== false;
+  const [sr, sg, sb] = kit.scrimRgb;
+
+  const cardSurface = resolveSurface(kit, spec.ground, kit.signatureGround ? "signature" : "light");
+  const cardPadX = 44;
+  const cardPadY = frame.isSquare ? 32 : 40;
+  const cardInnerW = frame.innerW - cardPadX * 2;
+  const headBase = kit.displayFont === "Anton" ? (frame.isSquare ? 68 : 78) : frame.isSquare ? 48 : 56;
+  const bodySize = Math.round(27 * frame.scaleY);
+
+  return (
+    `<div style="display:flex;position:relative;width:${frame.width}px;height:${frame.height}px;background:${kit.darkGround};overflow:hidden;font-family:${kit.bodyFont};">` +
+    (hasPhoto
+      ? `<img src="${PHOTO_TOKEN}" style="position:absolute;top:0;left:0;width:${frame.width}px;height:${frame.height}px;object-fit:cover;" />`
+      : "") +
+    `<div style="display:flex;position:absolute;top:0;left:0;width:${frame.width}px;height:${frame.height}px;background:linear-gradient(180deg, rgba(${sr},${sg},${sb},0.65) 0%, rgba(${sr},${sg},${sb},0.12) 38%, rgba(${sr},${sg},${sb},0.42) 100%);"></div>` +
+    `<div style="display:flex;flex-direction:column;justify-content:space-between;position:relative;width:${frame.width}px;height:${frame.height}px;padding:${frame.padTop}px ${frame.padX}px ${frame.padBottom}px ${frame.padX}px;">` +
+    renderTopBar({ frame, kit, onDark: true, counter, showRule: false, counterColor: kit.inkOnDark }) +
+    // Floating solid brand card anchored near the bottom
+    `<div style="display:flex;flex-direction:column;width:${frame.innerW}px;background:${cardSurface.bg};border-top:6px solid ${kit.accent};padding:${cardPadY}px ${cardPadX}px;">` +
+    (spec.kicker
+      ? `<div style="font-family:${kit.bodyFont};font-size:18px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:${cardSurface.muted};margin-bottom:12px;">${esc(spec.kicker)}</div>`
+      : "") +
+    renderHeadlineBlock({
+      kit,
+      heading: spec.heading,
+      accentLine: spec.accentLine,
+      onDark: cardSurface.onDark,
+      baseSize: headBase,
+      scaleY: frame.scaleY,
+      maxWidth: cardInnerW,
+      mainColorOverride: cardSurface.ink,
+      emphasisColorOverride: cardSurface.emphasis,
+      useUnderlineOverride: cardSurface.useUnderlineEmphasis,
+    }) +
+    (spec.body
+      ? `<div style="font-family:${kit.bodyFont};font-size:${bodySize}px;font-weight:400;line-height:1.44;color:${cardSurface.bodyInk};margin-top:16px;width:${cardInnerW}px;">${esc(spec.body)}</div>`
+      : "") +
+    (spec.callout?.body
+      ? `<div style="font-family:${kit.bodyFont};font-size:${bodySize}px;font-weight:600;line-height:1.4;color:${cardSurface.ink};margin-top:16px;width:${cardInnerW}px;">${esc(spec.callout.title ? `${spec.callout.title} ${spec.callout.body}` : spec.callout.body)}</div>`
+      : "") +
+    `<div style="display:flex;flex-direction:row;justify-content:space-between;align-items:center;width:${cardInnerW}px;margin-top:24px;padding-top:18px;border-top:1.5px solid ${cardSurface.rule};">` +
+    `<div style="font-family:${kit.bodyFont};font-size:20px;font-weight:700;color:${cardSurface.ink};">${esc(footL)}</div>` +
+    `<div style="font-family:${kit.bodyFont};font-size:20px;font-weight:500;color:${cardSurface.muted};">${esc(footR)}</div>` +
+    `</div>` +
+    `</div>` +
+    `</div>` +
+    `</div>`
+  );
+}
+
 // ─── Public Compiler Entrypoint ──────────────────────────────────────────────
 
 export function compileArchetypeSlide(
@@ -1372,6 +2299,24 @@ export function compileArchetypeSlide(
       return compilePhotoPoster(spec, kit, frame, opts, false);
     case "single-poster":
       return compilePhotoPoster(spec, kit, frame, opts, true);
+    case "split-hero-cover":
+      return compileSplitHeroCover(spec, kit, frame, opts);
+    case "top-headline-photo-cover":
+      return compileTopHeadlinePhotoCover(spec, kit, frame, opts);
+    case "inset-photo-editorial":
+      return compileInsetPhotoEditorial(spec, kit, frame, opts);
+    case "photo-side-split":
+      return compilePhotoSideSplit(spec, kit, frame, opts);
+    case "editorial-statement-cover":
+      return compileEditorialStatementCover(spec, kit, frame, opts);
+    case "big-stat-callout":
+      return compileBigStatCallout(spec, kit, frame, opts);
+    case "photo-band-middle":
+      return compilePhotoBandMiddle(spec, kit, frame, opts);
+    case "pull-quote-minimal":
+      return compilePullQuoteMinimal(spec, kit, frame, opts);
+    case "side-by-side-compare":
+      return compileSideBySideCompare(spec, kit, frame, opts);
     case "numbered-list":
       return compileNumberedList(spec, kit, frame, opts);
     case "comparison-cards":
@@ -1386,31 +2331,47 @@ export function compileArchetypeSlide(
       return compileScheduleHours(spec, kit, frame, opts);
     case "framed-photo-cta":
       return compileFramedPhotoCta(spec, kit, frame, opts);
+    case "bold-cta-card":
+      return compileBoldCtaCard(spec, kit, frame, opts);
+    case "photo-overlay-cta":
+      return compilePhotoOverlayCta(spec, kit, frame, opts);
     default:
       return compileDossierCallout(spec, kit, frame, opts);
   }
 }
 
 /**
- * Concise menu of archetypes for the AI creative director prompt.
+ * Concise menu of all 20 distinct archetypes for the AI creative director prompt.
  */
 export function describeArchetypesForPrompt(hasPhotography: boolean): string {
+  const photoTag = hasPhotography ? "[USES REAL PHOTO]" : "[DARK/BRAND GROUND]";
   return [
-    "SLIDE ARCHETYPES (pick the best visual archetype for each slide — NEVER repeat the same archetype back-to-back):",
-    hasPhotography
-      ? '1. "photo-poster-cover" [USES REAL PHOTO]: Full-bleed dark-scrimmed photo cover with accent bar, bold display heading + accentLine, crisp 1-2 sentence body lead, and swipe footer. Best for Slide 1 of carousels.'
-      : '1. "photo-poster-cover" [DARK COVER]: Bold dark cover with accent bar, display heading + accentLine, crisp lead, and swipe footer.',
-    '2. "numbered-list" [NO PHOTO]: Clean light (or dark) editorial slide with bold heading + accentLine and 3 (or 4 max) numbered rows in `items` (`title` + concise 1-sentence `detail`). Best for steps, reasons, or coaching principles.',
-    '3. "comparison-cards" [NO PHOTO]: Light ground with bold heading + accentLine and 2 (max 3) stacked high-contrast cards in `items` (`title`, optional `meta` like "60 min · €80", and crisp 1-2 sentence `detail`). Best for comparing 2 therapies, classes, or options.',
-    '4. "dossier-callout" [NO PHOTO]: Light or dark editorial slide with bold heading + accentLine, short explanatory `body`, and a bordered `callout` box (`title` + `body`). Best for explaining one mechanism or key takeaway cleanly.',
-    '5. "review-spotlight" [NO PHOTO]: High-contrast dark or signature-ground 5-star review card using `review` (`quote`, `reviewer`, `source`, `rating`). ONLY use with a REAL Google review from the live business context — NEVER invent a review.',
-    '6. "myth-vs-fact" [NO PHOTO]: Clean split panel contrasting a common misconception (`mythFact.myth`) against plain-spoken truth (`mythFact.fact`).',
-    '7. "schedule-hours" [NO PHOTO]: Clean timetable / opening-hours card with 3 to 6 `items` (`title` = day/date, `meta` = hours or "Closed") and a signature footer band (`callout.body`). Best for holiday hours, bank holidays, or timetable announcements.',
-    hasPhotography
-      ? '8. "framed-photo-cta" [USES REAL PHOTO]: Dark ground with a framed landscape real photo, bold closing heading + accentLine, clear `callout` (`title` + `body` CTA/details), and branded contact footer. Best for the final slide of a carousel.'
-      : '8. "framed-photo-cta" [DARK CLOSING CTA]: Dark closing card with bold heading + accentLine, clear `callout` CTA, and branded contact footer.',
-    hasPhotography
-      ? '9. "single-poster" [USES REAL PHOTO]: Standalone 1-slide graphic with full-bleed photo, crisp heading + accentLine, short `body`, optional `callout`, and contact footer. Best for single-image posts.'
-      : '9. "single-poster" [STANDALONE POST]: Standalone 1-slide dark poster with crisp heading + accentLine, short `body`, optional `callout`, and contact footer.',
+    "SLIDE ARCHETYPES (20 structurally distinct visual layouts — NEVER repeat the same archetype back-to-back, and vary grounds across dark / light / signature):",
+    "",
+    "COVER & SINGLE-POST HEROES:",
+    `1. "photo-poster-cover" ${photoTag}: Full-bleed dark-scrimmed photo hero with big display heading + accentLine anchored low, crisp body lead, and swipe footer.`,
+    `2. "split-hero-cover" ${photoTag}: Clean 50/50 horizontal split — bright un-scrimmed landscape photo on TOP, solid signature/light brand color panel on BOTTOM with heading + accentLine + body.`,
+    `3. "top-headline-photo-cover" ${photoTag}: Inverted split — crisp solid brand panel on TOP with big heading + body, bright edge-to-edge photo filling the BOTTOM half.`,
+    `4. "inset-photo-editorial" ${photoTag}: Luxury magazine page — warm paper/signature ground with a generous framed photo in the middle and bold editorial headline + body beneath.`,
+    `5. "photo-side-split" ${photoTag}: Asymmetric vertical 46/54 side-by-side split — full-height photo on one side (set "photoSide": "left" or "right"), solid dark/signature panel on the other with stacked display headline + body.`,
+    '6. "editorial-statement-cover" [NO PHOTO]: Pure typographic pattern-interrupt poster on signature, dark, or light ground — massive oversized display typography with bold accent bar and clean lead.',
+    `7. "single-poster" ${photoTag}: Standalone 1-slide full-bleed photo poster with optional bordered callout box and contact footer.`,
+    "",
+    "INTERIOR / CONTENT SLIDES:",
+    '8. "big-stat-callout" [NO PHOTO]: Giant 180-210px metric/number hero! Set "stat" (e.g. "8 MAX", "12 MIN", "60 SEC", "€50"), "statLabel" (short caps label), "heading" (short takeaway), and concise "body". Massive visual contrast in any carousel.',
+    `9. "photo-band-middle" ${photoTag}: 3-tier editorial sandwich — crisp heading on TOP, full-bleed panoramic 1080px photo slicing edge-to-edge across the MIDDLE, concise body takeaway on BOTTOM.`,
+    '10. "pull-quote-minimal" [NO PHOTO]: Ultra-quiet minimalist pause slide on signature/light/dark ground — vertical accent bar beside ONE memorable large sentence ("heading" + optional "accentLine"/"body"). Zero boxes or clutter.',
+    '11. "side-by-side-compare" [NO PHOTO]: True 2-column LEFT vs RIGHT comparison cards using 2 entries in "items" ("label", "title", "detail", optional "meta"). Great for A vs B, Before vs After, or two options.',
+    '12. "numbered-list" [NO PHOTO]: Clean light, dark, or signature ground with heading + accentLine and 3 (max 4) numbered rows in "items" ("title" + crisp 1-sentence "detail").',
+    '13. "comparison-cards" [NO PHOTO]: Light ground with 2 (max 3) stacked contrasting horizontal cards in "items" ("title", optional "meta" like "60 min · €80", and concise "detail").',
+    '14. "dossier-callout" [NO PHOTO]: Editorial deep-dive on light, dark, or signature ground with heading, accent rule, body, and bordered "callout" box ("title" + "body").',
+    '15. "myth-vs-fact" [NO PHOTO]: Contrasting split panel opposing a common misconception ("mythFact.myth") with plain-spoken truth ("mythFact.fact").',
+    '16. "review-spotlight" [NO PHOTO]: 5-star review card using "review" ("quote", "reviewer", "source", "rating"). ONLY use with a REAL Google review from the live business snapshot.',
+    '17. "schedule-hours" [NO PHOTO]: Clean timetable / opening-hours grid with 3 to 6 "items" ("title" = day/date, "meta" = hours or "Closed") and signature footer band.',
+    "",
+    "CLOSING / CTA SLIDES:",
+    `18. "framed-photo-cta" ${photoTag}: Dark ground with framed landscape photo, closing heading + accentLine, bordered CTA box / signature footer band.`,
+    '19. "bold-cta-card" [NO PHOTO]: Pure typographic closing poster on signature or dark ground — huge CTA heading, high-contrast solid action button ("callout.title") + detail ("callout.body"), and contact footer.',
+    `20. "photo-overlay-cta" ${photoTag}: Full-bleed moody photo with a crisp solid brand-colored floating card over the lower half carrying the closing heading, CTA, and contact line.`,
   ].join("\n");
 }

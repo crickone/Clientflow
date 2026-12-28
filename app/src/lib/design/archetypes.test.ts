@@ -52,6 +52,95 @@ const SAMPLE_SPECS: ArchetypeSlideSpec[] = [
     body: "Late nights, heavy meals, and days on the sofa leave most people feeling foggy and stiff. Two calm ways to reset before New Year.",
   },
   {
+    archetype: "split-hero-cover",
+    kicker: "Small Group Coaching",
+    heading: "Train with a coach,",
+    accentLine: "not a swipe card.",
+    body: "Every session is capped at 8 people so your form, pace, and progress are actually looked after.",
+  },
+  {
+    archetype: "top-headline-photo-cover",
+    kicker: "Recovery · Clonmel",
+    heading: "Twelve quiet minutes",
+    accentLine: "for stiff muscles.",
+    body: "Full-body red and near-infrared light with zero UV and zero downtime afterwards.",
+  },
+  {
+    archetype: "inset-photo-editorial",
+    kicker: "Inside the Clinic",
+    heading: "Quiet recovery,",
+    accentLine: "built for real life.",
+    body: "Walk in after work, sit back for an hour, and head straight back into your evening.",
+  },
+  {
+    archetype: "photo-side-split",
+    photoSide: "right",
+    kicker: "Strength Basics",
+    heading: "Start where",
+    accentLine: "you are today.",
+    body: "You don't need to be fit before joining. We scale every single lift to your starting level.",
+  },
+  {
+    archetype: "editorial-statement-cover",
+    kicker: "Training Truth",
+    heading: "Consistency beats",
+    accentLine: "January intensity.",
+    body: "Three coached sessions a week for 12 months beats an all-out January sprint that stops by February.",
+  },
+  {
+    archetype: "single-poster",
+    kicker: "Inspire · Clonmel",
+    heading: "January spots",
+    accentLine: "are filling fast.",
+    body: "Small-group coaching capped at 8 people, InBody scans, and realistic nutrition support under one roof.",
+    callout: {
+      title: "Book a free intro chat",
+      body: "Tap the link in bio or call 086 242 2388.",
+    },
+  },
+  {
+    archetype: "big-stat-callout",
+    kicker: "Small Group Standard",
+    stat: "8 MAX",
+    statLabel: "People per coached class",
+    heading: "Never lost at the back of a crowded room.",
+    body: "Your coach knows your name, checks every lift, and adjusts weights to match where you are starting.",
+  },
+  {
+    archetype: "photo-band-middle",
+    kicker: "Inside the Session",
+    heading: "What 60 minutes here",
+    accentLine: "actually feels like.",
+    body: "You stay fully clothed in a calm pressurised chamber while reading, resting, or listening to a podcast.",
+  },
+  {
+    archetype: "pull-quote-minimal",
+    kicker: "Why It Works",
+    heading: "Recovery isn't a luxury for pro athletes.",
+    accentLine: "It's what keeps everyday energy steady.",
+    body: "Regular short sessions add up far better than waiting until you're burnt out.",
+  },
+  {
+    archetype: "side-by-side-compare",
+    kicker: "Pick Your Fit",
+    heading: "Two calm options,",
+    accentLine: "one clear choice.",
+    items: [
+      {
+        label: "DEEP REST",
+        title: "Hyperbaric Oxygen",
+        detail: "Sit fully clothed in our chamber for a full hour of quiet oxygen-rich recovery.",
+        meta: "60 min · €80",
+      },
+      {
+        label: "QUICK RESET",
+        title: "Red Light Bed",
+        detail: "Gentle full-body warmth with five wavelengths of red and near-infrared light.",
+        meta: "12 min · €50",
+      },
+    ],
+  },
+  {
     archetype: "numbered-list",
     kicker: "How we do it differently",
     heading: "Three things that",
@@ -147,14 +236,24 @@ const SAMPLE_SPECS: ArchetypeSlideSpec[] = [
     },
   },
   {
-    archetype: "single-poster",
-    kicker: "Inspire · Clonmel",
-    heading: "January spots",
-    accentLine: "are filling fast.",
-    body: "Small-group coaching capped at 8 people, InBody scans, and realistic nutrition support under one roof.",
+    archetype: "bold-cta-card",
+    kicker: "Ready When You Are",
+    heading: "Book your first",
+    accentLine: "coached session.",
+    body: "No pressure and no guesswork. Come in, meet the team, and see how small-group training feels.",
     callout: {
-      title: "Book a free intro chat",
-      body: "Tap the link in bio or call 086 242 2388.",
+      title: "Tap link in bio or call 086 242 2388",
+      body: "Free parking right outside in Ard Gaoithe Business Park.",
+    },
+  },
+  {
+    archetype: "photo-overlay-cta",
+    kicker: "Start This Week",
+    heading: "Quiet hour.",
+    accentLine: "Clear head.",
+    body: "Book a 5-session recovery block online or drop us a message if you aren't sure which therapy suits you best.",
+    callout: {
+      body: "Call 083 867 2844 or book via link in bio.",
     },
   },
 ];
@@ -224,7 +323,7 @@ async function main() {
     .toFile(logoPath);
 
   const reserve45 = await logoBox(logoPath, 1080, 1350);
-  check("all 9 archetypes covered in SAMPLE_SPECS", SAMPLE_SPECS.length === SLIDE_ARCHETYPE_IDS.length);
+  check("all 20 archetypes covered in SAMPLE_SPECS", SAMPLE_SPECS.length === SLIDE_ARCHETYPE_IDS.length);
 
   for (const [label, sys, brand] of [
     ["Inspire", INSPIRE_DESIGN_SYSTEM, INSPIRE_BRAND],
@@ -262,9 +361,18 @@ async function main() {
     }
   }
 
-  // Spot check 1:1 square canvas too on cover, list, cards, and framed CTA
+  // Spot check 1:1 square canvas across varied new layouts too
   const reserve11 = await logoBox(logoPath, 1080, 1080);
-  for (const spec of [SAMPLE_SPECS[0], SAMPLE_SPECS[1], SAMPLE_SPECS[2], SAMPLE_SPECS[7]]) {
+  for (const spec of [
+    SAMPLE_SPECS[1], // split-hero-cover
+    SAMPLE_SPECS[2], // top-headline-photo-cover
+    SAMPLE_SPECS[4], // photo-side-split
+    SAMPLE_SPECS[7], // big-stat-callout
+    SAMPLE_SPECS[8], // photo-band-middle
+    SAMPLE_SPECS[10], // side-by-side-compare
+    SAMPLE_SPECS[18], // bold-cta-card
+    SAMPLE_SPECS[19], // photo-overlay-cta
+  ]) {
     const html = compileArchetypeSlide(spec, {
       system: OPTIMAL_HEALTH_DESIGN_SYSTEM,
       slideIndex: 0,

@@ -28,6 +28,9 @@ export interface VisionQaPatch {
   heading?: string;
   accentLine?: string;
   body?: string;
+  stat?: string;
+  statLabel?: string;
+  photoSide?: "left" | "right";
   items?: ArchetypeListItem[];
   callout?: ArchetypeCallout;
   photoAssetId?: number | null;
@@ -161,9 +164,19 @@ export function normalizeSlideSpec(
   const accentLine = cleanStr(raw.accentLine, 90);
   const kicker = cleanStr(raw.kicker, 48);
   const body = cleanStr(raw.body, 280);
+  const stat = cleanStr(raw.stat, 18);
+  const statLabel = cleanStr(raw.statLabel, 48);
+  const photoSide =
+    raw.photoSide === "left" || raw.photoSide === "right" ? raw.photoSide : undefined;
 
   const maxItems =
-    archetype === "schedule-hours" ? 6 : archetype === "comparison-cards" ? 3 : 4;
+    archetype === "schedule-hours"
+      ? 6
+      : archetype === "side-by-side-compare"
+        ? 2
+        : archetype === "comparison-cards"
+          ? 3
+          : 4;
   const items = normalizeItems(raw.items, maxItems);
   const callout = normalizeCallout(raw.callout);
   const mythFact = normalizeMythFact(raw.mythFact);
@@ -192,6 +205,9 @@ export function normalizeSlideSpec(
     heading,
     ...(accentLine ? { accentLine } : {}),
     ...(body ? { body } : {}),
+    ...(stat ? { stat } : {}),
+    ...(statLabel ? { statLabel } : {}),
+    ...(photoSide ? { photoSide } : {}),
     ...(items ? { items } : {}),
     ...(callout ? { callout } : {}),
     ...(mythFact ? { mythFact } : {}),
@@ -286,6 +302,15 @@ export function extractVisionQaReport(raw: string, slideCount: number): VisionQa
     if ("body" in o) {
       patch.body = cleanStr(o.body, 280) ?? "";
     }
+    if ("stat" in o) {
+      patch.stat = cleanStr(o.stat, 18) ?? "";
+    }
+    if ("statLabel" in o) {
+      patch.statLabel = cleanStr(o.statLabel, 48) ?? "";
+    }
+    if (o.photoSide === "left" || o.photoSide === "right") {
+      patch.photoSide = o.photoSide;
+    }
     if (Array.isArray(o.items)) {
       const items = normalizeItems(o.items, 6);
       if (items) patch.items = items;
@@ -329,6 +354,9 @@ export function applyVisionQaPatch(
     ...(patch.heading ? { heading: patch.heading } : {}),
     ...(patch.accentLine !== undefined ? { accentLine: patch.accentLine || undefined } : {}),
     ...(patch.body !== undefined ? { body: patch.body || undefined } : {}),
+    ...(patch.stat !== undefined ? { stat: patch.stat || undefined } : {}),
+    ...(patch.statLabel !== undefined ? { statLabel: patch.statLabel || undefined } : {}),
+    ...(patch.photoSide ? { photoSide: patch.photoSide } : {}),
     ...(patch.items ? { items: patch.items } : {}),
     ...(patch.callout ? { callout: patch.callout } : {}),
     ...(patch.photoAssetId !== undefined ? { photoAssetId: patch.photoAssetId } : {}),
