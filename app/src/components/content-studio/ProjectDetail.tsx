@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Loader2,
@@ -14,6 +14,10 @@ import {
 import { Button } from "@/components/ui/Button";
 import type { VideoAsset, VideoProject } from "@/lib/db/schema";
 import { parseVideoEditConfig } from "@/lib/video/styleModel";
+import {
+  elapsedLabel,
+  readVideoGenerationStage,
+} from "@/lib/content-studio/generationProgress";
 import type { BusinessProfileSummary } from "@/components/content-studio/editor/types";
 
 interface PlanInsert {
@@ -305,6 +309,12 @@ export function ProjectDetail({
     });
   })();
 
+  const isActiveBuild =
+    project.status === "queued" ||
+    project.status === "planning" ||
+    project.status === "transcribing" ||
+    project.status === "rendering";
+
   // Transcript ready → the NLE takes over (the router.refresh above re-routes
   // this URL to VideoEditor). Show a brief hand-off state instead of the legacy
   // post-transcript sections while that navigation resolves.
@@ -324,7 +334,7 @@ export function ProjectDetail({
         }}
       >
         <Loader2 size={22} className="spin" style={{ color: "var(--text-secondary)" }} />
-        <div style={{ fontSize: 15, fontWeight: 600 }}>Transcription complete</div>
+        <div style={{ fontSize: 15, fontWeight: 600 }}>Video assembled</div>
         <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
           Opening your editor…
         </div>
@@ -334,136 +344,142 @@ export function ProjectDetail({
 
   return (
     <div style={{ display: "grid", gap: 20 }}>
-      <div
-        style={{
-          background: "var(--bg)",
-          border: "1px solid var(--hairline)",
-          borderRadius: "var(--radius)",
-          padding: 20,
-          boxShadow: "var(--shadow-1)",
-        }}
-      >
+      {isActiveBuild ? (
+        <WritingVideo
+          aspectRatio={project.aspectRatio}
+          stage={project.generationStage}
+          status={project.status}
+        />
+      ) : (
         <div
           style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 8,
-            gap: 12,
-            flexWrap: "wrap",
+            background: "var(--bg)",
+            border: "1px solid var(--hairline)",
+            borderRadius: "var(--radius)",
+            padding: 20,
+            boxShadow: "var(--shadow-1)",
           }}
         >
-          <div>
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 500,
-                letterSpacing: "0.12em",
-                textTransform: "uppercase",
-                color: status.tone,
-              }}
-            >
-              {status.label}
-            </span>
-          </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {project.status !== "transcribing" &&
-              project.status !== "planning" &&
-              project.status !== "rendering" && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 8,
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 500,
+                  letterSpacing: "0.12em",
+                  textTransform: "uppercase",
+                  color: status.tone,
+                }}
+              >
+                {status.label}
+              </span>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Button
+                onClick={retryTranscribe}
+                disabled={busy}
+                variant="outline"
+                title="Re-run Whisper transcription on the main clip"
+              >
+                <RefreshCw size={14} />
+                {busy
+                  ? "Working…"
+                  : project.transcriptJson
+                    ? "Re-transcribe"
+                    : "Retry transcribe"}
+              </Button>
+              {canRender && (
                 <Button
-                  onClick={retryTranscribe}
+                  onClick={startPlan}
                   disabled={busy}
-                  variant="outline"
-                  title="Re-run Whisper transcription on the main clip"
+                  variant={hasPlan ? "outline" : undefined}
                 >
-                  <RefreshCw size={14} />
+                  <Sparkles size={14} />
                   {busy
-                    ? "Working…"
-                    : project.transcriptJson
-                      ? "Re-transcribe"
-                      : "Retry transcribe"}
+                    ? "Starting…"
+                    : hasPlan
+                      ? "Re-plan"
+                      : "Generate plan"}
                 </Button>
               )}
-            {canRender && (
-              <Button
-                onClick={startPlan}
-                disabled={busy}
-                variant={hasPlan ? "outline" : undefined}
-              >
-                <Sparkles size={14} />
-                {busy
-                  ? "Starting…"
-                  : hasPlan
-                    ? "Re-plan"
-                    : "Generate plan"}
-              </Button>
-            )}
-            {canRender && hasPlan && !planEdited && (
-              <Button onClick={() => startRender(true)} loading={busy}>
-                <RefreshCw size={14} />
-                {project.status === "rendered" ? "Re-render" : "Render"}
-              </Button>
-            )}
+              {canRender && hasPlan && !planEdited && (
+                <Button onClick={() => startRender(true)} loading={busy}>
+                  <RefreshCw size={14} />
+                  {project.status === "rendered" ? "Re-render" : "Render"}
+                </Button>
+              )}
+            </div>
           </div>
+          <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
+            {status.hint}
+          </div>
+          {project.error && (
+            <div
+              style={{
+                marginTop: 12,
+                padding: "10px 12px",
+                borderRadius: "var(--radius)",
+                background: "rgba(220,38,38,0.06)",
+                border: "1px solid rgba(220,38,38,0.25)",
+                color: "#b91c1c",
+                fontSize: 13,
+                display: "flex",
+                gap: 8,
+              }}
+            >
+              <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>{project.error}</span>
+            </div>
+          )}
+          {editError && (
+            <div
+              style={{
+                marginTop: 12,
+                padding: "10px 12px",
+                borderRadius: "var(--radius)",
+                background: "rgba(220,38,38,0.06)",
+                border: "1px solid rgba(220,38,38,0.25)",
+                color: "#b91c1c",
+                fontSize: 13,
+              }}
+            >
+              {editError}
+            </div>
+          )}
         </div>
-        <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-          {status.hint}
-        </div>
-        {project.error && (
-          <div
-            style={{
-              marginTop: 12,
-              padding: "10px 12px",
-              borderRadius: "var(--radius)",
-              background: "rgba(220,38,38,0.06)",
-              border: "1px solid rgba(220,38,38,0.25)",
-              color: "#b91c1c",
-              fontSize: 13,
-              display: "flex",
-              gap: 8,
-            }}
-          >
-            <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
-            <span>{project.error}</span>
-          </div>
-        )}
-        {editError && (
-          <div
-            style={{
-              marginTop: 12,
-              padding: "10px 12px",
-              borderRadius: "var(--radius)",
-              background: "rgba(220,38,38,0.06)",
-              border: "1px solid rgba(220,38,38,0.25)",
-              color: "#b91c1c",
-              fontSize: 13,
-            }}
-          >
-            {editError}
-          </div>
-        )}
-      </div>
+      )}
 
-      <Section title="First cut">
-        <div style={{ display: "grid", gap: 10 }}>
-          <ToggleRow
-            icon={<Scissors size={14} />}
-            label="Auto-trim silences"
-            hint="Cuts long pauses down to a natural ~0.2s in the first cut, before you open the editor. You can still fine-tune every clip afterwards."
-            checked={!!project.autoTrimSilence}
-            onChange={toggleTrim}
-            disabled={busy}
-          />
-          <ToggleRow
-            icon={<Sparkles size={14} />}
-            label="AI Story Cut (hook-first + remove mistakes)"
-            hint="Lets the AI director open on your strongest line and cut retakes or rambling filler to fit your target length."
-            checked={Boolean(editConfig.autoStoryCut)}
-            onChange={toggleAutoStoryCut}
-            disabled={busy}
-          />
-        </div>
-      </Section>
+      {(!isActiveBuild || assets.length > 0) && (
+        <Section title="First cut">
+          <div style={{ display: "grid", gap: 10 }}>
+            <ToggleRow
+              icon={<Scissors size={14} />}
+              label="Auto-trim silences"
+              hint="Cuts long pauses down to a natural ~0.2s in the first cut, before you open the editor. You can still fine-tune every clip afterwards."
+              checked={!!project.autoTrimSilence}
+              onChange={toggleTrim}
+              disabled={busy}
+            />
+            <ToggleRow
+              icon={<Sparkles size={14} />}
+              label="AI Story Cut (hook-first + remove mistakes)"
+              hint="Lets the AI director open on your strongest line and cut retakes or rambling filler to fit your target length."
+              checked={Boolean(editConfig.autoStoryCut)}
+              onChange={toggleAutoStoryCut}
+              disabled={busy}
+            />
+          </div>
+        </Section>
+      )}
 
       {project.status === "rendered" && project.outputFilename && (
         <Section title="Output">
@@ -505,75 +521,287 @@ export function ProjectDetail({
         </Section>
       )}
 
-      <Section title="Assets">
-        <div style={{ display: "grid", gap: 8 }}>
-          {assets.map((a) => (
-            <div
-              key={a.id}
-              style={{
-                display: "flex",
-                gap: 12,
-                padding: "10px 14px",
-                borderRadius: "var(--radius)",
-                border: "1px solid var(--hairline)",
-                background: "var(--surface-1)",
-                fontSize: 13,
-              }}
-            >
-              <span
+      {assets.length > 0 && (
+        <Section title="Assets">
+          <div style={{ display: "grid", gap: 8 }}>
+            {assets.map((a) => (
+              <div
+                key={a.id}
                 style={{
-                  fontSize: 10,
-                  fontWeight: 500,
-                  letterSpacing: "0.12em",
-                  textTransform: "uppercase",
-                  color:
-                    a.kind === "main"
-                      ? "var(--text-primary)"
-                      : "var(--text-tertiary)",
-                  alignSelf: "center",
-                  width: 56,
-                }}
-              >
-                {a.kind}
-              </span>
-              <span style={{ color: "var(--text-primary)", flex: 1 }}>
-                {a.originalName}
-              </span>
-              <span style={{ color: "var(--text-tertiary)" }}>
-                {a.durationSeconds
-                  ? `${a.durationSeconds.toFixed(1)}s`
-                  : "—"}{" "}
-                · {(a.sizeBytes / (1024 * 1024)).toFixed(1)} MB
-                {a.width && a.height ? ` · ${a.width}×${a.height}` : ""}
-              </span>
-              <button
-                type="button"
-                onClick={() => rotateAsset(a.id, a.rotation ?? 0)}
-                title="Rotate this clip 90° clockwise (applied at next render)"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 4,
-                  background: "var(--bg)",
-                  border: "1px solid var(--hairline)",
+                  display: "flex",
+                  gap: 12,
+                  padding: "10px 14px",
                   borderRadius: "var(--radius)",
-                  padding: "4px 10px",
-                  fontSize: 12,
-                  color:
-                    (a.rotation ?? 0) === 0
-                      ? "var(--text-secondary)"
-                      : "var(--text-primary)",
-                  cursor: "pointer",
-                  fontFamily: "inherit",
+                  border: "1px solid var(--hairline)",
+                  background: "var(--surface-1)",
+                  fontSize: 13,
                 }}
               >
-                <RotateCw size={12} />
-                {(a.rotation ?? 0) === 0 ? "Rotate" : `${a.rotation}°`}
-              </button>
-            </div>
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 500,
+                    letterSpacing: "0.12em",
+                    textTransform: "uppercase",
+                    color:
+                      a.kind === "main"
+                        ? "var(--text-primary)"
+                        : "var(--text-tertiary)",
+                    alignSelf: "center",
+                    width: 56,
+                  }}
+                >
+                  {a.kind}
+                </span>
+                <span style={{ color: "var(--text-primary)", flex: 1 }}>
+                  {a.originalName}
+                </span>
+                <span style={{ color: "var(--text-tertiary)" }}>
+                  {a.durationSeconds
+                    ? `${a.durationSeconds.toFixed(1)}s`
+                    : "—"}{" "}
+                  · {(a.sizeBytes / (1024 * 1024)).toFixed(1)} MB
+                  {a.width && a.height ? ` · ${a.width}×${a.height}` : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => rotateAsset(a.id, a.rotation ?? 0)}
+                  title="Rotate this clip 90° clockwise (applied at next render)"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    background: "var(--bg)",
+                    border: "1px solid var(--hairline)",
+                    borderRadius: "var(--radius)",
+                    padding: "4px 10px",
+                    fontSize: 12,
+                    color:
+                      (a.rotation ?? 0) === 0
+                        ? "var(--text-secondary)"
+                        : "var(--text-primary)",
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  <RotateCw size={12} />
+                  {(a.rotation ?? 0) === 0 ? "Rotate" : `${a.rotation}°`}
+                </button>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+    </div>
+  );
+}
+
+const VIDEO_CORNERS: CSSProperties[] = [
+  { left: 0, top: 0 },
+  { right: 0, top: 0 },
+  { left: 0, bottom: 0 },
+  { right: 0, bottom: 0 },
+];
+
+/** Abstract reel layouts cycled while a 9:16 (1080x1920) video is building. */
+const PORTRAIT_COMPOSITIONS: { kind?: "strong" | "photo"; at: CSSProperties }[][] = [
+  [
+    { kind: "photo", at: { left: 0, top: 0, width: "100%", height: "100%" } },
+    { at: { left: "6%", bottom: "26%", width: "20%", height: "1.2%" } },
+    { kind: "strong", at: { left: "6%", bottom: "18%", width: "78%", height: "4.6%" } },
+    { kind: "strong", at: { left: "6%", bottom: "12%", width: "56%", height: "4.6%" } },
+  ],
+  [
+    { kind: "photo", at: { left: 0, top: 0, width: "100%", height: "54%" } },
+    { at: { left: 0, top: "59%", width: "30%", height: "1.8%" } },
+    { kind: "strong", at: { left: 0, top: "66%", width: "86%", height: "5%" } },
+    { kind: "strong", at: { left: 0, top: "73%", width: "62%", height: "5%" } },
+    { at: { left: 0, bottom: "4%", width: "42%", height: "1.8%" } },
+  ],
+  [
+    { at: { left: 0, top: "2%", width: "34%", height: "1.8%" } },
+    { at: { right: 0, top: "2%", width: "14%", height: "1.8%" } },
+    { kind: "photo", at: { left: "2%", top: "11%", width: "96%", height: "50%" } },
+    { at: { left: 0, top: "67%", width: "22%", height: "1.2%" } },
+    { kind: "strong", at: { left: 0, top: "72%", width: "84%", height: "4.8%" } },
+    { at: { left: 0, top: "80%", width: "60%", height: "2.2%" } },
+  ],
+];
+
+const SQUARE_COMPOSITIONS: { kind?: "strong" | "photo"; at: CSSProperties }[][] = [
+  [
+    { kind: "strong", at: { left: 0, top: "14%", width: "74%", height: "7%" } },
+    { kind: "strong", at: { left: 0, top: "24%", width: "52%", height: "7%" } },
+    { at: { left: 0, top: "38%", width: "64%", height: "3%" } },
+    { at: { left: 0, top: "44%", width: "58%", height: "3%" } },
+    { at: { left: 0, bottom: 0, width: "26%", height: "3%" } },
+  ],
+  [
+    { kind: "photo", at: { left: 0, top: 0, width: "100%", height: "52%" } },
+    { kind: "strong", at: { left: 0, top: "60%", width: "86%", height: "8%" } },
+    { at: { left: 0, top: "74%", width: "70%", height: "3%" } },
+    { at: { left: 0, top: "80%", width: "46%", height: "3%" } },
+  ],
+  [
+    { at: { left: 0, top: 0, width: "18%", height: "3%" } },
+    { kind: "strong", at: { left: 0, top: "26%", width: "44%", height: "22%" } },
+    { at: { left: "52%", top: "28%", width: "48%", height: "3%" } },
+    { at: { left: "52%", top: "34%", width: "40%", height: "3%" } },
+    { at: { left: "52%", top: "40%", width: "44%", height: "3%" } },
+    { kind: "photo", at: { left: 0, bottom: 0, width: "100%", height: "26%" } },
+  ],
+];
+
+/**
+ * Same holographic `.design-writing.agent-holo` stage animation used in Image
+ * Designer, proportioned to the video's exact aspect ratio (9:16 / 1080x1920
+ * for Reels, 1:1 for square videos), with honest live server stage progress
+ * and elapsed clock underneath.
+ */
+function WritingVideo({
+  aspectRatio,
+  stage,
+  status,
+}: {
+  aspectRatio: VideoProject["aspectRatio"];
+  stage?: string | null;
+  status: VideoProject["status"];
+}) {
+  const [total, setTotal] = useState<number | null>(null);
+  const progress = readVideoGenerationStage(stage, status, total);
+  useEffect(() => {
+    if (progress.total != null && progress.total !== total) {
+      setTotal(progress.total);
+    }
+  }, [progress.total, total]);
+
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const t = setInterval(() => setElapsed((Date.now() - started) / 1000), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const clock = elapsedLabel(elapsed);
+
+  const isPortrait = aspectRatio !== "1:1";
+  const compositions = isPortrait ? PORTRAIT_COMPOSITIONS : SQUARE_COMPOSITIONS;
+
+  return (
+    <div
+      style={{
+        display: "grid",
+        gap: 12,
+        justifyItems: "center",
+        padding: "8px 0 24px",
+        width: isPortrait ? "min(336px, 100%)" : "min(520px, 100%)",
+        margin: "0 auto",
+      }}
+    >
+      <div
+        className="design-writing agent-holo"
+        style={{
+          width: "100%",
+          aspectRatio: isPortrait ? "9 / 16" : "1 / 1",
+          border: "1px solid var(--hairline)",
+          borderRadius: "var(--radius)",
+        }}
+      >
+        <div className="agent-holo-layer agent-holo-rim" />
+        <div className="agent-holo-layer agent-holo-wash" />
+        <div className="agent-holo-layer agent-holo-lines" />
+        <div className="agent-holo-layer agent-holo-scan" />
+        <div className="design-writing-guides">
+          {VIDEO_CORNERS.map((at, i) => (
+            <Fragment key={i}>
+              <i style={at} />
+              <i className="v" style={at} />
+            </Fragment>
           ))}
         </div>
-      </Section>
+        {compositions.map((blocks, i) => (
+          <div
+            key={i}
+            className="design-comp"
+            style={{ animationName: `designComp${i + 1}` }}
+            aria-hidden
+          >
+            {blocks.map((b, j) => (
+              <span
+                key={j}
+                className={b.kind ? `is-${b.kind}` : undefined}
+                style={b.at}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
+
+      {progress.total ? (
+        <div
+          className="design-rail"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={progress.total}
+          aria-valuenow={progress.done}
+          aria-label={`Step ${progress.done} of ${progress.total} finished`}
+        >
+          {Array.from({ length: progress.total }, (_, i) => {
+            const n = i + 1;
+            return (
+              <span
+                key={n}
+                className={`design-rail-mark${n <= progress.done ? " is-done" : ""}`}
+              >
+                {n === progress.activeStep ? <i /> : null}
+              </span>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="design-rail" aria-hidden>
+          <span className="design-rail-mark">
+            <i />
+          </span>
+        </div>
+      )}
+
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 9,
+          width: "100%",
+          fontSize: 13,
+          color: "var(--text-secondary)",
+        }}
+      >
+        <Loader2 size={14} className="spin" style={{ flexShrink: 0 }} />
+        <span>{progress.label}</span>
+        {clock ? (
+          <span
+            style={{
+              marginLeft: "auto",
+              fontFamily: "var(--font-mono), ui-monospace, monospace",
+              fontSize: 11.5,
+              color: "var(--text-tertiary)",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {clock}
+          </span>
+        ) : null}
+      </div>
+
+      <div
+        style={{
+          width: "100%",
+          fontSize: 12,
+          color: "var(--text-tertiary)",
+          lineHeight: 1.45,
+        }}
+      >
+        You can leave this page and you&apos;ll be notified when it&apos;s ready.
+      </div>
     </div>
   );
 }

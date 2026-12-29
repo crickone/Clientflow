@@ -27,15 +27,20 @@ Return ONLY valid JSON with these exact keys:
   "quality": 4
 }
 
+Rules for tags:
+- Include 3 to 8 short lowercase keywords describing the subject, room, equipment, or mood.
+- IMPORTANT: If this image is NOT a raw real photograph — e.g. it is a designed social media post, flyer, poster, thank-you card, opening-hours graphic, voucher graphic, screenshot, or has large overlay text/headlines/captions baked onto it — ALWAYS include "baked-text" and "graphic-post" in tags, mention the baked-in text in description, and set quality to 1!
+- If it shows Christmas/festive decor, Santa hats, or seasonal holiday messaging, include "christmas" or the specific holiday name in tags.
+
 Rules for focalX / focalY (0.0 to 1.0):
 - Put (focalX, focalY) on the main subject (person's face/torso, equipment center, or room focal point) so smart cropping keeps the subject framed and avoids clutter like bins, empty walls, or awkward corners.
 
 Rules for quality (1 to 5 integer):
-- 5: crisp, well-lit, clean framing, ideal hero photo for social posts.
+- 5: crisp, well-lit, clean framing, ideal raw hero photo for social posts.
 - 4: strong usable real photo.
 - 3: decent usable photo with minor framing/lighting imperfections.
 - 2: dark, cluttered, awkward crop, or hard to read.
-- 1: blurry, accidental shot, screenshot/document, or unusable for social graphics.`;
+- 1: blurry, accidental shot, designed text graphic / flyer / social post with baked-in text, screenshot/document, or unusable as raw photography.`;
 
 /**
  * Run a lightweight vision pass (Haiku 4.5 on a 512px JPEG thumbnail) for one
@@ -131,15 +136,20 @@ Return ONLY valid JSON with these exact keys:
   "quality": 4
 }
 
+Rules for tags:
+- Include 3 to 8 short lowercase keywords describing the action, equipment, room, or people.
+- IMPORTANT: If this video frame is NOT clean raw camera footage — e.g. it is a previously finished promo ad, exported reel, title card, or has large baked-in headlines, captions, subtitles, or graphic borders overlaid on screen — ALWAYS include "baked-text" and "finished-ad" in tags, mention the baked-in text in description, and set quality to 1!
+- If the clip is visibly festive/Christmas (Christmas tree, Santa hats, Christmas greetings) or another specific holiday, ALWAYS include "christmas" (or the holiday name) in tags.
+
 Rules for focalX / focalY (0.0 to 1.0):
 - Put (focalX, focalY) on the main subject (person's face/torso, equipment center, or main action) so vertical 9:16 cropping keeps the subject cleanly framed.
 
 Rules for quality (1 to 5 integer):
-- 5: crisp, well-lit, steady, ideal B-roll shot.
-- 4: strong usable real clip.
-- 3: decent usable clip with minor lighting or framing imperfections.
+- 5: crisp, well-lit, steady, clean raw B-roll shot.
+- 4: strong usable raw real clip.
+- 3: decent usable raw clip with minor lighting or framing imperfections.
 - 2: dark, cluttered, awkward angle, or shaky.
-- 1: blurry, accidental pocket shot, black frame, or unusable for social video.`;
+- 1: blurry, accidental pocket shot, black frame, previously finished ad/reel with baked-in text/captions, or unusable as raw B-roll.`;
 
 /**
  * Extract a midpoint keyframe from a library video clip, run a lightweight

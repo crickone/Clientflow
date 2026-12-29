@@ -308,6 +308,98 @@ export function buildXfadePlan(
   };
 }
 
+// ─── Raw Footage Hygiene Filter (No Recycled Ads, Static Text Posts, or Off-Season Clips) ─
+
+const GENERATED_EXPORT_FILENAME_RE =
+  /^(reel|sandbox|export|render|ad|carousel|post|story|slide|graphic|flyer|poster)[-_]/i;
+
+const RECYCLED_OR_BAKED_TEXT_RE =
+  /\b(baked[- ]text|graphic[- ]post|finished[- ](ad|reel|video)|text overlay|on[- ]screen text|subtitle[sd]?|caption(s|ed)?|title card|end card|social (media )?post|instagram post|thank you|thanks for|opening hours|holiday hours|price list|gift voucher|voucher graphic|flyer|poster|brochure|infographic|screenshot|promo(tional)? (graphic|ad|video)|finished ad)\b/i;
+
+const RECYCLED_FOLDER_RE =
+  /\b(finished|exports?|ads?|posts?|graphics?|flyers?|posters?|vouchers?|carousels?|stories|social posts?|campaigns?)\b/i;
+
+const SEASONAL_GROUPS: ReadonlyArray<{ name: string; re: RegExp }> = [
+  { name: "christmas", re: /\b(christmas|xmas|festive|santa|holiday season|merry christmas|happy christmas|christmas tree|december 25|st stephen)\b/i },
+  { name: "new_year", re: /\b(new year'?s?|nye|happy new year)\b/i },
+  { name: "easter", re: /\b(easter|good friday|easter bunny)\b/i },
+  { name: "halloween", re: /\b(halloween|spooky|pumpkin|trick or treat)\b/i },
+  { name: "valentines", re: /\b(valentine'?s?|galentine)\b/i },
+  { name: "black_friday", re: /\b(black friday|cyber monday)\b/i },
+  { name: "st_patrick", re: /\b(st\.?\s*patrick'?s?|paddy'?s? day)\b/i },
+  { name: "mothers_fathers", re: /\b(mother'?s? day|father'?s? day)\b/i },
+];
+
+/**
+ * Decide whether a library clip/photo is clean raw studio footage suitable for
+ * a new Reel, automatically excluding:
+ * 1. Previously exported Adonis reels, sandbox renders, and promo ads
+ * 2. Designed static graphic posts (e.g. Thank You cards, flyers, hours posters)
+ *    or video clips with baked-in text/titles/subtitles
+ * 3. Seasonal/holiday assets (e.g. Christmas ads) when the current reel topic
+ *    is NOT about that holiday/season.
+ */
+export function isEligibleReelBroll(
+  item: Pick<
+    LibraryMediaItem,
+    "filename" | "label" | "category" | "aiDescription" | "aiTags" | "aiQuality"
+  >,
+  opts: { topic: string; preferredFolder?: string | null },
+): boolean {
+  if (item.aiQuality != null && item.aiQuality < 2) return false;
+
+  const pref = (opts.preferredFolder ?? "").trim().toLowerCase();
+  const catLower = (item.category ?? "").trim().toLowerCase();
+  const explicitlyPreferredFolder = Boolean(pref && catLower && catLower.includes(pref));
+
+  // 1. Exclude generated/exported finished reels, sandbox exports, and ad renders
+  if (!explicitlyPreferredFolder && GENERATED_EXPORT_FILENAME_RE.test(item.filename)) {
+    return false;
+  }
+
+  // 2. Exclude finished graphic/ads folders unless explicitly targeted
+  if (!explicitlyPreferredFolder && item.category && RECYCLED_FOLDER_RE.test(item.category)) {
+    return false;
+  }
+
+  // 3. Exclude static graphic posts, thank-you cards, flyers, or clips with baked-in text/captions
+  const haystack = [
+    item.filename.replace(/[_-]+/g, " "),
+    item.label,
+    item.category ?? "",
+    item.aiDescription ?? "",
+    ...(item.aiTags ?? []),
+  ].join(" ");
+
+  if (RECYCLED_OR_BAKED_TEXT_RE.test(haystack)) {
+    return false;
+  }
+
+  // 4. Exclude seasonal/holiday clips & posts unless the reel topic (or preferred folder) asks for that season
+  const topicText = `${opts.topic} ${opts.preferredFolder ?? ""}`;
+  for (const season of SEASONAL_GROUPS) {
+    if (season.re.test(haystack) && !season.re.test(topicText)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Filter a tenant's media list to clean raw footage for this topic, falling back
+ * to the unfiltered list ONLY if every single asset in a tiny library was filtered.
+ */
+export function filterEligibleReelMedia<
+  T extends Pick<
+    LibraryMediaItem,
+    "filename" | "label" | "category" | "aiDescription" | "aiTags" | "aiQuality"
+  >,
+>(items: readonly T[], opts: { topic: string; preferredFolder?: string | null }): T[] {
+  const clean = items.filter((item) => isEligibleReelBroll(item, opts));
+  return clean.length > 0 ? clean : [...items];
+}
+
 // ─── Vision-Indexed Media Catalog Formatter for Reel Director ────────────────
 
 function orientTag(w: number | null, h: number | null): string {

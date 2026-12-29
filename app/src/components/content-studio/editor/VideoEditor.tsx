@@ -775,7 +775,14 @@ export function VideoEditor({
         <span style={{ fontSize: 13, fontWeight: 600 }}>{project.name}</span>
         {rendering && (
           <span style={{ fontSize: 12, color: "#7c3aed" }}>
-            {project.status === "rendering" ? "Rendering…" : project.status === "planning" ? "Planning…" : project.status === "transcribing" ? "Transcribing…" : "Working…"}
+            {project.generationStage ||
+              (project.status === "rendering"
+                ? "Rendering…"
+                : project.status === "planning"
+                  ? "Planning…"
+                  : project.status === "transcribing"
+                    ? "Transcribing…"
+                    : "Working…")}
           </span>
         )}
         <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>

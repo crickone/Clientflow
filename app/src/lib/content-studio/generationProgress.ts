@@ -117,3 +117,94 @@ export function elapsedLabel(seconds: number): string {
   if (s < SHOW_ELAPSED_FROM) return "";
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
+
+export interface VideoGenerationProgress {
+  /** Total steps/scenes for the segmented progress rail once known. */
+  total: number | null;
+  /** 1-based active segment currently running (receives the travelling pulse). */
+  activeStep: number | null;
+  /** Segments already finished (solid accent fill). */
+  done: number;
+  /** Human-readable status line shown beneath the rail. */
+  label: string;
+}
+
+const VIDEO_SCENE_RE = /^Rendering scene (\d+) of (\d+)/i;
+
+/**
+ * Parse a video project's live `generationStage` + `status` into honest rail
+ * progress for the 9:16 / 1:1 holographic `WritingVideo` canvas.
+ */
+export function readVideoGenerationStage(
+  stage: string | null | undefined,
+  status: string,
+  knownTotal: number | null = null,
+): VideoGenerationProgress {
+  const text = (stage ?? "").trim();
+
+  const sceneMatch = text.match(VIDEO_SCENE_RE);
+  if (sceneMatch) {
+    const scene = Number(sceneMatch[1]);
+    const sceneTotal = Number(sceneMatch[2]);
+    // Reserve +2 trailing segments after the scenes: stitching/rendering + QA
+    const railTotal = sceneTotal + 2;
+    return {
+      total: railTotal,
+      activeStep: Math.min(scene, railTotal),
+      done: Math.max(0, scene - 1),
+      label: text,
+    };
+  }
+
+  if (/^Stitching|^Adding music|^Rendering final/i.test(text)) {
+    const railTotal = knownTotal ?? 6;
+    return {
+      total: railTotal,
+      activeStep: Math.max(1, railTotal - 1),
+      done: Math.max(0, railTotal - 2),
+      label: text,
+    };
+  }
+
+  if (/^Checking visual|^Polishing/i.test(text)) {
+    const railTotal = knownTotal ?? 6;
+    return {
+      total: railTotal,
+      activeStep: railTotal,
+      done: Math.max(0, railTotal - 1),
+      label: text,
+    };
+  }
+
+  if (text) {
+    return {
+      total: knownTotal,
+      activeStep: knownTotal ? 1 : null,
+      done: 0,
+      label: text,
+    };
+  }
+
+  if (status === "transcribing") {
+    return {
+      total: null,
+      activeStep: null,
+      done: 0,
+      label: "Transcribing audio…",
+    };
+  }
+  if (status === "rendering") {
+    return {
+      total: knownTotal,
+      activeStep: knownTotal ? Math.max(1, knownTotal - 1) : null,
+      done: knownTotal ? Math.max(0, knownTotal - 2) : 0,
+      label: "Rendering your final reel…",
+    };
+  }
+  return {
+    total: knownTotal,
+    activeStep: knownTotal ? 1 : null,
+    done: 0,
+    label: "Building your video from the Content Library…",
+  };
+}

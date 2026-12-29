@@ -1375,6 +1375,7 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       tone_notes TEXT,
       status TEXT NOT NULL DEFAULT 'queued',
       error TEXT,
+      generation_stage TEXT,
       transcript_json TEXT,
       edit_config_json TEXT,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
@@ -2316,6 +2317,9 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     }
     if (!cols.find((c) => c.name === "edit_config_json")) {
       sqlite.exec("ALTER TABLE video_projects ADD COLUMN edit_config_json TEXT");
+    }
+    if (!cols.find((c) => c.name === "generation_stage")) {
+      sqlite.exec("ALTER TABLE video_projects ADD COLUMN generation_stage TEXT");
     }
   } catch (err) {
     console.error("[db] video_projects render-cols migration failed:", err);

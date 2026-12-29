@@ -17,7 +17,8 @@ const STORYBOARD_QA_PROMPT = `You are a senior video editor doing a final visual
 Inspect the rendered frames AND the scene list below for genuine visual defects:
 1. Awkward crop cutting off a person's face/head or showing an empty wall/corner -> return "focalX" (0.05..0.95) and/or "focalY" (0.05..0.95) for that sceneIndex.
 2. Blurry, overly dark, accidental, or topic-mismatched video clip/photo -> return a replacement "assetId" from the verified library catalog below.
-3. Awkward, clipped, or stiff on-screen beat text (ONLY in music+text mode; do not change spoken voiceover script) -> return a cleaner shorter "text" with ZERO em/en dashes.
+3. Recycled finished ad, previous exported reel, off-season Christmas/holiday clip (when the topic is NOT seasonal), or a static graphic/thank-you post that already has text/captions baked onto the image/video colliding with our overlays -> ALWAYS replace it with a clean raw camera clip/photo "assetId" from the catalog below.
+4. Awkward, clipped, or stiff on-screen beat text (ONLY in music+text mode; do not change spoken voiceover script) -> return a cleaner shorter "text" with ZERO em/en dashes.
 
 Return ONLY valid JSON inside <qa>...</qa>:
 {"approved": true, "patches": []}

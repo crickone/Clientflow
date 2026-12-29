@@ -509,6 +509,7 @@ export function setStatus(
   status: ProjectStatus,
   patch: {
     error?: string | null;
+    generationStage?: string | null;
     transcriptJson?: string | null;
     planJson?: string | null;
     timelineJson?: string | null;
@@ -516,10 +517,18 @@ export function setStatus(
     outputFilename?: string | null;
   } = {},
 ): void {
+  const clearStage =
+    (status === "rendered" || status === "failed" || status === "transcribed") &&
+    !("generationStage" in patch);
   db.update(schema.videoProjects)
     .set({
       status,
       ...("error" in patch ? { error: patch.error ?? null } : {}),
+      ...("generationStage" in patch
+        ? { generationStage: patch.generationStage ?? null }
+        : clearStage
+          ? { generationStage: null }
+          : {}),
       ...("transcriptJson" in patch
         ? { transcriptJson: patch.transcriptJson ?? null }
         : {}),
@@ -535,6 +544,13 @@ export function setStatus(
         : {}),
       updatedAt: new Date(),
     })
+    .where(eq(schema.videoProjects.id, id))
+    .run();
+}
+
+export function setProjectStage(id: number, stage: string | null): void {
+  db.update(schema.videoProjects)
+    .set({ generationStage: stage, updatedAt: new Date() })
     .where(eq(schema.videoProjects.id, id))
     .run();
 }

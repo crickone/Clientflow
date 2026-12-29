@@ -33,6 +33,7 @@ import {
   createProject,
   ensureUploadDir,
   renderProjectPipeline,
+  setProjectStage,
   setStatus,
   updateProjectFields,
   uploadDir,
@@ -63,6 +64,7 @@ import {
 } from "./libraryReelModel";
 import {
   buildXfadePlan,
+  filterEligibleReelMedia,
   focalCropExpressions,
   focalKenBurnsExpr,
   formatReelMediaCatalogForPrompt,
@@ -244,7 +246,8 @@ async function planLibraryReel(opts: {
       `${opts.reelStyle.directorGuidance}\n\n` +
       `${styleRules}\n\n` +
       "VISUAL MATCHING & GRAPHIC BEAT RULES:\n" +
-      "- For every footage scene (`visualMode`: \"footage\"), choose the EXACT best matching integer `#id` from VERIFIED REAL MEDIA LIBRARY above and put it in `assetId`. Strongly prefer video clips over photos when a good clip matches; never repeat the same `assetId` back-to-back.\n" +
+      "- For every footage scene (`visualMode`: \"footage\"), choose the EXACT best matching integer `#id` from VERIFIED REAL MEDIA LIBRARY above and put it in `assetId`. Strongly prefer clean raw video clips over static photos when a good clip matches; never repeat the same `assetId` back-to-back.\n" +
+      "- ONLY pick raw camera footage and clean real photographs — NEVER pick previous finished ads, exported reels, off-season holiday/Christmas clips (unless the brief is seasonal), or static graphic posts that already have text baked onto them.\n" +
       "- Also set `categoryHint` to the best folder name and `visualQuery` to a concrete 4 to 8 word description as fallback.\n" +
       "- Set `kicker` (optional 2 to 4 word eyebrow label like \"Small Groups\", \"Red Light\", \"How It Works\") on scenes where it adds clarity.\n" +
       "- Graphic beat cards (use at most 1 to 2 per reel when the chosen visual format calls for them):\n" +
@@ -679,7 +682,10 @@ export async function buildAndRenderLibraryReel(
 ): Promise<void> {
   const tempFiles: string[] = [];
   try {
-    setStatus(projectId, "planning", { error: null });
+    setStatus(projectId, "planning", {
+      error: null,
+      generationStage: "Scanning your Content Library",
+    });
 
     // Stage 1: Opportunistically vision-index unindexed videos & photos
     try {
@@ -692,12 +698,16 @@ export async function buildAndRenderLibraryReel(
       console.warn("[library-reel] opportunistic media indexing skipped:", err);
     }
 
-    const mediaItems = await listTenantReelMedia();
-    if (mediaItems.length === 0) {
+    const allMediaItems = await listTenantReelMedia();
+    if (allMediaItems.length === 0) {
       throw new Error(
         "Your Media Library has no usable videos or photos yet. Upload a few clips or photos in Content Studio → Library first.",
       );
     }
+    const mediaItems = filterEligibleReelMedia(allMediaItems, {
+      topic: input.topic,
+      preferredFolder: input.preferredFolder,
+    });
 
     const mediaByAssetId = new Map(mediaItems.map((m) => [m.assetId, m]));
     const venueType = getVenueType();
@@ -721,6 +731,7 @@ export async function buildAndRenderLibraryReel(
     const mediaCatalogText = formatReelMediaCatalogForPrompt(mediaItems, 50);
 
     // Stage 2: Direct the reel with Claude using rotated style + vision catalog + live context
+    setProjectStage(projectId, `Directing ${reelStyle.label} reel`);
     const plan = await planLibraryReel({
       tenantId,
       topic: input.topic,
@@ -760,6 +771,7 @@ export async function buildAndRenderLibraryReel(
     }>;
 
     if (input.style === "voiceover") {
+      setProjectStage(projectId, "Recording voiceover");
       const fullScript = plan.scenes.map((s) => s.text.trim()).join(" ");
       voiceoverPath = path.join(projectDir, `voiceover-${runTag}.mp3`);
       tempFiles.push(voiceoverPath);
@@ -864,6 +876,7 @@ export async function buildAndRenderLibraryReel(
     };
 
     for (let i = 0; i < matched.length; i++) {
+      setProjectStage(projectId, `Rendering scene ${i + 1} of ${matched.length}`);
       const f = await renderSceneAt(i, matched[i]);
       if (f) scenePaths.push(f);
     }
@@ -872,6 +885,7 @@ export async function buildAndRenderLibraryReel(
       throw new Error("Could not prepare any library media clips for this video.");
     }
 
+    setProjectStage(projectId, "Stitching smooth transitions");
     const mainFilename = `main-library-${runTag}.mp4`;
     const mainOutputPath = path.join(projectDir, mainFilename);
     await assembleMainMontage({
@@ -997,10 +1011,12 @@ export async function buildAndRenderLibraryReel(
     });
 
     // Stage 6: Broadcast FFmpeg render
+    setProjectStage(projectId, "Adding music, grade, and end card");
     const firstRender = await renderProjectPipeline(projectId, { useSavedPlan: true });
 
     // Stage 7: Post-Render Storyboard Vision QA Pass (1 contact sheet check, surgical 1-pass patch!)
     try {
+      setProjectStage(projectId, "Checking visual quality");
       const qa = await inspectRenderedReelStoryboard({
         mp4Path: firstRender.outputPath,
         durationSec: actualDuration + (editConfig.endCard?.durationSec ?? 0),
@@ -1044,6 +1060,7 @@ export async function buildAndRenderLibraryReel(
         }
 
         if (patchedAny) {
+          setProjectStage(projectId, "Polishing flagged scenes");
           matched = nextMatched;
           const patchedMainFilename = `main-library-${runTag}-qa.mp4`;
           const patchedMainPath = path.join(projectDir, patchedMainFilename);
@@ -1081,6 +1098,7 @@ export async function buildAndRenderLibraryReel(
     }
 
     // Stage 8: Remember this reel's visual style so the next reel rotates to a fresh look
+    setProjectStage(projectId, null);
     try {
       setKey(
         RECENT_REEL_STYLES_KEY,
@@ -1147,7 +1165,10 @@ export async function createAndQueueLibraryReel(
     autoPickLibraryBroll: false,
   });
 
-  setStatus(project.id, "planning", { error: null });
+  setStatus(project.id, "planning", {
+    error: null,
+    generationStage: "Scanning your Content Library",
+  });
   uploadDir(project.id);
 
   const normalizedInput: CreateLibraryReelInput = {

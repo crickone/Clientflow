@@ -1239,6 +1239,8 @@ export const videoProjects = sqliteTable("video_projects", {
     .notNull()
     .default("queued"),
   error: text("error"),
+  /** Live human-readable stage while a library reel or render is in flight (e.g. "Rendering scene 3 of 7"). */
+  generationStage: text("generation_stage"),
   transcriptJson: text("transcript_json"),
   planJson: text("plan_json"),
   /**

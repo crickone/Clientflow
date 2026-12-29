@@ -4,7 +4,11 @@
 // runs ahead of the work is the reason people stop believing progress bars.
 import assert from "node:assert/strict";
 
-import { elapsedLabel, readGenerationStage } from "./generationProgress";
+import {
+  elapsedLabel,
+  readGenerationStage,
+  readVideoGenerationStage,
+} from "./generationProgress";
 
 let passed = 0;
 function check(name: string, actual: unknown, expected: unknown) {
@@ -64,6 +68,19 @@ function check(name: string, actual: unknown, expected: unknown) {
   check("padded", elapsedLabel(65), "1:05");
   check("minutes, because this wait has them", elapsedLabel(194), "3:14");
   check("negative time is not a thing", elapsedLabel(-4), "");
+}
+
+// ── video stage progress ───────────────────────────────────────────────────
+{
+  const s = readVideoGenerationStage("Rendering scene 3 of 6", "planning");
+  check("video scene stage sets rail total (+2 for stitch + QA)", s.total, 8);
+  check("video scene stage activates current scene and fills behind it", [s.activeStep, s.done], [3, 2]);
+  const stitch = readVideoGenerationStage("Stitching smooth transitions", "planning", 8);
+  check("stitch stage advances rail near the end", [stitch.activeStep, stitch.done], [7, 6]);
+  const qa = readVideoGenerationStage("Checking visual quality", "rendering", 8);
+  check("QA stage pulses the final rail segment", [qa.activeStep, qa.done], [8, 7]);
+  const scan = readVideoGenerationStage("Scanning your Content Library", "planning", null);
+  check("initial stage shows server text verbatim", scan.label, "Scanning your Content Library");
 }
 
 console.log(`generationProgress: ${passed} checks passed.`);

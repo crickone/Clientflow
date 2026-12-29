@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 
 import {
   buildXfadePlan,
+  filterEligibleReelMedia,
   focalCropExpressions,
   focalKenBurnsExpr,
   formatReelMediaCatalogForPrompt,
+  isEligibleReelBroll,
   pickReelStyle,
   rememberRecentReelStyles,
 } from "./reelStyles";
@@ -119,6 +121,88 @@ check("catalog puts video #20 ahead of photo #10 and includes vision description
   catalog.indexOf("#20") < catalog.indexOf("#10") &&
     catalog.includes("hyperbaric chamber") &&
     catalog.includes("red-light"),
+);
+
+// 6. Footage hygiene filter blocks exported reels, sandbox videos, baked-text static posts, and off-season Christmas ads
+check(
+  "blocks exported reel-1798050097000-oh-christmas.mp4 on non-Christmas topic",
+  !isEligibleReelBroll(
+    {
+      filename: "reel-1798050097000-oh-christmas.mp4",
+      label: "Optimal Health Christmas Reel",
+      category: "Clinic",
+      aiDescription: "Warm festive reel wishing clients happy Christmas",
+      aiTags: ["christmas", "clinic"],
+      aiQuality: 4,
+    },
+    { topic: "Never tried a recovery clinic? Here's what your first visit is like" },
+  ),
+);
+check(
+  "blocks sandbox-1797362740995-89746367.mp4 exported clip",
+  !isEligibleReelBroll(
+    {
+      filename: "sandbox-1797362740995-89746367.mp4",
+      label: "DJ Christmas Ad",
+      category: "Clinic",
+      aiDescription: "Coach speaking to camera with Christmas ad overlay",
+      aiTags: ["christmas", "coach"],
+      aiQuality: 4,
+    },
+    { topic: "Never tried a recovery clinic? Here's what your first visit is like" },
+  ),
+);
+check(
+  "blocks static Thank You post graphic with baked-in text",
+  !isEligibleReelBroll(
+    {
+      filename: "img-1798001234-thanks.png",
+      label: "Thank you post",
+      category: "Clinic",
+      aiDescription: "Social media graphic reading Thank you for a great year",
+      aiTags: ["baked-text", "graphic-post"],
+      aiQuality: 4,
+    },
+    { topic: "First visit to Optimal Health recovery clinic" },
+  ),
+);
+check(
+  "keeps clean raw clinic video clip on everyday topic",
+  isEligibleReelBroll(
+    {
+      filename: "vid-1796824000252-59ec7d10.mp4",
+      label: "Infrared bed clip",
+      category: "Infrared",
+      aiDescription: "Softly lit full-body red light therapy bed inside calm treatment room",
+      aiTags: ["infrared", "red-light", "clinic"],
+      aiQuality: 5,
+    },
+    { topic: "Never tried a recovery clinic? Here's what your first visit is like" },
+  ),
+);
+check(
+  "allows raw festive clip when the topic IS about Christmas",
+  isEligibleReelBroll(
+    {
+      filename: "vid-1798000111-decor.mp4",
+      label: "Christmas tree in clinic lounge",
+      category: "Clinic",
+      aiDescription: "Clinic lounge softly lit with a Christmas tree in the corner",
+      aiTags: ["christmas", "lounge"],
+      aiQuality: 4,
+    },
+    { topic: "Happy Christmas from the Optimal Health team" },
+  ),
+);
+check(
+  "filterEligibleReelMedia keeps only clean raw clips when both clean and recycled exist",
+  filterEligibleReelMedia(
+    [
+      { filename: "reel-old.mp4", label: "Old reel", category: null, aiDescription: "Finished reel", aiTags: [], aiQuality: 4 },
+      { filename: "vid-raw.mp4", label: "Raw HBOT", category: "HBOT", aiDescription: "Clean chamber interior", aiTags: ["hbot"], aiQuality: 5 },
+    ],
+    { topic: "How HBOT feels on your first visit" },
+  ).map((x) => x.filename).join(",") === "vid-raw.mp4",
 );
 
 console.log(`\nreelStyles: ${passed} checks passed`);
