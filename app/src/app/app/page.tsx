@@ -14,13 +14,16 @@ import { UsualWeekCard } from "@/components/clientapp/UsualWeekCard";
 import { monthlyRecapTeaser } from "@/lib/clientapp/monthlyRecap";
 import { usualWeekSuggestions } from "@/lib/clientapp/usualWeek";
 import { getClientAppHeroCovers } from "@/lib/clientapp/heroCover";
+import { loadClinicHomeData } from "@/lib/clientapp/clinicHome";
+import { bodyScansEnabled } from "@/lib/inbody/scans";
 import { businessContact } from "@/lib/agreements";
 import { isModuleOn } from "@/lib/features";
-import { getFeatureFlagsForTenant, getSchedulingModeForTenant } from "@/lib/settings";
+import { getFeatureFlagsForTenant, getSchedulingModeForTenant, getVenueTypeForTenant } from "@/lib/settings";
 import { assignedNutritionPlans, assignedWorkoutPrograms, clientDashboard, memberBookingStanding } from "@/lib/clientApp";
 import { memberHabits } from "@/lib/habits";
 
 import { requireClientPage } from "@/lib/clientAuth";
+import { ClinicHomeExperience, type ClinicQuickLink } from "@/components/clientapp/home/ClinicHomeExperience";
 import { HomeExperience } from "@/components/clientapp/home/HomeExperience";
 import { HomeStrength } from "@/components/clientapp/home/HomeStrength";
 import { ReadinessRingCard } from "@/components/clientapp/ReadinessRingCard";
@@ -59,10 +62,118 @@ export default async function ClientHome(props: {
 
   const cFlags = getFeatureFlagsForTenant(tenantId);
   const schedulingMode = getSchedulingModeForTenant(tenantId);
+  const venueType = getVenueTypeForTenant(tenantId);
+  const isClinic = venueType === "clinic" && schedulingMode === "appointments";
   const showClasses = isModuleOn(cFlags, "timetable") && schedulingMode === "timetable";
   const showFixtures = isModuleOn(cFlags, "gaa");
-  const showWorkouts = isModuleOn(cFlags, "workout");
+  const showWorkouts = !isClinic && isModuleOn(cFlags, "workout");
   const hasProgressTab = !showFixtures && !showClasses;
+
+  // Dedicated Health & Wellness Clinic Home: Credits, Open/Unused Packages, Next Visit, and Therapy Equipment Cards
+  if (isClinic) {
+    const clinicData = loadClinicHomeData(tenantId, clientId);
+    const now = Date.now();
+    const todayDate = todayIso();
+    const devices = connectionsFor(tenantId, clientId);
+    const readiness = devices.length > 0 ? buildReadinessSnapshot(recentDays(tenantId, clientId, 7)) : null;
+    const deviceLabel = devices.length === 1 ? PROVIDER_NAME[devices[0].provider] : devices.length > 1 ? "Wearables" : undefined;
+    const activePkgsForCues = clinicData.credits.packages
+      .filter((p) => !p.unlimited && p.remaining > 0)
+      .map((p, idx) => ({
+        id: idx + 1,
+        name: p.name,
+        remainingSessions: p.remaining,
+        totalSessions: p.total,
+        expiryDate: p.expiryDate ?? "",
+      }));
+    const actionCues = buildBiometricRecommendations({
+      readiness,
+      packages: activePkgsForCues,
+      hasBookedToday: Boolean(clinicData.nextAppointment && clinicData.nextAppointment.date === todayDate),
+      todayIso: todayDate,
+      schedulingMode,
+    });
+    const recapTeaser = monthlyRecapTeaser(clientId, now);
+    const scansOn = bodyScansEnabled(tenantId);
+    const dateLine = new Date(now).toLocaleDateString("en-IE", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      timeZone: "Europe/Dublin",
+    });
+
+    const quickLinks: ClinicQuickLink[] = [
+      { key: "receipts", href: "/app/receipts", label: "Receipts", icon: "receipts" },
+      { key: "assistant", href: "/app/concierge", label: "Ask", icon: "assistant" },
+    ];
+    if (checkin) {
+      quickLinks.push({
+        key: "checkin",
+        href: "/app/checkin",
+        label: "Check-in",
+        accent: checkin.due,
+        dot: checkin.due,
+        icon: "checkin",
+      });
+    }
+    if (habits && habits.habits.length > 0) {
+      quickLinks.push({
+        key: "habits",
+        href: "/app/habits",
+        label: "Habits",
+        count: `${habits.tickedToday.size}/${habits.habits.length}`,
+        accent: habits.tickedToday.size === habits.habits.length,
+        icon: "habits",
+      });
+    }
+    if (scansOn) {
+      quickLinks.push({ key: "scans", href: "/app/body", label: "Body Scans", icon: "scans" });
+    }
+
+    return (
+      <div style={{ display: "grid", gap: 14 }}>
+        <ClinicHomeExperience
+          greetingText={greeting(dublinHour(now), client.firstName)}
+          dateLine={dateLine}
+          quickLinks={quickLinks}
+          clinic={clinicData}
+        />
+
+        {recapTeaser && (
+          <Link
+            href={`/app/recap?month=${encodeURIComponent(recapTeaser.monthKey)}`}
+            className="pk-recap-teaser la-press"
+          >
+            <span className="pk-recap-teaser-icon" aria-hidden>
+              <Sparkles size={16} strokeWidth={1.7} />
+            </span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="la-mono" style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.09em", textTransform: "uppercase", color: "var(--accent-ink)" }}>
+                {recapTeaser.shortMonth} RECAP
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-primary)", marginTop: 1 }}>
+                {recapTeaser.headline}
+              </div>
+              <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                Tap to view and share your monthly summary
+              </div>
+            </div>
+            <ChevronRight size={16} strokeWidth={1.6} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
+          </Link>
+        )}
+
+        {readiness && (
+          <ReadinessRingCard
+            snapshot={readiness}
+            deviceLabel={deviceLabel}
+            href="/app/progress#biometrics"
+          />
+        )}
+
+        {actionCues.length > 0 && <BiometricActionsCard cues={actionCues} />}
+      </div>
+    );
+  }
 
   // A running DIY program leads; otherwise the coach's plan does (the same rule as Workouts).
   const view = programsVisible && showWorkouts ? liveEnrolment(clientId) : null;

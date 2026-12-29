@@ -23,6 +23,7 @@ import {
   getTheme,
   getThemeForTenant,
   getVenueType,
+  getVenueTypeForTenant,
   getSchedulingMode,
   getSchedulingModeForTenant,
   getFeatureFlags,
@@ -294,6 +295,7 @@ export default async function RootLayout({
     let showFixtures = false;
     let showNutrition = true;
     let showWorkouts = true;
+    let isClinic = false;
     let linkedAccounts: ClientAppAccountOption[] = [];
     let memberInitials: string | null = null;
     if (!isBareClientAuth) {
@@ -342,14 +344,16 @@ export default async function RootLayout({
           );
         }
         const cMode = getSchedulingModeForTenant(clientSession.tenantId);
+        const cVenue = getVenueTypeForTenant(clientSession.tenantId);
+        isClinic = cVenue === "clinic" && cMode === "appointments";
         showClasses = isModuleOn(cFlags, "timetable") && cMode === "timetable";
         showFixtures = isModuleOn(cFlags, "gaa");
-        showNutrition = isModuleOn(cFlags, "nutrition");
-        showWorkouts = isModuleOn(cFlags, "workout");
+        showNutrition = !isClinic && isModuleOn(cFlags, "nutrition");
+        showWorkouts = !isClinic && isModuleOn(cFlags, "workout");
         if (pathname.startsWith("/app/timetable") && !showClasses) redirect("/app");
         if (pathname.startsWith("/app/fixtures") && !showFixtures) redirect("/app");
-        if (pathname.startsWith("/app/nutrition") && !showNutrition) redirect("/app");
-        if (pathname.startsWith("/app/workouts") && !showWorkouts) redirect("/app");
+        if (pathname.startsWith("/app/nutrition") && !isModuleOn(cFlags, "nutrition")) redirect("/app");
+        if (pathname.startsWith("/app/workouts") && !isModuleOn(cFlags, "workout")) redirect("/app");
       }
       try {
         const currentClient = getCurrentClient();
@@ -380,7 +384,8 @@ export default async function RootLayout({
                 showFixtures={showFixtures}
                 showNutrition={showNutrition}
                 showWorkouts={showWorkouts}
-                showPrograms={showPrograms}
+                showPrograms={showPrograms && !isClinic}
+                isClinic={isClinic}
                 linkedAccounts={linkedAccounts}
                 memberInitials={memberInitials}
               >

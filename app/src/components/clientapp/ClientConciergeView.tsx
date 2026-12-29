@@ -23,9 +23,11 @@ const QUICK_PROMPTS = [
 export function ClientConciergeView({
   businessName,
   firstName,
+  initialPrompt = "",
 }: {
   businessName: string;
   firstName: string;
+  initialPrompt?: string;
 }) {
   const [turns, setTurns] = useState<Turn[]>([
     {
@@ -34,7 +36,7 @@ export function ClientConciergeView({
       text: `Hi ${firstName || "there"}. Ask me anytime about your bookings, remaining session credits, membership, receipts or recovery metrics at ${businessName}.`,
     },
   ]);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialPrompt);
   const [busy, setBusy] = useState(false);
 
   async function ask(question: string) {

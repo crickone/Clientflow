@@ -9822,6 +9822,250 @@ table.dt, .ib-table, .cy-phase-table {
   border-color: color-mix(in srgb, var(--accent) 85%, transparent);
 }
 
+/* ── Health & Wellness Clinic Home (Credits, Packages & Equipment Therapy Cards) ── */
+.la-clinic-credits {
+  display: grid;
+  gap: 12px;
+  padding: 15px;
+  border-radius: 12px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-1);
+}
+.la-clinic-credits-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.la-clinic-date {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-tertiary);
+}
+.la-clinic-greet {
+  margin: 2px 0 0;
+  font-size: 22px;
+  color: var(--text-primary);
+}
+.la-clinic-manage {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+.la-clinic-manage:hover {
+  color: var(--text-primary);
+  border-color: var(--hairline-strong);
+}
+.la-clinic-balance {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--accent-ring);
+  background: var(--accent-soft);
+}
+.la-clinic-balance-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.la-clinic-balance-num {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 20px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.la-clinic-balance-lbl {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+.la-clinic-balance-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+.la-clinic-packs {
+  display: grid;
+  gap: 8px;
+}
+.la-clinic-pack {
+  display: grid;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  text-decoration: none;
+  color: var(--text-primary);
+}
+.la-clinic-pack:hover {
+  border-color: var(--hairline-strong);
+}
+.la-clinic-pack-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.la-clinic-pack-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.la-clinic-tag {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
+.la-clinic-tag--unused {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.la-clinic-pack-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--hairline);
+  overflow: hidden;
+}
+.la-clinic-pack-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.la-clinic-pack-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.la-clinic-cards {
+  display: grid;
+  gap: 11px;
+}
+.la-therapy-card {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--hairline-strong);
+  background:
+    radial-gradient(120% 90% at 88% 12%, color-mix(in srgb, var(--accent) 20%, transparent) 0%, transparent 56%),
+    linear-gradient(160deg, #1d1c1a 0%, #101012 100%);
+  min-height: 192px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 13px;
+  color: #ffffff;
+}
+.la-therapy-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+  pointer-events: none;
+  z-index: 0;
+  filter: contrast(1.04) brightness(0.8);
+}
+.la-therapy-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.45) 0%,
+    rgba(0, 0, 0, 0.16) 38%,
+    rgba(0, 0, 0, 0.78) 76%,
+    rgba(0, 0, 0, 0.93) 100%
+  );
+}
+.la-therapy-top,
+.la-therapy-bottom {
+  position: relative;
+  z-index: 2;
+}
+.la-therapy-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.la-therapy-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 26px;
+}
+.la-therapy-title {
+  margin: 0;
+  font-size: 21px;
+  line-height: 1.02;
+  color: #ffffff;
+}
+.la-therapy-desc {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.38;
+  color: rgba(255, 255, 255, 0.76);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.la-therapy-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .la-press,
   .la-sheet,

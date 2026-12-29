@@ -11,6 +11,7 @@ import {
   Dumbbell,
   LayoutDashboard,
   Salad,
+  Ticket,
   TrendingUp,
   Trophy,
   User,
@@ -32,12 +33,21 @@ export interface ClientAppAccountOption {
 type Tab = { href: string; label: string; icon: LucideIcon; exact?: boolean };
 
 function buildTabs(opts: {
+  isClinic: boolean;
   showClasses: boolean;
   showFixtures: boolean;
   showNutrition: boolean;
   showWorkouts: boolean;
   showPrograms: boolean;
 }): Tab[] {
+  if (opts.isClinic) {
+    return [
+      { href: "/app", label: "Home", icon: LayoutDashboard, exact: true },
+      { href: "/app/membership", label: "Credits", icon: Ticket },
+      { href: "/app/progress", label: "Progress", icon: TrendingUp },
+      { href: "/app/profile", label: "Profile", icon: User },
+    ];
+  }
   const tabs: Tab[] = [{ href: "/app", label: "Home", icon: LayoutDashboard, exact: true }];
   if (opts.showFixtures) {
     tabs.push({ href: "/app/fixtures", label: "Fixtures", icon: Trophy });
@@ -81,6 +91,9 @@ function parentHrefFor(pathname: string, hasProgressTab: boolean): string {
 
 function activeTabFor(pathname: string, tabs: Tab[]): string | null {
   const has = (href: string) => tabs.some((t) => t.href === href);
+  if (pathname.startsWith("/app/membership") && has("/app/membership")) {
+    return "/app/membership";
+  }
   if (pathname.startsWith("/app/workouts/progress/")) {
     return has("/app/progress") ? "/app/progress" : has("/app/workouts") ? "/app/workouts" : null;
   }
@@ -111,6 +124,7 @@ export function ClientAppFrame({
   showNutrition = true,
   showWorkouts = true,
   showPrograms = false,
+  isClinic = false,
   linkedAccounts = [],
   memberInitials = null,
   children,
@@ -122,12 +136,13 @@ export function ClientAppFrame({
   showNutrition?: boolean;
   showWorkouts?: boolean;
   showPrograms?: boolean;
+  isClinic?: boolean;
   linkedAccounts?: ClientAppAccountOption[];
   memberInitials?: string | null;
   children: React.ReactNode;
 }) {
   const pathname = usePathname() ?? "/app";
-  const tabs = buildTabs({ showClasses, showFixtures, showNutrition, showWorkouts, showPrograms });
+  const tabs = buildTabs({ isClinic, showClasses, showFixtures, showNutrition, showWorkouts, showPrograms });
   const tabHrefs = new Set(tabs.map((t) => t.href));
   const activeTabHref = activeTabFor(pathname, tabs);
   const router = useRouter();
