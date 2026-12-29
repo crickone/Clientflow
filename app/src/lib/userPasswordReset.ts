@@ -79,6 +79,29 @@ export function verifyUserResetToken(token: string): UserResetTokenView {
   return { status: "valid", email: user.email };
 }
 
+/**
+ * Resolve `{ userId, email }` for a currently-valid reset token so the
+ * server action can establish a session right after `completeUserReset` burns
+ * the token.
+ */
+export function resolveUserForResetToken(
+  token: string,
+): { userId: number; email: string } | null {
+  const row = authDb
+    .select({ userId: userPasswordResets.userId, usedAt: userPasswordResets.usedAt, expiresAt: userPasswordResets.expiresAt })
+    .from(userPasswordResets)
+    .where(eq(userPasswordResets.token, tokenKey(token)))
+    .get();
+  if (!row || row.usedAt || row.expiresAt.getTime() < Date.now()) return null;
+  const user = authDb
+    .select({ id: users.id, email: users.email, isActive: users.isActive })
+    .from(users)
+    .where(eq(users.id, row.userId))
+    .get();
+  if (!user || !user.isActive) return null;
+  return { userId: user.id, email: user.email };
+}
+
 export type UserResetResult = { ok: true } | { ok: false; error: string };
 
 /**
@@ -189,36 +212,69 @@ export async function requestUserReset(email: string): Promise<{ ok: true }> {
   return { ok: true };
 }
 
-async function sendUserResetEmail(tenantId: number, email: string, token: string) {
+export async function sendUserResetEmail(
+  tenantId: number,
+  email: string,
+  token: string,
+  options?: { staffInitiated?: boolean },
+): Promise<{ ok: true; id?: string } | { ok: false; error: string }> {
   // Lazily imported — see the file header note on why this module's
   // top-level import graph never touches next/headers or react's `cache`.
-  const { sendEmailForTenant, renderEmailShell, textToParagraphs } = await import("@/lib/email");
+  const {
+    isEmailConfiguredForTenant,
+    sendEmailForTenant,
+    sendPlatformEmail,
+    renderEmailShell,
+    textToParagraphs,
+  } = await import("@/lib/email");
   const { getBusinessProfileForTenant } = await import("@/lib/businessProfile");
   const { getThemeForTenant } = await import("@/lib/settings");
   const { getAppBaseUrl } = await import("@/lib/appUrl");
 
-  const business = getBusinessProfileForTenant(tenantId).businessName;
+  const profile = getBusinessProfileForTenant(tenantId);
+  const business = profile.businessName;
   const accent = getThemeForTenant(tenantId).accent;
   const link = `${getAppBaseUrl()}/reset-password?token=${encodeURIComponent(token)}`;
+  const staffInitiated = Boolean(options?.staffInitiated);
+
+  const intro = staffInitiated
+    ? `An admin at ${business} sent you a link to set a new password for your team account. Once you save it, you'll be signed straight in.`
+    : `We received a request to reset the password for your ${business} team account.`;
+  const expiryText = staffInitiated
+    ? "This link expires in 24 hours. If you didn't expect this, you can safely ignore this email."
+    : "This link expires in 2 hours. If you didn't request this, you can safely ignore this email.";
 
   const bodyHtml = `
-    ${textToParagraphs(`We received a request to reset the password for your ${business} team account.`)}
+    ${textToParagraphs(intro)}
     <p style="margin:0 0 24px;">
-      <a href="${link}" style="display:inline-block;background:${accent};color:#0a0a0c;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:8px;font-size:14px;">Reset password</a>
+      <a href="${link}" style="display:inline-block;background:${accent};color:#0a0a0c;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:8px;font-size:14px;">${staffInitiated ? "Set new password" : "Reset password"}</a>
     </p>
     <p style="margin:0;font-size:13px;color:#6b7280;">Or paste this link into your browser:<br/><span style="color:#6b7280;word-break:break-all;">${link}</span></p>
-    <p style="margin:16px 0 0;font-size:13px;color:#6b7280;">This link expires in 2 hours. If you didn't request this, you can safely ignore this email.</p>`;
+    <p style="margin:16px 0 0;font-size:13px;color:#6b7280;">${expiryText}</p>`;
   const html = renderEmailShell({
     businessName: business,
     accent,
-    heading: "Reset your password",
+    heading: staffInitiated ? "Set a new password" : "Reset your password",
     bodyHtml,
     footer: `Sent by ${business}.`,
   });
-  return sendEmailForTenant(tenantId, {
+  const subject = staffInitiated
+    ? `Set a new ${business} password`
+    : `Reset your ${business} password`;
+
+  if (isEmailConfiguredForTenant(tenantId)) {
+    const primary = await sendEmailForTenant(tenantId, { to: email, subject, html });
+    if (primary.ok) return primary;
+    console.warn(
+      `[userPasswordReset] tenant ${tenantId} email failed (${primary.error}); falling back to platform sender`,
+    );
+  }
+  return sendPlatformEmail({
     to: email,
-    subject: `Reset your ${business} password`,
+    subject,
     html,
+    fromName: business,
+    replyTo: profile.email || undefined,
   });
 }
 

@@ -50,7 +50,7 @@ export function ClientResetForm({
         setError(res.error);
         return;
       }
-      toast.success("Password saved — welcome in.");
+      toast.success("Password saved. Welcome in.");
       router.replace("/app?welcome=1");
       router.refresh();
     } catch {
@@ -80,8 +80,8 @@ export function ClientResetForm({
           <PasswordInput
             id="rs-pass"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="New password"
+            onChange={(e) => { setPassword(e.target.value); if (error) setError(null); }}
+            placeholder="New password (at least 6 characters)"
             autoComplete="new-password"
             autoFocus
           />
@@ -91,7 +91,7 @@ export function ClientResetForm({
           <PasswordInput
             id="rs-confirm"
             value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
+            onChange={(e) => { setConfirm(e.target.value); if (error) setError(null); }}
             placeholder="Confirm password"
             autoComplete="new-password"
           />

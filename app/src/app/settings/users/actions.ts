@@ -2,13 +2,19 @@
 
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 
+import { getAppBaseUrl } from "@/lib/appUrl";
 import { authDb } from "@/lib/db/control";
 import { authSessions, memberships, users } from "@/lib/db/schema";
-import { getCurrentMembership, hashPassword, requireAdmin } from "@/lib/auth";
+import { getCurrentMembership, hashPassword, requireAdmin, SESSION_COOKIE } from "@/lib/auth";
 import { createInvite, inviteAcceptUrl, sendInviteEmail } from "@/lib/invites";
+import { resetRateLimit } from "@/lib/rateLimit";
+import { tokenKey } from "@/lib/security/tokenKey";
+import { createUserResetToken, sendUserResetEmail } from "@/lib/userPasswordReset";
+import { sharedIdentityError } from "@/lib/users/accessPolicy";
 import { applyMemberEmailUpdate } from "@/lib/users/emailUpdate";
 
 export type Role = "admin" | "staff";
@@ -33,12 +39,18 @@ export type CreateResult =
 async function adminContext(): Promise<{
   meId: number;
   meName: string | null;
+  meIsPlatformAdmin: boolean;
   tenantId: number;
 }> {
   const me = await requireAdmin();
   const current = getCurrentMembership();
   if (!current) throw new Error("UNAUTHENTICATED");
-  return { meId: me.id, meName: me.name, tenantId: current.tenant.id };
+  return {
+    meId: me.id,
+    meName: me.name,
+    meIsPlatformAdmin: Boolean(me.isPlatformAdmin),
+    tenantId: current.tenant.id,
+  };
 }
 
 /** Count active admin memberships in a tenant other than `exceptUserId`. */
@@ -314,31 +326,17 @@ export async function updateMemberEmailAction(
   userId: number,
   newEmail: string,
 ): Promise<ActionResult> {
-  const { tenantId } = await adminContext(); // 1. requireAdmin() in the active tenant
-  const shared = sharedIdentityError(userId, tenantId);
+  const { meId, meIsPlatformAdmin, tenantId } = await adminContext(); // 1. requireAdmin() in the active tenant
+  const shared = sharedIdentityError({
+    actingUserId: meId,
+    actingIsPlatformAdmin: meIsPlatformAdmin,
+    tenantId,
+    targetUserId: userId,
+  });
   if (shared) return { ok: false, error: shared };
   const result = await applyMemberEmailUpdate(tenantId, userId, newEmail);
   if (result.ok) revalidatePath("/settings/users");
   return result;
-}
-
-/**
- * Identities are global: one person, one row, memberships in many clinics. A
- * clinic admin may only change the password or email of someone who belongs to
- * THEIR clinic alone. Anyone who also works in another clinic, or runs the
- * platform, would otherwise be taken over from the least careful clinic.
- */
-function sharedIdentityError(userId: number, tenantId: number): string | null {
-  const target = authDb.select({ isPlatformAdmin: users.isPlatformAdmin }).from(users).where(eq(users.id, userId)).get();
-  if (!target) return "Not a member of this clinic";
-  if (target.isPlatformAdmin) return "This account is managed by the platform. Ask them to reset it themselves.";
-  const elsewhere = authDb
-    .select({ id: memberships.id })
-    .from(memberships)
-    .where(and(eq(memberships.userId, userId), ne(memberships.tenantId, tenantId)))
-    .get();
-  if (elsewhere) return "This person also belongs to another business, so only they can change their own login. Ask them to use Forgot password.";
-  return null;
 }
 
 const resetSchema = z.object({
@@ -346,18 +344,21 @@ const resetSchema = z.object({
   mustChange: z.boolean().optional(),
 });
 
+const STAFF_RESET_LINK_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours for admin-sent links
+
 /**
- * Reset a member's password. The password is identity-level (one per person), so
- * this is gated on the target being a member of the acting admin's clinic.
+ * Reset a team member's password directly. Allowed when the acting admin is a
+ * platform admin OR administers every active business the target user belongs
+ * to (e.g. an owner running both a gym and a clinic).
  */
 export async function resetPasswordAction(
   userId: number,
   input: { password: string; mustChange?: boolean },
-): Promise<ActionResult> {
-  const { tenantId } = await adminContext();
+): Promise<ActionResult & { email?: string }> {
+  const { meId, meIsPlatformAdmin, tenantId } = await adminContext();
   const parsed = resetSchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid" };
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid password." };
   }
 
   const mem = authDb
@@ -365,25 +366,119 @@ export async function resetPasswordAction(
     .from(memberships)
     .where(and(eq(memberships.userId, userId), eq(memberships.tenantId, tenantId)))
     .get();
-  if (!mem) return { ok: false, error: "Not a member of this clinic" };
-  const shared = sharedIdentityError(userId, tenantId);
+  if (!mem) return { ok: false, error: "Not a member of this business." };
+
+  const target = authDb
+    .select({ email: users.email, isActive: users.isActive })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+  if (!target) return { ok: false, error: "User not found." };
+  if (!target.isActive) return { ok: false, error: "This account is disabled." };
+
+  const shared = sharedIdentityError({
+    actingUserId: meId,
+    actingIsPlatformAdmin: meIsPlatformAdmin,
+    tenantId,
+    targetUserId: userId,
+  });
   if (shared) return { ok: false, error: shared };
 
   authDb
     .update(users)
     .set({
       passwordHash: hashPassword(parsed.data.password),
-      mustChangePassword: parsed.data.mustChange ?? true,
+      mustChangePassword: parsed.data.mustChange ?? false,
       updatedAt: new Date(),
     })
     .where(eq(users.id, userId))
     .run();
-  // Admin-initiated reset = a lock-out action; revoke ALL of the target user's
-  // sessions (the acting admin is a different user, so there's no current
-  // session to preserve). Mirrors the self-service revoke in change-password.
-  authDb.delete(authSessions).where(eq(authSessions.userId, userId)).run();
+
+  // Revoke other live sessions so old credentials can't stay logged in; if an
+  // admin resets their own password here, keep their current browser session.
+  const currentToken = userId === meId ? (await cookies()).get(SESSION_COOKIE)?.value : undefined;
+  authDb
+    .delete(authSessions)
+    .where(
+      currentToken
+        ? and(eq(authSessions.userId, userId), ne(authSessions.id, tokenKey(currentToken)))
+        : eq(authSessions.userId, userId),
+    )
+    .run();
+
+  // Clear any login rate-limit lockout for this email so the new password works immediately.
+  resetRateLimit(`login:email:${target.email.toLowerCase()}`);
+
   revalidatePath("/settings/users");
-  return { ok: true };
+  return { ok: true, email: target.email };
+}
+
+/**
+ * Send a one-time password reset link to a team member's email. Works for any
+ * active member of this business (including multi-business users the acting
+ * admin doesn't fully manage, because the link goes strictly to the user's
+ * own inbox and lets them choose their own password). Only returns the raw
+ * link for manual copy when the acting admin has direct identity authority.
+ */
+export async function sendUserResetLinkAction(
+  userId: number,
+): Promise<
+  | { ok: true; email: string; emailSent: boolean; resetLink?: string; note: string }
+  | { ok: false; error: string }
+> {
+  const { meId, meIsPlatformAdmin, tenantId } = await adminContext();
+
+  const mem = authDb
+    .select({ id: memberships.id })
+    .from(memberships)
+    .where(and(eq(memberships.userId, userId), eq(memberships.tenantId, tenantId)))
+    .get();
+  if (!mem) return { ok: false, error: "Not a member of this business." };
+
+  const target = authDb
+    .select({ email: users.email, isActive: users.isActive })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+  if (!target) return { ok: false, error: "User not found." };
+  if (!target.isActive) return { ok: false, error: "This account is disabled." };
+
+  const canShareLink =
+    sharedIdentityError({
+      actingUserId: meId,
+      actingIsPlatformAdmin: meIsPlatformAdmin,
+      tenantId,
+      targetUserId: userId,
+    }) === null;
+
+  const token = createUserResetToken(userId, STAFF_RESET_LINK_TTL_MS);
+  const resetLink = `${getAppBaseUrl()}/reset-password?token=${encodeURIComponent(token)}`;
+  const sent = await sendUserResetEmail(tenantId, target.email, token, { staffInitiated: true });
+  resetRateLimit(`login:email:${target.email.toLowerCase()}`);
+
+  if (!sent.ok) {
+    if (canShareLink) {
+      return {
+        ok: true,
+        email: target.email,
+        emailSent: false,
+        resetLink,
+        note: `Email couldn't be sent (${sent.error}). Copy and share the reset link directly instead.`,
+      };
+    }
+    return {
+      ok: false,
+      error: `Couldn't send reset email (${sent.error}). Check Settings > Email or ask them to use Forgot password.`,
+    };
+  }
+
+  return {
+    ok: true,
+    email: target.email,
+    emailSent: true,
+    resetLink: canShareLink ? resetLink : undefined,
+    note: `Password reset link emailed to ${target.email}.`,
+  };
 }
 
 /**

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Dumbbell, KeyRound, Plus, Salad, Send, Smartphone, Trash2, X } from "lucide-react";
+import { Check, ChevronRight, Copy, Dumbbell, KeyRound, Link2, Plus, Salad, Send, Smartphone, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -13,6 +13,7 @@ import { Input, Label } from "@/components/ui/Input";
 import {
   assignNutritionAction,
   assignWorkoutAction,
+  copyClientResetLinkAction,
   enableClientLoginAction,
   removeClientLoginAction,
   resetClientPasswordAction,
@@ -21,6 +22,7 @@ import {
   setWorkoutStartPositionAction,
   unassignNutritionAction,
   unassignWorkoutAction,
+  updateClientLoginEmailAction,
 } from "@/app/clients/appAccessActions";
 
 interface LoginInfo {
@@ -45,24 +47,138 @@ function genPassword() {
 }
 
 /** Typed passwords are kept exactly: no capitalising, correcting or spell checking. */
-/** The exact login just saved, so staff can pass it on without retyping it. */
-function SavedPassword({ email, password, onDismiss }: { email: string; password: string; onDismiss: () => void }) {
-  const copy = () => {
+/** The exact login just saved, so staff can hand it over in one click without retyping it. */
+function SavedPassword({
+  email,
+  password,
+  appLoginUrl,
+  businessName,
+  note,
+  onDismiss,
+}: {
+  email: string;
+  password: string;
+  appLoginUrl?: string;
+  businessName?: string;
+  note?: string | null;
+  onDismiss: () => void;
+}) {
+  const copyPassword = () => {
     navigator.clipboard?.writeText(password).then(
       () => toast.success("Password copied."),
       () => toast.error("Couldn't copy. Select the password and copy it."),
     );
   };
+  const copyLoginMessage = () => {
+    const lines = [
+      businessName ? `Here are your ${businessName} app login details:` : "Here are your app login details:",
+      appLoginUrl ? `Login link: ${appLoginUrl}` : null,
+      `Email: ${email}`,
+      `Password: ${password}`,
+    ].filter(Boolean);
+    navigator.clipboard?.writeText(lines.join("\n")).then(
+      () => toast.success("Login details copied."),
+      () => toast.error("Couldn't copy. Select the details and copy them."),
+    );
+  };
   return (
-    <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 12px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", background: "var(--surface-2)" }}>
-      <div style={{ flex: 1, minWidth: 200, fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-        They sign in with <strong style={{ color: "var(--text-primary)" }}>{email}</strong> and password{" "}
-        <strong style={{ color: "var(--text-primary)", fontFamily: "var(--font-mono), monospace", userSelect: "all" }}>{password}</strong>
+    <div
+      role="status"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+        padding: "12px 14px",
+        border: "1px solid color-mix(in srgb, var(--success, #22c55e) 40%, var(--hairline))",
+        borderRadius: "var(--radius)",
+        background: "color-mix(in srgb, var(--success, #22c55e) 8%, var(--surface-2))",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+        <Check size={15} style={{ color: "var(--success, #22c55e)", marginTop: 2, flexShrink: 0 }} />
+        <div style={{ flex: 1, minWidth: 0, fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+          <div style={{ color: "var(--text-primary)", fontWeight: 600, marginBottom: 2 }}>Password saved</div>
+          <div>
+            They can sign in immediately with{" "}
+            <strong style={{ color: "var(--text-primary)" }}>{email}</strong> and password{" "}
+            <strong
+              style={{
+                color: "var(--text-primary)",
+                fontFamily: "var(--font-mono), monospace",
+                userSelect: "all",
+                background: "var(--surface-1)",
+                padding: "1px 6px",
+                borderRadius: 5,
+                border: "1px solid var(--hairline)",
+              }}
+            >
+              {password}
+            </strong>
+          </div>
+          {note && <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 4 }}>{note}</div>}
+        </div>
+        <Button size="sm" variant="ghost" onClick={onDismiss} type="button" aria-label="Hide saved password">
+          <X size={13} />
+        </Button>
       </div>
-      <Button size="sm" variant="outline" onClick={copy} type="button">Copy password</Button>
-      <Button size="sm" variant="ghost" onClick={onDismiss} type="button" aria-label="Hide password">
-        <X size={13} />
-      </Button>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <Button size="sm" variant="outline" onClick={copyPassword} type="button">
+          <Copy size={13} /> Copy password
+        </Button>
+        <Button size="sm" variant="outline" onClick={copyLoginMessage} type="button">
+          <Copy size={13} /> Copy login details
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** A one-tap setup/reset link generated for WhatsApp, SMS, or in-person handoff. */
+function ShareableResetLink({
+  email,
+  url,
+  onDismiss,
+}: {
+  email: string;
+  url: string;
+  onDismiss: () => void;
+}) {
+  const copyUrl = () => {
+    navigator.clipboard?.writeText(url).then(
+      () => toast.success("Setup link copied."),
+      () => toast.error("Couldn't copy. Select the link and copy it."),
+    );
+  };
+  return (
+    <div
+      role="status"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: "12px 14px",
+        border: "1px solid var(--hairline)",
+        borderRadius: "var(--radius)",
+        background: "var(--surface-2)",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div style={{ fontSize: 13, color: "var(--text-primary)", fontWeight: 500 }}>
+          Direct setup link for {email}
+        </div>
+        <Button size="sm" variant="ghost" onClick={onDismiss} type="button" aria-label="Hide link">
+          <X size={13} />
+        </Button>
+      </div>
+      <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.45 }}>
+        Send this link by WhatsApp or text. Tapping it lets them pick their own password and signs them straight in. Valid for 7 days.
+      </div>
+      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <Input readOnly value={url} onFocus={(e) => e.currentTarget.select()} style={{ flex: 1, fontSize: 12.5, padding: "8px 10px" }} />
+        <Button size="sm" variant="outline" onClick={copyUrl} type="button">
+          <Copy size={13} /> Copy
+        </Button>
+      </div>
     </div>
   );
 }
@@ -73,6 +189,8 @@ export function ClientAppAccess({
   clientId,
   clientEmail,
   login,
+  appLoginUrl,
+  businessName,
   assignedNutrition,
   availableNutrition,
   assignedWorkouts,
@@ -84,6 +202,8 @@ export function ClientAppAccess({
   clientId: number;
   clientEmail: string | null;
   login: LoginInfo | null;
+  appLoginUrl?: string;
+  businessName?: string;
   assignedNutrition: Item[];
   availableNutrition: Item[];
   assignedWorkouts: Item[];
@@ -95,7 +215,13 @@ export function ClientAppAccess({
 }) {
   return (
     <div className="ca-grid">
-      <LoginCard clientId={clientId} clientEmail={clientEmail} login={login} />
+      <LoginCard
+        clientId={clientId}
+        clientEmail={clientEmail}
+        login={login}
+        appLoginUrl={appLoginUrl}
+        businessName={businessName}
+      />
       {showNutrition && (
         <AssignCard
           title="Nutrition plans"
@@ -126,9 +252,22 @@ export function ClientAppAccess({
   );
 }
 
-function LoginCard({ clientId, clientEmail, login }: { clientId: number; clientEmail: string | null; login: LoginInfo | null }) {
+function LoginCard({
+  clientId,
+  clientEmail,
+  login,
+  appLoginUrl,
+  businessName,
+}: {
+  clientId: number;
+  clientEmail: string | null;
+  login: LoginInfo | null;
+  appLoginUrl?: string;
+  businessName?: string;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [busyAction, setBusyAction] = useState<string | null>(null);
   const confirm = useConfirm();
   const [email, setEmail] = useState(clientEmail ?? "");
   // Generate client-side after mount so SSR and client never mismatch on random bytes.
@@ -136,28 +275,79 @@ function LoginCard({ clientId, clientEmail, login }: { clientId: number; clientE
   const [manualSetup, setManualSetup] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [newPass, setNewPass] = useState("");
+  const [inlineError, setInlineError] = useState<string | null>(null);
   // The password just saved, shown until dismissed so it can be passed on exactly.
-  const [savedPass, setSavedPass] = useState<string | null>(null);
+  const [savedPass, setSavedPass] = useState<{ email: string; password: string; note?: string | null } | null>(null);
+  const [shareLink, setShareLink] = useState<{ email: string; url: string } | null>(null);
 
   useEffect(() => {
     setPassword((prev) => prev || genPassword());
   }, []);
 
-  const enable = () =>
+  const runAction = (key: string, fn: () => Promise<void>) => {
+    setInlineError(null);
+    setBusyAction(key);
     start(async () => {
-      const chosen = password || genPassword();
+      try {
+        await fn();
+      } catch (err) {
+        const msg = err instanceof Error && err.message && err.message !== "FORBIDDEN"
+          ? err.message
+          : "Something went wrong. Please try again.";
+        setInlineError(msg);
+        toast.error(msg);
+      } finally {
+        setBusyAction(null);
+      }
+    });
+  };
+
+  const enable = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const chosen = password || genPassword();
+    if (!email.trim().includes("@")) {
+      const msg = "Enter a valid email address first.";
+      setInlineError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (chosen.length < 6) {
+      const msg = "Password must be at least 6 characters.";
+      setInlineError(msg);
+      toast.error(msg);
+      return;
+    }
+    runAction("enable", async () => {
       const res = await enableClientLoginAction(clientId, email, chosen);
       if (res.ok) {
+        const notes: string[] = [];
+        if ((res.syncedTenantCount ?? 1) > 1) {
+          notes.push(`Also synced across ${res.syncedTenantCount} of your linked businesses.`);
+        }
+        if (res.hasUnlinkedOtherBusinesses) {
+          notes.push("They also belong to another business on Adonis. Send a reset link if they want one password everywhere.");
+        }
         toast.success("App login enabled.");
-        setSavedPass(chosen);
+        setSavedPass({ email: res.email ?? email.trim().toLowerCase(), password: chosen, note: notes.join(" ") || null });
+        setShareLink(null);
         setManualSetup(false);
         router.refresh();
-      } else toast.error(res.error);
+      } else {
+        setInlineError(res.error);
+        toast.error(res.error);
+      }
     });
-  const inviteByEmail = () =>
-    start(async () => {
-      const target = email.trim();
-      if (!target.includes("@")) return void toast.error("Enter a valid email address first.");
+  };
+
+  const inviteByEmail = () => {
+    const target = email.trim();
+    if (!target.includes("@")) {
+      const msg = "Enter a valid email address first.";
+      setInlineError(msg);
+      toast.error(msg);
+      return;
+    }
+    runAction("invite", async () => {
       const res = await sendClientLoginEmailAction(clientId, target);
       if (res.ok) {
         toast.success(
@@ -166,98 +356,220 @@ function LoginCard({ clientId, clientEmail, login }: { clientId: number; clientE
             : `Password setup link emailed to ${res.email ?? target}.`,
         );
         setSavedPass(null);
+        setShareLink(null);
         router.refresh();
-      } else toast.error(res.error);
+      } else {
+        setInlineError(res.error);
+        toast.error(res.error);
+      }
     });
-  const reset = () =>
-    start(async () => {
-      const pass = newPass;
-      if (pass.length < 6) return void toast.error("Password must be at least 6 characters.");
+  };
+
+  const reset = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const pass = newPass;
+    if (pass.length < 6) {
+      const msg = "Password must be at least 6 characters.";
+      setInlineError(msg);
+      toast.error(msg);
+      return;
+    }
+    runAction("reset", async () => {
       const res = await resetClientPasswordAction(clientId, pass);
       if (res.ok) {
+        const notes: string[] = [];
+        if (res.reactivated) notes.push("Their disabled app login was re-enabled.");
+        if (res.syncedTenantCount > 1) {
+          notes.push(`Also synced across ${res.syncedTenantCount} of your linked businesses.`);
+        }
+        if (res.hasUnlinkedOtherBusinesses) {
+          notes.push("They also belong to another business on Adonis. Send a reset link if they want one password everywhere.");
+        }
         toast.success("Password updated.");
-        setSavedPass(pass);
+        setSavedPass({ email: res.email, password: pass, note: notes.join(" ") || null });
+        setShareLink(null);
         setResetting(false);
         setNewPass("");
         router.refresh();
-      } else toast.error(res.error);
+      } else {
+        setInlineError(res.error);
+        toast.error(res.error);
+      }
     });
+  };
+
+  const copyResetLink = (overrideEmail?: string) => {
+    if (!login && !(overrideEmail ?? email).trim().includes("@")) {
+      const msg = "Enter a valid email address first.";
+      setInlineError(msg);
+      toast.error(msg);
+      return;
+    }
+    runAction("link", async () => {
+      const res = await copyClientResetLinkAction(clientId, overrideEmail);
+      if (res.ok) {
+        setShareLink({ email: res.email, url: res.url });
+        setSavedPass(null);
+        navigator.clipboard?.writeText(res.url).then(
+          () => toast.success("Setup link copied to clipboard."),
+          () => toast.success("Setup link ready below."),
+        );
+        router.refresh();
+      } else {
+        setInlineError(res.error);
+        toast.error(res.error);
+      }
+    });
+  };
+
+  const syncLoginEmail = (nextEmail: string) => {
+    runAction("sync-email", async () => {
+      const res = await updateClientLoginEmailAction(clientId, nextEmail);
+      if (res.ok) {
+        toast.success(`Login email updated to ${res.email ?? nextEmail}.`);
+        router.refresh();
+      } else {
+        setInlineError(res.error);
+        toast.error(res.error);
+      }
+    });
+  };
+
   const toggle = () =>
-    start(async () => {
+    runAction("toggle", async () => {
       await setClientLoginActiveAction(clientId, !login!.isActive);
+      toast.success(login!.isActive ? "App login disabled." : "App login enabled.");
       router.refresh();
     });
+
   const remove = () =>
-    start(async () => {
+    runAction("remove", async () => {
       if (!(await confirm({ title: "Remove this client's app login?", destructive: true }))) return;
-      await removeClientLoginAction(clientId);
+      const res = await removeClientLoginAction(clientId);
+      if (!res.ok) {
+        setInlineError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      setSavedPass(null);
+      setShareLink(null);
       toast.success("Login removed.");
       router.refresh();
     });
+
   const sendLogin = () =>
-    start(async () => {
-      const sure = await confirm({
-        title: "Email password setup link?",
-        body: `We'll email ${login!.email} a single-use link to set a new password and sign straight into the app.`,
-        confirmLabel: "Send link",
-      });
-      if (!sure) return;
+    runAction("send", async () => {
       const res = await sendClientLoginEmailAction(clientId);
       if (res.ok) {
         toast.success(`Password link emailed to ${res.email ?? login!.email}.`);
         setSavedPass(null);
         router.refresh();
-      } else toast.error(res.error);
+      } else {
+        setInlineError(res.error);
+        toast.error(res.error);
+      }
     });
 
   const awaitingPassword = Boolean(login?.isActive && login?.mustChangePassword && !login?.lastLoginAt);
+  const normClientEmail = (clientEmail ?? "").trim().toLowerCase();
+  const emailDiffers = Boolean(login && normClientEmail.includes("@") && normClientEmail !== login.email.toLowerCase());
+  const passHasEdgeSpace = newPass.length > 0 && newPass !== newPass.trim();
 
   return (
     <div style={card} className="ca-login">
       <Head icon={<Smartphone size={18} />} title="Client app login" />
+      {inlineError && (
+        <div
+          role="alert"
+          style={{
+            padding: "9px 12px",
+            borderRadius: "var(--radius)",
+            border: "1px solid rgba(220, 38, 38, 0.35)",
+            background: "rgba(220, 38, 38, 0.08)",
+            color: "#ef4444",
+            fontSize: 13,
+            lineHeight: 1.45,
+          }}
+        >
+          {inlineError}
+        </div>
+      )}
       {!login ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <form onSubmit={manualSetup ? enable : (e) => { e.preventDefault(); inviteByEmail(); }} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-            Email this member a link to create their own password and sign straight into the mobile app, or set a password for them manually.
+            Email this member a link to create their own password and sign straight into the app, copy a link for WhatsApp, or set a password for them right now.
           </div>
           <div style={{ display: "grid", gridTemplateColumns: manualSetup ? "1fr 1fr" : "1fr", gap: 12 }}>
             <div>
               <Label htmlFor="cl-email" srOnly>Login email</Label>
-              <Input id="cl-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Login email" />
+              <Input
+                id="cl-email"
+                type="email"
+                value={email}
+                onChange={(e) => { setEmail(e.target.value); if (inlineError) setInlineError(null); }}
+                placeholder="Login email"
+              />
             </div>
             {manualSetup && (
               <div>
-                <Label htmlFor="cl-pass" srOnly>Temporary password</Label>
+                <Label htmlFor="cl-pass" srOnly>Password</Label>
                 <div style={{ display: "flex", gap: 6 }}>
-                  <Input id="cl-pass" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (min 6 chars)" {...passwordFieldProps} />
-                  <Button variant="outline" size="sm" onClick={() => setPassword(genPassword())} type="button">New</Button>
+                  <Input
+                    id="cl-pass"
+                    value={password}
+                    onChange={(e) => { setPassword(e.target.value); if (inlineError) setInlineError(null); }}
+                    placeholder="Password (min 6 chars)"
+                    {...passwordFieldProps}
+                  />
+                  <Button variant="outline" size="sm" onClick={() => setPassword(genPassword())} type="button">Suggest</Button>
                 </div>
               </div>
             )}
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <Button onClick={inviteByEmail} disabled={pending || !email.trim()}>
-              <Send size={14} /> {pending ? "Sending…" : "Email password setup link"}
-            </Button>
             {manualSetup ? (
               <>
-                <Button variant="outline" onClick={enable} disabled={pending}>
-                  <KeyRound size={14} /> {pending ? "Enabling…" : "Save manual password"}
+                <Button type="submit" disabled={pending}>
+                  <KeyRound size={14} /> {busyAction === "enable" ? "Saving..." : "Save password"}
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => setManualSetup(false)} disabled={pending}>
+                <Button variant="ghost" size="sm" type="button" onClick={() => { setManualSetup(false); setInlineError(null); }} disabled={pending}>
                   Cancel
                 </Button>
               </>
             ) : (
-              <Button variant="outline" onClick={() => setManualSetup(true)} disabled={pending}>
-                <KeyRound size={14} /> Set password manually
-              </Button>
+              <>
+                <Button type="submit" disabled={pending || !email.trim()}>
+                  <Send size={14} /> {busyAction === "invite" ? "Sending..." : "Email setup link"}
+                </Button>
+                <Button type="button" variant="outline" onClick={() => copyResetLink(email)} disabled={pending || !email.trim()}>
+                  <Link2 size={14} /> {busyAction === "link" ? "Creating..." : "Copy setup link"}
+                </Button>
+                <Button type="button" variant="outline" onClick={() => { setManualSetup(true); setInlineError(null); }} disabled={pending}>
+                  <KeyRound size={14} /> Set password
+                </Button>
+              </>
             )}
           </div>
-        </div>
+        </form>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {savedPass && <SavedPassword email={login.email} password={savedPass} onDismiss={() => setSavedPass(null)} />}
+          {savedPass && (
+            <SavedPassword
+              email={savedPass.email}
+              password={savedPass.password}
+              appLoginUrl={appLoginUrl}
+              businessName={businessName}
+              note={savedPass.note}
+              onDismiss={() => setSavedPass(null)}
+            />
+          )}
+          {shareLink && (
+            <ShareableResetLink
+              email={shareLink.email}
+              url={shareLink.url}
+              onDismiss={() => setShareLink(null)}
+            />
+          )}
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontFamily: "var(--font-mono), monospace" }}>{login.email}</div>
             <Badge tone={!login.isActive ? "neutral" : awaitingPassword ? "amber" : "green"}>
@@ -272,28 +584,76 @@ function LoginCard({ clientId, clientEmail, login }: { clientId: number; clientE
             </span>
           </div>
 
-          {resetting ? (
-            <div style={{ display: "flex", gap: 6, alignItems: "flex-end" }}>
-              <div style={{ flex: 1 }}>
-                <Label htmlFor="cl-newpass" srOnly>New password</Label>
-                <Input id="cl-newpass" value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="New password, at least 6 characters" autoFocus {...passwordFieldProps} />
-              </div>
-              <Button size="sm" variant="outline" onClick={() => setNewPass(genPassword())} type="button">Suggest</Button>
-              <Button size="sm" onClick={reset} disabled={pending}>Save</Button>
-              <Button size="sm" variant="ghost" onClick={() => setResetting(false)}>Cancel</Button>
+          {emailDiffers && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                flexWrap: "wrap",
+                padding: "9px 12px",
+                borderRadius: "var(--radius)",
+                border: "1px solid rgba(217, 119, 6, 0.35)",
+                background: "rgba(217, 119, 6, 0.08)",
+                fontSize: 12.5,
+                color: "var(--text-secondary)",
+              }}
+            >
+              <span style={{ flex: 1, minWidth: 180 }}>
+                Profile email is <strong style={{ color: "var(--text-primary)" }}>{normClientEmail}</strong>, while app login uses{" "}
+                <strong style={{ color: "var(--text-primary)" }}>{login.email}</strong>.
+              </span>
+              <Button size="sm" variant="outline" type="button" onClick={() => syncLoginEmail(normClientEmail)} disabled={pending}>
+                {busyAction === "sync-email" ? "Updating..." : "Match profile email"}
+              </Button>
             </div>
+          )}
+
+          {resetting ? (
+            <form onSubmit={reset} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  <Label htmlFor="cl-newpass" srOnly>New password</Label>
+                  <Input
+                    id="cl-newpass"
+                    value={newPass}
+                    onChange={(e) => { setNewPass(e.target.value); if (inlineError) setInlineError(null); }}
+                    placeholder="New password (at least 6 characters)"
+                    autoFocus
+                    {...passwordFieldProps}
+                  />
+                </div>
+                <Button size="sm" variant="outline" onClick={() => { setNewPass(genPassword()); setInlineError(null); }} type="button" disabled={pending}>
+                  Suggest
+                </Button>
+                <Button size="sm" type="submit" disabled={pending}>
+                  {busyAction === "reset" ? "Saving..." : "Save"}
+                </Button>
+                <Button size="sm" variant="ghost" type="button" onClick={() => { setResetting(false); setInlineError(null); }} disabled={pending}>
+                  Cancel
+                </Button>
+              </div>
+              {passHasEdgeSpace && (
+                <div style={{ fontSize: 12, color: "#d97706" }}>
+                  Heads up: this password starts or ends with a space.
+                </div>
+              )}
+            </form>
           ) : (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <Button size="sm" onClick={sendLogin} disabled={pending}>
-                <Send size={13} /> {pending ? "Sending…" : awaitingPassword ? "Resend setup link" : "Email password link"}
+              <Button size="sm" type="button" onClick={sendLogin} disabled={pending}>
+                <Send size={13} /> {busyAction === "send" ? "Sending..." : awaitingPassword ? "Resend setup link" : "Email password link"}
               </Button>
-              <Button size="sm" variant="outline" onClick={() => { setNewPass(""); setResetting(true); }}>
+              <Button size="sm" variant="outline" type="button" onClick={() => copyResetLink()} disabled={pending}>
+                <Link2 size={13} /> {busyAction === "link" ? "Creating..." : "Copy reset link"}
+              </Button>
+              <Button size="sm" variant="outline" type="button" onClick={() => { setNewPass(""); setInlineError(null); setResetting(true); }} disabled={pending}>
                 <KeyRound size={13} /> Set password
               </Button>
-              <Button size="sm" variant="outline" onClick={toggle} disabled={pending}>
+              <Button size="sm" variant="outline" type="button" onClick={toggle} disabled={pending}>
                 {login.isActive ? "Disable" : "Enable"}
               </Button>
-              <Button size="sm" variant="ghost" onClick={remove} disabled={pending} style={{ marginLeft: "auto" }}>
+              <Button size="sm" variant="ghost" type="button" onClick={remove} disabled={pending} style={{ marginLeft: "auto" }}>
                 <Trash2 size={13} /> Remove
               </Button>
             </div>

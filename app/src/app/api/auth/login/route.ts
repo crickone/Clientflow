@@ -95,9 +95,10 @@ export async function POST(req: NextRequest) {
     .set({ lastLoginAt: new Date() })
     .where(eq(users.id, user.id));
 
-  // Successful login — clear this IP's attempt counter so earlier mistyped
-  // passwords don't count against a now-authenticated user.
+  // Successful login: clear both IP and per-email attempt counters so earlier
+  // mistyped passwords don't count against a now-authenticated user.
   resetRateLimit(rlKey);
+  resetRateLimit(`login:email:${email}`);
 
   const redirect = user.mustChangePassword
     ? "/change-password"

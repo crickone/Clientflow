@@ -32,6 +32,7 @@ import {
 } from "@/lib/email";
 import { isModuleOn } from "@/lib/features";
 import { logActivity } from "@/lib/queries";
+import { resetRateLimit } from "@/lib/rateLimit";
 import { tokenKey } from "@/lib/security/tokenKey";
 import {
   getFeatureFlagsForTenant,
@@ -80,6 +81,20 @@ export interface LinkedClientAccount {
 
 export type LoginResult = { ok: true } | { ok: false; error: string };
 
+export type StaffPasswordResetResult =
+  | {
+      ok: true;
+      email: string;
+      reactivated: boolean;
+      syncedTenantCount: number;
+      hasUnlinkedOtherBusinesses: boolean;
+    }
+  | { ok: false; error: string };
+
+export type StaffResetLinkResult =
+  | { ok: true; url: string; email: string; reactivated: boolean }
+  | { ok: false; error: string };
+
 export type CreateCredentialResult =
   | { ok: true; credentialId: number; created: boolean; linkedExisting: boolean }
   | { ok: false; reason: "no-email" | "email-taken" };
@@ -110,7 +125,7 @@ const STAFF_RESET_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days — coach-sent pas
 const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days — first-password onboarding
 
 const EMAIL_NOT_CONFIGURED_ERROR =
-  "Email isn't set up yet — connect Gmail or Resend in Settings → Email.";
+  "Email isn't set up yet. Connect Gmail or Resend in Settings > Email.";
 
 /** Default production mail adapter: tenant mailbox first, platform Resend fallback. */
 export const defaultClientIdentityMailAdapter: ClientIdentityMailAdapter = {
@@ -196,8 +211,17 @@ export function getClientLogin(clientId: number, tenantId = getCurrentTenant().i
   };
 }
 
-export function enableClientLogin(clientId: number, email: string, password: string): LoginResult {
-  const tenantId = getCurrentTenant().id;
+export function enableClientLogin(
+  clientId: number,
+  email: string,
+  password: string,
+  options?: { tenantId?: number; allowedSyncTenantIds?: number[] },
+): LoginResult & {
+  email?: string;
+  syncedTenantCount?: number;
+  hasUnlinkedOtherBusinesses?: boolean;
+} {
+  const tenantId = options?.tenantId ?? getCurrentTenant().id;
   const normEmail = email.trim().toLowerCase();
   if (!normEmail.includes("@")) return { ok: false, error: "Enter a valid email." };
   if (password.length < 6) return { ok: false, error: "Password must be at least 6 characters." };
@@ -226,19 +250,45 @@ export function enableClientLogin(clientId: number, email: string, password: str
 
   const passwordHash = hashPassword(password);
   const target = existingEmailInTenant ?? existingForClient;
-  if (target) {
-    authDb
-      .update(clientCredentials)
-      .set({ email: normEmail, passwordHash, isActive: true, mustChangePassword: false, tenantId, clientId })
-      .where(eq(clientCredentials.id, target.id))
-      .run();
-  } else {
-    authDb
-      .insert(clientCredentials)
-      .values({ email: normEmail, passwordHash, tenantId, clientId, isActive: true, mustChangePassword: false })
-      .run();
-  }
-  return { ok: true };
+
+  const allowedSet = new Set(options?.allowedSyncTenantIds ?? []);
+  const otherRows = authDb
+    .select()
+    .from(clientCredentials)
+    .where(eq(clientCredentials.email, normEmail))
+    .all()
+    .filter((r) => r.tenantId !== tenantId && r.isActive && !purgeIfOrphaned(r));
+  const siblingsToSync = otherRows.filter((r) => allowedSet.has(r.tenantId));
+  const hasUnlinkedOtherBusinesses = otherRows.some((r) => !allowedSet.has(r.tenantId));
+
+  authDb.transaction((tx) => {
+    if (target) {
+      tx.update(clientCredentials)
+        .set({ email: normEmail, passwordHash, isActive: true, mustChangePassword: false, tenantId, clientId })
+        .where(eq(clientCredentials.id, target.id))
+        .run();
+      revokeClientSessions(target.id, tx);
+    } else {
+      tx.insert(clientCredentials)
+        .values({ email: normEmail, passwordHash, tenantId, clientId, isActive: true, mustChangePassword: false })
+        .run();
+    }
+    for (const s of siblingsToSync) {
+      tx.update(clientCredentials)
+        .set({ passwordHash, mustChangePassword: false })
+        .where(eq(clientCredentials.id, s.id))
+        .run();
+      revokeClientSessions(s.id, tx);
+    }
+  });
+
+  resetRateLimit(`client-login:email:${normEmail}`);
+  return {
+    ok: true,
+    email: normEmail,
+    syncedTenantCount: 1 + siblingsToSync.length,
+    hasUnlinkedOtherBusinesses,
+  };
 }
 
 /**
@@ -326,21 +376,170 @@ export function createClientCredential(
   return { ok: true, credentialId: row.id, created: true, linkedExisting: false };
 }
 
-export function resetClientPassword(clientId: number, password: string): LoginResult {
-  const tenantId = getCurrentTenant().id;
-  if (password.length < 6) return { ok: false, error: "Password must be at least 6 characters." };
-  authDb
-    .update(clientCredentials)
-    .set({ passwordHash: hashPassword(password), mustChangePassword: false })
-    .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
-    .run();
-  const creds = authDb
-    .select({ id: clientCredentials.id })
+export function resetClientPassword(
+  clientId: number,
+  password: string,
+  options?: { tenantId?: number; allowedSyncTenantIds?: number[] },
+): StaffPasswordResetResult {
+  const tenantId = options?.tenantId ?? getCurrentTenant().id;
+  if (typeof password !== "string" || password.length < 6) {
+    return { ok: false, error: "Password must be at least 6 characters." };
+  }
+
+  const target = authDb
+    .select()
     .from(clientCredentials)
     .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
-    .all();
-  for (const c of creds) revokeClientSessions(c.id);
-  return { ok: true };
+    .get();
+  if (!target) {
+    return { ok: false, error: "This member doesn't have an app login yet. Enable one first." };
+  }
+  if (purgeIfOrphaned(target)) {
+    return { ok: false, error: "This member record could not be found." };
+  }
+
+  const nextHash = hashPassword(password);
+  const reactivated = !target.isActive;
+
+  // When the acting staff member also belongs to other businesses where this
+  // member has an active login (e.g. a shared gym + clinic owner), keep the
+  // password hash synced across those businesses so login + business switching
+  // never break. Unrelated tenants are never touched.
+  const allowedSet = new Set(options?.allowedSyncTenantIds ?? []);
+  const otherRows = authDb
+    .select()
+    .from(clientCredentials)
+    .where(eq(clientCredentials.email, target.email))
+    .all()
+    .filter((r) => r.id !== target.id && r.isActive && !purgeIfOrphaned(r));
+  const siblingsToSync = otherRows.filter((r) => allowedSet.has(r.tenantId));
+  const hasUnlinkedOtherBusinesses = otherRows.some((r) => !allowedSet.has(r.tenantId));
+
+  authDb.transaction((tx) => {
+    tx.update(clientCredentials)
+      .set({ passwordHash: nextHash, mustChangePassword: false, isActive: true })
+      .where(eq(clientCredentials.id, target.id))
+      .run();
+    revokeClientSessions(target.id, tx);
+    for (const s of siblingsToSync) {
+      tx.update(clientCredentials)
+        .set({ passwordHash: nextHash, mustChangePassword: false })
+        .where(eq(clientCredentials.id, s.id))
+        .run();
+      revokeClientSessions(s.id, tx);
+    }
+  });
+
+  // Clear any failed-attempt lockout for this email so the newly set password
+  // works immediately.
+  resetRateLimit(`client-login:email:${target.email}`);
+
+  return {
+    ok: true,
+    email: target.email,
+    reactivated,
+    syncedTenantCount: 1 + siblingsToSync.length,
+    hasUnlinkedOtherBusinesses,
+  };
+}
+
+/**
+ * Update the login email on an existing client-app credential (e.g. after a
+ * typo is corrected on the member's profile). Checks per-tenant uniqueness and
+ * purges orphaned collisions cleanly.
+ */
+export function updateClientLoginEmail(
+  clientId: number,
+  newEmail: string,
+  tenantId = getCurrentTenant().id,
+): LoginResult & { email?: string } {
+  const normEmail = (newEmail ?? "").trim().toLowerCase();
+  if (!normEmail.includes("@")) return { ok: false, error: "Enter a valid email." };
+
+  const target = authDb
+    .select()
+    .from(clientCredentials)
+    .where(and(eq(clientCredentials.tenantId, tenantId), eq(clientCredentials.clientId, clientId)))
+    .get();
+  if (!target) return { ok: false, error: "This member doesn't have an app login yet." };
+  if (target.email === normEmail) return { ok: true, email: normEmail };
+
+  const clash = authDb
+    .select()
+    .from(clientCredentials)
+    .where(and(eq(clientCredentials.email, normEmail), eq(clientCredentials.tenantId, tenantId)))
+    .get();
+  if (clash && clash.id !== target.id && !purgeIfOrphaned(clash)) {
+    return { ok: false, error: "That email is already used by another login in this account." };
+  }
+
+  authDb
+    .update(clientCredentials)
+    .set({ email: normEmail })
+    .where(eq(clientCredentials.id, target.id))
+    .run();
+  resetRateLimit(`client-login:email:${normEmail}`);
+  return { ok: true, email: normEmail };
+}
+
+/**
+ * Mint a single-use 7-day password setup/reset link for staff to hand directly
+ * to a member (WhatsApp, SMS, or in person) without needing outbound email.
+ * Provisions the credential if missing and reactivates disabled logins.
+ */
+export async function createStaffClientResetLink(input: {
+  tenantId: number;
+  clientId: number;
+  overrideEmail?: string;
+}): Promise<StaffResetLinkResult> {
+  const { tenantId, clientId } = input;
+  let login = getClientLogin(clientId, tenantId);
+  let reactivated = false;
+
+  if (!login) {
+    const client = getTenantDbById(tenantId)
+      .select({ email: clients.email })
+      .from(clients)
+      .where(eq(clients.id, clientId))
+      .get();
+    const targetEmail = (input.overrideEmail ?? client?.email ?? "").trim().toLowerCase();
+    if (!targetEmail.includes("@")) {
+      return { ok: false, error: "Add a valid email address for this member first." };
+    }
+    const cred = createClientCredential(tenantId, clientId, targetEmail);
+    if (!cred.ok) {
+      return {
+        ok: false,
+        error:
+          cred.reason === "email-taken"
+            ? "That email is already used by another login in this account."
+            : "Enter a valid email.",
+      };
+    }
+    login = getClientLogin(clientId, tenantId);
+  } else if (!login.isActive) {
+    setClientLoginActive(clientId, true, tenantId);
+    reactivated = true;
+    login = getClientLogin(clientId, tenantId);
+  }
+
+  if (!login) return { ok: false, error: "Could not create app login." };
+
+  const token = createClientResetToken(login.id, STAFF_RESET_TTL_MS);
+  const url = `${clientAppBaseUrl(tenantId)}/app/reset?token=${encodeURIComponent(token)}`;
+  resetRateLimit(`client-login:email:${login.email}`);
+
+  await runWithTenant(tenantId, () =>
+    logActivity(
+      "client.app_invite",
+      reactivated
+        ? `App login reactivated and direct setup link created for ${login!.email}`
+        : `Direct app password link created for ${login!.email}`,
+      { clientId },
+    ),
+  );
+
+  return { ok: true, url, email: login.email, reactivated };
 }
 
 export function setClientLoginActive(clientId: number, active: boolean, tenantId = getCurrentTenant().id): void {
@@ -693,6 +892,8 @@ export function completeClientPasswordReset(token: string, newPassword: string):
       .run();
   });
 
+  resetRateLimit(`client-login:email:${cred.email}`);
+
   return {
     ok: true,
     session: {
@@ -705,11 +906,14 @@ export function completeClientPasswordReset(token: string, newPassword: string):
 
 /**
  * Forgot-password entrypoint. ALWAYS returns `{ ok: true }` to avoid email
- * enumeration. Skips disabled or orphaned credentials.
+ * enumeration. Skips disabled or orphaned credentials. When `hostTenantId` is
+ * given (a business's own domain), prefers that business's credential so the
+ * email carries that business's branding and domain.
  */
 export async function requestClientPasswordReset(
   email: string,
   mail: ClientIdentityMailAdapter = defaultClientIdentityMailAdapter,
+  hostTenantId?: number | null,
 ): Promise<{ ok: true }> {
   const normEmail = (email ?? "").trim().toLowerCase();
   if (!normEmail.includes("@")) return { ok: true };
@@ -719,7 +923,14 @@ export async function requestClientPasswordReset(
     .where(eq(clientCredentials.email, normEmail))
     .all()
     .filter((c) => c.isActive)
-    .sort((a, b) => (b.lastLoginAt?.getTime() ?? 0) - (a.lastLoginAt?.getTime() ?? 0) || b.id - a.id);
+    .sort((a, b) => {
+      if (hostTenantId != null) {
+        const aMatch = a.tenantId === hostTenantId ? 1 : 0;
+        const bMatch = b.tenantId === hostTenantId ? 1 : 0;
+        if (aMatch !== bMatch) return bMatch - aMatch;
+      }
+      return (b.lastLoginAt?.getTime() ?? 0) - (a.lastLoginAt?.getTime() ?? 0) || b.id - a.id;
+    });
 
   let cred: (typeof creds)[number] | null = null;
   for (const c of creds) {

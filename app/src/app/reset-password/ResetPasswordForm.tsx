@@ -29,7 +29,8 @@ export function ResetPasswordForm({ token, email }: { token: string; email: stri
         setError(res.error);
         return;
       }
-      router.replace("/login?reset=1");
+      router.replace(res.redirect);
+      router.refresh();
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -48,9 +49,9 @@ export function ResetPasswordForm({ token, email }: { token: string; email: stri
           aria-label="New password"
           required
           autoFocus
-          placeholder="New password"
+          placeholder="New password (at least 8 characters)"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => { setPassword(e.target.value); if (error) setError(null); }}
           disabled={busy}
         />
         <PasswordInput
@@ -62,7 +63,7 @@ export function ResetPasswordForm({ token, email }: { token: string; email: stri
           required
           placeholder="Confirm new password"
           value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
+          onChange={(e) => { setConfirm(e.target.value); if (error) setError(null); }}
           disabled={busy}
         />
 

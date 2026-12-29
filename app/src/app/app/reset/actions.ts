@@ -6,6 +6,7 @@ import {
   completeClientPasswordReset,
   requestClientPasswordReset,
 } from "@/lib/clientapp/identity";
+import { clientAppHost } from "@/lib/clientAppHost";
 import { createClientSession } from "@/lib/clientAuth";
 import { rateLimit } from "@/lib/rateLimit";
 
@@ -30,7 +31,8 @@ export async function requestClientResetAction(email: string): Promise<{ ok: tru
   const perEmail = rateLimit(`client-reset-email:${normEmail}`, 3, 60 * 60 * 1000);
   if (!perIp.ok || !perEmail.ok) return { ok: true };
 
-  await requestClientPasswordReset(normEmail);
+  const hostTenantId = clientAppHost()?.tenantId ?? null;
+  await requestClientPasswordReset(normEmail, undefined, hostTenantId);
   return { ok: true };
 }
 

@@ -34,11 +34,14 @@ const requireLocal = createRequire(import.meta.url);
     consumeClientSwitchHandoff,
     createClientResetToken,
     createClientSwitchHandoff,
+    createStaffClientResetLink,
     enableClientLogin,
     getClientLogin,
     inviteOrSendResetLink,
     listLinkedClientAccounts,
+    resetClientPassword,
     setClientLoginActive,
+    updateClientLoginEmail,
     verifyClientResetToken,
   } = requireLocal("./identity") as typeof import("./identity");
 
@@ -341,6 +344,74 @@ const requireLocal = createRequire(import.meta.url);
       const syncedList = listLinkedClientAccounts(resetOk.session, null);
       assert.equal(syncedList.length, 2, "verified email password reset links both businesses");
     }
+
+    // 7. Staff manual password reset guarantees:
+    //    - Refuses (never silently returns ok) when the member has no credential yet
+    //    - Reactivates a disabled login so the new password immediately works
+    //    - Syncs across other businesses ONLY when explicitly in allowedSyncTenantIds
+    const noCredClient = tdbA
+      .insert(clients)
+      .values({ firstName: "No", lastName: "Cred", phone: "0851000013", email: "seam-nocred@local.test" })
+      .returning({ id: clients.id })
+      .get();
+    const missingReset = resetClientPassword(noCredClient.id, "somepass1", { tenantId: ta });
+    assert.equal(missingReset.ok, false, "resetClientPassword must fail loudly when no login exists");
+
+    // Disabled login -> staff sets password -> automatically reactivated and authenticates
+    setClientLoginActive(m1.id, false, ta);
+    const reactivatedReset = resetClientPassword(m1.id, "brandnew99", { tenantId: ta });
+    assert.equal(reactivatedReset.ok, true);
+    if (reactivatedReset.ok) {
+      assert.equal(reactivatedReset.reactivated, true, "reports that disabled login was re-enabled");
+    }
+    assert.equal(
+      authenticateClient({ email: "seam-member@local.test", password: "brandnew99", hostTenantId: ta }).ok,
+      true,
+      "password set by staff signs in immediately even if login was disabled",
+    );
+
+    // Multi-business owner syncing both businesses vs isolated admin NOT touching business B
+    const ownerSync = resetClientPassword(multiA.id, "ownerSyncPass1", {
+      tenantId: ta,
+      allowedSyncTenantIds: [ta, tb],
+    });
+    assert.equal(ownerSync.ok, true);
+    if (ownerSync.ok) {
+      assert.equal(ownerSync.syncedTenantCount, 2);
+      assert.equal(ownerSync.hasUnlinkedOtherBusinesses, false);
+    }
+    const syncedLoginB = authenticateClient({ email: "seam-multi@local.test", password: "ownerSyncPass1", hostTenantId: tb });
+    assert.equal(syncedLoginB.ok, true, "owner-synced password unlocks business B immediately");
+    if (syncedLoginB.ok) {
+      assert.equal(listLinkedClientAccounts(syncedLoginB.session, null).length, 2, "switcher stays paired");
+    }
+
+    const singleAdminReset = resetClientPassword(multiA.id, "onlyTenantAPass", {
+      tenantId: ta,
+      allowedSyncTenantIds: [ta],
+    });
+    assert.equal(singleAdminReset.ok, true);
+    if (singleAdminReset.ok) {
+      assert.equal(singleAdminReset.syncedTenantCount, 1);
+      assert.equal(singleAdminReset.hasUnlinkedOtherBusinesses, true);
+    }
+    assert.equal(
+      authenticateClient({ email: "seam-multi@local.test", password: "onlyTenantAPass", hostTenantId: tb }).ok,
+      false,
+      "single-tenant admin must NOT alter business B's password",
+    );
+
+    // 8. Direct staff reset link & login email update
+    const linkRes = await createStaffClientResetLink({ tenantId: ta, clientId: m1.id });
+    assert.equal(linkRes.ok, true);
+    if (linkRes.ok) {
+      const tokParam = new URL(linkRes.url).searchParams.get("token")!;
+      assert.equal(verifyClientResetToken(tokParam).status, "valid");
+    }
+    const emailUpd = updateClientLoginEmail(m1.id, "seam-member@local.test", ta);
+    assert.equal(emailUpd.ok, true);
+    const emailCollide = updateClientLoginEmail(m1.id, "seam-multi@local.test", ta);
+    assert.equal(emailCollide.ok, false, "cannot change login email to an email taken in the same tenant");
 
     console.log("clientapp/identity.test.ts: all assertions passed");
   } finally {

@@ -59,8 +59,9 @@ export async function POST(req: NextRequest) {
   }
 
   await createClientSession(auth.session);
-  // Successful login — clear this IP's attempt counter so earlier mistyped
-  // passwords don't count against a now-authenticated user.
+  // Successful login: clear both IP and per-email attempt counters so earlier
+  // mistyped passwords don't count against a now-authenticated user.
   resetRateLimit(rlKey);
+  resetRateLimit(`client-login:email:${email.toLowerCase()}`);
   return NextResponse.json({ ok: true });
 }

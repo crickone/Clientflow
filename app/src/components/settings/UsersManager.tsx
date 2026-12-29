@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { KeyRound, Mail, Pencil, Plus, UserMinus } from "lucide-react";
+import { Check, Copy, KeyRound, Mail, Pencil, Plus, Send, UserMinus } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -21,9 +21,24 @@ import {
   removeMembershipAction,
   resendInviteAction,
   resetPasswordAction,
+  sendUserResetLinkAction,
   updateMemberEmailAction,
   updateUserAction,
 } from "@/app/settings/users/actions";
+
+/** Easy-to-read password without ambiguous characters (0/O, 1/l/I). */
+function suggestStaffPassword(): string {
+  const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  return Array.from(bytes, (b) => chars[b % chars.length]).join("");
+}
+
+const passwordFieldProps = {
+  autoCapitalize: "none",
+  autoCorrect: "off",
+  spellCheck: false,
+  autoComplete: "off",
+} as const;
 
 type Role = "admin" | "staff";
 
@@ -39,19 +54,23 @@ export type UserRow = {
   createdAt: number;
   /** A live (unaccepted) email invite is outstanding for this person. */
   invitePending: boolean;
+  /** Whether the acting admin may set this user's password directly. */
+  canSetPasswordDirectly: boolean;
 };
 
 export function UsersManager({
   users,
   currentUserId,
+  loginUrl,
 }: {
   users: UserRow[];
   currentUserId: number;
+  loginUrl?: string;
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {users.map((u) => (
-        <UserRow key={u.userId} user={u} isMe={u.userId === currentUserId} />
+        <UserRow key={u.userId} user={u} isMe={u.userId === currentUserId} loginUrl={loginUrl} />
       ))}
       <NewUserButton />
     </div>
@@ -61,9 +80,11 @@ export function UsersManager({
 function UserRow({
   user,
   isMe,
+  loginUrl,
 }: {
   user: UserRow;
   isMe: boolean;
+  loginUrl?: string;
 }) {
   return (
     <Card style={{ display: "flex", alignItems: "center", gap: 16, padding: 18 }}>
@@ -130,7 +151,7 @@ function UserRow({
       </div>
       <div style={{ display: "flex", gap: 6 }}>
         {user.invitePending && <ResendInviteButton user={user} />}
-        <ResetPasswordDialog user={user} />
+        <ResetPasswordDialog user={user} loginUrl={loginUrl} />
         <EditUserDialog user={user} isMe={isMe} />
         <RemoveMemberButton user={user} disabled={isMe} />
       </div>
@@ -604,27 +625,100 @@ function EditUserDialog({ user, isMe }: { user: UserRow; isMe: boolean }) {
   );
 }
 
-function ResetPasswordDialog({ user }: { user: UserRow }) {
+function ResetPasswordDialog({ user, loginUrl }: { user: UserRow; loginUrl?: string }) {
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
+  const [mode, setMode] = useState<"set" | "link">(user.canSetPasswordDirectly ? "set" : "link");
   const [password, setPassword] = useState("");
-  const [mustChange, setMustChange] = useState(true);
+  const [mustChange, setMustChange] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<
+    | { kind: "password"; email: string; password: string }
+    | { kind: "link"; email: string; emailSent: boolean; resetLink?: string; note: string }
+    | null
+  >(null);
 
-  function submit() {
+  function resetDialogState() {
+    setMode(user.canSetPasswordDirectly ? "set" : "link");
+    setPassword("");
+    setMustChange(false);
+    setError(null);
+    setSaved(null);
+  }
+
+  function submitPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+    const chosen = password;
     start(async () => {
-      const res = await resetPasswordAction(user.userId, { password, mustChange });
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
+      try {
+        const res = await resetPasswordAction(user.userId, { password: chosen, mustChange });
+        if (!res.ok) {
+          setError(res.error);
+          toast.error(res.error);
+          return;
+        }
+        toast.success("Password saved.");
+        setSaved({ kind: "password", email: res.email ?? user.email, password: chosen });
+        setPassword("");
+      } catch {
+        const msg = "Could not save password. Please try again.";
+        setError(msg);
+        toast.error(msg);
       }
-      toast.success("Password reset");
-      setOpen(false);
-      setPassword("");
     });
   }
 
+  function submitResetLink(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    start(async () => {
+      try {
+        const res = await sendUserResetLinkAction(user.userId);
+        if (!res.ok) {
+          setError(res.error);
+          toast.error(res.error);
+          return;
+        }
+        if (res.emailSent) {
+          toast.success(`Reset link emailed to ${res.email}.`);
+        } else {
+          toast.warning("Email couldn't be sent. Copy the reset link below.");
+        }
+        setSaved({
+          kind: "link",
+          email: res.email,
+          emailSent: res.emailSent,
+          resetLink: res.resetLink,
+          note: res.note,
+        });
+      } catch {
+        const msg = "Could not send reset link. Please try again.";
+        setError(msg);
+        toast.error(msg);
+      }
+    });
+  }
+
+  function copyText(text: string, label: string) {
+    navigator.clipboard?.writeText(text).then(
+      () => toast.success(`${label} copied.`),
+      () => toast.error("Couldn't copy. Select the text and copy it manually."),
+    );
+  }
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        setOpen(v);
+        if (v) resetDialogState();
+      }}
+    >
       <Tooltip label="Reset password">
         <DialogTrigger asChild>
           <Button variant="ghost" size="icon" aria-label="Reset password">
@@ -633,51 +727,252 @@ function ResetPasswordDialog({ user }: { user: UserRow }) {
         </DialogTrigger>
       </Tooltip>
       <DialogContent title="Reset password" description={user.email}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <div>
-            <Label htmlFor={`reset-${user.userId}`} srOnly>New password</Label>
-            <Input
-              id={`reset-${user.userId}`}
-              type="text"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="New password"
-              disabled={pending}
-              autoFocus
-            />
-            <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 6 }}>
-              This changes the person&apos;s sign-in password across all their
-              clinics.
+        {saved?.kind === "password" ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div
+              role="status"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+                padding: "12px 14px",
+                borderRadius: "var(--radius)",
+                border: "1px solid color-mix(in srgb, var(--success, #22c55e) 40%, var(--hairline))",
+                background: "color-mix(in srgb, var(--success, #22c55e) 8%, var(--surface-2))",
+                fontSize: 13.5,
+                lineHeight: 1.5,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, color: "var(--text-primary)" }}>
+                <Check size={15} style={{ color: "var(--success, #22c55e)" }} />
+                Password saved and ready to use
+              </div>
+              <div style={{ color: "var(--text-secondary)" }}>
+                Email: <strong style={{ color: "var(--text-primary)" }}>{saved.email}</strong>
+              </div>
+              <div style={{ color: "var(--text-secondary)" }}>
+                Password:{" "}
+                <strong
+                  style={{
+                    color: "var(--text-primary)",
+                    fontFamily: "var(--font-mono), monospace",
+                    userSelect: "all",
+                    background: "var(--surface-1)",
+                    padding: "2px 7px",
+                    borderRadius: 5,
+                    border: "1px solid var(--hairline)",
+                  }}
+                >
+                  {saved.password}
+                </strong>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => copyText(saved.password, "Password")}
+              >
+                <Copy size={14} /> Copy password
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  copyText(
+                    [
+                      "Here are your AdonisAgent login details:",
+                      loginUrl ? `Login: ${loginUrl}` : null,
+                      `Email: ${saved.email}`,
+                      `Password: ${saved.password}`,
+                    ]
+                      .filter(Boolean)
+                      .join("\n"),
+                    "Login details",
+                  )
+                }
+              >
+                <Copy size={14} /> Copy login details
+              </Button>
+              <Button
+                type="button"
+                onClick={() => setOpen(false)}
+                style={{ marginLeft: "auto" }}
+              >
+                Done
+              </Button>
             </div>
           </div>
-          <label
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              color: "var(--text-secondary)",
-              fontSize: 14,
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={mustChange}
-              onChange={(e) => setMustChange(e.target.checked)}
-              disabled={pending}
-            />
-            Require user to change on next sign-in
-          </label>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 6 }}>
-            <DialogClose asChild>
-              <Button variant="ghost" disabled={pending}>
-                Cancel
+        ) : saved?.kind === "link" ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div
+              role="status"
+              style={{
+                padding: "12px 14px",
+                borderRadius: "var(--radius)",
+                border: "1px solid var(--hairline)",
+                background: "var(--surface-2)",
+                fontSize: 13.5,
+                color: "var(--text-secondary)",
+                lineHeight: 1.5,
+              }}
+            >
+              {saved.note}
+            </div>
+            {saved.resetLink && (
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <Input
+                  readOnly
+                  value={saved.resetLink}
+                  onFocus={(e) => e.currentTarget.select()}
+                  style={{ flex: 1, fontSize: 12.5 }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => copyText(saved.resetLink!, "Reset link")}
+                >
+                  <Copy size={14} /> Copy
+                </Button>
+              </div>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <Button type="button" onClick={() => setOpen(false)}>
+                Done
               </Button>
-            </DialogClose>
-            <Button onClick={submit} disabled={pending}>
-              {pending ? "Saving…" : "Reset password"}
-            </Button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {user.canSetPasswordDirectly ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <ModeRadio
+                  checked={mode === "set"}
+                  onChange={() => { setMode("set"); setError(null); }}
+                  disabled={pending}
+                  title="Set password now"
+                  desc="Choose a password directly so they can sign in straight away."
+                />
+                <ModeRadio
+                  checked={mode === "link"}
+                  onChange={() => { setMode("link"); setError(null); }}
+                  disabled={pending}
+                  title="Email a reset link"
+                  desc="Send them a 24-hour link to choose their own password and sign straight in."
+                />
+              </div>
+            ) : (
+              <div
+                style={{
+                  fontSize: 13,
+                  color: "var(--text-secondary)",
+                  lineHeight: 1.5,
+                  padding: "10px 12px",
+                  borderRadius: "var(--radius)",
+                  border: "1px solid var(--hairline)",
+                  background: "var(--surface-2)",
+                }}
+              >
+                This person also belongs to another business you don&apos;t manage. Send them a reset link so they can set a new password themselves and sign straight in.
+              </div>
+            )}
+
+            {error && (
+              <div
+                role="alert"
+                style={{
+                  padding: "9px 12px",
+                  borderRadius: "var(--radius)",
+                  border: "1px solid rgba(220, 38, 38, 0.35)",
+                  background: "rgba(220, 38, 38, 0.08)",
+                  color: "#ef4444",
+                  fontSize: 13,
+                  lineHeight: 1.45,
+                }}
+              >
+                {error}
+              </div>
+            )}
+
+            {mode === "set" && user.canSetPasswordDirectly ? (
+              <form onSubmit={submitPassword} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div>
+                  <Label htmlFor={`reset-${user.userId}`} srOnly>New password</Label>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <Input
+                      id={`reset-${user.userId}`}
+                      type="text"
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (error) setError(null);
+                      }}
+                      placeholder="New password (at least 8 characters)"
+                      disabled={pending}
+                      autoFocus
+                      error={error ?? undefined}
+                      {...passwordFieldProps}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setPassword(suggestStaffPassword());
+                        setError(null);
+                      }}
+                      disabled={pending}
+                    >
+                      Suggest
+                    </Button>
+                  </div>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 6 }}>
+                    Works across all businesses they belong to. Existing sessions will be signed out.
+                  </div>
+                </div>
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    color: "var(--text-secondary)",
+                    fontSize: 13.5,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={mustChange}
+                    onChange={(e) => setMustChange(e.target.checked)}
+                    disabled={pending}
+                  />
+                  Ask them to choose a new password on next sign-in
+                </label>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+                  <DialogClose asChild>
+                    <Button type="button" variant="ghost" disabled={pending}>
+                      Cancel
+                    </Button>
+                  </DialogClose>
+                  <Button type="submit" disabled={pending}>
+                    {pending ? "Saving..." : "Save password"}
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={submitResetLink} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+                  <DialogClose asChild>
+                    <Button type="button" variant="ghost" disabled={pending}>
+                      Cancel
+                    </Button>
+                  </DialogClose>
+                  <Button type="submit" disabled={pending}>
+                    <Send size={14} /> {pending ? "Sending..." : "Send reset link"}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

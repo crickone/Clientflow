@@ -45,6 +45,8 @@ import { ClientConversation } from "@/components/messaging/ClientConversation";
 import { CustomFieldsCard } from "@/components/people/CustomFieldsCard";
 import { getClientCustomFieldsWithLeads, listCustomFields } from "@/lib/customFields/store";
 import { getClientLogin } from "@/lib/clientapp/identity";
+import { clientAppBaseUrl } from "@/lib/clientAppHost";
+import { getBusinessProfile } from "@/lib/businessProfile";
 import { ClientAppAccess } from "@/components/clients/ClientAppAccess";
 import { ClientEmailPanel } from "@/components/clients/ClientEmailPanel";
 import { listClientEmails } from "@/lib/clientEmail";
@@ -190,6 +192,8 @@ export default async function ClientProfile(
   const assignedWk = assignedWkWithDays.map(({ days: _days, ...rest }) => rest);
   const availWk = availableWorkouts();
   const membership = getCurrentMembership();
+  const businessName = getBusinessProfile().businessName;
+  const appLoginUrl = membership ? `${clientAppBaseUrl(membership.tenant.id)}/app/login` : "/app/login";
   const flags = getFeatureFlags();
   const clientAppOn = isModuleOn(flags, "client_app");
   const nutritionOn = isModuleOn(flags, "nutrition");
@@ -1070,6 +1074,8 @@ export default async function ClientProfile(
               clientId={id}
               clientEmail={client.email}
               login={clientLogin}
+              appLoginUrl={appLoginUrl}
+              businessName={businessName}
               assignedNutrition={assignedNut}
               availableNutrition={availNut}
               assignedWorkouts={assignedWk}

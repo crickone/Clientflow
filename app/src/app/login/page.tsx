@@ -36,7 +36,7 @@ export default async function LoginPage(
     searchParams.opened === "expired"
       ? "That link has expired or was already used. Please sign in."
       : searchParams.reset === "1"
-        ? "Password updated — sign in with your new password."
+        ? "Password updated. Sign in with your new password."
         : null;
   return <LoginForm logoSrc={null} businessName="" notice={notice} />;
 }
