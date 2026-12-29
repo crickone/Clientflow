@@ -38,7 +38,12 @@ export default async function CalendarPage(
 
   const mode = getSchedulingMode();
   const vocab = getVocab(getVenueType());
-  const scheduleLabel = mode === "appointments" ? vocab.bookings : "Timetable";
+  const scheduleLabel =
+    mode === "hybrid"
+      ? `Timetable & ${vocab.bookings}`
+      : mode === "appointments"
+        ? vocab.bookings
+        : "Timetable";
 
   return (
     <div className="workspace-tabs-wrap">

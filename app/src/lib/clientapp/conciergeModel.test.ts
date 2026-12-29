@@ -76,4 +76,24 @@ assert.ok(clinicSched.answer.includes("HBOT"), "Clinic schedule names upcoming a
 assert.ok(clinicSched.links.every((l) => l.href !== "/app/timetable"), "Clinic schedule never links to /app/timetable");
 assert.equal(clinicSched.links[0]!.href, "/app");
 
+// 8. Hybrid mode reports both upcoming class & recovery appointment and links to both tabs
+const hybridSched = answerMemberConcierge("When is my next class or recovery appointment?", {
+  ...ctx,
+  schedulingMode: "hybrid",
+  nextAppointment: { name: "Infrared Sauna", date: "2026-12-30", startTime: "18:00" },
+});
+assert.equal(hybridSched.intent, "schedule");
+assert.ok(hybridSched.answer.includes("Reformer Strength"), "Hybrid schedule names upcoming class");
+assert.ok(hybridSched.answer.includes("Infrared Sauna"), "Hybrid schedule names upcoming recovery session");
+assert.ok(hybridSched.links.some((l) => l.href === "/app/timetable"), "Hybrid schedule links to /app/timetable");
+assert.ok(hybridSched.links.some((l) => l.href === "/app/recovery"), "Hybrid schedule links to /app/recovery");
+
+const hybridCredits = answerMemberConcierge("How many credits do I have left?", {
+  ...ctx,
+  schedulingMode: "hybrid",
+});
+assert.equal(hybridCredits.intent, "credits");
+assert.ok(hybridCredits.links.some((l) => l.href === "/app/recovery"), "Hybrid credits link to /app/recovery");
+assert.ok(hybridCredits.links.some((l) => l.href === "/app/timetable"), "Hybrid credits link to /app/timetable");
+
 console.log("conciergeModel.test.ts: all checks passed.");

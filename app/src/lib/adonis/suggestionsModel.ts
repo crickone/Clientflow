@@ -5,6 +5,8 @@
  * services/classes, video library folders, location, and connected tools.
  */
 
+import { hasTimetable, type SchedulingMode } from "@/lib/scheduling/mode";
+
 export type AdonisSuggestionItem = {
   label: string;
   prompt: string;
@@ -25,8 +27,8 @@ export interface SuggestionContext {
   businessName: string;
   city?: string | null;
   venueType?: string | null;
-  schedulingMode: "appointments" | "timetable";
-  /** Active therapy/treatment names (appointments) or distinct class names (timetable). */
+  schedulingMode: SchedulingMode;
+  /** Active therapy/treatment names (appointments), distinct class names (timetable), or both (hybrid). */
   services: string[];
   /** Real Media Library folders that contain video footage (excluding export folders). */
   videoFolders: string[];
@@ -128,7 +130,7 @@ export function buildAdonisSuggestions(ctx: SuggestionContext): AdonisSuggestion
       ],
     };
   }
-  const isGym = ctx.schedulingMode === "timetable" || ctx.venueType === "gym";
+  const isGym = hasTimetable(ctx.schedulingMode) || ctx.venueType === "gym";
   const services = cleanUnique(ctx.services, 5);
   const videoTopics = cleanUnique(
     ctx.videoFolders.filter((f) => !SKIP_VIDEO_FOLDERS.has(f.trim().toLowerCase())),

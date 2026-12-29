@@ -79,4 +79,44 @@ const clinicCues = buildBiometricRecommendations({
 assert.equal(clinicCues.length, 2);
 assert.ok(clinicCues.every((c) => c.href === "/app/membership"), "Clinic package cues must not link to class-only /app/timetable");
 
+// 6. Hybrid mode routes low-readiness recovery cues directly to /app/recovery and peak readiness to /app/timetable
+const hybridRecover = buildBiometricRecommendations({
+  todayIso: "2026-12-02",
+  hasBookedToday: false,
+  schedulingMode: "hybrid",
+  readiness: {
+    score: 45,
+    band: "recover",
+    label: "Prioritise recovery",
+    cue: "Lighter recovery signal today.",
+    source: "device",
+    day: "2026-12-02",
+    metrics: { sleep: "5h 30m", hrvMs: 36 },
+  },
+  packages: [
+    { id: 9, name: "Infrared Sauna 5-Pack", remainingSessions: 2, totalSessions: 5, expiryDate: "2026-12-10" },
+  ],
+});
+assert.equal(hybridRecover.length, 2);
+assert.equal(hybridRecover[0]!.href, "/app/recovery", "Hybrid low-readiness recovery cue links to /app/recovery");
+assert.equal(hybridRecover[1]!.href, "/app/recovery", "Hybrid expiring recovery pack links to /app/recovery");
+
+const hybridPeak = buildBiometricRecommendations({
+  todayIso: "2026-12-02",
+  hasBookedToday: false,
+  schedulingMode: "hybrid",
+  readiness: {
+    score: 90,
+    band: "peak",
+    label: "Ready to push",
+    cue: "Well recovered.",
+    source: "device",
+    day: "2026-12-02",
+    metrics: { sleep: "8h 15m", hrvMs: 76 },
+  },
+  packages: [],
+});
+assert.equal(hybridPeak.length, 1);
+assert.equal(hybridPeak[0]!.href, "/app/timetable", "Hybrid peak readiness links to /app/timetable");
+
 console.log("biometricCoach.test.ts: all checks passed.");

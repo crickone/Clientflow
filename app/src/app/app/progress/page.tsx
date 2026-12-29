@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { requireClientPage } from "@/lib/clientAuth";
 import { clientAttendedClassesSince } from "@/lib/clientApp";
 import { isModuleOn } from "@/lib/features";
+import { hasTimetable } from "@/lib/scheduling/mode";
 import { getFeatureFlagsForTenant, getSchedulingModeForTenant } from "@/lib/settings";
 import { trainingOverview } from "@/lib/trainingOverview";
 import { addDays, dateKey, mondayOf, signed } from "@/lib/trainingProgress";
@@ -71,7 +72,7 @@ export default async function ProgressPage() {
     classes: attendedClasses,
   });
   const cFlags = getFeatureFlagsForTenant(tenantId);
-  const showClasses = isModuleOn(cFlags, "timetable") && getSchedulingModeForTenant(tenantId) === "timetable";
+  const showClasses = isModuleOn(cFlags, "timetable") && hasTimetable(getSchedulingModeForTenant(tenantId));
   const consent = scansOn && getScanProfile(clientId).consentAt !== null;
   const scans = consent ? listClientScans(clientId).filter((s) => Object.keys(s.metrics).length > 0) : [];
   const latestScan = scans[0];

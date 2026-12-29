@@ -37,7 +37,8 @@ type Common = { business: string; date: string; attention: BriefAttention[]; rad
 
 export type BriefSources =
   | (Common & { mode: "timetable"; gym: GymBriefSource })
-  | (Common & { mode: "appointments"; clinic: ClinicBriefSource });
+  | (Common & { mode: "appointments"; clinic: ClinicBriefSource })
+  | (Common & { mode: "hybrid"; gym: GymBriefSource; clinic: ClinicBriefSource });
 
 export function briefData(s: BriefSources): Record<string, unknown> {
   const line = (a: BriefAttention) => `${a.count} ${a.label}`;
@@ -51,6 +52,30 @@ export function briefData(s: BriefSources): Record<string, unknown> {
             .map((r) => `${r.dateName} (in ${r.daysAway} days): ${r.suggestionName} — ${r.suggestionHook}`),
         }
       : {};
+
+  if (s.mode === "hybrid") {
+    const g = s.gym;
+    const c = s.clinic;
+    return {
+      business: s.business,
+      date: s.date,
+      activeMembers: g.activeMembers,
+      monthlyRecurringRevenueEur: Math.round(g.mrrCents / 100),
+      classesThisWeek: g.classesThisWeek,
+      attendanceRatePct: g.attendanceRatePct,
+      todaysClasses: g.todayClasses.map((cl) => `${cl.time} ${cl.name} — ${cl.booked}/${cl.capacity} booked`),
+      bookingsToday: c.bookingsToday,
+      confirmedBookingsToday: c.confirmedToday,
+      earningsTodayEur: c.earningsTodayEur,
+      chatsAwaitingReply: c.chatsAwaitingReply,
+      leadsWaiting: c.leadsWaiting,
+      ...(c.googleReviewsWithNoReply == null ? {} : { googleReviewsWithNoReply: c.googleReviewsWithNoReply }),
+      revenueThisMonthEur: g.revenueThisMonthEur,
+      moneyReceivedThisMonthEur: c.moneyReceivedThisMonthEur,
+      needsAttention: s.attention.filter((a) => a.key !== "leads").map(line),
+      ...radar,
+    };
+  }
 
   if (s.mode === "timetable") {
     const g = s.gym;

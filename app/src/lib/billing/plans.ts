@@ -5,7 +5,7 @@ import { setPriceOverride } from "@/lib/billing/adjustments";
 import { createBillingRow, logEvent, setBillingExempt } from "@/lib/billing/engine";
 import { runWithTenant } from "@/lib/db/tenant";
 import { GAA_CLUB_DEFAULT_MODULES, type FeatureFlags } from "@/lib/features";
-import { getVenueTypeForTenant, setFeatureFlags } from "@/lib/settings";
+import { getVenueTypeForTenant, setFeatureFlags, setSchedulingMode } from "@/lib/settings";
 import type { VenueType } from "@/lib/vocabulary";
 
 export type PlanKey =
@@ -300,6 +300,9 @@ export function applyPlanToTenant(
   if (preset) {
     runWithTenant(tenantId, () => {
       setFeatureFlags(preset.modules(venue));
+      if (preset.key === "hybrid_os") {
+        setSchedulingMode("hybrid");
+      }
     });
   }
 

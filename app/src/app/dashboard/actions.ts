@@ -9,6 +9,7 @@ import type { Venue } from "@/lib/dashboard/types";
 import { isRefVisible, mergeHiddenRefs } from "@/lib/dashboard/visibility";
 import { getVisibilityOverrides, setSensitivityVisibility, setWidgetVisibility } from "@/lib/dashboard/visibilityStore";
 import { getSchedulingMode } from "@/lib/settings";
+import { hasTimetable } from "@/lib/scheduling/mode";
 
 export type ActionResult = { ok: true; index?: number } | { ok: false; error: string };
 
@@ -25,7 +26,7 @@ async function who(admin = false): Promise<Who> {
   const user = admin ? await requireAdmin() : await requireUser();
   return {
     userId: user.id,
-    venue: getSchedulingMode() === "timetable" ? "gym" : "clinic",
+    venue: hasTimetable(getSchedulingMode()) ? "gym" : "clinic",
     isAdmin: user.role === "admin",
     role: user.role === "admin" ? "admin" : "staff",
   };

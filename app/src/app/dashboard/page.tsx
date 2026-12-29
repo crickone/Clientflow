@@ -26,6 +26,7 @@ import { WIDGET_IMPLS } from "@/lib/dashboard/widgets";
 import { getCurrentTenant } from "@/lib/db/tenant";
 import { getRecorderStart } from "@/lib/recorders/startedStore";
 import { getSchedulingMode, getVenueType } from "@/lib/settings";
+import { hasTimetable } from "@/lib/scheduling/mode";
 import { getSetupSummary, isSetupDismissed, setSetupDismissed } from "@/lib/setup/steps";
 import { getVocab } from "@/lib/vocabulary";
 
@@ -56,7 +57,7 @@ export default async function DashboardPage(
   }
   const vocab = getVocab(venueType);
   const tenantId = getCurrentTenant().id;
-  const venue: Venue = getSchedulingMode() === "timetable" ? "gym" : "clinic";
+  const venue: Venue = hasTimetable(getSchedulingMode()) ? "gym" : "clinic";
   const isAdmin = membership.role === "admin";
   const briefComplete = isBriefComplete();
   const setup = isAdmin && !isSetupDismissed() ? getSetupSummary() : null;

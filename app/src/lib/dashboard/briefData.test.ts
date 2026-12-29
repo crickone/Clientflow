@@ -97,4 +97,34 @@ const noReviews = briefData({
 });
 assert.ok(!("googleReviewsWithNoReply" in noReviews), "unknown is left out, not sent as 0");
 
+// Hybrid: combines gym classes/MRR with clinic 1:1 recovery bookings.
+const hybrid = briefData({
+  mode: "hybrid",
+  business: "Test Hybrid Venue",
+  date: "2026-11-29",
+  attention,
+  radar,
+  gym: {
+    activeMembers: 85,
+    mrrCents: 920_000,
+    classesThisWeek: 24,
+    attendanceRatePct: 84,
+    newLeadsThisMonth: 12,
+    revenueThisMonthEur: 9200,
+    todayClasses: [{ time: "07:00", name: "Strength", booked: 8, capacity: 8 }],
+  },
+  clinic: {
+    bookingsToday: 9,
+    confirmedToday: 7,
+    earningsTodayEur: 540,
+    chatsAwaitingReply: 2,
+    leadsWaiting: 4,
+    googleReviewsWithNoReply: 0,
+    moneyReceivedThisMonthEur: 3100,
+  },
+});
+assert.equal(hybrid.activeMembers, 85);
+assert.equal(hybrid.bookingsToday, 9);
+assert.deepEqual(hybrid.todaysClasses, ["07:00 Strength — 8/8 booked"]);
+
 console.log("briefData: all checks passed.");

@@ -13,6 +13,8 @@
  * sends people to a route that redirects them straight back.
  */
 
+import { modeAllows, type SchedulingMode } from "@/lib/scheduling/mode";
+
 export interface NavLinkLike {
   href: string;
   label: string;
@@ -33,7 +35,7 @@ const isGroup = (e: NavEntryLike): e is NavGroupLike => "children" in e;
 
 export interface CommandContext {
   isAdmin: boolean;
-  mode: "appointments" | "timetable";
+  mode: SchedulingMode;
   tenantSlug: string;
   /** Vocabulary lookup for links whose label follows the venue type ("Members" vs "Clients"). */
   vocab?: Record<string, string>;
@@ -60,7 +62,7 @@ export function buildCommands(entries: NavEntryLike[], ctx: CommandContext, trai
       out.push(...buildCommands(entry.children, ctx, [...trail, heading]));
       continue;
     }
-    if (entry.mode && entry.mode !== ctx.mode) continue;
+    if (!modeAllows(entry.mode, ctx.mode)) continue;
     if (entry.tenants && !entry.tenants.includes(ctx.tenantSlug)) continue;
     if (ctx.pathAllowed && !ctx.pathAllowed(entry.href)) continue;
 

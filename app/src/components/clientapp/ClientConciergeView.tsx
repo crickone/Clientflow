@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ArrowRight, Send } from "lucide-react";
 
 import type { ConciergeReply } from "@/lib/clientapp/conciergeModel";
+import type { SchedulingMode } from "@/lib/scheduling/mode";
 
 interface Turn {
   id: number;
@@ -27,6 +28,13 @@ const CLINIC_QUICK_PROMPTS = [
   "Where are my receipts?",
 ];
 
+const HYBRID_QUICK_PROMPTS = [
+  "When is my next class or recovery session?",
+  "How many credits do I have left?",
+  "How is my recovery and InBody progress?",
+  "Where are my receipts?",
+];
+
 export function ClientConciergeView({
   businessName,
   firstName,
@@ -36,9 +44,14 @@ export function ClientConciergeView({
   businessName: string;
   firstName: string;
   initialPrompt?: string;
-  schedulingMode?: "appointments" | "timetable";
+  schedulingMode?: SchedulingMode;
 }) {
-  const quickPrompts = schedulingMode === "appointments" ? CLINIC_QUICK_PROMPTS : GYM_QUICK_PROMPTS;
+  const quickPrompts =
+    schedulingMode === "hybrid"
+      ? HYBRID_QUICK_PROMPTS
+      : schedulingMode === "appointments"
+        ? CLINIC_QUICK_PROMPTS
+        : GYM_QUICK_PROMPTS;
   const [turns, setTurns] = useState<Turn[]>([
     {
       id: 1,

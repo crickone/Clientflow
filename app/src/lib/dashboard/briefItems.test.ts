@@ -11,4 +11,5 @@ assert.equal(items[2].href, "/timetable", "schedule follows the scheduling mode"
 assert.equal(parseBriefItems("[]", "appointments").length, 0, "a quiet day is an empty list");
 assert.equal(parseBriefItems("not json", "appointments").length, 0, "garbage is empty");
 assert.equal(parseBriefItems('[{"kind":"schedule","title":"Today"}]', "appointments")[0].href, "/appointments");
+assert.equal(parseBriefItems('[{"kind":"schedule","title":"Today"}]', "hybrid")[0].href, "/timetable");
 console.log("briefItems: all checks passed.");

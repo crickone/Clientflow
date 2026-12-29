@@ -1,4 +1,5 @@
 import { checkClinicalGuardrail } from "@/lib/adonis/autonomyPolicy";
+import type { SchedulingMode } from "@/lib/scheduling/mode";
 import type { ReadinessSnapshot } from "@/lib/wearables/readiness";
 import type { MemberPackageSummary } from "./biometricCoach";
 
@@ -17,7 +18,7 @@ export interface ConciergeContext {
     date: string;
     startTime: string;
   } | null;
-  /** Next upcoming 1:1 clinic appointment (when schedulingMode === "appointments"). */
+  /** Next upcoming 1:1 appointment (when schedulingMode is "appointments" or "hybrid"). */
   nextAppointment?: {
     name: string;
     date: string;
@@ -34,8 +35,8 @@ export interface ConciergeContext {
   weekBooked: number;
   /** Whether InBody body scans are enabled for this tenant (default true for backwards compat). */
   bodyScansEnabled?: boolean;
-  /** Whether this venue runs 1-to-1 appointments or group timetable classes. */
-  schedulingMode?: "appointments" | "timetable";
+  /** Whether this venue runs 1-to-1 appointments, group timetable classes, or both (hybrid). */
+  schedulingMode?: SchedulingMode;
 }
 
 export interface ConciergeReply {
@@ -75,6 +76,7 @@ export function answerMemberConcierge(
   if (/\b(credit|credits|session|sessions|pack|package|bundle|left|remaining|balance|expire|expiry)\b/i.test(q)) {
     const active = ctx.packages.filter((p) => p.remainingSessions > 0);
     const isClinic = ctx.schedulingMode === "appointments";
+    const isHybrid = ctx.schedulingMode === "hybrid";
     if (active.length === 0) {
       return {
         intent: "credits",
@@ -82,16 +84,24 @@ export function answerMemberConcierge(
           ? `You do not have separate prepaid session packs right now, and your ${ctx.membership.name} membership is ${ctx.membership.status}.`
           : isClinic
             ? `You have no active prepaid session packs on file right now. You can book a session directly from Home or message ${ctx.businessName} to pick up a bundle.`
-            : `You have no active prepaid session packs on file right now. Speak with ${ctx.businessName} or check the timetable for available sessions.`,
+            : isHybrid
+              ? `You have no active prepaid session packs on file right now. Check the timetable for classes or open Recovery to book a 1:1 session.`
+              : `You have no active prepaid session packs on file right now. Speak with ${ctx.businessName} or check the timetable for available sessions.`,
         links: isClinic
           ? [
               { label: "Book a session", href: "/app" },
               { label: "Plan & credits", href: "/app/membership" },
             ]
-          : [
-              { label: "Membership", href: "/app/membership" },
-              { label: "Book a session", href: "/app/timetable" },
-            ],
+          : isHybrid
+            ? [
+                { label: "Book recovery", href: "/app/recovery" },
+                { label: "Open timetable", href: "/app/timetable" },
+                { label: "Plan & credits", href: "/app/membership" },
+              ]
+            : [
+                { label: "Membership", href: "/app/membership" },
+                { label: "Book a session", href: "/app/timetable" },
+              ],
       };
     }
     const list = active
@@ -104,19 +114,27 @@ export function answerMemberConcierge(
       intent: "credits",
       answer: isClinic
         ? `Your active session credits: ${list}. Tap any treatment on Home to book your next visit with a credit.`
-        : `Your active session credits: ${list}.`,
+        : isHybrid
+          ? `Your active session credits: ${list}. Open Recovery to book a 1:1 session with a credit, or open the timetable for classes.`
+          : `Your active session credits: ${list}.`,
       links: isClinic
         ? [
             { label: "Plan & credits", href: "/app/membership" },
             { label: "Book a session", href: "/app" },
           ]
-        : [{ label: "Book a session", href: "/app/timetable" }],
+        : isHybrid
+          ? [
+              { label: "Book recovery", href: "/app/recovery" },
+              { label: "Open timetable", href: "/app/timetable" },
+            ]
+          : [{ label: "Book a session", href: "/app/timetable" }],
     };
   }
 
   // 3. Bookings, classes, appointments, reschedule, cancel
   if (/\b(book|booking|class|classes|next|schedule|timetable|reschedule|cancel|move|slot|appointment)\b/i.test(q)) {
     const isClinic = ctx.schedulingMode === "appointments";
+    const isHybrid = ctx.schedulingMode === "hybrid";
     if (isClinic) {
       const appt = ctx.nextAppointment ?? null;
       const nextLine = appt
@@ -128,6 +146,30 @@ export function answerMemberConcierge(
         links: [
           { label: "Book a session", href: "/app" },
           { label: "Plan & credits", href: "/app/membership" },
+        ],
+      };
+    }
+    if (isHybrid) {
+      const lines: string[] = [];
+      if (ctx.nextClass) {
+        lines.push(`Your next booked class is ${ctx.nextClass.name} on ${ctx.nextClass.date} at ${ctx.nextClass.startTime}.`);
+      }
+      if (ctx.nextAppointment) {
+        lines.push(`Your next recovery session is ${ctx.nextAppointment.name} on ${ctx.nextAppointment.date} at ${ctx.nextAppointment.startTime}.`);
+      }
+      if (lines.length === 0) {
+        lines.push("You do not have an upcoming class or recovery session booked yet.");
+      }
+      if (ctx.weekBooked > 0) {
+        lines.push(`This week: ${ctx.weekAttended} of ${ctx.weekBooked} classes attended.`);
+      }
+      lines.push("You can manage classes on the timetable or reserve a 1:1 slot in Recovery.");
+      return {
+        intent: "schedule",
+        answer: lines.join(" "),
+        links: [
+          { label: "Open timetable", href: "/app/timetable" },
+          { label: "Book recovery", href: "/app/recovery" },
         ],
       };
     }
@@ -211,8 +253,16 @@ export function answerMemberConcierge(
 
   // Default helpful overview
   const isClinic = ctx.schedulingMode === "appointments";
+  const isHybrid = ctx.schedulingMode === "hybrid";
   const summaryBits: string[] = [];
-  if (isClinic && ctx.nextAppointment) {
+  if (isHybrid) {
+    if (ctx.nextClass) {
+      summaryBits.push(`next class is ${ctx.nextClass.name} (${ctx.nextClass.date} ${ctx.nextClass.startTime})`);
+    }
+    if (ctx.nextAppointment) {
+      summaryBits.push(`next recovery session is ${ctx.nextAppointment.name} (${ctx.nextAppointment.date} ${ctx.nextAppointment.startTime})`);
+    }
+  } else if (isClinic && ctx.nextAppointment) {
     summaryBits.push(`next appointment is ${ctx.nextAppointment.name} (${ctx.nextAppointment.date} ${ctx.nextAppointment.startTime})`);
   } else if (!isClinic && ctx.nextClass) {
     summaryBits.push(`next session is ${ctx.nextClass.name} (${ctx.nextClass.date} ${ctx.nextClass.startTime})`);
@@ -232,9 +282,14 @@ export function answerMemberConcierge(
           { label: "Book a session", href: "/app" },
           { label: "Plan & credits", href: "/app/membership" },
         ]
-      : [
-          { label: "Timetable", href: "/app/timetable" },
-          { label: "Progress", href: "/app/progress" },
-        ],
+      : isHybrid
+        ? [
+            { label: "Timetable", href: "/app/timetable" },
+            { label: "Recovery", href: "/app/recovery" },
+          ]
+        : [
+            { label: "Timetable", href: "/app/timetable" },
+            { label: "Progress", href: "/app/progress" },
+          ],
   };
 }

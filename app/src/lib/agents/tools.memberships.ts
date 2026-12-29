@@ -10,6 +10,7 @@ import { transitionClientMembershipStatus } from "@/lib/memberships/standing";
 import { assignPackage as assignSessionPackage } from "@/lib/sessionPackages";
 import { createPackage, expiryFromMonths } from "@/lib/packages";
 import { getSchedulingMode } from "@/lib/settings";
+import type { SchedulingMode } from "@/lib/scheduling/mode";
 import { recordMoney } from "@/lib/money/record";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import { iso, eur, clientName, findOneClient, findByTitle, str, paidWords } from "@/lib/agents/toolLookups";
@@ -93,7 +94,7 @@ function methodName(method: string): string {
 }
 
 /** Scheduling mode for an Approve card. The card is built inside the tenant's run; with no tenant in scope it is unknown. */
-function packageSaleMode(): "appointments" | "timetable" | null {
+function packageSaleMode(): SchedulingMode | null {
   try {
     return getSchedulingMode();
   } catch {
@@ -165,8 +166,8 @@ async function assignPackage(ctx: ToolContext, input: Record<string, unknown>): 
   const mode = runWithTenant(ctx.tenantId, () => getSchedulingMode());
   const today = iso(new Date());
 
-  if (mode === "appointments") {
-    // A clinic sells prepaid sessions of one treatment (Packages > Sell package): the package and its sale.
+  if (mode === "appointments" || mode === "hybrid") {
+    // Sell prepaid sessions of one treatment (Packages > Sell package): the package and its sale.
     const rows = db
       .select()
       .from(packageTemplates)
@@ -174,31 +175,35 @@ async function assignPackage(ctx: ToolContext, input: Record<string, unknown>): 
       .limit(6)
       .all();
     const matched = findByTitle(rows.map((r) => ({ id: r.id, title: r.name })), term);
-    if (!matched) {
+    if (matched && "ambiguous" in matched) {
+      return JSON.stringify({ error: `Multiple packages match: ${matched.ambiguous.join(", ")}.` });
+    }
+    if (matched) {
+      const tpl = rows.find((r) => r.id === matched.id)!;
+      const method = (["cash", "card", "bank_transfer"] as const).find((m) => m === input.paymentMethod);
+      if (!method) {
+        return JSON.stringify({ error: `How was "${tpl.name}" paid for? Set paymentMethod to cash, card or bank_transfer (price ${eur(tpl.priceEur)}). It records the sale.` });
+      }
+      return runWithTenant(ctx.tenantId, async () => {
+        const packageId = createPackage({
+          clientId: c.id,
+          therapyId: tpl.therapyId,
+          packageName: tpl.name,
+          totalSessions: tpl.totalSessions,
+          pricePaidEur: tpl.priceEur,
+          expiryDate: expiryFromMonths(tpl.validityMonths),
+        });
+        // The sale's payment, receipt, activity entry and lead move (lib/money/record.ts).
+        await recordMoney({ kind: "package_sale", clientId: c.id, packageId, packageName: tpl.name, priceEur: tpl.priceEur, method });
+        return JSON.stringify({
+          result: `Gave ${c.name} the "${tpl.name}" package (${tpl.totalSessions} sessions, use by ${expiryFromMonths(tpl.validityMonths)})${tpl.priceEur > 0 ? `, ${paidWords(method)} (${eur(tpl.priceEur)}) recorded` : ""}.`,
+        });
+      });
+    }
+    if (mode === "appointments") {
       const all = db.select({ name: packageTemplates.name }).from(packageTemplates).where(eq(packageTemplates.isActive, true)).all();
       return JSON.stringify({ error: `No package matching "${term}". The packages are: ${all.map((r) => r.name).join(", ") || "none set up"}.` });
     }
-    if ("ambiguous" in matched) return JSON.stringify({ error: `Multiple packages match: ${matched.ambiguous.join(", ")}.` });
-    const tpl = rows.find((r) => r.id === matched.id)!;
-    const method = (["cash", "card", "bank_transfer"] as const).find((m) => m === input.paymentMethod);
-    if (!method) {
-      return JSON.stringify({ error: `How was "${tpl.name}" paid for? Set paymentMethod to cash, card or bank_transfer (price ${eur(tpl.priceEur)}). It records the sale.` });
-    }
-    return runWithTenant(ctx.tenantId, async () => {
-      const packageId = createPackage({
-        clientId: c.id,
-        therapyId: tpl.therapyId,
-        packageName: tpl.name,
-        totalSessions: tpl.totalSessions,
-        pricePaidEur: tpl.priceEur,
-        expiryDate: expiryFromMonths(tpl.validityMonths),
-      });
-      // The sale's payment, receipt, activity entry and lead move (lib/money/record.ts).
-      await recordMoney({ kind: "package_sale", clientId: c.id, packageId, packageName: tpl.name, priceEur: tpl.priceEur, method });
-      return JSON.stringify({
-        result: `Gave ${c.name} the "${tpl.name}" package (${tpl.totalSessions} sessions, use by ${expiryFromMonths(tpl.validityMonths)})${tpl.priceEur > 0 ? `, ${paidWords(method)} (${eur(tpl.priceEur)}) recorded` : ""}.`,
-      });
-    });
   }
 
   // A gym's session packages (Products > Packages): end date and activation from the plan.

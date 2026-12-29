@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, CalendarRange } from "lucide-react";
+import { CalendarDays, CalendarRange, Layers } from "lucide-react";
 
 import { updateSchedulingMode } from "@/app/settings/venue/actions";
-import type { SchedulingMode } from "@/lib/settings";
+import type { SchedulingMode } from "@/lib/scheduling/mode";
 import { SaveStatus } from "./SaveStatus";
 import { useAutosave } from "./useAutosave";
 
@@ -12,14 +12,20 @@ const OPTIONS: { value: SchedulingMode; title: string; desc: string; icon: typeo
   {
     value: "appointments",
     title: "Appointments",
-    desc: "One-to-one bookings on a diary (best for clinics, therapists, 1:1 coaching).",
+    desc: "One-to-one bookings, rooms, and equipment concurrency (clinics, recovery suites, therapists).",
     icon: CalendarDays,
   },
   {
     value: "timetable",
     title: "Timetable",
-    desc: "Recurring group classes clients sign up to (best for gyms & studios).",
+    desc: "Recurring group classes, waitlists, and attendance (gyms and strength clubs).",
     icon: CalendarRange,
+  },
+  {
+    value: "hybrid",
+    title: "Hybrid (Classes + Recovery)",
+    desc: "Run coached group classes AND 1:1 recovery rooms (sauna, plunge, HBOT, massage) in one workspace and one member app.",
+    icon: Layers,
   },
 ];
 
@@ -30,20 +36,21 @@ export function SchedulingModeForm({ current }: { current: SchedulingMode }) {
     values: value,
     save: async (mode) => {
       const res = await updateSchedulingMode(mode);
-      if (!res.ok) throw new Error("Couldn't save — please try again.");
-      // The action revalidates the root layout, which rebuilds the sidebar nav.
+      if (!res.ok) throw new Error("Couldn't save. Please try again.");
+      // The action revalidates the root layout, which rebuilds the sidebar nav and /app shell.
     },
   });
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
         {OPTIONS.map((o) => {
           const selected = value === o.value;
           const Icon = o.icon;
           return (
             <button
               key={o.value}
+              type="button"
               onClick={() => setValue(o.value)}
               style={{
                 textAlign: "left",
@@ -65,7 +72,7 @@ export function SchedulingModeForm({ current }: { current: SchedulingMode }) {
         })}
       </div>
       <div style={{ color: "var(--text-tertiary)", fontSize: 12, lineHeight: 1.5 }}>
-        This only controls which one shows in your sidebar — your existing data in the other is kept, and you can switch back anytime.
+        Switching modes never deletes your data. Hybrid mode shows both Timetable and Appointments in the sidebar, plus a dedicated Recovery tab inside the member app.
       </div>
       <SaveStatus autosave={autosave} sticky={false} />
     </div>

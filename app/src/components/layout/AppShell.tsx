@@ -19,6 +19,7 @@ import type { ToolLabels } from "@/components/adonis/chat/toolLabels";
 import type { Vocab } from "@/lib/vocabulary";
 import type { ThemeMode } from "@/lib/theme";
 import type { FeatureFlags } from "@/lib/features";
+import type { SchedulingMode } from "@/lib/scheduling/mode";
 import { isBarePath } from "@/lib/barePaths";
 import { CommandK } from "./CommandK";
 import { NotificationsProvider } from "@/components/notifications/NotificationsProvider";
@@ -45,7 +46,7 @@ export function AppShell({
   accounts: SidebarAccount[];
   activeTenantId: number | null;
   tenantSlug: string;
-  schedulingMode: "appointments" | "timetable";
+  schedulingMode: SchedulingMode;
   /** Modules this business has; a switched-off one is not offered in the nav. */
   featureFlags: FeatureFlags;
   vocab: Vocab;

@@ -128,11 +128,13 @@ export function setVenueType(v: VenueType) {
  * Scheduling model for this account. Clinics book 1:1 "Appointments"; gyms and
  * GAA clubs run group "Timetable" sessions. Defaults from venue type when unset.
  */
-export type SchedulingMode = "appointments" | "timetable";
+import { isSchedulingMode, type SchedulingMode } from "@/lib/scheduling/mode";
+
+export type { SchedulingMode };
 
 export function getSchedulingMode(): SchedulingMode {
   const v = readKey<string>("scheduling_mode", "");
-  if (v === "appointments" || v === "timetable") return v;
+  if (isSchedulingMode(v)) return v;
   const venue = getVenueType();
   return venue === "gym" || venue === "gaa_club" ? "timetable" : "appointments";
 }
@@ -310,7 +312,7 @@ export function getVenueTypeForTenant(tenantId: number): VenueType {
 /** Scheduling mode for an EXPLICIT tenant, with the same venue-type default as getSchedulingMode. */
 export function getSchedulingModeForTenant(tenantId: number): SchedulingMode {
   const v = readKeyForTenant<string>(tenantId, "scheduling_mode", "");
-  if (v === "appointments" || v === "timetable") return v;
+  if (isSchedulingMode(v)) return v;
   const venue = getVenueTypeForTenant(tenantId);
   return venue === "gym" || venue === "gaa_club" ? "timetable" : "appointments";
 }

@@ -9,6 +9,7 @@ import { db } from "@/lib/db";
 import { appointments, packages, therapies } from "@/lib/db/schema";
 import { bodyScansEnabled, getScanProfile, listClientScans } from "@/lib/inbody/scans";
 import { getSchedulingMode } from "@/lib/settings";
+import { hasAppointments } from "@/lib/scheduling/mode";
 import { todayIso } from "@/lib/timetable";
 import { buildReadinessSnapshot } from "@/lib/wearables/readiness";
 import { connectionsFor, recentDays } from "@/lib/wearables/store";
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest) {
 
   const schedulingMode = getSchedulingMode();
   let nextAppointment: { name: string; date: string; startTime: string } | null = null;
-  if (schedulingMode === "appointments") {
+  if (hasAppointments(schedulingMode)) {
     const upcoming = db
       .select({
         date: appointments.date,

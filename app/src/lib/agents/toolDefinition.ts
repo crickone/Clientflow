@@ -1,6 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 
 import type { ToolContext, ToolResult } from "@/lib/agents/toolKit";
+import { modeAllows, type SchedulingMode } from "@/lib/scheduling/mode";
 
 /**
  * Tool definition: one Adonis tool in one place. Its schema (what the model
@@ -62,11 +63,11 @@ export const TOOL_CATEGORY_HEADINGS = [
 
 export type ToolCategoryKey = (typeof TOOL_CATEGORY_HEADINGS)[number]["key"];
 
-export type SchedulingMode = "appointments" | "timetable";
+export type { SchedulingMode };
 
 export type ToolModes = {
-  /** Offered only to accounts in this scheduling mode (1:1 appointments or group-class timetable). */
-  scheduling?: SchedulingMode;
+  /** Offered only to accounts whose scheduling mode supports this family ("hybrid" receives both). */
+  scheduling?: "appointments" | "timetable";
   /** Offered only when the account's Google Drive is connected. */
   needsDrive?: true;
 };
@@ -211,7 +212,7 @@ export function toolRegistry(definitions: readonly ToolDefinition[]): ToolRegist
     slice: (mode, driveConnected) =>
       tools.filter((_, i) => {
         const modes = definitions[i].modes;
-        return (!modes?.scheduling || modes.scheduling === mode) && (!modes?.needsDrive || driveConnected);
+        return modeAllows(modes?.scheduling, mode) && (!modes?.needsDrive || driveConnected);
       }),
     stepLabels: Object.fromEntries(definitions.filter((d) => d.stepLabel).map((d) => [d.name, d.stepLabel as string])),
     categories: groupByCategory(definitions.map((d) => d.name)),

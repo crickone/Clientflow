@@ -130,9 +130,11 @@ export async function GET() {
   // reviews and money received instead.
   const common = { business, date: new Date().toISOString().slice(0, 10), attention, radar };
   const data =
-    mode === "timetable"
-      ? briefData({ ...common, mode, gym: getGymDashboard() })
-      : briefData({ ...common, mode, clinic: await getClinicBrief() });
+    mode === "hybrid"
+      ? briefData({ ...common, mode, gym: getGymDashboard(), clinic: await getClinicBrief() })
+      : mode === "timetable"
+        ? briefData({ ...common, mode, gym: getGymDashboard() })
+        : briefData({ ...common, mode, clinic: await getClinicBrief() });
 
   const dataJson = JSON.stringify(data, null, 2);
   const cacheKey = briefCacheKey(tenantId, mode, dataJson);

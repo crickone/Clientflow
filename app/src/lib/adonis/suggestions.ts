@@ -13,6 +13,7 @@ import {
 } from "@/lib/db/schema";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getSchedulingModeForTenant, getVenueType } from "@/lib/settings";
+import { hasAppointments, hasTimetable } from "@/lib/scheduling/mode";
 import { buildAdonisSuggestions, type AdonisSuggestions } from "./suggestionsModel";
 
 /**
@@ -25,20 +26,23 @@ export function getAdonisSuggestionsForTenant(tenantId: number): AdonisSuggestio
     const profile = getBusinessProfile();
     const schedulingMode = getSchedulingModeForTenant(tenantId);
 
-    const services =
-      schedulingMode === "timetable"
-        ? db
-            .select({ name: classSchedules.name })
-            .from(classSchedules)
-            .where(eq(classSchedules.isActive, true))
-            .all()
-            .map((r) => r.name)
-        : db
-            .select({ name: therapies.name })
-            .from(therapies)
-            .where(eq(therapies.isActive, true))
-            .all()
-            .map((r) => r.name);
+    const classNames = hasTimetable(schedulingMode)
+      ? db
+          .select({ name: classSchedules.name })
+          .from(classSchedules)
+          .where(eq(classSchedules.isActive, true))
+          .all()
+          .map((r) => r.name)
+      : [];
+    const therapyNames = hasAppointments(schedulingMode)
+      ? db
+          .select({ name: therapies.name })
+          .from(therapies)
+          .where(eq(therapies.isActive, true))
+          .all()
+          .map((r) => r.name)
+      : [];
+    const services = [...classNames, ...therapyNames];
 
     const videoRows = db
       .select({ folderId: imageLibraryAssets.folderId })

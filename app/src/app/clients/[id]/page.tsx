@@ -36,6 +36,7 @@ import {
   initialsOf,
 } from "@/lib/utils";
 import { getFeatureFlags, getSchedulingMode, getVenueType } from "@/lib/settings";
+import { hasAppointments } from "@/lib/scheduling/mode";
 import { isModuleOn } from "@/lib/features";
 import { getVocab } from "@/lib/vocabulary";
 import { listClientGaaEvents, listClientSquads } from "@/lib/gaa/store";
@@ -334,7 +335,22 @@ export default async function ClientProfile(
                 Fixtures & training
               </Button>
             </Link>
-          ) : schedulingMode === "appointments" ? (
+          ) : schedulingMode === "hybrid" ? (
+            <>
+              <Link href={`/appointments/new?client=${id}`}>
+                <Button>
+                  <CalendarPlus size={14} />
+                  Book 1:1
+                </Button>
+              </Link>
+              <Link href="/timetable">
+                <Button variant="outline">
+                  <CalendarPlus size={14} />
+                  Timetable
+                </Button>
+              </Link>
+            </>
+          ) : hasAppointments(schedulingMode) ? (
             <Link href={`/appointments/new?client=${id}`}>
               <Button>
                 <CalendarPlus size={14} />

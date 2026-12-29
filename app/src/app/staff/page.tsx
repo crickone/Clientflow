@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { requireAdminPage } from "@/lib/auth";
 import { getSchedulingMode } from "@/lib/settings";
+import { hasAppointments } from "@/lib/scheduling/mode";
 import { listStaff, payrollMetrics, performanceMetrics } from "@/lib/staff";
 import { addDaysIso, todayIso } from "@/lib/timetable";
 import { StaffView } from "@/components/staff/StaffView";
@@ -50,7 +51,7 @@ export default async function StaffPage(props: Props) {
         subtitle="Your team — roster, payroll and performance."
         actions={
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {schedulingMode === "appointments" && (
+            {hasAppointments(schedulingMode) && (
               <Link href="/appointments/rota">
                 <Button variant="outline" size="sm">
                   Shift rota

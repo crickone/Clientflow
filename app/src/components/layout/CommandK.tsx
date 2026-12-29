@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { CommandPalette } from "./CommandPalette";
 import { pathAllowed, type FeatureFlags } from "@/lib/features";
+import type { SchedulingMode } from "@/lib/scheduling/mode";
 import { resolveAppShortcut } from "@/lib/ui/shortcuts";
 import type { Vocab } from "@/lib/vocabulary";
 
@@ -29,7 +30,7 @@ export function CommandK({
   onToggleCopilot,
 }: {
   isAdmin: boolean;
-  mode: "appointments" | "timetable";
+  mode: SchedulingMode;
   tenantSlug: string;
   vocab: Vocab;
   /** Modules this business has; a switched-off one is not offered. */

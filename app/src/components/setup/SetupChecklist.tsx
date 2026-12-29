@@ -424,6 +424,7 @@ const VENUE_OPTIONS: { value: VenueType; label: string }[] = [
 const SCHEDULING_OPTIONS: { value: SchedulingMode; label: string }[] = [
   { value: "appointments", label: "Appointments" },
   { value: "timetable", label: "Timetable" },
+  { value: "hybrid", label: "Hybrid" },
 ];
 
 function AckVenueAction({ venue, scheduling }: { venue: VenueType; scheduling: SchedulingMode }) {

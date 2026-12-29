@@ -68,6 +68,7 @@ import { useVocab } from "@/components/providers/VocabProvider";
 import { Logo } from "@/components/ui/Logo";
 import type { Vocab } from "@/lib/vocabulary";
 import { pathAllowed, type FeatureFlags } from "@/lib/features";
+import { modeAllows, type SchedulingMode } from "@/lib/scheduling/mode";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import {
   ADONIS_LINK_DEF,
@@ -127,14 +128,17 @@ const isGroup = (e: NavEntry): e is NavGroup => "children" in e;
 function isActiveLink(
   item: NavLink,
   pathname: string | null,
-  schedulingMode: "appointments" | "timetable",
+  schedulingMode: SchedulingMode,
 ): boolean {
   if (!pathname) return false;
   if (item.href === "/dashboard") return pathname === "/dashboard" || pathname === "/" || pathname.startsWith("/dashboard/");
   if (item.href === "/adonis") return pathname.startsWith("/adonis") || pathname.startsWith("/agents");
   if (item.href === "/clients") return pathname.startsWith("/clients") || pathname.startsWith("/contacts");
   if (item.href === "/appointments") {
-    return pathname.startsWith("/appointments") || (schedulingMode === "appointments" && pathname.startsWith("/calendar"));
+    return (
+      pathname.startsWith("/appointments") ||
+      ((schedulingMode === "appointments" || schedulingMode === "hybrid") && pathname.startsWith("/calendar"))
+    );
   }
   if (item.href === "/timetable") {
     return (
@@ -154,13 +158,15 @@ function isActiveLink(
   if (item.href === "/packages") {
     return (
       pathname.startsWith("/packages") ||
-      (schedulingMode === "appointments" && (pathname.startsWith("/vouchers") || pathname.startsWith("/memberships")))
+      pathname.startsWith("/vouchers") ||
+      (schedulingMode === "appointments" && pathname.startsWith("/memberships"))
     );
   }
   if (item.href === "/memberships") {
     return (
       pathname.startsWith("/memberships") ||
-      (schedulingMode === "timetable" && (pathname.startsWith("/session-packages") || pathname.startsWith("/vouchers")))
+      pathname.startsWith("/session-packages") ||
+      (schedulingMode === "timetable" && pathname.startsWith("/vouchers"))
     );
   }
   if (item.href === "/settings") {
@@ -173,7 +179,7 @@ function isActiveLink(
 function groupHasActiveDescendant(
   group: NavGroup,
   pathname: string | null,
-  schedulingMode: "appointments" | "timetable",
+  schedulingMode: SchedulingMode,
 ): boolean {
   return group.children.some((c) =>
     isGroup(c) ? groupHasActiveDescendant(c, pathname, schedulingMode) : isActiveLink(c, pathname, schedulingMode)
@@ -292,7 +298,7 @@ export function Sidebar({
   accounts: SidebarAccount[];
   activeTenantId: number | null;
   tenantSlug: string;
-  schedulingMode: "appointments" | "timetable";
+  schedulingMode: SchedulingMode;
   /** Modules this business has. A switched-off module's links are not rendered. */
   featureFlags: FeatureFlags;
   logoSrc: string | null;
@@ -336,7 +342,7 @@ export function Sidebar({
   const linkAllowed = (l: NavLink) =>
     (!l.adminOnly || isAdmin) &&
     (!l.tenants || l.tenants.includes(tenantSlug)) &&
-    (!l.mode || l.mode === schedulingMode) &&
+    modeAllows(l.mode, schedulingMode) &&
     // A module switched off in the platform console is not offered here.
     // Hiding is the courtesy; the layout's gate is the actual enforcement.
     pathAllowed(featureFlags, l.href) &&

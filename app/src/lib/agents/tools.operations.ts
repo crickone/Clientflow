@@ -149,6 +149,42 @@ export function listNoShowsTool(ctx: ToolContext, input: Record<string, unknown>
   const from = iso(new Date(Date.now() - days * DAY));
   const mode = getSchedulingMode();
 
+  if (mode === "hybrid") {
+    const classRows = listBookings({ from, to: today, status: "no_show" }).map((r) => ({
+      clientId: r.clientId,
+      clientName: r.clientName,
+      sessionName: r.sessionName as string | null,
+      date: r.sessionDate,
+      time: r.startTime,
+    }));
+    const db = tdb(ctx);
+    const apptRows = db
+      .select()
+      .from(appointments)
+      .where(and(eq(appointments.status, "no_show"), lt(appointments.date, today), gte(appointments.date, from)))
+      .orderBy(desc(appointments.date))
+      .all();
+    const nameMap = new Map(db.select().from(clients).all().map((c) => [c.id, clientName(c)]));
+    const combined = [
+      ...classRows,
+      ...apptRows.map((a) => ({
+        clientId: a.clientId,
+        clientName: nameMap.get(a.clientId) ?? `#${a.clientId}`,
+        sessionName: null as string | null,
+        date: a.date,
+        time: a.startTime,
+      })),
+    ].sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
+    return {
+      text: JSON.stringify({
+        mode,
+        days,
+        count: combined.length,
+        noShows: combined,
+      }),
+    };
+  }
+
   if (mode === "timetable") {
     const rows = listBookings({ from, to: today, status: "no_show" });
     return {

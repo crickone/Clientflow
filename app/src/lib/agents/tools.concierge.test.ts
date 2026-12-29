@@ -72,7 +72,7 @@ const requireLocal = createRequire(import.meta.url);
   const APPT_ONLY = ["create_appointment", "cancel_appointment", "reschedule_appointment"];
   const TIMETABLE_ONLY = ["create_class", "list_classes", "book_client_into_class", "cancel_class", "cancel_booking"];
 
-  for (const mode of ["appointments", "timetable"] as const) {
+  for (const mode of ["appointments", "timetable", "hybrid"] as const) {
     for (const drive of [true, false]) {
       const slice = conciergeToolSlice(mode, drive);
       const names = new Set(slice.map((t) => t.name));
@@ -82,7 +82,7 @@ const requireLocal = createRequire(import.meta.url);
         assert.ok(names.has(general), `conciergeToolSlice(${mode}, drive=${drive}) must include ${general}`);
       }
 
-      // (b) scheduling-mode scoping — exactly one family present, never both.
+      // (b) scheduling-mode scoping — single modes get one family; hybrid gets BOTH.
       const apptPresent = APPT_ONLY.every((n) => names.has(n));
       const apptAbsent = APPT_ONLY.every((n) => !names.has(n));
       const ttPresent = TIMETABLE_ONLY.every((n) => names.has(n));
@@ -90,9 +90,12 @@ const requireLocal = createRequire(import.meta.url);
       if (mode === "appointments") {
         assert.ok(apptPresent, `appointments mode must include all of ${APPT_ONLY.join(", ")}`);
         assert.ok(ttAbsent, `appointments mode must exclude all of ${TIMETABLE_ONLY.join(", ")}`);
-      } else {
+      } else if (mode === "timetable") {
         assert.ok(apptAbsent, `timetable mode must exclude all of ${APPT_ONLY.join(", ")}`);
         assert.ok(ttPresent, `timetable mode must include all of ${TIMETABLE_ONLY.join(", ")}`);
+      } else {
+        assert.ok(apptPresent, `hybrid mode must include all of ${APPT_ONLY.join(", ")}`);
+        assert.ok(ttPresent, `hybrid mode must include all of ${TIMETABLE_ONLY.join(", ")}`);
       }
 
       // (c) Drive scoping.
@@ -107,7 +110,7 @@ const requireLocal = createRequire(import.meta.url);
       // correct as unrelated tools are added later.
       assert.equal(names.size, slice.length, `conciergeToolSlice(${mode}, drive=${drive}) has no duplicate tool names`);
       const excludedCount =
-        (mode === "appointments" ? TIMETABLE_ONLY.length : APPT_ONLY.length) +
+        (mode === "appointments" ? TIMETABLE_ONLY.length : mode === "timetable" ? APPT_ONLY.length : 0) +
         (drive ? 0 : 1);
       assert.equal(
         slice.length,

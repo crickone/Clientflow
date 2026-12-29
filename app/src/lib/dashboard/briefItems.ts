@@ -5,6 +5,8 @@
  * so a reply can't send anyone anywhere unexpected. Pure, so it is tested
  * without the app (briefItems.test.ts).
  */
+import type { SchedulingMode } from "@/lib/scheduling/mode";
+
 export const BRIEF_KINDS = ["leads", "messages", "schedule", "members", "money", "campaign"] as const;
 export type BriefKind = (typeof BRIEF_KINDS)[number];
 
@@ -16,14 +18,14 @@ export interface BriefItem {
   action: string;
 }
 
-export function kindLink(kind: BriefKind, mode: "timetable" | "appointments"): { href: string; action: string } {
+export function kindLink(kind: BriefKind, mode: SchedulingMode): { href: string; action: string } {
   switch (kind) {
     case "leads":
       return { href: "/leads", action: "Follow up" };
     case "messages":
       return { href: "/communication", action: "Open inbox" };
     case "schedule":
-      return mode === "timetable" ? { href: "/timetable", action: "Open timetable" } : { href: "/appointments", action: "Open diary" };
+      return mode === "appointments" ? { href: "/appointments", action: "Open diary" } : { href: "/timetable", action: "Open timetable" };
     case "members":
       return { href: "/clients", action: "View clients" };
     case "money":
@@ -36,7 +38,7 @@ export function kindLink(kind: BriefKind, mode: "timetable" | "appointments"): {
 const clip = (s: unknown, n: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
 /** The model's reply -> at most 3 valid items, one per kind, in its order. Unparseable -> []. */
-export function parseBriefItems(text: string, mode: "timetable" | "appointments"): BriefItem[] {
+export function parseBriefItems(text: string, mode: SchedulingMode): BriefItem[] {
   const m = text.match(/\[[\s\S]*\]/);
   if (!m) return [];
   let raw: unknown;

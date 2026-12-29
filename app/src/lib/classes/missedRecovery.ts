@@ -27,6 +27,7 @@ import {
   readKey,
   setKey,
 } from "@/lib/settings";
+import { hasTimetable } from "@/lib/scheduling/mode";
 import { readTokenPayload, signTokenPayload } from "@/lib/signedToken";
 import { addDaysIso, todayIso } from "@/lib/timetable";
 import { isWhatsAppConfiguredForTenant } from "@/lib/whatsapp/config";
@@ -437,7 +438,7 @@ export async function dispatchMissedClassRecovery(
   nowMs: number = Date.now(),
   delivery?: RecoveryDeliveryAdapter,
 ): Promise<number> {
-  if (getSchedulingModeForTenant(tenantId) !== "timetable") return 0;
+  if (!hasTimetable(getSchedulingModeForTenant(tenantId))) return 0;
   if (!isModuleOn(getFeatureFlagsForTenant(tenantId), "timetable")) return 0;
   if (!isMissedClassRecoveryEnabled()) return 0;
 

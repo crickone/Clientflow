@@ -19,7 +19,7 @@ const req = createRequire(import.meta.url);
   const { getEffectiveMonthlyPriceCents } = req("./adjustments") as typeof import("./adjustments");
   const { getBilling } = req("./engine") as typeof import("./engine");
   const { applyPlanToTenant, defaultPlanForVenue, PLAN_CATALOG } = req("./plans") as typeof import("./plans");
-  const { getFeatureFlagsForTenant } = req("../settings") as typeof import("../settings");
+  const { getFeatureFlagsForTenant, getSchedulingModeForTenant } = req("../settings") as typeof import("../settings");
   const { setTenantVenueType } = req("../platform/queries") as typeof import("../platform/queries");
   const { isModuleOn } = req("../features") as typeof import("../features");
 
@@ -68,6 +68,14 @@ const req = createRequire(import.meta.url);
     assert.equal(getEffectiveMonthlyPriceCents(tenantId), 7500);
     assert.equal(getTenantCapCents(tenantId), 1500);
     assert.equal(getBilling(tenantId)?.billingExempt, true);
+
+    // Hybrid OS activates hybrid scheduling mode (both classes + 1:1 recovery rooms)
+    const hybrid = applyPlanToTenant(tenantId, {
+      planKey: "hybrid_os",
+      actor: "admin:1",
+    });
+    assert.equal(hybrid.monthlyPriceCents, 49900);
+    assert.equal(getSchedulingModeForTenant(tenantId), "hybrid");
   });
 
   console.log("billing/plans.test.ts: all assertions passed");

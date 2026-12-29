@@ -10,6 +10,7 @@ import {
   validateSelfBookDate,
 } from "@/lib/scheduling/selfBookSlots";
 import { getSchedulingMode } from "@/lib/settings";
+import { hasAppointments } from "@/lib/scheduling/mode";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest) {
   }
 
   return runWithTenant(resolved.tenantId, () => {
-    if (getSchedulingMode() !== "appointments") {
+    if (!hasAppointments(getSchedulingMode())) {
       return NextResponse.json({ ok: false, error: "Online appointment booking is not enabled here." }, { status: 404 });
     }
 

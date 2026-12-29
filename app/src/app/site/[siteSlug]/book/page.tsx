@@ -13,6 +13,7 @@ import { db } from "@/lib/db";
 import { therapies } from "@/lib/db/schema";
 import { runWithTenant } from "@/lib/db/tenant";
 import { getSchedulingMode, getThemeForTenant } from "@/lib/settings";
+import { hasAppointments } from "@/lib/scheduling/mode";
 
 import PublicSitePage, { generateMetadata as pageMetadata } from "../[...slug]/page";
 
@@ -37,8 +38,8 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   const resolved = resolvePublicSite({ host, siteParam: searchParams.site ?? params.siteSlug });
   if (!resolved) return { title: "Not found" };
 
-  const isClinic = runWithTenant(resolved.tenantId, () => getSchedulingMode() === "appointments");
-  if (!isClinic) {
+  const hasDirectBooking = runWithTenant(resolved.tenantId, () => hasAppointments(getSchedulingMode()));
+  if (!hasDirectBooking) {
     if (ownsBookPage(params.siteSlug, searchParams.site)) {
       return pageMetadata({
         params: Promise.resolve({ siteSlug: params.siteSlug, slug: PATH }),
@@ -70,8 +71,8 @@ export default async function PublicClinicBookPage(props: Props) {
   const resolved = resolvePublicSite({ host, siteParam: searchParams.site ?? params.siteSlug });
   if (!resolved) notFound();
 
-  const isClinic = runWithTenant(resolved.tenantId, () => getSchedulingMode() === "appointments");
-  if (!isClinic) {
+  const hasDirectBooking = runWithTenant(resolved.tenantId, () => hasAppointments(getSchedulingMode()));
+  if (!hasDirectBooking) {
     if (ownsBookPage(params.siteSlug, searchParams.site)) {
       return PublicSitePage({
         params: Promise.resolve({ siteSlug: params.siteSlug, slug: PATH }),

@@ -12,6 +12,7 @@ import { findSameClient } from "@/lib/people/clients";
 import { check, offer } from "@/lib/scheduling/bookingRules";
 import { dayPlan } from "@/lib/scheduling/bookingRulesRepo";
 import { getSchedulingMode } from "@/lib/settings";
+import { hasAppointments } from "@/lib/scheduling/mode";
 import { dublinDay } from "@/lib/cashModel";
 import {
   isValidHmTime,
@@ -177,7 +178,7 @@ export async function suggestChatActions(
 ): Promise<ChatSmartActionsPayload> {
   const todayIso = dublinDay(Date.now());
   const mode = getSchedulingMode();
-  if (mode !== "appointments") {
+  if (!hasAppointments(mode)) {
     return {
       enabled: false,
       actions: [],

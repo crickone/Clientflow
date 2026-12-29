@@ -21,9 +21,10 @@ export async function updateVenueType(value: VenueType) {
 
 export async function updateSchedulingMode(value: SchedulingMode) {
   await requireAdmin();
-  const m: SchedulingMode = value === "timetable" ? "timetable" : "appointments";
+  const m: SchedulingMode =
+    value === "hybrid" ? "hybrid" : value === "timetable" ? "timetable" : "appointments";
   setSchedulingMode(m);
-  // Nav is built in the layout — revalidate the whole tree so it updates.
+  // Nav and /app shell resolve scheduling mode in the root layout, so revalidate the whole tree.
   revalidatePath("/", "layout");
   return { ok: true as const, schedulingMode: m };
 }

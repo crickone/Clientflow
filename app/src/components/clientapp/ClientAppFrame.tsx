@@ -11,6 +11,7 @@ import {
   Dumbbell,
   LayoutDashboard,
   Salad,
+  Sparkles,
   Ticket,
   TrendingUp,
   Trophy,
@@ -35,6 +36,7 @@ type Tab = { href: string; label: string; icon: LucideIcon; exact?: boolean };
 function buildTabs(opts: {
   isClinic: boolean;
   showClasses: boolean;
+  showRecovery: boolean;
   showFixtures: boolean;
   showNutrition: boolean;
   showWorkouts: boolean;
@@ -56,7 +58,11 @@ function buildTabs(opts: {
   } else {
     tabs.push({ href: "/app/progress", label: "Progress", icon: TrendingUp });
   }
-  if (opts.showNutrition) tabs.push({ href: "/app/nutrition", label: "Nutrition", icon: Salad });
+  if (opts.showRecovery) {
+    tabs.push({ href: "/app/recovery", label: "Recovery", icon: Sparkles });
+  } else if (opts.showNutrition) {
+    tabs.push({ href: "/app/nutrition", label: "Nutrition", icon: Salad });
+  }
   if (opts.showWorkouts) tabs.push({ href: "/app/workouts", label: "Workouts", icon: Dumbbell });
   // Cap bottom bar strictly at 5 tabs: only show Programs as its own tab when
   // fewer than 4 tabs precede Profile; otherwise it stays accessible inside Workouts.
@@ -120,6 +126,7 @@ export function ClientAppFrame({
   logoSrc,
   businessName,
   showClasses = true,
+  showRecovery = false,
   showFixtures = false,
   showNutrition = true,
   showWorkouts = true,
@@ -132,6 +139,7 @@ export function ClientAppFrame({
   logoSrc: string | null;
   businessName: string;
   showClasses?: boolean;
+  showRecovery?: boolean;
   showFixtures?: boolean;
   showNutrition?: boolean;
   showWorkouts?: boolean;
@@ -142,7 +150,7 @@ export function ClientAppFrame({
   children: React.ReactNode;
 }) {
   const pathname = usePathname() ?? "/app";
-  const tabs = buildTabs({ isClinic, showClasses, showFixtures, showNutrition, showWorkouts, showPrograms });
+  const tabs = buildTabs({ isClinic, showClasses, showRecovery, showFixtures, showNutrition, showWorkouts, showPrograms });
   const tabHrefs = new Set(tabs.map((t) => t.href));
   const activeTabHref = activeTabFor(pathname, tabs);
   const router = useRouter();

@@ -18,6 +18,7 @@ import { loadClinicHomeData } from "@/lib/clientapp/clinicHome";
 import { bodyScansEnabled } from "@/lib/inbody/scans";
 import { businessContact } from "@/lib/agreements";
 import { isModuleOn } from "@/lib/features";
+import { hasTimetable } from "@/lib/scheduling/mode";
 import { getFeatureFlagsForTenant, getSchedulingModeForTenant, getVenueTypeForTenant } from "@/lib/settings";
 import { assignedNutritionPlans, assignedWorkoutPrograms, clientDashboard, memberBookingStanding } from "@/lib/clientApp";
 import { memberHabits } from "@/lib/habits";
@@ -64,7 +65,8 @@ export default async function ClientHome(props: {
   const schedulingMode = getSchedulingModeForTenant(tenantId);
   const venueType = getVenueTypeForTenant(tenantId);
   const isClinic = venueType === "clinic" && schedulingMode === "appointments";
-  const showClasses = isModuleOn(cFlags, "timetable") && schedulingMode === "timetable";
+  const isHybrid = !isClinic && schedulingMode === "hybrid" && isModuleOn(cFlags, "calendar");
+  const showClasses = isModuleOn(cFlags, "timetable") && hasTimetable(schedulingMode);
   const showFixtures = isModuleOn(cFlags, "gaa");
   const showWorkouts = !isClinic && isModuleOn(cFlags, "workout");
   const hasProgressTab = !showFixtures && !showClasses;
@@ -253,10 +255,15 @@ export default async function ClientHome(props: {
       expiryDate: p.expiryDate,
     }));
 
+  const hybridRecovery = isHybrid ? loadClinicHomeData(tenantId, clientId) : null;
+
   const actionCues = buildBiometricRecommendations({
     readiness,
     packages: activePkgs,
-    hasBookedToday: Boolean(next && next.date === todayDate),
+    hasBookedToday: Boolean(
+      (next && next.date === todayDate) ||
+        (hybridRecovery?.nextAppointment && hybridRecovery.nextAppointment.date === todayDate),
+    ),
     todayIso: todayDate,
     schedulingMode,
   });
@@ -480,6 +487,49 @@ export default async function ClientHome(props: {
             <div className="la-goal-sub">
               Booked · {nextWhen}
               {d.weekBooked > 1 ? ` · ${d.weekBooked} classes this week` : ""}
+            </div>
+          </div>
+          <ChevronRight size={16} strokeWidth={1.6} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
+        </Link>
+      )}
+
+      {/* Hybrid Recovery Suite strip: surfaces next 1:1 recovery visit or open recovery credits 1 tap from Gym Home */}
+      {hybridRecovery && (hybridRecovery.therapies.length > 0 || hybridRecovery.massageBundle || hybridRecovery.nextAppointment) && (
+        <Link href="/app/recovery" className="la-goal-strip la-press">
+          <span
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 8,
+              background: "var(--accent-soft)",
+              border: "1px solid var(--accent-ring)",
+              color: "var(--accent-ink)",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <Sparkles size={16} strokeWidth={1.7} />
+          </span>
+          <div className="la-goal-copy">
+            <div className="la-goal-title">
+              {hybridRecovery.nextAppointment
+                ? hybridRecovery.nextAppointment.therapyNames.length > 0
+                  ? hybridRecovery.nextAppointment.therapyNames.join(" + ")
+                  : "Recovery session"
+                : "Recovery Suite"}
+            </div>
+            <div className="la-goal-sub">
+              {hybridRecovery.nextAppointment
+                ? `${dayLabel(hybridRecovery.nextAppointment.date, { weekday: "short", day: "numeric", month: "short" })} · ${hybridRecovery.nextAppointment.startTime}${
+                    hybridRecovery.credits.totalCreditsLeft > 0
+                      ? ` · ${hybridRecovery.credits.totalCreditsLeft} credits left`
+                      : ""
+                  }`
+                : hybridRecovery.credits.totalCreditsLeft > 0
+                  ? `${hybridRecovery.credits.totalCreditsLeft} recovery ${hybridRecovery.credits.totalCreditsLeft === 1 ? "credit" : "credits"} ready · Tap to book`
+                  : `${hybridRecovery.therapies.length + (hybridRecovery.massageBundle ? 1 : 0)} recovery rooms & therapies · Book live`}
             </div>
           </div>
           <ChevronRight size={16} strokeWidth={1.6} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />

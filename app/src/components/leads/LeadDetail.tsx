@@ -64,6 +64,7 @@ import { CallDialog, type CallMode } from "./CallDialog";
 import { LeadFollowUpsCard, type LeadCallView } from "./LeadFollowUpsCard";
 import { buildFeed, withoutAdNumber, type ActivityEvent, type ActivityFilter } from "@/lib/leadActivityModel";
 import type { LeadPurchase } from "@/lib/leadActivity";
+import { hasAppointments, type SchedulingMode } from "@/lib/scheduling/mode";
 
 interface Props {
   lead: Lead;
@@ -84,8 +85,8 @@ interface Props {
   activity: { events: ActivityEvent[]; purchases: LeadPurchase[]; paidEur: number | null };
   /** Extra cards for the side column (linked records, GoHighLevel). */
   extras?: ReactNode;
-  /** Venue scheduling mode — hides 1-to-1 /appointments/new CTA on timetable gyms. */
-  schedulingMode?: "appointments" | "timetable";
+  /** Venue scheduling mode — hides 1-to-1 /appointments/new CTA on pure timetable gyms. */
+  schedulingMode?: SchedulingMode;
   /** Trigger an AI draft on open (from Kanban quick action `?draft=1`). */
   initialDraft?: boolean;
   /** Preselect a reply channel and focus the box (from `?reply=whatsapp`). */
@@ -562,7 +563,7 @@ export function LeadDetail({
 
   const sessionsToBook = activity.purchases.reduce((n, p) => n + Math.max(0, p.sessionsLeft), 0);
   const bookHref =
-    lead.clientId && schedulingMode === "appointments"
+    lead.clientId && hasAppointments(schedulingMode)
       ? `/appointments/new?client=${lead.clientId}`
       : null;
   const arrivalShort = arrival ? withoutAdNumber(arrival) : null;
@@ -853,7 +854,7 @@ export function LeadDetail({
                 <Input id={`lv-subject-${lead.id}`} value={emailSubject} onChange={(e) => setEmailSubject(e.target.value)} />
               </div>
             )}
-            {schedulingMode === "appointments" && (
+            {hasAppointments(schedulingMode) && (
               <SmartActionsBar
                 kind="lead"
                 contactId={lead.id}

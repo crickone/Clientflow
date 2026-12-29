@@ -1,4 +1,5 @@
 import { checkClinicalGuardrail } from "@/lib/adonis/autonomyPolicy";
+import type { SchedulingMode } from "@/lib/scheduling/mode";
 import type { ReadinessSnapshot } from "@/lib/wearables/readiness";
 
 export interface MemberPackageSummary {
@@ -16,8 +17,8 @@ export interface BiometricCoachInput {
   /** Latest minus previous InBody skeletal muscle (kg), if available. */
   muscleDeltaKg?: number | null;
   todayIso: string; // YYYY-MM-DD
-  /** Venue scheduling mode — avoids routing clinic therapy holders into class-only timetable. */
-  schedulingMode?: "appointments" | "timetable";
+  /** Venue scheduling mode — routes clinic therapy holders and hybrid recovery cues cleanly. */
+  schedulingMode?: SchedulingMode;
 }
 
 export interface MemberActionCue {
@@ -37,6 +38,8 @@ function daysBetween(fromIso: string, toIso: string): number {
   return Math.round((b - a) / 86_400_000);
 }
 
+const RECOVERY_PACKAGE_RE = /\b(sauna|recovery|massage|cold|contrast|mobility|hbot|red light|infrared|stretch|pilates|cryo|pemf)\b/i;
+
 /**
  * Derive up to 2 grounded, medically-safe Next-Best-Action cues for the member
  * app home screen from wearable readiness, prepaid credits, and schedule state.
@@ -46,11 +49,11 @@ export function buildBiometricRecommendations(input: BiometricCoachInput): Membe
   const activePackages = input.packages.filter(
     (p) => p.remainingSessions > 0 && daysBetween(input.todayIso, p.expiryDate) >= 0,
   );
-  const recoveryPkg = activePackages.find((p) =>
-    /\b(sauna|recovery|massage|cold|contrast|mobility|hbot|red light|infrared|stretch|pilates)\b/i.test(p.name),
-  );
+  const recoveryPkg = activePackages.find((p) => RECOVERY_PACKAGE_RE.test(p.name));
 
   const isClinic = input.schedulingMode === "appointments";
+  const isHybrid = input.schedulingMode === "hybrid";
+  const recoveryHref = isHybrid ? "/app/recovery" : isClinic ? "/app/membership" : "/app/timetable";
   const bookingHref = isClinic ? "/app/membership" : "/app/timetable";
 
   // 1. Readiness-driven daily guidance
@@ -63,7 +66,7 @@ export function buildBiometricRecommendations(input: BiometricCoachInput): Membe
           title: `Use a ${recoveryPkg.name} session`,
           body: `Your readiness is ${input.readiness.score} today. You have ${recoveryPkg.remainingSessions} session${recoveryPkg.remainingSessions === 1 ? "" : "s"} ready on your ${recoveryPkg.name} bundle.`,
           ctaLabel: isClinic ? "View bundle credits" : "Book recovery",
-          href: bookingHref,
+          href: recoveryHref,
           tone: "warning",
         });
       } else {
@@ -73,9 +76,11 @@ export function buildBiometricRecommendations(input: BiometricCoachInput): Membe
           title: "Keep today focused on recovery",
           body: isClinic
             ? `Your readiness is ${input.readiness.score}. Swap heavy work for mobility, rest, or a lighter recovery session.`
-            : `Your readiness is ${input.readiness.score}. Swap heavy work for mobility, a lighter session or a restorative class.`,
-          ctaLabel: isClinic ? "View progress" : "Browse classes",
-          href: isClinic ? "/app/progress" : "/app/timetable",
+            : isHybrid
+              ? `Your readiness is ${input.readiness.score}. Swap heavy work for mobility, rest, or book a 1:1 recovery suite session.`
+              : `Your readiness is ${input.readiness.score}. Swap heavy work for mobility, a lighter session or a restorative class.`,
+          ctaLabel: isClinic ? "View progress" : isHybrid ? "Book recovery" : "Browse classes",
+          href: isClinic ? "/app/progress" : isHybrid ? "/app/recovery" : "/app/timetable",
           tone: "warning",
         });
       }
@@ -103,6 +108,13 @@ export function buildBiometricRecommendations(input: BiometricCoachInput): Membe
   if (urgentPkg) {
     const { pkg, daysLeft } = urgentPkg;
     const isExpiring = daysLeft <= 14;
+    const urgentHref = isHybrid && RECOVERY_PACKAGE_RE.test(pkg.name) ? "/app/recovery" : bookingHref;
+    const urgentLabel =
+      isClinic
+        ? "View plan & credits"
+        : isHybrid && RECOVERY_PACKAGE_RE.test(pkg.name)
+          ? "Book recovery"
+          : "Reserve a slot";
     cues.push({
       id: `pkg-${pkg.id}`,
       eyebrow: isExpiring ? "EXPIRING CREDITS" : "PACKAGE BALANCE",
@@ -110,8 +122,8 @@ export function buildBiometricRecommendations(input: BiometricCoachInput): Membe
       body: isExpiring
         ? `Expires in ${daysLeft === 0 ? "less than a day" : `${daysLeft} day${daysLeft === 1 ? "" : "s"}`} (${pkg.expiryDate}). Book now so your credits do not go unused.`
         : `You have ${pkg.remainingSessions} of ${pkg.totalSessions} sessions remaining before ${pkg.expiryDate}.`,
-      ctaLabel: isClinic ? "View plan & credits" : "Reserve a slot",
-      href: bookingHref,
+      ctaLabel: urgentLabel,
+      href: urgentHref,
       tone: isExpiring ? "warning" : "accent",
     });
   }

@@ -27,7 +27,7 @@ export default async function VenueTypeSettingsPage() {
       <Card style={{ padding: 28, marginTop: 16 }}>
         <CardLabel>Scheduling</CardLabel>
         <p style={{ color: "var(--text-secondary)", fontSize: 13.5, lineHeight: 1.55, margin: "8px 0 18px" }}>
-          Choose how this business schedules. Only the one you pick shows in the sidebar.
+          Choose whether this business runs 1:1 appointments, a group class timetable, or Hybrid mode with both in one workspace.
         </p>
         <SchedulingModeForm current={scheduling} />
       </Card>

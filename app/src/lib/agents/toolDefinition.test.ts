@@ -103,9 +103,11 @@ const requireLocal = createRequire(import.meta.url);
   assert.equal(r.outsideChatRefusal("send_thing"), null);
   assert.equal(r.outsideChatRefusal("read_thing"), null);
 
-  const names = (mode: "appointments" | "timetable", drive: boolean) => r.slice(mode, drive).map((t) => t.name);
+  const names = (mode: "appointments" | "timetable" | "hybrid", drive: boolean) => r.slice(mode, drive).map((t) => t.name);
   assert.deepEqual(names("appointments", true), ["read_thing", "send_thing", "change_things", "upload_thing"]);
   assert.deepEqual(names("timetable", false), ["read_thing", "send_thing", "list_gym_things"]);
+  assert.deepEqual(names("hybrid", true), ["read_thing", "send_thing", "change_things", "upload_thing", "list_gym_things"]);
+  assert.deepEqual(names("hybrid", false), ["read_thing", "send_thing", "change_things", "list_gym_things"]);
   assert.equal(r.slice("appointments", true)[0], r.tools[0], "the slice hands out the same schema objects");
 
   assert.deepEqual(r.stepLabels, { read_thing: "Reading the thing" }, "only tools with a step label are in the map");
