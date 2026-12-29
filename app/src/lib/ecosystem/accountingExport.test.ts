@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 
 import {
+  exportPayrollCsv,
   exportQuickBooksCsv,
   exportXeroInvoicesCsv,
   splitGrossToNetAndTax,
@@ -38,5 +39,24 @@ const qbo = exportQuickBooksCsv(sample);
 assert.equal(qbo.split("\n").length, 2);
 assert.ok(qbo.includes("INV-2026-0041"));
 assert.ok(qbo.includes("Studio Services"));
+
+// 4. Payroll CSV formatting (BrightPay / Xero Payroll)
+const payrollCsv = exportPayrollCsv(
+  [
+    {
+      name: "DJ Nolan",
+      payType: "per_session",
+      payRateCents: 3500,
+      sessions: 14,
+      hours: 14,
+      hoursFrom: "classes",
+      grossCents: 49000,
+    },
+  ],
+  "2026-12-01",
+  "2026-12-31",
+);
+assert.equal(payrollCsv.split("\n").length, 2);
+assert.ok(payrollCsv.includes("DJ Nolan,per_session,35.00,14,14.0,classes,490.00,EUR,2026-12-01,2026-12-31"));
 
 console.log("accountingExport.test.ts: all checks passed.");

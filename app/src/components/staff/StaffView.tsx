@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, UserCog } from "lucide-react";
+import { Download, Plus, Trash2, UserCog } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -145,12 +145,22 @@ export function StaffView({
       <div>
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
           <h3 style={sectionTitle}>Payroll</h3>
-          <div style={{ marginLeft: "auto" }}>
+          <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <RangeControls
               from={payFrom}
               to={payTo}
               onChange={(from, to) => pushRange({ payFrom: from, payTo: to })}
             />
+            <a
+              href={`/api/export?type=payroll&start=${payFrom}&end=${payTo}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Button variant="outline" size="sm">
+                <Download size={14} />
+                Export CSV
+              </Button>
+            </a>
           </div>
         </div>
 

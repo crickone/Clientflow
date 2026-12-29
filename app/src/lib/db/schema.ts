@@ -2284,6 +2284,7 @@ export const classSchedules = sqliteTable("class_schedules", {
   capacity: integer("capacity").notNull().default(1),
   location: text("location"),
   instructor: text("instructor"),
+  staffId: integer("staff_id").references(() => staff.id, { onDelete: "set null" }),
   visibility: text("visibility", {
     enum: ["public", "clients", "private"],
   })
@@ -2328,6 +2329,7 @@ export const classSessions = sqliteTable(
     capacity: integer("capacity").notNull().default(1),
     location: text("location"),
     instructor: text("instructor"),
+    staffId: integer("staff_id").references(() => staff.id, { onDelete: "set null" }),
     visibility: text("visibility", {
       enum: ["public", "clients", "private"],
     })

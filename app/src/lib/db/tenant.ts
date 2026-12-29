@@ -673,6 +673,7 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       capacity INTEGER NOT NULL DEFAULT 1,
       location TEXT,
       instructor TEXT,
+      staff_id INTEGER REFERENCES staff(id) ON DELETE SET NULL,
       visibility TEXT NOT NULL DEFAULT 'public',
       days_of_week TEXT NOT NULL,
       start_time TEXT NOT NULL,
@@ -700,6 +701,7 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       capacity INTEGER NOT NULL DEFAULT 1,
       location TEXT,
       instructor TEXT,
+      staff_id INTEGER REFERENCES staff(id) ON DELETE SET NULL,
       visibility TEXT NOT NULL DEFAULT 'public',
       status TEXT NOT NULL DEFAULT 'scheduled',
       requires_credit INTEGER NOT NULL DEFAULT 1,
@@ -4276,6 +4278,14 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
         ["rounds_completed", "rounds_completed REAL"],
         ["pace_text", "pace_text TEXT"],
       ],
+    ],
+    [
+      "class_schedules",
+      [["staff_id", "staff_id INTEGER REFERENCES staff(id) ON DELETE SET NULL"]],
+    ],
+    [
+      "class_sessions",
+      [["staff_id", "staff_id INTEGER REFERENCES staff(id) ON DELETE SET NULL"]],
     ],
   ] as Array<[string, Array<[string, string]>]>) {
     const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;

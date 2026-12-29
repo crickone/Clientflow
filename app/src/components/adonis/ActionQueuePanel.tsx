@@ -541,7 +541,7 @@ export function ActionQueuePanel({
         ) : actions.length === 0 ? (
           <div className="adonis-mem-empty">
             {tab === "needs_review"
-              ? "All clear — no proactive proposals waiting right now. Click Scan now to check open slots, at-risk members, leads, reviews, and ads."
+              ? "All clear. No proactive proposals waiting right now. Click Scan now to check at-risk members, leads, reviews, and ads."
               : tab === "shadow"
                 ? "No Shadow simulations logged yet. Switch any routine to Shadow in Routines to test what Adonis would do without sending."
                 : "No completed proactive actions in the last 30 days yet."}

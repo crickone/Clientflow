@@ -1,4 +1,5 @@
 import { requireUser } from "@/lib/auth";
+import { listStaff } from "@/lib/staff";
 import { getWeekSessions, listBookableClients } from "@/lib/timetable";
 import { getGymBookingRules } from "@/lib/timetableRules";
 import { dublinToday } from "@/lib/billing/dates";
@@ -30,6 +31,9 @@ export default async function TimetablePage(props: Props) {
     id: c.id,
     name: `${c.firstName} ${c.lastName ?? ""}`.trim(),
   }));
+  const staffMembers = listStaff()
+    .filter((s) => s.isActive)
+    .map((s) => ({ id: s.id, name: s.name }));
 
   const modeSetting = getSchedulingMode();
   const vocab = getVocab(getVenueType());
@@ -47,6 +51,7 @@ export default async function TimetablePage(props: Props) {
           dayIso={dayIso}
           sessions={sessions}
           clients={clients}
+          staffMembers={staffMembers}
           initialSessionId={initialSessionId}
           bookingRules={bookingRules}
         />

@@ -1,6 +1,16 @@
 import crypto from "node:crypto";
+import type { SchedulingMode } from "@/lib/scheduling/mode";
 
 export type VoiceToolAction = "check_availability" | "book_appointment";
+
+export interface SpokenClassSlot {
+  sessionId: number;
+  name: string;
+  startTime: string;
+  spotsLeft: number;
+  capacity: number;
+  instructor?: string | null;
+}
 
 export interface VoiceCheckAvailabilityInput {
   action: "check_availability";
@@ -111,4 +121,34 @@ export function formatSpokenAvailability(date: string, freeTimes: string[], clos
   if (freeTimes.length === 0) return `There are no open slots left on ${date}. Suggest trying the next day.`;
   const picks = selectSpokenSlots(freeTimes, 5);
   return `Open times on ${date}: ${picks.join(", ")}. Ask which time suits the caller best.`;
+}
+
+/** Spoken-friendly summary of live gym / group classes with open spots on a date. */
+export function formatSpokenClassAvailability(date: string, classes: readonly SpokenClassSlot[]): string {
+  if (classes.length === 0) {
+    return `There are no open classes with spots left on ${date}. Suggest checking another day or offering a coach callback.`;
+  }
+  const picks = classes.slice(0, 5).map((c) => {
+    const spots = c.spotsLeft === 1 ? "1 spot left" : `${c.spotsLeft} spots left`;
+    return `${c.name} at ${c.startTime} (${spots})`;
+  });
+  return `Open classes on ${date}: ${picks.join(", ")}. Ask which class suits the caller best.`;
+}
+
+/** Which Gemini Voice tool names should be exposed for a tenant's scheduling mode. */
+export function voiceToolNamesForMode(mode: SchedulingMode): string[] {
+  const shared = ["transfer_to_human", "mark_do_not_call", "end_call"];
+  if (mode === "appointments") {
+    return ["check_availability", "book_appointment", ...shared];
+  }
+  if (mode === "timetable") {
+    return ["check_class_availability", "book_class_trial", ...shared];
+  }
+  return [
+    "check_availability",
+    "book_appointment",
+    "check_class_availability",
+    "book_class_trial",
+    ...shared,
+  ];
 }

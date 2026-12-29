@@ -68,6 +68,9 @@ export default async function ReportsPage(props: Props) {
             <ExportButton label={vocab.bookings} resource="appointments" start={range.start} end={range.end} />
             <ExportButton label={vocab.members} resource="clients" start={range.start} end={range.end} />
             <ExportButton label="Revenue" resource="revenue" start={range.start} end={range.end} />
+            <ExportButton label="Xero CSV" resource="xero" start={range.start} end={range.end} />
+            <ExportButton label="QuickBooks CSV" resource="quickbooks" start={range.start} end={range.end} />
+            <ExportButton label="Payroll CSV" resource="payroll" start={range.start} end={range.end} />
           </div>
         }
       />

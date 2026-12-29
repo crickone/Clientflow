@@ -27,6 +27,11 @@ const optionalCutoffMinutes = z
   .optional()
   .transform((v) => (v === "" || v === undefined ? null : v));
 
+const optionalStaffId = z
+  .union([z.null(), z.literal(""), z.coerce.number().int().positive()])
+  .optional()
+  .transform((v) => (v === "" || v === undefined ? null : v));
+
 const fieldsSchema = z.object({
   name: z.string().trim().min(1, "Name is required.").max(120),
   description: z.string().trim().max(2000).optional().nullable(),
@@ -38,6 +43,7 @@ const fieldsSchema = z.object({
   capacity: z.coerce.number().int().min(1).max(500),
   location: z.string().trim().max(160).optional().nullable(),
   instructor: z.string().trim().max(120).optional().nullable(),
+  staffId: optionalStaffId,
   visibility: z.enum(["public", "clients", "private"]).default("public"),
   requiresCredit: z.boolean().default(true),
   bookingCutoffMinutes: optionalCutoffMinutes,
@@ -76,6 +82,7 @@ export async function createClassAction(
     capacity: v.capacity,
     location: v.location ?? null,
     instructor: v.instructor ?? null,
+    staffId: v.staffId ?? null,
     visibility: v.visibility,
     requiresCredit: v.requiresCredit,
     bookingCutoffMinutes: v.bookingCutoffMinutes,
@@ -142,6 +149,7 @@ export async function updateSessionAction(
       capacity: v.capacity,
       location: v.location ?? null,
       instructor: v.instructor ?? null,
+      staffId: v.staffId ?? null,
       visibility: v.visibility,
       requiresCredit: v.requiresCredit,
       bookingCutoffMinutes: v.bookingCutoffMinutes,

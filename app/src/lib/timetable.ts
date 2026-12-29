@@ -8,6 +8,7 @@ import {
   classSessions,
   sessionBookings,
   clients,
+  staff,
   type ClassSession,
 } from "@/lib/db/schema";
 import {
@@ -88,6 +89,7 @@ export function materializeWeek(weekStartIso: string): void {
             capacity: s.capacity,
             location: s.location,
             instructor: s.instructor,
+            staffId: s.staffId ?? null,
             visibility: s.visibility,
             status: "scheduled",
             requiresCredit: s.requiresCredit,
@@ -163,10 +165,35 @@ export interface SessionFields {
   capacity: number;
   location?: string | null;
   instructor?: string | null;
+  staffId?: number | null;
   visibility: "public" | "clients" | "private";
   requiresCredit?: boolean;
   bookingCutoffMinutes?: number | null;
   cancelCutoffMinutes?: number | null;
+}
+
+/** Resolve canonical staff_id and instructor display name together so payroll stays FK-backed. */
+function resolveInstructorLink(
+  staffId?: number | null,
+  instructor?: string | null,
+): { staffId: number | null; instructor: string | null } {
+  const cleanName = (instructor ?? "").trim() || null;
+  if (typeof staffId === "number" && Number.isInteger(staffId) && staffId > 0) {
+    const member = db.select({ id: staff.id, name: staff.name }).from(staff).where(eq(staff.id, staffId)).get();
+    if (member) {
+      return { staffId: member.id, instructor: cleanName ?? member.name };
+    }
+  }
+  if (cleanName) {
+    const lower = cleanName.toLowerCase();
+    const match = db
+      .select({ id: staff.id, name: staff.name })
+      .from(staff)
+      .all()
+      .find((s) => s.name.trim().toLowerCase() === lower);
+    if (match) return { staffId: match.id, instructor: cleanName };
+  }
+  return { staffId: null, instructor: cleanName };
 }
 
 /** Create a recurring class + materialize its occurrences for the given week. */
@@ -179,10 +206,13 @@ export function createRecurringClass(input: {
   endDate?: string | null;
   materializeFrom?: string; // week to eagerly materialize (usually the visible week)
 }) {
+  const link = resolveInstructorLink(input.fields.staffId, input.fields.instructor);
   const [row] = db
     .insert(classSchedules)
     .values({
       ...input.fields,
+      instructor: link.instructor,
+      staffId: link.staffId,
       daysOfWeek: input.daysOfWeek.slice().sort().join(","),
       startTime: input.startTime,
       durationMin: input.durationMin,
@@ -204,10 +234,13 @@ export function createOneOffSession(input: {
   startTime: string;
   durationMin: number;
 }) {
+  const link = resolveInstructorLink(input.fields.staffId, input.fields.instructor);
   const [row] = db
     .insert(classSessions)
     .values({
       ...input.fields,
+      instructor: link.instructor,
+      staffId: link.staffId,
       scheduleId: null,
       date: input.date,
       startTime: input.startTime,
@@ -231,9 +264,12 @@ export function updateSession(
   id: number,
   input: { fields: SessionFields; date: string; startTime: string; durationMin: number },
 ) {
+  const link = resolveInstructorLink(input.fields.staffId, input.fields.instructor);
   db.update(classSessions)
     .set({
       ...input.fields,
+      instructor: link.instructor,
+      staffId: link.staffId,
       date: input.date,
       startTime: input.startTime,
       endTime: addMinutesToTime(input.startTime, input.durationMin),

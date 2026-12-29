@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 
 interface Props {
   label: string;
-  resource: "appointments" | "clients" | "revenue";
+  resource: "appointments" | "clients" | "revenue" | "xero" | "quickbooks" | "payroll";
   start: string;
   end: string;
 }

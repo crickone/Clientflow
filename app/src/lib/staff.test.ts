@@ -40,8 +40,8 @@ const s = h.makeScratchTenant("staff-payroll-test");
     await runWithTenant(s.tid, async () => {
       const person = (name: string, payType: "per_session" | "per_hour" | "fixed", payRateCents: number) =>
         db.insert(schema.staff).values({ name, payType, payRateCents }).returning({ id: schema.staff.id }).get().id;
-      const klass = (date: string, instructor: string, startTime = "07:00", endTime = "08:00") =>
-        db.insert(schema.classSessions).values({ date, startTime, endTime, name: "Spin", instructor }).run();
+      const klass = (date: string, instructor: string, startTime = "07:00", endTime = "08:00", staffId?: number) =>
+        db.insert(schema.classSessions).values({ date, startTime, endTime, name: "Spin", instructor, staffId: staffId ?? null }).run();
       const shift = (staffId: number, date: string, start: string, end: string) =>
         db.insert(schema.staffShifts).values({ staffId, date, start, end }).run();
 
@@ -55,9 +55,11 @@ const s = h.makeScratchTenant("staff-payroll-test");
       const cara = person("Cara Example", "per_hour", 2000);
       klass("2030-06-05", "cara example ", "18:00", "19:30");
       klass("2030-06-06", "Cara Example", "18:00", "19:30");
-      // Sean: per session, three classes by name.
+      // Sean: per session, three classes (2 by legacy name, 1 by staff_id FK with nickname).
       const sean = person("Sean Example", "per_session", 2500);
-      for (const d of ["2030-06-07", "2030-06-08", "2030-06-09"]) klass(d, "Sean Example");
+      klass("2030-06-07", "Sean Example");
+      klass("2030-06-08", "Sean Example");
+      klass("2030-06-09", "Coach Seanie", "07:00", "08:00", sean);
       // Fiona: fixed monthly salary.
       const fiona = person("Fiona Example", "fixed", 300000);
 

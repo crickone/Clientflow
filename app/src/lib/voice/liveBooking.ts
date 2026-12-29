@@ -1,23 +1,30 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 
 import { evaluateAutonomy } from "@/lib/adonis/autonomyPolicy";
 import { getAutonomyPolicy } from "@/lib/adonis/autonomyStore";
 import { bookAppointment } from "@/lib/appointments/book";
 import { db } from "@/lib/db";
 import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
-import { leads, therapies } from "@/lib/db/schema";
+import { classSessions, leads, sessionBookings, therapies } from "@/lib/db/schema";
 import { addMessage } from "@/lib/leads";
+import { findOrCreateClient } from "@/lib/people/clients";
+import { logActivity } from "@/lib/queries";
 import { offer } from "@/lib/scheduling/bookingRules";
 import { dayPlan } from "@/lib/scheduling/bookingRulesRepo";
+import type { SchedulingMode } from "@/lib/scheduling/mode";
+import { bookClient, materializeWeek, weekStartMonday } from "@/lib/timetable";
 import { resolveProviderCall } from "@/lib/voice/calls";
 import { getVoiceAgentConfig } from "@/lib/voice/config";
 import { completeForLead } from "@/lib/voice/queue";
 import { toE164 } from "@/lib/whatsapp/phone";
 import {
   formatSpokenAvailability,
+  formatSpokenClassAvailability,
   selectSpokenSlots,
+  voiceToolNamesForMode,
+  type SpokenClassSlot,
   type VoiceToolRequest,
 } from "./liveBookingModel";
 
@@ -82,6 +89,50 @@ export const GEMINI_VOICE_TOOLS = [
     },
   },
   {
+    name: "check_class_availability",
+    description:
+      "Check open gym classes or intro trial sessions on the live timetable for a specific date (YYYY-MM-DD). Optionally filter by class name.",
+    behavior: "NON_BLOCKING",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        date: {
+          type: "STRING",
+          description: "Date in YYYY-MM-DD format (convert relative days like tomorrow or Friday using today's date).",
+        },
+        class_name: {
+          type: "STRING",
+          description: "Optional class name or keyword (e.g. Strength, Conditioning, Intro, Pilates).",
+        },
+      },
+      required: ["date"],
+    },
+  },
+  {
+    name: "book_class_trial",
+    description:
+      "Book a caller into an open gym class or intro session once they confirm the class, date, time, and give their name.",
+    behavior: "NON_BLOCKING",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        session_id: {
+          type: "INTEGER",
+          description: "Optional class sessionId returned by check_class_availability.",
+        },
+        date: { type: "STRING", description: "Date in YYYY-MM-DD format." },
+        start_time: { type: "STRING", description: "Class start time in 24-hour HH:MM format (e.g. 18:00)." },
+        class_name: { type: "STRING", description: "Optional class name if session_id is omitted." },
+        first_name: { type: "STRING", description: "Caller's first name." },
+        last_name: { type: "STRING", description: "Caller's last name if given." },
+        phone: { type: "STRING", description: "Caller's phone number if different from caller ID." },
+        email: { type: "STRING", description: "Caller's email address if given." },
+        notes: { type: "STRING", description: "Short note about their training goals or intro request." },
+      },
+      required: ["first_name"],
+    },
+  },
+  {
     name: "transfer_to_human",
     description:
       "Transfer the live phone call immediately to the clinic's human reception desk when the caller asks to speak to a person or needs help outside your scope.",
@@ -123,6 +174,51 @@ export const GEMINI_VOICE_TOOLS = [
     },
   },
 ] as const;
+
+/** Filter Gemini Live tool declarations to the tenant's active scheduling mode. */
+export function voiceToolsForMode(mode: SchedulingMode) {
+  const allowed = new Set(voiceToolNamesForMode(mode));
+  return GEMINI_VOICE_TOOLS.filter((t) => allowed.has(t.name));
+}
+
+function loadOpenClassesForDate(date: string, classNameFilter?: string): SpokenClassSlot[] {
+  materializeWeek(weekStartMonday(date));
+  const sessions = db
+    .select()
+    .from(classSessions)
+    .where(and(eq(classSessions.date, date), eq(classSessions.status, "scheduled")))
+    .orderBy(asc(classSessions.startTime))
+    .all()
+    .filter((s) => s.visibility !== "private");
+
+  const q = (classNameFilter ?? "").trim().toLowerCase();
+  const filtered = q
+    ? sessions.filter((s) => {
+        const hay = `${s.name} ${s.category ?? ""}`.toLowerCase();
+        return hay.includes(q) || q.includes(s.name.toLowerCase());
+      })
+    : sessions;
+
+  const out: SpokenClassSlot[] = [];
+  for (const s of filtered) {
+    const activeCount = db
+      .select({ id: sessionBookings.id })
+      .from(sessionBookings)
+      .where(and(eq(sessionBookings.sessionId, s.id), ne(sessionBookings.status, "cancelled")))
+      .all().length;
+    const spotsLeft = Math.max(0, s.capacity - activeCount);
+    if (spotsLeft <= 0) continue;
+    out.push({
+      sessionId: s.id,
+      name: s.name,
+      startTime: s.startTime,
+      spotsLeft,
+      capacity: s.capacity,
+      instructor: s.instructor,
+    });
+  }
+  return out;
+}
 
 function matchTherapyByName(rawName: unknown): { id: number; durationMinutes: number } | null {
   const q = typeof rawName === "string" ? rawName.trim().toLowerCase() : "";
@@ -268,6 +364,136 @@ export async function executeGeminiVoiceTool(
           clientId: booked.clientId,
           date,
           startTime,
+        },
+      };
+    }
+
+    if (toolName === "check_class_availability") {
+      const date = String(args.date ?? "").trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return { ok: false, spoken: "Ask the caller which day they would like to come in so you can check the class timetable." };
+      }
+      const classFilter = typeof args.class_name === "string" ? args.class_name : undefined;
+      let classes = loadOpenClassesForDate(date, classFilter);
+      // If a narrow class name returned nothing, show all open classes that day as helpful options.
+      if (classes.length === 0 && classFilter?.trim()) {
+        classes = loadOpenClassesForDate(date);
+      }
+      return {
+        ok: true,
+        spoken: formatSpokenClassAvailability(date, classes),
+        data: {
+          date,
+          classes: classes.slice(0, 8),
+          totalOpenClasses: classes.length,
+        },
+      };
+    }
+
+    if (toolName === "book_class_trial") {
+      const firstName = String(args.first_name ?? "").trim();
+      const lastName = String(args.last_name ?? "").trim();
+      const phone = String(args.phone ?? ctx.callerPhone ?? "").trim();
+      const email = typeof args.email === "string" && args.email.trim() ? args.email.trim() : undefined;
+      const notes = typeof args.notes === "string" && args.notes.trim() ? args.notes.trim() : undefined;
+      const rawSessionId = Number(args.session_id);
+      const date = String(args.date ?? "").trim();
+      const startTime = String(args.start_time ?? "").trim();
+      const className = typeof args.class_name === "string" ? args.class_name.trim().toLowerCase() : "";
+
+      if (!firstName) {
+        return { ok: false, spoken: "Ask for the caller's first name before confirming their class spot." };
+      }
+      if (!phone && !email) {
+        return { ok: false, spoken: "Ask for a mobile number or email address so we can send class confirmation." };
+      }
+
+      const policy = getAutonomyPolicy();
+      const decision = evaluateAutonomy({
+        domain: "voice_booking",
+        policy,
+        confidence: 0.95,
+        outboundText: notes,
+      });
+      if (decision.verdict !== "execute_now") {
+        return {
+          ok: false,
+          spoken: "Tell the caller you have noted their preferred class and a coach will confirm it shortly by WhatsApp.",
+          data: { held: true, verdict: decision.verdict, reason: decision.reason },
+        };
+      }
+
+      let targetSession =
+        Number.isInteger(rawSessionId) && rawSessionId > 0
+          ? db
+              .select()
+              .from(classSessions)
+              .where(and(eq(classSessions.id, rawSessionId), eq(classSessions.status, "scheduled")))
+              .get()
+          : undefined;
+
+      if (!targetSession && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        materializeWeek(weekStartMonday(date));
+        const daySessions = db
+          .select()
+          .from(classSessions)
+          .where(and(eq(classSessions.date, date), eq(classSessions.status, "scheduled")))
+          .orderBy(asc(classSessions.startTime))
+          .all()
+          .filter((s) => s.visibility !== "private");
+        targetSession =
+          daySessions.find(
+            (s) =>
+              (!startTime || s.startTime === startTime) &&
+              (!className || s.name.toLowerCase().includes(className) || className.includes(s.name.toLowerCase())),
+          ) ??
+          (startTime ? daySessions.find((s) => s.startTime === startTime) : undefined);
+      }
+
+      if (!targetSession) {
+        return {
+          ok: false,
+          spoken: "I could not match that exact class slot. Check open classes with check_class_availability and confirm the class name and time with the caller.",
+        };
+      }
+
+      const { client } = findOrCreateClient({
+        firstName,
+        lastName: lastName || "—",
+        phone: phone || "—",
+        email: email ?? null,
+      });
+
+      const booked = bookClient(targetSession.id, client.id);
+      if (!booked.ok) {
+        return {
+          ok: false,
+          spoken: `That class could not be booked (${booked.error}). Offer another open class from check_class_availability.`,
+          data: { error: booked.error },
+        };
+      }
+
+      if (ctx.leadId) {
+        db.update(leads)
+          .set({ clientId: client.id })
+          .where(eq(leads.id, ctx.leadId))
+          .run();
+      }
+      await logActivity(
+        "class_booked",
+        `[Booked via Adonis Voice] ${targetSession.name} on ${targetSession.date} at ${targetSession.startTime}${notes ? ` (${notes})` : ""}`,
+        { clientId: client.id, sessionId: targetSession.id },
+      );
+
+      return {
+        ok: true,
+        spoken: `Booked into ${targetSession.name} on ${targetSession.date} at ${targetSession.startTime}. Tell the caller their spot is reserved and a coach will look forward to seeing them.`,
+        data: {
+          sessionId: targetSession.id,
+          className: targetSession.name,
+          clientId: client.id,
+          date: targetSession.date,
+          startTime: targetSession.startTime,
         },
       };
     }

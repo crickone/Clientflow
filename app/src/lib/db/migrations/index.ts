@@ -611,6 +611,40 @@ export const TENANT_MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    id: "0024-backfill-class-staff-id",
+    description:
+      "Ensure class_schedules.staff_id and class_sessions.staff_id exist and backfill them from matching staff.name rows for reliable FK-based payroll attribution.",
+    up: (sqlite) => {
+      for (const tbl of ["class_schedules", "class_sessions"]) {
+        const cols = sqlite.prepare(`PRAGMA table_info(${tbl})`).all() as { name: string }[];
+        if (cols.length > 0 && !cols.some((c) => c.name === "staff_id")) {
+          sqlite.exec(`ALTER TABLE ${tbl} ADD COLUMN staff_id INTEGER REFERENCES staff(id) ON DELETE SET NULL`);
+        }
+      }
+      const staffRows = sqlite
+        .prepare("SELECT id, name FROM staff")
+        .all() as Array<{ id: number; name: string }>;
+      if (staffRows.length === 0) return;
+
+      const byName = new Map<string, number>();
+      for (const s of staffRows) {
+        const key = (s.name ?? "").trim().toLowerCase();
+        if (key && !byName.has(key)) byName.set(key, s.id);
+      }
+
+      for (const tbl of ["class_schedules", "class_sessions"]) {
+        const rows = sqlite
+          .prepare(`SELECT id, instructor FROM ${tbl} WHERE staff_id IS NULL AND instructor IS NOT NULL AND TRIM(instructor) != ''`)
+          .all() as Array<{ id: number; instructor: string }>;
+        const upd = sqlite.prepare(`UPDATE ${tbl} SET staff_id = ? WHERE id = ?`);
+        for (const r of rows) {
+          const matchedId = byName.get(r.instructor.trim().toLowerCase());
+          if (matchedId != null) upd.run(matchedId, r.id);
+        }
+      }
+    },
+  },
 ];
 
 export interface DefaultSkillsSyncResult {

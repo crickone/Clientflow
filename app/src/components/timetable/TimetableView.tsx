@@ -66,6 +66,7 @@ export interface ClientSession {
   capacity: number;
   location: string | null;
   instructor: string | null;
+  staffId?: number | null;
   visibility: string;
   status: string;
   requiresCredit: boolean;
@@ -156,6 +157,7 @@ export function TimetableView({
   dayIso,
   sessions,
   clients,
+  staffMembers = [],
   initialSessionId = null,
   bookingRules = DEFAULT_GYM_BOOKING_RULES,
 }: {
@@ -172,6 +174,8 @@ export function TimetableView({
   dayIso: string;
   sessions: ClientSession[];
   clients: ClientLite[];
+  /** Active team roster so classes link via staff_id FK for clean payroll. */
+  staffMembers?: ClientLite[];
   /** From ?session=<id>: open that class's booking list on arrival. */
   initialSessionId?: number | null;
   /** Tenant default booking/cancellation rules. */
@@ -353,6 +357,7 @@ export function TimetableView({
         initialStart={createTime}
         weekStart={weekStart}
         bookingRules={bookingRules}
+        staffMembers={staffMembers}
         onCreated={() => {
           setCreateOpen(false);
           router.refresh();
@@ -380,6 +385,7 @@ export function TimetableView({
       <EditSessionDialog
         session={editing}
         bookingRules={bookingRules}
+        staffMembers={staffMembers}
         onClose={() => setEditing(null)}
         onSaved={() => {
           setEditing(null);
@@ -674,6 +680,7 @@ function CreateDialog({
   initialStart,
   weekStart,
   bookingRules,
+  staffMembers,
   onCreated,
 }: {
   open: boolean;
@@ -682,6 +689,7 @@ function CreateDialog({
   initialStart: string;
   weekStart: string;
   bookingRules: GymBookingRules;
+  staffMembers: ClientLite[];
   onCreated: () => void;
 }) {
   const [pending, start] = useTransition();
@@ -694,6 +702,7 @@ function CreateDialog({
   const [capacity, setCapacity] = useState(12);
   const [location, setLocation] = useState("");
   const [instructor, setInstructor] = useState("");
+  const [staffId, setStaffId] = useState<number | null>(null);
   const [visibility, setVisibility] = useState("public");
   const [color, setColor] = useState(SWATCHES[0]);
   const [repeat, setRepeat] = useState(false);
@@ -741,6 +750,7 @@ function CreateDialog({
         capacity,
         location: location || null,
         instructor: instructor || null,
+        staffId,
         visibility,
         requiresCredit,
         bookingCutoffMinutes,
@@ -865,7 +875,28 @@ function CreateDialog({
             </div>
             <div>
               <Label htmlFor="ts-inst" srOnly>Instructor</Label>
-              <Input id="ts-inst" value={instructor} onChange={(e) => setInstructor(e.target.value)} placeholder="Instructor" />
+              {staffMembers.length > 0 ? (
+                <select
+                  id="ts-inst"
+                  value={staffId != null ? String(staffId) : ""}
+                  onChange={(e) => {
+                    const id = Number(e.target.value);
+                    const picked = staffMembers.find((m) => m.id === id) ?? null;
+                    setStaffId(picked ? picked.id : null);
+                    setInstructor(picked ? picked.name : "");
+                  }}
+                  style={selectStyle}
+                >
+                  <option value="">Coach / instructor (optional)</option>
+                  {staffMembers.map((m) => (
+                    <option key={m.id} value={String(m.id)}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <Input id="ts-inst" value={instructor} onChange={(e) => setInstructor(e.target.value)} placeholder="Instructor" />
+              )}
             </div>
           </div>
 
@@ -1304,11 +1335,13 @@ function SessionSheet({
 function EditSessionDialog({
   session,
   bookingRules,
+  staffMembers,
   onClose,
   onSaved,
 }: {
   session: ClientSession | null;
   bookingRules: GymBookingRules;
+  staffMembers: ClientLite[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -1322,6 +1355,7 @@ function EditSessionDialog({
   const [capacity, setCapacity] = useState(12);
   const [location, setLocation] = useState("");
   const [instructor, setInstructor] = useState("");
+  const [staffId, setStaffId] = useState<number | null>(null);
   const [visibility, setVisibility] = useState("public");
   const [color, setColor] = useState(SWATCHES[0]);
   const [requiresCredit, setRequiresCredit] = useState(true);
@@ -1343,6 +1377,11 @@ function EditSessionDialog({
     setCapacity(session.capacity);
     setLocation(session.location ?? "");
     setInstructor(session.instructor ?? "");
+    setStaffId(
+      session.staffId ??
+        staffMembers.find((m) => m.name.trim().toLowerCase() === (session.instructor ?? "").trim().toLowerCase())?.id ??
+        null,
+    );
     setVisibility(session.visibility);
     setColor(session.color);
     setRequiresCredit(session.requiresCredit);
@@ -1377,6 +1416,7 @@ function EditSessionDialog({
         capacity,
         location: location || null,
         instructor: instructor || null,
+        staffId,
         visibility,
         requiresCredit,
         bookingCutoffMinutes,
@@ -1438,7 +1478,33 @@ function EditSessionDialog({
             </div>
             <div>
               <Label htmlFor="es-inst" srOnly>Instructor</Label>
-              <Input id="es-inst" value={instructor} onChange={(e) => setInstructor(e.target.value)} placeholder="Instructor" />
+              {staffMembers.length > 0 ? (
+                <select
+                  id="es-inst"
+                  value={staffId != null ? String(staffId) : instructor ? "__custom__" : ""}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === "__custom__") return;
+                    const id = Number(val);
+                    const picked = staffMembers.find((m) => m.id === id) ?? null;
+                    setStaffId(picked ? picked.id : null);
+                    setInstructor(picked ? picked.name : "");
+                  }}
+                  style={selectStyle}
+                >
+                  <option value="">Coach / instructor (optional)</option>
+                  {staffId == null && instructor && (
+                    <option value="__custom__">{instructor} (unlinked)</option>
+                  )}
+                  {staffMembers.map((m) => (
+                    <option key={m.id} value={String(m.id)}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <Input id="es-inst" value={instructor} onChange={(e) => setInstructor(e.target.value)} placeholder="Instructor" />
+              )}
             </div>
           </div>
           <div>

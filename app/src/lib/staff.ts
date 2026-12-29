@@ -46,9 +46,7 @@ export function deleteStaff(id: number) {
   db.delete(staff).where(eq(staff.id, id)).run();
 }
 
-// ── per-instructor aggregation (sessions matched by instructor name) ──────────
-// class_sessions has no staff id, only the free-text instructor, so classes
-// are matched to a person by name (trimmed, any case).
+// ── per-instructor aggregation (staff_id FK first, name fallback for legacy) ──
 
 interface InstructorAgg {
   sessions: number;
@@ -58,10 +56,28 @@ interface InstructorAgg {
   cancellations: number;
 }
 
-function aggregateByInstructor(from: string, to: string): Map<string, InstructorAgg> {
+function emptyAgg(): InstructorAgg {
+  return { sessions: 0, hours: 0, capacity: 0, bookings: 0, cancellations: 0 };
+}
+
+function mergeAgg(a?: InstructorAgg, b?: InstructorAgg): InstructorAgg {
+  return {
+    sessions: (a?.sessions ?? 0) + (b?.sessions ?? 0),
+    hours: (a?.hours ?? 0) + (b?.hours ?? 0),
+    capacity: (a?.capacity ?? 0) + (b?.capacity ?? 0),
+    bookings: (a?.bookings ?? 0) + (b?.bookings ?? 0),
+    cancellations: (a?.cancellations ?? 0) + (b?.cancellations ?? 0),
+  };
+}
+
+function aggregateByInstructor(
+  from: string,
+  to: string,
+): { byStaffId: Map<number, InstructorAgg>; byName: Map<string, InstructorAgg> } {
   const sessions = db
     .select({
       id: classSessions.id,
+      staffId: classSessions.staffId,
       instructor: classSessions.instructor,
       capacity: classSessions.capacity,
       startTime: classSessions.startTime,
@@ -91,22 +107,36 @@ function aggregateByInstructor(from: string, to: string): Map<string, Instructor
     perSession.set(r.sessionId, ps);
   }
 
-  const map = new Map<string, InstructorAgg>();
+  const byStaffId = new Map<number, InstructorAgg>();
+  const byName = new Map<string, InstructorAgg>();
   for (const s of sessions) {
+    const hrs = (hm2min(s.endTime) - hm2min(s.startTime)) / 60;
+    const ps = perSession.get(s.id);
+    if (s.staffId != null) {
+      const a = byStaffId.get(s.staffId) ?? emptyAgg();
+      a.sessions += 1;
+      a.capacity += s.capacity;
+      a.hours += hrs;
+      if (ps) {
+        a.bookings += ps.bookings;
+        a.cancellations += ps.cancellations;
+      }
+      byStaffId.set(s.staffId, a);
+      continue;
+    }
     const key = (s.instructor ?? "").trim().toLowerCase();
     if (!key) continue;
-    const a = map.get(key) ?? { sessions: 0, hours: 0, capacity: 0, bookings: 0, cancellations: 0 };
+    const a = byName.get(key) ?? emptyAgg();
     a.sessions += 1;
     a.capacity += s.capacity;
-    a.hours += (hm2min(s.endTime) - hm2min(s.startTime)) / 60;
-    const ps = perSession.get(s.id);
+    a.hours += hrs;
     if (ps) {
       a.bookings += ps.bookings;
       a.cancellations += ps.cancellations;
     }
-    map.set(key, a);
+    byName.set(key, a);
   }
-  return map;
+  return { byStaffId, byName };
 }
 
 // ── payroll ───────────────────────────────────────────────────────────────────
@@ -125,14 +155,14 @@ export interface PayrollRow {
 
 /** Pay for the range. The rules (rota hours first, fixed pay prorated) are in lib/staffPayModel. */
 export function payrollMetrics(from: string, to: string): PayrollRow[] {
-  const agg = aggregateByInstructor(from, to);
+  const { byStaffId, byName } = aggregateByInstructor(from, to);
   const rota = shiftMinutesByStaff(from, to);
   return listStaff().map((s) => {
-    const a = agg.get(s.name.trim().toLowerCase());
-    const sessions = a?.sessions ?? 0;
+    const a = mergeAgg(byStaffId.get(s.id), byName.get(s.name.trim().toLowerCase()));
+    const sessions = a.sessions;
     const rotaMinutes = rota.get(s.id) ?? 0;
     const hoursFrom = rotaMinutes > 0 ? "rota" : "classes";
-    const hours = hoursFrom === "rota" ? rotaMinutes / 60 : a?.hours ?? 0;
+    const hours = hoursFrom === "rota" ? rotaMinutes / 60 : a.hours;
     return {
       staffId: s.id,
       name: s.name,
@@ -159,15 +189,9 @@ export interface PerformanceRow {
 }
 
 export function performanceMetrics(from: string, to: string): PerformanceRow[] {
-  const agg = aggregateByInstructor(from, to);
+  const { byStaffId, byName } = aggregateByInstructor(from, to);
   return listStaff().map((s) => {
-    const a = agg.get(s.name.trim().toLowerCase()) ?? {
-      sessions: 0,
-      hours: 0,
-      capacity: 0,
-      bookings: 0,
-      cancellations: 0,
-    };
+    const a = mergeAgg(byStaffId.get(s.id), byName.get(s.name.trim().toLowerCase()));
     const bookingPct = a.capacity > 0 ? Math.round((a.bookings / a.capacity) * 100) : 0;
     const denom = a.bookings + a.cancellations;
     const cancellationPct = denom > 0 ? Math.round((a.cancellations / denom) * 100) : 0;

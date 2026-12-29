@@ -5,7 +5,16 @@ import { formatDate, formatEur } from "@/lib/utils";
 import { guard } from "@/lib/api/guard";
 import { csvEscape } from "@/lib/csv";
 import { isMoneyReceived } from "@/lib/dashboard/metrics/finance";
+import {
+  exportPayrollCsv,
+  exportQuickBooksCsv,
+  exportXeroInvoicesCsv,
+  type LedgerReceiptRow,
+} from "@/lib/ecosystem/accountingExport";
 import { receivedRowsForDays } from "@/lib/money/received";
+import { dublinDayOf } from "@/lib/receipts/model";
+import { businessPaymentHistory } from "@/lib/receipts/store";
+import { payrollMetrics } from "@/lib/staff";
 
 export const dynamic = "force-dynamic";
 
@@ -102,6 +111,36 @@ export async function GET(req: NextRequest) {
       ["Date", "Payment method", "Total"],
       series.map((r) => [r.day, r.method, formatEur(Math.round(r.total * 100) / 100)]),
     );
+  } else if (type === "xero" || type === "quickbooks") {
+    const isoDay = /^\d{4}-\d{2}-\d{2}$/;
+    const vatParam = Number(url.searchParams.get("vatBp") ?? "0");
+    const taxRateBp = Number.isFinite(vatParam) && vatParam >= 0 && vatParam <= 3000 ? Math.round(vatParam) : 0;
+    const ledgerRows: LedgerReceiptRow[] =
+      isoDay.test(start) && isoDay.test(end)
+        ? businessPaymentHistory(db)
+            .filter((r) => {
+              if (!r.isRevenue || r.state === "void" || r.state === "refunded") return false;
+              const day = dublinDayOf(r.atMs);
+              return day >= start && day <= end;
+            })
+            .map((r) => ({
+              receiptNumber: r.receipt?.number ?? `PAY-${r.key.replace(/[^A-Za-z0-9-]/g, "-")}`,
+              dateIso: dublinDayOf(r.atMs),
+              customerName: r.clientName || "Walk-in client",
+              customerEmail: r.clientEmail,
+              description: r.what || "Studio Services",
+              grossCents: Math.max(0, r.amountCents - r.refundedCents),
+              taxRateBp,
+              currency: "EUR",
+            }))
+        : [];
+    body = type === "xero" ? exportXeroInvoicesCsv(ledgerRows) : exportQuickBooksCsv(ledgerRows);
+    filename = `${type}-invoices-${safe(start)}-${safe(end)}.csv`;
+  } else if (type === "payroll") {
+    const isoDay = /^\d{4}-\d{2}-\d{2}$/;
+    const payrollRows = isoDay.test(start) && isoDay.test(end) ? payrollMetrics(start, end) : [];
+    body = exportPayrollCsv(payrollRows, start, end);
+    filename = `payroll-${safe(start)}-${safe(end)}.csv`;
   } else {
     return new Response("Unknown type", { status: 400 });
   }

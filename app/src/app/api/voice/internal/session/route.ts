@@ -1,8 +1,9 @@
 import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
 import { getLead } from "@/lib/leads";
 import { getCall, linkProviderCall } from "@/lib/voice/calls";
+import { getSchedulingMode } from "@/lib/settings";
 import { buildFirstMessage, buildSystemPrompt, getVoiceAgentConfig } from "@/lib/voice/config";
-import { GEMINI_VOICE_TOOLS } from "@/lib/voice/liveBooking";
+import { voiceToolsForMode } from "@/lib/voice/liveBooking";
 import { verifyInternalBridgeSecret, verifyVoiceStreamToken } from "@/lib/voice/streamToken";
 import { getGeminiLiveModel } from "@/lib/voice/twilio";
 import { MAX_CALL_MINUTES } from "@/lib/voice/usage";
@@ -71,7 +72,7 @@ export async function POST(req: Request) {
         languageCode: config.languageCode,
         firstMessage,
         systemInstruction,
-        tools: GEMINI_VOICE_TOOLS,
+        tools: voiceToolsForMode(getSchedulingMode()),
         transferNumber: toE164(config.transferNumber),
         fromNumber: toE164(config.fromNumber),
         maxDurationSeconds: MAX_CALL_MINUTES * 60,

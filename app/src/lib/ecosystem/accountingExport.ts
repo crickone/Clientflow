@@ -118,3 +118,54 @@ export function exportQuickBooksCsv(rows: readonly LedgerReceiptRow[]): string {
   }
   return lines.join("\n");
 }
+
+export interface PayrollExportRow {
+  name: string;
+  payType: "per_session" | "per_hour" | "fixed";
+  payRateCents: number;
+  sessions: number;
+  hours: number;
+  hoursFrom: "rota" | "classes";
+  grossCents: number;
+}
+
+/** Generate BrightPay / Xero Payroll hours & gross-pay summary CSV for a pay period. */
+export function exportPayrollCsv(
+  rows: readonly PayrollExportRow[],
+  periodStart: string,
+  periodEnd: string,
+  currency = "EUR",
+): string {
+  const header = [
+    "StaffMember",
+    "PayType",
+    "Rate",
+    "ClassesTaught",
+    "Hours",
+    "HoursSource",
+    "GrossPay",
+    "Currency",
+    "PeriodStart",
+    "PeriodEnd",
+  ];
+  const lines = [header.map(csvCell).join(",")];
+  for (const r of rows) {
+    lines.push(
+      [
+        r.name,
+        r.payType,
+        fmt2(r.payRateCents),
+        r.sessions,
+        r.hours.toFixed(1),
+        r.hoursFrom,
+        fmt2(r.grossCents),
+        currency.toUpperCase(),
+        periodStart,
+        periodEnd,
+      ]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  return lines.join("\n");
+}

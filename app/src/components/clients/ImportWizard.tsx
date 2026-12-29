@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, FileUp, Send, ShieldAlert, Upload } from "lucide-react";
+import { CheckCircle2, FileUp, Send, ShieldAlert, Star, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -420,6 +420,31 @@ export function ImportWizard({
               <Link href="/clients">
                 <Button variant="outline" size="sm">
                   Done
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 14, marginTop: 14 }}>
+            <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: 6 }}>
+              <Star size={14} /> Recover your Google Reviews (Migration Sprint)
+            </div>
+            <p style={hint}>
+              Moving from Fresha, LegitFit, or another marketplace? Reviews hosted on old marketplaces do not transfer automatically. Draft a 4-week Google Review sprint for your loyal {membersLabel} so you own your social proof on Google Maps.
+            </p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Link
+                href={`/adonis?prompt=${encodeURIComponent(
+                  "Plan a 4-week Google Review migration sprint for our most loyal recently imported clients: draft a warm WhatsApp and email check-in asking for an honest Google review, plus a simple 4-week cadence.",
+                )}`}
+              >
+                <Button variant="outline" size="sm">
+                  <Star size={14} /> Launch Google Review Sprint
+                </Button>
+              </Link>
+              <Link href="/settings/integrations/google">
+                <Button variant="ghost" size="sm">
+                  Connect Google Business Profile
                 </Button>
               </Link>
             </div>

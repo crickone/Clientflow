@@ -283,6 +283,10 @@ export function buildAdonisSuggestions(ctx: SuggestionContext): AdonisSuggestion
             label: "Check unanswered Google reviews",
             prompt: "List any unanswered Google reviews and draft warm, personal replies for each.",
           },
+          {
+            label: "Run a Google Review recovery sprint",
+            prompt: `Plan a 4-week Google Review sprint for our top loyal clients at ${biz}: draft a short, personal WhatsApp and email message asking for an honest Google review so we build owned Google Maps authority.`,
+          },
         ]
       : []),
     {
