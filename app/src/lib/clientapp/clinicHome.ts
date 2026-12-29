@@ -11,6 +11,7 @@ import { resolveTherapyPhoto } from "./heroCover";
 import {
   buildClinicHomeModel,
   type ClinicCreditsSummary,
+  type ClinicMassageBundleCard,
   type ClinicTherapyCardItem,
   type RawClinicPackage,
 } from "./clinicHomeModel";
@@ -28,6 +29,7 @@ export interface ClinicUpcomingAppointment {
 export interface ClinicHomePayload {
   credits: ClinicCreditsSummary;
   therapies: ClinicTherapyCardItem[];
+  massageBundle: ClinicMassageBundleCard | null;
   groups: GroupName[];
   nextAppointment: ClinicUpcomingAppointment | null;
   upcomingCount: number;

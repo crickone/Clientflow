@@ -1,4 +1,4 @@
-import { groupTreatments, type GroupName } from "@/lib/booking/treatmentGroups";
+import { baseName, groupTreatments, type GroupName } from "@/lib/booking/treatmentGroups";
 
 export interface RawClinicTherapy {
   id: number;
@@ -52,6 +52,35 @@ export interface ClinicTherapyCardItem {
   ctaHref: string;
 }
 
+export interface ClinicMassageOption {
+  id: number;
+  name: string;
+  baseName: string;
+  group: GroupName;
+  durationMinutes: number;
+  durationLabel: string;
+  priceEur: number;
+  priceLabel: string;
+  photoSrc: string | null;
+  description: string | null;
+  creditsLeft: number;
+  hasUnusedCreditPack: boolean;
+  ctaKind: "call" | "book" | "concierge";
+  ctaLabel: string;
+  ctaHref: string;
+}
+
+export interface ClinicMassageBundleCard {
+  title: string;
+  subtitle: string;
+  photoSrc: string | null;
+  priceLabel: string;
+  treatmentCount: number;
+  creditsLeft: number;
+  hasUnusedCreditPack: boolean;
+  options: ClinicMassageOption[];
+}
+
 export interface ClinicCreditsSummary {
   totalCreditsLeft: number;
   hasUnlimited: boolean;
@@ -75,12 +104,17 @@ function phoneHref(phone: string): string {
   return digits ? `tel:${digits}` : "";
 }
 
+function formatOptionLabel(name: string, durationMinutes: number): string {
+  if (/\(\s*\d+\s*(?:min|mins|minutes)\s*\)/i.test(name)) return name.trim();
+  return `${name.trim()} (${durationMinutes} min)`;
+}
+
 /**
  * Pure model for the Health & Wellness Clinic Home screen:
  * - Aggregates open and unused credit packages with exact remaining counts
- * - Groups therapies into clean families (collapsing 30/60 min options)
- * - Links each member's active therapy credits directly onto its equipment card
- * - Uses direct call booking for hands-on massage/specialist services when a clinic phone exists
+ * - Renders equipment therapies (HBOT, Infrared, PEMF, etc.) as individual photo cards
+ * - Collapses 2+ hands-on massage/specialist treatments into ONE unified card
+ *   that opens a clean dropdown picker for choosing the exact massage & length
  */
 export function buildClinicHomeModel(input: {
   therapies: RawClinicTherapy[];
@@ -91,6 +125,7 @@ export function buildClinicHomeModel(input: {
 }): {
   credits: ClinicCreditsSummary;
   therapies: ClinicTherapyCardItem[];
+  massageBundle: ClinicMassageBundleCard | null;
   groups: GroupName[];
 } {
   const openPackages: ClinicPackageCardItem[] = input.packages
@@ -134,9 +169,20 @@ export function buildClinicHomeModel(input: {
 
   const grouped = groupTreatments(input.therapies);
   const tel = input.phone ? phoneHref(input.phone) : "";
+
+  // Collect all hands-on (Massage + Specialist) options to collapse into 1 clean dropdown card
+  // whenever the clinic offers 2 or more hands-on treatments.
+  const handsOnGroups = grouped.filter((g) => g.name === "Massage" || g.name === "Specialist");
+  const handsOnFamilies = handsOnGroups.flatMap((g) => g.families.map((f) => ({ group: g.name, family: f })));
+  const collapseHandsOn = handsOnFamilies.length >= 2;
+
+  const standaloneGroups = collapseHandsOn
+    ? grouped.filter((g) => g.name !== "Massage" && g.name !== "Specialist")
+    : grouped;
+
   const cards: ClinicTherapyCardItem[] = [];
 
-  for (const g of grouped) {
+  for (const g of standaloneGroups) {
     for (const family of g.families) {
       let creditsLeft = 0;
       let hasUnusedCreditPack = false;
@@ -193,6 +239,84 @@ export function buildClinicHomeModel(input: {
     }
   }
 
+  let massageBundle: ClinicMassageBundleCard | null = null;
+  if (collapseHandsOn) {
+    const options: ClinicMassageOption[] = [];
+    let bundleCredits = 0;
+    let bundleUnused = false;
+    const hasSpecialist = handsOnGroups.some((g) => g.name === "Specialist");
+
+    for (const { group, family } of handsOnFamilies) {
+      for (const opt of family.options) {
+        const hit = creditsByTherapy.get(opt.id);
+        const optCredits = hit?.remaining ?? 0;
+        const optUnused = hit?.unused ?? false;
+        bundleCredits += optCredits;
+        if (optUnused) bundleUnused = true;
+
+        const ctaKind: "call" | "book" | "concierge" = tel
+          ? "call"
+          : input.bookingUrl && /^https?:\/\//i.test(input.bookingUrl)
+            ? "book"
+            : "concierge";
+        const ctaLabel =
+          ctaKind === "call"
+            ? "Call to book"
+            : optCredits > 0
+              ? "Book with credit"
+              : "Ask to book";
+        const ctaHref =
+          ctaKind === "call"
+            ? tel
+            : ctaKind === "book"
+              ? input.bookingUrl!
+              : `/app/concierge?q=${encodeURIComponent(`I'd like to book ${formatOptionLabel(opt.name, opt.defaultDurationMinutes)}`)}`;
+
+        options.push({
+          id: opt.id,
+          name: formatOptionLabel(opt.name, opt.defaultDurationMinutes),
+          baseName: baseName(opt.name),
+          group,
+          durationMinutes: opt.defaultDurationMinutes,
+          durationLabel: `${opt.defaultDurationMinutes} min`,
+          priceEur: opt.defaultPriceEur,
+          priceLabel: fmtEuro(opt.defaultPriceEur),
+          photoSrc: input.photoFor(opt.name),
+          description: cleanText(opt.description),
+          creditsLeft: optCredits,
+          hasUnusedCreditPack: optUnused,
+          ctaKind,
+          ctaLabel,
+          ctaHref,
+        });
+      }
+    }
+
+    // Sort options cleanly: options with credits first, then alphabetical by name & longest duration first.
+    options.sort((a, b) => {
+      if ((a.creditsLeft > 0) !== (b.creditsLeft > 0)) return a.creditsLeft > 0 ? -1 : 1;
+      const byBase = a.baseName.localeCompare(b.baseName);
+      if (byBase !== 0) return byBase;
+      return b.durationMinutes - a.durationMinutes;
+    });
+
+    const minPrice = Math.min(...options.map((o) => o.priceEur));
+    const maxPrice = Math.max(...options.map((o) => o.priceEur));
+    const priceLabel = minPrice === maxPrice ? fmtEuro(minPrice) : `From ${fmtEuro(minPrice)}`;
+    const treatmentCount = handsOnFamilies.length;
+
+    massageBundle = {
+      title: hasSpecialist ? "Massage & Therapies" : "Massage",
+      subtitle: `${treatmentCount} treatments available · Tap to choose`,
+      photoSrc: input.photoFor("Massage"),
+      priceLabel,
+      treatmentCount,
+      creditsLeft: bundleCredits,
+      hasUnusedCreditPack: bundleUnused,
+      options,
+    };
+  }
+
   return {
     credits: {
       totalCreditsLeft,
@@ -202,6 +326,7 @@ export function buildClinicHomeModel(input: {
       packages: openPackages,
     },
     therapies: cards,
-    groups: grouped.map((g) => g.name),
+    massageBundle,
+    groups: standaloneGroups.map((g) => g.name),
   };
 }
