@@ -2,7 +2,13 @@ import "server-only";
 
 import type Anthropic from "@anthropic-ai/sdk";
 
-import { clampMaxOutputTokens, getAnthropic, supportsProgressUpdates } from "@/lib/ai/client";
+import {
+  clampMaxOutputTokens,
+  getAnthropic,
+  isThinkingEffort,
+  supportsAdaptiveThinking,
+  supportsProgressUpdates,
+} from "@/lib/ai/client";
 
 import type { ModelProvider, NeutralMessage, ProviderTurnResult, StreamTurnArgs } from "./types";
 
@@ -61,7 +67,7 @@ export class AnthropicProvider implements ModelProvider {
     // would let a request actually abort mid-stream, which is new — and
     // therefore not behaviour-preserving — capability the field only exists
     // on this interface for a future provider to use if it wants to).
-    const { model, system, tools, messages, maxTokens, onText } = args;
+    const { model, system, tools, messages, maxTokens, effort, onText } = args;
 
     // Prompt caching (up to 3 ephemeral breakpoints — well under Anthropic's 4-block limit):
     //   1. Last tool schema: caches all 123 tool definitions (~33k tokens) across turns/chats.
@@ -74,19 +80,29 @@ export class AnthropicProvider implements ModelProvider {
     const wireMessages = withMessageCacheBreakpoint(messages.map(toWireMessage));
 
     const progressUpdates = supportsProgressUpdates(model);
+    const effectiveEffort =
+      supportsAdaptiveThinking(model) && isThinkingEffort(effort) ? effort : undefined;
+    // Extra High / Max thinking can spend large reasoning budgets before the final
+    // reply; ensure full 64k ceiling headroom so answers never truncate.
+    const requestedMaxTokens =
+      effectiveEffort === "xhigh" || effectiveEffort === "max"
+        ? Math.max(maxTokens, 64000)
+        : maxTokens;
+
     const stream = getAnthropic().messages.stream(
       {
         model,
         // Full nutrition/workout plans serialise to large tool inputs; clamp to
         // the model's supported ceiling so newer models get full headroom without
         // causing retired/smaller models to 400.
-        max_tokens: clampMaxOutputTokens(model, maxTokens),
+        max_tokens: clampMaxOutputTokens(model, requestedMaxTokens),
         ...(wireSystem !== undefined ? { system: wireSystem } : {}),
         tools: wireTools,
         messages: wireMessages,
         ...(progressUpdates
           ? { thinking: { type: "adaptive", display: "updates" } as unknown as Anthropic.ThinkingConfigParam }
           : {}),
+        ...(effectiveEffort ? { output_config: { effort: effectiveEffort } } : {}),
       },
       progressUpdates ? { headers: { "anthropic-beta": PROGRESS_UPDATES_BETA } } : undefined,
     );

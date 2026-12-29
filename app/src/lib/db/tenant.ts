@@ -1693,9 +1693,10 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       key           TEXT NOT NULL UNIQUE,     -- 'orchestrator'|'sales'|'seo'|'marketing'|'operations'|'finance'
       name          TEXT NOT NULL,
       status        TEXT NOT NULL DEFAULT 'dormant', -- 'active'|'dormant'
-      instructions  TEXT NOT NULL DEFAULT '',  -- tenant-editable custom layer
-      model         TEXT NOT NULL DEFAULT 'claude-sonnet-5-5',
-      updated_at    INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+      instructions    TEXT NOT NULL DEFAULT '',  -- tenant-editable custom layer
+      model           TEXT NOT NULL DEFAULT 'claude-sonnet-5-6',
+      thinking_effort TEXT NOT NULL DEFAULT 'medium',
+      updated_at      INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
     CREATE INDEX IF NOT EXISTS idx_agents_key ON agents(key);
 
@@ -2198,6 +2199,9 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     const agentCols = sqlite.prepare("PRAGMA table_info(agents)").all() as { name: string }[];
     if (agentCols.length > 0 && !agentCols.find((c) => c.name === "enabled_skills")) {
       sqlite.exec("ALTER TABLE agents ADD COLUMN enabled_skills TEXT");
+    }
+    if (agentCols.length > 0 && !agentCols.find((c) => c.name === "thinking_effort")) {
+      sqlite.exec("ALTER TABLE agents ADD COLUMN thinking_effort TEXT NOT NULL DEFAULT 'medium'");
     }
     const skillCols = sqlite.prepare("PRAGMA table_info(skills)").all() as { name: string }[];
     if (skillCols.length > 0 && !skillCols.find((c) => c.name === "load_mode")) {

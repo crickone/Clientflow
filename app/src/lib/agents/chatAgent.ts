@@ -12,6 +12,7 @@ import { isModuleOn } from "@/lib/features";
 import { getFeatureFlagsForTenant } from "@/lib/settings";
 import { getAgent, parseDisabledTools } from "@/lib/agents/registry";
 import { SPECIALISTS } from "@/lib/agents/specialists";
+import { normalizeThinkingEffort, type ThinkingEffort } from "@/lib/ai/modelCatalog";
 
 /**
  * The agent a chat talks to, with the tools it may use: only an agent that is
@@ -28,7 +29,7 @@ import { SPECIALISTS } from "@/lib/agents/specialists";
 export function resolveChatAgent(
   tenantId: number,
   key: string,
-): { model: string; tools: Anthropic.Tool[] } | null {
+): { model: string; effort: ThinkingEffort; tools: Anthropic.Tool[] } | null {
   const agent = getAgent(tenantId, key);
   const spec = SPECIALISTS[key];
   if (!agent || agent.status !== "active" || !spec) return null;
@@ -40,6 +41,7 @@ export function resolveChatAgent(
   const gaaOn = isModuleOn(getFeatureFlagsForTenant(tenantId), "gaa");
   return {
     model: agent.model, // registry model: Sonnet default, Opus if upgraded — never hardcoded
+    effort: normalizeThinkingEffort(agent.thinkingEffort),
     tools: TOOLS.filter(
       (t) =>
         allowed.has(t.name) &&

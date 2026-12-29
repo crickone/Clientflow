@@ -3,7 +3,7 @@ import { getTenantDbById } from "@/lib/db/tenant";
 import { agents, type Agent } from "@/lib/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import { MODELS } from "@/lib/ai/client";
-import { MODEL_CATALOG } from "@/lib/ai/modelCatalog";
+import { MODEL_CATALOG, isThinkingEffort, type ThinkingEffort } from "@/lib/ai/modelCatalog";
 
 // `roles` is catalog-only metadata (like `mandate`) — a plain-English list of
 // what this agent is responsible for, shown on its detail page (/agents/[key]
@@ -98,6 +98,16 @@ export function updateAgentModel(tenantId: number, key: string, model: string): 
   const allowed = new Set<string>(MODEL_CATALOG.map((m) => m.id));
   if (!allowed.has(model)) throw new Error("Unsupported model");
   getTenantDbById(tenantId).update(agents).set({ model, updatedAt: new Date() }).where(eq(agents.key, key)).run();
+}
+
+export function updateAgentEffort(tenantId: number, key: string, effort: string): ThinkingEffort {
+  if (!isThinkingEffort(effort)) throw new Error("Unsupported thinking effort level");
+  getTenantDbById(tenantId)
+    .update(agents)
+    .set({ thinkingEffort: effort, updatedAt: new Date() })
+    .where(eq(agents.key, key))
+    .run();
+  return effort;
 }
 
 /**

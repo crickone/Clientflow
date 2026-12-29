@@ -17,14 +17,17 @@ mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
 const { withThinkingHeadroom } = createRequire(import.meta.url)("./metered") as typeof import("./metered");
 
 const base = { messages: [{ role: "user" as const, content: "x" }] };
-const big = withThinkingHeadroom({ ...base, model: "claude-sonnet-5-5", max_tokens: 8000 }) as { max_tokens: number; output_config?: { effort?: string } };
+const big = withThinkingHeadroom({ ...base, model: "claude-sonnet-5-6", max_tokens: 8000 }) as { max_tokens: number; output_config?: { effort?: string } };
 assert.equal(big.output_config?.effort, "medium", "large job: medium effort");
 assert.equal(big.max_tokens, 16000, "large job: 8,000 extra for thinking");
-const small = withThinkingHeadroom({ ...base, model: "claude-sonnet-5-5", max_tokens: 300 }) as { max_tokens: number; output_config?: { effort?: string } };
+const small = withThinkingHeadroom({ ...base, model: "claude-sonnet-5-6", max_tokens: 300 }) as { max_tokens: number; output_config?: { effort?: string } };
 assert.equal(small.output_config?.effort, "low", "short answer: low effort");
 assert.equal(small.max_tokens, 4300, "short answer: 4,000 extra");
-const chosen = withThinkingHeadroom({ ...base, model: "claude-sonnet-5-5", max_tokens: 4096, output_config: { effort: "high" } } as never) as { max_tokens: number };
+const haiku55 = withThinkingHeadroom({ ...base, model: "claude-haiku-5-5", max_tokens: 300 }) as { max_tokens: number; output_config?: { effort?: string } };
+assert.equal(haiku55.output_config?.effort, "low", "Haiku 5.5 adaptive thinking gets low effort + headroom");
+assert.equal(haiku55.max_tokens, 4300, "Haiku 5.5 short answer gets 4,000 extra");
+const chosen = withThinkingHeadroom({ ...base, model: "claude-sonnet-5-6", max_tokens: 4096, output_config: { effort: "high" } } as never) as { max_tokens: number };
 assert.equal(chosen.max_tokens, 4096, "an explicit effort is left alone");
-const haiku = withThinkingHeadroom({ ...base, model: "claude-haiku-4-5", max_tokens: 300 }) as { max_tokens: number; output_config?: unknown };
-assert.ok(haiku.max_tokens === 300 && !haiku.output_config, "other models untouched");
+const haiku45 = withThinkingHeadroom({ ...base, model: "claude-haiku-4-5", max_tokens: 300 }) as { max_tokens: number; output_config?: unknown };
+assert.ok(haiku45.max_tokens === 300 && !haiku45.output_config, "retired Haiku 4.5 untouched");
 console.log("thinkingHeadroom: all checks passed.");

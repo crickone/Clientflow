@@ -4,6 +4,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 
 import { executeTool, freezeToolInput, isWriteTool, summarizeToolAction, type ToolArtifact } from "@/lib/assistant/tools";
 import { assertAiAllowed, meterAndCharge } from "@/lib/ai/usage";
+import type { ThinkingEffort } from "@/lib/ai/modelRegistry";
 import { getProvider, type ModelProvider, type NeutralMessage } from "@/lib/ai/providers";
 import {
   ENABLE_TOOL_PACK_NAME,
@@ -24,6 +25,7 @@ export interface RunAgentTurnArgs {
   agentKey: string; // metering key for recordUsage — the specialist's registry key
   userId?: number;
   model: string;
+  effort?: ThinkingEffort;
   system: string;
   tools: Anthropic.Tool[];
   // Plain text initial conversation — what every caller already builds
@@ -125,6 +127,7 @@ export async function runAgentTurn(
     agentKey,
     userId,
     model,
+    effort,
     system,
     tools,
     messages,
@@ -166,6 +169,7 @@ export async function runAgentTurn(
       tools: partition.activeTools,
       messages: convo,
       maxTokens,
+      ...(effort ? { effort } : {}),
       onText,
     });
     meterAndCharge(tenantId, agentKey, model, r.usage);

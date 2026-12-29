@@ -4,38 +4,49 @@ import { type CSSProperties, useState, useTransition } from "react";
 import { Check, ChevronDown, Cpu, Lock } from "lucide-react";
 import { toast } from "sonner";
 
-import { saveModel } from "@/app/agents/actions";
-import { MODEL_CATALOG, modelLabel, type ModelChoice } from "@/lib/ai/modelCatalog";
+import { saveModel, saveThinkingEffort } from "@/app/agents/actions";
+import {
+  MODEL_CATALOG,
+  THINKING_EFFORT_OPTIONS,
+  effortLabel,
+  modelLabel,
+  normalizeThinkingEffort,
+  supportsThinkingEffort,
+  type ModelChoice,
+  type ThinkingEffort,
+} from "@/lib/ai/modelCatalog";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/DropdownMenu";
 
 /**
- * The model chip in the /adonis composer: names the model Adonis is
- * running on, and lets an admin switch it in place. It writes the same
- * `agents.model` row as the Model card on /agents/orchestrator (via the same
- * admin-gated `saveModel` server action), so the two never disagree, and the
- * chat route picks the new model up on the very next turn.
- *
- * Staff see the label only: switching is an admin decision (it moves spend),
- * and `saveModel` would reject a non-admin anyway.
+ * The model & effort chip in the /adonis composer: names the active AI model
+ * (and thinking effort for Anthropic Claude models) and lets an admin switch
+ * either in place. Writes the exact same `agents.model` / `agents.thinking_effort`
+ * columns as the Model card on /agents/orchestrator so the two never disagree.
  */
 export function ModelPicker({
   agentKey,
   initialModel,
+  initialEffort = "medium",
   canEdit,
   openRouterConfigured,
 }: {
   agentKey: string;
   initialModel: string;
+  initialEffort?: ThinkingEffort;
   canEdit: boolean;
   openRouterConfigured: boolean;
 }) {
   const [model, setModel] = useState(initialModel);
+  const [effort, setEffort] = useState<ThinkingEffort>(() =>
+    normalizeThinkingEffort(initialEffort),
+  );
   const [pending, startTransition] = useTransition();
 
   function pick(choice: ModelChoice) {
@@ -54,6 +65,21 @@ export function ModelPicker({
     });
   }
 
+  function pickEffort(next: ThinkingEffort) {
+    if (pending || next === effort) return;
+    const prev = effort;
+    setEffort(next);
+    startTransition(async () => {
+      try {
+        await saveThinkingEffort(agentKey, next);
+        toast.success(`Thinking effort set to ${effortLabel(next)}.`);
+      } catch (err) {
+        setEffort(prev);
+        toast.error(err instanceof Error ? err.message : "Could not update thinking effort.");
+      }
+    });
+  }
+
   const chipStyle: CSSProperties = {
     display: "inline-flex",
     alignItems: "center",
@@ -67,9 +93,13 @@ export function ModelPicker({
     fontSize: 12,
     lineHeight: 1.3,
     fontFamily: "inherit",
+    whiteSpace: "nowrap",
   };
 
-  const label = modelLabel(model);
+  const showEffort = supportsThinkingEffort(model);
+  const label = showEffort
+    ? `${modelLabel(model)} · ${effortLabel(effort)}`
+    : modelLabel(model);
 
   if (!canEdit) {
     return (
@@ -85,7 +115,7 @@ export function ModelPicker({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`Model: ${label}. Change model`}
+          aria-label={`Model: ${label}. Change model or thinking effort`}
           disabled={pending}
           style={{ ...chipStyle, cursor: pending ? "wait" : "pointer" }}
         >
@@ -94,7 +124,52 @@ export function ModelPicker({
           <ChevronDown size={12} strokeWidth={1.75} />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" style={{ minWidth: 280 }}>
+      <DropdownMenuContent
+        side="top"
+        align="start"
+        style={{ minWidth: 300, maxHeight: "75vh", overflowY: "auto" }}
+      >
+        {showEffort && (
+          <>
+            <DropdownMenuLabel>Thinking effort (Anthropic)</DropdownMenuLabel>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+                gap: 4,
+                padding: "0 6px 6px",
+              }}
+            >
+              {THINKING_EFFORT_OPTIONS.map((opt) => {
+                const selected = effort === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={pending}
+                    title={opt.note}
+                    onClick={() => pickEffort(opt.id)}
+                    style={{
+                      padding: "6px 3px",
+                      borderRadius: "var(--radius-sm)",
+                      border: `1px solid ${selected ? "var(--accent)" : "var(--hairline)"}`,
+                      background: selected ? "var(--accent-soft)" : "var(--surface-2)",
+                      color: selected ? "var(--accent-ink)" : "var(--text-secondary)",
+                      fontSize: 11,
+                      fontWeight: selected ? 600 : 500,
+                      cursor: pending ? "wait" : "pointer",
+                      textAlign: "center",
+                    }}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+            <DropdownMenuSeparator />
+          </>
+        )}
+
         <DropdownMenuLabel>Model</DropdownMenuLabel>
         {MODEL_CATALOG.map((choice) => {
           const selected = choice.id === model;

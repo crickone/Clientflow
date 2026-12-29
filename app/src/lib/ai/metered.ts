@@ -128,7 +128,7 @@ export interface MeteredTextInput {
   /** Enable adaptive thinking on models that support it (used by long-form content generators). */
   thinking?: "adaptive" | "none";
   /** Explicit reasoning effort for models that support adaptive thinking (e.g. "low" for budget/structured jobs). */
-  effort?: "low" | "medium" | "high";
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
   /** Optional native Anthropic fallback model used when an OpenRouter model is unconfigured, transiently fails, or fails `validate`. */
   fallbackModel?: string;
   /** Optional Anthropic structured-output JSON schema (applied on native Anthropic calls). */
@@ -416,7 +416,7 @@ export async function meteredCreateFailSoft<T>(
  * actually generated.
  */
 export function withThinkingHeadroom<T extends Anthropic.MessageCreateParamsNonStreaming>(params: T): T {
-  if (!/^claude-(sonnet|opus)-5-5/.test(String(params.model))) return params;
+  if (!supportsAdaptiveThinking(String(params.model))) return params;
   const p = params as T & { output_config?: { effort?: string } };
   if (p.output_config?.effort) return params;
   const answer = params.max_tokens;

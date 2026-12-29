@@ -32,9 +32,9 @@ function ok(name: string, cond: boolean) {
 
 // Model IDs must be pinned exactly, and Fable must never appear anywhere in
 // MODELS — it's deliberately excluded for cost reasons (see client.ts).
-check("MODELS.sonnet is claude-sonnet-5-5", MODELS.sonnet, "claude-sonnet-5-5");
-check("MODELS.opus is claude-opus-5-5", MODELS.opus, "claude-opus-5-5");
-check("MODELS.haiku is claude-haiku-4-5", MODELS.haiku, "claude-haiku-4-5");
+check("MODELS.sonnet is claude-sonnet-5-6", MODELS.sonnet, "claude-sonnet-5-6");
+check("MODELS.opus is claude-opus-5-6", MODELS.opus, "claude-opus-5-6");
+check("MODELS.haiku is claude-haiku-5-5", MODELS.haiku, "claude-haiku-5-5");
 ok(
   "MODELS never mentions fable",
   !/fable/i.test(JSON.stringify(MODELS)),
@@ -52,15 +52,21 @@ check(
   estCostCents(MODELS.sonnet, { inputTokens: 1_000_000, outputTokens: 1_000_000 }),
   1200,
 );
-// cache read is 0.1x input price
+// cache read is 0.05x input price on Sonnet 5.6 ($0.10 / MTok)
 check(
-  "1M cache-read tokens on sonnet costs 20c (0.1x input price)",
+  "1M cache-read tokens on sonnet 5.6 costs 10c (0.05x input price)",
   estCostCents(MODELS.sonnet, {
     inputTokens: 0,
     outputTokens: 0,
     cacheReadTokens: 1_000_000,
   }),
-  20,
+  10,
+);
+// Haiku 5.5 is $0.10/$0.50 per MTok (10x cheaper than Haiku 4.5!)
+check(
+  "1M input + 1M output tokens on haiku 5.5 costs 60c",
+  estCostCents(MODELS.haiku, { inputTokens: 1_000_000, outputTokens: 1_000_000 }),
+  60,
 );
 // Opus 5.5 is $4/$20 -- CHEAPER than the Opus 5 it replaced ($5/$25). Pinned
 // so a copy-paste of the old rate can't quietly over-meter every Opus call.
@@ -86,6 +92,21 @@ check(
   "the retired Sonnet 5 id is still priced",
   estCostCents("claude-sonnet-5", { inputTokens: 1_000_000, outputTokens: 1_000_000 }),
   1200,
+);
+check(
+  "the retired Sonnet 5.5 id is still priced",
+  estCostCents("claude-sonnet-5-5", { inputTokens: 1_000_000, outputTokens: 1_000_000 }),
+  1200,
+);
+check(
+  "the retired Opus 5.5 id is still priced",
+  estCostCents("claude-opus-5-5", { inputTokens: 1_000_000, outputTokens: 1_000_000 }),
+  2400,
+);
+check(
+  "the retired Haiku 4.5 alias is still priced",
+  estCostCents("claude-haiku-4-5", { inputTokens: 1_000_000, outputTokens: 1_000_000 }),
+  600,
 );
 check(
   "the dated Haiku 4.5 snapshot is still priced",
@@ -180,9 +201,10 @@ ok(
     }),
     42.5,
   );
-  check("supportsAdaptiveThinking true for opus 5.5", supportsAdaptiveThinking(MODELS.opus), true);
-  check("supportsAdaptiveThinking true for sonnet 5.5", supportsAdaptiveThinking(MODELS.sonnet), true);
-  check("supportsAdaptiveThinking false for haiku 4.5", supportsAdaptiveThinking(MODELS.haiku), false);
+  check("supportsAdaptiveThinking true for opus 5.6", supportsAdaptiveThinking(MODELS.opus), true);
+  check("supportsAdaptiveThinking true for sonnet 5.6", supportsAdaptiveThinking(MODELS.sonnet), true);
+  check("supportsAdaptiveThinking true for haiku 5.5", supportsAdaptiveThinking(MODELS.haiku), true);
+  check("supportsAdaptiveThinking false for retired haiku 4.5", supportsAdaptiveThinking("claude-haiku-4-5"), false);
   check(
     "supportsAdaptiveThinking false for openrouter models",
     supportsAdaptiveThinking("openrouter:google/gemini-4-neon"),

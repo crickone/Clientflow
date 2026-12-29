@@ -546,6 +546,7 @@ async function drive(c: Ctx, kick: Kick): Promise<void> {
         agentKey: c.agentKey,
         userId: c.userId,
         model: resolved.model,
+        effort: resolved.effort,
         system,
         tools: resolved.tools,
         messages: history,

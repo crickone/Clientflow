@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import type { ThinkingEffort } from "@/lib/ai/modelRegistry";
 
 /**
  * Multi-provider model choice (MP1) — see .superpowers/sdd/multiprovider-design.md
@@ -64,6 +65,8 @@ export interface StreamTurnArgs {
   tools: Anthropic.Tool[];
   messages: NeutralMessage[];
   maxTokens: number;
+  /** Optional Anthropic adaptive thinking effort level ("low" | "medium" | "high" | "xhigh" | "max"). */
+  effort?: ThinkingEffort;
   signal?: AbortSignal;
   onText?: (delta: string) => void;
 }

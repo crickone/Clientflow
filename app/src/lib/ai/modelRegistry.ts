@@ -1,12 +1,74 @@
 /**
  * Single client-safe source of truth for all AI models across AdonisAgent:
  * ids, UI labels, picker eligibility, pricing (cents per 1M tokens),
- * adaptive-thinking support, and retired-model labels.
+ * adaptive-thinking & effort support, and retired-model labels.
  *
  * ZERO imports, ZERO `server-only`, ZERO secrets — safe in `"use client"`
  * components, server routes, and plain unit tests alike. Adding or retiring
  * a model is a single edit here.
  */
+
+export type ThinkingEffort = "low" | "medium" | "high" | "xhigh" | "max";
+
+export interface ThinkingEffortOption {
+  id: ThinkingEffort;
+  label: string;
+  shortLabel: string;
+  note: string;
+}
+
+export const DEFAULT_THINKING_EFFORT: ThinkingEffort = "medium";
+
+export const THINKING_EFFORT_OPTIONS: readonly ThinkingEffortOption[] = [
+  {
+    id: "low",
+    label: "Low",
+    shortLabel: "Low",
+    note: "Fastest replies, minimal thinking, lowest token spend.",
+  },
+  {
+    id: "medium",
+    label: "Medium",
+    shortLabel: "Med",
+    note: "Balanced default. Thinks when helpful, skips on simple turns.",
+  },
+  {
+    id: "high",
+    label: "High",
+    shortLabel: "High",
+    note: "Deeper reasoning for multi-step work, strategy, and audits.",
+  },
+  {
+    id: "xhigh",
+    label: "Extra High",
+    shortLabel: "X-High",
+    note: "Extended reasoning for complex planning and long workflows.",
+  },
+  {
+    id: "max",
+    label: "Max",
+    shortLabel: "Max",
+    note: "Unconstrained thinking depth. Slowest and highest spend.",
+  },
+] as const;
+
+const THINKING_EFFORT_SET = new Set<string>(THINKING_EFFORT_OPTIONS.map((o) => o.id));
+const THINKING_EFFORT_BY_ID = new Map<ThinkingEffort, ThinkingEffortOption>(
+  THINKING_EFFORT_OPTIONS.map((o) => [o.id, o]),
+);
+
+export function isThinkingEffort(value: unknown): value is ThinkingEffort {
+  return typeof value === "string" && THINKING_EFFORT_SET.has(value);
+}
+
+export function normalizeThinkingEffort(value: unknown): ThinkingEffort {
+  return isThinkingEffort(value) ? value : DEFAULT_THINKING_EFFORT;
+}
+
+export function effortLabel(value: unknown): string {
+  const id = normalizeThinkingEffort(value);
+  return THINKING_EFFORT_BY_ID.get(id)?.label ?? "Medium";
+}
 
 export interface ModelChoice {
   id: string;
@@ -14,6 +76,7 @@ export interface ModelChoice {
   provider: "anthropic" | "openrouter";
   needsOpenRouter?: boolean;
   note?: string;
+  adaptiveThinking?: boolean;
 }
 
 export interface ModelPricing {
@@ -37,9 +100,9 @@ export interface ModelSpec extends ModelPricing {
 }
 
 export const MODELS = {
-  haiku: "claude-haiku-4-5",
-  sonnet: "claude-sonnet-5-5",
-  opus: "claude-opus-5-5",
+  haiku: "claude-haiku-5-5",
+  sonnet: "claude-sonnet-5-6",
+  opus: "claude-opus-5-6",
 } as const;
 
 export type ModelTier = keyof typeof MODELS;
@@ -52,41 +115,44 @@ export const BUDGET_OPEN_MODEL = "openrouter:deepseek/deepseek-v4.1-flash";
  * Fable is deliberately excluded on cost ($10/$50 per MTok).
  */
 export const MODEL_REGISTRY: readonly ModelSpec[] = [
-  // ── Active Anthropic models ──
+  // ── Active Anthropic models (Dec 2026) ──
   {
     id: MODELS.haiku,
-    label: "Haiku 4.5",
+    label: "Haiku 5.5",
     provider: "anthropic",
     inAgentPicker: false,
     inCampaignPicker: true,
-    note: "Fastest — lowest cost",
-    maxOutputTokens: 32000,
-    inCents: 100,
-    outCents: 500,
+    adaptiveThinking: true,
+    progressUpdates: true,
+    note: "Fastest, lowest cost ($0.10/$0.50 per MTok), supports adaptive thinking.",
+    maxOutputTokens: 64000,
+    inCents: 10,
+    outCents: 50,
   },
   {
     id: MODELS.sonnet,
-    label: "Sonnet 5.5",
+    label: "Sonnet 5.6",
     provider: "anthropic",
     inAgentPicker: true,
     inCampaignPicker: true,
     adaptiveThinking: true,
     progressUpdates: true,
     maxOutputTokens: 64000,
-    note: "Balanced default — best all-round tool use.",
+    note: "Balanced default, best all-round speed and tool use.",
     inCents: 200,
     outCents: 1000,
+    cacheReadMult: 0.05,
   },
   {
     id: MODELS.opus,
-    label: "Opus 5.5",
+    label: "Opus 5.6",
     provider: "anthropic",
     inAgentPicker: true,
     inCampaignPicker: true,
     adaptiveThinking: true,
     progressUpdates: true,
     maxOutputTokens: 64000,
-    note: "Most capable — for the hardest tasks.",
+    note: "Most capable Anthropic model for heavy reasoning and complex workflows.",
     inCents: 400,
     outCents: 2000,
     cacheReadMult: 0.05,
@@ -101,7 +167,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inCampaignPicker: true,
     needsOpenRouter: true,
     maxOutputTokens: 32000,
-    note: "Open model — lowest cost; tool use is good but benchmark before relying on it.",
+    note: "Open model, lowest cost; tool use is good but benchmark before relying on it.",
     inCents: 3,
     outCents: 50,
   },
@@ -113,7 +179,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inCampaignPicker: true,
     needsOpenRouter: true,
     maxOutputTokens: 32000,
-    note: "Open model — excellent agentic tool use, great value.",
+    note: "Open model, strong agentic tool use, great value.",
     inCents: 44,
     outCents: 183,
   },
@@ -125,7 +191,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inCampaignPicker: true,
     needsOpenRouter: true,
     maxOutputTokens: 32000,
-    note: "Open model — very low cost, 1M-token context, solid tool use.",
+    note: "Open model, very low cost, 1M-token context, solid tool use.",
     inCents: 15,
     outCents: 47,
   },
@@ -137,7 +203,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inCampaignPicker: true,
     needsOpenRouter: true,
     maxOutputTokens: 32000,
-    note: "Open model — 1M-token context, low cost, strong agentic tool use.",
+    note: "Open model, 1M-token context, low cost, strong agentic tool use.",
     inCents: 24,
     outCents: 339,
   },
@@ -149,7 +215,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inCampaignPicker: true,
     needsOpenRouter: true,
     maxOutputTokens: 32000,
-    note: "OpenAI flagship — top-tier reasoning, premium price.",
+    note: "OpenAI flagship, top-tier reasoning, premium price.",
     inCents: 200,
     outCents: 1000,
   },
@@ -161,7 +227,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inCampaignPicker: true,
     needsOpenRouter: true,
     maxOutputTokens: 64000,
-    note: "Google frontier — 1M-token context, fast agentic tool use, implicit caching.",
+    note: "Google frontier, 1M-token context, fast agentic tool use, implicit caching.",
     inCents: 300,
     outCents: 1500,
     cacheReadMult: 0.05,
@@ -174,7 +240,7 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     inCampaignPicker: true,
     needsOpenRouter: true,
     maxOutputTokens: 64000,
-    note: "Google Pro — huge 1M-token context, mid-premium price.",
+    note: "Google Pro, huge 1M-token context, mid-premium price.",
     inCents: 200,
     outCents: 1200,
   },
@@ -186,6 +252,39 @@ export const MODEL_REGISTRY: readonly ModelSpec[] = [
     provider: "other",
     inCents: 4.2,
     outCents: 0,
+  },
+  {
+    id: "claude-haiku-4-5",
+    label: "Haiku 4.5",
+    provider: "anthropic",
+    retired: true,
+    maxOutputTokens: 32000,
+    inCents: 100,
+    outCents: 500,
+  },
+  {
+    id: "claude-sonnet-5-5",
+    label: "Sonnet 5.5",
+    provider: "anthropic",
+    retired: true,
+    adaptiveThinking: true,
+    progressUpdates: true,
+    maxOutputTokens: 64000,
+    inCents: 200,
+    outCents: 1000,
+    cacheReadMult: 0.05,
+  },
+  {
+    id: "claude-opus-5-5",
+    label: "Opus 5.5",
+    provider: "anthropic",
+    retired: true,
+    adaptiveThinking: true,
+    progressUpdates: true,
+    maxOutputTokens: 64000,
+    inCents: 400,
+    outCents: 2000,
+    cacheReadMult: 0.05,
   },
   {
     id: "claude-haiku-4-5-20251001",
@@ -272,6 +371,7 @@ export const MODEL_CATALOG: ModelChoice[] = MODEL_REGISTRY
     provider: m.provider,
     ...(m.needsOpenRouter ? { needsOpenRouter: true } : {}),
     ...(m.note ? { note: m.note } : {}),
+    ...(m.adaptiveThinking ? { adaptiveThinking: true } : {}),
   }));
 
 /** Campaign kit build model choices (Haiku + full agent catalog). */
@@ -299,14 +399,19 @@ export function isCatalogModel(id: string): boolean {
   return Boolean(REGISTRY_BY_ID.get(id)?.inAgentPicker);
 }
 
-/** Adaptive thinking is supported only on native Claude Sonnet 5.5 and Opus 5.5. */
+/** Adaptive thinking + effort control is supported on native Claude 5.5/5.6 models. */
 export function supportsAdaptiveThinking(model: string): boolean {
   const spec = REGISTRY_BY_ID.get(model);
   if (spec) return Boolean(spec.adaptiveThinking);
-  return /^claude-(sonnet|opus)-5-5/.test(model);
+  return /^claude-(haiku-5-5|(sonnet|opus)-5-[56])/.test(model);
 }
 
-/** Progress-updates beta display is supported only on native Claude Sonnet 5.5 and Opus 5.5. */
+/** Alias used by UI components checking whether to show the Anthropic Thinking Effort picker. */
+export function supportsThinkingEffort(model: string): boolean {
+  return supportsAdaptiveThinking(model);
+}
+
+/** Progress-updates beta display is supported on native Claude 5.5/5.6 models. */
 export function supportsProgressUpdates(model: string): boolean {
   return Boolean(REGISTRY_BY_ID.get(model)?.progressUpdates);
 }

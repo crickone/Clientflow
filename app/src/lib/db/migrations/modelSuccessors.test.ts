@@ -30,8 +30,10 @@ function check(name: string, actual: unknown, expected: unknown) {
 
 const m0008 = TENANT_MIGRATIONS.find((m) => m.id === "0008-claude-5-5");
 const m0009 = TENANT_MIGRATIONS.find((m) => m.id === "0009-openrouter-successors");
+const m0023 = TENANT_MIGRATIONS.find((m) => m.id === "0023-claude-5-6-and-effort");
 assert.ok(m0008, "0008-claude-5-5 is in TENANT_MIGRATIONS");
 assert.ok(m0009, "0009-openrouter-successors is in TENANT_MIGRATIONS");
+assert.ok(m0023, "0023-claude-5-6-and-effort is in TENANT_MIGRATIONS");
 
 function freshDb() {
   const db = new Database(":memory:");
@@ -41,20 +43,25 @@ function freshDb() {
   `);
   return db;
 }
-function runBoth(db: Database.Database) {
+function runAll(db: Database.Database) {
   m0008!.up(db);
   m0009!.up(db);
+  m0023!.up(db);
 }
 const agentModel = (db: Database.Database) =>
   (db.prepare("SELECT model FROM agents").get() as { model: string }).model;
+const agentEffort = (db: Database.Database) =>
+  (db.prepare("SELECT thinking_effort FROM agents").get() as { thinking_effort: string }).thinking_effort;
 const campaignModel = (db: Database.Database) =>
   JSON.parse((db.prepare("SELECT value FROM settings WHERE key = 'campaignBuildModel'").get() as { value: string }).value);
 
-// Every superseded id and what it must become.
+// Every superseded id and what it must become after 0008 + 0009 + 0023.
 const SUCCESSOR: Record<string, string> = {
-  "claude-sonnet-5": "claude-sonnet-5-5",
-  "claude-opus-5": "claude-opus-5-5",
-  "claude-opus-4-8": "claude-opus-5-5",
+  "claude-sonnet-5": "claude-sonnet-5-6",
+  "claude-sonnet-5-5": "claude-sonnet-5-6",
+  "claude-opus-5": "claude-opus-5-6",
+  "claude-opus-5-5": "claude-opus-5-6",
+  "claude-opus-4-8": "claude-opus-5-6",
   "openrouter:deepseek/deepseek-v4-flash-0731": "openrouter:deepseek/deepseek-v4.1-flash",
   "openrouter:moonshotai/kimi-k2-0905": "openrouter:moonshotai/kimi-k2.6",
   "openrouter:qwen/qwen3-235b-a22b-2507": "openrouter:qwen/qwen3.8-flash",
@@ -66,22 +73,25 @@ const SUCCESSOR: Record<string, string> = {
 for (const [from, to] of Object.entries(SUCCESSOR)) {
   const db = freshDb();
   db.prepare("INSERT INTO agents (key, model) VALUES ('orchestrator', ?)").run(from);
-  runBoth(db);
+  runAll(db);
   check(`agent on ${from} moves to ${to}`, agentModel(db), to);
   check(`${to} is in the picker`, MODEL_CATALOG.some((m) => m.id === to), true);
+  check(`thinking_effort defaults to medium on migrated agent (${from})`, agentEffort(db), "medium");
 }
 
 // ── 2. The campaign build model moves too, and stays valid JSON ─────────────
-// Includes the Haiku snapshot: the campaign list offers Haiku and its id is
-// now the alias, so the dated id would otherwise fall back to Sonnet.
-for (const [from, to] of Object.entries({ ...SUCCESSOR, "claude-haiku-4-5-20251001": "claude-haiku-4-5" })) {
+for (const [from, to] of Object.entries({
+  ...SUCCESSOR,
+  "claude-haiku-4-5-20251001": "claude-haiku-5-5",
+  "claude-haiku-4-5": "claude-haiku-5-5",
+})) {
   const db = freshDb();
   db.prepare("INSERT INTO settings (key, value) VALUES ('campaignBuildModel', ?)").run(JSON.stringify(from));
-  runBoth(db);
+  runAll(db);
   check(`campaign build model ${from} moves to ${to}`, campaignModel(db), to);
   check(`${to} is still a campaign choice`, isCampaignBuildModelId(to), true);
 }
-check("the Haiku the campaign list offers is the alias", MODELS.haiku, "claude-haiku-4-5");
+check("the Haiku the campaign list offers is Haiku 5.5", MODELS.haiku, "claude-haiku-5-5");
 
 // ── 3. Nothing outside the mapped ids moves ─────────────────────────────────
 {
@@ -91,7 +101,7 @@ check("the Haiku the campaign list offers is the alias", MODELS.haiku, "claude-h
   // The same string under a different key is not a campaign model.
   db.prepare("INSERT INTO settings (key, value) VALUES ('someOtherKey', ?)").run(JSON.stringify("claude-sonnet-5"));
   db.prepare("INSERT INTO settings (key, value) VALUES ('campaignBuildModel', ?)").run(JSON.stringify(MODELS.haiku));
-  runBoth(db);
+  runAll(db);
   check("an agent on a still-offered model is untouched", agentModel(db), "openrouter:google/gemini-3.1-pro-preview");
   check(
     "another settings key holding an old id is untouched",
@@ -105,9 +115,9 @@ check("the Haiku the campaign list offers is the alias", MODELS.haiku, "claude-h
 {
   const db = freshDb();
   db.prepare("INSERT INTO agents (key, model) VALUES ('orchestrator', 'claude-opus-5')").run();
-  runBoth(db);
-  runBoth(db);
-  check("running twice leaves the agent on the successor", agentModel(db), "claude-opus-5-5");
+  runAll(db);
+  runAll(db);
+  check("running twice leaves the agent on the successor", agentModel(db), "claude-opus-5-6");
 }
 
 console.log(`migrations/modelSuccessors.test.ts: ${passed} assertions passed`);

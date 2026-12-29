@@ -8,7 +8,9 @@ import { BookOpenText, Inbox, MessageSquare, Repeat2, Settings } from "lucide-re
 import { Tooltip } from "@/components/ui/Tooltip";
 import type { ProactiveActionRecord } from "@/lib/adonis/proactiveModel";
 import type { AdonisSuggestions } from "@/lib/adonis/suggestionsModel";
+import type { ThinkingEffort } from "@/lib/ai/modelCatalog";
 import { AdonisChat } from "./chat/AdonisChat";
+import { ModelPicker } from "./ModelPicker";
 import { ToolLabelsProvider } from "./chat/ToolLabelsContext";
 import type { ToolLabels } from "./chat/toolLabels";
 import { ActionQueuePanel } from "./ActionQueuePanel";
@@ -52,6 +54,9 @@ export function AdonisView({
   businessName,
   suggestions,
   toolLabels,
+  agentModel,
+  agentEffort = "medium",
+  openRouterConfigured = false,
 }: {
   tenantId: number;
   isAdmin: boolean;
@@ -70,6 +75,12 @@ export function AdonisView({
   suggestions?: AdonisSuggestions;
   /** Each tool's step label, from the tool definitions (TOOL_STEP_LABELS). */
   toolLabels: ToolLabels;
+  /** Active Adonis model id for the composer chip. */
+  agentModel?: string;
+  /** Active Anthropic thinking effort level for the composer chip. */
+  agentEffort?: ThinkingEffort;
+  /** Whether OpenRouter models are unlocked. */
+  openRouterConfigured?: boolean;
 }) {
   const [tab, setTab] = useState<AdonisWorkspaceTab>(initialTab);
   const [queueCount, setQueueCount] = useState(0);
@@ -186,6 +197,17 @@ export function AdonisView({
             voiceEnabled={voiceEnabled}
             initialInput={initialInput}
             initialConversationId={targetConvId}
+            modelChip={
+              agentModel ? (
+                <ModelPicker
+                  agentKey="orchestrator"
+                  initialModel={agentModel}
+                  initialEffort={agentEffort}
+                  canEdit={isAdmin}
+                  openRouterConfigured={openRouterConfigured}
+                />
+              ) : undefined
+            }
             urgentActions={urgentActions}
             queueCount={queueCount}
             onOpenQueue={() => selectTab("queue")}

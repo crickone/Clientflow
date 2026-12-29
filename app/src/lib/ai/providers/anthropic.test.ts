@@ -67,23 +67,35 @@ function fakeStream(
   const client = getAnthropic();
   const calls: {
     model: string;
+    max_tokens?: number;
     system?: unknown;
     tools?: unknown[];
     messages: unknown[];
     thinking?: unknown;
+    output_config?: unknown;
     headers?: Record<string, string>;
   }[] = [];
   let nextStream: ReturnType<typeof fakeStream> | null = null;
   (client.messages as unknown as { stream: unknown }).stream = (
-    params: { model: string; system?: unknown; tools?: unknown[]; messages: unknown[]; thinking?: unknown },
+    params: {
+      model: string;
+      max_tokens?: number;
+      system?: unknown;
+      tools?: unknown[];
+      messages: unknown[];
+      thinking?: unknown;
+      output_config?: unknown;
+    },
     options?: { headers?: Record<string, string> },
   ) => {
     calls.push({
       model: params.model,
+      max_tokens: params.max_tokens,
       system: params.system,
       tools: params.tools ? [...params.tools] : undefined,
       messages: [...params.messages],
       thinking: params.thinking,
+      output_config: params.output_config,
       headers: options?.headers,
     });
     if (!nextStream) throw new Error("anthropic.test.ts: fakeStream not primed before this call");
@@ -351,6 +363,29 @@ function fakeStream(
     "",
     "empty user text is never wrapped into an invalid empty cached text block",
   );
+
+  // 8. Thinking effort forwarding on Claude 5.6 + headroom boost on xhigh/max
+  nextStream = fakeStream(["deep"], {
+    content: [{ type: "text", text: "deep" }],
+    stop_reason: "end_turn",
+    usage: { input_tokens: 10, output_tokens: 5 },
+  });
+  await provider.streamTurn({
+    model: "claude-opus-5-6",
+    system: "sys",
+    tools: [],
+    messages: [{ role: "user", content: "plan" }],
+    maxTokens: 32000,
+    effort: "xhigh",
+  });
+  const effortCall = calls[calls.length - 1] as {
+    output_config?: { effort?: string };
+    max_tokens?: number;
+    thinking?: unknown;
+  };
+  assert.deepEqual(effortCall.output_config, { effort: "xhigh" }, "Opus 5.6 forwards explicit xhigh effort");
+  assert.equal(effortCall.max_tokens, 64000, "xhigh raises output headroom to 64k");
+  assert.deepEqual(effortCall.thinking, { type: "adaptive", display: "updates" }, "Opus 5.6 requests progress updates");
 
   console.log("ai/providers/anthropic.test.ts: all assertions passed");
 })();

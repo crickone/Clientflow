@@ -97,7 +97,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ key: str
       ? body.conversationId
       : crypto.randomUUID();
 
-  const { tools, model } = resolved;
+  const { tools, model, effort } = resolved;
 
   const encoder = new TextEncoder();
   const { readable, writable } = new TransformStream();
@@ -185,6 +185,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ key: str
           agentKey: key,
           userId,
           model,
+          effort,
           system,
           tools,
           messages: convo,

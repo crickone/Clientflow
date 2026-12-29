@@ -83,6 +83,7 @@ const requireLocal = createRequire(import.meta.url);
     getAgent,
     updateAgentInstructions,
     updateAgentModel,
+    updateAgentEffort,
     updateAgentDisabledTools,
     parseDisabledTools,
   } = requireLocal("./registry") as typeof import("./registry");
@@ -167,6 +168,17 @@ const requireLocal = createRequire(import.meta.url);
     // ── model mutation: allowed tiers persist ──
     updateAgentModel(tid, "orchestrator", MODELS.opus);
     assert.equal(getAgent(tid, "orchestrator")!.model, MODELS.opus, "updateAgentModel persists an allowed model");
+
+    // ── thinking effort mutation: allowed tiers persist & invalid rejected ──
+    assert.equal(getAgent(tid, "orchestrator")!.thinkingEffort, "medium", "seeded agent defaults to medium effort");
+    updateAgentEffort(tid, "orchestrator", "xhigh");
+    assert.equal(getAgent(tid, "orchestrator")!.thinkingEffort, "xhigh", "updateAgentEffort persists xhigh");
+    assert.throws(
+      () => updateAgentEffort(tid, "orchestrator", "turbo"),
+      /Unsupported thinking effort/,
+      "updateAgentEffort rejects invalid effort values",
+    );
+    assert.equal(getAgent(tid, "orchestrator")!.thinkingEffort, "xhigh", "rejected effort did not mutate row");
 
     // ── NEVER Fable: an unsupported model id is rejected, and the previous
     // (already-mutated) model is left untouched by the rejected attempt ──

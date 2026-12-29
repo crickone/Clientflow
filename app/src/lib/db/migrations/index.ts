@@ -581,6 +581,36 @@ export const TENANT_MIGRATIONS: Migration[] = [
         .run(JSON.stringify(INSPIRE_DESIGN_SYSTEM));
     },
   },
+  {
+    id: "0023-claude-5-6-and-effort",
+    description:
+      "Add agents.thinking_effort (default 'medium') and move agents and campaignBuildModel from Anthropic 5.5/4.5 models onto their direct successors: Sonnet 5.5 -> Sonnet 5.6, Opus 5.5 -> Opus 5.6, and Haiku 4.5 -> Haiku 5.5. OpenRouter model choices are left untouched.",
+    up: (sqlite) => {
+      const cols = sqlite.prepare("PRAGMA table_info(agents)").all() as { name: string }[];
+      if (cols.length > 0 && !cols.some((c) => c.name === "thinking_effort")) {
+        sqlite.exec("ALTER TABLE agents ADD COLUMN thinking_effort TEXT NOT NULL DEFAULT 'medium'");
+      }
+
+      const moves: [string[], string][] = [
+        [["claude-sonnet-5-5", "claude-sonnet-5"], "claude-sonnet-5-6"],
+        [["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8"], "claude-opus-5-6"],
+      ];
+      const agentStmt = sqlite.prepare("UPDATE agents SET model = ? WHERE model = ?");
+      for (const [froms, to] of moves) {
+        for (const from of froms) agentStmt.run(to, from);
+      }
+
+      const settingStmt = sqlite.prepare(
+        "UPDATE settings SET value = ? WHERE key = 'campaignBuildModel' AND value = ?",
+      );
+      for (const [froms, to] of [
+        ...moves,
+        [["claude-haiku-4-5", "claude-haiku-4-5-20251001"], "claude-haiku-5-5"],
+      ] as [string[], string][]) {
+        for (const from of froms) settingStmt.run(JSON.stringify(to), JSON.stringify(from));
+      }
+    },
+  },
 ];
 
 export interface DefaultSkillsSyncResult {

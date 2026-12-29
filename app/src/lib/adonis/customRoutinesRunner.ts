@@ -162,6 +162,7 @@ export async function runCustomRoutine(
         agentKey: "custom_routine",
         userId: ownerUserId ?? undefined,
         model: agent.model,
+        effort: agent.effort,
         system,
         tools: agent.tools,
         messages: [{ role: "user", content: wrappedPrompt }],

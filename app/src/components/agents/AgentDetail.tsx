@@ -11,9 +11,23 @@ import { Reveal, RevealGroup } from "@/components/motion/Reveal";
 import { formatEur } from "@/lib/utils";
 import type { Agent } from "@/lib/db/schema";
 import type { SkillToggle } from "@/lib/agents/skills.parse";
-import { MODEL_CATALOG, isCatalogModel, type ModelChoice } from "@/lib/ai/modelCatalog";
+import {
+  MODEL_CATALOG,
+  THINKING_EFFORT_OPTIONS,
+  effortLabel,
+  isCatalogModel,
+  normalizeThinkingEffort,
+  supportsThinkingEffort,
+  type ModelChoice,
+  type ThinkingEffort,
+} from "@/lib/ai/modelCatalog";
 import type { ToolGroup } from "@/lib/agents/toolDefinition";
-import { saveModel, saveDisabledTools, saveAgentSkills } from "@/app/agents/actions";
+import {
+  saveModel,
+  saveThinkingEffort,
+  saveDisabledTools,
+  saveAgentSkills,
+} from "@/app/agents/actions";
 import { AgentContextEditor } from "./AgentContextEditor";
 import { SkillForm, type SkillRow } from "./SkillForm";
 
@@ -259,6 +273,9 @@ function EditableLayer({ index, agentKey, initial }: { index: number; agentKey: 
 
 function ModelCard({ agent, openRouterConfigured }: { agent: Agent; openRouterConfigured: boolean }) {
   const [model, setModel] = useState(agent.model);
+  const [effort, setEffort] = useState<ThinkingEffort>(() =>
+    normalizeThinkingEffort(agent.thinkingEffort),
+  );
   const [pending, startTransition] = useTransition();
 
   function pick(choice: ModelChoice) {
@@ -277,7 +294,25 @@ function ModelCard({ agent, openRouterConfigured }: { agent: Agent; openRouterCo
     });
   }
 
+  function pickEffort(next: ThinkingEffort) {
+    if (pending || next === effort) return;
+    const prev = effort;
+    setEffort(next);
+    startTransition(async () => {
+      try {
+        await saveThinkingEffort(agent.key, next);
+        toast.success(`Thinking effort set to ${effortLabel(next)}.`);
+      } catch (err) {
+        setEffort(prev);
+        toast.error(err instanceof Error ? err.message : "Could not update thinking effort.");
+      }
+    });
+  }
+
   const known = isCatalogModel(model);
+  const effortSupported = supportsThinkingEffort(model);
+  const activeEffortOption =
+    THINKING_EFFORT_OPTIONS.find((o) => o.id === effort) ?? THINKING_EFFORT_OPTIONS[1];
 
   return (
     <Card>
@@ -313,6 +348,9 @@ function ModelCard({ agent, openRouterConfigured }: { agent: Agent; openRouterCo
                 <span style={{ fontSize: 13.5, fontWeight: 600, color: selected ? "var(--accent-ink)" : "var(--text-primary)" }}>
                   {choice.label}
                 </span>
+                {selected && choice.adaptiveThinking && (
+                  <Badge>{effortLabel(effort)}</Badge>
+                )}
                 {choice.provider === "openrouter" && locked && (
                   <Badge tone="amber">
                     <Lock size={9} strokeWidth={2} /> Needs setup
@@ -324,6 +362,92 @@ function ModelCard({ agent, openRouterConfigured }: { agent: Agent; openRouterCo
           );
         })}
       </div>
+
+      <div style={{ marginTop: 18, paddingTop: 16, borderTop: "1px solid var(--hairline)" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            marginBottom: 10,
+          }}
+        >
+          <span
+            style={{
+              fontFamily: "var(--font-mono), ui-monospace, monospace",
+              fontSize: 10.5,
+              letterSpacing: "0.1em",
+              textTransform: "uppercase",
+              color: "var(--text-tertiary)",
+            }}
+          >
+            Anthropic thinking effort
+          </span>
+          {effortSupported && (
+            <span
+              style={{
+                fontFamily: "var(--font-mono), ui-monospace, monospace",
+                fontSize: 11,
+                color: "var(--accent-ink)",
+                fontWeight: 600,
+              }}
+            >
+              {activeEffortOption.label}
+            </span>
+          )}
+        </div>
+
+        {effortSupported ? (
+          <>
+            <div
+              role="radiogroup"
+              aria-label="Anthropic thinking effort"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+                gap: 6,
+              }}
+            >
+              {THINKING_EFFORT_OPTIONS.map((opt) => {
+                const selected = effort === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={pending}
+                    onClick={() => pickEffort(opt.id)}
+                    style={{
+                      padding: "8px 4px",
+                      borderRadius: "var(--radius-sm)",
+                      border: `1px solid ${selected ? "var(--accent)" : "var(--hairline)"}`,
+                      background: selected ? "var(--accent-soft)" : "var(--surface-2)",
+                      color: selected ? "var(--accent-ink)" : "var(--text-secondary)",
+                      fontSize: 11.5,
+                      fontWeight: selected ? 600 : 500,
+                      cursor: pending ? "wait" : "pointer",
+                      textAlign: "center",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+            <p style={{ fontSize: 12, color: "var(--text-tertiary)", margin: "10px 0 0", lineHeight: 1.45 }}>
+              {activeEffortOption.note} Background jobs (photo tagging, short rewrites) automatically stay on Low/Medium to keep costs lean.
+            </p>
+          </>
+        ) : (
+          <p style={{ fontSize: 12, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.45 }}>
+            Thinking effort applies to Anthropic Claude models (Sonnet 5.6 and Opus 5.6). Select a Claude model above to adjust reasoning depth.
+          </p>
+        )}
+      </div>
+
       {!known && (
         <div
           style={{

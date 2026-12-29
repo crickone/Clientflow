@@ -3,7 +3,13 @@
 import { revalidatePath } from "next/cache";
 
 import { requireAdmin, getCurrentMembership } from "@/lib/auth";
-import { AGENT_CATALOG, updateAgentInstructions, updateAgentModel, updateAgentDisabledTools } from "@/lib/agents/registry";
+import {
+  AGENT_CATALOG,
+  updateAgentInstructions,
+  updateAgentModel,
+  updateAgentEffort,
+  updateAgentDisabledTools,
+} from "@/lib/agents/registry";
 import { SPECIALISTS } from "@/lib/agents/specialists";
 import { candidateUrls, parseSkillMarkdown } from "@/lib/agents/skillImport";
 import { MAX_SKILL_BODY, type SkillLoadMode } from "@/lib/agents/skills.parse";
@@ -48,11 +54,21 @@ export async function saveModel(key: string, model: string): Promise<void> {
   // Throws "Unsupported model" for anything outside MODEL_CATALOG (the picker's
   // own list) — in particular Fable is permanently rejected here, and we
   // deliberately let that throw propagate rather than swallowing it into a
-  // result object. This is a backstop only: the picker in AgentDetail offers
-  // exactly the catalog (Sonnet 5, Opus 4.8, DeepSeek via OpenRouter), so in
-  // normal use this never throws.
+  // result object.
   updateAgentModel(tenantId, key, model);
   revalidatePath(`/agents/${key}`);
+  revalidatePath("/agents");
+  revalidatePath("/adonis");
+}
+
+export async function saveThinkingEffort(key: string, effort: string): Promise<void> {
+  await requireAdmin();
+  assertKnownAgent(key);
+  const tenantId = getCurrentMembership()!.tenant.id;
+  updateAgentEffort(tenantId, key, effort);
+  revalidatePath(`/agents/${key}`);
+  revalidatePath("/agents");
+  revalidatePath("/adonis");
 }
 
 /**

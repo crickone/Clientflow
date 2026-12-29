@@ -1,6 +1,8 @@
 import { getCurrentTenant } from "@/lib/db/tenant";
 import { getCurrentMembership } from "@/lib/auth";
 import { getBusinessProfile } from "@/lib/businessProfile";
+import { getAgent } from "@/lib/agents/registry";
+import { MODELS, normalizeThinkingEffort } from "@/lib/ai/client";
 import { getAdonisSuggestionsForTenant } from "@/lib/adonis/suggestions";
 import { AdonisView, type AdonisWorkspaceTab } from "@/components/adonis/AdonisView";
 import { TOOL_STEP_LABELS } from "@/lib/assistant/tools";
@@ -57,6 +59,10 @@ export default async function AdonisPage(
   // read) and passed down as a plain boolean — AdonisView/AdonisChat are
   // client components and must never read process.env themselves.
   const voiceEnabled = transcribeConfigured();
+  const orchestrator = getAgent(tenantId, "orchestrator");
+  const agentModel = orchestrator?.model ?? MODELS.sonnet;
+  const agentEffort = normalizeThinkingEffort(orchestrator?.thinkingEffort);
+  const openRouterConfigured = Boolean(process.env.OPENROUTER_API_KEY);
   const initialTab = parseWorkspaceTab(searchParams.tab);
   const parsedFocus = searchParams.focus ? Number(searchParams.focus) : NaN;
   const initialFocusId = Number.isInteger(parsedFocus) && parsedFocus > 0 ? parsedFocus : null;
@@ -87,6 +93,9 @@ export default async function AdonisPage(
       businessName={businessName}
       suggestions={suggestions}
       toolLabels={TOOL_STEP_LABELS}
+      agentModel={agentModel}
+      agentEffort={agentEffort}
+      openRouterConfigured={openRouterConfigured}
     />
   );
 }

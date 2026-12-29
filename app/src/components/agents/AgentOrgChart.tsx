@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Reveal } from "@/components/motion/Reveal";
 import { formatEur } from "@/lib/utils";
 import type { Agent } from "@/lib/db/schema";
-import { modelLabel } from "@/lib/ai/modelCatalog";
+import { effortLabel, modelLabel, supportsThinkingEffort } from "@/lib/ai/modelCatalog";
 
 interface Props {
   agents: Agent[];
@@ -409,7 +409,11 @@ function AgentCard({
               flexWrap: "wrap",
             }}
           >
-            <Badge>{modelLabel(agent.model)}</Badge>
+            <Badge>
+              {supportsThinkingEffort(agent.model)
+                ? `${modelLabel(agent.model)} · ${effortLabel(agent.thinkingEffort)}`
+                : modelLabel(agent.model)}
+            </Badge>
             <div style={{ flex: "1 1 240px", maxWidth: 380 }}>
               <UsageMeter valueCents={usageCents} capCents={capCents} compact />
             </div>
@@ -417,7 +421,11 @@ function AgentCard({
         ) : (
           <>
             <div style={{ marginTop: "auto", marginBottom: 12 }}>
-              <Badge>{modelLabel(agent.model)}</Badge>
+              <Badge>
+              {supportsThinkingEffort(agent.model)
+                ? `${modelLabel(agent.model)} · ${effortLabel(agent.thinkingEffort)}`
+                : modelLabel(agent.model)}
+            </Badge>
             </div>
             <UsageMeter valueCents={usageCents} capCents={capCents} compact />
           </>

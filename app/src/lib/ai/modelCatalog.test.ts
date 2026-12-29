@@ -16,7 +16,16 @@
  */
 import assert from "node:assert/strict";
 
-import { MODEL_CATALOG, isCatalogModel, modelLabel } from "./modelCatalog";
+import {
+  MODEL_CATALOG,
+  THINKING_EFFORT_OPTIONS,
+  effortLabel,
+  isCatalogModel,
+  isThinkingEffort,
+  modelLabel,
+  normalizeThinkingEffort,
+  supportsThinkingEffort,
+} from "./modelCatalog";
 
 let passed = 0;
 function ok(name: string, cond: boolean) {
@@ -36,9 +45,12 @@ function ok(name: string, cond: boolean) {
 
 // modelLabel: known id -> its label; unknown id -> the id itself, verbatim,
 // never a throw and never the string "undefined".
-ok("modelLabel(claude-sonnet-5-5) is Sonnet 5.5", modelLabel("claude-sonnet-5-5") === "Sonnet 5.5");
-ok("modelLabel(claude-opus-5-5) is Opus 5.5", modelLabel("claude-opus-5-5") === "Opus 5.5");
+ok("modelLabel(claude-sonnet-5-6) is Sonnet 5.6", modelLabel("claude-sonnet-5-6") === "Sonnet 5.6");
+ok("modelLabel(claude-opus-5-6) is Opus 5.6", modelLabel("claude-opus-5-6") === "Opus 5.6");
+ok("modelLabel(claude-haiku-5-5) is Haiku 5.5", modelLabel("claude-haiku-5-5") === "Haiku 5.5");
 // Superseded ids an un-migrated agent may still name read as a model, not a raw id.
+ok("modelLabel(claude-sonnet-5-5) is still Sonnet 5.5", modelLabel("claude-sonnet-5-5") === "Sonnet 5.5");
+ok("modelLabel(claude-opus-5-5) is still Opus 5.5", modelLabel("claude-opus-5-5") === "Opus 5.5");
 ok("modelLabel(claude-sonnet-5) is still Sonnet 5", modelLabel("claude-sonnet-5") === "Sonnet 5");
 ok("modelLabel(claude-opus-5) is still Opus 5", modelLabel("claude-opus-5") === "Opus 5");
 ok("modelLabel(claude-opus-4-8) is Opus 4.8", modelLabel("claude-opus-4-8") === "Opus 4.8");
@@ -51,9 +63,21 @@ ok(
 // what the picker uses to decide whether to show the "Current: <raw id>"
 // fallback line for an agent whose `model` column holds something no longer
 // (or never) in the catalog.
-ok("isCatalogModel(claude-sonnet-5-5) is true", isCatalogModel("claude-sonnet-5-5"));
+ok("isCatalogModel(claude-sonnet-5-6) is true", isCatalogModel("claude-sonnet-5-6"));
+ok("isCatalogModel(claude-opus-5-6) is true", isCatalogModel("claude-opus-5-6"));
+ok("isCatalogModel(claude-sonnet-5-5) is false now it is superseded", !isCatalogModel("claude-sonnet-5-5"));
 ok("isCatalogModel(claude-sonnet-5) is false now it is superseded", !isCatalogModel("claude-sonnet-5"));
 ok("isCatalogModel(unknown id) is false", !isCatalogModel("some-unknown-model-id"));
+
+// Thinking effort catalog & guards
+ok(
+  "THINKING_EFFORT_OPTIONS exposes all 5 Anthropic effort tiers",
+  THINKING_EFFORT_OPTIONS.map((o) => o.id).join(",") === "low,medium,high,xhigh,max",
+);
+ok("isThinkingEffort validates xhigh and rejects nonsense", isThinkingEffort("xhigh") && !isThinkingEffort("turbo"));
+ok("normalizeThinkingEffort defaults invalid inputs to medium", normalizeThinkingEffort("invalid") === "medium");
+ok("effortLabel(xhigh) is Extra High", effortLabel("xhigh") === "Extra High");
+ok("supportsThinkingEffort true on Sonnet 5.6, false on OpenRouter", supportsThinkingEffort("claude-sonnet-5-6") && !supportsThinkingEffort("openrouter:deepseek/deepseek-v4.1-flash"));
 
 // Fable must never be selectable. It's not (and must never be) in the
 // catalog — this is what actually makes the picker unable to render it,
@@ -62,13 +86,13 @@ ok("claude-fable-5 is not in MODEL_CATALOG", !MODEL_CATALOG.some((m) => m.id ===
 ok("isCatalogModel(claude-fable-5) is false", !isCatalogModel("claude-fable-5"));
 ok("no catalog id contains the substring 'fable' (case-insensitive)", !/fable/i.test(JSON.stringify(MODEL_CATALOG)));
 
-// Anthropic default unchanged — Sonnet 5 must still be present as the
+// Anthropic default unchanged — Sonnet 5.6 must still be present as the
 // anthropic-provider entry with no needsOpenRouter gate.
 {
-  const sonnet = MODEL_CATALOG.find((m) => m.id === "claude-sonnet-5-5");
-  ok("claude-sonnet-5-5 is present and provider:anthropic", sonnet?.provider === "anthropic");
-  ok("claude-sonnet-5-5 does not require OpenRouter", !sonnet?.needsOpenRouter);
-  ok("claude-sonnet-5-5 is first in the catalog (the default)", MODEL_CATALOG[0]?.id === "claude-sonnet-5-5");
+  const sonnet = MODEL_CATALOG.find((m) => m.id === "claude-sonnet-5-6");
+  ok("claude-sonnet-5-6 is present and provider:anthropic", sonnet?.provider === "anthropic");
+  ok("claude-sonnet-5-6 does not require OpenRouter", !sonnet?.needsOpenRouter);
+  ok("claude-sonnet-5-6 is first in the catalog (the default)", MODEL_CATALOG[0]?.id === "claude-sonnet-5-6");
 }
 
 // Six OpenRouter entries now (DeepSeek + Kimi K2 + Qwen3 + GLM 5.2 + GPT-5 +

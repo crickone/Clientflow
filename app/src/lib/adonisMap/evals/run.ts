@@ -132,7 +132,7 @@ process.chdir(work);
     let error: string | null = null;
     try {
       out = await runWithTenant(tid, () => runAgentTurn({
-        tenantId: tid, agentKey: "orchestrator", model: activeModel, system, tools: agent.tools,
+        tenantId: tid, agentKey: "orchestrator", model: activeModel, effort: agent.effort, system, tools: agent.tools,
         messages: [{ role: "user", content: q.text }], provider, maxTurns: 10,
       }));
     } catch (err) {
