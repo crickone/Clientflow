@@ -150,6 +150,22 @@ export function normalizeRegionConfig(raw: Partial<RegionConfig> | null | undefi
   };
 }
 
+/** Currency symbol for a configured regional currency. */
+export function currencySymbol(currency: string): string {
+  switch (currency.trim().toUpperCase()) {
+    case "GBP":
+      return "£";
+    case "USD":
+      return "$";
+    case "AUD":
+      return "A$";
+    case "AED":
+      return "AED ";
+    default:
+      return "€";
+  }
+}
+
 /** Format minor units (cents/pence) using the tenant's regional currency & locale. */
 export function formatRegionalMoney(
   minorUnits: number,
@@ -163,6 +179,15 @@ export function formatRegionalMoney(
     minimumFractionDigits: whole ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(minorUnits / 100);
+}
+
+/** Format major units (e.g. 85 or 149.50) using the tenant's regional currency & locale. */
+export function formatRegionalMajor(
+  majorUnits: number,
+  region: RegionConfig = DEFAULT_REGION,
+  opts?: { alwaysShowDecimals?: boolean },
+): string {
+  return formatRegionalMoney(Math.round(majorUnits * 100), region, opts);
 }
 
 /** Local YYYY-MM-DD calendar day in the tenant's configured timezone. */

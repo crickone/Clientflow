@@ -36,6 +36,7 @@ export interface PaymentProvider {
   createOneOffCheckout(opts: {
     tenantId: number;
     amountCents: number;
+    currency?: string;
     name: string;
     description: string;
     ref: string;
@@ -51,7 +52,7 @@ export interface PaymentProvider {
   chargeToken(opts: {
     token: string;
     amountCents: number;
-    currency: "EUR";
+    currency: string;
     invoiceRef: string;
   }): Promise<ChargeResult>;
   refund(gatewayRef: string, amountCents: number): Promise<{ ok: boolean }>;

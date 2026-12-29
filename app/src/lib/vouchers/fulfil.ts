@@ -5,6 +5,8 @@ import { db } from "@/lib/db";
 import { runWithTenant } from "@/lib/db/tenant";
 import { activityLog, giftVouchers, leads, leadSourceRefs, voucherOrders, type Voucher, type VoucherOrder } from "@/lib/db/schema";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
+import { regionalDateIso } from "@/lib/locale/region";
+import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { cancelSequences, enrolLeadInSequence } from "@/lib/automations/nurture";
 import { activeVoucherCampaign } from "@/lib/campaigns/scoreboardData";
 import { enquiryArrived } from "@/lib/leads/intake";
@@ -63,13 +65,15 @@ export async function fulfilVoucherCheckout(
     if (!order || order.stripeAccountId !== accountId) return { status: "not_found" as const };
     if (order.status === "paid" || order.status === "refunded") return { status: "already" as const, orderId: order.id, voucherId: order.giftVoucherId ?? undefined };
     if (session.payment_status !== "paid") return { status: "unpaid" as const, orderId: order.id };
-    if (session.amount_total !== order.valueCents || (session.currency ?? "").toLowerCase() !== "eur") {
-      console.error(`[vouchers] amount mismatch on order ${order.id}: paid ${session.amount_total} ${session.currency}, expected ${order.valueCents} eur`);
+    const region = getTenantRegionFor(tenantId);
+    const expectedCurrency = region.currency.toLowerCase();
+    if (session.amount_total !== order.valueCents || (session.currency ?? "").toLowerCase() !== expectedCurrency) {
+      console.error(`[vouchers] amount mismatch on order ${order.id}: paid ${session.amount_total} ${session.currency}, expected ${order.valueCents} ${expectedCurrency}`);
       try {
         await logActivity(
           "voucher_payment_mismatch",
-          `Voucher order ${order.id} was paid ${session.amount_total} ${(session.currency ?? "").toLowerCase()} (cents) but expected ${order.valueCents} eur (cents). No voucher was made. Check it in Stripe.`,
-          { orderId: order.id, paidCents: session.amount_total, paidCurrency: session.currency, expectedCents: order.valueCents },
+          `Voucher order ${order.id} was paid ${session.amount_total} ${(session.currency ?? "").toLowerCase()} (minor units) but expected ${order.valueCents} ${expectedCurrency} (minor units). No voucher was made. Check it in Stripe.`,
+          { orderId: order.id, paidCents: session.amount_total, paidCurrency: session.currency, expectedCents: order.valueCents, expectedCurrency },
         );
       } catch (err) {
         console.error("[vouchers] mismatch log failed", err);
@@ -77,7 +81,7 @@ export async function fulfilVoucherCheckout(
       return { status: "mismatch" as const, orderId: order.id };
     }
 
-    const today = dublinDate(now);
+    const today = regionalDateIso(now, region);
     const years = getStoreSettings().expiryYears;
     const prefix = codePrefix(getBusinessProfileForTenant(tenantId).businessName);
     const voucher = db.transaction((tx): Voucher | null => {
@@ -162,7 +166,7 @@ export async function fulfilVoucherCheckout(
       siteId: paid.siteId,
       orderId: order.id,
       valueCents: order.valueCents,
-      currency: "EUR",
+      currency: region.currency,
       contentName: voucherTitle({ kind: order.kind, valueEur: order.valueCents / 100, therapyName: therapyName(order.therapyId) }),
       person: {
         email: order.buyerEmail,

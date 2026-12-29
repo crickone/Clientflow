@@ -15,6 +15,8 @@ process.env.GOCARDLESS_ENV = "sandbox";
 const h = requireLocal("../leadFlows/testing/harness") as typeof import("../leadFlows/testing/harness");
 const { runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
 const { db, schema } = requireLocal("../db") as typeof import("../db");
+const { REGION_PRESETS } = requireLocal("../locale/region") as typeof import("../locale/region");
+const { saveTenantRegion } = requireLocal("../locale/regionStore") as typeof import("../locale/regionStore");
 const {
   getGoCardlessConnection,
   removeGoCardlessConnection,
@@ -241,6 +243,56 @@ const s = h.makeScratchTenant("gocardless-memberships-test");
       const row = db.select().from(schema.clientMemberships).all().find((r) => r.id === cmId)!;
       assert.equal(row.gocardlessStatus, "cancelled");
     });
+
+    // 10. UK region tenant automatically gets GBP + Bacs scheme on GoCardless
+    let ukCapturedScheme = "";
+    let ukCapturedCurrency = "";
+    let ukSubCurrency = "";
+    runWithTenant(s.tid, () => {
+      saveTenantRegion(REGION_PRESETS.UK);
+    });
+    let ukCmId = 0;
+    runWithTenant(s.tid, () => {
+      ukCmId = db
+        .insert(schema.clientMemberships)
+        .values({
+          clientId,
+          membershipName: "UK Unlimited",
+          priceCents: 12900,
+          status: "active",
+          startDate: "2026-12-01",
+          nextBillingDate: "2027-02-01",
+        })
+        .returning({ id: schema.clientMemberships.id })
+        .get().id;
+    });
+    const ukAdapter: GoCardlessMembershipsAdapter = {
+      ...fakeAdapter,
+      createBillingRequest: async (_env, _tok, opts) => {
+        ukCapturedScheme = opts.scheme;
+        ukCapturedCurrency = opts.currency;
+        return { ok: true, data: { id: "BRQ_UK_1", status: "ready_to_fulfil" } };
+      },
+      createGoCardlessSubscription: async (_env, _tok, opts) => {
+        ukSubCurrency = opts.currency;
+        return {
+          ok: true,
+          data: { id: "SB_UK_1", status: "active", amount: opts.amountCents, currency: opts.currency },
+        };
+      },
+    };
+    const ukStart = await startDirectDebitSetupFlow(
+      s.tid,
+      ukCmId,
+      { redirectUri: "https://app.example.co.uk/dd/tok?done=1", exitUri: "https://app.example.co.uk/dd/tok?cancelled=1" },
+      { adapter: ukAdapter },
+    );
+    assert.equal(ukStart.ok, true);
+    assert.equal(ukCapturedScheme, "bacs", "UK tenant defaults to Bacs Direct Debit scheme");
+    assert.equal(ukCapturedCurrency, "GBP", "UK tenant defaults to GBP currency");
+    const ukDone = await finalizeDirectDebitMandate(s.tid, ukCmId, { adapter: ukAdapter });
+    assert.equal(ukDone.ok, true);
+    assert.equal(ukSubCurrency, "GBP", "UK subscription created in GBP");
 
     console.log("gocardless/memberships.test.ts: all checks passed.");
   } finally {

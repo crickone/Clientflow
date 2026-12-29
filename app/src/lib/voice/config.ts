@@ -5,6 +5,8 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { classSchedules } from "@/lib/db/schema";
 import { hasAppointments, hasTimetable, type SchedulingMode } from "@/lib/scheduling/mode";
+import { DEFAULT_REGION, type RegionConfig } from "@/lib/locale/region";
+import { getTenantRegion } from "@/lib/locale/regionStore";
 import { getSchedulingMode, readKey, setKey } from "@/lib/settings";
 import { getBusinessName, getServicesList } from "@/lib/ai/businessContext";
 import { getBusinessProfile } from "@/lib/businessProfile";
@@ -160,22 +162,30 @@ export interface BuildVoicePromptOptions {
   isTest?: boolean;
 }
 
-function todayInDublin(): string {
-  return new Intl.DateTimeFormat("en-IE", {
+function safeTenantRegion(): RegionConfig {
+  try {
+    return getTenantRegion();
+  } catch {
+    return DEFAULT_REGION;
+  }
+}
+
+function todayInRegion(region: RegionConfig): string {
+  return new Intl.DateTimeFormat(region.locale, {
     weekday: "long",
     year: "numeric",
     month: "long",
     day: "numeric",
-    timeZone: "Europe/Dublin",
+    timeZone: region.timeZone,
   }).format(new Date());
 }
 
-function todayIsoInDublin(): string {
+function todayIsoInRegion(region: RegionConfig): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-    timeZone: "Europe/Dublin",
+    timeZone: region.timeZone,
   }).formatToParts(new Date());
   const y = parts.find((p) => p.type === "year")?.value ?? "";
   const m = parts.find((p) => p.type === "month")?.value ?? "";
@@ -190,13 +200,14 @@ export function buildSystemPrompt(opts: BuildVoicePromptOptions = {}): string {
   const config = getVoiceAgentConfig();
   const profile = getBusinessProfile();
   const mode = safeSchedulingMode();
+  const region = safeTenantRegion();
   const direction = opts.direction ?? "outbound";
   const hasTransfer = Boolean(toE164(config.transferNumber));
   const venueWord = mode === "timetable" ? "gym" : mode === "hybrid" ? "gym and recovery clinic" : "clinic";
 
   const contextLines: string[] = [
     `Call direction: ${direction === "inbound" ? `Inbound call to the ${venueWord}` : "Outbound follow-up call"}`,
-    `Today's date (Ireland time): ${todayInDublin()} (${todayIsoInDublin()})`,
+    `Today's date (${region.timeZone}): ${todayInRegion(region)} (${todayIsoInRegion(region)})`,
   ];
   if (opts.isTest) {
     contextLines.push(`NOTE: This is a live TEST CALL to the ${venueWord} owner so they can hear your voice, pacing, and tools.`);

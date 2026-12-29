@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 
 import {
+  currencySymbol,
   DEFAULT_REGION,
+  formatRegionalMajor,
   formatRegionalMoney,
   isWithinCallingWindow,
   normalizeRegionConfig,
@@ -13,9 +15,15 @@ import {
 assert.equal(DEFAULT_REGION.timeZone, "Europe/Dublin");
 assert.equal(DEFAULT_REGION.currency, "EUR");
 
-// 1. Multi-region currency formatting
+// 1. Multi-region currency formatting & symbols
+assert.equal(currencySymbol("EUR"), "€");
+assert.equal(currencySymbol("GBP"), "£");
+assert.equal(currencySymbol("USD"), "$");
 assert.ok(formatRegionalMoney(24900, REGION_PRESETS.IE).includes("249"));
 assert.ok(formatRegionalMoney(19900, REGION_PRESETS.UK).includes("£199"));
+assert.equal(formatRegionalMajor(149, REGION_PRESETS.UK), "£149");
+assert.equal(formatRegionalMajor(149.5, REGION_PRESETS.UK), "£149.50");
+assert.equal(REGION_PRESETS.UK.defaultTaxRateBp, 2000);
 assert.ok(formatRegionalMoney(15050, REGION_PRESETS.US_EAST).includes("$150.50"));
 
 // 2. Timezone date & calling windows across US East vs Australia

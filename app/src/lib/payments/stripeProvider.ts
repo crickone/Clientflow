@@ -169,6 +169,7 @@ export const stripeProvider: PaymentProvider = {
   async createOneOffCheckout({
     tenantId,
     amountCents,
+    currency,
     name,
     description,
     ref,
@@ -186,7 +187,7 @@ export const stripeProvider: PaymentProvider = {
           {
             quantity: 1,
             price_data: {
-              currency: "eur",
+              currency: (currency ?? "eur").toLowerCase(),
               unit_amount: amountCents,
               product_data: { name, description },
             },

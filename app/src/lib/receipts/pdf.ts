@@ -128,10 +128,16 @@ export async function renderReceiptPdf(view: ReceiptView, logo: ReceiptLogo | nu
     y -= 28;
   }
   y -= 8;
+  const money = (cents: number) => formatCents(cents, view.currency ?? "EUR", view.locale ?? "en-IE");
+  const localDay = (ms: number) =>
+    view.timeZone
+      ? new Intl.DateTimeFormat("en-CA", { timeZone: view.timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms)
+      : dublinDayOf(ms);
+
   const facts: [string, string][] = [
     ["Receipt number", view.number],
-    ["Date issued", formatLongDay(dublinDayOf(view.issuedAt))],
-    ["Date paid", formatLongDay(dublinDayOf(view.paidAt))],
+    ["Date issued", formatLongDay(localDay(view.issuedAt))],
+    ["Date paid", formatLongDay(localDay(view.paidAt))],
     ["Received from", view.clientName],
     ["Payment method", view.method || "Not recorded"],
   ];
@@ -166,7 +172,7 @@ export async function renderReceiptPdf(view: ReceiptView, logo: ReceiptLogo | nu
     ensureRoom(16 * desc.length + 12 * detail.length + 12);
     const top = y - 14;
     text(formatShortDay(l.date), colDate, top, 10);
-    textRight(formatCents(l.amountCents), right, top, 10.5);
+    textRight(money(l.amountCents), right, top, 10.5);
     pract.forEach((p, i) => text(p, colPract, top - i * 13, 10));
     let ly = top;
     for (const d of desc) {
@@ -182,7 +188,7 @@ export async function renderReceiptPdf(view: ReceiptView, logo: ReceiptLogo | nu
   for (const c of view.credits) {
     ensureRoom(24);
     text(c.description, colDesc, y - 14, 10.5, regular, ALERT);
-    textRight(formatCents(-c.amountCents), right, y - 14, 10.5, regular, ALERT);
+    textRight(money(-c.amountCents), right, y - 14, 10.5, regular, ALERT);
     y -= 22;
   }
   rule(y);
@@ -197,10 +203,10 @@ export async function renderReceiptPdf(view: ReceiptView, logo: ReceiptLogo | nu
   };
   const refunded = view.credits.reduce((s, c) => s + c.amountCents, 0);
   if (refunded > 0) {
-    totalRow("Amount paid", formatCents(view.totalCents));
-    totalRow("Refunded", formatCents(-refunded));
+    totalRow("Amount paid", money(view.totalCents));
+    totalRow("Refunded", money(-refunded));
   }
-  totalRow(view.state === "void" ? "Total (void)" : "Total paid", formatCents(view.state === "void" ? 0 : view.netCents), true);
+  totalRow(view.state === "void" ? "Total (void)" : "Total paid", money(view.state === "void" ? 0 : view.netCents), true);
   y -= 12;
 
   for (const n of view.notes) {

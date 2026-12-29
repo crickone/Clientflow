@@ -51,6 +51,7 @@ import { listOffersForCampaign, getOrder, getOffer as getOfferById } from "@/lib
 import { signCheckoutToken } from "@/lib/offers/checkoutToken";
 import { fulfilCheckout } from "@/lib/offers/fulfil";
 import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
+import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { getCheckoutSession } from "@/lib/stripe/api";
 import { cookies, headers, type UnsafeUnwrappedCookies } from "next/headers";
 import { randomUUID } from "node:crypto";
@@ -478,7 +479,8 @@ export default async function CampaignLandingPage(props: Props) {
   let viewEvent: { eventId: string; params: Record<string, unknown>; serverToken: string | null } | null = null;
   if (!data.isStaffPreview && data.offers.length > 0 && !purchase) {
     const cheapest = Math.min(...data.offers.map((o) => o.priceCents));
-    const evParams = { content_name: data.campaign.name, content_ids: data.offers.map((o) => String(o.id)), content_type: "product", value: cheapest / 100, currency: "EUR" };
+    const regionCurrency = getTenantRegionFor(data.publicSite.tenantId).currency;
+    const evParams = { content_name: data.campaign.name, content_ids: data.offers.map((o) => String(o.id)), content_type: "product", value: cheapest / 100, currency: regionCurrency };
     const eventId = `vc-${randomUUID()}`;
     const h = await headers();
     // The ad click's fbclid stays on the event's page address: it is Meta's

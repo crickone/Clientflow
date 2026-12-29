@@ -5,6 +5,8 @@ import { createCheckoutSession } from "@/lib/stripe/api";
 import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
 import { computeApplicationFeeCents, withApplicationFee } from "@/lib/stripe/platformFee";
 import { getConnectFeeBps } from "@/lib/billing/settings";
+import { formatRegionalMoney, regionalDateIso } from "@/lib/locale/region";
+import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { queueFunnelEvent, rememberVoucherCheckoutContext } from "@/lib/facebook/capi";
 import type { AdContext } from "@/lib/facebook/capiModel";
 import {
@@ -51,8 +53,9 @@ export async function startVoucherCheckout(
   return runWithTenant(claim.tenantId, async (): Promise<CheckoutStart> => {
     const settings = getStoreSettings();
     if (!settings.enabled) return { ok: false, error: "Gift vouchers aren't on sale online yet." };
+    const region = getTenantRegionFor(claim.tenantId);
     const palette = colourwaysForStore(brandPaletteForTenant(claim.tenantId), settings.theme);
-    const today = dublinDate(now);
+    const today = regionalDateIso(now, region);
     const check = validateOrder(draft, {
       settings,
       treatments: storeTreatments(settings.therapyIds),
@@ -68,7 +71,7 @@ export async function startVoucherCheckout(
       siteId: claim.siteId,
       siteUrl: claim.siteUrl,
     });
-    const what = o.kind === "treatment" ? `${o.therapyName}` : formatEuro(o.valueCents / 100);
+    const what = o.kind === "treatment" ? `${o.therapyName}` : formatRegionalMoney(o.valueCents, region);
     // Keep the buyer's consented ad context for server-side Purchase on Stripe
     // confirmation, and send InitiateCheckout deduplicated with the browser Pixel.
     if (adContext) {
@@ -82,7 +85,7 @@ export async function startVoucherCheckout(
         ctx: adContext,
         custom: {
           value: o.valueCents / 100,
-          currency: "EUR",
+          currency: region.currency,
           content_name: `Gift voucher: ${what}`,
           content_ids: ["gift-voucher"],
           content_type: "product",
@@ -106,7 +109,7 @@ export async function startVoucherCheckout(
           {
             quantity: 1,
             price_data: {
-              currency: "eur",
+              currency: region.currency.toLowerCase(),
               unit_amount: o.valueCents,
               product_data: {
                 name: `Gift voucher: ${what}`,

@@ -6,9 +6,11 @@ import { db } from "@/lib/db";
 import { packages } from "@/lib/db/schema";
 import { listClientGymPackages } from "@/lib/sessionPackages";
 import { Badge } from "@/components/ui/Badge";
-import { Card, dayLabel, euros, PageTitle, SectionTitle } from "@/components/clientapp/ui";
+import { Card, dayLabel, PageTitle, SectionTitle } from "@/components/clientapp/ui";
 import { CancelMembership } from "@/components/clientapp/CancelMembership";
 import { businessContact } from "@/lib/agreements";
+import { formatRegionalMoney } from "@/lib/locale/region";
+import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { pendingRequest } from "@/lib/cancellations";
 import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
 import { canCollectDirectDebit, getGoCardlessConnection } from "@/lib/gocardless/connection";
@@ -32,6 +34,8 @@ function membershipStatusMeta(status: "active" | "ending" | "frozen"): { label: 
 
 export default async function ClientMembershipPage() {
   const { clientId, tenantId } = requireClientPage();
+  const region = getTenantRegionFor(tenantId);
+  const fmtMoney = (cents: number) => formatRegionalMoney(cents, region);
   const m = clientMembership(clientId);
   const notice = pendingRequest(clientId);
   const therapyBundles = db
@@ -89,7 +93,7 @@ export default async function ClientMembershipPage() {
             <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 22, color: "var(--text-primary)" }}>{m.name}</div>
             {m.category && <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>{m.category}</div>}
             <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 12 }}>
-              <span style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 26, color: "var(--text-primary)" }}>{euros(m.priceCents)}</span>
+              <span style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 26, color: "var(--text-primary)" }}>{fmtMoney(m.priceCents)}</span>
               <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{formatCycle(m.billingInterval, m.billingCount)}</span>
             </div>
             <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -175,7 +179,7 @@ export default async function ClientMembershipPage() {
                 <Badge tone="neutral">Starts {dayLabel(m.upcomingMembership.startDate, { day: "numeric", month: "short" })}</Badge>
               </div>
               <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
-                {euros(m.upcomingMembership.priceCents)} {formatCycle(m.upcomingMembership.billingInterval, m.upcomingMembership.billingCount)}
+                {fmtMoney(m.upcomingMembership.priceCents)} {formatCycle(m.upcomingMembership.billingInterval, m.upcomingMembership.billingCount)}
               </div>
             </Card>
           )}
@@ -206,7 +210,7 @@ export default async function ClientMembershipPage() {
               </div>
               <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.55 }}>
                 {nextBillingFormatted
-                  ? `No payment is taken today. Your card is saved securely with Stripe and your next payment of ${euros(billingTarget.priceCents)} stays scheduled for ${nextBillingFormatted}.`
+                  ? `No payment is taken today. Your card is saved securely with Stripe and your next payment of ${fmtMoney(billingTarget.priceCents)} stays scheduled for ${nextBillingFormatted}.`
                   : "Confirm your card securely with Stripe so your renewals run automatically."}
               </div>
               <a
@@ -237,7 +241,7 @@ export default async function ClientMembershipPage() {
               </div>
               <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.55 }}>
                 {nextBillingFormatted
-                  ? `No payment is taken today. Authorise your SEPA / Direct Debit mandate securely with GoCardless and your next payment of ${euros(billingTarget.priceCents)} stays scheduled for ${nextBillingFormatted}.`
+                  ? `No payment is taken today. Authorise your ${region.currency === "GBP" ? "Bacs Direct Debit" : "SEPA / Direct Debit"} mandate securely with GoCardless and your next payment of ${fmtMoney(billingTarget.priceCents)} stays scheduled for ${nextBillingFormatted}.`
                   : "Authorise your Direct Debit mandate securely with GoCardless so your renewals run automatically with zero card expiry issues."}
               </div>
               <a
@@ -265,7 +269,7 @@ export default async function ClientMembershipPage() {
             <CancelMembership
               businessName={businessContact().name}
               membershipName={m.name}
-              pendingSince={notice ? new Date(notice.requestedAt).toLocaleDateString("en-IE", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Dublin" }) : null}
+              pendingSince={notice ? new Date(notice.requestedAt).toLocaleDateString(region.locale, { day: "numeric", month: "long", year: "numeric", timeZone: region.timeZone }) : null}
             />
           )}
         </>

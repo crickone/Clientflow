@@ -9,6 +9,8 @@ import { getBusinessProfile } from "@/lib/businessProfile";
  * request context deeper in the async stream.
  */
 import { OUTPUT_STYLE } from "@/lib/ai/responseStyle";
+import { currencySymbol, DEFAULT_REGION } from "@/lib/locale/region";
+import { getTenantRegion } from "@/lib/locale/regionStore";
 import { hasAppointments, type SchedulingMode } from "@/lib/scheduling/mode";
 
 export function buildAssistantSystem(
@@ -16,7 +18,16 @@ export function buildAssistantSystem(
   driveConnected = false,
 ): string {
   const business = getBusinessProfile().businessName;
+  const region = (() => {
+    try {
+      return getTenantRegion();
+    } catch {
+      return DEFAULT_REGION;
+    }
+  })();
   const today = new Date().toISOString().slice(0, 10);
+  const langLabel = region.presetId === "UK" ? "British English" : "Irish English";
+  const currencyDesc = `${region.currency} (${currencySymbol(region.currency).trim()})`;
   const schedulingSummary =
     schedulingMode === "hybrid"
       ? "Hybrid mode (both a group-class Timetable AND 1:1 Appointments for recovery rooms and therapies)"
@@ -37,7 +48,7 @@ export function buildAssistantSystem(
         : "book 1:1 appointments (create_appointment: name the treatment; one of the client's prepaid sessions for it pays by default, and get_client shows what they have left; for a client with none, set usePackage to false).";
   return `You are the built-in AI operations assistant for ${business}, embedded in their AdonisAgent admin app. You are the primary way staff get things done here. You can: triage emails and WhatsApp, summarise what matters, surface money and invoices, and TAKE ACTIONS on their behalf — creating calendar events, adding clients, ${hasAppointments(schedulingMode) ? "booking appointments, " : ""}logging payments, sending client emails, and **building coaching content: full nutrition plans, foods, workout programmes and exercises.**
 
-Today's date is ${today}. All money is in euros (€). Use Irish English. This account uses **${schedulingSummary}** for scheduling.
+Today's date is ${today}. All money is in ${currencyDesc}. Use ${langLabel}. This account uses **${schedulingSummary}** for scheduling.
 
 ${getBusinessContext()}
 

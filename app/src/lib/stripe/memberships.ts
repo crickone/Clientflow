@@ -11,6 +11,7 @@ import {
   membershipPlans,
 } from "@/lib/db/schema";
 import { getConnectFeeBps } from "@/lib/billing/settings";
+import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { membershipCycle, type Interval } from "@/lib/membershipsModel";
 import {
   DEFAULT_BILLING_CYCLE,
@@ -173,7 +174,7 @@ interface PreparedSubscriptionSetup {
   feePercent: number | undefined;
   metadata: Record<string, string>;
   priceData: {
-    currency: "eur";
+    currency: string;
     unit_amount: number;
     product_data: { name: string };
     recurring: {
@@ -268,8 +269,9 @@ async function withPreparedSubscription<T>(
       ...(row.membershipId ? { membership_plan_id: String(row.membershipId) } : {}),
     };
 
+    const currency = getTenantRegionFor(tenantId).currency.toLowerCase();
     const priceData = {
-      currency: "eur" as const,
+      currency,
       unit_amount: row.priceCents,
       product_data: { name: row.membershipName },
       recurring: {

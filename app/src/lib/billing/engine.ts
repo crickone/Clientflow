@@ -7,6 +7,7 @@ import path from "node:path";
 
 import { controlSqlite } from "@/lib/db/control";
 import { closeTenantConn, openTenantDb } from "@/lib/db/tenant";
+import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { getPaymentProvider, type PaymentProvider, type ChargeResult } from "@/lib/payments/provider";
 import { computeVat } from "./money";
 import { addMonthClamped, addDays, cmpDate, dublinDayOfMonth, dublinToday } from "./dates";
@@ -117,20 +118,31 @@ const touch = (tenantId: number, sets: string, ...args: unknown[]) =>
  * raised with and the new line first appears on the NEXT invoice — the same
  * reason the row freezes its own vat_rate_bp instead of re-reading the setting.
  */
+function resolveTenantBillingLocale(tenantId: number): { currency: string; vatRateBp: number } {
+  try {
+    const region = getTenantRegionFor(tenantId);
+    const vatRateBp = region.presetId === "IE" ? getVatRateBp() : region.defaultTaxRateBp;
+    return { currency: region.currency, vatRateBp };
+  } catch {
+    return { currency: "EUR", vatRateBp: getVatRateBp() };
+  }
+}
+
 function ensureInvoice(tenantId: number, periodStart: string, anchorDay: number): InvoiceRow {
   const periodEnd = addMonthClamped(periodStart, anchorDay);
   const lines = monthlyLines(tenantId);
   const subtotal = lines.reduce((sum, l) => sum + l.netCents, 0);
+  const { vatRateBp } = resolveTenantBillingLocale(tenantId);
   // Credits owed are taken off THIS invoice, but only once: the claim below
   // stamps them with this invoice's id, and it runs after the insert so a
   // credit is never consumed by an invoice that the ON CONFLICT dropped.
-  const { netCents, vatCents, grossCents } = computeVat(subtotal, getVatRateBp());
+  const { netCents, vatCents, grossCents } = computeVat(subtotal, vatRateBp);
   const res = controlSqlite
     .prepare(
       `INSERT INTO billing_invoices (tenant_id, period_start, period_end, net_cents, vat_cents, gross_cents, vat_rate_bp, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(tenant_id, period_start) DO NOTHING`,
     )
-    .run(tenantId, periodStart, periodEnd, netCents, vatCents, grossCents, getVatRateBp(), Date.now());
+    .run(tenantId, periodStart, periodEnd, netCents, vatCents, grossCents, vatRateBp, Date.now());
   const inv = rowToInvoice(
     controlSqlite
       .prepare("SELECT * FROM billing_invoices WHERE tenant_id = ? AND period_start = ?")
@@ -146,7 +158,7 @@ function ensureInvoice(tenantId: number, periodStart: string, anchorDay: number)
     const creditCents = claimCreditsForInvoice(tenantId, inv.id);
     if (creditCents > 0) {
       const creditedSubtotal = Math.max(0, subtotal - creditCents);
-      const totals = computeVat(creditedSubtotal, getVatRateBp());
+      const totals = computeVat(creditedSubtotal, vatRateBp);
       controlSqlite
         .prepare(
           "INSERT INTO billing_invoice_lines (invoice_id, kind, addon_key, description, net_cents) VALUES (?, 'credit', '', ?, ?)",
@@ -301,9 +313,10 @@ async function attemptCharge(inv: InvoiceRow, provider: PaymentProvider, actor: 
   // A THROW (e.g. a network error under Cardstream) must become a normal failure,
   // otherwise the invoice stays claimed until the TTL and dunning stalls.
   let res: ChargeResult;
+  const { currency } = resolveTenantBillingLocale(inv.tenantId);
   try {
     res = await provider.chargeToken({
-      token: b.cardToken, amountCents: inv.grossCents, currency: "EUR", invoiceRef: `inv_${inv.id}`,
+      token: b.cardToken, amountCents: inv.grossCents, currency, invoiceRef: `inv_${inv.id}`,
     });
   } catch (err) {
     res = { ok: false, reason: "error", message: err instanceof Error ? err.message : String(err) };

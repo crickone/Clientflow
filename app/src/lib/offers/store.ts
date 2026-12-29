@@ -4,6 +4,7 @@ import { and, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { offerOrders, offers, therapies, type Offer, type OfferOrder } from "@/lib/db/schema";
 import type { Arrival } from "@/lib/arrival";
+import { getTenantRegion } from "@/lib/locale/regionStore";
 import { offerState, parseItems, remaining, type OfferInput, type OfferItem, type OfferState } from "./model";
 
 /** Offers and their orders, for the CURRENT tenant (ambient `db`). */
@@ -111,7 +112,12 @@ export function saveOffer(id: number | null, campaignId: number, input: OfferInp
     db.update(offers).set(values).where(and(eq(offers.id, id), eq(offers.campaignId, campaignId))).run();
     return id;
   }
-  const [row] = db.insert(offers).values({ ...values, isActive: false, createdAt: now }).returning({ id: offers.id }).all();
+  const currency = getTenantRegion().currency.toLowerCase();
+  const [row] = db
+    .insert(offers)
+    .values({ ...values, currency, isActive: false, createdAt: now })
+    .returning({ id: offers.id })
+    .all();
   return row.id;
 }
 

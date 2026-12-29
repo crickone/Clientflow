@@ -7,6 +7,8 @@
  * money received (it was paid for when it was sold), so it gets no receipt.
  */
 
+import { currencySymbol } from "@/lib/locale/region";
+
 export type ReceiptSource =
   | { kind: "payment"; id: number }
   | { kind: "offer_order"; id: number }
@@ -61,6 +63,10 @@ export interface ReceiptView {
   netCents: number;
   state: ReceiptState;
   source: ReceiptSource;
+  /** Regional currency & formatting metadata (defaults to EUR / en-IE when omitted). */
+  currency?: string;
+  locale?: string;
+  timeZone?: string;
 }
 
 /** R-000123 from the receipt's sequence number. */
@@ -115,12 +121,12 @@ export function netCents(totalCents: number, refundedCents: number, state: Recei
   return Math.max(0, totalCents - refundedCents);
 }
 
-/** "€1,234.50" */
-export function formatCents(cents: number): string {
+/** "€1,234.50" or "£1,234.50" using the tenant's regional currency & locale. */
+export function formatCents(cents: number, currency = "EUR", locale = "en-IE"): string {
   const sign = cents < 0 ? "-" : "";
   const abs = Math.abs(Math.round(cents));
-  const euros = Math.floor(abs / 100).toLocaleString("en-IE");
-  return `${sign}€${euros}.${String(abs % 100).padStart(2, "0")}`;
+  const whole = Math.floor(abs / 100).toLocaleString(locale);
+  return `${sign}${currencySymbol(currency)}${whole}.${String(abs % 100).padStart(2, "0")}`;
 }
 
 /** "12 March 2026" from YYYY-MM-DD. */
@@ -246,7 +252,8 @@ export interface LedgerCsvRow {
 }
 
 /** Serialize ledger rows into a spreadsheet-safe CSV for bookkeepers. */
-export function ledgerCsv(rows: readonly LedgerCsvRow[]): string {
+export function ledgerCsv(rows: readonly LedgerCsvRow[], currency = "EUR"): string {
+  const cur = currency.toUpperCase();
   const header = [
     "Date",
     "Receipt",
@@ -254,9 +261,9 @@ export function ledgerCsv(rows: readonly LedgerCsvRow[]): string {
     "Email",
     "Description",
     "Method",
-    "Amount (EUR)",
-    "Refunded (EUR)",
-    "Net (EUR)",
+    `Amount (${cur})`,
+    `Refunded (${cur})`,
+    `Net (${cur})`,
     "Status",
     "Receipt emailed",
   ];

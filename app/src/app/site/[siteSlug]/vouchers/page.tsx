@@ -23,6 +23,7 @@ import { runWithTenant } from "@/lib/db/tenant";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { getCheckoutSession } from "@/lib/stripe/api";
 import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
+import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { SiteTracking } from "@/components/cms/SiteTracking";
 import { SiteBeacon } from "@/components/cms/SiteBeacon";
 import { PixelEvent } from "@/components/campaigns/PixelEvent";
@@ -213,7 +214,7 @@ export default async function VoucherStorePage(props: Props) {
       content_ids: ["gift-voucher"],
       content_type: "product",
       value: startValue,
-      currency: "EUR",
+      currency: getTenantRegionFor(tid).currency,
     };
     const eventId = `vc-${randomUUID()}`;
     const h = await headers();

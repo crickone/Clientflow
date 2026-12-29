@@ -20,7 +20,8 @@ import {
   sessionsByTherapy,
   topClientsBySpend,
 } from "@/lib/queries";
-import { formatEur } from "@/lib/utils";
+import { formatRegionalMajor } from "@/lib/locale/region";
+import { getTenantRegion } from "@/lib/locale/regionStore";
 import { requireAdminPage } from "@/lib/auth";
 import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
@@ -35,6 +36,7 @@ export default async function ReportsPage(props: Props) {
   const searchParams = await props.searchParams;
   await requireAdminPage();
   const vocab = getVocab(getVenueType());
+  const region = getTenantRegion();
   const range = rangeFromKey(searchParams.range ?? "month");
 
   const [revenue, donut, clientsBars, top, summary, attendance, pkgUtil, leadConv, cash] =
@@ -121,16 +123,16 @@ export default async function ReportsPage(props: Props) {
           gap: 16,
         }}
       >
-        <Stat label="Cash taken" value={formatEur(cash.total)} detail="Cash, card and bank payments, and gift vouchers sold" />
+        <Stat label="Cash taken" value={formatRegionalMajor(cash.total, region)} detail="Cash, card and bank payments, and gift vouchers sold" />
         <Stat
           label="Online sales"
-          value={formatEur(cash.onlineTotal)}
+          value={formatRegionalMajor(cash.onlineTotal, region)}
           detail={cash.onlineCount === 0 ? "None in this period" : `${cash.onlineCount} paid ${cash.onlineCount === 1 ? "order" : "orders"} from campaign pages and gift vouchers`}
         />
-        <Stat label="Earned" value={formatEur(summary.totalRevenue)} detail="From sessions done" />
-        <Stat label="Prepaid, not yet used" value={formatEur(prepaid)} detail="Owed in sessions and vouchers, today" />
+        <Stat label="Earned" value={formatRegionalMajor(summary.totalRevenue, region)} detail="From sessions done" />
+        <Stat label="Prepaid, not yet used" value={formatRegionalMajor(prepaid, region)} detail="Owed in sessions and vouchers, today" />
         <Stat label="Total sessions" value={String(summary.totalSessions)} />
-        <Stat label="Avg session" value={formatEur(summary.avgSession)} />
+        <Stat label="Avg session" value={formatRegionalMajor(summary.avgSession, region)} />
         <Stat label="Most popular" value={summary.mostPopularTherapy ?? "—"} />
         <Stat label="Busiest day" value={summary.busiestDay ?? "—"} />
         <Stat label={`${vocab.plans} sold`} value={String(summary.packagesSold)} />

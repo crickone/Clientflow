@@ -10,6 +10,7 @@ import {
   membershipBillingEvents,
   membershipPlans,
 } from "@/lib/db/schema";
+import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { addInterval, membershipCycle } from "@/lib/membershipsModel";
 import {
   DEFAULT_BILLING_CYCLE,
@@ -43,6 +44,15 @@ import {
   toGoCardlessInterval,
   type GoCardlessEnv,
 } from "./model";
+
+function resolveTenantCurrency(tenantId: number, explicit?: string): string {
+  if (explicit) return explicit.toUpperCase();
+  try {
+    return getTenantRegionFor(tenantId).currency.toUpperCase();
+  } catch {
+    return "EUR";
+  }
+}
 
 export const DIRECT_DEBIT_SETUP_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -133,7 +143,7 @@ export async function startDirectDebitSetupFlow(
   }
 
   const adapter = opts.adapter ?? defaultGoCardlessAdapter;
-  const currency = (opts.currency ?? "EUR").toUpperCase();
+  const currency = resolveTenantCurrency(tenantId, opts.currency);
   const scheme = schemeForCurrency(currency);
 
   return runWithTenant(tenantId, async () => {
@@ -252,7 +262,7 @@ export async function finalizeDirectDebitMandate(
     return { ok: false, error: "GoCardless connection is unavailable." };
   }
   const adapter = opts.adapter ?? defaultGoCardlessAdapter;
-  const currency = (opts.currency ?? "EUR").toUpperCase();
+  const currency = resolveTenantCurrency(tenantId, opts.currency);
 
   return runWithTenant(tenantId, async () => {
     const cm = db
