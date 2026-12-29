@@ -18,6 +18,7 @@ import { openSession } from "@/lib/workoutLog";
 import { programProgress, type ProgramProgressData } from "@/lib/programs/progressData";
 import { PhaseBar, PkCard, PkHeader, PkSection, SessionTable, StatStrip, StatTiles, Timeline, Warn } from "@/components/clientapp/programs/kit";
 import { ProgramProgress } from "@/components/clientapp/programs/ProgramProgress";
+import { ProgramDetailActions } from "@/components/clientapp/programs/ProgramDetailActions";
 import { WeekStrip } from "@/components/clientapp/WeekStrip";
 import { StartProgramSessionButton } from "@/components/clientapp/StartProgramSessionButton";
 import { MyProgramControls } from "@/components/clientapp/MyProgramControls";
@@ -100,6 +101,26 @@ export default async function MyProgramPage() {
       )}
 
       <StatStrip items={strip} />
+
+      {active && (
+        <ProgramDetailActions
+          canSkip={!!plan && !inProgress}
+          programHref={programHref}
+          schedule={
+            week.length > 0
+              ? {
+                  programTitle: t.name,
+                  days: week,
+                  todayKey: today,
+                  scheduleKind: "program",
+                  weekdays: view.weekdays,
+                  skipTarget: plan && !inProgress ? { kind: "program" } : null,
+                  coachPlan: null,
+                }
+              : null
+          }
+        />
+      )}
 
       {plan && (
         <PkCard>

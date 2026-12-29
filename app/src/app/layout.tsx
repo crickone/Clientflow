@@ -71,7 +71,7 @@ import "@/lib/voice/runner";
 import "@/lib/dispatch/ticker";
 // Hourly health snapshots + platform alert sync for the console (Tier 1).
 import "@/lib/platform/healthScheduler";
-import { CHROME_FONT_VARS } from "./fonts";
+import { CHROME_FONT_VARS, MEMBER_FONT_VARS } from "./fonts";
 import { TOOL_STEP_LABELS } from "@/lib/assistant/tools";
 import { transcribeConfigured } from "@/lib/ai/voiceTranscribe";
 import "./globals.css";
@@ -213,6 +213,17 @@ export default async function RootLayout({
         ? getBusinessProfile().businessName
         : "";
     const appThemeColor = appHost ? getThemeForTenant(appHost.tenantId).bg : clientTenant ? getTheme().bg : DEFAULT_THEME.bg;
+    const hexNorm = (appThemeColor || "#0C0C0E").replace("#", "").trim();
+    const isMemberDark = (() => {
+      if (hexNorm.length !== 6) return true;
+      const r = parseInt(hexNorm.slice(0, 2), 16);
+      const g = parseInt(hexNorm.slice(2, 4), 16);
+      const b = parseInt(hexNorm.slice(4, 6), 16);
+      if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return true;
+      return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.5;
+    })();
+    const memberThemeAttr = isMemberDark ? "dark" : "light";
+    const memberHtmlClasses = `${FONT_VARS} ${MEMBER_FONT_VARS}`;
     const appHead = (
       <head>
         <link rel="manifest" href="/app/pwa/manifest" />
@@ -284,6 +295,7 @@ export default async function RootLayout({
     let showNutrition = true;
     let showWorkouts = true;
     let linkedAccounts: ClientAppAccountOption[] = [];
+    let memberInitials: string | null = null;
     if (!isBareClientAuth) {
       const clientSession = getClientSession();
       if (clientSession) {
@@ -340,14 +352,21 @@ export default async function RootLayout({
         if (pathname.startsWith("/app/workouts") && !showWorkouts) redirect("/app");
       }
       try {
-        showPrograms = memberSeesPrograms(getCurrentClient());
+        const currentClient = getCurrentClient();
+        showPrograms = memberSeesPrograms(currentClient);
+        if (currentClient?.client) {
+          const f = (currentClient.client.firstName ?? "").trim();
+          const l = (currentClient.client.lastName ?? "").trim();
+          const raw = `${f.slice(0, 1)}${l.slice(0, 1)}`.toUpperCase() || f.slice(0, 2).toUpperCase();
+          memberInitials = raw || null;
+        }
       } catch (err) {
         console.error("[programs] could not resolve the member for the tab bar:", err);
       }
     }
 
     return (
-      <html lang="en" className={FONT_VARS}>
+      <html lang="en" className={memberHtmlClasses} data-member-app="1" data-member-theme={memberThemeAttr}>
         {appHead}
         <body>
           <style id="tenant-theme" dangerouslySetInnerHTML={{ __html: clientThemeStyle }} />
@@ -363,6 +382,7 @@ export default async function RootLayout({
                 showWorkouts={showWorkouts}
                 showPrograms={showPrograms}
                 linkedAccounts={linkedAccounts}
+                memberInitials={memberInitials}
               >
                 {children}
               </ClientAppFrame>

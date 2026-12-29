@@ -12,7 +12,7 @@ export function dayLabel(iso: string, opts?: Intl.DateTimeFormatOptions) {
 
 export function Card({ children, style }: { children: ReactNode; style?: CSSProperties }) {
   return (
-    <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius-lg)", background: "var(--surface-1)", padding: 16, ...style }}>
+    <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius-lg)", background: "var(--surface-1)", padding: 14, ...style }}>
       {children}
     </div>
   );
@@ -20,7 +20,7 @@ export function Card({ children, style }: { children: ReactNode; style?: CSSProp
 
 export function SectionTitle({ children }: { children: ReactNode }) {
   return (
-    <div style={{ fontSize: 12, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace", margin: "4px 2px" }}>
+    <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace", margin: "4px 2px 2px" }}>
       {children}
     </div>
   );
@@ -28,9 +28,9 @@ export function SectionTitle({ children }: { children: ReactNode }) {
 
 export function PageTitle({ children, sub }: { children: ReactNode; sub?: string }) {
   return (
-    <div style={{ marginBottom: 6 }}>
-      <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 24, textTransform: "uppercase", color: "var(--text-primary)" }}>{children}</h1>
-      {sub && <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 3 }}>{sub}</div>}
+    <div style={{ marginBottom: 4 }}>
+      <h1 style={{ margin: 0, fontFamily: "var(--font-member-display), var(--font-heading), sans-serif", fontSize: 26, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.02, textTransform: "uppercase", color: "var(--text-primary)" }}>{children}</h1>
+      {sub && <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 4 }}>{sub}</div>}
     </div>
   );
 }

@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { Card } from "@/components/clientapp/ui";
-import { endProgramAction, setProgramDaysAction, skipProgramSessionAction } from "@/app/app/programs/actions";
+import { endProgramAction, setProgramDaysAction, skipProgramSessionAction, undoSkipProgramSessionAction } from "@/app/app/programs/actions";
 import { WEEKDAY_SHORT } from "@/lib/trainingProgress";
 
 export function MyProgramControls({ canSkip, weekdays, canEnd = true }: { canSkip: boolean; weekdays: number[]; canEnd?: boolean }) {
@@ -16,7 +16,7 @@ export function MyProgramControls({ canSkip, weekdays, canEnd = true }: { canSki
   const confirm = useConfirm();
   const [days, setDays] = useState<number[]>(weekdays);
   const [pending, start] = useTransition();
-  // One confirm at a time: a double tap on Skip or End must not open two.
+  // One confirm at a time: a double tap on End must not open two.
   const askingRef = useRef(false);
   const [asking, setAsking] = useState(false);
   const changed = days.join(",") !== weekdays.join(",");
@@ -46,14 +46,29 @@ export function MyProgramControls({ canSkip, weekdays, canEnd = true }: { canSki
     });
   }
 
-  async function skip() {
-    const ok = await ask({ title: "Skip this session?", body: "Your program moves on to the next session. The skip is recorded.", confirmLabel: "Skip it" });
-    if (!ok) return;
+  function skip() {
     start(async () => {
       const r = await skipProgramSessionAction();
       if (!r.ok) return void toast.error(r.error);
-      toast.success("Session skipped");
       router.refresh();
+      const eventId = r.undoEventId;
+      toast(`Skipped ${r.skippedTitle}`, {
+        description: r.nextTitle ? `Next up: ${r.nextTitle}` : "Block complete.",
+        duration: 5500,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            void undoSkipProgramSessionAction(eventId).then((u) => {
+              if (u.ok) {
+                toast.success(`Restored ${u.restoredTitle}`);
+                router.refresh();
+              } else {
+                toast.error(u.error);
+              }
+            });
+          },
+        },
+      });
     });
   }
 

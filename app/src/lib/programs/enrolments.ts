@@ -148,11 +148,25 @@ function liftedKg(s: { weightKg: number | null; done: boolean; targetKg?: number
 }
 
 function snapshot(s: EngineState) {
-  return { week: s.week, day: s.day, cycle: s.cycle, maxes: s.maxes, tms: s.tms, weights: s.weights };
+  return {
+    week: s.week,
+    day: s.day,
+    cycle: s.cycle,
+    maxes: s.maxes,
+    tms: s.tms,
+    weights: s.weights,
+    misses: s.misses,
+    stages: s.stages,
+    short: s.short,
+    t2Base: s.t2Base,
+    testMaxes: s.testMaxes,
+    finished: s.finished,
+  };
 }
 
-function logEvent(tx: Tx, enrolmentId: number, actor: Actor, kind: string, reason: string, before: EngineState | null, after: EngineState | null, sessionId: number | null = null): void {
-  tx.insert(programEnrolmentEvents)
+function logEvent(tx: Tx, enrolmentId: number, actor: Actor, kind: string, reason: string, before: EngineState | null, after: EngineState | null, sessionId: number | null = null): number {
+  const inserted = tx
+    .insert(programEnrolmentEvents)
     .values({
       enrolmentId,
       at: Date.now(),
@@ -164,7 +178,9 @@ function logEvent(tx: Tx, enrolmentId: number, actor: Actor, kind: string, reaso
       afterJson: after ? JSON.stringify(snapshot(after)) : null,
       sessionId,
     })
-    .run();
+    .returning({ id: programEnrolmentEvents.id })
+    .get();
+  return inserted?.id ?? 0;
 }
 
 /** A change-log event in the caller's transaction, with no state snapshot. */
@@ -465,15 +481,26 @@ export function finishEnrolmentSession(clientId: number, sessionId: number): { r
   return moved ? { reasons: out.reasons, finished: out.state.finished } : null;
 }
 
-/** Move past the next session without doing it. Recorded. */
-export function skipEnrolmentSession(clientId: number): Result {
+export type SkipWithUndoResult =
+  | { ok: true; skippedTitle: string; nextTitle: string | null; undoEventId: number }
+  | { ok: false; error: string };
+
+export type UndoSkipResult =
+  | { ok: true; restoredTitle: string }
+  | { ok: false; error: string };
+
+/** Move past the next session without doing it, returning undo metadata for instant 1-tap skip UX. */
+export function skipEnrolmentSessionWithUndo(clientId: number): SkipWithUndoResult {
   const view = liveEnrolment(clientId);
   if (!view || view.status !== "active" || view.state.finished) return { ok: false, error: "There's no session to skip." };
   const d = dayAt(view.template, view.state.week, view.state.day);
+  const skippedTitle = d ? dayTitle(d.name, view.template, view.state) : "Session";
   const out = skipSession(view.template, view.state, view.unit);
-  const what = `Skipped ${d ? dayTitle(d.name, view.template, view.state) : "a session"}.`;
-  const done = db.transaction((tx): "ok" | "stale" | "open" => {
-    if (!unchanged(tx, view)) return "stale";
+  const nextDay = out.state.finished ? null : dayAt(view.template, out.state.week, out.state.day);
+  const nextTitle = nextDay ? dayTitle(nextDay.name, view.template, out.state) : null;
+  const what = `Skipped ${d ? skippedTitle : "a session"}.`;
+  const done = db.transaction((tx): { status: "ok"; eventId: number } | { status: "stale" | "open" } => {
+    if (!unchanged(tx, view)) return { status: "stale" };
     // An open session of this program would be resumed by position later, so it goes now.
     const open = tx
       .select({ id: workoutSessions.id })
@@ -488,15 +515,73 @@ export function skipEnrolmentSession(clientId: number): Result {
         .innerJoin(workoutSessionExercises, eq(workoutSetLogs.sessionExerciseId, workoutSessionExercises.id))
         .where(and(inArray(workoutSessionExercises.sessionId, open), eq(workoutSetLogs.done, true)))
         .get();
-      if (ticked) return "open";
+      if (ticked) return { status: "open" };
       tx.delete(workoutSessions).where(inArray(workoutSessions.id, open)).run();
     }
     saveState(tx, view.id, out.state);
-    logEvent(tx, view.id, { kind: "member" }, "skip", [what, ...out.reasons].join("\n"), view.state, out.state);
-    return "ok";
+    const eventId = logEvent(tx, view.id, { kind: "member" }, "skip", [what, ...out.reasons].join("\n"), view.state, out.state);
+    return { status: "ok", eventId };
   });
-  if (done === "open") return { ok: false, error: "Finish or discard your open workout first." };
-  return done === "ok" ? { ok: true } : { ok: false, error: "There's no session to skip." };
+  if (done.status === "open") return { ok: false, error: "Finish or discard your open workout first." };
+  if (done.status !== "ok") return { ok: false, error: "There's no session to skip." };
+  return { ok: true, skippedTitle, nextTitle, undoEventId: done.eventId };
+}
+
+/** Move past the next session without doing it. Recorded. */
+export function skipEnrolmentSession(clientId: number): Result {
+  const res = skipEnrolmentSessionWithUndo(clientId);
+  return res.ok ? { ok: true } : res;
+}
+
+/**
+ * Undo the most recent skip on the member's active program, restoring the exact
+ * engine state saved before the skip and removing the skip event from history.
+ */
+export function undoSkipEnrolmentSession(clientId: number, expectedEventId?: number): UndoSkipResult {
+  const view = liveEnrolment(clientId);
+  if (!view || view.status !== "active") return { ok: false, error: "Nothing to undo." };
+  const outcome = db.transaction((tx): { status: "ok"; restored: EngineState } | { status: "none" | "open" } => {
+    if (!unchanged(tx, view)) return { status: "none" };
+    const latest = tx
+      .select()
+      .from(programEnrolmentEvents)
+      .where(eq(programEnrolmentEvents.enrolmentId, view.id))
+      .orderBy(desc(programEnrolmentEvents.id))
+      .limit(1)
+      .get();
+    if (!latest || latest.kind !== "skip" || !latest.beforeJson) return { status: "none" };
+    if (expectedEventId !== undefined && latest.id !== expectedEventId) return { status: "none" };
+    const parsed = parseJson<Partial<EngineState> | null>(latest.beforeJson, null);
+    if (!parsed || typeof parsed.week !== "number" || typeof parsed.day !== "number") return { status: "none" };
+    const open = tx
+      .select({ id: workoutSessions.id })
+      .from(workoutSessions)
+      .where(and(eq(workoutSessions.clientId, clientId), eq(workoutSessions.enrolmentId, view.id), isNull(workoutSessions.finishedAt)))
+      .all()
+      .map((r) => r.id);
+    if (open.length) {
+      const ticked = tx
+        .select({ id: workoutSetLogs.id })
+        .from(workoutSetLogs)
+        .innerJoin(workoutSessionExercises, eq(workoutSetLogs.sessionExerciseId, workoutSessionExercises.id))
+        .where(and(inArray(workoutSessionExercises.sessionId, open), eq(workoutSetLogs.done, true)))
+        .get();
+      if (ticked) return { status: "open" };
+      tx.delete(workoutSessions).where(inArray(workoutSessions.id, open)).run();
+    }
+    const restored: EngineState = {
+      ...emptyState(),
+      ...parsed,
+      finished: Boolean(parsed.finished),
+    };
+    saveState(tx, view.id, restored);
+    tx.delete(programEnrolmentEvents).where(eq(programEnrolmentEvents.id, latest.id)).run();
+    return { status: "ok", restored };
+  });
+  if (outcome.status === "open") return { ok: false, error: "Finish or discard your open workout first." };
+  if (outcome.status !== "ok") return { ok: false, error: "Nothing to undo." };
+  const d = dayAt(view.template, outcome.restored.week, outcome.restored.day);
+  return { ok: true, restoredTitle: d ? dayTitle(d.name, view.template, outcome.restored) : "Session" };
 }
 
 /** End the live program. Its sessions and change log are kept. */

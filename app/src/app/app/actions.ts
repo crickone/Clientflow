@@ -39,7 +39,8 @@ import { setEventRsvp } from "@/lib/gaa/store";
 import { listExercises } from "@/lib/exerciseLibrary";
 import { searchExercises } from "@/lib/workoutGroupsModel";
 import { setTrainingPlan } from "@/lib/trainingOverview";
-import { PROGRAM_LIMITS } from "@/lib/workoutModel";
+import { setClientWorkoutStartPosition } from "@/lib/coaching/assignments";
+import { dayLabel, PROGRAM_LIMITS } from "@/lib/workoutModel";
 import { addMealItems, deleteMeal, getMeal, getMealName, logMeal, logPlannedMeal, removeMealItem, setMealServings, splitMealItem, updateMeal, updateMealItem } from "@/lib/meals";
 import { cleanItemEdit, loggedAtFor } from "@/lib/mealsModel";
 import { dateKey } from "@/lib/trainingProgress";
@@ -269,6 +270,60 @@ export async function startWorkoutAction(programId: number, dayPosition: number)
   const r = startSession(clientId, program, d.data);
   revalidatePath("/app/workouts");
   return r;
+}
+
+export type CoachPlanSkipResult =
+  | { ok: true; skippedTitle: string; nextTitle: string; previousDayPosition: number; nextDayPosition: number }
+  | { ok: false; error: string };
+
+/**
+ * 1-tap skip on a coach-assigned workout plan: advances the member's active
+ * day pointer to the next day in the rotation and returns the previous
+ * position so an instant Undo toast can restore it cleanly.
+ */
+export async function skipCoachPlanSessionAction(programId: number, currentDayPosition: number): Promise<CoachPlanSkipResult> {
+  const { clientId } = requireClient();
+  const p = idSchema.safeParse(programId);
+  const d = z.number().int().min(0).max(PROGRAM_LIMITS.maxDays - 1).safeParse(currentDayPosition);
+  if (!p.success || !d.success) return { ok: false, error: "That day isn't in your program." };
+  const program = assignedWorkoutProgramDetail(clientId, p.data);
+  if (!program) return { ok: false, error: "That program isn't assigned to you." };
+  const total = program.days.length;
+  if (total <= 1) return { ok: false, error: "This plan only has one workout day." };
+  const cur = d.data % total;
+  const next = (cur + 1) % total;
+  const moved = setClientWorkoutStartPosition(clientId, p.data, { dayPosition: next });
+  if (!moved.ok) return moved;
+  revalidatePath("/app");
+  revalidatePath("/app/workouts");
+  return {
+    ok: true,
+    skippedTitle: dayLabel(program.days, cur),
+    nextTitle: dayLabel(program.days, next),
+    previousDayPosition: cur,
+    nextDayPosition: next,
+  };
+}
+
+/**
+ * Jump directly to a specific day on a coach-assigned workout plan (used for
+ * instant Undo after skipping and for 1-tap Swap Day inside This Week).
+ */
+export async function setCoachPlanDayAction(
+  programId: number,
+  dayPosition: number,
+): Promise<{ ok: true; dayName: string } | { ok: false; error: string }> {
+  const { clientId } = requireClient();
+  const p = idSchema.safeParse(programId);
+  const d = z.number().int().min(0).max(PROGRAM_LIMITS.maxDays - 1).safeParse(dayPosition);
+  if (!p.success || !d.success) return { ok: false, error: "That day isn't in your program." };
+  const program = assignedWorkoutProgramDetail(clientId, p.data);
+  if (!program || d.data >= program.days.length) return { ok: false, error: "That day isn't in your program." };
+  const moved = setClientWorkoutStartPosition(clientId, p.data, { dayPosition: d.data });
+  if (!moved.ok) return moved;
+  revalidatePath("/app");
+  revalidatePath("/app/workouts");
+  return { ok: true, dayName: dayLabel(program.days, d.data) };
 }
 
 export async function saveWorkoutAction(sessionId: number, exercises: unknown): Promise<{ ok: boolean }> {

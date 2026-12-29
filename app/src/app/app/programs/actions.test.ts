@@ -160,6 +160,40 @@ const requireLocal = createRequire(import.meta.url);
     assert.ok(en.liveEnrolment(c), "still running");
   });
 
+  test("1-tap skip returns undo metadata and undo restores exact state and removes the skip event", async () => {
+    const c = newMember();
+    currentClientId = c;
+    assert.deepEqual(await actions.startProgramAction(startInput("smolov-base")), { ok: true });
+    const before = en.liveEnrolment(c)!;
+    const beforeCounts = en.enrolmentCounts(before.id);
+    const skipped = await actions.skipProgramSessionAction();
+    assert.equal(skipped.ok, true, `skip ok: ${JSON.stringify(skipped)}`);
+    if (!skipped.ok) throw new Error("expected ok");
+    assert.ok(skipped.undoEventId > 0, "returns undo event id");
+    assert.ok(skipped.skippedTitle.length > 0, "returns skipped title");
+    const afterSkip = en.liveEnrolment(c)!;
+    assert.notEqual(
+      `${afterSkip.state.week}:${afterSkip.state.day}`,
+      `${before.state.week}:${before.state.day}`,
+      "program moved to next session",
+    );
+    assert.equal(en.enrolmentCounts(before.id).skipped, beforeCounts.skipped + 1, "skip counted");
+
+    // Wrong event id is refused cleanly
+    assert.deepEqual(await actions.undoSkipProgramSessionAction(skipped.undoEventId + 999), { ok: false, error: "Nothing to undo." });
+
+    // Correct undo restores exact week/day and removes skip event
+    const undone = await actions.undoSkipProgramSessionAction(skipped.undoEventId);
+    assert.equal(undone.ok, true, `undo ok: ${JSON.stringify(undone)}`);
+    const afterUndo = en.liveEnrolment(c)!;
+    assert.equal(afterUndo.state.week, before.state.week, "week restored");
+    assert.equal(afterUndo.state.day, before.state.day, "day restored");
+    assert.equal(en.enrolmentCounts(before.id).skipped, beforeCounts.skipped, "skip event deleted cleanly");
+
+    // Second undo is cleanly refused
+    assert.deepEqual(await actions.undoSkipProgramSessionAction(skipped.undoEventId), { ok: false, error: "Nothing to undo." });
+  });
+
   try {
     await runWithTenant(tid, async () => {
       for (const [name, fn] of cases) {

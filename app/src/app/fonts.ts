@@ -19,4 +19,13 @@ export const mono = localFont({
   variable: "--font-mono",
 });
 
+/** Geometric display face scoped exclusively to the `/app` member shell. */
+export const memberDisplay = localFont({
+  src: "./fonts/ClashDisplay-Variable.ttf",
+  weight: "500 700",
+  display: "swap",
+  variable: "--font-member-display",
+});
+
 export const CHROME_FONT_VARS = `${geist.variable} ${mono.variable}`;
+export const MEMBER_FONT_VARS = memberDisplay.variable;

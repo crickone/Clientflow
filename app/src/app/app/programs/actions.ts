@@ -14,8 +14,11 @@ import {
   memberSetMax,
   restartFromTest,
   setEnrolmentDays,
-  skipEnrolmentSession,
+  skipEnrolmentSessionWithUndo,
   startEnrolmentSession,
+  undoSkipEnrolmentSession,
+  type SkipWithUndoResult,
+  type UndoSkipResult,
 } from "@/lib/programs/enrolments";
 import type { StartResult } from "@/lib/workoutLog";
 import { programByKey } from "@/lib/programs/library";
@@ -69,10 +72,20 @@ export async function startProgramSessionAction(): Promise<StartResult> {
   return r;
 }
 
-export async function skipProgramSessionAction(): Promise<Result> {
+export async function skipProgramSessionAction(): Promise<SkipWithUndoResult> {
   const c = member();
   if (!c) return OFF;
-  const r = skipEnrolmentSession(c.clientId);
+  const r = skipEnrolmentSessionWithUndo(c.clientId);
+  refresh();
+  return r;
+}
+
+export async function undoSkipProgramSessionAction(eventId?: number): Promise<UndoSkipResult> {
+  const c = member();
+  if (!c) return OFF;
+  const parsedId = eventId === undefined ? undefined : z.number().int().positive().safeParse(eventId);
+  if (parsedId && !parsedId.success) return { ok: false, error: "Nothing to undo." };
+  const r = undoSkipEnrolmentSession(c.clientId, parsedId ? parsedId.data : undefined);
   refresh();
   return r;
 }

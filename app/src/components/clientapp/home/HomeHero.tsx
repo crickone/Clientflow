@@ -1,115 +1,251 @@
-// app/src/components/clientapp/home/HomeHero.tsx
+"use client";
+
 /**
- * The card Home leads with: today's session. A running program shows its ring
- * (sessions done of the round), the day and its sets; every other state is
- * the same card without the ring. Its accent button is the only filled
- * control on the screen. Plain markup (the start buttons are the client
- * parts), styled by .pk-hcard* and .pk-hring*.
+ * Full-bleed Ladder-inspired Hero Session Card on Home (`/app`).
+ * Renders the member's real facility photo (when available) under a deep dark vignette,
+ * inline 1-tap Skip with Undo on the top right, bold uppercase Clash Display title,
+ * top working-set telemetry pills, primary Start Workout CTA, and 1-tap This Week button.
  */
 import Link from "next/link";
+import { ArrowRightLeft, Play, Sparkles } from "lucide-react";
 
 import type { WeightUnit } from "@/lib/programs/types";
 import { StartProgramSessionButton } from "@/components/clientapp/StartProgramSessionButton";
 import { StartWorkoutButton } from "@/components/clientapp/StartWorkoutButton";
-import { heroSets, type Hero, type Ring } from "./homeModel";
+import { QuickSkipButton, type SkipTarget } from "@/components/clientapp/QuickSkipButton";
+import { heroSets, type Hero } from "./homeModel";
 
-const BTN = "pk-hcard-btn";
-const R = 36;
-const CIRC = 2 * Math.PI * R;
-
-/** The ring: a track, the accent arc for how far through the round, the count in the middle. */
-function ProgramRing({ ring }: { ring: Ring }) {
-  const label = ring.total !== null ? `${ring.done} of ${ring.total} sessions done` : `${ring.done} sessions done`;
+function HeroFrame({
+  eyebrow,
+  badge,
+  title,
+  subtitle,
+  coverPhoto,
+  skipTarget,
+  compact,
+  children,
+}: {
+  eyebrow: string;
+  badge?: string | null;
+  title: string;
+  subtitle?: string;
+  coverPhoto?: string | null;
+  skipTarget?: SkipTarget | null;
+  compact?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <svg className="pk-hring" width="86" height="86" viewBox="0 0 86 86" role="img" aria-label={label}>
-      <circle className="pk-hring-track" cx="43" cy="43" r={R} />
-      {ring.pct > 0 && <circle className="pk-hring-fill" cx="43" cy="43" r={R} strokeDasharray={`${(ring.pct * CIRC).toFixed(1)} ${CIRC.toFixed(1)}`} transform="rotate(-90 43 43)" />}
-      <text className="pk-hring-num" x="43" y="42" textAnchor="middle">
-        {ring.done}
-      </text>
-      <text className="pk-hring-cap" x="43" y="55" textAnchor="middle">
-        {ring.caption}
-      </text>
-    </svg>
-  );
-}
+    <section
+      className={`la-hero ${compact ? "la-hero--compact" : ""}`}
+      aria-label="Your next session"
+    >
+      {coverPhoto && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={coverPhoto} alt="" className="la-hero-photo" />
+      )}
+      <div className="la-hero-scrim" aria-hidden />
 
-function Shell({ eyebrow, title, line, ring, sets, children }: { eyebrow: string; title: string; line?: string; ring?: Ring; sets?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section className="pk-hcard" aria-label="Your next session">
-      <div className={`pk-hcard-top${ring ? "" : " pk-hcard-top--plain"}`}>
-        {ring && <ProgramRing ring={ring} />}
-        <div className="pk-hcard-main">
-          <div className="pk-hcard-eyebrow">{eyebrow}</div>
-          <h2 className="pk-hcard-title">{title}</h2>
-          {line && <p className="pk-hcard-line">{line}</p>}
-          {sets}
+      <div className="la-hero-top">
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <span className="la-hero-badge">{eyebrow}</span>
+          {badge && (
+            <span className="la-hero-badge la-hero-badge--accent">
+              <Sparkles size={11} strokeWidth={2} />
+              {badge}
+            </span>
+          )}
         </div>
+        {skipTarget && <QuickSkipButton target={skipTarget} variant="hero" label="Skip" />}
       </div>
-      {children}
+
+      <div className="la-hero-bottom">
+        <div>
+          <h2 className="la-hero-title">{title}</h2>
+          {subtitle && (
+            <p style={{ margin: "6px 0 0", fontSize: 13, lineHeight: 1.45, color: "rgba(255, 255, 255, 0.72)" }}>
+              {subtitle}
+            </p>
+          )}
+        </div>
+        {children}
+      </div>
     </section>
   );
 }
 
-export function HomeHero({ hero, unit, openDetail, blockLine }: { hero: Hero; unit: WeightUnit; openDetail?: string; blockLine?: string }) {
+export function HomeHero({
+  hero,
+  unit,
+  openDetail,
+  blockLine,
+  coverPhoto = null,
+  programName,
+  onOpenWeek,
+  canSkipCoachPlan = false,
+}: {
+  hero: Hero;
+  unit: WeightUnit;
+  openDetail?: string;
+  blockLine?: string;
+  coverPhoto?: string | null;
+  programName?: string | null;
+  onOpenWeek?: () => void;
+  canSkipCoachPlan?: boolean;
+}) {
   switch (hero.kind) {
     case "program": {
       const sets = heroSets(hero.chips, unit);
+      const isContinue = hero.action === "continue";
       return (
-        <Shell
+        <HeroFrame
           eyebrow={hero.eyebrow}
+          badge={isContinue ? "In Progress" : hero.ring.total ? `${hero.ring.done}/${hero.ring.total}` : null}
           title={hero.title}
-          ring={hero.ring}
-          sets={
-            sets.length > 0 ? (
-              <ul className="pk-hsets" aria-label="Main sets">
-                {sets.map((s) => (
-                  <li key={s.label} className="pk-hset" data-top={s.top ? "true" : undefined}>
-                    <span>{s.label}</span>
-                    <span className="pk-hset-value">{s.value}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : undefined
-          }
+          subtitle={programName ?? undefined}
+          coverPhoto={coverPhoto}
+          skipTarget={isContinue ? null : { kind: "program" }}
         >
-          <StartProgramSessionButton label={hero.action === "continue" ? "Continue session" : "Start session"} tall className={BTN} />
-        </Shell>
+          {sets.length > 0 && (
+            <div className="la-hero-sets" aria-label="Main sets">
+              {sets.map((s) => (
+                <span key={s.label} className={`la-hero-set-pill ${s.top ? "is-top" : ""}`}>
+                  <span style={{ opacity: 0.7 }}>{s.label}</span>
+                  <span>{s.value}</span>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="la-hero-actions">
+            <StartProgramSessionButton
+              label={isContinue ? "Continue workout" : "Start workout"}
+              tall
+              className="la-hero-cta la-press"
+            />
+            {onOpenWeek && (
+              <button
+                type="button"
+                onClick={onOpenWeek}
+                className="la-hero-swap-btn la-press"
+                aria-label="View this week schedule"
+              >
+                <ArrowRightLeft size={15} strokeWidth={1.75} />
+                <span>Week</span>
+              </button>
+            )}
+          </div>
+        </HeroFrame>
       );
     }
+
     case "block_done":
       return (
-        <Shell eyebrow="Your program" title={hero.title} line={blockLine}>
-          <Link href="/app/programs/mine" className={BTN}>
-            See your program
-          </Link>
-        </Shell>
+        <HeroFrame
+          eyebrow="Program Complete"
+          badge="Finished"
+          title={hero.title}
+          subtitle={blockLine}
+          coverPhoto={coverPhoto}
+          compact
+        >
+          <div className="la-hero-actions">
+            <Link
+              href="/app/programs/mine"
+              className="btn btn--primary la-hero-cta la-press"
+              style={{ textDecoration: "none", justifyContent: "center" }}
+            >
+              See your program
+            </Link>
+          </div>
+        </HeroFrame>
       );
+
     case "plan":
       return (
-        <Shell eyebrow="Next up" title={hero.title}>
-          <StartWorkoutButton programId={hero.programId} dayPosition={hero.dayPosition} label="Start workout" tall className={BTN} />
-        </Shell>
+        <HeroFrame
+          eyebrow="Next Workout"
+          badge="Priority"
+          title={hero.title}
+          subtitle={programName ?? undefined}
+          coverPhoto={coverPhoto}
+          skipTarget={
+            canSkipCoachPlan
+              ? { kind: "coach", programId: hero.programId, dayPosition: hero.dayPosition }
+              : null
+          }
+        >
+          <div className="la-hero-actions">
+            <StartWorkoutButton
+              programId={hero.programId}
+              dayPosition={hero.dayPosition}
+              label="Start workout"
+              tall
+              className="la-hero-cta la-press"
+            />
+            {onOpenWeek && (
+              <button
+                type="button"
+                onClick={onOpenWeek}
+                className="la-hero-swap-btn la-press"
+                aria-label="View this week schedule"
+              >
+                <ArrowRightLeft size={15} strokeWidth={1.75} />
+                <span>Week</span>
+              </button>
+            )}
+          </div>
+        </HeroFrame>
       );
+
     case "open":
       return (
-        <Shell eyebrow="In progress" title={`Continue ${hero.title}`} line={openDetail}>
-          <Link href={`/app/workouts/log/${hero.sessionId}`} className={BTN}>
-            Continue workout
-          </Link>
-        </Shell>
+        <HeroFrame
+          eyebrow="In Progress"
+          badge="Resume"
+          title={hero.title}
+          subtitle={openDetail}
+          coverPhoto={coverPhoto}
+          compact
+        >
+          <div className="la-hero-actions">
+            <Link
+              href={`/app/workouts/log/${hero.sessionId}`}
+              className="btn btn--primary la-hero-cta la-press"
+              style={{ textDecoration: "none", justifyContent: "center", gap: 7 }}
+            >
+              <Play size={15} strokeWidth={2} />
+              <span>Continue workout</span>
+            </Link>
+          </div>
+        </HeroFrame>
       );
+
     case "empty":
       return (
-        <Shell eyebrow="Today" title="Start training" line={hero.programsVisible ? "Pick a program and the app plans each session for you." : "Log what you lift and the app keeps your history."}>
-          {hero.programsVisible ? (
-            <Link href="/app/programs" className={BTN}>
-              Choose a program
-            </Link>
-          ) : (
-            <StartWorkoutButton label="Log a workout" tall className={BTN} />
-          )}
-        </Shell>
+        <HeroFrame
+          eyebrow="Ready to Train"
+          title="Start training"
+          subtitle={
+            hero.programsVisible
+              ? "Pick a program and the app plans every session for you."
+              : "Log what you lift and build your strength history."
+          }
+          coverPhoto={coverPhoto}
+          compact
+        >
+          <div className="la-hero-actions">
+            {hero.programsVisible ? (
+              <Link
+                href="/app/programs"
+                className="btn btn--primary la-hero-cta la-press"
+                style={{ textDecoration: "none", justifyContent: "center" }}
+              >
+                Choose a program
+              </Link>
+            ) : (
+              <StartWorkoutButton label="Log a workout" tall className="la-hero-cta la-press" />
+            )}
+          </div>
+        </HeroFrame>
       );
   }
 }

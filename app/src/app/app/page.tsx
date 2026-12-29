@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { and, eq } from "drizzle-orm";
-import { ChevronRight, Clock, MapPin, Shield, Sparkles } from "lucide-react";
+import { Calendar, ChevronRight, Clock, MapPin, Shield, Sparkles } from "lucide-react";
 
 import { memberCheckin } from "@/lib/checkins";
 import { GaaRsvpButtons } from "@/components/clientapp/GaaRsvpButtons";
@@ -13,21 +13,20 @@ import { DayOneWelcomeCard } from "@/components/clientapp/home/DayOneWelcomeCard
 import { UsualWeekCard } from "@/components/clientapp/UsualWeekCard";
 import { monthlyRecapTeaser } from "@/lib/clientapp/monthlyRecap";
 import { usualWeekSuggestions } from "@/lib/clientapp/usualWeek";
+import { getClientAppHeroCovers } from "@/lib/clientapp/heroCover";
 import { businessContact } from "@/lib/agreements";
 import { isModuleOn } from "@/lib/features";
 import { getFeatureFlagsForTenant, getSchedulingModeForTenant } from "@/lib/settings";
-import { assignedNutritionPlans, assignedWorkoutPrograms, clientDashboard } from "@/lib/clientApp";
+import { assignedNutritionPlans, assignedWorkoutPrograms, clientDashboard, memberBookingStanding } from "@/lib/clientApp";
 import { memberHabits } from "@/lib/habits";
-import { WEEKDAYS } from "@/lib/memberChoicesModel";
 
 import { requireClientPage } from "@/lib/clientAuth";
-import { QuietRow } from "@/components/clientapp/programs/kit";
-import { HomeButtons } from "@/components/clientapp/home/HomeButtons";
-import { HomeHero } from "@/components/clientapp/home/HomeHero";
+import { HomeExperience } from "@/components/clientapp/home/HomeExperience";
 import { HomeStrength } from "@/components/clientapp/home/HomeStrength";
-import { HomeTiles } from "@/components/clientapp/home/HomeTiles";
 import { ReadinessRingCard } from "@/components/clientapp/ReadinessRingCard";
-import { clockLabel, dublinHour, featureButtons, greeting, heroChips, homeTiles, pickHero, roundTotal, strengthTrend } from "@/components/clientapp/home/homeModel";
+import { clockLabel, dublinHour, greeting, heroChips, pickHero, roundTotal, strengthTrend } from "@/components/clientapp/home/homeModel";
+import { buildSmartPills, type VenueMode } from "@/components/clientapp/home/smartPillsModel";
+import type { ThisWeekScheduleProps } from "@/components/clientapp/ThisWeekSheet";
 import { connectionsFor, recentDays } from "@/lib/wearables/store";
 import { PROVIDER_NAME } from "@/lib/wearables/model";
 import { buildReadinessSnapshot } from "@/lib/wearables/readiness";
@@ -37,15 +36,13 @@ import { sessionCount, weekLabel } from "@/lib/programs/planner";
 import { kgToUnit } from "@/lib/programs/units";
 import { dayLabel } from "@/components/clientapp/ui";
 import { todayIso } from "@/lib/timetable";
-import { mealsForDay } from "@/lib/meals";
-import { dayTotals } from "@/lib/mealsModel";
 import { trainingOverview } from "@/lib/trainingOverview";
 import { dateKey } from "@/lib/trainingProgress";
 import { openSession } from "@/lib/workoutLog";
 
 export const dynamic = "force-dynamic";
 
-/** Home: Day 1 welcome, usual-week 1-tap rebook, today's session, monthly recap teaser, four quick buttons and your strength. */
+/** Home: Smart Functional Strip, open Mon to Sun week strip, full-bleed Hero Card with 1-tap Skip, and focused secondary highlights. */
 export default async function ClientHome(props: {
   searchParams?: Promise<{ welcome?: string }>;
 }) {
@@ -53,19 +50,26 @@ export default async function ClientHome(props: {
   const { clientId, client, tenantId } = requireClientPage();
   const programsVisible = memberSeesPrograms({ tenantId, client, clientId });
   const d = clientDashboard(clientId);
+  const standing = memberBookingStanding(clientId);
   const t = trainingOverview(clientId);
   const today = dateKey(Date.now());
-  const mealsToday = dayTotals(mealsForDay(clientId, today));
   const checkin = memberCheckin(clientId);
   const habits = memberHabits(clientId);
+  const covers = getClientAppHeroCovers(tenantId);
+
+  const cFlags = getFeatureFlagsForTenant(tenantId);
+  const schedulingMode = getSchedulingModeForTenant(tenantId);
+  const showClasses = isModuleOn(cFlags, "timetable") && schedulingMode === "timetable";
+  const showFixtures = isModuleOn(cFlags, "gaa");
+  const showWorkouts = isModuleOn(cFlags, "workout");
+  const hasProgressTab = !showFixtures && !showClasses;
 
   // A running DIY program leads; otherwise the coach's plan does (the same rule as Workouts).
-  const view = programsVisible ? liveEnrolment(clientId) : null;
+  const view = programsVisible && showWorkouts ? liveEnrolment(clientId) : null;
   const diy = view && view.status === "active" ? view : null;
-  const weekDays = diy ? programWeek(diy) : t.plan?.days ?? null;
+  const weekDays = showWorkouts ? (diy ? programWeek(diy) : t.plan?.days ?? null) : null;
   const planned = weekDays ? weekDays.filter((x) => x.status !== "rest").length : 0;
   const done = weekDays ? weekDays.filter((x) => x.status === "done").length : 0;
-  // Only one workout can be open at a time. The program's own open session is the hero's Continue; any other open workout is the hero instead.
   const open = diy ? openSession(clientId) : null;
   const openIsProgram = !!diy && !!open && open.enrolmentId === diy.id;
   const next = d.nextClass;
@@ -73,34 +77,38 @@ export default async function ClientHome(props: {
   const unit = diy?.unit ?? "kg";
   const plan = diy ? planFor(diy) : null;
   const now = Date.now();
-  const hero = pickHero({
-    open: t.open && !openIsProgram ? { id: t.open.id, dayName: t.open.dayName } : null,
-    program: diy
-      ? {
-          plan: plan
-            ? {
-                dayName: plan.dayName,
-                weekLabel: weekLabel(diy.template, diy.state),
-                chips: heroChips(plan.exercises, (kg) => String(kgToUnit(kg, unit))),
-                today: !!weekDays?.some((x) => x.status === "today" && x.title !== null),
-              }
-            : null,
-          inProgress: openIsProgram,
-          sessionsDone: enrolmentCounts(diy.id).done,
-          roundTotal: roundTotal({ sessions: sessionCount(diy.template), lengthWeeks: diy.template.lengthWeeks, weeks: diy.template.weeks.length }),
-        }
-      : null,
-    next: !diy && t.next ? { programId: t.next.programId, dayPosition: t.next.dayPosition, dayName: t.next.dayName } : null,
-    programsVisible,
-    paused: view?.status === "paused",
-  });
-  const nextWhen = next ? `${next.date === todayIso() ? "Today" : dayLabel(next.date, { weekday: "short" })} ${clockLabel(next.startTime)}` : null;
-  const tiles = homeTiles({ week: { done, planned }, streak: t.streak });
+  const hero = showWorkouts
+    ? pickHero({
+        open: t.open && !openIsProgram ? { id: t.open.id, dayName: t.open.dayName } : null,
+        program: diy
+          ? {
+              plan: plan
+                ? {
+                    dayName: plan.dayName,
+                    weekLabel: weekLabel(diy.template, diy.state),
+                    chips: heroChips(plan.exercises, (kg) => String(kgToUnit(kg, unit))),
+                    today: !!weekDays?.some((x) => x.status === "today" && x.title !== null),
+                  }
+                : null,
+              inProgress: openIsProgram,
+              sessionsDone: enrolmentCounts(diy.id).done,
+              roundTotal: roundTotal({
+                sessions: sessionCount(diy.template),
+                lengthWeeks: diy.template.lengthWeeks,
+                weeks: diy.template.weeks.length,
+              }),
+            }
+          : null,
+        next: !diy && t.next ? { programId: t.next.programId, dayPosition: t.next.dayPosition, dayName: t.next.dayName } : null,
+        programsVisible,
+        paused: view?.status === "paused",
+      })
+    : null;
+
+  const nextWhen = next
+    ? `${next.date === todayIso() ? "Today" : dayLabel(next.date, { weekday: "short" })} ${clockLabel(next.startTime)}`
+    : null;
   const todayDate = todayIso();
-  const cFlags = getFeatureFlagsForTenant(tenantId);
-  const schedulingMode = getSchedulingModeForTenant(tenantId);
-  const showClasses = isModuleOn(cFlags, "timetable") && schedulingMode === "timetable";
-  const showFixtures = isModuleOn(cFlags, "gaa");
 
   const gaaEvents = showFixtures
     ? listClientGaaEvents(clientId, { limit: 40, includeClubFallback: true, includeCompleted: true })
@@ -114,30 +122,13 @@ export default async function ClientHome(props: {
     [...gaaEvents].reverse().find((e) => e.publishedTeamSheetId != null) ??
     gaaEvents[gaaEvents.length - 1] ??
     null;
-  const featuredTeamSheet =
-    gaaPublishedSheets.find((s) => s.eventId !== nextFixture?.id) ?? null;
+  const featuredTeamSheet = gaaPublishedSheets.find((s) => s.eventId !== nextFixture?.id) ?? null;
 
-  const buttons = featureButtons({
-    proteinToday: mealsToday.protein,
-    nextClass: next && nextWhen ? { name: next.name, when: nextWhen } : null,
-    showClasses,
-    fixtures: showFixtures
-      ? { upcomingCount: upcomingGaaEvents.length, teamSheetCount: gaaPublishedSheets.length }
-      : null,
-    checkin: checkin
-      ? {
-          due: checkin.due,
-          daysLate: checkin.daysLate,
-          dueSince: WEEKDAYS[checkin.weekday - 1],
-          next: new Date(`${checkin.next}T12:00:00Z`).toLocaleDateString("en-IE", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }),
-        }
-      : null,
-    habits: habits ? { done: habits.tickedToday.size, total: habits.habits.length } : null,
-  });
   const trend = strengthTrend(t.strength, t.lifts.filter((l) => l.sessions > 1).length);
   const devices = connectionsFor(tenantId, clientId);
   const readiness = devices.length > 0 ? buildReadinessSnapshot(recentDays(tenantId, clientId, 7)) : null;
   const deviceLabel = devices.length === 1 ? PROVIDER_NAME[devices[0].provider] : devices.length > 1 ? "Wearables" : undefined;
+
   const activePkgs = db
     .select()
     .from(packages)
@@ -159,8 +150,7 @@ export default async function ClientHome(props: {
     schedulingMode,
   });
 
-  // Magic Moment #1: Day 1 Welcome Card (explicit ?welcome=1 right after password setup,
-  // or first-time member with zero sessions/bookings yet).
+  // Magic Moment #1: Day 1 Welcome Card
   const justActivated = searchParams.welcome === "1";
   const isFreshMember =
     justActivated || (d.totalAttended === 0 && t.totalWorkouts === 0 && d.upcomingCount === 0);
@@ -219,25 +209,176 @@ export default async function ClientHome(props: {
     welcomeCard = { readyItems: readyItems.slice(0, 3), primaryAction, secondaryAction };
   }
 
-  // Magic Moment #3: One-tap "Same as last week" rebooking (timetable tenants only).
+  // Magic Moment #3: One-tap "Same as last week" rebooking (timetable tenants only)
   const usual = showClasses ? usualWeekSuggestions(clientId, now) : { slots: [], creditsLeft: null, hasLastWeekMatch: false };
 
-  // Magic Moment #5: Monthly "Wrapped" recap teaser (when member has real activity).
+  // Magic Moment #5: Monthly "Wrapped" recap teaser
   const recapTeaser = monthlyRecapTeaser(clientId, now);
 
-  const dateLine = new Date(now).toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Dublin" });
+  // Build "This Week" interactive sheet payload for DIY program OR coach plan
+  const coachProgramMeta = !diy && t.next ? t.programs.find((p) => p.id === t.next!.programId) ?? null : null;
+  const canSkipCoachPlan = Boolean(coachProgramMeta && coachProgramMeta.dayNames.length > 1);
+  const weekSchedule: ThisWeekScheduleProps | null =
+    showWorkouts && weekDays && weekDays.length > 0
+      ? diy
+        ? {
+            programTitle: diy.template.name,
+            days: weekDays,
+            todayKey: today,
+            scheduleKind: "program",
+            weekdays: diy.weekdays,
+            skipTarget: plan && !openIsProgram ? { kind: "program" } : null,
+            coachPlan: null,
+          }
+        : t.plan && t.next
+          ? {
+              programTitle: t.plan.programTitle,
+              days: weekDays,
+              todayKey: today,
+              scheduleKind: "coach",
+              weekdays: t.plan.weekdays,
+              skipTarget: canSkipCoachPlan
+                ? { kind: "coach", programId: t.next.programId, dayPosition: t.next.dayPosition }
+                : null,
+              coachPlan: coachProgramMeta
+                ? {
+                    programId: t.next.programId,
+                    currentDayPosition: t.next.dayPosition,
+                    allDayNames: coachProgramMeta.dayNames,
+                  }
+                : null,
+            }
+          : null
+      : null;
+
+  const venueMode: VenueMode = showFixtures ? "gaa" : !showWorkouts ? "clinic" : "gym";
+  const clinicCredits =
+    standing.creditsLeft !== null
+      ? standing.creditsLeft
+      : activePkgs.length > 0
+        ? activePkgs.reduce((sum, p) => sum + p.remainingSessions, 0)
+        : null;
+
+  const smartPills = buildSmartPills({
+    venueMode,
+    hasWeekSchedule: weekSchedule !== null,
+    hasProgressTab,
+    habits: habits ? { done: habits.tickedToday.size, total: habits.habits.length } : null,
+    checkin: checkin ? { due: checkin.due, daysLate: checkin.daysLate } : null,
+    creditsLeft: clinicCredits,
+    canFreestyle: showWorkouts && !t.open && !openIsProgram,
+    usualRebookCount: usual.slots.length,
+    gaaTeamSheetsCount: gaaPublishedSheets.length,
+  });
+
+  const programName = diy ? diy.template.name : t.next ? t.next.programTitle : null;
+  const dateLine = new Date(now).toLocaleDateString("en-IE", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "Europe/Dublin",
+  });
 
   return (
-    <div style={{ display: "grid", gap: 18 }}>
-      <header className="pk-greet">
-        <div className="pk-greet-date">{dateLine}</div>
-        <h1 className="pk-greet-title">{greeting(dublinHour(now), client.firstName)}</h1>
-      </header>
+    <div style={{ display: "grid", gap: 14 }}>
+      <HomeExperience
+        pills={smartPills}
+        weekDays={weekDays}
+        todayKey={today}
+        hero={hero}
+        unit={unit}
+        openDetail={t.open ? `${t.open.done} of ${t.open.total} sets done` : undefined}
+        blockLine={
+          diy?.assignedBy
+            ? "Block finished. Your coach will set what comes next."
+            : "Program done. Enter your new max to run it again."
+        }
+        coverPhoto={covers.homeHero}
+        programName={programName}
+        weekSchedule={weekSchedule}
+        weekDone={done}
+        weekPlanned={planned}
+        streak={t.streak}
+        canSkipCoachPlan={canSkipCoachPlan}
+      />
+
+      {/* Clinic hero when workouts module is off (e.g. Optimal Health recovery clinic) */}
+      {!showWorkouts && (
+        <section className="la-hero la-hero--compact" aria-label="Your clinic overview">
+          {covers.homeHero && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={covers.homeHero} alt="" className="la-hero-photo" />
+          )}
+          <div className="la-hero-scrim" aria-hidden />
+          <div className="la-hero-top">
+            <span className="la-hero-badge">{dateLine}</span>
+            {clinicCredits !== null && (
+              <span className="la-hero-badge la-hero-badge--accent">
+                {clinicCredits} {clinicCredits === 1 ? "credit" : "credits"}
+              </span>
+            )}
+          </div>
+          <div className="la-hero-bottom">
+            <div>
+              <h1 className="la-hero-title">{greeting(dublinHour(now), client.firstName)}</h1>
+              <p style={{ margin: "6px 0 0", fontSize: 13, lineHeight: 1.45, color: "rgba(255, 255, 255, 0.74)" }}>
+                {standing.creditSummary ?? "Manage your sessions, receipts, and recovery progress."}
+              </p>
+            </div>
+            <div className="la-hero-actions">
+              <Link
+                href={showClasses ? "/app/timetable" : "/app/membership"}
+                className="btn btn--primary la-hero-cta la-press"
+                style={{ textDecoration: "none", justifyContent: "center" }}
+              >
+                {showClasses ? "Book a session" : "View plan & credits"}
+              </Link>
+              <Link
+                href="/app/concierge"
+                className="la-hero-swap-btn la-press"
+                style={{ textDecoration: "none" }}
+              >
+                Ask
+              </Link>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Compact upcoming class strip (keeps next booked class 1 glance away without crowding Home) */}
+      {showClasses && next && nextWhen && (
+        <Link href="/app/timetable" className="la-goal-strip la-press">
+          <span
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 8,
+              background: "var(--accent-soft)",
+              border: "1px solid var(--accent-ring)",
+              color: "var(--accent-ink)",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <Calendar size={16} strokeWidth={1.7} />
+          </span>
+          <div className="la-goal-copy">
+            <div className="la-goal-title">{next.name}</div>
+            <div className="la-goal-sub">
+              Booked · {nextWhen}
+              {d.weekBooked > 1 ? ` · ${d.weekBooked} classes this week` : ""}
+            </div>
+          </div>
+          <ChevronRight size={16} strokeWidth={1.6} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
+        </Link>
+      )}
 
       {nextFixture && (
         <div
           style={{
-            padding: 16,
+            padding: 15,
             borderRadius: "var(--radius-lg)",
             border: "1px solid var(--hairline)",
             background: "var(--surface-1)",
@@ -247,7 +388,7 @@ export default async function ClientHome(props: {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--accent-ink)" }}>
+            <span className="la-mono" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--accent-ink)" }}>
               {nextFixture.date >= todayDate
                 ? nextFixture.kind === "match"
                   ? "Next match"
@@ -257,32 +398,31 @@ export default async function ClientHome(props: {
             </span>
             <Link
               href="/app/fixtures"
-              style={{ fontSize: 12.5, color: "var(--text-secondary)", textDecoration: "none" }}
+              style={{ fontSize: 12, color: "var(--text-secondary)", textDecoration: "none" }}
             >
-              All fixtures →
+              All fixtures
             </Link>
           </div>
           <Link
             href={`/app/fixtures/${nextFixture.id}`}
+            className="la-display"
             style={{
-              fontSize: 16.5,
-              fontWeight: 600,
+              fontSize: 20,
               color: "var(--text-primary)",
               textDecoration: "none",
-              letterSpacing: "-0.015em",
             }}
           >
             {nextFixture.title}
           </Link>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 12.5, color: "var(--text-secondary)" }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-              <Clock size={13} style={{ color: "var(--text-tertiary)" }} />
+              <Clock size={13} strokeWidth={1.7} style={{ color: "var(--text-tertiary)" }} />
               {dayLabel(nextFixture.date)} · {nextFixture.startTime}
               {nextFixture.meetTime ? ` (Meet ${nextFixture.meetTime})` : ""}
             </span>
             {nextFixture.venueName && (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <MapPin size={13} style={{ color: "var(--text-tertiary)" }} />
+                <MapPin size={13} strokeWidth={1.7} style={{ color: "var(--text-tertiary)" }} />
                 {nextFixture.venueName}
               </span>
             )}
@@ -296,10 +436,10 @@ export default async function ClientHome(props: {
               className="btn btn--primary btn--sm"
               style={{ width: "100%", justifyContent: "center", textDecoration: "none" }}
             >
-              <Shield size={14} />
+              <Shield size={14} strokeWidth={1.75} />
               {nextFixture.mySelectedSlot != null
                 ? `View team sheet · You're #${nextFixture.mySelectedSlot}`
-                : `View 1–${nextFixture.publishedTeamSheetFormat ?? 15} team sheet`}
+                : `View 1 to ${nextFixture.publishedTeamSheetFormat ?? 15} team sheet`}
             </Link>
           ) : (
             <Link
@@ -321,61 +461,40 @@ export default async function ClientHome(props: {
               ? `/app/fixtures/${featuredTeamSheet.eventId}`
               : "/app/fixtures?tab=sheets"
           }
-          style={{
-            padding: "13px 15px",
-            borderRadius: "var(--radius-lg)",
-            border: "1px solid var(--hairline)",
-            background: "var(--surface-1)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            textDecoration: "none",
-          }}
+          className="la-goal-strip la-press"
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
-            <span
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 10,
-                background: "var(--accent-soft)",
-                border: "1px solid var(--accent-ring)",
-                color: "var(--accent-ink)",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
-              }}
-            >
-              <Shield size={17} />
-            </span>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: "var(--accent-ink)" }}>
-                Published team sheet · {featuredTeamSheet.squadName}
-              </div>
-              <div
-                style={{
-                  fontSize: 14.5,
-                  fontWeight: 600,
-                  color: "var(--text-primary)",
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {featuredTeamSheet.eventTitle ?? featuredTeamSheet.title}
-              </div>
-              <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                {featuredTeamSheet.mySelectedSlot != null
-                  ? `You're named at #${featuredTeamSheet.mySelectedSlot}`
-                  : featuredTeamSheet.eventDate
-                    ? `${dayLabel(featuredTeamSheet.eventDate)} · ${featuredTeamSheet.format}-a-side lineup`
-                    : `${featuredTeamSheet.format}-a-side lineup`}
-              </div>
+          <span
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 8,
+              background: "var(--accent-soft)",
+              border: "1px solid var(--accent-ring)",
+              color: "var(--accent-ink)",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <Shield size={16} strokeWidth={1.7} />
+          </span>
+          <div className="la-goal-copy">
+            <div className="la-mono" style={{ fontSize: 10.5, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--accent-ink)" }}>
+              Team sheet · {featuredTeamSheet.squadName}
+            </div>
+            <div className="la-goal-title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {featuredTeamSheet.eventTitle ?? featuredTeamSheet.title}
+            </div>
+            <div className="la-goal-sub">
+              {featuredTeamSheet.mySelectedSlot != null
+                ? `Named at #${featuredTeamSheet.mySelectedSlot}`
+                : featuredTeamSheet.eventDate
+                  ? `${dayLabel(featuredTeamSheet.eventDate)} · ${featuredTeamSheet.format}-a-side lineup`
+                  : `${featuredTeamSheet.format}-a-side lineup`}
             </div>
           </div>
-          <ChevronRight size={17} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
+          <ChevronRight size={16} strokeWidth={1.6} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
         </Link>
       )}
 
@@ -392,45 +511,36 @@ export default async function ClientHome(props: {
       )}
 
       {usual.slots.length > 0 && (
-        <UsualWeekCard
-          slots={usual.slots}
-          creditsLeft={usual.creditsLeft}
-          hasLastWeekMatch={usual.hasLastWeekMatch}
-          todayIso={todayDate}
-        />
+        <div id="usual-week">
+          <UsualWeekCard
+            slots={usual.slots}
+            creditsLeft={usual.creditsLeft}
+            hasLastWeekMatch={usual.hasLastWeekMatch}
+            todayIso={todayDate}
+          />
+        </div>
       )}
-
-      {hero && (
-        <HomeHero
-          hero={hero}
-          unit={unit}
-          openDetail={t.open ? `${t.open.done} of ${t.open.total} sets done` : undefined}
-          blockLine={diy?.assignedBy ? "Block finished. Your coach will set what comes next." : "Program done. Enter your new max to run it again."}
-        />
-      )}
-
-      <HomeTiles tiles={tiles} />
 
       {recapTeaser && (
         <Link
           href={`/app/recap?month=${encodeURIComponent(recapTeaser.monthKey)}`}
-          className="pk-recap-teaser"
+          className="pk-recap-teaser la-press"
         >
           <span className="pk-recap-teaser-icon" aria-hidden>
-            <Sparkles size={16} />
+            <Sparkles size={16} strokeWidth={1.7} />
           </span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--accent-ink)", fontFamily: "var(--font-mono), monospace" }}>
+            <div className="la-mono" style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.09em", textTransform: "uppercase", color: "var(--accent-ink)" }}>
               {recapTeaser.shortMonth} RECAP
             </div>
-            <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--text-primary)", marginTop: 1 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-primary)", marginTop: 1 }}>
               {recapTeaser.headline}
             </div>
             <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-              Tap to view &amp; share your monthly story card
+              Tap to view and share your monthly summary
             </div>
           </div>
-          <ChevronRight size={17} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
+          <ChevronRight size={16} strokeWidth={1.6} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
         </Link>
       )}
 
@@ -444,11 +554,7 @@ export default async function ClientHome(props: {
 
       {actionCues.length > 0 && <BiometricActionsCard cues={actionCues} />}
 
-      <HomeButtons buttons={buttons} />
-
       <HomeStrength trend={trend} />
-
-      {d.weekBooked > 0 && <QuietRow label="Classes this week" value={`${d.weekAttended} of ${d.weekBooked} attended`} />}
     </div>
   );
 }
