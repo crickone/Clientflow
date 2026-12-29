@@ -2,8 +2,11 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 
 import { requireClientPage } from "@/lib/clientAuth";
+import { clientAttendedClassesSince } from "@/lib/clientApp";
+import { isModuleOn } from "@/lib/features";
+import { getFeatureFlagsForTenant, getSchedulingModeForTenant } from "@/lib/settings";
 import { trainingOverview } from "@/lib/trainingOverview";
-import { dateKey, signed } from "@/lib/trainingProgress";
+import { addDays, dateKey, mondayOf, signed } from "@/lib/trainingProgress";
 import { connectionsFor, recentDays } from "@/lib/wearables/store";
 import { PROVIDER_NAME } from "@/lib/wearables/model";
 import { WearableSummary } from "@/components/clientapp/WearableSummary";
@@ -22,7 +25,8 @@ import { ProgramProgress } from "@/components/clientapp/programs/ProgramProgress
 import { TrendChart } from "@/components/bodyscans/TrendChart";
 import { BodyLogCard } from "@/components/clientapp/BodyLogCard";
 import { listBodyLogs } from "@/lib/bodyLogs";
-import { WeekBars } from "@/components/progress/WeekBars";
+import { TrainingCalendar } from "@/components/progress/TrainingCalendar";
+import { buildTrainingCalendar } from "@/components/progress/trainingCalendarModel";
 import { Sparkline } from "@/components/progress/Sparkline";
 
 export const dynamic = "force-dynamic";
@@ -53,8 +57,21 @@ export default async function ProgressPage() {
 
   const scansOn = bodyScansEnabled(tenantId);
   const bodyLogs = listBodyLogs(clientId);
-  const cond = conditioningSummary(listSessions(clientId, 120));
+  const allSessions = listSessions(clientId, 200);
+  const cond = conditioningSummary(allSessions.slice(0, 120));
   const today = dateKey(Date.now());
+  const calendarStart = addDays(mondayOf(today), -7 * 11);
+  const attendedClasses = clientAttendedClassesSince(clientId, calendarStart);
+  const calendarData = buildTrainingCalendar({
+    todayKey: today,
+    weeks: 12,
+    workouts: allSessions
+      .filter((s) => s.finishedAt !== null)
+      .map((s) => ({ date: dateKey(s.finishedAt!), title: s.dayName })),
+    classes: attendedClasses,
+  });
+  const cFlags = getFeatureFlagsForTenant(tenantId);
+  const showClasses = isModuleOn(cFlags, "timetable") && getSchedulingModeForTenant(tenantId) === "timetable";
   const consent = scansOn && getScanProfile(clientId).consentAt !== null;
   const scans = consent ? listClientScans(clientId).filter((s) => Object.keys(s.metrics).length > 0) : [];
   const latestScan = scans[0];
@@ -64,7 +81,7 @@ export default async function ProgressPage() {
   const strengthNow = t.strength.length ? t.strength[t.strength.length - 1].value : null;
   const tracked = t.lifts.filter((l) => l.sessions > 1);
   const hasStrength = t.strength.length > 1 && tracked.length > 0;
-  const hasWeeks = t.weeks.some((w) => w.workouts > 0);
+  const hasActivity = calendarData.stats.totalSessions > 0;
   const devices = connectionsFor(tenantId, clientId);
   const muscleDeltaKg =
     latestScan && firstScan && firstScan !== latestScan &&
@@ -124,13 +141,12 @@ export default async function ProgressPage() {
         <QuietRow href="/app/workouts" label="Log a lift twice to see your strength trend" icon="chevron" />
       )}
 
-      {hasWeeks ? (
-        <PkSection label="Workouts each week">
-          <WeekBars label="Workouts each week" weeks={t.weeks.map((w) => ({ weekStart: w.weekStart, value: w.workouts }))} />
-          <span className="pk-small">Last 12 weeks</span>
+      {hasActivity ? (
+        <PkSection label="Training calendar">
+          <TrainingCalendar data={calendarData} showClassLegend={showClasses} />
         </PkSection>
       ) : (
-        <QuietRow href="/app/workouts" label="Log a workout to see your weeks" icon="chevron" />
+        <QuietRow href="/app/workouts" label="Log a workout or attend a class to build your calendar" icon="chevron" />
       )}
 
       {t.lifts.length === 0 ? (

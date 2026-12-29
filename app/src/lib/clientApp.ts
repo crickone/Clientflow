@@ -274,6 +274,36 @@ export function clientHistory(clientId: number, limit?: number) {
   return bookingsJoined(clientId, { upcoming: false, limit });
 }
 
+/**
+ * Attended classes on or after `sinceIso` (inclusive of today) for the member's
+ * 12-week training consistency calendar.
+ */
+export function clientAttendedClassesSince(
+  clientId: number,
+  sinceIso: string,
+): { date: string; name: string }[] {
+  const today = todayIso();
+  const rows = db
+    .select({
+      date: classSessions.date,
+      name: classSessions.name,
+      startTime: classSessions.startTime,
+    })
+    .from(sessionBookings)
+    .innerJoin(classSessions, eq(classSessions.id, sessionBookings.sessionId))
+    .where(
+      and(
+        eq(sessionBookings.clientId, clientId),
+        eq(sessionBookings.status, "attended"),
+      ),
+    )
+    .all();
+  return rows
+    .filter((r) => r.date >= sinceIso && r.date <= today)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime))
+    .map((r) => ({ date: r.date, name: r.name }));
+}
+
 // ── dashboard aggregate ────────────────────────────────────────────────────────
 
 export interface ClientDashboard {

@@ -9595,6 +9595,245 @@ table.dt, .ib-table, .cy-phase-table {
   text-align: center;
 }
 
+/* ── 12-Week Training Calendar Grid (Progress screen) ── */
+.la-cal-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-1);
+}
+.la-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.la-cal-kicker {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-tertiary);
+}
+.la-cal-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.015em;
+  margin-top: 1px;
+}
+.la-cal-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  gap: 2px;
+  flex-shrink: 0;
+}
+.la-cal-seg-btn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.la-cal-seg-btn.is-active {
+  background: var(--surface-1);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.la-cal-wrap {
+  display: grid;
+  gap: 5px;
+}
+.la-cal-months {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 6px;
+  align-items: end;
+}
+.la-cal-months-cols {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
+}
+.la-cal-month {
+  font-size: 9.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+.la-cal-body {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 6px;
+  align-items: stretch;
+}
+.la-cal-dows {
+  display: grid;
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.la-cal-dow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+.la-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
+}
+.la-cal-col {
+  display: grid;
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.la-cal-cell {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 110ms ease, border-color 120ms ease;
+}
+.la-cal-cell:active:not(:disabled) {
+  transform: scale(0.9);
+}
+.la-cal-cell[data-future="true"] {
+  background: transparent;
+  border-style: dashed;
+  opacity: 0.35;
+  cursor: default;
+}
+.la-cal-cell[data-kind="workout"],
+.la-cal-cell[data-kind="both"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.la-cal-cell[data-kind="class"] {
+  background: color-mix(in srgb, var(--accent) 34%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent) 85%, transparent);
+}
+.la-cal-cell[data-today="true"] {
+  outline: 1.5px solid var(--text-primary);
+  outline-offset: 1px;
+}
+.la-cal-cell[data-selected="true"] {
+  outline: 1.5px solid var(--text-primary);
+  outline-offset: 1px;
+  z-index: 2;
+}
+.la-cal-pip {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent-contrast);
+}
+.la-cal-inspect {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+.la-cal-inspect-date {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.la-cal-inspect-text {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.la-cal-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.la-cal-stat {
+  display: grid;
+  gap: 2px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+.la-cal-stat-num {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.1;
+}
+.la-cal-stat-lbl {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+}
+.la-cal-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.la-cal-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.la-cal-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.la-cal-swatch[data-kind="workout"],
+.la-cal-swatch[data-kind="both"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.la-cal-swatch[data-kind="class"] {
+  background: color-mix(in srgb, var(--accent) 34%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent) 85%, transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .la-press,
   .la-sheet,
