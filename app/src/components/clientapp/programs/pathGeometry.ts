@@ -1,22 +1,55 @@
 // app/src/components/clientapp/programs/pathGeometry.ts
 /**
- * The geometry behind the path chart: pure, no React, so it can be tested on
- * its own. kit.tsx draws it and re-exports pathGeometry.
+ * Pure geometry behind the program lift chart: plots ONLY actual logged
+ * progression as a smooth monotone curve, with one flat horizontal target line
+ * (no stepped stairs and no jagged simulated week-by-week projections).
  */
 import type { LiftChart } from "@/lib/programs/progressData";
+import { smoothSvgPath } from "@/lib/charts/chartModel";
 
-// The path chart. A fixed viewBox with room for a label above the highest point and one below the lowest, and the axis and week numbers under that.
-export const PAD = { top: 24, right: 10, bottom: 34, left: 10 };
+// Fixed viewBox padding with room for labels above the peak and week labels below the axis.
+export const PAD = { top: 24, right: 10, bottom: 30, left: 10 };
 
-type Pt = { week: number; kg: number };
+export interface PlottedPoint {
+  week: number;
+  kg: number;
+  x: number;
+  y: number;
+}
 
-/** The scales for one chart: weeks across (the round's first week to the program's last week), kg up. Shared by the lines and the labels. */
+export interface SmoothPathGeometry {
+  points: PlottedPoint[];
+  /** Smooth monotone SVG path through actual points only (empty when fewer than 2 points). */
+  curvePath: string;
+  /** Closed area path under `curvePath` down to `axisY` (empty when fewer than 2 points). */
+  areaPath: string;
+  /** Flat horizontal target weight for the end of the block, if available. */
+  targetKg: number | null;
+  /** Exact Y pixel for the single flat target line, or null when no target exists. */
+  targetY: number | null;
+  axisY: number;
+  yMin: number;
+  yMax: number;
+}
+
+const r1 = (v: number) => Math.round(v * 10) / 10;
+
+function resolveTargetKg(chart: LiftChart): number | null {
+  if (typeof chart.endKg === "number" && Number.isFinite(chart.endKg)) return chart.endKg;
+  const lastPlanned = chart.planned.at(-1)?.kg;
+  return typeof lastPlanned === "number" && Number.isFinite(lastPlanned) ? lastPlanned : null;
+}
+
+/** Scales across actual points plus the single end-of-block target (never skewed by simulated intermediate dips). */
 export function chartScale(chart: LiftChart, totalWeeks: number, w: number, h: number, firstWeek = 1) {
-  const all = [...chart.soFar, ...chart.planned];
-  const kgs = all.map((p) => p.kg);
+  const targetKg = resolveTargetKg(chart);
+  const kgs = [
+    ...chart.soFar.map((p) => p.kg),
+    ...(targetKg !== null ? [targetKg] : []),
+  ];
   const lo = kgs.length ? Math.min(...kgs) : 0;
   const hi = kgs.length ? Math.max(...kgs) : 0;
-  const pad = Math.max((hi - lo) * 0.12, Math.abs(hi) * 0.02, 1);
+  const pad = Math.max((hi - lo) * 0.18, Math.abs(hi) * 0.025, 1.5);
   const yMin = lo - pad;
   const yMax = hi + pad;
   const first = Math.max(firstWeek, 1);
@@ -24,24 +57,49 @@ export function chartScale(chart: LiftChart, totalWeeks: number, w: number, h: n
   const span = Math.max(last - first, 1);
   const x = (week: number) => PAD.left + ((Math.min(Math.max(week, first), last) - first) / span) * (w - PAD.left - PAD.right);
   const y = (kg: number) => PAD.top + (1 - (kg - yMin) / (yMax - yMin)) * (h - PAD.top - PAD.bottom);
-  return { x, y, yMin, yMax };
+  return { x, y, yMin, yMax, targetKg };
 }
 
-const n1 = (v: number) => String(Math.round(v * 10) / 10);
-
-/** A step line: the value holds until the week it changes, then moves at once. */
-function stepPoints(points: Pt[], x: (week: number) => number, y: (kg: number) => number): string {
-  const out: string[] = [];
-  points.forEach((p, i) => {
-    const prev = points[i - 1];
-    if (prev && prev.kg !== p.kg) out.push(`${n1(x(p.week))},${n1(y(prev.kg))}`);
-    out.push(`${n1(x(p.week))},${n1(y(p.kg))}`);
-  });
-  return out.join(" ");
-}
-
-/** Pure geometry for PathChart, exported for tests: the two lines as SVG points strings, and the kg range they are drawn in. */
-export function pathGeometry(chart: LiftChart, totalWeeks: number, w: number, h: number, firstWeek = 1): { soFar: string; planned: string; yMin: number; yMax: number } {
+/** Pure smooth actual-only geometry + flat target coordinate for PathChart. */
+export function smoothPathGeometry(
+  chart: LiftChart,
+  totalWeeks: number,
+  w: number,
+  h: number,
+  firstWeek = 1,
+): SmoothPathGeometry {
   const s = chartScale(chart, totalWeeks, w, h, firstWeek);
-  return { soFar: stepPoints(chart.soFar, s.x, s.y), planned: stepPoints(chart.planned, s.x, s.y), yMin: s.yMin, yMax: s.yMax };
+  const axisY = h - 18;
+  const ordered = [...chart.soFar].sort((a, b) => a.week - b.week);
+  const points: PlottedPoint[] = ordered.map((p) => ({
+    week: p.week,
+    kg: p.kg,
+    x: r1(s.x(p.week)),
+    y: r1(s.y(p.kg)),
+  }));
+  const curvePath = points.length >= 2 ? smoothSvgPath(points.map((p) => ({ x: p.x, y: p.y }))) : "";
+  const areaPath =
+    points.length >= 2
+      ? `${curvePath} L${points[points.length - 1]!.x},${axisY} L${points[0]!.x},${axisY} Z`
+      : "";
+  const targetY = s.targetKg !== null ? r1(s.y(s.targetKg)) : null;
+
+  return {
+    points,
+    curvePath,
+    areaPath,
+    targetKg: s.targetKg,
+    targetY,
+    axisY,
+    yMin: s.yMin,
+    yMax: s.yMax,
+  };
+}
+
+/** Backwards-compatible helper returning actual polyline points and a flat 2-point target line. */
+export function pathGeometry(chart: LiftChart, totalWeeks: number, w: number, h: number, firstWeek = 1): { soFar: string; planned: string; yMin: number; yMax: number } {
+  const g = smoothPathGeometry(chart, totalWeeks, w, h, firstWeek);
+  const soFar = g.points.map((p) => `${p.x},${p.y}`).join(" ");
+  const planned = g.targetY !== null ? `${PAD.left},${g.targetY} ${w - PAD.right},${g.targetY}` : "";
+  return { soFar, planned, yMin: g.yMin, yMax: g.yMax };
 }

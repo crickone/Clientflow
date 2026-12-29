@@ -6536,13 +6536,13 @@ textarea.ag-input { resize: vertical; line-height: 1.5; }
 .pk { display: grid; gap: 18px; min-width: 0; }
 .pk-head { display: grid; gap: 4px; min-width: 0; }
 .pk-crumb { font-size: 12.5px; color: var(--text-tertiary); }
-.pk-title { margin: 0; font-family: var(--font-heading), sans-serif; font-size: 26px; line-height: 1.1; letter-spacing: 0.01em; text-transform: uppercase; color: var(--text-primary); overflow-wrap: anywhere; }
+.pk-title { margin: 0; font-family: var(--font-member-display), var(--font-heading), sans-serif; font-size: 26px; font-weight: 700; line-height: 1.04; letter-spacing: -0.02em; text-transform: uppercase; color: var(--text-primary); overflow-wrap: anywhere; }
 .pk-lead { margin: 4px 0 0; font-size: 15px; line-height: 1.5; color: var(--text-primary); }
 .pk-muted { display: block; font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
 .pk-small { display: block; font-size: 12.5px; line-height: 1.45; color: var(--text-tertiary); overflow-wrap: anywhere; }
 .pk-section { display: grid; gap: 8px; min-width: 0; }
 .pk-label { margin: 0 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-tertiary); }
-.pk-card { display: grid; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--hairline); border-radius: 18px; background: linear-gradient(160deg, var(--surface-2), var(--surface-1)); color: var(--text-primary); text-decoration: none; }
+.pk-card { display: grid; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface-1); color: var(--text-primary); text-decoration: none; }
 .pk-card--accent { border-color: color-mix(in srgb, var(--accent) 45%, var(--hairline)); background: linear-gradient(160deg, var(--accent-soft), var(--surface-1)); }
 .pk-card-title { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.25; color: var(--text-primary); overflow-wrap: anywhere; }
 .pk-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
@@ -6682,16 +6682,20 @@ textarea.ag-input { resize: vertical; line-height: 1.5; }
 .pk-row--btn { width: 100%; padding: 0; border: 0; border-bottom: 1px solid var(--hairline); background: transparent; font: inherit; font-size: 14.5px; text-align: left; cursor: pointer; }
 .pk-row--btn:disabled { opacity: 0.6; cursor: default; }
 .pk-row-value { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: 14px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-/* Path chart: solid so far, dashed planned, the value now and the planned end labelled. */
+/* Path chart: smooth actual-only curve with a single flat target line. */
 .pk-chart { display: block; width: 100%; height: auto; overflow: visible; }
-.pk-chart-solid { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-.pk-chart-planned { fill: none; stroke: var(--accent); stroke-opacity: 0.55; stroke-width: 2; stroke-dasharray: 4 4; stroke-linecap: round; stroke-linejoin: round; }
+.pk-chart-solid { fill: none; stroke: var(--accent); stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.pk-chart-planned { fill: none; stroke: var(--accent); stroke-opacity: 0.45; stroke-width: 1.5; stroke-dasharray: 3 4; stroke-linecap: round; }
+.pk-chart-target { stroke: var(--text-tertiary); stroke-opacity: 0.65; stroke-width: 1.25; stroke-dasharray: 3 4; }
+.pk-chart-grid { stroke: var(--hairline); stroke-width: 1; stroke-dasharray: 2 3; }
+.pk-chart-halo { fill: var(--accent); fill-opacity: 0.18; }
 .pk-chart-dot { fill: var(--accent); stroke: var(--surface-1); stroke-width: 2; }
+.pk-chart-point { fill: var(--surface-1); stroke: var(--accent); stroke-width: 1.75; }
 .pk-chart-axis { stroke: var(--hairline-strong); stroke-width: 1; }
-.pk-chart-label { font-size: 10.5px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.pk-chart-label--strong { font-size: 12.5px; font-weight: 700; fill: var(--text-primary); }
+.pk-chart-label { font-size: 10px; fill: var(--text-secondary); font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; }
+.pk-chart-label--strong { font-size: 11.5px; font-weight: 700; fill: var(--text-primary); }
 .pk-chart-label--weak { fill: var(--text-tertiary); }
-.pk-chart-name { font-size: 17px; font-weight: 700; color: var(--text-primary); }
+.pk-chart-name { font-size: 16px; font-weight: 700; color: var(--text-primary); }
 /* Lift switch: a segmented control over the lifts. */
 .pk-switch { display: flex; gap: 4px; padding: 3px; border-radius: 12px; background: var(--surface-2); flex-wrap: wrap; }
 .pk-switch-btn { flex: 1 0 auto; min-height: 44px; padding: 0 6px; border: 0; border-radius: 9px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
@@ -6794,6 +6798,8 @@ textarea.ag-input { resize: vertical; line-height: 1.5; }
   background: color-mix(in srgb, var(--success) 7%, var(--surface-2));
 }
 .pk-usual-slot:active { transform: scale(0.985); }
+.pk-usual-done { display: flex; align-items: center; gap: 10px; }
+.pk-welcome-card { position: relative; }
 .pk-recap-teaser {
   display: flex;
   align-items: center;
@@ -6824,7 +6830,7 @@ textarea.ag-input { resize: vertical; line-height: 1.5; }
   border-radius: 26px;
   border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--hairline));
   background: linear-gradient(165deg, var(--surface-2), var(--surface-1) 55%, var(--bg));
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-2);
 }
 .pk-recap-glow {
   position: absolute;
@@ -8636,24 +8642,6 @@ table.dt, .ib-table, .cy-phase-table {
 [data-member-app="1"][data-member-theme="light"] {
   --hairline: rgba(24, 22, 18, 0.09);
   --hairline-strong: rgba(24, 22, 18, 0.18);
-}
-
-/* Tighten legacy pk-* blocks inside member app so every sub-screen matches */
-[data-member-app="1"] .pk-card {
-  border-radius: 10px;
-  padding: 14px;
-}
-[data-member-app="1"] .pk-title {
-  font-family: var(--font-member-display), var(--font-heading), sans-serif;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-[data-member-app="1"] .pk-link {
-  border-radius: 8px;
-}
-[data-member-app="1"] .pk-btn,
-[data-member-app="1"] .pk-btn-main {
-  border-radius: 10px;
 }
 
 .la-display {
