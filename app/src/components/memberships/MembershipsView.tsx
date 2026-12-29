@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Copy,
   CreditCard,
+  Landmark,
   Laptop,
   Mail,
   Plus,
@@ -40,9 +41,11 @@ import type { MembershipStatus } from "@/lib/statusDates";
 import type { PurchasedDetail } from "@/lib/memberships";
 import {
   assignMembershipAction,
+  createDirectDebitLinkAction,
   createMembershipAction,
   createMembershipSwitchLinkAction,
   deleteMembershipAction,
+  emailDirectDebitLinkAction,
   emailMembershipSwitchLinkAction,
   getPurchasedDetailAction,
   sendBulkMembershipSwitchEmailsAction,
@@ -94,6 +97,9 @@ interface PurchasedItem {
   endDate: string | null;
   stripeSubscriptionId: string | null;
   stripeStatus: string | null;
+  gocardlessSubscriptionId?: string | null;
+  gocardlessMandateId?: string | null;
+  gocardlessStatus?: string | null;
   billingMigratedAt: Date | null;
   notes: string | null;
   billingInterval: Interval | null;
@@ -188,6 +194,7 @@ export function MembershipsView({
   clients,
   today,
   stripeConnected = false,
+  gocardlessConnected = false,
   isAdmin = false,
 }: {
   catalog: CatalogItem[];
@@ -195,6 +202,7 @@ export function MembershipsView({
   clients: ClientLite[];
   today: string;
   stripeConnected?: boolean;
+  gocardlessConnected?: boolean;
   isAdmin?: boolean;
 }) {
   const router = useRouter();
@@ -702,6 +710,7 @@ export function MembershipsView({
         detail={detail}
         today={today}
         stripeConnected={stripeConnected}
+        gocardlessConnected={gocardlessConnected}
         onClose={() => setDetail(null)}
         onReload={(id) => {
           openDetail(id);
@@ -788,18 +797,22 @@ function PurchasedDetailSheet({
   detail,
   today,
   stripeConnected,
+  gocardlessConnected,
   onClose,
   onReload,
 }: {
   detail: PurchasedDetail | null;
   today: string;
   stripeConnected: boolean;
+  gocardlessConnected: boolean;
   onClose: () => void;
   onReload: (id: number) => void;
 }) {
   const [pending, start] = useTransition();
   const [linkPending, startLink] = useTransition();
   const [emailPending, startEmail] = useTransition();
+  const [ddLinkPending, startDdLink] = useTransition();
+  const [ddEmailPending, startDdEmail] = useTransition();
   const [mode, setMode] = useState<"none" | "freeze" | "ending">("none");
   const [actionDate, setActionDate] = useState("");
   const [actionNotes, setActionNotes] = useState("");
@@ -843,8 +856,37 @@ function PurchasedDetailSheet({
     setMode("ending");
   };
 
+  const onActiveGoCardless = Boolean(d.gocardlessSubscriptionId && d.gocardlessStatus === "active");
   const canSetupCard =
-    (d.status === "active" || d.status === "frozen") && !isOnActiveStripe(d);
+    (d.status === "active" || d.status === "frozen") && !isOnActiveStripe(d) && !onActiveGoCardless;
+  const canSetupDirectDebit =
+    (d.status === "active" || d.status === "frozen") && !onActiveGoCardless && !isOnActiveStripe(d);
+
+  const copyDirectDebitLink = () =>
+    startDdLink(async () => {
+      const res = await createDirectDebitLinkAction(d.id);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(res.url);
+        toast.success("Direct Debit setup link copied.");
+      } catch {
+        toast.info(res.url);
+      }
+    });
+
+  const emailDirectDebitLink = () =>
+    startDdEmail(async () => {
+      const res = await emailDirectDebitLinkAction(d.id);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`Direct Debit setup email sent to ${d.clientEmail}.`);
+      onReload(d.id);
+    });
 
   const copyCardSetupLink = () =>
     startLink(async () => {
@@ -927,20 +969,36 @@ function PurchasedDetailSheet({
               <div style={{ textAlign: "right" }}>
                 <div style={detailLabel}>Payment type</div>
                 <div style={{ fontSize: 13, marginTop: 3, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                  {d.stripeSubscriptionId ? (
+                  {d.gocardlessSubscriptionId ? (
+                    <>
+                      <Landmark size={13} /> GoCardless Direct Debit
+                      {d.gocardlessStatus === "active" ? (
+                        <Badge tone="green">Active</Badge>
+                      ) : d.gocardlessStatus === "past_due" ? (
+                        <Badge tone="amber">Past due</Badge>
+                      ) : (
+                        <Badge tone="neutral">{d.gocardlessStatus || "Pending"}</Badge>
+                      )}
+                    </>
+                  ) : d.stripeSubscriptionId ? (
                     <>
                       <CreditCard size={13} /> Stripe
+                      <BillingBadge
+                        status={d.status}
+                        stripeSubscriptionId={d.stripeSubscriptionId}
+                        stripeStatus={d.stripeStatus}
+                      />
                     </>
                   ) : (
                     <>
                       <Laptop size={13} /> Legacy / manual
+                      <BillingBadge
+                        status={d.status}
+                        stripeSubscriptionId={d.stripeSubscriptionId}
+                        stripeStatus={d.stripeStatus}
+                      />
                     </>
                   )}
-                  <BillingBadge
-                    status={d.status}
-                    stripeSubscriptionId={d.stripeSubscriptionId}
-                    stripeStatus={d.stripeStatus}
-                  />
                 </div>
               </div>
             </div>
@@ -978,6 +1036,44 @@ function PurchasedDetailSheet({
                 ) : !d.clientEmail ? (
                   <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
                     Add an email address on this client&apos;s profile to send them a card-setup email.
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {canSetupDirectDebit && (
+              <div style={inlinePanel}>
+                <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
+                  GoCardless Direct Debit (SEPA / Bacs)
+                </div>
+                <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.45 }}>
+                  Send a secure GoCardless mandate link. No payment is taken today; the first Direct Debit collection stays anchored to the member&apos;s next billing date.
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <Button size="sm" variant="outline" disabled={ddLinkPending} onClick={copyDirectDebitLink}>
+                    <Copy size={13} />
+                    {ddLinkPending ? "Creating link..." : "Copy Direct Debit link"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={ddEmailPending || !gocardlessConnected || !d.clientEmail}
+                    onClick={emailDirectDebitLink}
+                  >
+                    <Mail size={13} />
+                    {ddEmailPending ? "Sending..." : "Email Direct Debit link"}
+                  </Button>
+                </div>
+                {!gocardlessConnected ? (
+                  <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+                    Connect GoCardless in{" "}
+                    <Link href="/settings/integrations/gocardless" style={{ color: "var(--accent-ink)" }}>
+                      Settings &gt; Integrations &gt; GoCardless Direct Debit
+                    </Link>{" "}
+                    to email Direct Debit links.
+                  </div>
+                ) : !d.clientEmail ? (
+                  <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+                    Add an email address on this client&apos;s profile to send them a Direct Debit email.
                   </div>
                 ) : null}
               </div>

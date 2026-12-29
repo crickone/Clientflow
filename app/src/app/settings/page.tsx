@@ -20,6 +20,7 @@ import {
   Rocket,
   LayoutDashboard,
   CreditCard,
+  Landmark,
   Workflow,
   Scale,
   Gauge,
@@ -42,6 +43,7 @@ import { isWhatsAppConfigured } from "@/lib/whatsapp/config";
 import { isEmailConfiguredForTenant } from "@/lib/email";
 import { isInBodyConnected } from "@/lib/inbody/connection";
 import { getStripeConnection } from "@/lib/stripe/connection";
+import { getGoCardlessConnection } from "@/lib/gocardless/connection";
 
 export const dynamic = "force-dynamic";
 
@@ -123,6 +125,7 @@ function buildGroups(vocab: ReturnType<typeof getVocab>, tenantId: number): { ti
         { href: "/settings/integrations/whatsapp", icon: MessageCircle, title: "WhatsApp", desc: "Message leads and clients from their conversation.", status: safe(() => isWhatsAppConfigured()) },
         { href: "/settings/email", icon: Mail, title: "Email", desc: "Send from your own Gmail or your own domain.", status: safe(() => isEmailConfiguredForTenant(tenantId)) },
         { href: "/settings/integrations/stripe", icon: CreditCard, title: "Stripe", desc: "Sell offers and gift vouchers online, paid straight into your Stripe.", status: safe(() => getStripeConnection(tenantId) !== null) },
+        { href: "/settings/integrations/gocardless", icon: Landmark, title: "GoCardless Direct Debit", desc: "Collect recurring SEPA Core (EUR) and Bacs (GBP) Direct Debit memberships.", status: safe(() => getGoCardlessConnection(tenantId) !== null) },
         { href: "/settings/integrations/inbody", icon: Scale, title: "InBody", desc: "Body-composition scans saved to each client and shown in their app.", status: safe(() => isInBodyConnected(tenantId)) },
         { href: "/settings/api-keys", icon: KeyRound, title: "API keys", desc: "Let other tools (Zapier, Make, lead forms) send leads in." },
       ],

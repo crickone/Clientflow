@@ -124,7 +124,7 @@ export type MoneyEvent =
   | { kind: "desk_voucher_sale"; voucherId: number; code: string; purchaserName: string }
   /** A gift voucher bought online. No payment row: the sale is read from voucher_orders. */
   | { kind: "online_voucher_sale"; orderId: number; voucherId: number; buyerName: string; recipientName: string; title: string }
-  /** A recurring gym membership renewal collected on Stripe Connect (lib/stripe/memberships.ts). */
+  /** A recurring gym membership renewal collected on Stripe Connect or GoCardless Direct Debit. */
   | {
       kind: "membership_renewal";
       clientId: number;
@@ -132,6 +132,8 @@ export type MoneyEvent =
       membershipName: string;
       amountCents: number;
       stripeInvoiceId: string;
+      method?: "card" | "bank_transfer";
+      providerLabel?: string;
     };
 
 /**
@@ -293,8 +295,10 @@ function writeRows(event: MoneyEvent): number[] {
             packageId: null,
             voucherId: null,
             amountEur: event.amountCents / 100,
-            paymentMethod: "card",
-            notes: `Membership: ${event.membershipName} (Stripe ${event.stripeInvoiceId})`,
+            paymentMethod: event.method ?? "card",
+            notes: event.providerLabel
+              ? `Membership: ${event.membershipName} (${event.providerLabel})`
+              : `Membership: ${event.membershipName} (Stripe ${event.stripeInvoiceId})`,
           }),
         ];
     }

@@ -9,6 +9,7 @@ import {
   listPurchased,
 } from "@/lib/memberships";
 import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
+import { canCollectDirectDebit, getGoCardlessConnection } from "@/lib/gocardless/connection";
 import { todayIso } from "@/lib/timetable";
 import { MembershipsView } from "@/components/memberships/MembershipsView";
 
@@ -18,6 +19,7 @@ export default async function MembershipsPage() {
   const me = await requireUser();
   const tenant = resolveCurrentTenant();
   const stripeConnected = tenant ? canTakePayments(getStripeConnection(tenant.id)) : false;
+  const gocardlessConnected = tenant ? canCollectDirectDebit(getGoCardlessConnection(tenant.id)) : false;
 
   const catalog = listMemberships();
   const purchased = listPurchased({});
@@ -43,6 +45,7 @@ export default async function MembershipsPage() {
           clients={clients}
           today={todayIso()}
           stripeConnected={stripeConnected}
+          gocardlessConnected={gocardlessConnected}
           isAdmin={me.role === "admin"}
         />
       </div>

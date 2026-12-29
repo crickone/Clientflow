@@ -11,6 +11,9 @@ import { CancelMembership } from "@/components/clientapp/CancelMembership";
 import { businessContact } from "@/lib/agreements";
 import { pendingRequest } from "@/lib/cancellations";
 import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
+import { canCollectDirectDebit, getGoCardlessConnection } from "@/lib/gocardless/connection";
+import { signDirectDebitSetupToken } from "@/lib/gocardless/memberships";
+import { isActiveOnGoCardless } from "@/lib/gocardless/model";
 import { isActiveOnStripe, needsCardSetup } from "@/lib/memberships/standing";
 import { signMembershipSwitchToken } from "@/lib/stripe/memberships";
 
@@ -41,13 +44,17 @@ export default async function ClientMembershipPage() {
   const statusMeta = m ? membershipStatusMeta(m.status) : null;
 
   const stripeReady = canTakePayments(getStripeConnection(tenantId));
+  const gocardlessReady = canCollectDirectDebit(getGoCardlessConnection(tenantId));
   const billingTarget =
     m && m.status === "ending" && m.upcomingMembership ? m.upcomingMembership : m;
   const billingTargetStatus = billingTarget === m ? m?.status : "active";
   const onStripe = Boolean(billingTarget && isActiveOnStripe(billingTarget));
+  const onGoCardless = Boolean(billingTarget && isActiveOnGoCardless(billingTarget));
   const isPastDue = billingTarget?.stripeStatus === "past_due";
+  const isGcPastDue = billingTarget?.gocardlessStatus === "past_due";
   const showCardSetup = Boolean(
     stripeReady &&
+      !onGoCardless &&
       billingTarget &&
       billingTargetStatus &&
       needsCardSetup({
@@ -56,8 +63,17 @@ export default async function ClientMembershipPage() {
         stripeStatus: billingTarget.stripeStatus,
       }),
   );
+  const showDirectDebitSetup = Boolean(
+    gocardlessReady &&
+      !onStripe &&
+      !onGoCardless &&
+      billingTarget &&
+      (billingTargetStatus === "active" || billingTargetStatus === "frozen"),
+  );
   const switchToken =
     showCardSetup && billingTarget ? signMembershipSwitchToken(tenantId, billingTarget.id) : null;
+  const ddToken =
+    showDirectDebitSetup && billingTarget ? signDirectDebitSetupToken(tenantId, billingTarget.id) : null;
   const nextBillingFormatted =
     billingTarget?.nextBillingDate
       ? dayLabel(billingTarget.nextBillingDate, { day: "numeric", month: "long", year: "numeric" })
@@ -123,6 +139,12 @@ export default async function ClientMembershipPage() {
                 <Row label="Automatic renewal" value="Card on file" />
               </>
             )}
+            {onGoCardless && (
+              <>
+                <div style={{ height: 1, background: "var(--hairline)", margin: "10px 0" }} />
+                <Row label="Automatic renewal" value="Direct Debit (GoCardless)" />
+              </>
+            )}
           </Card>
 
           {isPastDue && (
@@ -158,6 +180,25 @@ export default async function ClientMembershipPage() {
             </Card>
           )}
 
+          {isGcPastDue && (
+            <Card
+              style={{
+                borderColor: "rgba(251, 191, 36, 0.35)",
+                background: "rgba(251, 191, 36, 0.08)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
+              <div style={{ fontSize: 14, fontWeight: 600, color: "#fbbf24" }}>
+                Direct Debit needs attention
+              </div>
+              <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                Your latest automatic Direct Debit payment could not be collected. Please contact {businessContact().name} or set up a fresh mandate below.
+              </div>
+            </Card>
+          )}
+
           {!isPastDue && showCardSetup && switchToken && billingTarget && (
             <Card style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
@@ -185,6 +226,37 @@ export default async function ClientMembershipPage() {
                 }}
               >
                 Set up card on Stripe
+              </a>
+            </Card>
+          )}
+
+          {showDirectDebitSetup && ddToken && billingTarget && (
+            <Card style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
+                Set up Direct Debit for automatic renewals
+              </div>
+              <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.55 }}>
+                {nextBillingFormatted
+                  ? `No payment is taken today. Authorise your SEPA / Direct Debit mandate securely with GoCardless and your next payment of ${euros(billingTarget.priceCents)} stays scheduled for ${nextBillingFormatted}.`
+                  : "Authorise your Direct Debit mandate securely with GoCardless so your renewals run automatically with zero card expiry issues."}
+              </div>
+              <a
+                href={`/dd/${encodeURIComponent(ddToken)}`}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: "11px 16px",
+                  borderRadius: "var(--radius)",
+                  background: "var(--accent)",
+                  color: "var(--accent-contrast)",
+                  fontSize: 13.5,
+                  fontWeight: 600,
+                  textDecoration: "none",
+                  marginTop: 2,
+                }}
+              >
+                Set up Direct Debit
               </a>
             </Card>
           )}

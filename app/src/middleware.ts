@@ -44,6 +44,7 @@ const PUBLIC_API_PREFIXES = [
   "/api/social/video/", // video ads Meta fetches when an ad is uploaded — signed-token-verified inside the route handler
   "/api/messages/attachments/public/", // files sent on Instagram, which Meta fetches by URL: signed 15-minute link, verified inside the route handler (the upload route beside it stays staff-only)
   "/api/stripe/webhook", // Stripe Connect events (payments on businesses' accounts) — Stripe-Signature-verified inside the route handler
+  "/api/gocardless/webhook", // GoCardless Partner events (SEPA / Bacs Direct Debit) — Webhook-Signature HMAC-SHA256 verified inside the route handler
   "/api/billing/stripe-return", // Stripe SaaS billing capture return — verified directly against Stripe Checkout Session + session_ref inside the route handler
   "/api/billing/credits/return", // Stripe self-serve credit top-up return — verified directly against Stripe Checkout Session + ref inside the route handler
   "/api/offers/checkout", // landing-page Buy button → Stripe Checkout; signed-token-verified inside the route handler, rate-limited
@@ -74,7 +75,7 @@ const PROXY_SECRET = process.env.SITES_PROXY_SECRET;
  */
 function adminScriptPolicy(req: NextRequest): string | null {
   const p = req.nextUrl.pathname;
-  if (/^\/(site|site-media|library-media|sites|f|u|m|api|_next)(\/|$)/.test(p)) return null;
+  if (/^\/(site|site-media|library-media|sites|f|u|m|dd|api|_next)(\/|$)/.test(p)) return null;
   if (req.headers.get(PROXY_KEY_HEADER)) return null; // a client domain through the Worker
   const host = (req.headers.get("host") || "").split(":")[0].toLowerCase();
   if (SITE_HOSTS[host]) return null;
@@ -152,6 +153,7 @@ function handle(req: NextRequest, scriptPolicy: string | null) {
     !pathname.startsWith("/f/") && // public form share links must resolve on a client's own mapped domain too
     !pathname.startsWith("/u/") && // public unsubscribe links must resolve on a client's own mapped domain too
     !pathname.startsWith("/m/") && // public membership card-setup links must resolve on a client's own mapped domain too
+    !pathname.startsWith("/dd/") && // public Direct Debit mandate setup links must resolve on a client's own mapped domain too
     pathname !== "/sitemap.xml" &&
     pathname !== "/robots.txt"
   ) {
@@ -213,6 +215,12 @@ function handle(req: NextRequest, scriptPolicy: string | null) {
   // Public membership card-setup links (`/m/<token>`) -- unauthenticated,
   // self-authorizing via HMAC-signed token (lib/stripe/memberships.ts).
   if (pathname.startsWith("/m/")) {
+    return pass();
+  }
+
+  // Public GoCardless Direct Debit setup links (`/dd/<token>`) -- unauthenticated,
+  // self-authorizing via HMAC-signed token (lib/gocardless/memberships.ts).
+  if (pathname.startsWith("/dd/")) {
     return pass();
   }
 

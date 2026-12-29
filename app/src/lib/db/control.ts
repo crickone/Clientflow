@@ -410,6 +410,23 @@ export function ensureControlTables() {
       updated_at INTEGER NOT NULL
     );
 
+    -- A business's connected GoCardless Partner account for SEPA Core (EUR) &
+    -- Bacs (GBP) Direct Debit recurring memberships (lib/gocardless).
+    -- access_token is AES-256-GCM encrypted at rest (lib/google/tokenCrypto).
+    CREATE TABLE IF NOT EXISTS gocardless_connections (
+      tenant_id INTEGER PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
+      organisation_id TEXT NOT NULL UNIQUE,
+      creditor_id TEXT,
+      creditor_name TEXT,
+      email TEXT,
+      access_token TEXT NOT NULL,
+      environment TEXT NOT NULL DEFAULT 'sandbox',
+      schemes TEXT NOT NULL DEFAULT '[]',
+      verification_status TEXT NOT NULL DEFAULT 'in_review',
+      connected_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
     -- ── Platform billing (spec 2026-07-21) ────────────────────────────────
     -- One row per tenant that participates in billing. Legacy tenants without
     -- a row are NOT gated. billing_exempt=1 → agency-run tenant: shown as

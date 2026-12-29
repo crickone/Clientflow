@@ -195,6 +195,9 @@ export interface PurchasedRow {
   endDate: string | null;
   stripeSubscriptionId: string | null;
   stripeStatus: string | null;
+  gocardlessSubscriptionId: string | null;
+  gocardlessMandateId: string | null;
+  gocardlessStatus: string | null;
   billingMigratedAt: Date | null;
   notes: string | null;
   billingInterval: Interval | null;
@@ -222,6 +225,9 @@ export function listPurchased(opts: { status?: string; q?: string }): PurchasedR
       endDate: clientMemberships.endDate,
       stripeSubscriptionId: clientMemberships.stripeSubscriptionId,
       stripeStatus: clientMemberships.stripeStatus,
+      gocardlessSubscriptionId: clientMemberships.gocardlessSubscriptionId,
+      gocardlessMandateId: clientMemberships.gocardlessMandateId,
+      gocardlessStatus: clientMemberships.gocardlessStatus,
       billingMigratedAt: clientMemberships.billingMigratedAt,
       notes: clientMemberships.notes,
       billingInterval: clientMemberships.billingInterval,
@@ -254,6 +260,9 @@ export function listPurchased(opts: { status?: string; q?: string }): PurchasedR
       endDate: r.endDate,
       stripeSubscriptionId: r.stripeSubscriptionId,
       stripeStatus: r.stripeStatus,
+      gocardlessSubscriptionId: r.gocardlessSubscriptionId,
+      gocardlessMandateId: r.gocardlessMandateId,
+      gocardlessStatus: r.gocardlessStatus,
       billingMigratedAt: r.billingMigratedAt,
       notes: r.notes,
       billingInterval: resolved?.billingInterval ?? null,
@@ -351,6 +360,9 @@ export interface PurchasedDetail {
   endDate: string | null;
   stripeSubscriptionId: string | null;
   stripeStatus: string | null;
+  gocardlessSubscriptionId: string | null;
+  gocardlessMandateId: string | null;
+  gocardlessStatus: string | null;
   billingMigratedAt: Date | null;
   notes: string | null;
   billingInterval: Interval;
@@ -394,6 +406,9 @@ export function getPurchasedMembership(id: number): PurchasedDetail | null {
     endDate: cm.endDate,
     stripeSubscriptionId: cm.stripeSubscriptionId,
     stripeStatus: cm.stripeStatus,
+    gocardlessSubscriptionId: cm.gocardlessSubscriptionId,
+    gocardlessMandateId: cm.gocardlessMandateId,
+    gocardlessStatus: cm.gocardlessStatus,
     billingMigratedAt: cm.billingMigratedAt,
     notes: cm.notes,
     billingInterval: usage.billingInterval,

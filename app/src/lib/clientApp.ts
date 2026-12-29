@@ -50,6 +50,9 @@ export interface UpcomingMembershipInfo {
   billingCount: number;
   stripeSubscriptionId: string | null;
   stripeStatus: string | null;
+  gocardlessSubscriptionId: string | null;
+  gocardlessMandateId: string | null;
+  gocardlessStatus: string | null;
 }
 
 export interface ClientMembershipInfo {
@@ -70,6 +73,9 @@ export interface ClientMembershipInfo {
   periodEnd: string;
   stripeSubscriptionId: string | null;
   stripeStatus: string | null;
+  gocardlessSubscriptionId: string | null;
+  gocardlessMandateId: string | null;
+  gocardlessStatus: string | null;
   billingMigratedAt: Date | null;
   upcomingMembership: UpcomingMembershipInfo | null;
 }
@@ -106,6 +112,9 @@ export function clientMembership(clientId: number): ClientMembershipInfo | null 
     periodEnd: usage.periodEnd,
     stripeSubscriptionId: row.stripeSubscriptionId,
     stripeStatus: row.stripeStatus,
+    gocardlessSubscriptionId: row.gocardlessSubscriptionId,
+    gocardlessMandateId: row.gocardlessMandateId,
+    gocardlessStatus: row.gocardlessStatus,
     billingMigratedAt: row.billingMigratedAt,
     upcomingMembership:
       upcoming && upcomingCycle
@@ -119,6 +128,9 @@ export function clientMembership(clientId: number): ClientMembershipInfo | null 
             billingCount: upcomingCycle.billingCount,
             stripeSubscriptionId: upcoming.row.stripeSubscriptionId,
             stripeStatus: upcoming.row.stripeStatus,
+            gocardlessSubscriptionId: upcoming.row.gocardlessSubscriptionId,
+            gocardlessMandateId: upcoming.row.gocardlessMandateId,
+            gocardlessStatus: upcoming.row.gocardlessStatus,
           }
         : null,
   };

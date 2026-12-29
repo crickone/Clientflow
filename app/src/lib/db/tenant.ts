@@ -4287,6 +4287,16 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       "class_sessions",
       [["staff_id", "staff_id INTEGER REFERENCES staff(id) ON DELETE SET NULL"]],
     ],
+    [
+      "client_memberships",
+      [
+        ["gocardless_customer_id", "gocardless_customer_id TEXT"],
+        ["gocardless_mandate_id", "gocardless_mandate_id TEXT"],
+        ["gocardless_subscription_id", "gocardless_subscription_id TEXT"],
+        ["gocardless_status", "gocardless_status TEXT"],
+        ["gocardless_billing_request_id", "gocardless_billing_request_id TEXT"],
+      ],
+    ],
   ] as Array<[string, Array<[string, string]>]>) {
     const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
     if (!cols.length) continue;

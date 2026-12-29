@@ -2146,6 +2146,23 @@ export const stripeConnections = sqliteTable("stripe_connections", {
   updatedAt: integer("updated_at").notNull(),
 });
 
+/** A business's connected GoCardless Partner merchant account (control plane; see lib/gocardless/connection.ts). */
+export const gocardlessConnections = sqliteTable("gocardless_connections", {
+  tenantId: integer("tenant_id").primaryKey().references(() => tenants.id, { onDelete: "cascade" }),
+  organisationId: text("organisation_id").notNull().unique(),
+  creditorId: text("creditor_id"),
+  creditorName: text("creditor_name"),
+  email: text("email"),
+  /** AES-256-GCM encrypted OAuth access token via lib/google/tokenCrypto. */
+  accessToken: text("access_token").notNull(),
+  environment: text("environment").notNull().default("sandbox"),
+  /** JSON array of enabled Direct Debit schemes, e.g. ["sepa_core","bacs"]. */
+  schemes: text("schemes").notNull().default("[]"),
+  verificationStatus: text("verification_status").notNull().default("in_review"),
+  connectedAt: integer("connected_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
 export const siteDomains = sqliteTable(
   "site_domains",
   {
@@ -2465,6 +2482,11 @@ export const clientMemberships = sqliteTable(
     stripeCustomerId: text("stripe_customer_id"),
     stripeSubscriptionId: text("stripe_subscription_id"),
     stripeStatus: text("stripe_status"),
+    gocardlessCustomerId: text("gocardless_customer_id"),
+    gocardlessMandateId: text("gocardless_mandate_id"),
+    gocardlessSubscriptionId: text("gocardless_subscription_id"),
+    gocardlessStatus: text("gocardless_status"),
+    gocardlessBillingRequestId: text("gocardless_billing_request_id"),
     billingMigratedAt: integer("billing_migrated_at", { mode: "timestamp_ms" }),
     notes: text("notes"),
     createdAt: integer("created_at", { mode: "timestamp_ms" })

@@ -645,6 +645,31 @@ export const TENANT_MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    id: "0025-gocardless-direct-debit",
+    description:
+      "Add GoCardless Direct Debit customer, mandate, subscription, status, and billing_request columns + indexes to client_memberships.",
+    up: (sqlite) => {
+      const cols = sqlite.prepare("PRAGMA table_info(client_memberships)").all() as { name: string }[];
+      if (cols.length === 0) return;
+      const have = new Set(cols.map((c) => c.name));
+      for (const [col, ddl] of [
+        ["gocardless_customer_id", "gocardless_customer_id TEXT"],
+        ["gocardless_mandate_id", "gocardless_mandate_id TEXT"],
+        ["gocardless_subscription_id", "gocardless_subscription_id TEXT"],
+        ["gocardless_status", "gocardless_status TEXT"],
+        ["gocardless_billing_request_id", "gocardless_billing_request_id TEXT"],
+      ] as const) {
+        if (!have.has(col)) sqlite.exec(`ALTER TABLE client_memberships ADD COLUMN ${ddl}`);
+      }
+      sqlite.exec(
+        "CREATE INDEX IF NOT EXISTS idx_client_memberships_gc_sub ON client_memberships(gocardless_subscription_id)",
+      );
+      sqlite.exec(
+        "CREATE INDEX IF NOT EXISTS idx_client_memberships_gc_mandate ON client_memberships(gocardless_mandate_id)",
+      );
+    },
+  },
 ];
 
 export interface DefaultSkillsSyncResult {
