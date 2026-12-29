@@ -127,6 +127,23 @@ export function getChromeLogoSrcForTenant(tenantId: number): string | null {
 }
 
 /**
+ * Member-app logo URL for an explicit tenant (`/api/app/logo?t=<id>&v=<mtime>`).
+ * Uses the client-session-only logo endpoint so a coach's staff cookie for another
+ * business can never override the member app's logo or its business switcher icons.
+ */
+export function getClientAppLogoSrcForTenant(tenantId: number): string | null {
+  const full = resolveLogoPathForTenant(tenantId);
+  if (!full) return null;
+  let v = 0;
+  try {
+    v = fs.statSync(full).mtimeMs;
+  } catch {
+    return null;
+  }
+  return `/api/app/logo?t=${tenantId}&v=${v}`;
+}
+
+/**
  * Mtime of the current logo, used as a cache-buster so the intro/outro
  * cards re-render when the logo is replaced.
  */

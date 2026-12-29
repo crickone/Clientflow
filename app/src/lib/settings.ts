@@ -8,7 +8,16 @@ import {
   DEFAULT_BODY_FONT_ID,
   DEFAULT_HEADING_FONT_ID,
 } from "@/lib/image/fonts";
-import { DEFAULT_THEME, findClientAppPreset, HEADING_FONTS, isHexColor, type ThemeConfig } from "@/lib/theme";
+import {
+  BODY_FONTS,
+  DEFAULT_BODY_FONT,
+  DEFAULT_THEME,
+  findClientAppPreset,
+  HEADING_FONTS,
+  isHexColor,
+  type RadiusStyle,
+  type ThemeConfig,
+} from "@/lib/theme";
 import { applyRollout, GAA_CLUB_DEFAULT_MODULES, parseFeatureFlags, type FeatureFlags } from "@/lib/features";
 import { listPlatformFlags } from "@/lib/platform/flags";
 
@@ -155,16 +164,59 @@ export function setBrandFontIds(input: { heading: string; body: string }) {
  * default dark-premium theme.
  */
 function themeFromRaw(raw: Partial<ThemeConfig> | null): ThemeConfig {
-  const validFont = new Set(HEADING_FONTS.map((f) => f.id));
+  const validHeading = new Set(HEADING_FONTS.map((f) => f.id));
+  const validBody = new Set(BODY_FONTS.map((f) => f.id));
   const preset = findClientAppPreset(raw?.presetId);
+  const bg = raw && isHexColor(raw.bg) ? raw.bg : preset ? preset.bg : DEFAULT_THEME.bg;
+  // Keep presetId only when bg still matches the preset; a custom bg uses dynamic surface derivation.
+  const keepPreset = preset && bg.toLowerCase() === preset.bg.toLowerCase() ? preset : null;
+  const radiusStyle: RadiusStyle | undefined =
+    raw?.radiusStyle === "sharp" || raw?.radiusStyle === "balanced" || raw?.radiusStyle === "rounded"
+      ? raw.radiusStyle
+      : undefined;
   return {
-    bg: raw && isHexColor(raw.bg) ? raw.bg : preset ? preset.bg : DEFAULT_THEME.bg,
-    accent: raw && isHexColor(raw.accent) ? raw.accent : preset ? preset.accent : DEFAULT_THEME.accent,
+    bg,
+    accent: raw && isHexColor(raw.accent) ? raw.accent : keepPreset ? keepPreset.accent : DEFAULT_THEME.accent,
     headingFont:
-      raw && typeof raw.headingFont === "string" && validFont.has(raw.headingFont)
+      raw && typeof raw.headingFont === "string" && validHeading.has(raw.headingFont)
         ? raw.headingFont
         : DEFAULT_THEME.headingFont,
-    ...(preset ? { presetId: preset.id } : {}),
+    ...(raw && typeof raw.bodyFont === "string" && validBody.has(raw.bodyFont) && raw.bodyFont !== DEFAULT_BODY_FONT
+      ? { bodyFont: raw.bodyFont }
+      : {}),
+    ...(radiusStyle ? { radiusStyle } : {}),
+    ...(keepPreset ? { presetId: keepPreset.id } : {}),
+  };
+}
+
+/**
+ * Extract a suggested `{ bg, accent, directionId }` from the business's saved
+ * Content Studio `design_direction` palette so `/my-app` can offer 1-click brand sync.
+ */
+export function getBrandDirectionAppPalette(): {
+  directionId: string;
+  bg: string;
+  accent: string;
+  presetId?: string;
+} | null {
+  const raw = readKey<{ directionId?: string; palette?: Record<string, string> } | null>("design_direction", null);
+  if (!raw?.palette || typeof raw.palette !== "object") return null;
+  const p = raw.palette;
+  if (raw.directionId === "sage-field") {
+    return {
+      directionId: "sage-field",
+      bg: isHexColor(p.plaster) ? p.plaster.toUpperCase() : "#F2F3ED",
+      accent: isHexColor(p["deep-green"]) ? p["deep-green"].toUpperCase() : "#4E5B40",
+      presetId: "sage-field",
+    };
+  }
+  const bg = p.plaster || p.paper || p.canvas || p.bg || p.ink || p.charcoal || "";
+  const accent = p["deep-green"] || p.accent || p.gold || p.timber || p.primary || "";
+  if (!isHexColor(bg) || !isHexColor(accent)) return null;
+  return {
+    directionId: raw.directionId || "custom",
+    bg: bg.toUpperCase(),
+    accent: accent.toUpperCase(),
   };
 }
 

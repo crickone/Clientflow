@@ -29,7 +29,7 @@ export function SectionTitle({ children }: { children: ReactNode }) {
 export function PageTitle({ children, sub }: { children: ReactNode; sub?: string }) {
   return (
     <div style={{ marginBottom: 4 }}>
-      <h1 style={{ margin: 0, fontFamily: "var(--font-member-display), var(--font-heading), sans-serif", fontSize: 26, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.02, textTransform: "uppercase", color: "var(--text-primary)" }}>{children}</h1>
+      <h1 style={{ margin: 0, fontFamily: "var(--font-heading), var(--font-member-display), sans-serif", fontSize: 26, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.02, textTransform: "uppercase", color: "var(--text-primary)" }}>{children}</h1>
       {sub && <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 4 }}>{sub}</div>}
     </div>
   );

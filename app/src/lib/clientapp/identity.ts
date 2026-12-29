@@ -5,7 +5,7 @@ import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 
 import { hashPassword, verifyPassword } from "@/lib/auth";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
-import { getChromeLogoSrcForTenant } from "@/lib/branding";
+import { getClientAppLogoSrcForTenant } from "@/lib/branding";
 import { clientAppBaseUrl } from "@/lib/clientAppHost";
 import { authDb } from "@/lib/db/control";
 import {
@@ -696,7 +696,7 @@ export function listLinkedClientAccounts(
       clientId: row.clientId,
       businessName: profile.businessName || tenant.name,
       venueType: getVenueTypeForTenant(row.tenantId),
-      logoSrc: getChromeLogoSrcForTenant(row.tenantId),
+      logoSrc: getClientAppLogoSrcForTenant(row.tenantId),
       isCurrent: row.id === curr.id,
     });
   }

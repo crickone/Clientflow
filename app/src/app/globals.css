@@ -6536,7 +6536,7 @@ textarea.ag-input { resize: vertical; line-height: 1.5; }
 .pk { display: grid; gap: 18px; min-width: 0; }
 .pk-head { display: grid; gap: 4px; min-width: 0; }
 .pk-crumb { font-size: 12.5px; color: var(--text-tertiary); }
-.pk-title { margin: 0; font-family: var(--font-member-display), var(--font-heading), sans-serif; font-size: 26px; font-weight: 700; line-height: 1.04; letter-spacing: -0.02em; text-transform: uppercase; color: var(--text-primary); overflow-wrap: anywhere; }
+.pk-title { margin: 0; font-family: var(--font-heading), var(--font-member-display), sans-serif; font-size: 26px; font-weight: 700; line-height: 1.04; letter-spacing: -0.02em; text-transform: uppercase; color: var(--text-primary); overflow-wrap: anywhere; }
 .pk-lead { margin: 4px 0 0; font-size: 15px; line-height: 1.5; color: var(--text-primary); }
 .pk-muted { display: block; font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
 .pk-small { display: block; font-size: 12.5px; line-height: 1.45; color: var(--text-tertiary); overflow-wrap: anywhere; }
@@ -8629,14 +8629,23 @@ table.dt, .ib-table, .cy-phase-table {
   --radius-xl: 14px;
 }
 
+[data-member-app="1"][data-member-radius="sharp"] {
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+}
+
+[data-member-app="1"][data-member-radius="rounded"] {
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+}
+
 [data-member-app="1"][data-member-theme="dark"] {
-  --bg: #000000;
-  --surface-1: #121215;
-  --surface-2: #1a1a1f;
-  --surface-3: #232329;
   --hairline: rgba(255, 255, 255, 0.09);
   --hairline-strong: rgba(255, 255, 255, 0.17);
-  --glass: rgba(0, 0, 0, 0.88);
 }
 
 [data-member-app="1"][data-member-theme="light"] {
@@ -8645,7 +8654,7 @@ table.dt, .ib-table, .cy-phase-table {
 }
 
 .la-display {
-  font-family: var(--font-member-display), var(--font-heading), sans-serif;
+  font-family: var(--font-heading), var(--font-member-display), sans-serif;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: -0.02em;
@@ -9032,7 +9041,7 @@ table.dt, .ib-table, .cy-phase-table {
 /* ── Full-bleed Ladder Hero Session Card ── */
 .la-hero {
   position: relative;
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   overflow: hidden;
   border: 1px solid var(--hairline-strong);
   background:
@@ -9146,7 +9155,7 @@ table.dt, .ib-table, .cy-phase-table {
 }
 .la-hero-title {
   margin: 0;
-  font-family: var(--font-member-display), var(--font-heading), sans-serif;
+  font-family: var(--font-heading), var(--font-member-display), sans-serif;
   font-size: clamp(27px, 7.5vw, 34px);
   font-weight: 700;
   line-height: 0.98;
@@ -9303,7 +9312,7 @@ table.dt, .ib-table, .cy-phase-table {
 /* ── Clean Grouped List Card (Workouts & Profile) ── */
 .la-group {
   border: 1px solid var(--hairline);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface-1);
   overflow: hidden;
 }
@@ -9827,7 +9836,7 @@ table.dt, .ib-table, .cy-phase-table {
   display: grid;
   gap: 12px;
   padding: 15px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--hairline-strong);
   background: var(--surface-1);
 }
@@ -9977,7 +9986,7 @@ table.dt, .ib-table, .cy-phase-table {
 }
 .la-therapy-card {
   position: relative;
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   overflow: hidden;
   border: 1px solid var(--hairline-strong);
   background:

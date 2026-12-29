@@ -114,7 +114,7 @@ assert.ok(
 );
 
 // 7. Curated Client App Presets: every single preset meets WCAG AA across surfaces & accent ink.
-assert.equal(CLIENT_APP_PRESETS.length, 6);
+assert.equal(CLIENT_APP_PRESETS.length, 7);
 for (const preset of CLIENT_APP_PRESETS) {
   const vars = toMap(resolveThemeVars(themeForPreset(preset.id)));
   assert.equal(vars.get("--bg")?.toLowerCase(), preset.bg.toLowerCase());

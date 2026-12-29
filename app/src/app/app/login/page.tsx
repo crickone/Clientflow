@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { getCurrentClient } from "@/lib/clientAuth";
-import { getChromeLogoSrc, getChromeLogoSrcForTenant } from "@/lib/branding";
+import { getClientAppLogoSrcForTenant } from "@/lib/branding";
 import { getBusinessProfile, getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { resolveCurrentTenant } from "@/lib/db/tenant";
 import { clientAppHost } from "@/lib/clientAppHost";
@@ -17,11 +17,11 @@ export default async function ClientLoginPage() {
   const onHost = clientAppHost();
   if (onHost) {
     return (
-      <ClientLoginForm logoSrc={getChromeLogoSrcForTenant(onHost.tenantId)} businessName={getBusinessProfileForTenant(onHost.tenantId).businessName} />
+      <ClientLoginForm logoSrc={getClientAppLogoSrcForTenant(onHost.tenantId)} businessName={getBusinessProfileForTenant(onHost.tenantId).businessName} />
     );
   }
   const tenant = resolveCurrentTenant();
-  const logoSrc = tenant ? getChromeLogoSrc() : null;
+  const logoSrc = tenant ? getClientAppLogoSrcForTenant(tenant.id) : null;
   const businessName = tenant ? getBusinessProfile().businessName : "";
   return <ClientLoginForm logoSrc={logoSrc} businessName={businessName} />;
 }

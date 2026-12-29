@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
 import { requireClientPage } from "@/lib/clientAuth";
-import { getChromeLogoSrcForTenant } from "@/lib/branding";
+import { getClientAppLogoSrcForTenant } from "@/lib/branding";
 import { buildMonthlyRecap } from "@/lib/clientapp/monthlyRecap";
 import { MonthlyRecapCard } from "@/components/clientapp/MonthlyRecapCard";
 
@@ -14,7 +14,7 @@ export default async function ClientMonthlyRecapPage(props: {
   const searchParams = await props.searchParams;
   const { clientId, tenantId } = requireClientPage();
   const recap = buildMonthlyRecap(clientId, searchParams.month);
-  const logoSrc = getChromeLogoSrcForTenant(tenantId);
+  const logoSrc = getClientAppLogoSrcForTenant(tenantId);
 
   return (
     <div style={{ display: "grid", gap: 14 }}>

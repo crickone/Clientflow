@@ -39,7 +39,7 @@ import {
   THEME_MODE_COOKIE,
 } from "@/lib/theme";
 import { getBusinessProfile } from "@/lib/businessProfile";
-import { getChromeLogoSrc, getChromeLogoSrcForTenant } from "@/lib/branding";
+import { getChromeLogoSrc, getClientAppLogoSrcForTenant } from "@/lib/branding";
 import { clientAppHost, noteProxiedHost } from "@/lib/clientAppHost";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { Clock3 } from "lucide-react";
@@ -73,6 +73,7 @@ import "@/lib/dispatch/ticker";
 // Hourly health snapshots + platform alert sync for the console (Tier 1).
 import "@/lib/platform/healthScheduler";
 import { CHROME_FONT_VARS, MEMBER_FONT_VARS } from "./fonts";
+import { STUDIO_FONT_VARS } from "./studioFonts";
 import { TOOL_STEP_LABELS } from "@/lib/assistant/tools";
 import { transcribeConfigured } from "@/lib/ai/voiceTranscribe";
 import "./globals.css";
@@ -198,22 +199,27 @@ export default async function RootLayout({
     // business, so even the signed-out login screen wears its brand.
     const appHost = clientAppHost();
     const clientTenant = appHost ? null : resolveCurrentTenant();
-    // Brand colours stay per tenant (this is what their customers see); the
-    // heading font is the platform default everywhere.
-    const clientThemeStyle = themeCss(
-      appHost
-        ? { ...getThemeForTenant(appHost.tenantId), headingFont: DEFAULT_HEADING_FONT }
-        : clientTenant
-          ? { ...getTheme(), headingFont: DEFAULT_HEADING_FONT }
-          : DEFAULT_THEME,
-    );
-    const clientLogo = appHost ? getChromeLogoSrcForTenant(appHost.tenantId) : clientTenant ? getChromeLogoSrc() : null;
+    // Respect the business owner's full Member App theme (background, accent,
+    // display font, body font, and corner style) configured in /my-app.
+    const rawClientTheme = appHost
+      ? getThemeForTenant(appHost.tenantId)
+      : clientTenant
+        ? getTheme()
+        : DEFAULT_THEME;
+    // Default legacy "helvetica-now" headings to Clash Display only if unchanged? No:
+    // honour whatever headingFont the business saved directly.
+    const clientThemeStyle = themeCss(rawClientTheme);
+    const clientLogo = appHost
+      ? getClientAppLogoSrcForTenant(appHost.tenantId)
+      : clientTenant
+        ? getClientAppLogoSrcForTenant(clientTenant.id)
+        : null;
     const clientBusiness = appHost
       ? getBusinessProfileForTenant(appHost.tenantId).businessName
       : clientTenant
         ? getBusinessProfile().businessName
         : "";
-    const appThemeColor = appHost ? getThemeForTenant(appHost.tenantId).bg : clientTenant ? getTheme().bg : DEFAULT_THEME.bg;
+    const appThemeColor = rawClientTheme.bg;
     const hexNorm = (appThemeColor || "#0C0C0E").replace("#", "").trim();
     const isMemberDark = (() => {
       if (hexNorm.length !== 6) return true;
@@ -224,7 +230,8 @@ export default async function RootLayout({
       return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.5;
     })();
     const memberThemeAttr = isMemberDark ? "dark" : "light";
-    const memberHtmlClasses = `${FONT_VARS} ${MEMBER_FONT_VARS}`;
+    const memberRadiusAttr = rawClientTheme.radiusStyle ?? "balanced";
+    const memberHtmlClasses = `${FONT_VARS} ${MEMBER_FONT_VARS} ${STUDIO_FONT_VARS}`;
     const appHead = (
       <head>
         <link rel="manifest" href="/app/pwa/manifest" />
@@ -370,7 +377,7 @@ export default async function RootLayout({
     }
 
     return (
-      <html lang="en" className={memberHtmlClasses} data-member-app="1" data-member-theme={memberThemeAttr}>
+      <html lang="en" className={memberHtmlClasses} data-member-app="1" data-member-theme={memberThemeAttr} data-member-radius={memberRadiusAttr}>
         {appHead}
         <body>
           <style id="tenant-theme" dangerouslySetInnerHTML={{ __html: clientThemeStyle }} />

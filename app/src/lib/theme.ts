@@ -7,10 +7,16 @@
 // emails) pass a per-tenant `{ bg, accent, headingFont }` config through the
 // custom derivation path in `resolveThemeVars`.
 
+export type RadiusStyle = "sharp" | "balanced" | "rounded";
+
 export interface ThemeConfig {
   bg: string; // page canvas hex, e.g. "#0B0C0E"
   accent: string; // accent hex, e.g. "#5B95FF"
   headingFont: string; // id from HEADING_FONTS below
+  /** Optional body font id from BODY_FONTS below (defaults to Geist). */
+  bodyFont?: string;
+  /** Optional member-app corner style ("sharp" | "balanced" | "rounded"). */
+  radiusStyle?: RadiusStyle;
   /** Set by `themeForMode` so staff chrome receives the hand-tuned mode table. */
   mode?: ThemeMode;
   /** Optional curated client-app preset id (see `CLIENT_APP_PRESETS`). */
@@ -125,6 +131,26 @@ export const CLIENT_APP_PRESETS: ClientAppPreset[] = [
     accentContrast: "#FFFFFF",
   },
   {
+    id: "sage-field",
+    name: "Sage Field",
+    tagline: "Soft plaster and deep sage green for recovery and wellness clinics",
+    dark: false,
+    bg: "#F2F3ED",
+    surface1: "#FFFFFF",
+    surface2: "#E6ECE0",
+    surface3: "#D8E2CE",
+    sidebarBg: "#EBEEE6",
+    fieldBg: "#FFFFFF",
+    fieldBgFocus: "#FFFFFF",
+    textPrimary: "#24231F",
+    textSecondary: "#4A4E43",
+    textTertiary: "#585E4F",
+    accent: "#4E5B40",
+    accentHover: "#3F4B33",
+    accentInk: "#435036",
+    accentContrast: "#FFFFFF",
+  },
+  {
     id: "athletic-carbon",
     name: "Athletic Carbon",
     tagline: "Carbon slate and solar copper for high-output training spaces",
@@ -202,8 +228,39 @@ export const HEADING_FONTS: { id: string; label: string; cssVar: string }[] = [
 ];
 export const DEFAULT_HEADING_FONT = "helvetica-now";
 
+export const BODY_FONTS: { id: string; label: string; cssVar: string }[] = [
+  { id: "geist", label: "Geist (Default)", cssVar: "--font-geist" },
+  { id: "inter", label: "Inter", cssVar: "--font-inter" },
+  { id: "manrope", label: "Manrope", cssVar: "--font-manrope" },
+  { id: "hanken", label: "Hanken Grotesk", cssVar: "--font-hanken" },
+];
+export const DEFAULT_BODY_FONT = "geist";
+
+export const CLIENT_APP_HEADING_FONTS: { id: string; label: string; sample: string; cssVar: string }[] = [
+  { id: "clash", label: "Clash Display", sample: "ATHLETIC GEOMETRIC", cssVar: "--font-clash" },
+  { id: "helvetica-now", label: "Geist", sample: "CLEAN MODERN", cssVar: "--font-geist" },
+  { id: "playfair", label: "Playfair Display", sample: "EDITORIAL SERIF", cssVar: "--font-playfair" },
+  { id: "bebas", label: "Bebas Neue", sample: "CONDENSED BOLD", cssVar: "--font-bebas" },
+  { id: "space-grotesk", label: "Space Grotesk", sample: "SHARP TECH", cssVar: "--font-space-grotesk" },
+  { id: "manrope", label: "Manrope", sample: "CONTEMPORARY", cssVar: "--font-manrope" },
+  { id: "inter", label: "Inter", sample: "SWISS NEUTRAL", cssVar: "--font-inter" },
+  { id: "familjen", label: "Familjen Grotesk", sample: "STUDIO GROTESQUE", cssVar: "--font-familjen" },
+];
+
+export const RADIUS_STYLES: { id: RadiusStyle; label: string; detail: string }[] = [
+  { id: "sharp", label: "Sharp", detail: "Crisp 6-8px" },
+  { id: "balanced", label: "Balanced", detail: "Grounded 8-10px" },
+  { id: "rounded", label: "Soft", detail: "Smooth 12-16px" },
+];
+
 function headingCssVar(id: string): string {
+  if (id === "helvetica-now") return "--font-geist";
   const f = HEADING_FONTS.find((x) => x.id === id) ?? HEADING_FONTS[0];
+  return f.cssVar;
+}
+
+function bodyCssVar(id?: string): string {
+  const f = BODY_FONTS.find((x) => x.id === id) ?? BODY_FONTS[0];
   return f.cssVar;
 }
 
@@ -312,7 +369,13 @@ function contrastRatioRgb(a: RGB, b: RGB): number {
 }
 
 function headingFontStack(headingFont?: string): string {
-  return `var(${headingCssVar(headingFont ?? DEFAULT_HEADING_FONT)}), var(--font-geist), sans-serif`;
+  const id = headingFont ?? DEFAULT_HEADING_FONT;
+  const fallback = id === "playfair" ? "Georgia, serif" : "var(--font-geist), sans-serif";
+  return `var(${headingCssVar(id)}), ${fallback}`;
+}
+
+function bodyFontStack(bodyFont?: string): string {
+  return `var(${bodyCssVar(bodyFont)}), var(--font-geist), system-ui, sans-serif`;
 }
 
 /** Hand-tuned ADONIS chrome palettes (Obsidian OLED dark + Cream paper light). */
@@ -468,6 +531,7 @@ function resolvePresetVars(preset: ClientAppPreset, cfg: ThemeConfig): Array<[st
     ],
     ["--glass", rgba(surface1Rgb, dark ? 0.8 : 0.86)],
     ["--font-heading", headingFontStack(cfg.headingFont)],
+    ...(cfg.bodyFont ? ([["--font-body", bodyFontStack(cfg.bodyFont)]] as Array<[string, string]>) : []),
     ["color-scheme", dark ? "dark" : "light"],
   ];
 }
@@ -533,6 +597,7 @@ export function resolveThemeVars(cfg: ThemeConfig): Array<[string, string]> {
     ["--accent-glow", `0 0 0 1px ${rgba(accent, 0.35)}, 0 6px 24px -6px ${rgba(accent, 0.4)}`],
     ["--glass", rgba(surface1, dark ? 0.78 : 0.84)],
     ["--font-heading", headingFontStack(cfg.headingFont)],
+    ...(cfg.bodyFont ? ([["--font-body", bodyFontStack(cfg.bodyFont)]] as Array<[string, string]>) : []),
     ["color-scheme", dark ? "dark" : "light"],
   ];
 }
