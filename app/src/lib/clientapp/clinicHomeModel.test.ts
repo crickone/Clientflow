@@ -14,10 +14,10 @@ const res = buildClinicHomeModel({
     { id: 26, name: "Sports massage", colourHex: "#888", defaultDurationMinutes: 60, defaultPriceEur: 80, description: null },
   ],
   packages: [
-    { id: "t-1", kind: "therapy", name: "HBOT 5-Pack", therapyId: 1, therapyName: "HBOT", totalSessions: 5, sessionsUsed: 2, unlimitedSessions: false, expiryDate: "2027-06-01" },
-    { id: "t-2", kind: "therapy", name: "Infrared 3-Pack", therapyId: 2, therapyName: "Infrared Therapy", totalSessions: 3, sessionsUsed: 0, unlimitedSessions: false, expiryDate: "2027-08-01" },
-    { id: "t-3", kind: "therapy", name: "Used Up Pack", therapyId: 3, therapyName: "PEMF Therapy", totalSessions: 3, sessionsUsed: 3, unlimitedSessions: false, expiryDate: "2027-01-01" },
-    { id: "t-4", kind: "therapy", name: "Sports Massage 3-Pack", therapyId: 26, therapyName: "Sports massage", totalSessions: 3, sessionsUsed: 1, unlimitedSessions: false, expiryDate: "2027-09-01" },
+    { id: "bundle-1", kind: "therapy", name: "HBOT 5-Pack", therapyId: 1, therapyName: "HBOT", totalSessions: 5, sessionsUsed: 2, unlimitedSessions: false, expiryDate: "2027-06-01" },
+    { id: "bundle-2", kind: "therapy", name: "Infrared 3-Pack", therapyId: 2, therapyName: "Infrared Therapy", totalSessions: 3, sessionsUsed: 0, unlimitedSessions: false, expiryDate: "2027-08-01" },
+    { id: "bundle-3", kind: "therapy", name: "Used Up Pack", therapyId: 3, therapyName: "PEMF Therapy", totalSessions: 3, sessionsUsed: 3, unlimitedSessions: false, expiryDate: "2027-01-01" },
+    { id: "bundle-4", kind: "therapy", name: "Sports Massage 3-Pack", therapyId: 26, therapyName: "Sports massage", totalSessions: 3, sessionsUsed: 1, unlimitedSessions: false, expiryDate: "2027-09-01" },
   ],
   photoFor: (name) => `/img/${name.toLowerCase().replace(/\s+/g, "-")}.jpg`,
   phone: "083 867 2844",
@@ -35,7 +35,9 @@ assert.equal(res.credits.packages[0]!.isUnused, true);
 assert.equal(res.therapies.length, 3, "3 standalone equipment cards");
 const hbot = res.therapies.find((t) => t.name === "HBOT")!;
 assert.equal(hbot.creditsLeft, 3);
+assert.equal(hbot.ctaKind, "self_book");
 assert.equal(hbot.ctaLabel, "Book with credit");
+assert.equal(hbot.options[0]!.matchingPackageId, 1);
 assert.equal(hbot.description?.includes("—"), false, "em dashes cleaned from descriptions");
 
 const infrared = res.therapies.find((t) => t.name === "Infrared Therapy")!;

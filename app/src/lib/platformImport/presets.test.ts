@@ -8,7 +8,7 @@ import {
   splitFullName,
 } from "./presets";
 
-assert.equal(MIGRATION_PLATFORMS.length, 4);
+assert.equal(MIGRATION_PLATFORMS.length, 6);
 
 // 1. Name splitting
 assert.deepEqual(splitFullName("Aoife O'Connor"), { firstName: "Aoife", lastName: "O'Connor" });
@@ -74,5 +74,33 @@ assert.equal(tu.rows[0]!.firstName, "Conor");
 assert.equal(tu.rows[0]!.lastName, "O'Sullivan");
 assert.equal(tu.rows[0]!.membershipActive, true);
 assert.equal(tu.rows[0]!.membershipPlan, "Strength Club");
+
+// 6. LegitFit export parsing & detection
+const legitfitCsv = [
+  "First Name,Last Name,Email,Phone Number,Date Joined,Membership Plan,Membership Status,Credits Left,PAR-Q",
+  "Shane,Maher,shane@inspire.ie,086 111 2233,05/02/2025,Small Group Coaching,Active,12,Lower back tight",
+  "Emma,Tobin,emma@inspire.ie,087 444 5566,10/01/2025,Foundations,Cancelled,0,",
+].join("\n");
+
+const lf = parsePlatformCsv("legitfit", legitfitCsv);
+assert.equal(detectMigrationPlatform(lf.headers), "legitfit");
+assert.equal(lf.totals.valid, 2);
+assert.equal(lf.totals.withActiveMembership, 1);
+assert.equal(lf.rows[0]!.joinDateIso, "2025-02-05");
+assert.ok(lf.rows[0]!.medicalNotes?.includes("Alert: Lower back tight"));
+assert.deepEqual(lf.distinctPlans, [{ name: "Small Group Coaching", activeCount: 1 }]);
+
+// 7. Fresha export parsing & detection
+const freshaCsv = [
+  "Client ID,First Name,Last Name,Mobile Number,Email,Added,Accepts Marketing,Referral Source,Notes",
+  "fr_101,Sinead,Power,+353831234567,sinead@clonmel.ie,2025-04-12,Yes,Google Search,Prefers afternoon HBOT",
+].join("\n");
+
+const fr = parsePlatformCsv("fresha", freshaCsv);
+assert.equal(detectMigrationPlatform(fr.headers), "fresha");
+assert.equal(fr.totals.valid, 1);
+assert.equal(fr.rows[0]!.phone, "+353831234567");
+assert.equal(fr.rows[0]!.joinDateIso, "2025-04-12");
+assert.equal(fr.rows[0]!.medicalNotes, "Prefers afternoon HBOT");
 
 console.log("presets.test.ts: all checks passed.");

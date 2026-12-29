@@ -68,7 +68,10 @@ const SITE_NAME = "AdonisAgent";
 //   command center, bespoke architectural photography, 3-ad static creative
 //   showcases, live Google Business Offer preview, 3-iPhone branded client app
 //   stage, physical spaces triptych, and pointer-illuminated glass bento.
-const MARKETING_SITE_REV = 18;
+// rev 19 (2026-12-18): subtle "Site by Walshe & Co." footer attribution link.
+// rev 20 (2026-12-29): new Performance Gyms & Recovery Venues USP, upgraded
+//   tool+agency savings calculator, and transparent EUR 249/349/499 pricing.
+const MARKETING_SITE_REV = 20;
 const REV_KEY = "marketing_site_rev";
 
 /**

@@ -16,10 +16,10 @@ export const CONSENT_CHANNELS: ConsentChannel[] = ["email", "sms"];
 export function consentStatement(channel: ConsentChannel, businessName: string): string {
   return channel === "email"
     ? `Email me news and offers from ${businessName}. I can unsubscribe at any time.`
-    : `Text or WhatsApp me news and offers from ${businessName}. I can stop these at any time.`;
+    : `WhatsApp me news and offers from ${businessName}. I can stop these at any time.`;
 }
 
-export const CONSENT_LABEL: Record<ConsentChannel, string> = { email: "News and offers by email", sms: "News and offers by text or WhatsApp" };
+export const CONSENT_LABEL: Record<ConsentChannel, string> = { email: "News and offers by email", sms: "News and offers by WhatsApp" };
 
 export interface ConsentRow {
   channel: ConsentChannel;

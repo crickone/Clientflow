@@ -17,6 +17,12 @@ export interface ConciergeContext {
     date: string;
     startTime: string;
   } | null;
+  /** Next upcoming 1:1 clinic appointment (when schedulingMode === "appointments"). */
+  nextAppointment?: {
+    name: string;
+    date: string;
+    startTime: string;
+  } | null;
   readiness: ReadinessSnapshot | null;
   latestScan: {
     dateLabel: string;
@@ -60,7 +66,7 @@ export function answerMemberConcierge(
   if (checkClinicalGuardrail(q).flagged || /\b(injury|pain|dizzy|faint|pregnant|doctor|gp|symptom|medication)\b/i.test(q)) {
     return {
       intent: "clinical_guardrail",
-      answer: `I cannot give medical or clinical advice. Please speak directly with your coach at ${ctx.businessName} or your GP — and if you are experiencing urgent symptoms, seek medical care straight away.`,
+      answer: `I cannot give medical or clinical advice. Please speak directly with your team at ${ctx.businessName} or your GP, and if you are experiencing urgent symptoms, seek medical care straight away.`,
       links: [{ label: "View your profile", href: "/app/profile" }],
     };
   }
@@ -75,10 +81,13 @@ export function answerMemberConcierge(
         answer: ctx.membership
           ? `You do not have separate prepaid session packs right now, and your ${ctx.membership.name} membership is ${ctx.membership.status}.`
           : isClinic
-            ? `You have no active prepaid session packs on file right now. Message ${ctx.businessName} to book a session or pick up a bundle.`
+            ? `You have no active prepaid session packs on file right now. You can book a session directly from Home or message ${ctx.businessName} to pick up a bundle.`
             : `You have no active prepaid session packs on file right now. Speak with ${ctx.businessName} or check the timetable for available sessions.`,
         links: isClinic
-          ? [{ label: "Plan & credits", href: "/app/membership" }]
+          ? [
+              { label: "Book a session", href: "/app" },
+              { label: "Plan & credits", href: "/app/membership" },
+            ]
           : [
               { label: "Membership", href: "/app/membership" },
               { label: "Book a session", href: "/app/timetable" },
@@ -94,16 +103,34 @@ export function answerMemberConcierge(
     return {
       intent: "credits",
       answer: isClinic
-        ? `Your active session credits — ${list}. Message ${ctx.businessName} to book your next appointment.`
-        : `Your active session credits — ${list}.`,
+        ? `Your active session credits: ${list}. Tap any treatment on Home to book your next visit with a credit.`
+        : `Your active session credits: ${list}.`,
       links: isClinic
-        ? [{ label: "Plan & credits", href: "/app/membership" }]
+        ? [
+            { label: "Plan & credits", href: "/app/membership" },
+            { label: "Book a session", href: "/app" },
+          ]
         : [{ label: "Book a session", href: "/app/timetable" }],
     };
   }
 
-  // 3. Bookings, classes, reschedule, cancel
+  // 3. Bookings, classes, appointments, reschedule, cancel
   if (/\b(book|booking|class|classes|next|schedule|timetable|reschedule|cancel|move|slot|appointment)\b/i.test(q)) {
+    const isClinic = ctx.schedulingMode === "appointments";
+    if (isClinic) {
+      const appt = ctx.nextAppointment ?? null;
+      const nextLine = appt
+        ? `Your next booked appointment is ${appt.name} on ${appt.date} at ${appt.startTime}.`
+        : "You do not have an upcoming appointment booked yet.";
+      return {
+        intent: "schedule",
+        answer: `${nextLine} You can pick a live time slot directly from your Home screen, or contact ${ctx.businessName} if you need to reschedule an existing visit.`,
+        links: [
+          { label: "Book a session", href: "/app" },
+          { label: "Plan & credits", href: "/app/membership" },
+        ],
+      };
+    }
     const nextLine = ctx.nextClass
       ? `Your next booked session is ${ctx.nextClass.name} on ${ctx.nextClass.date} at ${ctx.nextClass.startTime}.`
       : "You do not have an upcoming class booked yet.";
@@ -183,23 +210,27 @@ export function answerMemberConcierge(
   }
 
   // Default helpful overview
+  const isClinic = ctx.schedulingMode === "appointments";
   const summaryBits: string[] = [];
-  if (ctx.nextClass) summaryBits.push(`next session is ${ctx.nextClass.name} (${ctx.nextClass.date} ${ctx.nextClass.startTime})`);
+  if (isClinic && ctx.nextAppointment) {
+    summaryBits.push(`next appointment is ${ctx.nextAppointment.name} (${ctx.nextAppointment.date} ${ctx.nextAppointment.startTime})`);
+  } else if (!isClinic && ctx.nextClass) {
+    summaryBits.push(`next session is ${ctx.nextClass.name} (${ctx.nextClass.date} ${ctx.nextClass.startTime})`);
+  }
   if (ctx.membership) summaryBits.push(`plan is ${ctx.membership.name}`);
   const activeCount = ctx.packages.reduce((s, p) => s + Math.max(0, p.remainingSessions), 0);
   if (activeCount > 0) summaryBits.push(`${activeCount} prepaid session credit${activeCount === 1 ? "" : "s"} available`);
 
-  const isClinic = ctx.schedulingMode === "appointments";
   return {
     intent: "overview",
     answer:
       summaryBits.length > 0
-        ? `Hi ${ctx.firstName || "there"} — ${summaryBits.join(", ")}. Ask me about your remaining credits, next booking, membership, receipts or recovery stats.`
-        : `Hi ${ctx.firstName || "there"} — ask me about your bookings, session credits, membership, receipts, InBody scans or wearable recovery anytime.`,
+        ? `Hi ${ctx.firstName || "there"}. Your ${summaryBits.join(", ")}. Ask me about your remaining credits, next booking, membership, receipts or recovery stats.`
+        : `Hi ${ctx.firstName || "there"}. Ask me about your bookings, session credits, membership, receipts, InBody scans or wearable recovery anytime.`,
     links: isClinic
       ? [
+          { label: "Book a session", href: "/app" },
           { label: "Plan & credits", href: "/app/membership" },
-          { label: "Progress", href: "/app/progress" },
         ]
       : [
           { label: "Timetable", href: "/app/timetable" },

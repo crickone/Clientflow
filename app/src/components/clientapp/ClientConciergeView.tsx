@@ -13,10 +13,17 @@ interface Turn {
   links?: ConciergeReply["links"];
 }
 
-const QUICK_PROMPTS = [
+const GYM_QUICK_PROMPTS = [
   "How many sessions do I have left?",
   "When is my next class?",
   "How is my recovery and InBody progress?",
+  "Where are my receipts?",
+];
+
+const CLINIC_QUICK_PROMPTS = [
+  "How many credits do I have left?",
+  "When is my next appointment?",
+  "How do I book a session?",
   "Where are my receipts?",
 ];
 
@@ -24,11 +31,14 @@ export function ClientConciergeView({
   businessName,
   firstName,
   initialPrompt = "",
+  schedulingMode = "timetable",
 }: {
   businessName: string;
   firstName: string;
   initialPrompt?: string;
+  schedulingMode?: "appointments" | "timetable";
 }) {
+  const quickPrompts = schedulingMode === "appointments" ? CLINIC_QUICK_PROMPTS : GYM_QUICK_PROMPTS;
   const [turns, setTurns] = useState<Turn[]>([
     {
       id: 1,
@@ -81,7 +91,7 @@ export function ClientConciergeView({
   return (
     <div style={{ display: "grid", gap: 14 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        {QUICK_PROMPTS.map((q) => (
+        {quickPrompts.map((q) => (
           <button
             key={q}
             type="button"

@@ -36,6 +36,17 @@ export interface ClinicPackageCardItem {
   expiryDate: string | null;
 }
 
+export interface ClinicTherapyOptionItem {
+  id: number;
+  name: string;
+  durationMinutes: number;
+  durationLabel: string;
+  priceEur: number;
+  priceLabel: string;
+  creditsLeft: number;
+  matchingPackageId: number | null;
+}
+
 export interface ClinicTherapyCardItem {
   key: string;
   name: string;
@@ -47,9 +58,10 @@ export interface ClinicTherapyCardItem {
   priceLabel: string;
   creditsLeft: number;
   hasUnusedCreditPack: boolean;
-  ctaKind: "call" | "book" | "concierge";
+  ctaKind: "self_book" | "call" | "book" | "concierge";
   ctaLabel: string;
   ctaHref: string;
+  options: ClinicTherapyOptionItem[];
 }
 
 export interface ClinicMassageOption {
@@ -65,7 +77,8 @@ export interface ClinicMassageOption {
   description: string | null;
   creditsLeft: number;
   hasUnusedCreditPack: boolean;
-  ctaKind: "call" | "book" | "concierge";
+  matchingPackageId: number | null;
+  ctaKind: "self_book" | "call" | "book" | "concierge";
   ctaLabel: string;
   ctaHref: string;
 }
@@ -157,13 +170,15 @@ export function buildClinicHomeModel(input: {
   const totalCreditsLeft = openPackages.reduce((sum, p) => sum + p.remaining, 0);
   const unusedCount = openPackages.filter((p) => p.isUnused).length;
 
-  const creditsByTherapy = new Map<number, { remaining: number; unused: boolean }>();
+  const creditsByTherapy = new Map<number, { remaining: number; unused: boolean; packageId: number | null }>();
   for (const pkg of openPackages) {
     if (pkg.therapyId === null) continue;
-    const prev = creditsByTherapy.get(pkg.therapyId) ?? { remaining: 0, unused: false };
+    const prev = creditsByTherapy.get(pkg.therapyId) ?? { remaining: 0, unused: false, packageId: null };
+    const numericPkgId = pkg.kind === "therapy" && pkg.id.startsWith("bundle-") ? Number(pkg.id.slice(7)) : null;
     creditsByTherapy.set(pkg.therapyId, {
       remaining: prev.remaining + pkg.remaining,
       unused: prev.unused || pkg.isUnused,
+      packageId: prev.packageId ?? (numericPkgId && Number.isInteger(numericPkgId) ? numericPkgId : null),
     });
   }
 
@@ -203,7 +218,7 @@ export function buildClinicHomeModel(input: {
         minPrice === maxPrice ? fmtEuro(minPrice) : `From ${fmtEuro(minPrice)}`;
 
       const isHandsOn = g.name === "Massage" || g.name === "Specialist";
-      let ctaKind: "call" | "book" | "concierge";
+      let ctaKind: "self_book" | "call" | "book" | "concierge";
       let ctaLabel: string;
       let ctaHref: string;
 
@@ -211,15 +226,25 @@ export function buildClinicHomeModel(input: {
         ctaKind = "call";
         ctaLabel = "Call to book";
         ctaHref = tel;
-      } else if (input.bookingUrl && /^https?:\/\//i.test(input.bookingUrl)) {
-        ctaKind = "book";
-        ctaLabel = creditsLeft > 0 ? "Use credit" : "Book session";
-        ctaHref = input.bookingUrl;
       } else {
-        ctaKind = "concierge";
-        ctaLabel = creditsLeft > 0 ? "Book with credit" : "Ask to book";
-        ctaHref = `/app/concierge?q=${encodeURIComponent(`I'd like to book ${family.name}`)}`;
+        ctaKind = "self_book";
+        ctaLabel = creditsLeft > 0 ? "Book with credit" : "Book session";
+        ctaHref = `#book-${family.primary.id}`;
       }
+
+      const cardOptions: ClinicTherapyOptionItem[] = family.options.map((opt) => {
+        const hit = creditsByTherapy.get(opt.id);
+        return {
+          id: opt.id,
+          name: formatOptionLabel(opt.name, opt.defaultDurationMinutes),
+          durationMinutes: opt.defaultDurationMinutes,
+          durationLabel: `${opt.defaultDurationMinutes} min`,
+          priceEur: opt.defaultPriceEur,
+          priceLabel: fmtEuro(opt.defaultPriceEur),
+          creditsLeft: hit?.remaining ?? 0,
+          matchingPackageId: hit?.packageId ?? null,
+        };
+      });
 
       cards.push({
         key: family.key,
@@ -235,6 +260,7 @@ export function buildClinicHomeModel(input: {
         ctaKind,
         ctaLabel,
         ctaHref,
+        options: cardOptions,
       });
     }
   }
@@ -254,23 +280,14 @@ export function buildClinicHomeModel(input: {
         bundleCredits += optCredits;
         if (optUnused) bundleUnused = true;
 
-        const ctaKind: "call" | "book" | "concierge" = tel
-          ? "call"
-          : input.bookingUrl && /^https?:\/\//i.test(input.bookingUrl)
-            ? "book"
-            : "concierge";
+        const ctaKind: "self_book" | "call" | "book" | "concierge" = tel ? "call" : "self_book";
         const ctaLabel =
           ctaKind === "call"
             ? "Call to book"
             : optCredits > 0
               ? "Book with credit"
-              : "Ask to book";
-        const ctaHref =
-          ctaKind === "call"
-            ? tel
-            : ctaKind === "book"
-              ? input.bookingUrl!
-              : `/app/concierge?q=${encodeURIComponent(`I'd like to book ${formatOptionLabel(opt.name, opt.defaultDurationMinutes)}`)}`;
+              : "Book session";
+        const ctaHref = ctaKind === "call" ? tel : `#book-${opt.id}`;
 
         options.push({
           id: opt.id,
@@ -285,6 +302,7 @@ export function buildClinicHomeModel(input: {
           description: cleanText(opt.description),
           creditsLeft: optCredits,
           hasUnusedCreditPack: optUnused,
+          matchingPackageId: hit?.packageId ?? null,
           ctaKind,
           ctaLabel,
           ctaHref,

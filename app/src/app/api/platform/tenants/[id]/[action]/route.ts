@@ -113,7 +113,7 @@ export async function POST(
       case "apply-plan": {
         const b = z
           .object({
-            planKey: z.enum(["gaa_club", "coach", "book", "studio", "marketing", "growth", "custom"]),
+            planKey: z.enum(["growth_layer", "performance_os", "hybrid_os", "gaa_club", "coach", "book", "studio", "marketing", "growth", "custom"]),
             monthlyPriceCents: z.number().int().min(0).max(1_000_000).optional(),
             aiAllowanceCents: z.number().int().min(100).max(100_000).optional(),
             billingExempt: z.boolean().optional(),

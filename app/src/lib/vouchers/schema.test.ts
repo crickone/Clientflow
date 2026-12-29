@@ -35,7 +35,7 @@ const requireLocal = createRequire(import.meta.url);
 
   const flag = MODULE_CATALOG.find((m) => m.key === "voucher_store");
   assert.ok(flag, "voucher_store is in the module catalog");
-  assert.equal(flag.defaultRollout, "none", "off for every business until switched on");
+  assert.equal(flag.defaultRollout, undefined, "graduated to default-on across the fleet");
   assert.deepEqual(flag.paths, ["/vouchers/store"]);
   assert.equal(moduleForPath("/vouchers/store")?.key, "voucher_store", "the store settings page is the store's");
   assert.equal(moduleForPath("/vouchers")?.key, "products", "the voucher list stays with products");

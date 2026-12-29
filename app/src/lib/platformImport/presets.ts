@@ -8,7 +8,7 @@ import {
 
 export { splitFullName };
 
-export type MigrationPlatformId = "mindbody" | "glofox" | "cliniko" | "teamup";
+export type MigrationPlatformId = "legitfit" | "fresha" | "mindbody" | "glofox" | "cliniko" | "teamup";
 
 export interface MigrationPlatformSpec {
   id: MigrationPlatformId;
@@ -22,6 +22,32 @@ export interface MigrationPlatformSpec {
 }
 
 export const MIGRATION_PLATFORMS: readonly MigrationPlatformSpec[] = [
+  {
+    id: "legitfit",
+    name: "LegitFit",
+    tagline: "Members, active memberships, class credits, join dates and PAR-Q health notes.",
+    entityLabel: "members",
+    supportsMemberships: true,
+    howToExport: [
+      "Open the LegitFit Dashboard and go to Clients -> All Clients (or Active Members).",
+      "Click Export CSV in the top right and download the spreadsheet.",
+      "Upload the CSV below to match plans, preserve PAR-Q notes, and import members cleanly.",
+    ],
+    signatures: ["legitfit", "par-q", "credits left", "date joined", "membership plan", "active pass"],
+  },
+  {
+    id: "fresha",
+    name: "Fresha",
+    tagline: "Clients, mobile numbers, notes, referral sources and medical alerts.",
+    entityLabel: "clients",
+    supportsMemberships: false,
+    howToExport: [
+      "In Fresha, open Clients -> Client list from the left menu.",
+      "Click Options (top right) -> Export -> CSV to download your client database.",
+      "Upload the CSV below to move your clients, contact details, and notes with zero commission lock-in.",
+    ],
+    signatures: ["fresha", "accepts marketing", "accepts sms marketing", "referral source", "added", "block reason"],
+  },
   {
     id: "mindbody",
     name: "Mindbody",
@@ -121,6 +147,32 @@ interface FieldRule {
 }
 
 const PLATFORM_RULES: Record<MigrationPlatformId, FieldRule> = {
+  legitfit: {
+    firstName: ["first name", "firstname", "member first name", "client first name"],
+    lastName: ["last name", "lastname", "member last name", "client last name", "surname"],
+    fullName: ["name", "full name", "member name", "client name"],
+    email: ["email", "email address", "member email", "client email"],
+    mobilePhone: ["mobile", "mobile phone", "phone number", "phone"],
+    fallbackPhone: ["telephone", "contact number", "home phone"],
+    joinDate: ["date joined", "joined date", "join date", "created at", "start date", "member since"],
+    membershipPlan: ["membership plan", "membership", "active membership", "active pass", "plan", "package"],
+    membershipStatus: ["membership status", "status", "member status", "account status"],
+    medicalAlerts: ["par-q", "parq", "medical notes", "health notes", "injuries", "medical alerts"],
+    notes: ["notes", "client notes", "member notes", "credits left", "comments"],
+  },
+  fresha: {
+    firstName: ["first name", "firstname", "client first name"],
+    lastName: ["last name", "lastname", "surname", "client last name"],
+    fullName: ["full name", "client name", "name"],
+    email: ["email", "email address"],
+    mobilePhone: ["mobile number", "mobile", "mobile phone", "phone", "phone number"],
+    fallbackPhone: ["telephone", "telephone number", "other phone", "home phone"],
+    joinDate: ["added", "date added", "created at", "created date", "first visit"],
+    membershipPlan: ["membership", "plan", "package"],
+    membershipStatus: ["status", "block reason"],
+    medicalAlerts: ["alert", "alerts", "medical alerts", "allergies", "health notes", "important info"],
+    notes: ["notes", "client notes", "additional info", "referral source", "comments"],
+  },
   mindbody: {
     firstName: ["first name", "firstname", "client first name"],
     lastName: ["last name", "lastname", "client last name", "surname"],

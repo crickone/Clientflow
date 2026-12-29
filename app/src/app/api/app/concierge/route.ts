@@ -1,14 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, gte, inArray } from "drizzle-orm";
 
 import { businessContact } from "@/lib/agreements";
 import { clientDashboard } from "@/lib/clientApp";
 import { getCurrentClient } from "@/lib/clientAuth";
 import { answerMemberConcierge } from "@/lib/clientapp/conciergeModel";
 import { db } from "@/lib/db";
-import { packages } from "@/lib/db/schema";
+import { appointments, packages, therapies } from "@/lib/db/schema";
 import { bodyScansEnabled, getScanProfile, listClientScans } from "@/lib/inbody/scans";
 import { getSchedulingMode } from "@/lib/settings";
+import { todayIso } from "@/lib/timetable";
 import { buildReadinessSnapshot } from "@/lib/wearables/readiness";
 import { connectionsFor, recentDays } from "@/lib/wearables/store";
 
@@ -61,6 +62,50 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const schedulingMode = getSchedulingMode();
+  let nextAppointment: { name: string; date: string; startTime: string } | null = null;
+  if (schedulingMode === "appointments") {
+    const upcoming = db
+      .select({
+        date: appointments.date,
+        startTime: appointments.startTime,
+        therapyIds: appointments.therapyIds,
+      })
+      .from(appointments)
+      .where(
+        and(
+          eq(appointments.clientId, clientId),
+          gte(appointments.date, todayIso()),
+          inArray(appointments.status, ["scheduled", "confirmed"]),
+        ),
+      )
+      .orderBy(asc(appointments.date), asc(appointments.startTime))
+      .get();
+    if (upcoming) {
+      let ids: number[] = [];
+      try {
+        const parsed = JSON.parse(upcoming.therapyIds);
+        if (Array.isArray(parsed)) ids = parsed.map(Number).filter((n) => Number.isFinite(n));
+      } catch {
+        ids = [];
+      }
+      const names =
+        ids.length > 0
+          ? db
+              .select({ name: therapies.name })
+              .from(therapies)
+              .where(inArray(therapies.id, ids))
+              .all()
+              .map((t) => t.name)
+          : [];
+      nextAppointment = {
+        name: names.length > 0 ? names.join(" + ") : "Clinic appointment",
+        date: upcoming.date,
+        startTime: upcoming.startTime,
+      };
+    }
+  }
+
   const reply = answerMemberConcierge(question, {
     businessName: businessContact().name,
     firstName: client.firstName ?? "",
@@ -82,12 +127,13 @@ export async function POST(req: NextRequest) {
     nextClass: dash.nextClass
       ? { name: dash.nextClass.name, date: dash.nextClass.date, startTime: dash.nextClass.startTime }
       : null,
+    nextAppointment,
     readiness,
     latestScan,
     weekAttended: dash.weekAttended,
     weekBooked: dash.weekBooked,
     bodyScansEnabled: scansOn,
-    schedulingMode: getSchedulingMode(),
+    schedulingMode,
   });
 
   return NextResponse.json({ ok: true, reply });

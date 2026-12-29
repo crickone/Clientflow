@@ -1,14 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Activity,
   Calendar,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
+  Clock,
+  Loader2,
   MessageSquare,
   Phone,
   Receipt,
@@ -18,7 +22,10 @@ import {
 } from "lucide-react";
 
 import type { ClinicHomePayload } from "@/lib/clientapp/clinicHome";
-import type { ClinicMassageBundleCard } from "@/lib/clientapp/clinicHomeModel";
+import type {
+  ClinicMassageBundleCard,
+  ClinicTherapyOptionItem,
+} from "@/lib/clientapp/clinicHomeModel";
 import { dayLabel } from "@/components/clientapp/ui";
 
 export interface ClinicQuickLink {
@@ -29,6 +36,13 @@ export interface ClinicQuickLink {
   accent?: boolean;
   dot?: boolean;
   icon: "receipts" | "assistant" | "checkin" | "habits" | "scans";
+}
+
+interface BookingTarget {
+  title: string;
+  group: string;
+  photoSrc: string | null;
+  options: ClinicTherapyOptionItem[];
 }
 
 function StripIcon({ icon }: { icon: ClinicQuickLink["icon"] }) {
@@ -47,14 +61,584 @@ function StripIcon({ icon }: { icon: ClinicQuickLink["icon"] }) {
   }
 }
 
+function buildNextDays(count: number): Array<{ iso: string; dayShort: string; dayNum: string; isToday: boolean }> {
+  const out: Array<{ iso: string; dayShort: string; dayNum: string; isToday: boolean }> = [];
+  const base = new Date();
+  for (let i = 0; i < count; i++) {
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const iso = `${y}-${m}-${dd}`;
+    const dayShort = i === 0 ? "Today" : d.toLocaleDateString("en-IE", { weekday: "short" });
+    const dayNum = d.toLocaleDateString("en-IE", { day: "numeric", month: "short" });
+    out.push({ iso, dayShort, dayNum, isToday: i === 0 });
+  }
+  return out;
+}
+
+/**
+ * Native in-app 1:1 Clinic Self-Booking Slot Picker sheet.
+ * Fetches live availability from `/api/app/appointments/free-slots` and books
+ * directly via `POST /api/app/appointments` using matching credits or pay-at-clinic.
+ */
+function ClinicBookingSheet({
+  target,
+  onClose,
+  onBooked,
+}: {
+  target: BookingTarget | null;
+  onClose: () => void;
+  onBooked: () => void;
+}) {
+  const days = useMemo(() => buildNextDays(14), []);
+  const [selectedOptionId, setSelectedOptionId] = useState<number>(0);
+  const [selectedDate, setSelectedDate] = useState<string>(() => days[0]?.iso ?? "");
+  const [slots, setSlots] = useState<string[]>([]);
+  const [closed, setClosed] = useState(false);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
+  const [selectedTime, setSelectedTime] = useState<string | null>(null);
+  const [useCredit, setUseCredit] = useState(true);
+  const [notes, setNotes] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState<{
+    date: string;
+    startTime: string;
+    endTime: string;
+    therapyName: string;
+    paidWithCredit: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!target) return;
+    const first = target.options[0];
+    setSelectedOptionId(first?.id ?? 0);
+    setSelectedDate(days[0]?.iso ?? "");
+    setSelectedTime(null);
+    setUseCredit(Boolean(first && first.creditsLeft > 0));
+    setNotes("");
+    setSubmitError(null);
+    setConfirmed(null);
+  }, [target, days]);
+
+  useEffect(() => {
+    if (!target) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [target, onClose]);
+
+  const activeOption = useMemo(() => {
+    if (!target) return null;
+    return target.options.find((o) => o.id === selectedOptionId) ?? target.options[0] ?? null;
+  }, [target, selectedOptionId]);
+
+  useEffect(() => {
+    if (!target || !activeOption || !selectedDate || confirmed) return;
+    let cancelled = false;
+    setLoadingSlots(true);
+    setSlotsError(null);
+    setSelectedTime(null);
+
+    fetch(
+      `/api/app/appointments/free-slots?date=${encodeURIComponent(selectedDate)}&therapyId=${activeOption.id}`,
+      { cache: "no-store" },
+    )
+      .then((res) => res.json())
+      .then((json: { ok: boolean; slots?: string[]; closed?: boolean; error?: string }) => {
+        if (cancelled) return;
+        if (!json.ok) {
+          setSlots([]);
+          setClosed(false);
+          setSlotsError(json.error || "Could not load available times.");
+          return;
+        }
+        setSlots(json.slots ?? []);
+        setClosed(Boolean(json.closed));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSlots([]);
+          setSlotsError("Connection interrupted. Please try again.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSlots(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [target, activeOption, selectedDate, confirmed]);
+
+  if (!target || !activeOption) return null;
+
+  async function handleConfirm() {
+    if (!activeOption || !selectedTime || submitting) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const res = await fetch("/api/app/appointments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          therapyId: activeOption.id,
+          date: selectedDate,
+          startTime: selectedTime,
+          useCredit: activeOption.creditsLeft > 0 && useCredit,
+          packageId: activeOption.creditsLeft > 0 && useCredit ? activeOption.matchingPackageId : null,
+          notes: notes.trim() || undefined,
+        }),
+      });
+      const json = (await res.json().catch(() => null)) as
+        | {
+            ok: true;
+            date: string;
+            startTime: string;
+            endTime: string;
+            therapyName: string;
+            paidWithCredit: boolean;
+          }
+        | { ok: false; error?: string }
+        | null;
+      if (!res.ok || !json || !json.ok) {
+        setSubmitError(json && !json.ok && json.error ? json.error : "Could not complete that booking.");
+        return;
+      }
+      setConfirmed({
+        date: json.date,
+        startTime: json.startTime,
+        endTime: json.endTime,
+        therapyName: json.therapyName,
+        paidWithCredit: json.paidWithCredit,
+      });
+      onBooked();
+    } catch {
+      setSubmitError("Connection interrupted. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div
+      className="la-sheet-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Book ${target.title}`}
+      onClick={onClose}
+    >
+      <div className="la-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="la-sheet-head">
+          <div style={{ minWidth: 0 }}>
+            <div
+              className="la-mono"
+              style={{
+                fontSize: 10.5,
+                letterSpacing: "0.08em",
+                textTransform: "uppercase",
+                color: "var(--text-tertiary)",
+              }}
+            >
+              {target.group} · {activeOption.durationLabel} · {activeOption.priceLabel}
+            </div>
+            <h2 className="la-display" style={{ margin: "2px 0 0", fontSize: 21, color: "var(--text-primary)" }}>
+              {confirmed ? "Booking confirmed" : target.title}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="la-press"
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 8,
+              border: "1px solid var(--hairline)",
+              background: "var(--surface-1)",
+              color: "var(--text-primary)",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+            }}
+          >
+            <X size={17} strokeWidth={1.75} />
+          </button>
+        </div>
+
+        <div className="la-sheet-body">
+          {confirmed ? (
+            <div style={{ display: "grid", gap: 14, padding: "8px 0" }}>
+              <div
+                style={{
+                  padding: 16,
+                  borderRadius: "var(--radius-lg)",
+                  background: "var(--accent-soft)",
+                  border: "1px solid var(--accent-ring)",
+                  display: "grid",
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--accent-ink)", fontWeight: 700, fontSize: 14 }}>
+                  <Check size={16} strokeWidth={2.5} />
+                  <span>You are booked in</span>
+                </div>
+                <div className="la-display" style={{ fontSize: 19, color: "var(--text-primary)" }}>
+                  {confirmed.therapyName}
+                </div>
+                <div className="la-mono" style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+                  {dayLabel(confirmed.date, { weekday: "long", day: "numeric", month: "short" })} · {confirmed.startTime} to {confirmed.endTime}
+                </div>
+                <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 2 }}>
+                  {confirmed.paidWithCredit
+                    ? "1 session credit reserved from your active pack."
+                    : `Pay at clinic on arrival (${activeOption.priceLabel}).`}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="la-therapy-cta la-press"
+                style={{ width: "100%", height: 44, fontSize: 13.5, border: "none", cursor: "pointer" }}
+              >
+                Done
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Duration / variant pills when therapy family has multiple options */}
+              {target.options.length > 1 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {target.options.map((opt) => {
+                    const active = opt.id === activeOption.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedOptionId(opt.id);
+                          setUseCredit(opt.creditsLeft > 0);
+                        }}
+                        className="la-press"
+                        style={{
+                          padding: "7px 12px",
+                          borderRadius: 8,
+                          border: active ? "1px solid var(--accent)" : "1px solid var(--hairline-strong)",
+                          background: active ? "var(--accent-soft)" : "var(--surface-1)",
+                          color: active ? "var(--accent-ink)" : "var(--text-primary)",
+                          fontSize: 12.5,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {opt.durationLabel} · {opt.priceLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* 14-day horizontal date selector */}
+              <div style={{ display: "grid", gap: 6 }}>
+                <div
+                  className="la-mono"
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.07em",
+                    color: "var(--text-tertiary)",
+                  }}
+                >
+                  Choose a day
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 6,
+                    overflowX: "auto",
+                    paddingBottom: 4,
+                    scrollbarWidth: "none",
+                  }}
+                >
+                  {days.map((d) => {
+                    const active = d.iso === selectedDate;
+                    return (
+                      <button
+                        key={d.iso}
+                        type="button"
+                        onClick={() => setSelectedDate(d.iso)}
+                        className="la-press"
+                        style={{
+                          flex: "0 0 auto",
+                          minWidth: 66,
+                          padding: "8px 10px",
+                          borderRadius: 10,
+                          border: active ? "1px solid var(--accent)" : "1px solid var(--hairline)",
+                          background: active ? "var(--accent)" : "var(--surface-1)",
+                          color: active ? "var(--accent-contrast)" : "var(--text-primary)",
+                          display: "grid",
+                          gap: 2,
+                          textAlign: "center",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <span style={{ fontSize: 10.5, fontWeight: 700, opacity: active ? 0.92 : 0.65 }}>
+                          {d.dayShort}
+                        </span>
+                        <span className="la-mono" style={{ fontSize: 12, fontWeight: 600 }}>
+                          {d.dayNum}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Live available times */}
+              <div style={{ display: "grid", gap: 6 }}>
+                <div
+                  className="la-mono"
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.07em",
+                    color: "var(--text-tertiary)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <span>Available times</span>
+                  {!loadingSlots && slots.length > 0 && <span>{slots.length} open</span>}
+                </div>
+
+                {loadingSlots ? (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 8,
+                      padding: "22px 12px",
+                      borderRadius: 10,
+                      border: "1px solid var(--hairline)",
+                      color: "var(--text-secondary)",
+                      fontSize: 13,
+                    }}
+                  >
+                    <Loader2 size={15} className="animate-spin" />
+                    <span>Checking live room availability...</span>
+                  </div>
+                ) : slotsError ? (
+                  <div
+                    style={{
+                      padding: "14px 12px",
+                      borderRadius: 10,
+                      border: "1px solid var(--hairline)",
+                      color: "var(--text-secondary)",
+                      fontSize: 13,
+                    }}
+                  >
+                    {slotsError}
+                  </div>
+                ) : slots.length === 0 ? (
+                  <div
+                    style={{
+                      padding: "18px 12px",
+                      borderRadius: 10,
+                      border: "1px solid var(--hairline)",
+                      color: "var(--text-secondary)",
+                      fontSize: 13,
+                      textAlign: "center",
+                    }}
+                  >
+                    {closed
+                      ? "Closed on this day. Pick another date above."
+                      : "No open times left on this day. Pick another date above."}
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+                      gap: 7,
+                      maxHeight: 184,
+                      overflowY: "auto",
+                      paddingRight: 2,
+                    }}
+                  >
+                    {slots.map((time) => {
+                      const active = selectedTime === time;
+                      return (
+                        <button
+                          key={time}
+                          type="button"
+                          onClick={() => setSelectedTime(time)}
+                          className="la-mono la-press"
+                          style={{
+                            height: 38,
+                            borderRadius: 8,
+                            border: active ? "1px solid var(--accent)" : "1px solid var(--hairline-strong)",
+                            background: active ? "var(--accent)" : "var(--surface-1)",
+                            color: active ? "var(--accent-contrast)" : "var(--text-primary)",
+                            fontSize: 12.5,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {time}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Payment option: matching credit vs pay at clinic */}
+              {activeOption.creditsLeft > 0 ? (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => setUseCredit(true)}
+                    className="la-press"
+                    style={{
+                      padding: "10px 11px",
+                      borderRadius: 10,
+                      border: useCredit ? "1px solid var(--accent)" : "1px solid var(--hairline)",
+                      background: useCredit ? "var(--accent-soft)" : "var(--surface-1)",
+                      color: useCredit ? "var(--accent-ink)" : "var(--text-secondary)",
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      textAlign: "left",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <div>Use 1 credit</div>
+                    <div className="la-mono" style={{ fontSize: 11, opacity: 0.85, marginTop: 2 }}>
+                      {activeOption.creditsLeft} left
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUseCredit(false)}
+                    className="la-press"
+                    style={{
+                      padding: "10px 11px",
+                      borderRadius: 10,
+                      border: !useCredit ? "1px solid var(--accent)" : "1px solid var(--hairline)",
+                      background: !useCredit ? "var(--accent-soft)" : "var(--surface-1)",
+                      color: !useCredit ? "var(--accent-ink)" : "var(--text-secondary)",
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      textAlign: "left",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <div>Pay at clinic</div>
+                    <div className="la-mono" style={{ fontSize: 11, opacity: 0.85, marginTop: 2 }}>
+                      {activeOption.priceLabel}
+                    </div>
+                  </button>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "9px 12px",
+                    borderRadius: 10,
+                    background: "var(--surface-1)",
+                    border: "1px solid var(--hairline)",
+                    fontSize: 12.5,
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <Clock size={14} strokeWidth={1.8} />
+                  <span>Pay at clinic on arrival ({activeOption.priceLabel})</span>
+                </div>
+              )}
+
+              {/* Optional short note */}
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Optional note for your therapist..."
+                maxLength={240}
+                style={{
+                  width: "100%",
+                  height: 40,
+                  padding: "0 12px",
+                  borderRadius: 10,
+                  border: "1px solid var(--hairline)",
+                  background: "var(--surface-1)",
+                  color: "var(--text-primary)",
+                  fontSize: 13,
+                  fontFamily: "inherit",
+                }}
+              />
+
+              {submitError && (
+                <div style={{ fontSize: 12.5, color: "#dc2626", fontWeight: 500 }} role="alert">
+                  {submitError}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={!selectedTime || submitting}
+                onClick={handleConfirm}
+                className="la-therapy-cta la-press"
+                style={{
+                  width: "100%",
+                  height: 44,
+                  fontSize: 13.5,
+                  border: "none",
+                  cursor: !selectedTime || submitting ? "not-allowed" : "pointer",
+                  opacity: !selectedTime || submitting ? 0.55 : 1,
+                }}
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 size={15} className="animate-spin" />
+                    <span>Booking...</span>
+                  </>
+                ) : selectedTime ? (
+                  <span>
+                    Confirm {selectedTime} ·{" "}
+                    {activeOption.creditsLeft > 0 && useCredit ? "Use 1 credit" : activeOption.priceLabel}
+                  </span>
+                ) : (
+                  <span>Select a time to book</span>
+                )}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function MassagePickerSheet({
   open,
   onClose,
   bundle,
+  onSelectOnline,
 }: {
   open: boolean;
   onClose: () => void;
   bundle: ClinicMassageBundleCard;
+  onSelectOnline: (target: BookingTarget) => void;
 }) {
   const [selectedId, setSelectedId] = useState<number>(() => bundle.options[0]?.id ?? 0);
 
@@ -70,7 +654,27 @@ function MassagePickerSheet({
   if (!open || bundle.options.length === 0) return null;
 
   const selected = bundle.options.find((o) => o.id === selectedId) ?? bundle.options[0]!;
-  const isExternal = selected.ctaKind === "book" || selected.ctaKind === "call";
+
+  function openOnlinePicker() {
+    onClose();
+    onSelectOnline({
+      title: selected.baseName,
+      group: selected.group,
+      photoSrc: selected.photoSrc,
+      options: [
+        {
+          id: selected.id,
+          name: selected.name,
+          durationMinutes: selected.durationMinutes,
+          durationLabel: selected.durationLabel,
+          priceEur: selected.priceEur,
+          priceLabel: selected.priceLabel,
+          creditsLeft: selected.creditsLeft,
+          matchingPackageId: selected.matchingPackageId,
+        },
+      ],
+    });
+  }
 
   return (
     <div
@@ -213,30 +817,49 @@ function MassagePickerSheet({
           </div>
 
           {/* Primary booking action for the selected massage */}
-          {isExternal ? (
-            <a
-              href={selected.ctaHref}
-              target={selected.ctaKind === "book" ? "_blank" : undefined}
-              rel={selected.ctaKind === "book" ? "noopener noreferrer" : undefined}
-              className="la-therapy-cta la-press"
-              style={{ width: "100%", height: 44, fontSize: 13.5 }}
-            >
-              {selected.ctaKind === "call" && <Phone size={15} strokeWidth={2} />}
-              <span>
-                {selected.ctaLabel} · {selected.priceLabel}
-              </span>
-            </a>
+          {selected.ctaKind === "call" ? (
+            <div style={{ display: "grid", gap: 8 }}>
+              <a
+                href={selected.ctaHref}
+                className="la-therapy-cta la-press"
+                style={{ width: "100%", height: 44, fontSize: 13.5 }}
+              >
+                <Phone size={15} strokeWidth={2} />
+                <span>
+                  {selected.ctaLabel} · {selected.priceLabel}
+                </span>
+              </a>
+              <button
+                type="button"
+                onClick={openOnlinePicker}
+                className="la-press"
+                style={{
+                  width: "100%",
+                  height: 40,
+                  borderRadius: "var(--radius-lg)",
+                  border: "1px solid var(--hairline-strong)",
+                  background: "var(--surface-1)",
+                  color: "var(--text-primary)",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                Or pick a live time online
+              </button>
+            </div>
           ) : (
-            <Link
-              href={selected.ctaHref}
-              onClick={onClose}
+            <button
+              type="button"
+              onClick={openOnlinePicker}
               className="la-therapy-cta la-press"
-              style={{ width: "100%", height: 44, fontSize: 13.5 }}
+              style={{ width: "100%", height: 44, fontSize: 13.5, border: "none", cursor: "pointer" }}
             >
               <span>
                 {selected.ctaLabel} · {selected.priceLabel}
               </span>
-            </Link>
+            </button>
           )}
         </div>
       </div>
@@ -249,7 +872,8 @@ function MassagePickerSheet({
  * 1. Smart Clinic Top Strip (Receipts, Ask, Check-in, Habits, Scans)
  * 2. Prominent Credits & Open/Unused Packages header card
  * 3. Next booked appointment banner (when scheduled)
- * 4. Individual Equipment Photo Cards (HBOT, Infrared, PEMF) + ONE unified Massage & Therapies card with dropdown selector
+ * 4. Individual Equipment Photo Cards (HBOT, Infrared, PEMF) opening native 1:1 slot booking
+ *    + ONE unified Massage & Therapies card with dropdown selector
  */
 export function ClinicHomeExperience({
   greetingText,
@@ -262,7 +886,9 @@ export function ClinicHomeExperience({
   quickLinks: ClinicQuickLink[];
   clinic: ClinicHomePayload;
 }) {
+  const router = useRouter();
   const [massageOpen, setMassageOpen] = useState(false);
+  const [bookingTarget, setBookingTarget] = useState<BookingTarget | null>(null);
 
   const { credits, nextAppointment, therapies, massageBundle } = clinic;
   const totalCardCount = therapies.length + (massageBundle ? 1 : 0);
@@ -422,7 +1048,7 @@ export function ClinicHomeExperience({
 
           <div className="la-clinic-cards">
             {therapies.map((t) => {
-              const isExternal = t.ctaKind === "book" || t.ctaKind === "call";
+              const isSelfBook = t.ctaKind === "self_book" && t.options.length > 0;
               return (
                 <article key={t.key} className="la-therapy-card">
                   {t.photoSrc && (
@@ -459,7 +1085,23 @@ export function ClinicHomeExperience({
                       )}
                     </div>
 
-                    {isExternal ? (
+                    {isSelfBook ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBookingTarget({
+                            title: t.name,
+                            group: t.group,
+                            photoSrc: t.photoSrc,
+                            options: t.options,
+                          })
+                        }
+                        className="la-therapy-cta la-press"
+                        style={{ border: "none", cursor: "pointer", fontFamily: "inherit" }}
+                      >
+                        <span>{t.ctaLabel}</span>
+                      </button>
+                    ) : t.ctaKind === "call" || t.ctaKind === "book" ? (
                       <a
                         href={t.ctaHref}
                         target={t.ctaKind === "book" ? "_blank" : undefined}
@@ -529,8 +1171,15 @@ export function ClinicHomeExperience({
           open={massageOpen}
           onClose={() => setMassageOpen(false)}
           bundle={massageBundle}
+          onSelectOnline={(target) => setBookingTarget(target)}
         />
       )}
+
+      <ClinicBookingSheet
+        target={bookingTarget}
+        onClose={() => setBookingTarget(null)}
+        onBooked={() => router.refresh()}
+      />
     </div>
   );
 }

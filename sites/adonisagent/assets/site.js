@@ -126,8 +126,8 @@
       tier: 'Ask me first',
       title: 'Reply to marathon recovery enquiry with two open Friday times',
       draft:
-        'Hi Eoin — thanks for getting in touch. For marathon recovery we recommend our 3-session Contrast & Recovery Intro Pack (EUR 95). We have space in Contrast Suite B this Friday at 17:30 or 18:45 — want me to hold one of those for you?',
-      doneNote: 'Approved — WhatsApp reply sent to Eoin Brennan and saved on his profile.',
+        'Hi Eoin, thanks for getting in touch. For marathon recovery we recommend our 3-session Contrast & Recovery Intro Pack (EUR 95). We have space in Contrast Suite B this Friday at 17:30 or 18:45. Want me to hold one of those for you?',
+      doneNote: 'Approved. WhatsApp reply sent to Eoin Brennan and saved on his profile.',
     },
     {
       channel: 'Check-in · Quiet member',
@@ -135,8 +135,8 @@
       tier: 'Ask me first',
       title: 'Friendly check-in for Hannah (24 days since last visit, 2 credits left)',
       draft:
-        'Hi Hannah — hope training has been going well. Just a quick note that you have 2 Contrast sessions left on your 10-pack before next Thursday. We have quiet slots Tuesday 18:00 or Thursday 17:30 if you want to drop in.',
-      doneNote: 'Approved — check-in sent to Hannah Doyle with a direct booking link.',
+        'Hi Hannah, hope training has been going well. Just a quick note that you have 2 Contrast sessions left on your 10-pack before next Thursday. We have quiet slots Tuesday 18:00 or Thursday 17:30 if you want to drop in.',
+      doneNote: 'Approved. Check-in sent to Hannah Doyle with a direct booking link.',
     },
     {
       channel: 'Ads · Daily budget check',
@@ -145,7 +145,7 @@
       title: 'Move EUR 15/day from a slow video ad to your best-performing intro offer ad',
       draft:
         'Your Contrast Intro ad brought in 4 paid bookings over the last 3 days, while the older video ad has had zero bookings. Move EUR 15/day across while staying inside your daily spending cap.',
-      doneNote: 'Approved — EUR 15/day budget move applied inside your daily limit.',
+      doneNote: 'Approved. EUR 15/day budget move applied inside your daily limit.',
     },
   ];
 
@@ -186,7 +186,7 @@
       holdIcon.setAttribute('href', '#aa-lock');
       holdLabel.textContent = 'Hold to approve';
       if (gateFeedback) {
-        gateFeedback.textContent = 'Press and hold for a moment — let go early and nothing is sent.';
+        gateFeedback.textContent = 'Press and hold for a moment. Let go early and nothing is sent.';
       }
     }
 
@@ -231,7 +231,7 @@
       cancelAnimationFrame(rafId);
       holdFill.style.width = '0%';
       if (gateFeedback) {
-        gateFeedback.textContent = 'Released early — nothing was sent or booked. Press and hold to approve.';
+        gateFeedback.textContent = 'Released early. Nothing was sent or booked. Press and hold to approve.';
       }
     }
 
@@ -264,6 +264,8 @@
   const calcMonthlyEl = document.getElementById('calc-monthly');
   const calcAnnualEl = document.getElementById('calc-annual');
   const calcCountEl = document.getElementById('calc-count');
+  const calcSavingsNoteEl = document.getElementById('calc-savings-note');
+  const ADONIS_PERFORMANCE_MONTHLY = 349;
 
   function updateCalc() {
     let monthly = 0;
@@ -274,14 +276,25 @@
         count += 1;
       }
     });
-    const annual = monthly * 12;
+    const annualSavings = Math.max(0, (monthly - ADONIS_PERFORMANCE_MONTHLY) * 12);
     if (calcMonthlyEl) calcMonthlyEl.textContent = `EUR ${monthly.toLocaleString('en-IE')}/mo`;
-    if (calcAnnualEl) calcAnnualEl.textContent = `EUR ${annual.toLocaleString('en-IE')}/yr`;
+    if (calcAnnualEl) {
+      calcAnnualEl.textContent =
+        monthly > ADONIS_PERFORMANCE_MONTHLY
+          ? `EUR ${annualSavings.toLocaleString('en-IE')}/yr`
+          : `EUR ${(monthly * 12).toLocaleString('en-IE')}/yr`;
+    }
+    if (calcSavingsNoteEl) {
+      calcSavingsNoteEl.textContent =
+        monthly > ADONIS_PERFORMANCE_MONTHLY
+          ? `Net savings vs Adonis Performance OS at EUR ${ADONIS_PERFORMANCE_MONTHLY}/mo ex-VAT.`
+          : 'Or start on the Growth Layer at EUR 249/mo alongside your existing booking software.';
+    }
     if (calcCountEl) {
       calcCountEl.textContent =
         count === 0
-          ? 'Tick the tools you currently pay for'
-          : `${count} separate ${count === 1 ? 'tool' : 'tools'} replaced by one workspace`;
+          ? 'Tick the tools and retainers you currently pay for'
+          : `${count} separate ${count === 1 ? 'cost' : 'costs'} replaced by one OS`;
     }
   }
 

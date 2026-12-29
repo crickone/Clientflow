@@ -24,6 +24,11 @@ const req = createRequire(import.meta.url);
   const { isModuleOn } = req("../features") as typeof import("../features");
 
   assert.equal(defaultPlanForVenue("gaa_club"), "gaa_club");
+  assert.equal(defaultPlanForVenue("gym"), "performance_os");
+  assert.equal(defaultPlanForVenue("clinic"), "performance_os");
+  assert.equal(PLAN_CATALOG.growth_layer.monthlyPriceCents, 24900);
+  assert.equal(PLAN_CATALOG.performance_os.monthlyPriceCents, 34900);
+  assert.equal(PLAN_CATALOG.hybrid_os.monthlyPriceCents, 49900);
   assert.equal(PLAN_CATALOG.gaa_club.monthlyPriceCents, 9900);
   assert.equal(PLAN_CATALOG.gaa_club.aiAllowanceCents, 2000);
 

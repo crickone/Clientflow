@@ -866,6 +866,118 @@ img { display: block; max-width: 100%; height: auto; }
   color: var(--ink-2);
 }
 
+/* ── TRANSPARENT 3-TIER PRICING GRID ───────────────────────────────────────── */
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 26px;
+}
+.price-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 20px;
+  border-radius: 14px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+}
+.price-card--featured {
+  border-color: var(--accent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.price-kicker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: 500 11px/1.2 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
+.price-badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--ink);
+  font: 600 10px/1.2 var(--font-mono);
+  letter-spacing: 0.05em;
+}
+.price-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 560;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.price-amount {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.price-num {
+  font-size: 30px;
+  font-weight: var(--fw-display);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.price-unit {
+  font: 400 12.5px/1.2 var(--font-mono);
+  color: var(--ink-3);
+}
+.price-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.price-list {
+  list-style: none;
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  flex: 1;
+}
+.price-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.price-list svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  flex: none;
+  color: var(--accent);
+}
+.price-meta {
+  font: 400 11.5px/1.45 var(--font-mono);
+  color: var(--ink-3);
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+}
+.price-guarantees {
+  margin-top: 18px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 20px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.price-guarantees strong { color: var(--ink); font-weight: 550; }
+
 /* ── HAIRLINE FAQ ──────────────────────────────────────────────────────────── */
 .faq-list {
   margin-top: 22px;
@@ -1075,6 +1187,8 @@ img { display: block; max-width: 100%; height: auto; }
   .chapter { padding: 48px 0; }
   .shot-stage { padding: 18px 0 0 18px; border-radius: 16px; }
   .spaces-grid { grid-template-columns: 1fr; gap: 28px; }
+  .pricing-grid { grid-template-columns: 1fr; gap: 16px; }
+  .price-guarantees { grid-template-columns: 1fr; }
   .calc-summary { grid-template-columns: 1fr; }
   .calc-total-cell + .calc-total-cell {
     padding: 18px 0;

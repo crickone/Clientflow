@@ -41,7 +41,7 @@ export default async function ImportIndexPage() {
       <PageHeader
         eyebrow="Settings"
         title="Import"
-        subtitle="Switch cleanly from GoHighLevel, Mindbody, Glofox, Cliniko, TeamUp or a custom CSV."
+        subtitle="Switch cleanly from LegitFit, Fresha, GoHighLevel, Mindbody, Glofox, Cliniko, TeamUp or a custom CSV."
       />
       <ul className="set-list">
         {ITEMS.map((s) => (

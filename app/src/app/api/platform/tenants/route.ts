@@ -42,7 +42,9 @@ const schema = z.object({
     .max(40)
     .regex(/^[a-z0-9-]+$/, "slug must be lowercase letters, digits, hyphens"),
   venueType: z.enum(["gym", "clinic", "gaa_club"]),
-  planKey: z.enum(["gaa_club", "coach", "book", "studio", "marketing", "growth", "custom"]).optional(),
+  planKey: z
+    .enum(["growth_layer", "performance_os", "hybrid_os", "gaa_club", "coach", "book", "studio", "marketing", "growth", "custom"])
+    .optional(),
   monthlyPriceCents: z.number().int().min(0).max(1_000_000).optional(),
   aiAllowanceCents: z.number().int().min(100).max(100_000).optional(),
   billingExempt: z.boolean().optional(),

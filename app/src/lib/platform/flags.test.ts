@@ -21,7 +21,8 @@ const requireLocal = createRequire(import.meta.url);
       fresh.every((f) => f.mode === (MODULE_CATALOG.find((m) => m.key === f.key)!.defaultRollout ?? "all") && f.percent === 100 && f.allow.length === 0),
       "with no row: everyone, except a module that starts with nobody",
     );
-    assert.equal(fresh.find((f) => f.key === "programs")!.mode, "none", "Programs starts with nobody");
+    assert.equal(fresh.find((f) => f.key === "programs")!.mode, "all", "Programs graduated to default-on");
+    assert.equal(fresh.find((f) => f.key === "voucher_store")!.mode, "all", "Online voucher store graduated to default-on");
     setPlatformFlag({ key: "programs", mode: "allow", percent: 100, allow: [42] });
     assert.deepEqual(listPlatformFlags().find((f) => f.key === "programs"), { key: "programs", mode: "allow", percent: 100, allow: [42] }, "a saved rollout wins");
 

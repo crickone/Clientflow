@@ -36,7 +36,7 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: "timetable", label: "Timetable and attendance", blurb: "Group classes, the schedule and attendance.", paths: ["/timetable", "/attendance"] },
   { key: "nutrition", label: "Nutrition", blurb: "Nutrition plans, meals and the food library.", paths: ["/nutrition"] },
   { key: "workout", label: "Workout", blurb: "Programs, workouts, circuits and the exercise library.", paths: ["/workout"] },
-  { key: "programs", label: "Programs", blurb: "The program library members run on their own, and DIY training mode.", paths: ["/workout/library"], defaultRollout: "none" },
+  { key: "programs", label: "Programs", blurb: "The program library members run on their own, and DIY training mode.", paths: ["/workout/library"] },
   { key: "forms", label: "Forms", blurb: "Questionnaires, check-ins, habits and contact forms.", paths: ["/forms"] },
   { key: "automations", label: "Automations", blurb: "Trigger-based message series.", paths: ["/automations"] },
   { key: "products", label: "Memberships and packages", blurb: "Memberships, packages, session bundles and vouchers.", paths: ["/memberships", "/session-packages", "/packages", "/vouchers"] },
@@ -47,7 +47,7 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: "client_app", label: "Client app", blurb: "The members' own app and its branding.", paths: ["/my-app"] },
   { key: "adonis_map", label: "Adonis business map", blurb: "Adonis reads people, bookings, memberships, packages, orders and messages as one connected map.", paths: [] },
   { key: "adonis_sandbox", label: "Adonis Sandbox Studio", blurb: "Isolated cloud microVM with terminal, browser, FFmpeg, HyperFrames, Remotion, and Python for custom motion graphics and automation.", paths: [] },
-  { key: "voucher_store", label: "Online voucher store", blurb: "Gift vouchers sold on the business's own website, paid into its own Stripe.", paths: ["/vouchers/store"], defaultRollout: "none" },
+  { key: "voucher_store", label: "Online voucher store", blurb: "Gift vouchers sold on the business's own website, paid into its own Stripe.", paths: ["/vouchers/store"] },
   { key: "gaa", label: "GAA Squads & Fixtures", blurb: "Multi-squad rosters, match and pitch training planner, player RSVP, and 1–15 GAA pitch team sheets.", paths: ["/squads", "/fixtures"] },
 ];
 

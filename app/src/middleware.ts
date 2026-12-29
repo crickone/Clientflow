@@ -21,6 +21,7 @@ const PUBLIC_API_PREFIXES = [
   "/api/site-demo-lead", // clientflow.ie demo form → AdonisAgent-tenant lead (rate-limited, no key)
   "/api/campaigns/signup", // public campaign-landing "Sign up" form → host-scoped lead (rate-limited, no key)
   "/api/site/enquiry", // public bespoke-site enquiry form → token-scoped lead (rate-limited, no key; see lib/cms/enquiryToken)
+  "/api/site/book", // public 1:1 clinic self-booking slots + booking create (host/slug-verified, rate-limited, no key)
   "/api/branding/logo",
   "/api/app/logo", // member-app logo (strictly client-session or custom-host scoped inside handler)
   "/api/email-media/", // signed public clinic/brand photos embedded in delivered editorial emails (HMAC-verified inside handler)

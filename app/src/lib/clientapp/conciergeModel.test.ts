@@ -57,12 +57,23 @@ const bioNoScans = answerMemberConcierge("How is my recovery looking?", { ...ctx
 assert.equal(bioNoScans.intent, "biometrics");
 assert.ok(bioNoScans.links.every((l) => l.href !== "/app/body"), "Should omit /app/body when body scans are off");
 
-// 7. Clinic (appointments) mode routes credit queries to /app/membership, not class-only /app/timetable
+// 7. Clinic (appointments) mode routes credit & schedule queries to /app or /app/membership, never /app/timetable
 const clinicCredits = answerMemberConcierge("How many sessions left on my bundle?", {
   ...ctx,
   schedulingMode: "appointments",
 });
 assert.equal(clinicCredits.intent, "credits");
 assert.equal(clinicCredits.links[0]!.href, "/app/membership");
+assert.ok(clinicCredits.links.every((l) => l.href !== "/app/timetable"), "Clinic credits never link to /app/timetable");
+
+const clinicSched = answerMemberConcierge("When is my next appointment and can I book a slot?", {
+  ...ctx,
+  schedulingMode: "appointments",
+  nextAppointment: { name: "HBOT", date: "2026-12-30", startTime: "10:00" },
+});
+assert.equal(clinicSched.intent, "schedule");
+assert.ok(clinicSched.answer.includes("HBOT"), "Clinic schedule names upcoming appointment");
+assert.ok(clinicSched.links.every((l) => l.href !== "/app/timetable"), "Clinic schedule never links to /app/timetable");
+assert.equal(clinicSched.links[0]!.href, "/app");
 
 console.log("conciergeModel.test.ts: all checks passed.");

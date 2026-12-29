@@ -125,7 +125,7 @@ console.log("features rollout: ok");
 check("/workout/library is programs", moduleForPath("/workout/library")?.key === "programs");
 check("/workout/library/smolov-base is programs", moduleForPath("/workout/library/smolov-base")?.key === "programs");
 check("/workout/exercises is still workout", moduleForPath("/workout/exercises")?.key === "workout");
-check("Programs starts with nobody", MODULE_CATALOG.find((m) => m.key === "programs")?.defaultRollout === "none");
+check("Programs is graduated to default-on", MODULE_CATALOG.find((m) => m.key === "programs")?.defaultRollout === undefined);
 check("Adonis map has no pages and is graduated to default-on", (() => {
   const m = MODULE_CATALOG.find((x) => x.key === "adonis_map");
   return m !== undefined && m.paths.length === 0 && m.defaultRollout === undefined;

@@ -8,7 +8,17 @@ import { GAA_CLUB_DEFAULT_MODULES, type FeatureFlags } from "@/lib/features";
 import { getVenueTypeForTenant, setFeatureFlags } from "@/lib/settings";
 import type { VenueType } from "@/lib/vocabulary";
 
-export type PlanKey = "gaa_club" | "coach" | "book" | "studio" | "marketing" | "growth" | "custom";
+export type PlanKey =
+  | "growth_layer"
+  | "performance_os"
+  | "hybrid_os"
+  | "gaa_club"
+  | "coach"
+  | "book"
+  | "studio"
+  | "marketing"
+  | "growth"
+  | "custom";
 
 export interface PlanPreset {
   key: Exclude<PlanKey, "custom">;
@@ -45,6 +55,81 @@ const ALL_MODULES_OFF: FeatureFlags = {
 };
 
 export const PLAN_CATALOG: Record<Exclude<PlanKey, "custom">, PlanPreset> = {
+  growth_layer: {
+    key: "growth_layer",
+    name: "Adonis Growth Layer",
+    tagline: "Keep your existing booking OS: unified inbox, leads CRM, creative & video reels, 12-asset Campaign Kits, vouchers & Meta CAPI.",
+    monthlyPriceCents: 24900, // €249/mo ex-VAT
+    aiAllowanceCents: 3000, // €30/mo metered AI & media credit pool
+    venues: ["gym", "clinic"],
+    modules: (venue) => ({
+      ...ALL_MODULES_OFF,
+      leads: true,
+      communication: true,
+      automations: true,
+      marketing: true,
+      content_studio: true,
+      email_campaigns: true,
+      forms: true,
+      products: true,
+      voucher_store: true,
+      gaa: venue === "gaa_club",
+    }),
+  },
+  performance_os: {
+    key: "performance_os",
+    name: "Adonis Performance OS",
+    tagline: "Complete single-mode OS for independent SGPT gyms or multi-modality recovery clinics: ops, coaching, member PWA, creative & Meta CAPI.",
+    monthlyPriceCents: 34900, // €349/mo ex-VAT
+    aiAllowanceCents: 4000, // €40/mo metered AI & media credit pool
+    venues: ["gym", "clinic"],
+    modules: (venue) => ({
+      leads: true,
+      communication: true,
+      calendar: venue === "clinic",
+      timetable: venue !== "clinic",
+      nutrition: true,
+      workout: true,
+      programs: true,
+      forms: true,
+      automations: true,
+      products: true,
+      staff: true,
+      marketing: true,
+      content_studio: true,
+      email_campaigns: true,
+      client_app: true,
+      voucher_store: true,
+      gaa: venue === "gaa_club",
+    }),
+  },
+  hybrid_os: {
+    key: "hybrid_os",
+    name: "Adonis Hybrid OS",
+    tagline: "Flagship OS for performance gyms with recovery suites (sauna, cold plunge, HBOT, infrared, massage), Voice AI & priority support.",
+    monthlyPriceCents: 49900, // €499/mo ex-VAT
+    aiAllowanceCents: 6000, // €60/mo metered AI & media credit pool
+    venues: ["gym", "clinic"],
+    modules: (venue) => ({
+      leads: true,
+      communication: true,
+      calendar: true,
+      timetable: true,
+      nutrition: true,
+      workout: true,
+      programs: true,
+      forms: true,
+      automations: true,
+      products: true,
+      staff: true,
+      marketing: true,
+      content_studio: true,
+      email_campaigns: true,
+      client_app: true,
+      voucher_store: true,
+      gaa: venue === "gaa_club",
+    }),
+  },
   gaa_club: {
     key: "gaa_club",
     name: "Adonis GAA Club",
@@ -149,6 +234,7 @@ export const PLAN_CATALOG: Record<Exclude<PlanKey, "custom">, PlanPreset> = {
       timetable: venue !== "clinic",
       nutrition: true,
       workout: true,
+      programs: true,
       forms: true,
       automations: true,
       products: true,
@@ -157,7 +243,7 @@ export const PLAN_CATALOG: Record<Exclude<PlanKey, "custom">, PlanPreset> = {
       content_studio: true,
       email_campaigns: true,
       client_app: true,
-      voucher_store: venue === "clinic",
+      voucher_store: true,
       gaa: venue === "gaa_club",
     }),
   },
@@ -170,7 +256,7 @@ export function isPresetPlanKey(key: string): key is Exclude<PlanKey, "custom"> 
 }
 
 export function defaultPlanForVenue(venue: VenueType): Exclude<PlanKey, "custom"> {
-  return venue === "gaa_club" ? "gaa_club" : "growth";
+  return venue === "gaa_club" ? "gaa_club" : "performance_os";
 }
 
 export interface ApplyPlanResult {
