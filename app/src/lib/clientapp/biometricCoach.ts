@@ -1,6 +1,7 @@
 import { checkClinicalGuardrail } from "@/lib/adonis/autonomyPolicy";
 import type { SchedulingMode } from "@/lib/scheduling/mode";
 import type { ReadinessSnapshot } from "@/lib/wearables/readiness";
+import type { ClientAppCapabilities } from "./capabilities";
 
 export interface MemberPackageSummary {
   id: number;
@@ -19,6 +20,8 @@ export interface BiometricCoachInput {
   todayIso: string; // YYYY-MM-DD
   /** Venue scheduling mode — routes clinic therapy holders and hybrid recovery cues cleanly. */
   schedulingMode?: SchedulingMode;
+  /** Optional unified capability snapshot from `resolveClientAppCapabilities`. */
+  capabilities?: Pick<ClientAppCapabilities, "isClinicOnly" | "isHybrid" | "showWorkouts" | "showClasses">;
 }
 
 export interface MemberActionCue {
@@ -51,8 +54,9 @@ export function buildBiometricRecommendations(input: BiometricCoachInput): Membe
   );
   const recoveryPkg = activePackages.find((p) => RECOVERY_PACKAGE_RE.test(p.name));
 
-  const isClinic = input.schedulingMode === "appointments";
-  const isHybrid = input.schedulingMode === "hybrid";
+  const isClinic = input.capabilities ? input.capabilities.isClinicOnly : input.schedulingMode === "appointments";
+  const isHybrid = input.capabilities ? input.capabilities.isHybrid : input.schedulingMode === "hybrid";
+  const showWorkouts = input.capabilities ? input.capabilities.showWorkouts : !isClinic;
   const recoveryHref = isHybrid ? "/app/recovery" : isClinic ? "/app/membership" : "/app/timetable";
   const bookingHref = isClinic ? "/app/membership" : "/app/timetable";
 
@@ -90,10 +94,10 @@ export function buildBiometricRecommendations(input: BiometricCoachInput): Membe
         eyebrow: "PEAK READINESS",
         title: "Strong window for training today",
         body: isClinic
-          ? `Readiness is ${input.readiness.score}. Great day to log a session or keep your momentum going.`
+          ? `Readiness is ${input.readiness.score}. Great day to book a recovery or performance session.`
           : `Readiness is ${input.readiness.score}. Great day to log your main session or book into a class.`,
-        ctaLabel: isClinic ? "Open workouts" : "Open timetable",
-        href: isClinic ? "/app/workouts" : "/app/timetable",
+        ctaLabel: isClinic ? (showWorkouts ? "Open workouts" : "Book a session") : "Open timetable",
+        href: isClinic ? (showWorkouts ? "/app/workouts" : "/app") : "/app/timetable",
         tone: "success",
       });
     }

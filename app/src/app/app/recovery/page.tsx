@@ -3,12 +3,11 @@ import { redirect } from "next/navigation";
 import { ClinicHomeExperience, type ClinicQuickLink } from "@/components/clientapp/home/ClinicHomeExperience";
 import { memberCheckin } from "@/lib/checkins";
 import { loadClinicHomeData } from "@/lib/clientapp/clinicHome";
+import { getTenantClientAppCapabilities } from "@/lib/clientapp/selfBooking";
 import { requireClientPage } from "@/lib/clientAuth";
-import { isModuleOn } from "@/lib/features";
 import { memberHabits } from "@/lib/habits";
 import { bodyScansEnabled } from "@/lib/inbody/scans";
-import { hasAppointments } from "@/lib/scheduling/mode";
-import { getFeatureFlagsForTenant, getSchedulingModeForTenant } from "@/lib/settings";
+import { getTenantLocaleFor } from "@/lib/locale/regionStore";
 
 export const dynamic = "force-dynamic";
 
@@ -19,10 +18,9 @@ export const dynamic = "force-dynamic";
  */
 export default async function ClientRecoveryPage() {
   const { clientId, tenantId } = requireClientPage();
-  const cFlags = getFeatureFlagsForTenant(tenantId);
-  const schedulingMode = getSchedulingModeForTenant(tenantId);
+  const caps = getTenantClientAppCapabilities(tenantId);
 
-  if (!hasAppointments(schedulingMode) || !isModuleOn(cFlags, "calendar")) {
+  if (!caps.canSelfBookAppointments) {
     redirect("/app");
   }
 
@@ -30,12 +28,13 @@ export default async function ClientRecoveryPage() {
   const checkin = memberCheckin(clientId);
   const habits = memberHabits(clientId);
   const scansOn = bodyScansEnabled(tenantId);
+  const tl = getTenantLocaleFor(tenantId);
   const now = Date.now();
-  const dateLine = new Date(now).toLocaleDateString("en-IE", {
+  const dateLine = new Date(now).toLocaleDateString(tl.locale, {
     weekday: "short",
     day: "numeric",
     month: "short",
-    timeZone: "Europe/Dublin",
+    timeZone: tl.timeZone,
   });
 
   const quickLinks: ClinicQuickLink[] = [

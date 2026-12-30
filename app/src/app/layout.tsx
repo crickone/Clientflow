@@ -16,6 +16,7 @@ import {
   listActiveMemberships,
 } from "@/lib/auth";
 import { getClientSession, getCurrentClient, listLinkedClientAccounts } from "@/lib/clientAuth";
+import { resolveClientAppCapabilities } from "@/lib/clientapp/capabilities";
 import { memberSeesPrograms } from "@/lib/programs/access";
 import type { SidebarAccount } from "@/components/layout/Sidebar";
 import { resolveCurrentTenant } from "@/lib/db/tenant";
@@ -352,19 +353,22 @@ export default async function RootLayout({
             </html>
           );
         }
-        const cMode = getSchedulingModeForTenant(clientSession.tenantId);
-        const cVenue = getVenueTypeForTenant(clientSession.tenantId);
-        isClinic = cVenue === "clinic" && cMode === "appointments";
-        showClasses = isModuleOn(cFlags, "timetable") && hasTimetable(cMode);
-        showRecovery = !isClinic && isModuleOn(cFlags, "calendar") && cMode === "hybrid";
-        showFixtures = isModuleOn(cFlags, "gaa");
-        showNutrition = !isClinic && isModuleOn(cFlags, "nutrition");
-        showWorkouts = !isClinic && isModuleOn(cFlags, "workout");
+        const cCaps = resolveClientAppCapabilities({
+          venueType: getVenueTypeForTenant(clientSession.tenantId),
+          schedulingMode: getSchedulingModeForTenant(clientSession.tenantId),
+          flags: cFlags,
+        });
+        isClinic = cCaps.isClinicOnly;
+        showClasses = cCaps.showClasses;
+        showRecovery = cCaps.showRecoveryTab;
+        showFixtures = cCaps.showFixtures;
+        showNutrition = cCaps.showNutrition;
+        showWorkouts = cCaps.showWorkouts;
         if (pathname.startsWith("/app/timetable") && !showClasses) redirect("/app");
         if (pathname.startsWith("/app/recovery") && !showRecovery) redirect("/app");
         if (pathname.startsWith("/app/fixtures") && !showFixtures) redirect("/app");
-        if (pathname.startsWith("/app/nutrition") && !isModuleOn(cFlags, "nutrition")) redirect("/app");
-        if (pathname.startsWith("/app/workouts") && !isModuleOn(cFlags, "workout")) redirect("/app");
+        if (pathname.startsWith("/app/nutrition") && !showNutrition) redirect("/app");
+        if (pathname.startsWith("/app/workouts") && !showWorkouts) redirect("/app");
       }
       try {
         const currentClient = getCurrentClient();

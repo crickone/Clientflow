@@ -1,4 +1,5 @@
 import { baseName, groupTreatments, type GroupName } from "@/lib/booking/treatmentGroups";
+import { formatCurrencyCents } from "@/lib/locale/region";
 
 export interface RawClinicTherapy {
   id: number;
@@ -17,6 +18,8 @@ export interface RawClinicPackage {
   therapyName: string | null;
   totalSessions: number;
   sessionsUsed: number;
+  /** Upcoming scheduled/confirmed appointments already holding sessions on this pack. */
+  booked?: number;
   unlimitedSessions: boolean;
   expiryDate: string | null;
 }
@@ -28,10 +31,11 @@ export interface ClinicPackageCardItem {
   therapyId: number | null;
   therapyName: string | null;
   remaining: number;
+  booked: number;
   total: number;
   used: number;
   unlimited: boolean;
-  /** True when the client has not used a single session from this package yet. */
+  /** True when the client has not used or booked a single session from this package yet. */
   isUnused: boolean;
   expiryDate: string | null;
 }
@@ -108,8 +112,8 @@ function cleanText(raw: string | null | undefined): string | null {
   return cleaned || null;
 }
 
-function fmtEuro(eur: number): string {
-  return Number.isInteger(eur) ? `€${eur}` : `€${eur.toFixed(2)}`;
+function fmtPrice(major: number, currency = "EUR", locale?: string): string {
+  return formatCurrencyCents(Math.round(major * 100), currency, locale, { useGrouping: false });
 }
 
 function phoneHref(phone: string): string {
@@ -135,16 +139,29 @@ export function buildClinicHomeModel(input: {
   photoFor: (therapyName: string) => string | null;
   phone: string | null;
   bookingUrl: string | null;
+  /** Local YYYY-MM-DD date used to exclude expired packs from bookable credits. */
+  todayIso?: string;
+  currency?: string;
+  locale?: string;
 }): {
   credits: ClinicCreditsSummary;
   therapies: ClinicTherapyCardItem[];
   massageBundle: ClinicMassageBundleCard | null;
   groups: GroupName[];
 } {
+  const currency = input.currency ?? "EUR";
+  const locale = input.locale;
+  const fmtMoney = (major: number) => fmtPrice(major, currency, locale);
+  const today = input.todayIso;
+
   const openPackages: ClinicPackageCardItem[] = input.packages
+    .filter((p) => !today || !p.expiryDate || p.expiryDate >= today)
     .map((p) => {
-      const remaining = p.unlimitedSessions ? 0 : Math.max(0, p.totalSessions - p.sessionsUsed);
-      const isUnused = !p.unlimitedSessions && p.sessionsUsed === 0 && remaining > 0;
+      const booked = Math.max(0, p.booked ?? 0);
+      const remaining = p.unlimitedSessions
+        ? 0
+        : Math.max(0, p.totalSessions - p.sessionsUsed - booked);
+      const isUnused = !p.unlimitedSessions && p.sessionsUsed === 0 && booked === 0 && remaining > 0;
       return {
         id: p.id,
         kind: p.kind,
@@ -152,6 +169,7 @@ export function buildClinicHomeModel(input: {
         therapyId: p.therapyId,
         therapyName: p.therapyName,
         remaining,
+        booked,
         total: p.totalSessions,
         used: p.sessionsUsed,
         unlimited: p.unlimitedSessions,
@@ -170,8 +188,14 @@ export function buildClinicHomeModel(input: {
   const totalCreditsLeft = openPackages.reduce((sum, p) => sum + p.remaining, 0);
   const unusedCount = openPackages.filter((p) => p.isUnused).length;
 
+  // Prefer the earliest-expiring bookable pack as the default `matchingPackageId` for each therapy.
+  const openByExpiry = [...openPackages].sort((a, b) => {
+    const ea = a.expiryDate || "9999-12-31";
+    const eb = b.expiryDate || "9999-12-31";
+    return ea.localeCompare(eb);
+  });
   const creditsByTherapy = new Map<number, { remaining: number; unused: boolean; packageId: number | null }>();
-  for (const pkg of openPackages) {
+  for (const pkg of openByExpiry) {
     if (pkg.therapyId === null) continue;
     const prev = creditsByTherapy.get(pkg.therapyId) ?? { remaining: 0, unused: false, packageId: null };
     const numericPkgId = pkg.kind === "therapy" && pkg.id.startsWith("bundle-") ? Number(pkg.id.slice(7)) : null;
@@ -215,7 +239,7 @@ export function buildClinicHomeModel(input: {
       const durationLabel =
         durations.length === 1 ? `${durations[0]} min` : `${durations.join(" / ")} min`;
       const priceLabel =
-        minPrice === maxPrice ? fmtEuro(minPrice) : `From ${fmtEuro(minPrice)}`;
+        minPrice === maxPrice ? fmtMoney(minPrice) : `From ${fmtMoney(minPrice)}`;
 
       const isHandsOn = g.name === "Massage" || g.name === "Specialist";
       let ctaKind: "self_book" | "call" | "book" | "concierge";
@@ -240,7 +264,7 @@ export function buildClinicHomeModel(input: {
           durationMinutes: opt.defaultDurationMinutes,
           durationLabel: `${opt.defaultDurationMinutes} min`,
           priceEur: opt.defaultPriceEur,
-          priceLabel: fmtEuro(opt.defaultPriceEur),
+          priceLabel: fmtMoney(opt.defaultPriceEur),
           creditsLeft: hit?.remaining ?? 0,
           matchingPackageId: hit?.packageId ?? null,
         };
@@ -297,7 +321,7 @@ export function buildClinicHomeModel(input: {
           durationMinutes: opt.defaultDurationMinutes,
           durationLabel: `${opt.defaultDurationMinutes} min`,
           priceEur: opt.defaultPriceEur,
-          priceLabel: fmtEuro(opt.defaultPriceEur),
+          priceLabel: fmtMoney(opt.defaultPriceEur),
           photoSrc: input.photoFor(opt.name),
           description: cleanText(opt.description),
           creditsLeft: optCredits,
@@ -320,7 +344,7 @@ export function buildClinicHomeModel(input: {
 
     const minPrice = Math.min(...options.map((o) => o.priceEur));
     const maxPrice = Math.max(...options.map((o) => o.priceEur));
-    const priceLabel = minPrice === maxPrice ? fmtEuro(minPrice) : `From ${fmtEuro(minPrice)}`;
+    const priceLabel = minPrice === maxPrice ? fmtMoney(minPrice) : `From ${fmtMoney(minPrice)}`;
     const treatmentCount = handsOnFamilies.length;
 
     massageBundle = {

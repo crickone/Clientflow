@@ -5,12 +5,11 @@ import { businessContact } from "@/lib/agreements";
 import { clientDashboard } from "@/lib/clientApp";
 import { getCurrentClient } from "@/lib/clientAuth";
 import { answerMemberConcierge } from "@/lib/clientapp/conciergeModel";
+import { clientCreditStanding, getTenantClientAppCapabilities } from "@/lib/clientapp/selfBooking";
 import { db } from "@/lib/db";
-import { appointments, packages, therapies } from "@/lib/db/schema";
+import { appointments, therapies } from "@/lib/db/schema";
 import { bodyScansEnabled, getScanProfile, listClientScans } from "@/lib/inbody/scans";
-import { getSchedulingMode } from "@/lib/settings";
-import { hasAppointments } from "@/lib/scheduling/mode";
-import { todayIso } from "@/lib/timetable";
+import { getTenantLocaleFor } from "@/lib/locale/regionStore";
 import { buildReadinessSnapshot } from "@/lib/wearables/readiness";
 import { connectionsFor, recentDays } from "@/lib/wearables/store";
 
@@ -33,14 +32,11 @@ export async function POST(req: NextRequest) {
   }
 
   const { clientId, tenantId, client } = current;
+  const tl = getTenantLocaleFor(tenantId);
+  const caps = getTenantClientAppCapabilities(tenantId);
   const dash = clientDashboard(clientId);
   const mem = dash.membership;
-
-  const pkgRows = db
-    .select()
-    .from(packages)
-    .where(and(eq(packages.clientId, clientId), eq(packages.isActive, true)))
-    .all();
+  const creditStanding = clientCreditStanding(clientId, tl.todayIso());
 
   const devices = connectionsFor(tenantId, clientId);
   const readiness = devices.length > 0 ? buildReadinessSnapshot(recentDays(tenantId, clientId, 7)) : null;
@@ -51,11 +47,7 @@ export async function POST(req: NextRequest) {
     const scan = listClientScans(clientId).find((s) => Object.keys(s.metrics).length > 0);
     if (scan) {
       latestScan = {
-        dateLabel: new Date(scan.measuredAt).toLocaleDateString("en-IE", {
-          day: "numeric",
-          month: "short",
-          timeZone: "Europe/Dublin",
-        }),
+        dateLabel: tl.formatMonthDay(scan.measuredAt),
         weightKg: scan.metrics.weight,
         smmKg: scan.metrics.smm,
         pbfPct: scan.metrics.pbf,
@@ -63,9 +55,8 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const schedulingMode = getSchedulingMode();
   let nextAppointment: { name: string; date: string; startTime: string } | null = null;
-  if (hasAppointments(schedulingMode)) {
+  if (caps.canSelfBookAppointments) {
     const upcoming = db
       .select({
         date: appointments.date,
@@ -76,7 +67,7 @@ export async function POST(req: NextRequest) {
       .where(
         and(
           eq(appointments.clientId, clientId),
-          gte(appointments.date, todayIso()),
+          gte(appointments.date, tl.todayIso()),
           inArray(appointments.status, ["scheduled", "confirmed"]),
         ),
       )
@@ -114,17 +105,11 @@ export async function POST(req: NextRequest) {
       ? {
           name: mem.name,
           status: mem.status,
-          priceEur: `€${(mem.priceCents / 100).toFixed(0)}`,
+          priceEur: tl.formatCents(mem.priceCents),
           nextBillingDate: mem.nextBillingDate,
         }
       : null,
-    packages: pkgRows.map((p) => ({
-      id: p.id,
-      name: p.packageName,
-      remainingSessions: Math.max(0, p.totalSessions - p.sessionsUsed),
-      totalSessions: p.totalSessions,
-      expiryDate: p.expiryDate,
-    })),
+    packages: creditStanding.coachPackages,
     nextClass: dash.nextClass
       ? { name: dash.nextClass.name, date: dash.nextClass.date, startTime: dash.nextClass.startTime }
       : null,
@@ -134,7 +119,8 @@ export async function POST(req: NextRequest) {
     weekAttended: dash.weekAttended,
     weekBooked: dash.weekBooked,
     bodyScansEnabled: scansOn,
-    schedulingMode,
+    schedulingMode: caps.schedulingMode,
+    capabilities: caps,
   });
 
   return NextResponse.json({ ok: true, reply });

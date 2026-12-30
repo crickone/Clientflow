@@ -15,9 +15,9 @@ export function greeting(hour: number, firstName: string | null): string {
   return name ? `${part.charAt(0).toUpperCase()}${part.slice(1)}, ${name}` : `Good ${part}`;
 }
 
-/** The hour of day, 0 to 23, in Dublin. */
-export function dublinHour(now: number): number {
-  const h = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: TZ }).format(new Date(now));
+/** The hour of day, 0 to 23, in `timeZone` (defaults to Europe/Dublin). */
+export function dublinHour(now: number, timeZone: string = TZ): number {
+  const h = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone }).format(new Date(now));
   return Number(h) % 24;
 }
 

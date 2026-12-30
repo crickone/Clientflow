@@ -3,11 +3,11 @@ import "server-only";
 import { and, asc, eq, gte, inArray } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { appointments, packages, therapies } from "@/lib/db/schema";
+import { appointments, therapies } from "@/lib/db/schema";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
-import { listClientGymPackages } from "@/lib/sessionPackages";
-import { todayIso } from "@/lib/timetable";
+import { getTenantLocaleFor } from "@/lib/locale/regionStore";
 import { resolveTherapyPhoto } from "./heroCover";
+import { clientCreditStanding } from "./selfBooking";
 import {
   buildClinicHomeModel,
   type ClinicCreditsSummary,
@@ -68,40 +68,39 @@ export function loadClinicHomeData(tenantId: number, clientId: number): ClinicHo
 
   const therapyNameById = new Map(therapyRows.map((t) => [t.id, t.name]));
 
-  const bundleRows = db
-    .select()
-    .from(packages)
-    .where(and(eq(packages.clientId, clientId), eq(packages.isActive, true)))
-    .all();
-
-  const creditPacks = listClientGymPackages(clientId).filter((p) => p.status === "active");
+  const tl = getTenantLocaleFor(tenantId);
+  const today = tl.todayIso();
+  const standing = clientCreditStanding(clientId, today);
 
   const rawPackages: RawClinicPackage[] = [
-    ...bundleRows.map((b) => ({
+    ...standing.bookableBundles.map((b) => ({
       id: `bundle-${b.id}`,
       kind: "therapy" as const,
-      name: b.packageName,
+      name: b.name,
       therapyId: b.therapyId,
       therapyName: therapyNameById.get(b.therapyId) ?? null,
       totalSessions: b.totalSessions,
       sessionsUsed: b.sessionsUsed,
+      booked: b.booked,
       unlimitedSessions: false,
       expiryDate: b.expiryDate ?? null,
     })),
-    ...creditPacks.map((p) => ({
-      id: `pack-${p.id}`,
-      kind: "pack" as const,
-      name: p.packageName,
-      therapyId: null,
-      therapyName: null,
-      totalSessions: p.sessionsTotal,
-      sessionsUsed: p.sessionsUsed,
-      unlimitedSessions: p.unlimitedSessions,
-      expiryDate: p.endDate ?? null,
-    })),
+    ...standing.gymPacks
+      .filter((p) => p.bookable)
+      .map((p) => ({
+        id: `pack-${p.id}`,
+        kind: "pack" as const,
+        name: p.name,
+        therapyId: null,
+        therapyName: null,
+        totalSessions: p.totalSessions,
+        sessionsUsed: p.sessionsUsed,
+        booked: 0,
+        unlimitedSessions: p.unlimited,
+        expiryDate: p.expiryDate ?? null,
+      })),
   ];
 
-  const today = todayIso();
   const upcomingAppts = db
     .select({
       id: appointments.id,
@@ -146,6 +145,9 @@ export function loadClinicHomeData(tenantId: number, clientId: number): ClinicHo
     photoFor: (name) => resolveTherapyPhoto(tenantId, name),
     phone,
     bookingUrl,
+    todayIso: today,
+    currency: tl.currency,
+    locale: tl.locale,
   });
 
   return {

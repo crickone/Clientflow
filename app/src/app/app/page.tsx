@@ -1,12 +1,9 @@
 import Link from "next/link";
-import { and, eq } from "drizzle-orm";
 import { Calendar, ChevronRight, Clock, MapPin, Shield, Sparkles } from "lucide-react";
 
 import { memberCheckin } from "@/lib/checkins";
 import { GaaRsvpButtons } from "@/components/clientapp/GaaRsvpButtons";
 import { listClientGaaEvents, listClientPublishedTeamSheets } from "@/lib/gaa/store";
-import { db } from "@/lib/db";
-import { packages } from "@/lib/db/schema";
 import { buildBiometricRecommendations } from "@/lib/clientapp/biometricCoach";
 import { BiometricActionsCard } from "@/components/clientapp/BiometricActionsCard";
 import { DayOneWelcomeCard } from "@/components/clientapp/home/DayOneWelcomeCard";
@@ -15,11 +12,10 @@ import { monthlyRecapTeaser } from "@/lib/clientapp/monthlyRecap";
 import { usualWeekSuggestions } from "@/lib/clientapp/usualWeek";
 import { getClientAppHeroCovers } from "@/lib/clientapp/heroCover";
 import { loadClinicHomeData } from "@/lib/clientapp/clinicHome";
+import { clientCreditStanding, getTenantClientAppCapabilities } from "@/lib/clientapp/selfBooking";
 import { bodyScansEnabled } from "@/lib/inbody/scans";
 import { businessContact } from "@/lib/agreements";
-import { isModuleOn } from "@/lib/features";
-import { hasTimetable } from "@/lib/scheduling/mode";
-import { getFeatureFlagsForTenant, getSchedulingModeForTenant, getVenueTypeForTenant } from "@/lib/settings";
+import { getTenantLocaleFor } from "@/lib/locale/regionStore";
 import { assignedNutritionPlans, assignedWorkoutPrograms, clientDashboard, memberBookingStanding } from "@/lib/clientApp";
 import { memberHabits } from "@/lib/habits";
 
@@ -61,47 +57,41 @@ export default async function ClientHome(props: {
   const habits = memberHabits(clientId);
   const covers = getClientAppHeroCovers(tenantId);
 
-  const cFlags = getFeatureFlagsForTenant(tenantId);
-  const schedulingMode = getSchedulingModeForTenant(tenantId);
-  const venueType = getVenueTypeForTenant(tenantId);
-  const isClinic = venueType === "clinic" && schedulingMode === "appointments";
-  const isHybrid = !isClinic && schedulingMode === "hybrid" && isModuleOn(cFlags, "calendar");
-  const showClasses = isModuleOn(cFlags, "timetable") && hasTimetable(schedulingMode);
-  const showFixtures = isModuleOn(cFlags, "gaa");
-  const showWorkouts = !isClinic && isModuleOn(cFlags, "workout");
-  const hasProgressTab = !showFixtures && !showClasses;
+  const tl = getTenantLocaleFor(tenantId);
+  const caps = getTenantClientAppCapabilities(tenantId);
+  const schedulingMode = caps.schedulingMode;
+  const venueType = caps.venueType;
+  const isClinic = caps.isClinicOnly;
+  const isHybrid = caps.isHybrid;
+  const showClasses = caps.showClasses;
+  const showFixtures = caps.showFixtures;
+  const showWorkouts = caps.showWorkouts;
+  const hasProgressTab = caps.hasProgressTab;
+  const creditStanding = clientCreditStanding(clientId, tl.todayIso());
 
   // Dedicated Health & Wellness Clinic Home: Credits, Open/Unused Packages, Next Visit, and Therapy Equipment Cards
   if (isClinic) {
     const clinicData = loadClinicHomeData(tenantId, clientId);
     const now = Date.now();
-    const todayDate = todayIso();
+    const todayDate = tl.todayIso(now);
     const devices = connectionsFor(tenantId, clientId);
     const readiness = devices.length > 0 ? buildReadinessSnapshot(recentDays(tenantId, clientId, 7)) : null;
     const deviceLabel = devices.length === 1 ? PROVIDER_NAME[devices[0].provider] : devices.length > 1 ? "Wearables" : undefined;
-    const activePkgsForCues = clinicData.credits.packages
-      .filter((p) => !p.unlimited && p.remaining > 0)
-      .map((p, idx) => ({
-        id: idx + 1,
-        name: p.name,
-        remainingSessions: p.remaining,
-        totalSessions: p.total,
-        expiryDate: p.expiryDate ?? "",
-      }));
     const actionCues = buildBiometricRecommendations({
       readiness,
-      packages: activePkgsForCues,
+      packages: creditStanding.coachPackages,
       hasBookedToday: Boolean(clinicData.nextAppointment && clinicData.nextAppointment.date === todayDate),
       todayIso: todayDate,
       schedulingMode,
+      capabilities: caps,
     });
     const recapTeaser = monthlyRecapTeaser(clientId, now);
     const scansOn = bodyScansEnabled(tenantId);
-    const dateLine = new Date(now).toLocaleDateString("en-IE", {
+    const dateLine = new Date(now).toLocaleDateString(tl.locale, {
       weekday: "short",
       day: "numeric",
       month: "short",
-      timeZone: "Europe/Dublin",
+      timeZone: tl.timeZone,
     });
 
     const quickLinks: ClinicQuickLink[] = [
@@ -135,7 +125,7 @@ export default async function ClientHome(props: {
     return (
       <div style={{ display: "grid", gap: 14 }}>
         <ClinicHomeExperience
-          greetingText={greeting(dublinHour(now), client.firstName)}
+          greetingText={greeting(dublinHour(now, tl.timeZone), client.firstName)}
           dateLine={dateLine}
           quickLinks={quickLinks}
           clinic={clinicData}
@@ -242,18 +232,7 @@ export default async function ClientHome(props: {
   const readiness = devices.length > 0 ? buildReadinessSnapshot(recentDays(tenantId, clientId, 7)) : null;
   const deviceLabel = devices.length === 1 ? PROVIDER_NAME[devices[0].provider] : devices.length > 1 ? "Wearables" : undefined;
 
-  const activePkgs = db
-    .select()
-    .from(packages)
-    .where(and(eq(packages.clientId, clientId), eq(packages.isActive, true)))
-    .all()
-    .map((p) => ({
-      id: p.id,
-      name: p.packageName,
-      remainingSessions: Math.max(0, p.totalSessions - p.sessionsUsed),
-      totalSessions: p.totalSessions,
-      expiryDate: p.expiryDate,
-    }));
+  const activePkgs = creditStanding.coachPackages;
 
   const hybridRecovery = isHybrid ? loadClinicHomeData(tenantId, clientId) : null;
 
@@ -266,6 +245,7 @@ export default async function ClientHome(props: {
     ),
     todayIso: todayDate,
     schedulingMode,
+    capabilities: caps,
   });
 
   // Magic Moment #1: Day 1 Welcome Card

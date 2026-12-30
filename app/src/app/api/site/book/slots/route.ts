@@ -36,14 +36,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Clinic booking page not found." }, { status: 404 });
   }
 
-  const dateCheck = validateSelfBookDate(date);
-  if (!dateCheck.ok) {
-    return NextResponse.json({ ok: false, error: dateCheck.error }, { status: 400 });
-  }
-
   return runWithTenant(resolved.tenantId, () => {
     if (!hasAppointments(getSchedulingMode())) {
       return NextResponse.json({ ok: false, error: "Online appointment booking is not enabled here." }, { status: 404 });
+    }
+
+    const dateCheck = validateSelfBookDate(date);
+    if (!dateCheck.ok) {
+      return NextResponse.json({ ok: false, error: dateCheck.error }, { status: 400 });
     }
 
     const therapy = findActiveTherapy(therapyId);

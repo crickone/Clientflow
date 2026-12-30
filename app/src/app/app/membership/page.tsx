@@ -1,16 +1,11 @@
-import { and, eq } from "drizzle-orm";
-
 import { requireClientPage } from "@/lib/clientAuth";
 import { clientMembership } from "@/lib/clientApp";
-import { db } from "@/lib/db";
-import { packages } from "@/lib/db/schema";
-import { listClientGymPackages } from "@/lib/sessionPackages";
+import { clientCreditStanding } from "@/lib/clientapp/selfBooking";
 import { Badge } from "@/components/ui/Badge";
 import { Card, dayLabel, PageTitle, SectionTitle } from "@/components/clientapp/ui";
 import { CancelMembership } from "@/components/clientapp/CancelMembership";
 import { businessContact } from "@/lib/agreements";
-import { formatRegionalMoney } from "@/lib/locale/region";
-import { getTenantRegionFor } from "@/lib/locale/regionStore";
+import { getTenantLocaleFor } from "@/lib/locale/regionStore";
 import { pendingRequest } from "@/lib/cancellations";
 import { resolveMemberBillingStanding } from "@/lib/memberships/billingModel";
 import { getTenantBillingRailState } from "@/lib/memberships/billingRail";
@@ -31,16 +26,14 @@ function membershipStatusMeta(status: "active" | "ending" | "frozen"): { label: 
 
 export default async function ClientMembershipPage() {
   const { clientId, tenantId } = requireClientPage();
-  const region = getTenantRegionFor(tenantId);
-  const fmtMoney = (cents: number) => formatRegionalMoney(cents, region);
+  const tl = getTenantLocaleFor(tenantId);
+  const region = tl.region;
+  const fmtMoney = (cents: number) => tl.formatCents(cents);
   const m = clientMembership(clientId);
   const notice = pendingRequest(clientId);
-  const therapyBundles = db
-    .select()
-    .from(packages)
-    .where(and(eq(packages.clientId, clientId), eq(packages.isActive, true)))
-    .all();
-  const creditPackages = listClientGymPackages(clientId).filter((p) => p.status === "active");
+  const creditStanding = clientCreditStanding(clientId, tl.todayIso());
+  const therapyBundles = creditStanding.bundles;
+  const creditPackages = creditStanding.gymPacks;
   const hasPackages = therapyBundles.length > 0 || creditPackages.length > 0;
   const statusMeta = m ? membershipStatusMeta(m.status) : null;
 
@@ -281,32 +274,43 @@ export default async function ClientMembershipPage() {
       {hasPackages && (
         <div style={{ display: "grid", gap: 10 }}>
           <SectionTitle>Session bundles & credits</SectionTitle>
-          {therapyBundles.map((p) => {
-            const left = Math.max(0, p.totalSessions - p.sessionsUsed);
-            return (
-              <Card key={`bundle-${p.id}`} style={{ display: "grid", gap: 8 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-                  <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>{p.packageName}</span>
-                  <Badge tone={left > 0 ? "green" : "neutral"}>{left} left</Badge>
-                </div>
-                <Row label="Used" value={`${p.sessionsUsed} of ${p.totalSessions} sessions`} />
-                <Row label="Valid until" value={dayLabel(p.expiryDate, { day: "numeric", month: "short", year: "numeric" })} />
-              </Card>
-            );
-          })}
+          {therapyBundles.map((p) => (
+            <Card key={`bundle-${p.id}`} style={{ display: "grid", gap: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>{p.name}</span>
+                {p.expired ? (
+                  <Badge tone="amber">Expired</Badge>
+                ) : (
+                  <Badge tone={p.available > 0 ? "green" : "neutral"}>{p.available} left</Badge>
+                )}
+              </div>
+              <Row label="Used" value={`${p.sessionsUsed} of ${p.totalSessions} sessions`} />
+              {p.booked > 0 && (
+                <Row
+                  label="Booked ahead"
+                  value={`${p.booked} ${p.booked === 1 ? "session" : "sessions"} held`}
+                />
+              )}
+              <Row label="Valid until" value={dayLabel(p.expiryDate, { day: "numeric", month: "short", year: "numeric" })} />
+            </Card>
+          ))}
           {creditPackages.map((p) => (
             <Card key={`pack-${p.id}`} style={{ display: "grid", gap: 8 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-                <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>{p.packageName}</span>
-                <Badge tone="green">
-                  {p.unlimitedSessions ? "Unlimited" : `${Math.max(0, p.sessionsTotal - p.sessionsUsed)} left`}
-                </Badge>
+                <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>{p.name}</span>
+                {p.expired ? (
+                  <Badge tone="amber">Expired</Badge>
+                ) : (
+                  <Badge tone={p.bookable ? "green" : "neutral"}>
+                    {p.unlimited ? "Unlimited" : `${p.remaining} left`}
+                  </Badge>
+                )}
               </div>
-              {!p.unlimitedSessions && (
-                <Row label="Used" value={`${p.sessionsUsed} of ${p.sessionsTotal} sessions`} />
+              {!p.unlimited && (
+                <Row label="Used" value={`${p.sessionsUsed} of ${p.totalSessions} sessions`} />
               )}
-              {p.endDate && (
-                <Row label="Valid until" value={dayLabel(p.endDate, { day: "numeric", month: "short", year: "numeric" })} />
+              {p.expiryDate && (
+                <Row label="Valid until" value={dayLabel(p.expiryDate, { day: "numeric", month: "short", year: "numeric" })} />
               )}
             </Card>
           ))}

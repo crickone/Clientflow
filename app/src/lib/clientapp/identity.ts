@@ -31,6 +31,7 @@ import {
   type SendResult,
 } from "@/lib/email";
 import { isModuleOn } from "@/lib/features";
+import { resolveClientAppCapabilities } from "./capabilities";
 import { logActivity } from "@/lib/queries";
 import { resetRateLimit } from "@/lib/rateLimit";
 import { tokenKey } from "@/lib/security/tokenKey";
@@ -985,9 +986,14 @@ async function sendClientResetEmail(
   const resetLink = `${baseUrl}/app/reset?token=${encodeURIComponent(token)}`;
   const appLink = `${baseUrl}/app`;
 
-  const venueType = getVenueTypeForTenant(tenantId);
-  const isClub = venueType === "gaa_club";
-  const isClinic = venueType === "clinic" || getSchedulingModeForTenant(tenantId) === "appointments";
+  const caps = resolveClientAppCapabilities({
+    venueType: getVenueTypeForTenant(tenantId),
+    schedulingMode: getSchedulingModeForTenant(tenantId),
+    flags: getFeatureFlagsForTenant(tenantId),
+  });
+  const isClub = caps.isClub;
+  const isClinic = caps.isClinicOnly;
+  const isHybrid = caps.isHybrid;
 
   const heading =
     mode === "linked"
@@ -1004,13 +1010,17 @@ async function sendClientResetEmail(
         ? `You've been added to the ${business} player app — where you'll see your squad fixtures, 1–15 team sheets, availability RSVPs, and training plans. Sign in with your existing app password, or open the app and switch to ${business} from the top menu.`
         : isClinic
           ? `You've been added to the ${business} app — where you can view your appointments, packages, and plans. Sign in with your existing app password, or open the app and switch to ${business} from the top menu.`
-          : `You've been added to the ${business} app — where you'll find your plans, classes, and progress. Sign in with your existing app password, or open the app and switch to ${business} from the top menu.`
+          : isHybrid
+            ? `You've been added to the ${business} app — where you'll find your classes, recovery appointments, plans, and progress. Sign in with your existing app password, or open the app and switch to ${business} from the top menu.`
+            : `You've been added to the ${business} app — where you'll find your plans, classes, and progress. Sign in with your existing app password, or open the app and switch to ${business} from the top menu.`
       : mode === "invite"
         ? isClub
           ? `Your ${business} player app account is ready — where you'll see squad fixtures, 1–15 team sheets, RSVP availability, and training plans. Create a password below to get straight in.`
           : isClinic
             ? `Your ${business} app account is ready — where you can view your appointments, packages, and plans. Create a password below to get straight in.`
-            : `Your ${business} app account is ready — where you'll find your plans, book classes, and track your progress. Create a password below to get straight in.`
+            : isHybrid
+              ? `Your ${business} app account is ready — where you'll find your classes, recovery appointments, plans, and progress. Create a password below to get straight in.`
+              : `Your ${business} app account is ready — where you'll find your plans, book classes, and track your progress. Create a password below to get straight in.`
         : mode === "staff_reset"
           ? `${business} sent you a link to set a new password for your app account. Once you save it, you'll be signed straight in.`
           : `We received a request to reset the password for your ${business} app account.`;

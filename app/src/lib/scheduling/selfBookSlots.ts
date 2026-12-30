@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { therapies } from "@/lib/db/schema";
+import { getTenantRegion } from "@/lib/locale/regionStore";
 import { offer } from "@/lib/scheduling/bookingRules";
 import { dayPlan } from "@/lib/scheduling/bookingRulesRepo";
 import { hmToMin, minToHm } from "@/lib/scheduling/clock";
@@ -17,21 +18,29 @@ export const MAX_SELF_BOOK_DAYS = 60;
 /** Minimum lead-time buffer (in minutes) before a same-day self-booked start time. */
 const SAME_DAY_LEAD_MINUTES = 15;
 
-export function dublinNow(): { dateIso: string; minutesNow: number } {
+export function localNow(
+  timeZone: string = getTenantRegion().timeZone,
+  nowMs: number = Date.now(),
+): { dateIso: string; minutesNow: number } {
   const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Dublin",
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-  }).formatToParts(new Date());
+  }).formatToParts(new Date(nowMs));
   const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
   const dateIso = `${pick("year")}-${pick("month")}-${pick("day")}`;
   const hour = Number(pick("hour")) % 24;
   const minute = Number(pick("minute"));
   return { dateIso, minutesNow: hour * 60 + minute };
+}
+
+/** Backwards-compatible alias resolving current date/time in `timeZone` (defaults to the active tenant's timezone). */
+export function dublinNow(timeZone: string = getTenantRegion().timeZone): { dateIso: string; minutesNow: number } {
+  return localNow(timeZone);
 }
 
 function addIsoDays(iso: string, days: number): string {
@@ -40,11 +49,14 @@ function addIsoDays(iso: string, days: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
-export function validateSelfBookDate(date: string): { ok: true } | { ok: false; error: string } {
+export function validateSelfBookDate(
+  date: string,
+  timeZone: string = getTenantRegion().timeZone,
+): { ok: true } | { ok: false; error: string } {
   if (!ISO_DATE_RE.test(date)) {
     return { ok: false, error: "Choose a valid date (YYYY-MM-DD)." };
   }
-  const { dateIso: today } = dublinNow();
+  const { dateIso: today } = localNow(timeZone);
   if (date < today) {
     return { ok: false, error: "Choose today or a future date." };
   }
@@ -54,11 +66,15 @@ export function validateSelfBookDate(date: string): { ok: true } | { ok: false; 
   return { ok: true };
 }
 
-export function validateSelfBookTime(date: string, startTime: string): { ok: true } | { ok: false; error: string } {
+export function validateSelfBookTime(
+  date: string,
+  startTime: string,
+  timeZone: string = getTenantRegion().timeZone,
+): { ok: true } | { ok: false; error: string } {
   if (!HM_TIME_RE.test(startTime)) {
     return { ok: false, error: "Choose a valid time slot." };
   }
-  const { dateIso: today, minutesNow } = dublinNow();
+  const { dateIso: today, minutesNow } = localNow(timeZone);
   if (date === today && hmToMin(startTime) < minutesNow + SAME_DAY_LEAD_MINUTES) {
     return { ok: false, error: "That time has already passed. Pick a later slot." };
   }
@@ -100,7 +116,11 @@ export function findActiveTherapy(therapyId: number): SelfBookTherapy | null {
  * Compute strictly available (non-override, future) start times for one active
  * therapy on one date, using the exact same Booking Rules engine as staff and Voice AI.
  */
-export function computeSelfBookSlots(date: string, therapy: SelfBookTherapy): {
+export function computeSelfBookSlots(
+  date: string,
+  therapy: SelfBookTherapy,
+  timeZone: string = getTenantRegion().timeZone,
+): {
   date: string;
   closed: boolean;
   open: string;
@@ -113,7 +133,7 @@ export function computeSelfBookSlots(date: string, therapy: SelfBookTherapy): {
     durationMinutes: therapy.durationMinutes,
   });
 
-  const { dateIso: today, minutesNow } = dublinNow();
+  const { dateIso: today, minutesNow } = localNow(timeZone);
   const minStart = date === today ? minutesNow + SAME_DAY_LEAD_MINUTES : -1;
 
   const slots = day.times

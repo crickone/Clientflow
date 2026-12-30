@@ -2,6 +2,7 @@ import { checkClinicalGuardrail } from "@/lib/adonis/autonomyPolicy";
 import type { SchedulingMode } from "@/lib/scheduling/mode";
 import type { ReadinessSnapshot } from "@/lib/wearables/readiness";
 import type { MemberPackageSummary } from "./biometricCoach";
+import type { ClientAppCapabilities } from "./capabilities";
 
 export interface ConciergeContext {
   businessName: string;
@@ -37,6 +38,8 @@ export interface ConciergeContext {
   bodyScansEnabled?: boolean;
   /** Whether this venue runs 1-to-1 appointments, group timetable classes, or both (hybrid). */
   schedulingMode?: SchedulingMode;
+  /** Optional unified capability snapshot from `resolveClientAppCapabilities`. */
+  capabilities?: Pick<ClientAppCapabilities, "isClinicOnly" | "isHybrid" | "showClasses" | "canSelfBookAppointments">;
 }
 
 export interface ConciergeReply {
@@ -72,11 +75,12 @@ export function answerMemberConcierge(
     };
   }
 
+  const isClinic = ctx.capabilities ? ctx.capabilities.isClinicOnly : ctx.schedulingMode === "appointments";
+  const isHybrid = ctx.capabilities ? ctx.capabilities.isHybrid : ctx.schedulingMode === "hybrid";
+
   // 2. Package credits & balances
   if (/\b(credit|credits|session|sessions|pack|package|bundle|left|remaining|balance|expire|expiry)\b/i.test(q)) {
     const active = ctx.packages.filter((p) => p.remainingSessions > 0);
-    const isClinic = ctx.schedulingMode === "appointments";
-    const isHybrid = ctx.schedulingMode === "hybrid";
     if (active.length === 0) {
       return {
         intent: "credits",
@@ -133,8 +137,6 @@ export function answerMemberConcierge(
 
   // 3. Bookings, classes, appointments, reschedule, cancel
   if (/\b(book|booking|class|classes|next|schedule|timetable|reschedule|cancel|move|slot|appointment)\b/i.test(q)) {
-    const isClinic = ctx.schedulingMode === "appointments";
-    const isHybrid = ctx.schedulingMode === "hybrid";
     if (isClinic) {
       const appt = ctx.nextAppointment ?? null;
       const nextLine = appt
@@ -252,8 +254,6 @@ export function answerMemberConcierge(
   }
 
   // Default helpful overview
-  const isClinic = ctx.schedulingMode === "appointments";
-  const isHybrid = ctx.schedulingMode === "hybrid";
   const summaryBits: string[] = [];
   if (isHybrid) {
     if (ctx.nextClass) {

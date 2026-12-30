@@ -78,20 +78,20 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Enter a valid email address." }, { status: 400 });
   }
 
-  const dateCheck = validateSelfBookDate(date);
-  if (!dateCheck.ok) {
-    return NextResponse.json({ ok: false, error: dateCheck.error }, { status: 400 });
-  }
-  const timeCheck = validateSelfBookTime(date, startTime);
-  if (!timeCheck.ok) {
-    return NextResponse.json({ ok: false, error: timeCheck.error }, { status: 400 });
-  }
-
   const profile = getBusinessProfileForTenant(resolved.tenantId);
 
   return runWithTenant(resolved.tenantId, async () => {
     if (!hasAppointments(getSchedulingMode())) {
       return NextResponse.json({ ok: false, error: "Online appointment booking is not enabled here." }, { status: 404 });
+    }
+
+    const dateCheck = validateSelfBookDate(date);
+    if (!dateCheck.ok) {
+      return NextResponse.json({ ok: false, error: dateCheck.error }, { status: 400 });
+    }
+    const timeCheck = validateSelfBookTime(date, startTime);
+    if (!timeCheck.ok) {
+      return NextResponse.json({ ok: false, error: timeCheck.error }, { status: 400 });
     }
 
     const therapy = findActiveTherapy(therapyId);
