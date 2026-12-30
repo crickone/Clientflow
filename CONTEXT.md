@@ -6,7 +6,10 @@ Terms the code and architecture reviews use. One meaning each.
 The one module every money event goes through: a payment taken (cash, card, bank transfer), an online order paid, a gift voucher sold, a prepaid session or voucher redeemed, a refund. It writes the record and runs everything that must follow: the receipt number, the lead's move to won, the Meta conversion-lead stage, the activity entry and the receipt email. Callers never write a payment row themselves.
 
 ## Money received
-Payments by cash, card or bank transfer plus gift vouchers sold, on Europe/Dublin days (`lib/money/received.ts`). Redemptions of vouchers and prepaid sessions are not money received.
+Payments by cash, card or bank transfer plus gift vouchers sold, on tenant-local calendar days (defaulting to Europe/Dublin, resolved via `Tenant locale` inside `lib/money/received.ts`). Redemptions of vouchers and prepaid sessions are not money received.
+
+## Tenant locale
+The one module that owns per-tenant region, currency, timezone, calendar-day bucketing, and SaaS billing VAT policy (`lib/locale/region.ts` + `lib/locale/regionStore.ts`): fail-safe region loaders (`getTenantRegion`, `getTenantRegionFor`, `getTenantRegionFromDb`), bound `TenantLocale` formatters (`formatCents`, `formatCentsExact`, `formatMajor`, `localDay`, `localYear`, `formatShortDay`, `formatLongDay`), and `getTenantBillingTaxPolicy` (which applies the Irish platform VAT rate to IE tenants and 0% B2B export VAT to non-IE tenants, decoupled from `defaultTaxRateBp` used for the tenant's own accounting exports). Historical `billing_invoices` freeze their own `currency` alongside `vat_rate_bp`. Billing engine, capture, credit top-ups, billing screens/emails, receipts/ledgers, exports, and `Money received` all read from this seam.
 
 ## Enquiry intake
 The one module that takes "an enquiry arrived from channel X" (lead-ad form, website form, campaign sign-up, online checkout, WhatsApp/Messenger/Instagram message, inbound integration) and decides everything that follows: the marketing-campaign link, whether this is the same person as an existing lead, creating or reopening the lead card, joining a Messenger copy of a lead-ad form, the activity entry and the Meta Lead event.

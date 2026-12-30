@@ -1058,6 +1058,11 @@ export function ensureControlTables() {
         "ALTER TABLE billing_invoices ADD COLUMN charge_started_at INTEGER",
       );
     }
+    if (!cols.find((c) => c.name === "currency")) {
+      controlSqlite.exec(
+        "ALTER TABLE billing_invoices ADD COLUMN currency TEXT NOT NULL DEFAULT 'EUR'",
+      );
+    }
   } catch (err) {
     console.error(
       "[control] billing_invoices charge_started_at migration failed:",

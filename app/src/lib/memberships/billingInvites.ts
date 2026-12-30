@@ -4,7 +4,7 @@ import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { clientAppBaseUrl } from "@/lib/clientAppHost";
 import { runWithTenant } from "@/lib/db/tenant";
 import { escapeHtml, renderEmailShell, sendEmailForTenant } from "@/lib/email";
-import { formatRegionalMoney, REGION_PRESETS, type RegionConfig } from "@/lib/locale/region";
+import { formatRegionalMoney, type RegionConfig } from "@/lib/locale/region";
 import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { getPurchasedMembership, type PurchasedDetail } from "@/lib/memberships";
 import { logActivity } from "@/lib/queries";
@@ -30,14 +30,6 @@ export interface BillingInviteEmailAdapter {
 export const defaultBillingInviteEmailAdapter: BillingInviteEmailAdapter = {
   sendEmail: sendEmailForTenant,
 };
-
-function resolveRegionSafe(tenantId: number): RegionConfig {
-  try {
-    return getTenantRegionFor(tenantId);
-  } catch {
-    return REGION_PRESETS.IE;
-  }
-}
 
 function formatLongDate(iso: string | null, region: RegionConfig): string | null {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
@@ -260,7 +252,7 @@ export async function sendBillingSetupInvite(opts: {
   if (!resolved.ok) return resolved;
   const rail = resolved.rail;
 
-  const region = resolveRegionSafe(opts.tenantId);
+  const region = getTenantRegionFor(opts.tenantId);
   const businessName =
     opts.businessName ||
     (() => {
@@ -332,7 +324,7 @@ export async function sendBulkBillingSetupInvites(opts: {
     };
   }
 
-  const region = resolveRegionSafe(opts.tenantId);
+  const region = getTenantRegionFor(opts.tenantId);
   const businessName =
     opts.businessName ||
     (() => {

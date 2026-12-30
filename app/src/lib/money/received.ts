@@ -7,7 +7,8 @@ import { isRevenueMethod, type PaymentRow } from "@/lib/dashboard/metrics/financ
 import { db as ambientDb } from "@/lib/db";
 import { giftVouchers, payments, voucherOrders } from "@/lib/db/schema";
 import type { TenantDb } from "@/lib/db/tenant";
-import { moneyReceived, onDublinDays, voucherSaleRows, type MoneyReceived, type VoucherSale } from "./receivedModel";
+import { getTenantRegionFromDb } from "@/lib/locale/regionStore";
+import { moneyReceived, onLocalDays, voucherSaleRows, type MoneyReceived, type VoucherSale } from "./receivedModel";
 
 /**
  * The one "money received" loader (rules in receivedModel.ts). Every figure
@@ -109,23 +110,25 @@ export function loadReceived(fromMs: number, toMs: number, h: TenantDb = ambient
   return { payments: pays, sales: voucherSalesIn(fromMs, toMs, h) };
 }
 
-/** Money received on the Irish days from start to end (inclusive). */
+/** Money received on the tenant's local calendar days from start to end (inclusive). */
 export function moneyReceivedBetween(startIso: string, endIso: string, h: TenantDb = ambientDb): MoneyReceived {
   const { from, to } = rangeBoundsMs(startIso, endIso);
   const { payments: pays, sales } = loadReceived(from, to + 1, h);
-  return moneyReceived(pays, sales, startIso, endIso);
+  const timeZone = getTenantRegionFromDb(h).timeZone;
+  return moneyReceived(pays, sales, startIso, endIso, timeZone);
 }
 
 /**
  * Every payment (all methods, so redemptions can still be shown by method)
- * plus voucher sales as VOUCHER_SALE rows, on the Irish days from start to
- * end, each dated noon UTC of its Irish day. Sum the money received with
- * isMoneyReceived (the finance.ts helpers do).
+ * plus voucher sales as VOUCHER_SALE rows, on the tenant's local calendar
+ * days from start to end, each dated noon UTC of its local day. Sum the money
+ * received with isMoneyReceived (the finance.ts helpers do).
  */
 export function receivedRowsForDays(startIso: string, endIso: string, h: TenantDb = ambientDb): PaymentRow[] {
   const { from, to } = rangeBoundsMs(startIso, endIso);
   const { payments: pays, sales } = loadReceived(from, to + 1, h);
-  return onDublinDays([...pays, ...voucherSaleRows(sales)], startIso, endIso);
+  const timeZone = getTenantRegionFromDb(h).timeZone;
+  return onLocalDays([...pays, ...voucherSaleRows(sales)], startIso, endIso, timeZone);
 }
 
 /** All-time money received from one client: their revenue-method payments plus vouchers they bought at the desk. */

@@ -4,8 +4,9 @@ import { and, eq, gte, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-
 
 import { db, schema } from "@/lib/db";
 import { rangeBoundsMs } from "@/lib/cashModel";
+import { getTenantRegion } from "@/lib/locale/regionStore";
 import { moneyReceivedBetween, receivedRowsForDays, voucherSalesIn } from "@/lib/money/received";
-import { inDublinDays } from "@/lib/money/receivedModel";
+import { inLocalDays } from "@/lib/money/receivedModel";
 import { nextBillingFor } from "@/lib/membershipsModel";
 import { packageUtilization } from "@/lib/queries";
 import { parseTherapyIds, splitAcrossTherapies, topSpenders as topSpendersOf, type PaymentRow } from "./finance";
@@ -70,13 +71,14 @@ export function voucherStats(fromIso: string, toIso: string, todayIso: string): 
     .where(and(eq(V.isRedeemed, false), gte(V.expiryDate, todayIso)))
     .get();
   const { from, to } = rangeBoundsMs(fromIso, toIso);
-  const sold = voucherSalesIn(from, to + 1).filter((v) => !v.cancelled && inDublinDays(v.atMs, fromIso, toIso));
+  const tz = getTenantRegion().timeZone;
+  const sold = voucherSalesIn(from, to + 1).filter((v) => !v.cancelled && inLocalDays(v.atMs, fromIso, toIso, tz));
   const used = db
     .select({ amount: R.amountEur, at: R.createdAt })
     .from(R)
     .where(and(gte(R.createdAt, from), lt(R.createdAt, to + 1)))
     .all()
-    .filter((r) => inDublinDays(r.at, fromIso, toIso));
+    .filter((r) => inLocalDays(r.at, fromIso, toIso, tz));
   const round2 = (n: number) => Math.round(n * 100) / 100;
   return {
     outstanding: Number(open?.total ?? 0),

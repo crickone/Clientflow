@@ -50,11 +50,15 @@ export function PaymentsLedger({
   thisYear,
   emailReady,
   memberLabel,
+  currency = "EUR",
+  locale = "en-IE",
 }: {
   rows: LedgerRowView[];
   thisYear: number;
   emailReady: boolean;
   memberLabel: string;
+  currency?: string;
+  locale?: string;
 }) {
   const [query, setQuery] = useState("");
   const [year, setYear] = useState<string>("all");
@@ -112,6 +116,7 @@ export function PaymentsLedger({
         stateLabel: r.stateLabel,
         emailedDate: r.emailedDate,
       })),
+      currency,
     );
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -142,35 +147,35 @@ export function PaymentsLedger({
       <div className="vh-figures" style={{ marginBottom: 0 }}>
         <div className="vh-fig">
           <span className="vh-fig-label">Net collected</span>
-          <span className="vh-fig-value">{formatCents(summary.netCents)}</span>
+          <span className="vh-fig-value">{formatCents(summary.netCents, currency, locale)}</span>
           <span className="vh-fig-note">
             {summary.refundedCents > 0
-              ? `${formatCents(summary.refundedCents)} refunded in selection`
+              ? `${formatCents(summary.refundedCents, currency, locale)} refunded in selection`
               : "Excludes voucher and package redemptions"}
           </span>
         </div>
         <div className="vh-fig">
           <span className="vh-fig-label">Transactions</span>
-          <span className="vh-fig-value">{summary.totalCount.toLocaleString("en-IE")}</span>
+          <span className="vh-fig-value">{summary.totalCount.toLocaleString(locale)}</span>
           <span className="vh-fig-note">{hasFilters ? "Matching current filters" : "All recorded payments and sales"}</span>
         </div>
         <div className="vh-fig">
           <span className="vh-fig-label">Receipts issued</span>
-          <span className="vh-fig-value">{summary.issuedCount.toLocaleString("en-IE")}</span>
+          <span className="vh-fig-value">{summary.issuedCount.toLocaleString(locale)}</span>
           <span className="vh-fig-note">
             {summary.unissuedCount > 0
-              ? `${summary.unissuedCount.toLocaleString("en-IE")} eligible without receipt`
+              ? `${summary.unissuedCount.toLocaleString(locale)} eligible without receipt`
               : "Every eligible payment numbered"}
           </span>
         </div>
         <div className="vh-fig">
           <span className="vh-fig-label">Receipts emailed</span>
           <span className="vh-fig-value">
-            {summary.emailedCount.toLocaleString("en-IE")} / {summary.issuedCount.toLocaleString("en-IE")}
+            {summary.emailedCount.toLocaleString(locale)} / {summary.issuedCount.toLocaleString(locale)}
           </span>
           <span className="vh-fig-note">
             {summary.issuedCount > summary.emailedCount
-              ? `${(summary.issuedCount - summary.emailedCount).toLocaleString("en-IE")} not emailed yet`
+              ? `${(summary.issuedCount - summary.emailedCount).toLocaleString(locale)} not emailed yet`
               : "All issued receipts delivered"}
           </span>
         </div>

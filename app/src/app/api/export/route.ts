@@ -11,8 +11,7 @@ import {
   exportXeroInvoicesCsv,
   type LedgerReceiptRow,
 } from "@/lib/ecosystem/accountingExport";
-import { formatRegionalMajor, regionalDateIso } from "@/lib/locale/region";
-import { getTenantRegion } from "@/lib/locale/regionStore";
+import { getTenantLocale } from "@/lib/locale/regionStore";
 import { receivedRowsForDays } from "@/lib/money/received";
 import { businessPaymentHistory } from "@/lib/receipts/store";
 import { payrollMetrics } from "@/lib/staff";
@@ -36,7 +35,8 @@ export async function GET(req: NextRequest) {
   const type = url.searchParams.get("type") ?? "";
   const start = url.searchParams.get("start") ?? "";
   const end = url.searchParams.get("end") ?? "";
-  const region = getTenantRegion();
+  const tl = getTenantLocale();
+  const region = tl.region;
 
   // Sanitize reflected params before they land in the Content-Disposition header.
   const safe = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
@@ -97,12 +97,13 @@ export async function GET(req: NextRequest) {
     );
     filename = `clients.csv`;
   } else if (type === "revenue") {
-    // Money received: cash, card and bank payments plus gift vouchers sold, in tenant local days.
+    // Money received: cash, card and bank payments plus gift vouchers sold, already
+    // bucketed onto tenant-local calendar days (noon UTC per day) by Money received.
     const isoDay = /^\d{4}-\d{2}-\d{2}$/;
     const received = isoDay.test(start) && isoDay.test(end) ? receivedRowsForDays(start, end).filter((r) => isMoneyReceived(r.method)) : [];
     const totals = new Map<string, { day: string; method: string; total: number }>();
     for (const r of received) {
-      const day = regionalDateIso(r.atMs, region);
+      const day = new Date(r.atMs).toISOString().slice(0, 10);
       const key = `${day}|${r.method}`;
       const cur = totals.get(key) ?? { day, method: r.method, total: 0 };
       cur.total += r.amount;
@@ -111,7 +112,7 @@ export async function GET(req: NextRequest) {
     const series = [...totals.values()].sort((x, y) => x.day.localeCompare(y.day) || x.method.localeCompare(y.method));
     body = rows(
       ["Date", "Payment method", "Total"],
-      series.map((r) => [r.day, r.method, formatRegionalMajor(Math.round(r.total * 100) / 100, region, { alwaysShowDecimals: true })]),
+      series.map((r) => [r.day, r.method, tl.formatMajor(Math.round(r.total * 100) / 100, { alwaysShowDecimals: true })]),
     );
   } else if (type === "xero" || type === "quickbooks") {
     const isoDay = /^\d{4}-\d{2}-\d{2}$/;
@@ -123,12 +124,12 @@ export async function GET(req: NextRequest) {
         ? businessPaymentHistory(db)
             .filter((r) => {
               if (!r.isRevenue || r.state === "void" || r.state === "refunded") return false;
-              const day = regionalDateIso(r.atMs, region);
+              const day = tl.localDay(r.atMs);
               return day >= start && day <= end;
             })
             .map((r) => ({
               receiptNumber: r.receipt?.number ?? `PAY-${r.key.replace(/[^A-Za-z0-9-]/g, "-")}`,
-              dateIso: regionalDateIso(r.atMs, region),
+              dateIso: tl.localDay(r.atMs),
               customerName: r.clientName || "Walk-in client",
               customerEmail: r.clientEmail,
               description: r.what || "Studio Services",

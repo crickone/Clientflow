@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
 import { controlSqlite } from "@/lib/db/control";
-import { formatCents } from "@/lib/billing/money";
+import { getTenantLocaleFor } from "@/lib/locale/regionStore";
 import { completeCapture, DEV_TOKENS } from "@/lib/billing/capture";
 import { resolvePaymentProviderName } from "@/lib/payments/stripeProviderModel";
 import { Card, CardLabel } from "@/components/ui/Card";
@@ -47,12 +47,14 @@ export default async function DevPayPage(props: { params: Promise<{ ref: string 
     redirect(returnTo);
   }
 
+  const tl = getTenantLocaleFor(s.tenant_id);
+
   return (
     <div className="app-page" style={{ maxWidth: 480 }}>
       <Card style={{ padding: 28 }}>
         <CardLabel>Dev payment gateway (simulated)</CardLabel>
         <h1 style={{ fontSize: 22, margin: "6px 0 4px", color: "var(--text-primary)" }}>
-          {s.amount_cents != null ? `Pay ${formatCents(s.amount_cents)}` : "Save card"}
+          {s.amount_cents != null ? `Pay ${tl.formatCentsExact(s.amount_cents)}` : "Save card"}
         </h1>
         <p style={{ color: "var(--text-secondary)", fontSize: 13.5, lineHeight: 1.55 }}>
           No real gateway is configured — choose an outcome to simulate the hosted card page.

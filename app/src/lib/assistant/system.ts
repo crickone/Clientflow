@@ -9,8 +9,7 @@ import { getBusinessProfile } from "@/lib/businessProfile";
  * request context deeper in the async stream.
  */
 import { OUTPUT_STYLE } from "@/lib/ai/responseStyle";
-import { currencySymbol, DEFAULT_REGION } from "@/lib/locale/region";
-import { getTenantRegion } from "@/lib/locale/regionStore";
+import { getTenantLocale } from "@/lib/locale/regionStore";
 import { hasAppointments, type SchedulingMode } from "@/lib/scheduling/mode";
 
 export function buildAssistantSystem(
@@ -18,16 +17,11 @@ export function buildAssistantSystem(
   driveConnected = false,
 ): string {
   const business = getBusinessProfile().businessName;
-  const region = (() => {
-    try {
-      return getTenantRegion();
-    } catch {
-      return DEFAULT_REGION;
-    }
-  })();
-  const today = new Date().toISOString().slice(0, 10);
+  const tl = getTenantLocale();
+  const region = tl.region;
+  const today = tl.todayIso();
   const langLabel = region.presetId === "UK" ? "British English" : "Irish English";
-  const currencyDesc = `${region.currency} (${currencySymbol(region.currency).trim()})`;
+  const currencyDesc = `${tl.currency} (${tl.symbol.trim()})`;
   const schedulingSummary =
     schedulingMode === "hybrid"
       ? "Hybrid mode (both a group-class Timetable AND 1:1 Appointments for recovery rooms and therapies)"

@@ -6,25 +6,14 @@ import { PaymentsLedger, type LedgerRowView } from "@/components/payments/Paymen
 import { getCurrentMembership } from "@/lib/auth";
 import { getCurrentTenant, getCurrentTenantDb } from "@/lib/db/tenant";
 import { isEmailConfigured } from "@/lib/email";
+import { getTenantLocale } from "@/lib/locale/regionStore";
 import { receiptsAutoEmailOn } from "@/lib/receipts/email";
-import { STATE_LABEL, dublinYearOf, formatCents } from "@/lib/receipts/model";
+import { STATE_LABEL } from "@/lib/receipts/model";
 import { businessPaymentHistory } from "@/lib/receipts/store";
 import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
 
 export const dynamic = "force-dynamic";
-
-const dayFmt = new Intl.DateTimeFormat("en-IE", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "Europe/Dublin",
-});
-const shortDayFmt = new Intl.DateTimeFormat("en-IE", {
-  day: "numeric",
-  month: "short",
-  timeZone: "Europe/Dublin",
-});
 
 export default function PaymentsPage() {
   const tenant = getCurrentTenant();
@@ -32,12 +21,13 @@ export default function PaymentsPage() {
   const vocab = getVocab(getVenueType());
   const autoEmailOn = receiptsAutoEmailOn(tenant.id);
   const emailReady = isEmailConfigured();
-  const thisYear = dublinYearOf(Date.now());
+  const tl = getTenantLocale();
+  const thisYear = tl.localYear(Date.now());
 
   const rows: LedgerRowView[] = businessPaymentHistory(getCurrentTenantDb()).map((r) => ({
     key: r.key,
-    date: dayFmt.format(r.atMs),
-    year: dublinYearOf(r.atMs),
+    date: tl.formatShortDay(r.atMs),
+    year: tl.localYear(r.atMs),
     clientId: r.clientId,
     clientName: r.clientName,
     clientEmail: r.clientEmail,
@@ -45,14 +35,14 @@ export default function PaymentsPage() {
     method: r.method,
     amountCents: r.amountCents,
     refundedCents: r.refundedCents,
-    amount: formatCents(r.amountCents),
-    refunded: r.refundedCents > 0 ? formatCents(r.refundedCents) : null,
+    amount: tl.formatCentsExact(r.amountCents),
+    refunded: r.refundedCents > 0 ? tl.formatCentsExact(r.refundedCents) : null,
     state: r.state,
     stateLabel: STATE_LABEL[r.state],
     isRevenue: r.isRevenue,
     receipt: r.receipt,
     emailedAt: r.emailedAt,
-    emailedDate: r.emailedAt != null ? shortDayFmt.format(r.emailedAt) : null,
+    emailedDate: r.emailedAt != null ? tl.formatMonthDay(r.emailedAt) : null,
     noReceipt: r.noReceipt,
     issuable: r.issuable,
   }));
@@ -98,6 +88,8 @@ export default function PaymentsPage() {
         thisYear={thisYear}
         emailReady={emailReady}
         memberLabel={vocab.member}
+        currency={tl.currency}
+        locale={tl.locale}
       />
     </div>
   );

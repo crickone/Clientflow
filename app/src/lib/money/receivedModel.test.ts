@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 
 import { VOUCHER_SALE, type PaymentRow } from "@/lib/dashboard/metrics/finance";
-import { moneyReceived, onDublinDays, voucherSaleRows, type VoucherSale } from "./receivedModel";
+import { moneyReceived, onDublinDays, onLocalDays, voucherSaleRows, type VoucherSale } from "./receivedModel";
 
 const at = (iso: string) => Date.parse(iso);
 const pay = (clientId: number, amount: number, method: string, atIso: string): PaymentRow => ({ clientId, amount, method, atMs: at(atIso) });
@@ -60,6 +60,39 @@ assert.deepEqual(voucherSaleRows(sales).map((x) => [x.clientId, x.amount, x.meth
 // Rows kept to the Dublin days, each moved to noon UTC of its Dublin day.
 const kept = onDublinDays([pay(1, 10, "card", "2026-06-30T23:30:00Z"), pay(1, 4, "card", "2026-07-02T09:00:00Z")], "2026-07-01", "2026-07-01");
 assert.deepEqual(kept, [{ clientId: 1, amount: 10, method: "card", atMs: at("2026-07-01T12:00:00Z") }]);
+
+// Non-Dublin tenant timezone: 2026-07-01T14:30:00Z is 00:30 on 2026-07-02 in Sydney (UTC+10).
+const sydney = moneyReceived(
+  [pay(1, 80, "card", "2026-07-01T14:30:00Z")],
+  [],
+  "2026-07-02",
+  "2026-07-02",
+  "Australia/Sydney",
+);
+assert.equal(sydney.total, 80);
+assert.deepEqual(sydney.days, [{ day: "2026-07-02", total: 80 }]);
+assert.equal(
+  moneyReceived([pay(1, 80, "card", "2026-07-01T14:30:00Z")], [], "2026-07-01", "2026-07-01", "Australia/Sydney").total,
+  0,
+);
+const sydneyRows = onLocalDays(
+  [pay(1, 80, "card", "2026-07-01T14:30:00Z")],
+  "2026-07-02",
+  "2026-07-02",
+  "Australia/Sydney",
+);
+assert.deepEqual(sydneyRows, [{ clientId: 1, amount: 80, method: "card", atMs: at("2026-07-02T12:00:00Z") }]);
+
+// US West (UTC-7 in summer): 2026-07-02T03:00:00Z is 20:00 on 2026-07-01 in Los Angeles.
+const la = moneyReceived(
+  [pay(1, 45, "cash", "2026-07-02T03:00:00Z")],
+  [],
+  "2026-07-01",
+  "2026-07-01",
+  "America/Los_Angeles",
+);
+assert.equal(la.total, 45);
+assert.deepEqual(la.days, [{ day: "2026-07-01", total: 45 }]);
 
 assert.deepEqual(moneyReceived([], [], "2026-11-01", "2026-11-01"), {
   total: 0,

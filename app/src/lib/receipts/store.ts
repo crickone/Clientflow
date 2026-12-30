@@ -18,15 +18,11 @@ import {
   type Receipt,
 } from "@/lib/db/schema";
 import type { TenantDb } from "@/lib/db/tenant";
-import { DEFAULT_REGION, regionalDateIso } from "@/lib/locale/region";
-import { getTenantRegionFor } from "@/lib/locale/regionStore";
+import { getTenantLocaleFor, getTenantLocaleFromDb, getTenantRegionFromDb } from "@/lib/locale/regionStore";
 import { parseItems } from "@/lib/offers/model";
 import { describeRedemption } from "@/lib/payments/redemption";
 import { voucherTitle } from "@/lib/vouchers/model";
 import {
-  dublinDayOf,
-  dublinYearOf,
-  formatCents,
   formatReceiptNumber,
   methodLabel,
   netCents,
@@ -229,6 +225,7 @@ function clientEmail(h: TenantDb, clientId: number): string | null {
  */
 export function clientPaymentHistory(h: TenantDb, clientId: number): HistoryRow[] {
   const names = therapyNames(h);
+  const { currency } = getTenantRegionFromDb(h);
   type Item = Omit<HistoryRow, "receipt" | "issuable" | "bookingPending"> & { eligible: boolean; bookingPending?: boolean };
   const items: Item[] = [];
 
@@ -293,7 +290,7 @@ export function clientPaymentHistory(h: TenantDb, clientId: number): HistoryRow[
     items.push({
       key: `gift_voucher:${v.id}`,
       atMs: v.createdAt.getTime(),
-      what: `Gift voucher ${voucherTitle({ kind: v.kind, valueEur: v.valueEur, therapyName: names.get(v.therapyId ?? -1) ?? null })}${v.recipientName ? ` for ${v.recipientName}` : ""}`,
+      what: `Gift voucher ${voucherTitle({ kind: v.kind, valueEur: v.valueEur, therapyName: names.get(v.therapyId ?? -1) ?? null }, currency)}${v.recipientName ? ` for ${v.recipientName}` : ""}`,
       method: methodLabel(v.paymentMethod || "desk"),
       amountCents: Math.round(v.valueEur * 100),
       refundedCents: 0,
@@ -316,7 +313,7 @@ export function clientPaymentHistory(h: TenantDb, clientId: number): HistoryRow[
       items.push({
         key: `voucher_order:${o.id}`,
         atMs: o.paidAt ?? o.createdAt,
-        what: `Gift voucher ${voucherTitle({ kind: o.kind, valueEur: o.valueCents / 100, therapyName: names.get(o.therapyId ?? -1) ?? null })} for ${o.recipientName} (online)`,
+        what: `Gift voucher ${voucherTitle({ kind: o.kind, valueEur: o.valueCents / 100, therapyName: names.get(o.therapyId ?? -1) ?? null }, currency)} for ${o.recipientName} (online)`,
         method: methodLabel("online_card"),
         amountCents: o.valueCents,
         refundedCents: refunded ? o.valueCents : 0,
@@ -373,10 +370,11 @@ type WithReceipt = HistoryRow & { receipt: { id: number; number: string } };
  * booking's receipt only once its appointment is completed.
  */
 export function clientReceipts(h: TenantDb, clientId: number, year: number | null = null, opts: { member?: boolean } = {}): WithReceipt[] {
+  const tl = getTenantLocaleFromDb(h);
   return clientPaymentHistory(h, clientId)
     .filter((r): r is WithReceipt => r.receipt != null)
     .filter((r) => !opts.member || (r.state !== "void" && !r.bookingPending))
-    .filter((r) => year == null || dublinYearOf(r.atMs) === year);
+    .filter((r) => year == null || tl.localYear(r.atMs) === year);
 }
 
 /** True when the receipt is one of this client's own (staff checks, Adonis). */
@@ -413,6 +411,7 @@ export interface BusinessPaymentRow extends HistoryRow {
  */
 export function businessPaymentHistory(h: TenantDb): BusinessPaymentRow[] {
   const names = therapyNames(h);
+  const { currency } = getTenantRegionFromDb(h);
   const allClients = h
     .select({ id: clients.id, firstName: clients.firstName, lastName: clients.lastName, email: clients.email })
     .from(clients)
@@ -528,7 +527,7 @@ export function businessPaymentHistory(h: TenantDb): BusinessPaymentRow[] {
       clientId: c?.id ?? null,
       clientName: fullName(c) || v.purchaserName?.trim() || "Desk buyer",
       clientEmail: c?.email?.trim() || v.purchaserEmail?.trim() || null,
-      what: `Gift voucher ${voucherTitle({ kind: v.kind, valueEur: v.valueEur, therapyName: names.get(v.therapyId ?? -1) ?? null })}${v.recipientName ? ` for ${v.recipientName}` : ""}`,
+      what: `Gift voucher ${voucherTitle({ kind: v.kind, valueEur: v.valueEur, therapyName: names.get(v.therapyId ?? -1) ?? null }, currency)}${v.recipientName ? ` for ${v.recipientName}` : ""}`,
       method: methodLabel(v.paymentMethod || "desk"),
       amountCents: Math.round(v.valueEur * 100),
       refundedCents: 0,
@@ -683,12 +682,7 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
   const r = getReceipt(h, receiptId);
   if (!r) return null;
   const profile = getBusinessProfileForTenant(tenantId);
-  let region = DEFAULT_REGION;
-  try {
-    region = getTenantRegionFor(tenantId);
-  } catch {
-    region = DEFAULT_REGION;
-  }
+  const tl = getTenantLocaleFor(tenantId);
   const business = { name: profile.businessName, address: profile.location, phone: profile.phone, email: profile.email, website: profile.website };
   const names = therapyNames(h);
   const source = sourceOf(r);
@@ -699,9 +693,9 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
     business,
     source,
     clientId: r.clientId,
-    currency: region.currency,
-    locale: region.locale,
-    timeZone: region.timeZone,
+    currency: tl.currency,
+    locale: tl.locale,
+    timeZone: tl.timeZone,
   };
   const clientRow = (id: number | null | undefined) =>
     id != null ? h.select({ firstName: clients.firstName, lastName: clients.lastName }).from(clients).where(eq(clients.id, id)).get() : undefined;
@@ -714,7 +708,7 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
         ...base,
         paidAt,
         clientName: fullName(clientRow(r.clientId)) || "Client",
-        lines: [{ description: "Payment", detail: null, date: regionalDateIso(paidAt, region), practitioner: null, amountCents: r.totalCents }],
+        lines: [{ description: "Payment", detail: null, date: tl.localDay(paidAt), practitioner: null, amountCents: r.totalCents }],
         credits: [],
         notes: ["This payment was removed after the receipt was issued."],
         method: "",
@@ -725,7 +719,7 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
     }
     const lines: ReceiptLine[] = [];
     const amountCents = Math.round(p.amountEur * 100);
-    const paidDay = regionalDateIso(p.createdAt.getTime(), region);
+    const paidDay = tl.localDay(p.createdAt.getTime());
     const pkg = p.packageId != null ? h.select().from(packages).where(eq(packages.id, p.packageId)).get() : undefined;
     const appt = p.appointmentId != null ? h.select().from(appointments).where(eq(appointments.id, p.appointmentId)).get() : undefined;
     if (pkg) {
@@ -752,7 +746,7 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
         .where(and(sameSale, eq(payments.paymentMethod, "voucher")))
         .all()
         .reduce((s, x) => s + x.amount, 0);
-      if (byVoucher > 0) notes.push(`${formatCents(Math.round(byVoucher * 100), region.currency, region.locale)} of this ${pkg ? "package" : "booking"} was paid with a gift voucher. That amount is not on this receipt.`);
+      if (byVoucher > 0) notes.push(`${tl.formatCentsExact(Math.round(byVoucher * 100))} of this ${pkg ? "package" : "booking"} was paid with a gift voucher. That amount is not on this receipt.`);
     }
     return {
       ...base,
@@ -781,7 +775,7 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
       ...base,
       paidAt,
       clientName: fullName(clientRow(o.clientId)) || o.name || "Client",
-      lines: [{ description: offer?.title ?? "Online offer", detail, date: regionalDateIso(paidAt, region), practitioner: null, amountCents: o.amountCents }],
+      lines: [{ description: offer?.title ?? "Online offer", detail, date: tl.localDay(paidAt), practitioner: null, amountCents: o.amountCents }],
       credits: refunded > 0 ? [{ description: state === "refunded" ? "Refunded" : "Part refund", amountCents: refunded }] : [],
       notes: items.length ? ["Bought online. Sessions are booked separately."] : [],
       method: methodLabel("online_card"),
@@ -798,12 +792,12 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
     const paidAt = o.paidAt ?? o.createdAt;
     // As in lib/money/received.ts: a cancelled voucher on a paid order is not money kept.
     const state: ReceiptState = o.status === "refunded" ? "refunded" : v?.cancelledAt != null ? "cancelled" : "paid";
-    const title = voucherTitle({ kind: o.kind, valueEur: o.valueCents / 100, therapyName: names.get(o.therapyId ?? -1) ?? null });
+    const title = voucherTitle({ kind: o.kind, valueEur: o.valueCents / 100, therapyName: names.get(o.therapyId ?? -1) ?? null }, tl.currency);
     return {
       ...base,
       paidAt,
       clientName: fullName(clientRow(r.clientId)) || o.buyerName,
-      lines: [{ description: `Gift voucher: ${title}`, detail: [`For ${o.recipientName}`, v ? voucherEnding(v.code) : ""].filter(Boolean).join(", "), date: regionalDateIso(paidAt, region), practitioner: null, amountCents: o.valueCents }],
+      lines: [{ description: `Gift voucher: ${title}`, detail: [`For ${o.recipientName}`, v ? voucherEnding(v.code) : ""].filter(Boolean).join(", "), date: tl.localDay(paidAt), practitioner: null, amountCents: o.valueCents }],
       credits: state === "refunded" ? [{ description: "Refunded", amountCents: o.valueCents }] : [],
       notes: ["A gift voucher sale. Treatments paid with the voucher get no separate receipt."],
       method: methodLabel("online_card"),
@@ -817,7 +811,7 @@ export function receiptView(h: TenantDb, tenantId: number, receiptId: number): R
   if (!v) return null;
   const cents = Math.round(v.valueEur * 100);
   const state: ReceiptState = v.cancelledAt != null ? "cancelled" : "paid";
-  const title = voucherTitle({ kind: v.kind, valueEur: v.valueEur, therapyName: names.get(v.therapyId ?? -1) ?? null });
+  const title = voucherTitle({ kind: v.kind, valueEur: v.valueEur, therapyName: names.get(v.therapyId ?? -1) ?? null }, tl.currency);
   return {
     ...base,
     paidAt: v.createdAt.getTime(),

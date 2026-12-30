@@ -7,12 +7,12 @@ import { gmailDownloadAttachment, gmailGetMessageDetail, gmailSearchMessageIds, 
 import { uploadFilesToDrive } from "@/lib/google/drive";
 import { saveDownload } from "@/lib/assistant/downloadStore";
 import { runWithTenant } from "@/lib/db/tenant";
-import { dublinDay } from "@/lib/cashModel";
 import { isMoneyReceived } from "@/lib/dashboard/metrics/finance";
+import { getTenantLocaleFromDb } from "@/lib/locale/regionStore";
 import { receivedRowsForDays } from "@/lib/money/received";
 import { emailReceipt } from "@/lib/receipts/email";
 import { clientPaymentHistory, receiptBelongsTo, receiptByNumber, receiptView } from "@/lib/receipts/store";
-import { STATE_LABEL as RECEIPT_STATE_LABEL, dublinDayOf as receiptDayOf, dublinYearOf as receiptYearOf, formatCents, parseYear as parseReceiptYear } from "@/lib/receipts/model";
+import { STATE_LABEL as RECEIPT_STATE_LABEL, parseYear as parseReceiptYear } from "@/lib/receipts/model";
 import { recordMoney } from "@/lib/money/record";
 import { defineTool, type ToolDefinition } from "@/lib/agents/toolDefinition";
 import { DAY, eur, clientName, findOneClient } from "@/lib/agents/toolLookups";
@@ -231,12 +231,13 @@ async function uploadInvoicesToDrive(ctx: ToolContext, months: number, extra: st
 
 function financialSummary(ctx: ToolContext, months: number): string {
   const db = tdb(ctx);
+  const tl = getTenantLocaleFromDb(db);
   // Money received (lib/money/received): cash, card and bank transfer payments
-  // plus gift vouchers sold, by Irish day. Voucher and package payments are
-  // redemptions of money counted when sold, so they are listed apart.
-  const endIso = dublinDay(Date.now());
-  const startIso = dublinDay(Date.now() - (Math.round(months * 30) - 1) * DAY);
-  // Each row is dated noon UTC of its Irish day, so its ISO month is the Irish month.
+  // plus gift vouchers sold, by tenant-local calendar day. Voucher and package
+  // payments are redemptions of money counted when sold, so they are listed apart.
+  const endIso = tl.localDay(Date.now());
+  const startIso = tl.localDay(Date.now() - (Math.round(months * 30) - 1) * DAY);
+  // Each row is dated noon UTC of its local day, so its ISO month is the local month.
   const rows = receivedRowsForDays(startIso, endIso, db);
   const byMonth: Record<string, number> = {};
   const byMethod: Record<string, number> = {};
@@ -281,28 +282,30 @@ async function logPayment(ctx: ToolContext, input: Record<string, unknown>): Pro
   // The payment, its receipt (cash, card or bank transfer only, emailed when the
   // business has automatic receipts on) and the client's lead card move (won,
   // then repeat customer), as on the screens (lib/money/record.ts).
+  const tl = getTenantLocaleFromDb(db);
   await runWithTenant(ctx.tenantId, () => recordMoney({ kind: "payment", clientId: c.id, amountEur: amount, method }));
-  return JSON.stringify({ result: `Logged ${eur(amount)} (${method}) for ${c.name}.` });
+  return JSON.stringify({ result: `Logged ${tl.formatMajorExact(amount)} (${method}) for ${c.name}.` });
 }
 
 /** A client's payment history with receipt numbers (lib/receipts). Read only. */
 function listClientReceiptsTool(ctx: ToolContext, input: Record<string, unknown>): string {
   const db = tdb(ctx);
+  const tl = getTenantLocaleFromDb(db);
   const c = findOneClient(db, String(input.clientName || ""));
   if (!c) return JSON.stringify({ error: `No client matching "${input.clientName}".` });
   if ("ambiguous" in c) return JSON.stringify({ error: `Multiple clients match: ${c.ambiguous.join(", ")}. Be more specific.` });
   const year = parseReceiptYear(input.year == null ? null : String(input.year));
-  const rows = clientPaymentHistory(db, c.id).filter((r) => year == null || receiptYearOf(r.atMs) === year);
+  const rows = clientPaymentHistory(db, c.id).filter((r) => year == null || tl.localYear(r.atMs) === year);
   return JSON.stringify({
     client: c.name,
     email: c.email ?? null,
     year: year ?? "all",
     payments: rows.map((r) => ({
-      date: receiptDayOf(r.atMs),
+      date: tl.localDay(r.atMs),
       for: r.what,
       method: r.method,
-      amount: formatCents(r.amountCents),
-      ...(r.refundedCents > 0 ? { refunded: formatCents(r.refundedCents) } : {}),
+      amount: tl.formatCentsExact(r.amountCents),
+      ...(r.refundedCents > 0 ? { refunded: tl.formatCentsExact(r.refundedCents) } : {}),
       state: RECEIPT_STATE_LABEL[r.state],
       receipt: r.receipt?.number ?? null,
       ...(r.noReceipt ? { noReceipt: r.noReceipt } : {}),

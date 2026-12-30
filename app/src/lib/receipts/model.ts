@@ -7,7 +7,14 @@
  * money received (it was paid for when it was sold), so it gets no receipt.
  */
 
-import { currencySymbol } from "@/lib/locale/region";
+import {
+  DEFAULT_REGION,
+  formatCurrencyCents,
+  formatLocalLongDay,
+  formatLocalShortDay,
+  localDateIso,
+  localYearOf as regionLocalYearOf,
+} from "@/lib/locale/region";
 
 export type ReceiptSource =
   | { kind: "payment"; id: number }
@@ -122,37 +129,38 @@ export function netCents(totalCents: number, refundedCents: number, state: Recei
 }
 
 /** "€1,234.50" or "£1,234.50" using the tenant's regional currency & locale. */
-export function formatCents(cents: number, currency = "EUR", locale = "en-IE"): string {
-  const sign = cents < 0 ? "-" : "";
-  const abs = Math.abs(Math.round(cents));
-  const whole = Math.floor(abs / 100).toLocaleString(locale);
-  return `${sign}${currencySymbol(currency)}${whole}.${String(abs % 100).padStart(2, "0")}`;
+export function formatCents(cents: number, currency = "EUR", locale?: string): string {
+  return formatCurrencyCents(cents, currency, locale, { alwaysShowDecimals: true });
 }
 
-/** "12 March 2026" from YYYY-MM-DD. */
-export function formatLongDay(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!m) return iso;
-  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12));
-  return d.toLocaleDateString("en-IE", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+/** "12 March 2026" from YYYY-MM-DD (in the tenant's locale). */
+export function formatLongDay(iso: string, locale = DEFAULT_REGION.locale): string {
+  return formatLocalLongDay(iso, locale);
 }
 
-/** "12 Mar 2026" from YYYY-MM-DD. */
-export function formatShortDay(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!m) return iso;
-  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12));
-  return d.toLocaleDateString("en-IE", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** "12 Mar 2026" from YYYY-MM-DD (in the tenant's locale). */
+export function formatShortDay(iso: string, locale = DEFAULT_REGION.locale): string {
+  return formatLocalShortDay(iso, locale);
+}
+
+/** The local calendar day (YYYY-MM-DD) of an instant in `timeZone` (defaults to Europe/Dublin). */
+export function localDayOf(ms: number, timeZone = DEFAULT_REGION.timeZone): string {
+  return localDateIso(ms, timeZone);
+}
+
+/** The local calendar year of an instant in `timeZone` (defaults to Europe/Dublin). */
+export function localYearOf(ms: number, timeZone = DEFAULT_REGION.timeZone): number {
+  return regionLocalYearOf(ms, timeZone);
 }
 
 /** The Irish calendar day (YYYY-MM-DD) of an instant. */
 export function dublinDayOf(ms: number): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Dublin", year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
+  return localDayOf(ms, DEFAULT_REGION.timeZone);
 }
 
 /** The Irish calendar year of an instant. */
 export function dublinYearOf(ms: number): number {
-  return Number(dublinDayOf(ms).slice(0, 4));
+  return localYearOf(ms, DEFAULT_REGION.timeZone);
 }
 
 /** A year filter from a query string: a 4-digit year, or null for all years. */

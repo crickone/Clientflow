@@ -7,11 +7,10 @@ import path from "node:path";
 
 import { controlSqlite } from "@/lib/db/control";
 import { closeTenantConn, openTenantDb } from "@/lib/db/tenant";
-import { getTenantRegionFor } from "@/lib/locale/regionStore";
+import { getTenantBillingTaxPolicy } from "@/lib/locale/regionStore";
 import { getPaymentProvider, type PaymentProvider, type ChargeResult } from "@/lib/payments/provider";
 import { computeVat } from "./money";
 import { addMonthClamped, addDays, cmpDate, dublinDayOfMonth, dublinToday } from "./dates";
-import { getVatRateBp } from "./settings";
 import { monthlyLines, monthlySubtotalCents, type MonthlyLine } from "./addons";
 import { sendBillingEmail } from "./emails";
 import { claimCreditsForInvoice, getEffectiveMonthlyPriceCents } from "./adjustments";
@@ -29,6 +28,7 @@ export interface TenantBilling {
 export interface InvoiceRow {
   id: number; tenantId: number; periodStart: string; periodEnd: string;
   netCents: number; vatCents: number; grossCents: number; vatRateBp: number;
+  currency: string;
   status: "pending" | "paid" | "failed" | "waived" | "refunded";
   gatewayRef: string | null; attemptCount: number; nextAttemptAt: string | null;
   paidAt: number | null; createdAt: number;
@@ -52,6 +52,7 @@ const rowToInvoice = (r: Record<string, unknown>): InvoiceRow => ({
   periodStart: r.period_start as string, periodEnd: r.period_end as string,
   netCents: r.net_cents as number, vatCents: r.vat_cents as number,
   grossCents: r.gross_cents as number, vatRateBp: r.vat_rate_bp as number,
+  currency: ((r.currency as string) || "EUR").toUpperCase(),
   status: r.status as InvoiceRow["status"], gatewayRef: (r.gateway_ref as string) ?? null,
   attemptCount: r.attempt_count as number, nextAttemptAt: (r.next_attempt_at as string) ?? null,
   paidAt: (r.paid_at as number) ?? null, createdAt: r.created_at as number,
@@ -118,31 +119,21 @@ const touch = (tenantId: number, sets: string, ...args: unknown[]) =>
  * raised with and the new line first appears on the NEXT invoice — the same
  * reason the row freezes its own vat_rate_bp instead of re-reading the setting.
  */
-function resolveTenantBillingLocale(tenantId: number): { currency: string; vatRateBp: number } {
-  try {
-    const region = getTenantRegionFor(tenantId);
-    const vatRateBp = region.presetId === "IE" ? getVatRateBp() : region.defaultTaxRateBp;
-    return { currency: region.currency, vatRateBp };
-  } catch {
-    return { currency: "EUR", vatRateBp: getVatRateBp() };
-  }
-}
-
 function ensureInvoice(tenantId: number, periodStart: string, anchorDay: number): InvoiceRow {
   const periodEnd = addMonthClamped(periodStart, anchorDay);
   const lines = monthlyLines(tenantId);
   const subtotal = lines.reduce((sum, l) => sum + l.netCents, 0);
-  const { vatRateBp } = resolveTenantBillingLocale(tenantId);
+  const { currency, vatRateBp } = getTenantBillingTaxPolicy(tenantId);
   // Credits owed are taken off THIS invoice, but only once: the claim below
   // stamps them with this invoice's id, and it runs after the insert so a
   // credit is never consumed by an invoice that the ON CONFLICT dropped.
   const { netCents, vatCents, grossCents } = computeVat(subtotal, vatRateBp);
   const res = controlSqlite
     .prepare(
-      `INSERT INTO billing_invoices (tenant_id, period_start, period_end, net_cents, vat_cents, gross_cents, vat_rate_bp, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(tenant_id, period_start) DO NOTHING`,
+      `INSERT INTO billing_invoices (tenant_id, period_start, period_end, net_cents, vat_cents, gross_cents, vat_rate_bp, currency, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(tenant_id, period_start) DO NOTHING`,
     )
-    .run(tenantId, periodStart, periodEnd, netCents, vatCents, grossCents, vatRateBp, Date.now());
+    .run(tenantId, periodStart, periodEnd, netCents, vatCents, grossCents, vatRateBp, currency, Date.now());
   const inv = rowToInvoice(
     controlSqlite
       .prepare("SELECT * FROM billing_invoices WHERE tenant_id = ? AND period_start = ?")
@@ -244,6 +235,7 @@ function applyPaid(inv: InvoiceRow, gatewayRef: string | null, actor: string): v
   if (actor === "system") {
     void sendBillingEmail(inv.tenantId, b.status === "suspended" ? "reactivated" : "receipt", {
       grossCents: inv.grossCents,
+      currency: inv.currency,
     });
   }
 }
@@ -291,6 +283,7 @@ function applyFailed(inv: InvoiceRow, message: string, actor: string): void {
     { invoiceId: inv.id, attempt: attempts, nextAttemptAt, message, ...(nextAttemptAt ? {} : { priceCents: getEffectiveMonthlyPriceCents(inv.tenantId) }) }, actor);
   void sendBillingEmail(inv.tenantId, nextAttemptAt ? "charge_failed" : "suspended", {
     grossCents: inv.grossCents,
+    currency: inv.currency,
     nextAttemptAt,
   });
 }
@@ -313,7 +306,7 @@ async function attemptCharge(inv: InvoiceRow, provider: PaymentProvider, actor: 
   // A THROW (e.g. a network error under Cardstream) must become a normal failure,
   // otherwise the invoice stays claimed until the TTL and dunning stalls.
   let res: ChargeResult;
-  const { currency } = resolveTenantBillingLocale(inv.tenantId);
+  const currency = inv.currency || getTenantBillingTaxPolicy(inv.tenantId).currency;
   try {
     res = await provider.chargeToken({
       token: b.cardToken, amountCents: inv.grossCents, currency, invoiceRef: `inv_${inv.id}`,

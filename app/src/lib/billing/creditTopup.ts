@@ -3,11 +3,9 @@ import crypto from "node:crypto";
 
 import { getAppBaseUrl } from "@/lib/appUrl";
 import { controlSqlite } from "@/lib/db/control";
-import { currencySymbol } from "@/lib/locale/region";
-import { getTenantRegionFor } from "@/lib/locale/regionStore";
+import { getTenantBillingTaxPolicy } from "@/lib/locale/regionStore";
 import { getPaymentProvider, type PaymentProvider } from "@/lib/payments/provider";
 import { computeVat } from "./money";
-import { getVatRateBp } from "./settings";
 import { getBilling, logEvent } from "./engine";
 import {
   grantProductCredits,
@@ -40,19 +38,9 @@ const failedAutoTopupUntil = new Map<string, number>();
 /**
  * Start a self-serve Checkout session for a one-off prepaid credit top-up
  * through the active `PaymentProvider` seam (`stripeProvider` or `devProvider`).
- * `netCents` is the ex-VAT credit added to the balance; Irish VAT is added to
- * the charged total.
+ * `netCents` is the ex-VAT credit added to the balance; SaaS VAT is applied
+ * via `getTenantBillingTaxPolicy`.
  */
-function resolveTopupLocale(tenantId: number): { currency: string; vatRateBp: number } {
-  try {
-    const region = getTenantRegionFor(tenantId);
-    const vatRateBp = region.presetId === "IE" ? getVatRateBp() : region.defaultTaxRateBp;
-    return { currency: region.currency, vatRateBp };
-  } catch {
-    return { currency: "EUR", vatRateBp: getVatRateBp() };
-  }
-}
-
 export async function startCreditTopup(
   tenantId: number,
   product: CreditProduct,
@@ -60,8 +48,8 @@ export async function startCreditTopup(
   returnPath = "/agents",
   provider: PaymentProvider = getPaymentProvider(),
 ): Promise<{ ok: true; redirectUrl: string; ref: string } | { ok: false; error: string }> {
-  const { currency, vatRateBp } = resolveTopupLocale(tenantId);
-  const sym = currencySymbol(currency);
+  const { currency, vatRateBp, locale } = getTenantBillingTaxPolicy(tenantId);
+  const sym = locale.symbol;
   if (!Number.isInteger(netCents) || netCents < MIN_TOPUP_CENTS || netCents > MAX_TOPUP_CENTS) {
     return {
       ok: false,
@@ -88,8 +76,8 @@ export async function startCreditTopup(
     tenantId,
     amountCents: grossCents,
     currency,
-    name: `AdonisAgent ${label} top-up (${sym}${(netCents / 100).toFixed(2)} credit)`,
-    description: "Prepaid usage credit (VAT inclusive)",
+    name: `AdonisAgent ${label} top-up (${locale.formatCentsExact(netCents)} credit)`,
+    description: vatRateBp > 0 ? "Prepaid usage credit (VAT inclusive)" : "Prepaid usage credit (0% VAT export)",
     ref,
     successUrl,
     cancelUrl,
@@ -198,7 +186,7 @@ export async function runAutoTopupIfNeeded(
 
   inFlightAutoTopup.add(lockKey);
   const netCents = cfg.amountCents;
-  const { currency, vatRateBp } = resolveTopupLocale(tenantId);
+  const { currency, vatRateBp } = getTenantBillingTaxPolicy(tenantId);
   const { grossCents } = computeVat(netCents, vatRateBp);
   const bucket = Math.floor(now / AUTO_TOPUP_COOLDOWN_MS);
   const invoiceRef = `autotopup-${product}-${tenantId}-${bucket}`;

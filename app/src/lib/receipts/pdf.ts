@@ -10,7 +10,7 @@
  */
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 
-import { formatCents, formatLongDay, formatShortDay, STATE_LABEL, dublinDayOf, type ReceiptView } from "./model";
+import { formatCents, formatLongDay, formatShortDay, localDayOf, STATE_LABEL, type ReceiptView } from "./model";
 
 export interface ReceiptLogo {
   bytes: Uint8Array;
@@ -128,16 +128,14 @@ export async function renderReceiptPdf(view: ReceiptView, logo: ReceiptLogo | nu
     y -= 28;
   }
   y -= 8;
-  const money = (cents: number) => formatCents(cents, view.currency ?? "EUR", view.locale ?? "en-IE");
-  const localDay = (ms: number) =>
-    view.timeZone
-      ? new Intl.DateTimeFormat("en-CA", { timeZone: view.timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms)
-      : dublinDayOf(ms);
+  const locale = view.locale ?? "en-IE";
+  const money = (cents: number) => formatCents(cents, view.currency ?? "EUR", locale);
+  const localDay = (ms: number) => localDayOf(ms, view.timeZone);
 
   const facts: [string, string][] = [
     ["Receipt number", view.number],
-    ["Date issued", formatLongDay(localDay(view.issuedAt))],
-    ["Date paid", formatLongDay(localDay(view.paidAt))],
+    ["Date issued", formatLongDay(localDay(view.issuedAt), locale)],
+    ["Date paid", formatLongDay(localDay(view.paidAt), locale)],
     ["Received from", view.clientName],
     ["Payment method", view.method || "Not recorded"],
   ];
@@ -171,7 +169,7 @@ export async function renderReceiptPdf(view: ReceiptView, logo: ReceiptLogo | nu
     const pract = l.practitioner ? wrap(regular, 10, l.practitioner, 120) : [];
     ensureRoom(16 * desc.length + 12 * detail.length + 12);
     const top = y - 14;
-    text(formatShortDay(l.date), colDate, top, 10);
+    text(formatShortDay(l.date, locale), colDate, top, 10);
     textRight(money(l.amountCents), right, top, 10.5);
     pract.forEach((p, i) => text(p, colPract, top - i * 13, 10));
     let ly = top;

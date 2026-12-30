@@ -57,12 +57,7 @@ import {
 } from "./model";
 
 function resolveTenantCurrency(tenantId: number, explicit?: string): string {
-  if (explicit) return explicit.toUpperCase();
-  try {
-    return getTenantRegionFor(tenantId).currency.toUpperCase();
-  } catch {
-    return "EUR";
-  }
+  return (explicit ?? getTenantRegionFor(tenantId).currency).toUpperCase();
 }
 
 export const DIRECT_DEBIT_SETUP_TTL_MS = BILLING_SETUP_TOKEN_TTL_MS;

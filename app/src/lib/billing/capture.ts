@@ -2,25 +2,14 @@ import "server-only";
 import crypto from "node:crypto";
 
 import { controlSqlite } from "@/lib/db/control";
-import { getTenantRegionFor } from "@/lib/locale/regionStore";
+import { getTenantBillingTaxPolicy } from "@/lib/locale/regionStore";
 import { getPaymentProvider } from "@/lib/payments/provider";
 import { DEV_TOKENS } from "@/lib/payments/devProvider";
 import { computeVat } from "./money";
-import { getVatRateBp } from "./settings";
 import { isAddonActive, monthlySubtotalCents } from "./addons";
 import { activateTenant, chargeOutstanding, getBilling, logEvent, saveCard } from "./engine";
 
 export type CapturePurpose = "activate" | "update_card" | "reactivate";
-
-function resolveCaptureLocale(tenantId: number): { currency: string; vatRateBp: number } {
-  try {
-    const region = getTenantRegionFor(tenantId);
-    const vatRateBp = region.presetId === "IE" ? getVatRateBp() : region.defaultTaxRateBp;
-    return { currency: region.currency, vatRateBp };
-  } catch {
-    return { currency: "EUR", vatRateBp: getVatRateBp() };
-  }
-}
 
 /** Create a capture session + hand back the provider's redirect URL. */
 export async function startCapture(
@@ -28,7 +17,7 @@ export async function startCapture(
   purpose: CapturePurpose,
 ): Promise<{ redirectUrl: string }> {
   const ref = `cs_${crypto.randomBytes(12).toString("hex")}`;
-  const { currency, vatRateBp } = resolveCaptureLocale(tenantId);
+  const { currency, vatRateBp } = getTenantBillingTaxPolicy(tenantId);
   const voiceActive = isAddonActive(tenantId, "voice");
   // The activation charge is the tenant's WHOLE monthly total — base plan plus
   // any add-on already switched on for them — read through the same

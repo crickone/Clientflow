@@ -27,7 +27,8 @@ import {
 } from "@/lib/queries";
 import { getCurrentTenantDb } from "@/lib/db/tenant";
 import { clientPaymentHistory } from "@/lib/receipts/store";
-import { STATE_LABEL as RECEIPT_STATE_LABEL, dublinYearOf, formatCents } from "@/lib/receipts/model";
+import { getTenantLocale } from "@/lib/locale/regionStore";
+import { STATE_LABEL as RECEIPT_STATE_LABEL } from "@/lib/receipts/model";
 import { ClientPayments, type PaymentRowView } from "@/components/clients/ClientPayments";
 import {
   formatDate,
@@ -134,14 +135,15 @@ export default async function ClientProfile(
       getTherapyMap(),
     ]);
   // Every payment, online order and voucher sale, each with its receipt (lib/receipts).
+  const tenantLocale = getTenantLocale();
   const paymentRows: PaymentRowView[] = clientPaymentHistory(getCurrentTenantDb(), id).map((r) => ({
     key: r.key,
-    date: dayOfReceipt(r.atMs),
-    year: dublinYearOf(r.atMs),
+    date: tenantLocale.formatShortDay(r.atMs),
+    year: tenantLocale.localYear(r.atMs),
     what: r.what,
     method: r.method,
-    amount: formatCents(r.amountCents),
-    refunded: r.refundedCents > 0 ? formatCents(r.refundedCents) : null,
+    amount: tenantLocale.formatCentsExact(r.amountCents),
+    refunded: r.refundedCents > 0 ? tenantLocale.formatCentsExact(r.refundedCents) : null,
     state: r.state,
     stateLabel: RECEIPT_STATE_LABEL[r.state],
     receipt: r.receipt,
@@ -924,7 +926,7 @@ export default async function ClientProfile(
         </TabsContent>
 
         <TabsContent value="payments">
-          <ClientPayments clientId={id} rows={paymentRows} thisYear={dublinYearOf(Date.now())} hasEmail={!!client.email && emailReady} />
+          <ClientPayments clientId={id} rows={paymentRows} thisYear={tenantLocale.localYear(Date.now())} hasEmail={!!client.email && emailReady} />
         </TabsContent>
 
         <TabsContent value="messages">
@@ -1236,11 +1238,6 @@ const TAB_KEYS = new Set(["journey", "appointments", "sessions", "packages", "pa
 /** A count beside a tab name, only when there is something to count. */
 function Count({ n }: { n: number }) {
   return n > 0 ? <span className="tab-count">{n}</span> : null;
-}
-
-/** "12 Mar 2026", Irish time. */
-function dayOfReceipt(ms: number): string {
-  return new Date(ms).toLocaleDateString("en-IE", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Dublin" });
 }
 
 function relativeDay(ms: number): string {

@@ -3,8 +3,9 @@ import { Download } from "lucide-react";
 
 import { requireClientPage } from "@/lib/clientAuth";
 import { getTenantDbById } from "@/lib/db/tenant";
+import { getTenantLocaleFor } from "@/lib/locale/regionStore";
 import { clientReceipts } from "@/lib/receipts/store";
-import { STATE_LABEL, dublinYearOf, formatCents, parseYear } from "@/lib/receipts/model";
+import { STATE_LABEL, parseYear } from "@/lib/receipts/model";
 import { Badge } from "@/components/ui/Badge";
 import { Card, PageTitle } from "@/components/clientapp/ui";
 
@@ -13,8 +14,9 @@ export const dynamic = "force-dynamic";
 /** The member's receipts, to download one at a time or all at once (for insurance claims and tax relief). */
 export default async function ClientReceiptsPage(props: { searchParams?: Promise<{ year?: string }> }) {
   const { clientId, tenantId } = requireClientPage();
+  const tl = getTenantLocaleFor(tenantId);
   const year = parseYear((await props.searchParams)?.year);
-  const thisYear = dublinYearOf(Date.now());
+  const thisYear = tl.localYear(Date.now());
   const rows = clientReceipts(getTenantDbById(tenantId), clientId, year, { member: true });
   const zipHref = `/api/app/receipts.zip${year ? `?year=${year}` : ""}`;
   const tabs: { label: string; value: number | null }[] = [
@@ -56,7 +58,7 @@ export default async function ClientReceiptsPage(props: { searchParams?: Promise
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{r.what}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 2 }}>
-                {new Date(r.atMs).toLocaleDateString("en-IE", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Dublin" })} · {formatCents(r.amountCents)} · {r.receipt.number}
+                {tl.formatShortDay(r.atMs)} · {tl.formatCentsExact(r.amountCents)} · {r.receipt.number}
               </div>
               {r.state !== "paid" && (
                 <div style={{ marginTop: 6 }}>

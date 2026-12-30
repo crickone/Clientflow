@@ -3,11 +3,10 @@ import { AlertTriangle } from "lucide-react";
 
 import { requireAdminPage, getCurrentMembership } from "@/lib/auth";
 import { getBilling, listInvoices, type BillingStatus, type InvoiceRow } from "@/lib/billing/engine";
-import { formatCents } from "@/lib/billing/money";
 import { startCapture } from "@/lib/billing/capture";
 import { monthlyLines } from "@/lib/billing/addons";
-import { getVatRateBp } from "@/lib/billing/settings";
 import { computeVat } from "@/lib/billing/money";
+import { getTenantBillingTaxPolicy } from "@/lib/locale/regionStore";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardLabel } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -45,12 +44,13 @@ export default async function BillingSettingsPage(props: {
   const tenantId = getCurrentMembership()!.tenant.id;
   const b = getBilling(tenantId);
   const invoices = b ? listInvoices(tenantId) : [];
+  const billingLocale = getTenantBillingTaxPolicy(tenantId);
   // What this account pays every month — base plan + active add-ons, from the
   // same composition the invoice itself is built from.
   const planLines = monthlyLines(tenantId);
   const planTotal = computeVat(
     planLines.reduce((sum, l) => sum + l.netCents, 0),
-    getVatRateBp(),
+    billingLocale.vatRateBp,
   );
 
   async function updateCard() {
@@ -139,7 +139,7 @@ export default async function BillingSettingsPage(props: {
                     {planLines.map((l) => (
                       <div key={l.kind + l.addonKey} style={{ display: "flex", gap: 10, justifyContent: "space-between", maxWidth: 380 }}>
                         <span>{l.description}</span>
-                        <span>{formatCents(l.netCents)}</span>
+                        <span>{billingLocale.formatCents(l.netCents)}</span>
                       </div>
                     ))}
                     <div
@@ -155,8 +155,12 @@ export default async function BillingSettingsPage(props: {
                         fontWeight: 600,
                       }}
                     >
-                      <span>Monthly total, incl. VAT</span>
-                      <span>{formatCents(planTotal.grossCents)}</span>
+                      <span>
+                        {billingLocale.vatRateBp > 0
+                          ? `Monthly total, incl. ${billingLocale.vatLabel}`
+                          : `Monthly total (${billingLocale.vatLabel})`}
+                      </span>
+                      <span>{billingLocale.formatCents(planTotal.grossCents)}</span>
                     </div>
                   </div>
                 </div>
@@ -203,7 +207,7 @@ export default async function BillingSettingsPage(props: {
                       .map((inv: InvoiceRow) => (
                         <tr key={inv.id}>
                           <td>{inv.periodStart} → {inv.periodEnd}</td>
-                          <td className="dt-num">{formatCents(inv.grossCents)}</td>
+                          <td className="dt-num">{billingLocale.formatCents(inv.grossCents, inv.currency)}</td>
                           <td style={{ textTransform: "capitalize" }}>{inv.status}</td>
                         </tr>
                       ))}

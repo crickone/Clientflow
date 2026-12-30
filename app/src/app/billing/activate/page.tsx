@@ -3,13 +3,11 @@ import { redirect } from "next/navigation";
 import { requireUserPage, getCurrentMembership } from "@/lib/auth";
 import { getBilling } from "@/lib/billing/engine";
 import { computeVat } from "@/lib/billing/money";
-import { getVatRateBp } from "@/lib/billing/settings";
 import { ADDON_CATALOG, isAddonActive, setAddonStatus } from "@/lib/billing/addons";
 import { getEffectiveMonthlyPriceCents } from "@/lib/billing/adjustments";
 import { addMonthClamped, dublinDayOfMonth, dublinToday } from "@/lib/billing/dates";
 import { startCapture } from "@/lib/billing/capture";
-import { getTenantRegionFor } from "@/lib/locale/regionStore";
-import { formatRegionalMoney, DEFAULT_REGION } from "@/lib/locale/region";
+import { getTenantBillingTaxPolicy } from "@/lib/locale/regionStore";
 import { getFeatureFlags } from "@/lib/settings";
 import { MODULE_CATALOG, isModuleOn } from "@/lib/features";
 import { formatDate } from "@/lib/utils";
@@ -37,17 +35,10 @@ export default async function ActivatePage(props: {
     redirect("/dashboard");
   }
 
-  let region = DEFAULT_REGION;
-  try {
-    region = getTenantRegionFor(m.tenant.id);
-  } catch {
-    region = DEFAULT_REGION;
-  }
-
+  const billingLocale = getTenantBillingTaxPolicy(m.tenant.id);
   const baseNetCents = getEffectiveMonthlyPriceCents(m.tenant.id);
   const voiceAddonCents = ADDON_CATALOG.voice.defaultPriceCents;
-  const vatRateBp = region.presetId === "IE" ? getVatRateBp() : region.defaultTaxRateBp;
-  const vatLabel = `${vatRateBp / 100}% ${region.taxLabel}`;
+  const { vatRateBp, vatLabel, locale: tl } = billingLocale;
 
   const baseCalc = computeVat(baseNetCents, vatRateBp);
   const voiceCalc = computeVat(baseNetCents + voiceAddonCents, vatRateBp);
@@ -64,8 +55,8 @@ export default async function ActivatePage(props: {
       id: "platform",
       name: "Adonis Platform",
       eyebrow: "Complete gym & clinic OS",
-      netFormatted: formatRegionalMoney(baseNetCents, region),
-      grossFormatted: formatRegionalMoney(baseCalc.grossCents, region, { alwaysShowDecimals: true }),
+      netFormatted: tl.formatCents(baseNetCents),
+      grossFormatted: tl.formatCents(baseCalc.grossCents, { alwaysShowDecimals: true }),
       vatLabel,
       highlights: [
         `All ${includedCount} active modules included`,
@@ -78,8 +69,8 @@ export default async function ActivatePage(props: {
       name: "Platform + Voice AI",
       eyebrow: "Full OS + 24/7 AI phone",
       featuredCap: "Most complete · Includes AI phone",
-      netFormatted: formatRegionalMoney(baseNetCents + voiceAddonCents, region),
-      grossFormatted: formatRegionalMoney(voiceCalc.grossCents, region, { alwaysShowDecimals: true }),
+      netFormatted: tl.formatCents(baseNetCents + voiceAddonCents),
+      grossFormatted: tl.formatCents(voiceCalc.grossCents, { alwaysShowDecimals: true }),
       vatLabel,
       highlights: [
         "Everything in Adonis Platform",

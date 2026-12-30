@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { classSchedules } from "@/lib/db/schema";
 import { hasAppointments, hasTimetable, type SchedulingMode } from "@/lib/scheduling/mode";
-import { DEFAULT_REGION, type RegionConfig } from "@/lib/locale/region";
+import type { RegionConfig } from "@/lib/locale/region";
 import { getTenantRegion } from "@/lib/locale/regionStore";
 import { getSchedulingMode, readKey, setKey } from "@/lib/settings";
 import { getBusinessName, getServicesList } from "@/lib/ai/businessContext";
@@ -162,14 +162,6 @@ export interface BuildVoicePromptOptions {
   isTest?: boolean;
 }
 
-function safeTenantRegion(): RegionConfig {
-  try {
-    return getTenantRegion();
-  } catch {
-    return DEFAULT_REGION;
-  }
-}
-
 function todayInRegion(region: RegionConfig): string {
   return new Intl.DateTimeFormat(region.locale, {
     weekday: "long",
@@ -200,7 +192,7 @@ export function buildSystemPrompt(opts: BuildVoicePromptOptions = {}): string {
   const config = getVoiceAgentConfig();
   const profile = getBusinessProfile();
   const mode = safeSchedulingMode();
-  const region = safeTenantRegion();
+  const region = getTenantRegion();
   const direction = opts.direction ?? "outbound";
   const hasTransfer = Boolean(toE164(config.transferNumber));
   const venueWord = mode === "timetable" ? "gym" : mode === "hybrid" ? "gym and recovery clinic" : "clinic";

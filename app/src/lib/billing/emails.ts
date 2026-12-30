@@ -1,7 +1,8 @@
 import "server-only";
 
 import { controlSqlite } from "@/lib/db/control";
-import { formatCents } from "./money";
+import { formatCurrencyCents } from "@/lib/locale/region";
+import { getTenantLocaleFor } from "@/lib/locale/regionStore";
 import { getPlatformSetting } from "./settings";
 
 type Kind = "receipt" | "charge_failed" | "suspended" | "reactivated";
@@ -69,7 +70,7 @@ export async function sendPlatformEmail(
 export async function sendBillingEmail(
   tenantId: number,
   kind: Kind,
-  data: { grossCents?: number; nextAttemptAt?: string | null; periodStart?: string },
+  data: { grossCents?: number; currency?: string; nextAttemptAt?: string | null; periodStart?: string },
 ): Promise<void> {
   const owner = controlSqlite
     .prepare(
@@ -82,7 +83,12 @@ export async function sendBillingEmail(
 
   const { escapeHtml } = await import("@/lib/email");
 
-  const amount = data.grossCents != null ? formatCents(data.grossCents) : "";
+  const amount =
+    data.grossCents != null
+      ? data.currency
+        ? formatCurrencyCents(data.grossCents, data.currency, undefined, { alwaysShowDecimals: true })
+        : getTenantLocaleFor(tenantId).formatCentsExact(data.grossCents)
+      : "";
   const subjects: Record<Kind, string> = {
     receipt: `Receipt — AdonisAgent subscription (${amount})`,
     charge_failed: "Action needed — your AdonisAgent payment failed",

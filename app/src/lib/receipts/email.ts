@@ -91,7 +91,7 @@ export async function emailReceipt(
     const business = getBusinessProfileForTenant(tenantId);
     const first = file.view.clientName.split(/\s+/)[0] ?? "";
     const what = file.view.lines.map((l) => l.description).join(", ");
-    const body = `${first ? `Hi ${first},` : "Hi,"}\n\nYour receipt ${file.view.number} is attached. ${what ? `It is for ${what}. ` : ""}Total paid ${formatCents(file.view.netCents)}.\n\nKeep it for health insurance claims and tax relief.`;
+    const body = `${first ? `Hi ${first},` : "Hi,"}\n\nYour receipt ${file.view.number} is attached. ${what ? `It is for ${what}. ` : ""}Total paid ${formatCents(file.view.netCents, file.view.currency, file.view.locale)}.\n\nKeep it for health insurance claims and tax relief.`;
     // Bound to the business so the email wears its brand, even when sent after the request.
     const html = runWithTenant(tenantId, () =>
       renderEmailShell({

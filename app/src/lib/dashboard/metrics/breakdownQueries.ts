@@ -6,8 +6,9 @@ import { db, schema } from "@/lib/db";
 import { formatDate } from "@/lib/utils";
 import type { PackageCredit, PaymentLine, ServiceLine } from "./breakdown";
 import { rangeBoundsMs } from "@/lib/cashModel";
+import { getTenantRegion } from "@/lib/locale/regionStore";
 import { voucherSalesIn } from "@/lib/money/received";
-import { inDublinDays } from "@/lib/money/receivedModel";
+import { inLocalDays } from "@/lib/money/receivedModel";
 import { METHOD_LABELS, VOUCHER_SALE, parseTherapyIds, splitAcrossTherapies } from "./finance";
 
 /**
@@ -53,7 +54,8 @@ function servicesLabel(ids: number[], therapies: Map<number, string>): string {
 export function paymentLines(fromIso: string, toIso: string): PaymentLine[] {
   const { from: fromMs, to } = rangeBoundsMs(fromIso, toIso);
   const toMs = to + 1;
-  const onDays = (ms: number) => inDublinDays(ms, fromIso, toIso);
+  const tz = getTenantRegion().timeZone;
+  const onDays = (ms: number) => inLocalDays(ms, fromIso, toIso, tz);
   const sales = voucherSalesIn(fromMs, toMs).filter((v) => !v.cancelled && onDays(v.atMs));
   const rows = db
     .select({

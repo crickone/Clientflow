@@ -1,4 +1,6 @@
-/** Money is ALWAYS integer cents (EUR). VAT rates are basis points (2300 = 23%). */
+/** Money is ALWAYS integer minor units (cents/pence). VAT rates are basis points (2300 = 23%). */
+
+import { formatCurrencyCents } from "@/lib/locale/region";
 
 export interface VatBreakdown {
   netCents: number;
@@ -12,9 +14,10 @@ export function computeVat(netCents: number, vatRateBp: number): VatBreakdown {
   return { netCents, vatCents, grossCents: netCents + vatCents };
 }
 
-/** 12177 → "€121.77" */
-export function formatCents(cents: number): string {
-  const sign = cents < 0 ? "-" : "";
-  const abs = Math.abs(cents);
-  return `${sign}€${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+/** 12177 → "€121.77" (or "£121.77" when currency is "GBP"). */
+export function formatCents(cents: number, currency = "EUR", locale?: string): string {
+  return formatCurrencyCents(cents, currency, locale, {
+    alwaysShowDecimals: true,
+    useGrouping: false,
+  });
 }

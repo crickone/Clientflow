@@ -150,6 +150,22 @@ export function normalizeRegionConfig(raw: Partial<RegionConfig> | null | undefi
   };
 }
 
+/** Default BCP-47 locale tag associated with a supported currency code. */
+export function localeForCurrency(currency: string): string {
+  switch (currency.trim().toUpperCase()) {
+    case "GBP":
+      return "en-GB";
+    case "USD":
+      return "en-US";
+    case "AUD":
+      return "en-AU";
+    case "AED":
+      return "en-AE";
+    default:
+      return "en-IE";
+  }
+}
+
 /** Currency symbol for a configured regional currency. */
 export function currencySymbol(currency: string): string {
   switch (currency.trim().toUpperCase()) {
@@ -166,13 +182,38 @@ export function currencySymbol(currency: string): string {
   }
 }
 
+/**
+ * Format minor units (cents/pence) in an explicit currency & locale.
+ * Uses `currencySymbol` + grouped thousands so PDFs, emails, and UI render
+ * identically across all runtimes (including Helvetica WinAnsi in pdf-lib).
+ */
+export function formatCurrencyCents(
+  minorUnits: number,
+  currency = "EUR",
+  locale?: string,
+  opts?: { alwaysShowDecimals?: boolean; useGrouping?: boolean },
+): string {
+  const cur = currency.trim().toUpperCase() || "EUR";
+  const loc = locale?.trim() || localeForCurrency(cur);
+  const rounded = Math.round(minorUnits);
+  const sign = rounded < 0 ? "-" : "";
+  const abs = Math.abs(rounded);
+  const wholeNum = Math.floor(abs / 100);
+  const frac = abs % 100;
+  const whole = opts?.useGrouping === false ? String(wholeNum) : wholeNum.toLocaleString(loc);
+  const showDecimals = opts?.alwaysShowDecimals || frac !== 0;
+  return showDecimals
+    ? `${sign}${currencySymbol(cur)}${whole}.${String(frac).padStart(2, "0")}`
+    : `${sign}${currencySymbol(cur)}${whole}`;
+}
+
 /** Format minor units (cents/pence) using the tenant's regional currency & locale. */
 export function formatRegionalMoney(
   minorUnits: number,
   region: RegionConfig = DEFAULT_REGION,
   opts?: { alwaysShowDecimals?: boolean },
 ): string {
-  const whole = !opts?.alwaysShowDecimals && minorUnits % 100 === 0;
+  const whole = !opts?.alwaysShowDecimals && Math.round(minorUnits) % 100 === 0;
   return new Intl.NumberFormat(region.locale, {
     style: "currency",
     currency: region.currency,
@@ -190,9 +231,64 @@ export function formatRegionalMajor(
   return formatRegionalMoney(Math.round(majorUnits * 100), region, opts);
 }
 
+/** Local YYYY-MM-DD calendar day in any IANA timezone (defaults to Europe/Dublin). */
+export function localDateIso(ms: number, timeZone: string = DEFAULT_REGION.timeZone): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(ms);
+}
+
 /** Local YYYY-MM-DD calendar day in the tenant's configured timezone. */
 export function regionalDateIso(nowMs: number, region: RegionConfig = DEFAULT_REGION): string {
-  return new Date(nowMs).toLocaleDateString("en-CA", { timeZone: region.timeZone });
+  return localDateIso(nowMs, region.timeZone);
+}
+
+/** Local 4-digit calendar year of an instant in `timeZone`. */
+export function localYearOf(ms: number, timeZone: string = DEFAULT_REGION.timeZone): number {
+  return Number(localDateIso(ms, timeZone).slice(0, 4));
+}
+
+function isoOrMsToUtcNoon(msOrIso: number | string, timeZone: string): Date | null {
+  const iso = typeof msOrIso === "number" ? localDateIso(msOrIso, timeZone) : msOrIso;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return null;
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12));
+}
+
+/** Format a local calendar day as "12 Mar 2026" (or locale equivalent). */
+export function formatLocalShortDay(
+  msOrIso: number | string,
+  locale: string = DEFAULT_REGION.locale,
+  timeZone: string = DEFAULT_REGION.timeZone,
+): string {
+  const d = isoOrMsToUtcNoon(msOrIso, timeZone);
+  if (!d) return String(msOrIso);
+  return d.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+/** Format a local calendar day as "12 March 2026" (or locale equivalent). */
+export function formatLocalLongDay(
+  msOrIso: number | string,
+  locale: string = DEFAULT_REGION.locale,
+  timeZone: string = DEFAULT_REGION.timeZone,
+): string {
+  const d = isoOrMsToUtcNoon(msOrIso, timeZone);
+  if (!d) return String(msOrIso);
+  return d.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+/** Format a local calendar day without year ("12 Mar"). */
+export function formatLocalMonthDay(
+  msOrIso: number | string,
+  locale: string = DEFAULT_REGION.locale,
+  timeZone: string = DEFAULT_REGION.timeZone,
+): string {
+  const d = isoOrMsToUtcNoon(msOrIso, timeZone);
+  if (!d) return String(msOrIso);
+  return d.toLocaleDateString(locale, { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
 /** Check whether `nowMs` falls inside the tenant's compliant outbound calling window. */
@@ -210,4 +306,93 @@ export function isWithinCallingWindow(
   const mRaw = parts.find((p) => p.type === "minute")?.value ?? "00";
   const hm = `${hRaw === "24" ? "00" : hRaw}:${mRaw}`;
   return hm >= region.callingWindowStartHm && hm <= region.callingWindowEndHm;
+}
+
+/**
+ * AdonisAgent SaaS billing VAT rate (in basis points) for a tenant's region.
+ *
+ * AdonisAgent bills from Ireland:
+ *  - Irish tenants (`IE`) are billed at the platform Irish VAT rate (`platformIeVatRateBp`, default 23%).
+ *  - Non-Irish tenants (UK, EU, US, AU, AE) are billed at 0% VAT (B2B export / reverse charge).
+ *
+ * Crucially, this is decoupled from `region.defaultTaxRateBp`, which controls only the
+ * tenant's own accounting exports (e.g. a clinic setting 0% VAT-exempt clinical care).
+ */
+export function saasVatRateBp(region: RegionConfig, platformIeVatRateBp: number): number {
+  if (region.presetId === "IE") {
+    return Number.isFinite(platformIeVatRateBp) && platformIeVatRateBp >= 0
+      ? Math.round(platformIeVatRateBp)
+      : REGION_PRESETS.IE.defaultTaxRateBp;
+  }
+  return 0;
+}
+
+/** Short human label for a SaaS billing VAT rate ("23% VAT" or "0% VAT (B2B export)"). */
+export function formatSaasTaxLabel(vatRateBp: number, taxLabel = "VAT"): string {
+  if (vatRateBp <= 0) return `0% ${taxLabel} (B2B export)`;
+  const pct = vatRateBp / 100;
+  return `${Number.isInteger(pct) ? pct : pct.toFixed(1)}% ${taxLabel}`;
+}
+
+/** Tenant-bound locale, currency, and calendar formatter interface. */
+export interface TenantLocale {
+  readonly region: RegionConfig;
+  readonly presetId: RegionPresetId;
+  readonly countryCode: string;
+  readonly currency: RegionConfig["currency"];
+  readonly currencyLower: string;
+  readonly symbol: string;
+  readonly locale: string;
+  readonly timeZone: string;
+  readonly taxLabel: string;
+  readonly defaultTaxRateBp: number;
+  formatCents(minorUnits: number, opts?: { alwaysShowDecimals?: boolean }): string;
+  formatCentsExact(minorUnits: number): string;
+  formatMajor(majorUnits: number, opts?: { alwaysShowDecimals?: boolean }): string;
+  formatMajorExact(majorUnits: number): string;
+  localDay(ms: number): string;
+  todayIso(nowMs?: number): string;
+  localYear(ms: number): number;
+  inLocalDays(ms: number, startIso: string, endIso: string): boolean;
+  formatShortDay(msOrIso: number | string): string;
+  formatLongDay(msOrIso: number | string): string;
+  formatMonthDay(msOrIso: number | string): string;
+  isWithinCallingWindow(nowMs?: number): boolean;
+}
+
+/** Construct a bound `TenantLocale` value from a normalized `RegionConfig`. */
+export function createTenantLocale(region: RegionConfig = DEFAULT_REGION): TenantLocale {
+  const r = normalizeRegionConfig(region);
+  const symbol = currencySymbol(r.currency);
+  return {
+    region: r,
+    presetId: r.presetId,
+    countryCode: r.countryCode,
+    currency: r.currency,
+    currencyLower: r.currency.toLowerCase(),
+    symbol,
+    locale: r.locale,
+    timeZone: r.timeZone,
+    taxLabel: r.taxLabel,
+    defaultTaxRateBp: r.defaultTaxRateBp,
+    formatCents: (minorUnits, opts) => formatRegionalMoney(minorUnits, r, opts),
+    formatCentsExact: (minorUnits) =>
+      formatCurrencyCents(minorUnits, r.currency, r.locale, { alwaysShowDecimals: true }),
+    formatMajor: (majorUnits, opts) => formatRegionalMajor(majorUnits, r, opts),
+    formatMajorExact: (majorUnits) =>
+      formatCurrencyCents(Math.round(majorUnits * 100), r.currency, r.locale, {
+        alwaysShowDecimals: true,
+      }),
+    localDay: (ms) => localDateIso(ms, r.timeZone),
+    todayIso: (nowMs = Date.now()) => localDateIso(nowMs, r.timeZone),
+    localYear: (ms) => localYearOf(ms, r.timeZone),
+    inLocalDays: (ms, startIso, endIso) => {
+      const d = localDateIso(ms, r.timeZone);
+      return d >= startIso && d <= endIso;
+    },
+    formatShortDay: (msOrIso) => formatLocalShortDay(msOrIso, r.locale, r.timeZone),
+    formatLongDay: (msOrIso) => formatLocalLongDay(msOrIso, r.locale, r.timeZone),
+    formatMonthDay: (msOrIso) => formatLocalMonthDay(msOrIso, r.locale, r.timeZone),
+    isWithinCallingWindow: (nowMs = Date.now()) => isWithinCallingWindow(nowMs, r),
+  };
 }

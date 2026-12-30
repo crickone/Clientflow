@@ -10,6 +10,7 @@
  * Phones are stored as normalizePhone gives them (digits only, Irish default:
  * "087 123 4567" is "353871234567"), so the same number typed any way matches.
  */
+import { formatCurrencyCents } from "@/lib/locale/region";
 import { normalizePhone } from "@/lib/whatsapp/phone";
 
 // ---- phones --------------------------------------------------------------------
@@ -844,8 +845,14 @@ export function firstWord(name: string | null | undefined): string {
 }
 
 /** The big line on the card: "€50", or the treatment's name. */
-export function voucherTitle(v: { kind: VoucherKind; valueEur: number; therapyName: string | null }): string {
-  return v.kind === "treatment" ? v.therapyName || "Treatment" : formatEuro(v.valueEur);
+export function voucherTitle(
+  v: { kind: VoucherKind; valueEur: number; therapyName: string | null },
+  currency = "EUR",
+): string {
+  if (v.kind === "treatment") return v.therapyName || "Treatment";
+  return currency.toUpperCase() === "EUR"
+    ? formatEuro(v.valueEur)
+    : formatCurrencyCents(toCents(v.valueEur), currency, undefined, { useGrouping: false });
 }
 
 /** What is left, in words: "€20 left", "Not used yet", "Used". */
