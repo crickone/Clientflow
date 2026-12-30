@@ -5,6 +5,7 @@ import { requireAdmin, getCurrentMembership } from "@/lib/auth";
 import { buildAuthUrl, googleConfigured } from "@/lib/google/oauth";
 import { GOOGLE_BUSINESS_SCOPES } from "@/lib/google/businessApi";
 import { getAppBaseUrl } from "@/lib/appUrl";
+import { attachOAuthReturnCookie } from "@/lib/oauthReturn";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
  * Analytics) for the admin's current tenant. Same CSRF scheme as the inbox
  * sign-in; the shared callback routes on `p: "business"` in the state.
  */
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
   const base = getAppBaseUrl();
   await requireAdmin();
   const membership = getCurrentMembership();
@@ -30,5 +31,6 @@ export async function GET(_req: NextRequest) {
     path: "/",
     maxAge: 600,
   });
+  attachOAuthReturnCookie(res, req);
   return res;
 }

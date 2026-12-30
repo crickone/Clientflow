@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { Sparkles } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { requireAdminPage } from "@/lib/auth";
 import { getSetupSummary } from "@/lib/setup/steps";
@@ -32,7 +34,15 @@ export default async function SetupPage() {
 
   return (
     <div className="app-page">
-      <PageHeader title={heading.title} subtitle={heading.subtitle} />
+      <PageHeader
+        title={heading.title}
+        subtitle={heading.subtitle}
+        actions={
+          <Link href="/onboarding" className="btn btn--primary btn--sm">
+            <Sparkles size={14} /> Launch guided setup
+          </Link>
+        }
+      />
       <SetupChecklist
         summary={summary}
         isAdmin={isAdmin}

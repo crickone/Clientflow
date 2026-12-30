@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireAdmin, getCurrentMembership } from "@/lib/auth";
 import { buildAuthUrl, facebookConfigured } from "@/lib/facebook/oauth";
 import { getAppBaseUrl } from "@/lib/appUrl";
+import { attachOAuthReturnCookie } from "@/lib/oauthReturn";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
  * api/google/connect. Stores a nonce in an httpOnly cookie and embeds
  * (tenantId, nonce) in the OAuth `state` for CSRF.
  */
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
   const base = getAppBaseUrl(); // external forwarded host — req.url is internal behind Railway
   await requireAdmin();
   const membership = getCurrentMembership();
@@ -32,5 +33,6 @@ export async function GET(_req: NextRequest) {
     path: "/",
     maxAge: 600,
   });
+  attachOAuthReturnCookie(res, req);
   return res;
 }

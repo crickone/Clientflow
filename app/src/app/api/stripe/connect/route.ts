@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
 import { getCurrentMembership, requireAdmin } from "@/lib/auth";
 import { getAppBaseUrl } from "@/lib/appUrl";
+import { attachOAuthReturnCookie } from "@/lib/oauthReturn";
 import { logActivity } from "@/lib/queries";
 import { accountCreateParams, createAccountLink, createConnectedAccount, stripeKeyMode } from "@/lib/stripe/api";
 import { getStripeConnection, saveStripeConnection } from "@/lib/stripe/connection";
@@ -21,7 +22,7 @@ const CREATE_WINDOW_MS = 10 * 60 * 1000;
  * it. Stripe also sends people back here when an onboarding link has expired
  * (the link's refresh_url), and this simply makes a fresh one.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   const me = await requireAdmin();
   const membership = getCurrentMembership();
   if (!membership) return NextResponse.redirect(new URL("/select-account", getAppBaseUrl()));
@@ -44,5 +45,7 @@ export async function GET() {
 
   const link = await createAccountLink(accountId, `${base}/api/stripe/connect`, `${base}/api/stripe/return`);
   if (!link.ok) return back(`error=${encodeURIComponent(link.error)}`);
-  return NextResponse.redirect(link.data.url);
+  const res = NextResponse.redirect(link.data.url);
+  attachOAuthReturnCookie(res, req);
+  return res;
 }

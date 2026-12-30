@@ -163,10 +163,12 @@ export function AppShell({
   }, [navOpen]);
 
   const bare = isBarePath(pathname);
+  const isOnboarding =
+    pathname === "/onboarding" || Boolean(pathname?.startsWith("/onboarding/"));
   const isBillingGate =
     pathname === "/billing/activate" || pathname === "/billing/suspended";
 
-  if (bare || !user) {
+  if (bare || isOnboarding || !user) {
     return <VocabProvider value={vocab}>{children}</VocabProvider>;
   }
 

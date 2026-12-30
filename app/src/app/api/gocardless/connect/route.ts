@@ -4,6 +4,7 @@ import { getAppBaseUrl } from "@/lib/appUrl";
 import { getCurrentMembership, requireAdmin } from "@/lib/auth";
 import { buildGoCardlessAuthorizeUrl, gocardlessConfigured } from "@/lib/gocardless/api";
 import { signGoCardlessConnectState } from "@/lib/gocardless/connection";
+import { attachOAuthReturnCookie } from "@/lib/oauthReturn";
 
 export const dynamic = "force-dynamic";
 
@@ -38,5 +39,7 @@ export async function GET(req: NextRequest) {
   });
   if (!url) return back("error=not_configured");
 
-  return NextResponse.redirect(url);
+  const res = NextResponse.redirect(url);
+  attachOAuthReturnCookie(res, req);
+  return res;
 }

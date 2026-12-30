@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { CalendarPlus, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
@@ -28,6 +29,7 @@ import { getRecorderStart } from "@/lib/recorders/startedStore";
 import { getSchedulingMode, getVenueType } from "@/lib/settings";
 import { hasTimetable } from "@/lib/scheduling/mode";
 import { getSetupSummary, isSetupDismissed, setSetupDismissed } from "@/lib/setup/steps";
+import { shouldRedirectToOnboarding } from "@/lib/onboarding/state";
 import { getVocab } from "@/lib/vocabulary";
 
 const NEEDS_YOU_KEY = "overview.needsYou";
@@ -57,8 +59,11 @@ export default async function DashboardPage(
   }
   const vocab = getVocab(venueType);
   const tenantId = getCurrentTenant().id;
-  const venue: Venue = hasTimetable(getSchedulingMode()) ? "gym" : "clinic";
   const isAdmin = membership.role === "admin";
+  if (isAdmin && !membership.impersonation && shouldRedirectToOnboarding(tenantId)) {
+    redirect("/onboarding");
+  }
+  const venue: Venue = hasTimetable(getSchedulingMode()) ? "gym" : "clinic";
   const briefComplete = isBriefComplete();
   const setup = isAdmin && !isSetupDismissed() ? getSetupSummary() : null;
   if (setup?.allResolved) setSetupDismissed(true);

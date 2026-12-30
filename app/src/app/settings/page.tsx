@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import {
   MapPin,
@@ -33,17 +34,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { ConnectionsGrid } from "@/components/onboarding/ConnectionsGrid";
 import { getCurrentMembership, requireUserPage } from "@/lib/auth";
+import { getIntegrationTiles } from "@/lib/onboarding/connections";
 import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
-import { getGoogleBusinessConnection } from "@/lib/google/business";
-import { isMetaConnected } from "@/lib/social/publisher";
-import { facebookConfigured } from "@/lib/facebook/oauth";
-import { isWhatsAppConfigured } from "@/lib/whatsapp/config";
-import { isEmailConfiguredForTenant } from "@/lib/email";
-import { isInBodyConnected } from "@/lib/inbody/connection";
-import { getStripeConnection } from "@/lib/stripe/connection";
-import { getGoCardlessConnection } from "@/lib/gocardless/connection";
 
 export const dynamic = "force-dynamic";
 
@@ -66,7 +61,10 @@ function safe(fn: () => boolean): Status {
   }
 }
 
-function buildGroups(vocab: ReturnType<typeof getVocab>, tenantId: number): { title: string; desc: string; items: Item[] }[] {
+function buildGroups(
+  vocab: ReturnType<typeof getVocab>,
+  _tenantId: number,
+): { title: string; desc: string; kind?: "connections"; items: Item[] }[] {
   return [
     {
       title: "Your business",
@@ -118,16 +116,12 @@ function buildGroups(vocab: ReturnType<typeof getVocab>, tenantId: number): { ti
     },
     {
       title: "Connections",
-      desc: "The external accounts and tools connected to Adonis.",
+      desc: "Connect your tools in one click. Green tiles are active for this workspace.",
+      kind: "connections" as const,
       items: [
-        { href: "/settings/integrations/google", icon: MapPin, title: "Google", desc: "Business Profile, reviews, Search Console and Analytics.", status: safe(() => getGoogleBusinessConnection(tenantId) !== null) },
-        { href: "/settings/integrations/facebook", icon: Megaphone, title: "Facebook & Instagram", desc: "Posting, messages, Lead Ads and the Ads manager.", status: safe(() => facebookConfigured() && isMetaConnected(tenantId)) },
-        { href: "/settings/integrations/whatsapp", icon: MessageCircle, title: "WhatsApp", desc: "Message leads and clients from their conversation.", status: safe(() => isWhatsAppConfigured()) },
-        { href: "/settings/email", icon: Mail, title: "Email", desc: "Send from your own Gmail or your own domain.", status: safe(() => isEmailConfiguredForTenant(tenantId)) },
-        { href: "/settings/integrations/stripe", icon: CreditCard, title: "Stripe", desc: "Sell offers and gift vouchers online, paid straight into your Stripe.", status: safe(() => getStripeConnection(tenantId) !== null) },
-        { href: "/settings/integrations/gocardless", icon: Landmark, title: "GoCardless Direct Debit", desc: "Collect recurring SEPA Core (EUR) and Bacs (GBP) Direct Debit memberships.", status: safe(() => getGoCardlessConnection(tenantId) !== null) },
-        { href: "/settings/integrations/inbody", icon: Scale, title: "InBody", desc: "Body-composition scans saved to each client and shown in their app.", status: safe(() => isInBodyConnected(tenantId)) },
+        { href: "/settings/connections", icon: Sparkles, title: "All connections", desc: "Search and manage every integration in one view." },
         { href: "/settings/api-keys", icon: KeyRound, title: "API keys", desc: "Let other tools (Zapier, Make, lead forms) send leads in." },
+        { href: "/onboarding", icon: Rocket, title: "Launch setup wizard", desc: "Run the guided full-screen onboarding flow anytime." },
       ],
     },
     {
@@ -156,11 +150,13 @@ export default async function SettingsIndex() {
   await requireUserPage();
   const m = getCurrentMembership();
   const tenantId = m?.tenant.id ?? 0;
+  const isAdmin = m?.role === "admin";
   // Staff only have their own settings; the business's are for admins.
-  const groups = m?.role === "admin" ? [...buildGroups(getVocab(getVenueType()), tenantId), PERSONAL_GROUP] : [PERSONAL_GROUP];
+  const groups = isAdmin ? [...buildGroups(getVocab(getVenueType()), tenantId), PERSONAL_GROUP] : [PERSONAL_GROUP];
+  const connectionTiles = isAdmin ? getIntegrationTiles(tenantId, "/settings") : [];
   return (
     <div className="app-page">
-      <PageHeader eyebrow="Configure" title="Settings" subtitle={m?.role === "admin" ? "How your account, bookings, brand and connections are set up." : "Your own settings for this account."} />
+      <PageHeader eyebrow="Configure" title="Settings" subtitle={isAdmin ? "How your account, bookings, brand and connections are set up." : "Your own settings for this account."} />
       <div className="set-groups">
         {groups.map((g, gi) => (
           <section key={g.title} className="set-group" aria-labelledby={`set-g${gi}`}>
@@ -170,29 +166,59 @@ export default async function SettingsIndex() {
               </h2>
               <p className="set-group-desc">{g.desc}</p>
             </div>
-            <ul className="set-list">
-              {g.items.map((s) => {
-                const Icon = s.icon;
-                return (
-                  <li key={s.href}>
-                    <Link href={s.href} className="set-row">
-                      <span className="set-icon" aria-hidden>
-                        <Icon size={17} strokeWidth={1.7} />
-                      </span>
-                      <span className="set-text">
-                        <span className="set-title">{s.title}</span>
-                        <span className="set-desc">{s.desc}</span>
-                      </span>
-                      {/* Always rendered so the arrow stays in its column on rows without a status. */}
-                      <span className={s.status ? `set-status is-${s.status}` : "set-status-none"}>
-                        {s.status === "connected" ? "Connected" : s.status === "not-connected" ? "Not connected" : null}
-                      </span>
-                      <ChevronRight size={16} className="set-chev" aria-hidden />
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+            {"kind" in g && g.kind === "connections" ? (
+              <div className="set-conn-stack">
+                <div className="ui-card set-conn-card">
+                  <Suspense fallback={null}>
+                    <ConnectionsGrid tiles={connectionTiles} variant="settings" showSearch={false} />
+                  </Suspense>
+                </div>
+                <ul className="set-list">
+                  {g.items.map((s) => {
+                    const Icon = s.icon;
+                    return (
+                      <li key={s.href}>
+                        <Link href={s.href} className="set-row">
+                          <span className="set-icon" aria-hidden>
+                            <Icon size={17} strokeWidth={1.7} />
+                          </span>
+                          <span className="set-text">
+                            <span className="set-title">{s.title}</span>
+                            <span className="set-desc">{s.desc}</span>
+                          </span>
+                          <span className="set-status-none" />
+                          <ChevronRight size={16} className="set-chev" aria-hidden />
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : (
+              <ul className="set-list">
+                {g.items.map((s) => {
+                  const Icon = s.icon;
+                  return (
+                    <li key={s.href}>
+                      <Link href={s.href} className="set-row">
+                        <span className="set-icon" aria-hidden>
+                          <Icon size={17} strokeWidth={1.7} />
+                        </span>
+                        <span className="set-text">
+                          <span className="set-title">{s.title}</span>
+                          <span className="set-desc">{s.desc}</span>
+                        </span>
+                        {/* Always rendered so the arrow stays in its column on rows without a status. */}
+                        <span className={s.status ? `set-status is-${s.status}` : "set-status-none"}>
+                          {s.status === "connected" ? "Connected" : s.status === "not-connected" ? "Not connected" : null}
+                        </span>
+                        <ChevronRight size={16} className="set-chev" aria-hidden />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </section>
         ))}
       </div>
