@@ -7,6 +7,7 @@ import {
   Building2,
   Store,
   Sparkles,
+  BookOpen,
   Package as PackageIcon,
   ChevronRight,
   UserCog,
@@ -70,6 +71,7 @@ function buildGroups(
       title: "Your business",
       desc: "Who you are and how the account is set up.",
       items: [
+        { href: "/guide", icon: BookOpen, title: "Adonis how to guide", desc: "Shortcuts, AI workflows, Direct Debit, and quick-start walkthrough." },
         { href: "/setup", icon: Rocket, title: "Set-up guide", desc: "Everything you need to get the account fully up and running." },
         { href: "/settings/business", icon: Store, title: "Business profile", desc: "Name, contact details, receipts and the brief Adonis writes from." },
         { href: "/settings/venue", icon: Building2, title: "Venue type", desc: "Clinic or gym wording across the app, and how you schedule." },

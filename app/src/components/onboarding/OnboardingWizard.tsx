@@ -119,7 +119,7 @@ export function OnboardingWizard({
   function skipSetup() {
     start(async () => {
       await completeOnboardingAction();
-      router.push("/dashboard");
+      router.push("/dashboard?welcome=1");
       router.refresh();
     });
   }
@@ -153,7 +153,7 @@ export function OnboardingWizard({
       if (importChoice === "import") {
         router.push("/clients/import");
       } else {
-        router.push("/dashboard");
+        router.push("/dashboard?welcome=1");
       }
       router.refresh();
     });

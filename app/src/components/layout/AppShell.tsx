@@ -65,7 +65,23 @@ export function AppShell({
   const [navOpen, setNavOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [copilotMounted, setCopilotMounted] = useState(false);
+  const [welcomeBounce, setWelcomeBounce] = useState(false);
   const isAdonisRoute = pathname === "/adonis" || pathname?.startsWith("/adonis/");
+
+  // Play the one-time damped spring entrance when arriving from /onboarding (?welcome=1),
+  // then clean the query parameter so refreshes and normal clicks stay instant.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("welcome") !== "1") return;
+    setWelcomeBounce(true);
+    params.delete("welcome");
+    const qs = params.toString();
+    const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+    window.history.replaceState(window.history.state, "", cleanUrl);
+    const timer = window.setTimeout(() => setWelcomeBounce(false), 820);
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
   const toggleCopilot = useCallback(() => {
     if (isAdonisRoute) return;
     setCopilotMounted(true);
@@ -253,7 +269,7 @@ export function AppShell({
         featureFlags={featureFlags}
         onToggleCopilot={activeTenantId ? toggleCopilot : undefined}
       />
-      <div className="app-shell">
+      <div className={`app-shell${welcomeBounce ? " app-shell--welcome" : ""}`}>
         <Sidebar
           user={user}
           accounts={accounts}

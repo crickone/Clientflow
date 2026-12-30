@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { EASE, DUR } from "@/lib/motion";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
+import { BrandLogo } from "@/components/onboarding/BrandLogos";
 import type { ThemeMode } from "@/lib/theme";
 import {
   DropdownMenu,
@@ -321,6 +322,29 @@ export function Sidebar({
   const pathname = usePathname();
   const [now, setNow] = useState<Date | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [homeBaseDismissed, setHomeBaseDismissed] = useState(true);
+
+  useEffect(() => {
+    if (!activeTenantId || user.role !== "admin") {
+      setHomeBaseDismissed(true);
+      return;
+    }
+    try {
+      const key = `adonis-home-base-dismissed:${activeTenantId}`;
+      setHomeBaseDismissed(localStorage.getItem(key) === "1");
+    } catch {
+      setHomeBaseDismissed(false);
+    }
+  }, [activeTenantId, user.role]);
+
+  function dismissHomeBase() {
+    setHomeBaseDismissed(true);
+    try {
+      if (activeTenantId) {
+        localStorage.setItem(`adonis-home-base-dismissed:${activeTenantId}`, "1");
+      }
+    } catch {}
+  }
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   // Which row the pointer is over. One shared pill slides between rows
   // (layoutId) instead of each row flashing its own background on.
@@ -708,6 +732,45 @@ export function Sidebar({
               </div>
             ))}
       </nav>
+
+      {!collapsed && user.role === "admin" && !homeBaseDismissed && (
+        <div className="sb-homebase" role="region" aria-label="Workspace quick setup">
+          <div className="sb-homebase-head">
+            <div className="sb-homebase-icons" aria-hidden>
+              {(["gmail", "google_business", "facebook", "stripe", "gocardless", "whatsapp"] as const).map(
+                (id) => (
+                  <span key={id} className="sb-homebase-chip">
+                    <BrandLogo id={id} size={13} />
+                  </span>
+                ),
+              )}
+            </div>
+            <button
+              type="button"
+              className="sb-homebase-close"
+              onClick={dismissHomeBase}
+              aria-label="Dismiss quick setup card"
+            >
+              ×
+            </button>
+          </div>
+          <div className="sb-homebase-title">Make Adonis your home base</div>
+          <p className="sb-homebase-desc">
+            Connect the tools you use every day and invite your team to work in Adonis.
+          </p>
+          <div className="sb-homebase-actions">
+            <Link href="/settings/connections" className="sb-homebase-btn">
+              Connect tools
+            </Link>
+            <Link href="/settings/users" className="sb-homebase-btn">
+              Invite team
+            </Link>
+            <Link href="/guide" className="sb-homebase-link">
+              Read how to guide
+            </Link>
+          </div>
+        </div>
+      )}
 
       <div
         className="sidebar-footer"
