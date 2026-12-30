@@ -1,7 +1,4 @@
-import crypto from "node:crypto";
 import type { SchedulingMode } from "@/lib/scheduling/mode";
-
-export type VoiceToolAction = "check_availability" | "book_appointment";
 
 export interface SpokenClassSlot {
   sessionId: number;
@@ -10,99 +7,6 @@ export interface SpokenClassSlot {
   spotsLeft: number;
   capacity: number;
   instructor?: string | null;
-}
-
-export interface VoiceCheckAvailabilityInput {
-  action: "check_availability";
-  conversationId: string;
-  date: string; // YYYY-MM-DD
-  durationMinutes: number;
-  therapyIds: number[];
-}
-
-export interface VoiceBookAppointmentInput {
-  action: "book_appointment";
-  conversationId: string;
-  date: string;
-  startTime: string; // HH:MM
-  durationMinutes: number;
-  therapyIds: number[];
-  firstName: string;
-  lastName: string;
-  phone: string;
-  email?: string;
-  notes?: string;
-}
-
-export type VoiceToolRequest = VoiceCheckAvailabilityInput | VoiceBookAppointmentInput;
-
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-/** Constant-time bearer/header secret check for ElevenLabs live tool webhooks. */
-export function verifyVoiceToolSecret(provided: string | null, expected: string | null): boolean {
-  if (!provided || !expected) return false;
-  const clean = provided.replace(/^Bearer\s+/i, "").trim();
-  const a = Buffer.from(clean, "utf8");
-  const b = Buffer.from(expected.trim(), "utf8");
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
-/** Validate and normalize an incoming live Voice tool call payload. */
-export function parseVoiceToolRequest(raw: unknown): { ok: true; data: VoiceToolRequest } | { ok: false; error: string } {
-  if (!raw || typeof raw !== "object") return { ok: false, error: "Invalid JSON payload" };
-  const r = raw as Record<string, unknown>;
-  const action = String(r.action ?? "").trim();
-  const conversationId = String(r.conversation_id ?? r.conversationId ?? "").trim();
-  if (!conversationId) return { ok: false, error: "Missing conversation_id" };
-
-  const date = String(r.date ?? "").trim();
-  if (!ISO_DATE_RE.test(date)) return { ok: false, error: "date must be YYYY-MM-DD" };
-
-  const durationMinutes = Math.round(Number(r.duration_minutes ?? r.durationMinutes ?? 60));
-  if (!Number.isFinite(durationMinutes) || durationMinutes < 15 || durationMinutes > 240) {
-    return { ok: false, error: "duration_minutes must be between 15 and 240" };
-  }
-
-  const rawIds = Array.isArray(r.therapy_ids ?? r.therapyIds) ? (r.therapy_ids ?? r.therapyIds) as unknown[] : [];
-  const therapyIds = rawIds.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0);
-
-  if (action === "check_availability") {
-    return {
-      ok: true,
-      data: { action: "check_availability", conversationId, date, durationMinutes, therapyIds },
-    };
-  }
-
-  if (action === "book_appointment") {
-    const startTime = String(r.start_time ?? r.startTime ?? "").trim();
-    if (!HM_RE.test(startTime)) return { ok: false, error: "start_time must be HH:MM" };
-    const firstName = String(r.first_name ?? r.firstName ?? "").trim();
-    const lastName = String(r.last_name ?? r.lastName ?? "").trim();
-    const phone = String(r.phone ?? "").trim();
-    const email = typeof r.email === "string" && r.email.trim() ? r.email.trim() : undefined;
-    const notes = typeof r.notes === "string" && r.notes.trim() ? r.notes.trim() : undefined;
-    if (!firstName) return { ok: false, error: "first_name is required" };
-    if (!phone && !email) return { ok: false, error: "phone or email is required" };
-    return {
-      ok: true,
-      data: {
-        action: "book_appointment",
-        conversationId,
-        date,
-        startTime,
-        durationMinutes,
-        therapyIds,
-        firstName,
-        lastName,
-        phone,
-        email,
-        notes,
-      },
-    };
-  }
-
-  return { ok: false, error: `Unsupported voice tool action: ${action}` };
 }
 
 /** Pick up to `max` evenly spaced spoken-friendly free slots for the voice agent to read aloud. */
@@ -135,7 +39,16 @@ export function formatSpokenClassAvailability(date: string, classes: readonly Sp
   return `Open classes on ${date}: ${picks.join(", ")}. Ask which class suits the caller best.`;
 }
 
-/** Which Gemini Voice tool names should be exposed for a tenant's scheduling mode. */
+/** Spoken guidance when a caller asks to book a 1:1 appointment without a matched active treatment. */
+export function formatMissingTherapyPrompt(availableNames: readonly string[]): string {
+  const names = availableNames.map((n) => n.trim()).filter(Boolean).slice(0, 6);
+  if (names.length === 0) {
+    return "No bookable treatments are configured right now. Offer to take the caller's details for a callback from the team.";
+  }
+  return `Confirm which treatment the caller wants before booking. Available treatments: ${names.join(", ")}.`;
+}
+
+/** Which Gemini Voice tool names are allowed for a tenant's active scheduling mode. */
 export function voiceToolNamesForMode(mode: SchedulingMode): string[] {
   const shared = ["transfer_to_human", "mark_do_not_call", "end_call"];
   if (mode === "appointments") {
@@ -151,4 +64,20 @@ export function voiceToolNamesForMode(mode: SchedulingMode): string[] {
     "book_class_trial",
     ...shared,
   ];
+}
+
+/** Runtime check enforcing the same mode contract as session setup tool declarations. */
+export function isVoiceToolAllowedForMode(mode: SchedulingMode, toolName: string): boolean {
+  return voiceToolNamesForMode(mode).includes(toolName);
+}
+
+/** Spoken fallback if the model invokes a tool outside the business's active scheduling mode. */
+export function spokenToolModeMismatch(mode: SchedulingMode, toolName: string): string {
+  if (mode === "appointments" && (toolName === "check_class_availability" || toolName === "book_class_trial")) {
+    return "This business books 1:1 appointments rather than group classes. Use check_availability and book_appointment instead.";
+  }
+  if (mode === "timetable" && (toolName === "check_availability" || toolName === "book_appointment")) {
+    return "This business books group classes on the timetable rather than 1:1 appointments. Use check_class_availability and book_class_trial instead.";
+  }
+  return "That action is not available for this business. Continue helping the caller normally.";
 }

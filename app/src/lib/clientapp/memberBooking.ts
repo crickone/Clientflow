@@ -7,12 +7,14 @@ import { classSessions, sessionBookings } from "@/lib/db/schema";
 import { notifyClassBooked } from "@/lib/notifications/notify";
 import {
   addDaysIso,
+  bookClient,
   bookClientAsMember,
   materializeWeek,
   weekStartMonday,
 } from "@/lib/timetable";
 import { memberCanSeeClass } from "@/lib/timetableModel";
-import { clientBookingEligibility } from "@/lib/timetableRules";
+import { clientBookingEligibility, getGymBookingRules } from "@/lib/timetableRules";
+import { checkBookingWindowAndCutoff } from "@/lib/timetableRulesModel";
 
 /**
  * Deep Member Class Booking module — ONE shared read & write seam for:
@@ -190,4 +192,214 @@ export function bookMemberClasses(
   }
 
   return { bookedIds, failed };
+}
+
+// ── open / trial class lookup and booking (Voice AI & non-member intros) ──────
+
+export interface OpenClassOption {
+  sessionId: number;
+  name: string;
+  date: string;
+  startTime: string;
+  spotsLeft: number;
+  capacity: number;
+  instructor: string | null;
+}
+
+/**
+ * List member-visible, scheduled, non-full classes on `date` that are still
+ * inside the tenant's booking window and cutoff. Uses one batched occupancy
+ * query instead of per-session lookups.
+ */
+export function listOpenClassesForDate(
+  date: string,
+  opts?: { classNameFilter?: string; nowMs?: number },
+): OpenClassOption[] {
+  materializeRange(date, date);
+
+  const sessions = db
+    .select()
+    .from(classSessions)
+    .where(and(eq(classSessions.date, date), eq(classSessions.status, "scheduled")))
+    .orderBy(asc(classSessions.startTime))
+    .all()
+    .filter((s) => memberCanSeeClass(s.visibility));
+
+  if (sessions.length === 0) return [];
+
+  const q = (opts?.classNameFilter ?? "").trim().toLowerCase();
+  const filtered = q
+    ? sessions.filter((s) => {
+        const hay = `${s.name} ${s.category ?? ""}`.toLowerCase();
+        return hay.includes(q) || q.includes(s.name.toLowerCase());
+      })
+    : sessions;
+
+  if (filtered.length === 0) return [];
+
+  const nowMs = opts?.nowMs ?? Date.now();
+  const rules = getGymBookingRules();
+  const withinWindow = filtered.filter(
+    (s) =>
+      checkBookingWindowAndCutoff({
+        sessionDate: s.date,
+        sessionStartTime: s.startTime,
+        nowMs,
+        rules,
+        classBookingCutoffMinutes: s.bookingCutoffMinutes,
+      }).ok,
+  );
+  if (withinWindow.length === 0) return [];
+
+  const ids = withinWindow.map((s) => s.id);
+  const activeRows = db
+    .select({ sessionId: sessionBookings.sessionId })
+    .from(sessionBookings)
+    .where(and(inArray(sessionBookings.sessionId, ids), ne(sessionBookings.status, "cancelled")))
+    .all();
+
+  const filled = new Map<number, number>();
+  for (const row of activeRows) {
+    filled.set(row.sessionId, (filled.get(row.sessionId) ?? 0) + 1);
+  }
+
+  const out: OpenClassOption[] = [];
+  for (const s of withinWindow) {
+    const spotsLeft = Math.max(0, s.capacity - (filled.get(s.id) ?? 0));
+    if (spotsLeft <= 0) continue;
+    out.push({
+      sessionId: s.id,
+      name: s.name,
+      date: s.date,
+      startTime: s.startTime,
+      spotsLeft,
+      capacity: s.capacity,
+      instructor: s.instructor,
+    });
+  }
+  return out;
+}
+
+export interface BookTrialClassInput {
+  sessionId?: number;
+  date?: string;
+  startTime?: string;
+  className?: string;
+  /** Resolve or create the client ONLY after session, visibility, cutoff, and capacity checks pass. */
+  resolveClient: () => number;
+  nowMs?: number;
+  notifyKey?: string;
+  skipNotify?: boolean;
+}
+
+export type BookTrialClassResult =
+  | {
+      ok: true;
+      clientId: number;
+      newBooking: boolean;
+      session: {
+        id: number;
+        name: string;
+        date: string;
+        startTime: string;
+        instructor: string | null;
+      };
+    }
+  | {
+      ok: false;
+      code: "not_found" | "cancelled" | "past" | "too_early" | "cutoff_passed" | "full";
+      error: string;
+    };
+
+/**
+ * Book a trial / phone class spot through the canonical timetable seam:
+ *  - Resolves by `sessionId` or `(date, startTime, className)`
+ *  - Enforces `memberCanSeeClass` (blocks private classes even by direct id)
+ *  - Enforces `status === "scheduled"`, booking window & cutoff, and capacity
+ *  - Bypasses membership/package credit gates so new trial callers can book
+ *  - Resolves the client only after validation passes (zero orphan clients)
+ *  - Fires `notifyClassBooked` on fresh bookings so coaches see it immediately.
+ */
+export function bookTrialClass(input: BookTrialClassInput): BookTrialClassResult {
+  const rawSessionId = input.sessionId;
+  const date = (input.date ?? "").trim();
+  const startTime = (input.startTime ?? "").trim();
+  const className = (input.className ?? "").trim().toLowerCase();
+
+  let targetSession =
+    typeof rawSessionId === "number" && Number.isInteger(rawSessionId) && rawSessionId > 0
+      ? db.select().from(classSessions).where(eq(classSessions.id, rawSessionId)).get()
+      : undefined;
+
+  if (!targetSession && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    materializeRange(date, date);
+    const daySessions = db
+      .select()
+      .from(classSessions)
+      .where(and(eq(classSessions.date, date), eq(classSessions.status, "scheduled")))
+      .orderBy(asc(classSessions.startTime))
+      .all()
+      .filter((s) => memberCanSeeClass(s.visibility));
+
+    targetSession =
+      daySessions.find(
+        (s) =>
+          (!startTime || s.startTime === startTime) &&
+          (!className ||
+            s.name.toLowerCase().includes(className) ||
+            className.includes(s.name.toLowerCase())),
+      ) ?? (startTime ? daySessions.find((s) => s.startTime === startTime) : undefined);
+  }
+
+  if (!targetSession || !memberCanSeeClass(targetSession.visibility)) {
+    return { ok: false, code: "not_found", error: "Class not found." };
+  }
+  if (targetSession.status !== "scheduled") {
+    return { ok: false, code: "cancelled", error: "This class is not open for booking." };
+  }
+
+  const nowMs = input.nowMs ?? Date.now();
+  const windowCheck = checkBookingWindowAndCutoff({
+    sessionDate: targetSession.date,
+    sessionStartTime: targetSession.startTime,
+    nowMs,
+    rules: getGymBookingRules(),
+    classBookingCutoffMinutes: targetSession.bookingCutoffMinutes,
+  });
+  if (!windowCheck.ok) {
+    return { ok: false, code: windowCheck.code, error: windowCheck.error };
+  }
+
+  const activeCount = db
+    .select({ id: sessionBookings.id })
+    .from(sessionBookings)
+    .where(and(eq(sessionBookings.sessionId, targetSession.id), ne(sessionBookings.status, "cancelled")))
+    .all().length;
+  if (activeCount >= targetSession.capacity) {
+    return { ok: false, code: "full", error: "This session is full." };
+  }
+
+  const clientId = input.resolveClient();
+  const booked = bookClient(targetSession.id, clientId);
+  if (!booked.ok) {
+    return { ok: false, code: "full", error: booked.error };
+  }
+
+  if (booked.newBooking && !input.skipNotify) {
+    const key = input.notifyKey ?? `voice-booking:${targetSession.id}:${clientId}:${nowMs}`;
+    notifyClassBooked(targetSession.id, clientId, key);
+  }
+
+  return {
+    ok: true,
+    clientId,
+    newBooking: booked.newBooking,
+    session: {
+      id: targetSession.id,
+      name: targetSession.name,
+      date: targetSession.date,
+      startTime: targetSession.startTime,
+      instructor: targetSession.instructor,
+    },
+  };
 }

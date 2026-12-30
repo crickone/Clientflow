@@ -1,31 +1,35 @@
 import "server-only";
 
-import { and, asc, eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import { evaluateAutonomy } from "@/lib/adonis/autonomyPolicy";
 import { getAutonomyPolicy } from "@/lib/adonis/autonomyStore";
 import { bookAppointment } from "@/lib/appointments/book";
+import { bookTrialClass, listOpenClassesForDate } from "@/lib/clientapp/memberBooking";
+import { copyLeadCustomFieldsToClient } from "@/lib/customFields/store";
 import { db } from "@/lib/db";
 import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
-import { classSessions, leads, sessionBookings, therapies } from "@/lib/db/schema";
+import { leads, therapies } from "@/lib/db/schema";
 import { addMessage } from "@/lib/leads";
 import { findOrCreateClient } from "@/lib/people/clients";
+import { firstNameKey, isBlankValue, isSamePerson } from "@/lib/people/samePersonModel";
+import { onAppointmentBooked } from "@/lib/pipeline/stage";
 import { logActivity } from "@/lib/queries";
 import { offer } from "@/lib/scheduling/bookingRules";
 import { dayPlan } from "@/lib/scheduling/bookingRulesRepo";
 import type { SchedulingMode } from "@/lib/scheduling/mode";
-import { bookClient, materializeWeek, weekStartMonday } from "@/lib/timetable";
-import { resolveProviderCall } from "@/lib/voice/calls";
+import { getSchedulingMode } from "@/lib/settings";
 import { getVoiceAgentConfig } from "@/lib/voice/config";
 import { completeForLead } from "@/lib/voice/queue";
 import { toE164 } from "@/lib/whatsapp/phone";
 import {
+  formatMissingTherapyPrompt,
   formatSpokenAvailability,
   formatSpokenClassAvailability,
+  isVoiceToolAllowedForMode,
   selectSpokenSlots,
+  spokenToolModeMismatch,
   voiceToolNamesForMode,
-  type SpokenClassSlot,
-  type VoiceToolRequest,
 } from "./liveBookingModel";
 
 export interface VoiceToolResponse {
@@ -71,7 +75,7 @@ export const GEMINI_VOICE_TOOLS = [
   {
     name: "book_appointment",
     description:
-      "Book a confirmed appointment into the clinic's live diary once the caller agrees to a date, time, service, and gives their name.",
+      "Book a confirmed pay-at-clinic appointment into the clinic's live diary once the caller agrees to a date, time, service, and gives their name.",
     behavior: "NON_BLOCKING",
     parameters: {
       type: "OBJECT",
@@ -181,62 +185,89 @@ export function voiceToolsForMode(mode: SchedulingMode) {
   return GEMINI_VOICE_TOOLS.filter((t) => allowed.has(t.name));
 }
 
-function loadOpenClassesForDate(date: string, classNameFilter?: string): SpokenClassSlot[] {
-  materializeWeek(weekStartMonday(date));
-  const sessions = db
-    .select()
-    .from(classSessions)
-    .where(and(eq(classSessions.date, date), eq(classSessions.status, "scheduled")))
-    .orderBy(asc(classSessions.startTime))
-    .all()
-    .filter((s) => s.visibility !== "private");
-
-  const q = (classNameFilter ?? "").trim().toLowerCase();
-  const filtered = q
-    ? sessions.filter((s) => {
-        const hay = `${s.name} ${s.category ?? ""}`.toLowerCase();
-        return hay.includes(q) || q.includes(s.name.toLowerCase());
-      })
-    : sessions;
-
-  const out: SpokenClassSlot[] = [];
-  for (const s of filtered) {
-    const activeCount = db
-      .select({ id: sessionBookings.id })
-      .from(sessionBookings)
-      .where(and(eq(sessionBookings.sessionId, s.id), ne(sessionBookings.status, "cancelled")))
-      .all().length;
-    const spotsLeft = Math.max(0, s.capacity - activeCount);
-    if (spotsLeft <= 0) continue;
-    out.push({
-      sessionId: s.id,
-      name: s.name,
-      startTime: s.startTime,
-      spotsLeft,
-      capacity: s.capacity,
-      instructor: s.instructor,
-    });
-  }
-  return out;
+interface ActiveTherapy {
+  id: number;
+  name: string;
+  durationMinutes: number;
+  priceEur: number;
 }
 
-function matchTherapyByName(rawName: unknown): { id: number; durationMinutes: number } | null {
-  const q = typeof rawName === "string" ? rawName.trim().toLowerCase() : "";
-  if (!q) return null;
-  const active = db
+function loadActiveTherapies(): ActiveTherapy[] {
+  return db
     .select({
       id: therapies.id,
       name: therapies.name,
       durationMinutes: therapies.defaultDurationMinutes,
+      priceEur: therapies.defaultPriceEur,
     })
     .from(therapies)
     .where(eq(therapies.isActive, true))
-    .all();
+    .all()
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      durationMinutes: t.durationMinutes || 60,
+      priceEur: typeof t.priceEur === "number" ? t.priceEur : 0,
+    }));
+}
+
+function matchActiveTherapy(active: readonly ActiveTherapy[], rawName: unknown): ActiveTherapy | null {
+  const q = typeof rawName === "string" ? rawName.trim().toLowerCase() : "";
+  if (!q) return null;
   const exact = active.find((t) => t.name.toLowerCase() === q);
-  if (exact) return { id: exact.id, durationMinutes: exact.durationMinutes || 60 };
-  const partial = active.find((t) => t.name.toLowerCase().includes(q) || q.includes(t.name.toLowerCase()));
-  if (partial) return { id: partial.id, durationMinutes: partial.durationMinutes || 60 };
-  return null;
+  if (exact) return exact;
+  return active.find((t) => t.name.toLowerCase().includes(q) || q.includes(t.name.toLowerCase())) ?? null;
+}
+
+/**
+ * Link an unlinked calling lead to `clientId` ONLY when `Same person` confirms
+ * the caller is that lead (never clobbering a household member's lead), filling
+ * blank lead identity fields, copying custom fields, and advancing to `booked`.
+ */
+function linkMatchingLeadAfterBooking(
+  leadId: number | null,
+  caller: { firstName: string; lastName: string; phone: string; email?: string },
+  clientId: number,
+): boolean {
+  if (!leadId) return false;
+  const lead = db.select().from(leads).where(eq(leads.id, leadId)).get();
+  if (!lead) return false;
+  if (!isSamePerson(caller, lead)) return false;
+
+  if (lead.clientId == null) {
+    const patch: Partial<typeof leads.$inferInsert> = {
+      clientId,
+      updatedAt: new Date(),
+    };
+    if (!firstNameKey(lead.firstName) && firstNameKey(caller.firstName)) {
+      patch.firstName = caller.firstName.trim();
+    }
+    if (isBlankValue(lead.lastName) && !isBlankValue(caller.lastName)) {
+      patch.lastName = caller.lastName.trim();
+    }
+    if (isBlankValue(lead.email) && caller.email) {
+      patch.email = caller.email.trim();
+    }
+    if (isBlankValue(lead.phone) && !isBlankValue(caller.phone)) {
+      patch.phone = caller.phone.trim();
+    }
+    db.update(leads).set(patch).where(eq(leads.id, lead.id)).run();
+    try {
+      copyLeadCustomFieldsToClient(lead.id, clientId, "lead_copy");
+    } catch (err) {
+      console.error("[voice booking] lead custom field copy failed:", err);
+    }
+  } else if (lead.clientId !== clientId) {
+    // Lead is already linked to a different client; never overwrite it.
+    return false;
+  }
+
+  try {
+    onAppointmentBooked(clientId, "confirmed");
+  } catch (err) {
+    console.error("[voice booking] lead stage advance failed:", err);
+  }
+  return true;
 }
 
 export interface GeminiVoiceToolContext {
@@ -245,11 +276,15 @@ export interface GeminiVoiceToolContext {
   callSid: string;
   leadId: number | null;
   callerPhone: string | null;
+  /** Optional clock override for deterministic seam tests. */
+  nowMs?: number;
 }
 
 /**
  * Execute one real-time Gemini 4 Live function call strictly inside the owning
- * tenant's SQLite context.
+ * tenant's SQLite context, enforcing scheduling mode and routing bookings
+ * through `Booking rules`, unpaid `Appointment lifecycle`, `Member class
+ * booking`, and `Same person`.
  */
 export async function executeGeminiVoiceTool(
   ctx: GeminiVoiceToolContext,
@@ -258,13 +293,23 @@ export async function executeGeminiVoiceTool(
 ): Promise<VoiceToolResponse> {
   return runWithTenant(ctx.tenantId, async () => {
     const tdb = getTenantDbById(ctx.tenantId);
+    const mode = getSchedulingMode();
+
+    if (!isVoiceToolAllowedForMode(mode, toolName)) {
+      return {
+        ok: false,
+        spoken: spokenToolModeMismatch(mode, toolName),
+        data: { mode, toolName, disallowed: true },
+      };
+    }
 
     if (toolName === "check_availability") {
       const date = String(args.date ?? "").trim();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
         return { ok: false, spoken: "Ask the caller which day they would like to come in so you can check the diary." };
       }
-      const matched = matchTherapyByName(args.therapy_name);
+      const activeTherapies = loadActiveTherapies();
+      const matched = matchActiveTherapy(activeTherapies, args.therapy_name);
       const rawDur = Number(args.duration_minutes);
       const durationMinutes =
         Number.isFinite(rawDur) && rawDur >= 15 && rawDur <= 240
@@ -305,9 +350,16 @@ export async function executeGeminiVoiceTool(
         return { ok: false, spoken: "Ask for a mobile number or email address so we can send confirmation." };
       }
 
-      const matched = matchTherapyByName(args.therapy_name);
-      const therapyIds = matched ? [matched.id] : [];
-      const durationMinutes = matched?.durationMinutes ?? 60;
+      const activeTherapies = loadActiveTherapies();
+      const matched = matchActiveTherapy(activeTherapies, args.therapy_name);
+      if (!matched) {
+        const availableNames = activeTherapies.map((t) => t.name);
+        return {
+          ok: false,
+          spoken: formatMissingTherapyPrompt(availableNames),
+          data: { missingTherapy: true, availableTherapies: availableNames },
+        };
+      }
 
       const policy = getAutonomyPolicy();
       const decision = evaluateAutonomy({
@@ -324,24 +376,28 @@ export async function executeGeminiVoiceTool(
         };
       }
 
-      let totalPriceEur = 0;
-      for (const id of therapyIds) {
-        const row = db
-          .select({ priceEur: therapies.defaultPriceEur })
-          .from(therapies)
-          .where(eq(therapies.id, id))
-          .get();
-        if (row && typeof row.priceEur === "number") totalPriceEur += row.priceEur;
-      }
+      // Check Same person before passing leadId to Appointment lifecycle so a
+      // household member calling on the same phone never books onto the lead's record.
+      const caller = { firstName, lastName, phone, email };
+      const leadRow = ctx.leadId
+        ? db.select().from(leads).where(eq(leads.id, ctx.leadId)).get()
+        : undefined;
+      const sameNamedLead =
+        leadRow && firstNameKey(leadRow.firstName) && isSamePerson(caller, leadRow)
+          ? leadRow
+          : null;
 
+      // Phone bookings never take card payment over the call: always book as
+      // pay-at-clinic ("unpaid") so Money recording logs zero phantom revenue.
       const booked = await bookAppointment({
-        walkIn: { firstName, lastName, phone, email },
+        leadId: sameNamedLead ? sameNamedLead.id : undefined,
+        walkIn: sameNamedLead ? undefined : { firstName, lastName, phone, email },
         date,
         startTime,
-        durationMinutes,
-        therapyIds,
-        totalPriceEur,
-        paymentMethod: "card",
+        durationMinutes: matched.durationMinutes,
+        therapyIds: [matched.id],
+        totalPriceEur: matched.priceEur,
+        paymentMethod: "unpaid",
         notes: notes ? `[Booked via Adonis Voice] ${notes}` : "[Booked via Adonis Voice]",
         status: "confirmed",
         override: false,
@@ -356,14 +412,22 @@ export async function executeGeminiVoiceTool(
         };
       }
 
+      // If the calling lead had no first name yet (e.g. inbound phone-only lead)
+      // and matches Same person, link and advance it now that the booking succeeded.
+      if (leadRow && !sameNamedLead) {
+        linkMatchingLeadAfterBooking(leadRow.id, caller, booked.clientId);
+      }
+
       return {
         ok: true,
-        spoken: `Booked and confirmed for ${date} at ${startTime}. Tell the caller they are all set and will receive their confirmation shortly.`,
+        spoken: `Booked and confirmed for ${matched.name} on ${date} at ${startTime}, pay at clinic. Tell the caller they are all set and will receive their confirmation shortly.`,
         data: {
           appointmentId: booked.id,
           clientId: booked.clientId,
+          therapyName: matched.name,
           date,
           startTime,
+          paymentMethod: "unpaid",
         },
       };
     }
@@ -374,10 +438,10 @@ export async function executeGeminiVoiceTool(
         return { ok: false, spoken: "Ask the caller which day they would like to come in so you can check the class timetable." };
       }
       const classFilter = typeof args.class_name === "string" ? args.class_name : undefined;
-      let classes = loadOpenClassesForDate(date, classFilter);
-      // If a narrow class name returned nothing, show all open classes that day as helpful options.
+      let classes = listOpenClassesForDate(date, { classNameFilter: classFilter, nowMs: ctx.nowMs });
+      // If a narrow class name returned nothing, show all open bookable classes that day.
       if (classes.length === 0 && classFilter?.trim()) {
-        classes = loadOpenClassesForDate(date);
+        classes = listOpenClassesForDate(date, { nowMs: ctx.nowMs });
       }
       return {
         ok: true,
@@ -399,7 +463,7 @@ export async function executeGeminiVoiceTool(
       const rawSessionId = Number(args.session_id);
       const date = String(args.date ?? "").trim();
       const startTime = String(args.start_time ?? "").trim();
-      const className = typeof args.class_name === "string" ? args.class_name.trim().toLowerCase() : "";
+      const className = typeof args.class_name === "string" ? args.class_name.trim() : "";
 
       if (!firstName) {
         return { ok: false, spoken: "Ask for the caller's first name before confirming their class spot." };
@@ -423,77 +487,51 @@ export async function executeGeminiVoiceTool(
         };
       }
 
-      let targetSession =
-        Number.isInteger(rawSessionId) && rawSessionId > 0
-          ? db
-              .select()
-              .from(classSessions)
-              .where(and(eq(classSessions.id, rawSessionId), eq(classSessions.status, "scheduled")))
-              .get()
-          : undefined;
-
-      if (!targetSession && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-        materializeWeek(weekStartMonday(date));
-        const daySessions = db
-          .select()
-          .from(classSessions)
-          .where(and(eq(classSessions.date, date), eq(classSessions.status, "scheduled")))
-          .orderBy(asc(classSessions.startTime))
-          .all()
-          .filter((s) => s.visibility !== "private");
-        targetSession =
-          daySessions.find(
-            (s) =>
-              (!startTime || s.startTime === startTime) &&
-              (!className || s.name.toLowerCase().includes(className) || className.includes(s.name.toLowerCase())),
-          ) ??
-          (startTime ? daySessions.find((s) => s.startTime === startTime) : undefined);
-      }
-
-      if (!targetSession) {
-        return {
-          ok: false,
-          spoken: "I could not match that exact class slot. Check open classes with check_class_availability and confirm the class name and time with the caller.",
-        };
-      }
-
-      const { client } = findOrCreateClient({
-        firstName,
-        lastName: lastName || "—",
-        phone: phone || "—",
-        email: email ?? null,
+      const caller = { firstName, lastName, phone, email };
+      const booked = bookTrialClass({
+        sessionId: Number.isInteger(rawSessionId) && rawSessionId > 0 ? rawSessionId : undefined,
+        date,
+        startTime,
+        className,
+        nowMs: ctx.nowMs,
+        resolveClient: () =>
+          findOrCreateClient({
+            firstName,
+            lastName: lastName || "—",
+            phone: phone || "—",
+            email: email ?? null,
+          }).client.id,
       });
 
-      const booked = bookClient(targetSession.id, client.id);
       if (!booked.ok) {
+        const guidance =
+          booked.code === "not_found"
+            ? "I could not match that exact open class slot. Check open classes with check_class_availability and confirm the class name and time with the caller."
+            : `That class could not be booked (${booked.error}). Offer another open class from check_class_availability.`;
         return {
           ok: false,
-          spoken: `That class could not be booked (${booked.error}). Offer another open class from check_class_availability.`,
-          data: { error: booked.error },
+          spoken: guidance,
+          data: { code: booked.code, error: booked.error },
         };
       }
 
-      if (ctx.leadId) {
-        db.update(leads)
-          .set({ clientId: client.id })
-          .where(eq(leads.id, ctx.leadId))
-          .run();
-      }
+      linkMatchingLeadAfterBooking(ctx.leadId, caller, booked.clientId);
+
       await logActivity(
         "class_booked",
-        `[Booked via Adonis Voice] ${targetSession.name} on ${targetSession.date} at ${targetSession.startTime}${notes ? ` (${notes})` : ""}`,
-        { clientId: client.id, sessionId: targetSession.id },
+        `[Booked via Adonis Voice] ${booked.session.name} on ${booked.session.date} at ${booked.session.startTime}${notes ? ` (${notes})` : ""}`,
+        { clientId: booked.clientId, sessionId: booked.session.id },
       );
 
       return {
         ok: true,
-        spoken: `Booked into ${targetSession.name} on ${targetSession.date} at ${targetSession.startTime}. Tell the caller their spot is reserved and a coach will look forward to seeing them.`,
+        spoken: `Booked into ${booked.session.name} on ${booked.session.date} at ${booked.session.startTime}. Tell the caller their spot is reserved and a coach will look forward to seeing them.`,
         data: {
-          sessionId: targetSession.id,
-          className: targetSession.name,
-          clientId: client.id,
-          date: targetSession.date,
-          startTime: targetSession.startTime,
+          sessionId: booked.session.id,
+          className: booked.session.name,
+          clientId: booked.clientId,
+          date: booked.session.date,
+          startTime: booked.session.startTime,
         },
       };
     }
@@ -510,7 +548,7 @@ export async function executeGeminiVoiceTool(
             direction: "inbound",
             channel: "call",
             aiGenerated: true,
-            content: `Caller asked to speak to a team member (${reason}). No live transfer number is configured — please call them back.`,
+            content: `Caller asked to speak to a team member (${reason}). No live transfer number is configured: please call them back.`,
             status: "delivered",
             sentAt: new Date(),
           });
@@ -558,107 +596,5 @@ export async function executeGeminiVoiceTool(
     }
 
     return { ok: false, spoken: "That action is not available. Continue helping the caller normally." };
-  });
-}
-
-/**
- * Execute a real-time ElevenLabs Conversational AI tool request strictly scoped
- * to the tenant that owns `conversationId`. Never falls back to a default tenant.
- */
-export async function handleLiveVoiceTool(req: VoiceToolRequest): Promise<VoiceToolResponse> {
-  const resolved = resolveProviderCall(req.conversationId);
-  if (!resolved) {
-    return {
-      ok: false,
-      spoken: "I could not locate your business booking calendar right now. Ask the caller for their preferred time and confirm a team member will follow up.",
-    };
-  }
-
-  return runWithTenant(resolved.tenantId, async () => {
-    if (req.action === "check_availability") {
-      const plan = dayPlan(req.date);
-      const day = offer(plan, {
-        therapyIds: req.therapyIds,
-        durationMinutes: req.durationMinutes,
-      });
-      const freeTimes = day.times.filter((t) => t.free).map((t) => t.time);
-      return {
-        ok: true,
-        spoken: formatSpokenAvailability(req.date, freeTimes, day.closed),
-        data: {
-          date: req.date,
-          closed: day.closed,
-          freeSlots: selectSpokenSlots(freeTimes, 8),
-          totalFree: freeTimes.length,
-        },
-      };
-    }
-
-    // book_appointment: enforce autonomy policy + clinical guardrail before booking live.
-    const policy = getAutonomyPolicy();
-    const decision = evaluateAutonomy({
-      domain: "voice_booking",
-      policy,
-      confidence: 0.95,
-      outboundText: req.notes,
-    });
-    if (decision.verdict !== "execute_now") {
-      return {
-        ok: false,
-        spoken: "I have noted your preferred slot and our front desk will confirm it shortly by WhatsApp.",
-        data: { held: true, verdict: decision.verdict, reason: decision.reason },
-      };
-    }
-
-    // Sum real treatment prices from tenant DB when therapyIds are provided.
-    let totalPriceEur = 0;
-    if (req.therapyIds.length > 0) {
-      for (const id of req.therapyIds) {
-        const row = db
-          .select({ priceEur: therapies.defaultPriceEur })
-          .from(therapies)
-          .where(eq(therapies.id, id))
-          .get();
-        if (row && typeof row.priceEur === "number") totalPriceEur += row.priceEur;
-      }
-    }
-
-    const booked = await bookAppointment({
-      walkIn: {
-        firstName: req.firstName,
-        lastName: req.lastName,
-        phone: req.phone,
-        email: req.email,
-      },
-      date: req.date,
-      startTime: req.startTime,
-      durationMinutes: req.durationMinutes,
-      therapyIds: req.therapyIds,
-      totalPriceEur,
-      paymentMethod: "card",
-      notes: req.notes ? `[Booked via Adonis Voice] ${req.notes}` : "[Booked via Adonis Voice]",
-      status: "confirmed",
-      override: false,
-      enforceGrid: true,
-    });
-
-    if (!booked.ok) {
-      return {
-        ok: false,
-        spoken: `That slot is no longer available (${booked.error}). Offer another open time from check_availability.`,
-        data: { error: booked.error },
-      };
-    }
-
-    return {
-      ok: true,
-      spoken: `Confirmed! You are booked in for ${req.date} at ${req.startTime}. We will send your confirmation details shortly.`,
-      data: {
-        appointmentId: booked.id,
-        clientId: booked.clientId,
-        date: req.date,
-        startTime: req.startTime,
-      },
-    };
   });
 }
