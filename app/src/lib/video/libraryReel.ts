@@ -3,9 +3,7 @@ import "server-only";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { and, eq } from "drizzle-orm";
 
-import { db, schema } from "@/lib/db";
 import { getCurrentTenant, runWithTenant } from "@/lib/db/tenant";
 import { getBusinessContext, getLiveSocialContext } from "@/lib/ai/businessContext";
 import { CONTENT_MODEL } from "@/lib/ai/client";
@@ -32,11 +30,14 @@ import { copyLibraryClipIntoProject } from "@/lib/video/saveClips";
 import {
   createProject,
   ensureUploadDir,
+  publishRenderedOutput,
   renderProjectPipeline,
+  replaceMainAsset,
   setProjectStage,
   setStatus,
   updateProjectFields,
   uploadDir,
+  type VideoPipelineAdapters,
 } from "@/lib/video/projects";
 import { DEFAULT_VIDEO_EDIT_CONFIG, type VideoEditConfig } from "@/lib/video/styleModel";
 import { configFor, type AspectRatio } from "@/lib/video/captions";
@@ -104,9 +105,27 @@ export interface CreateLibraryReelInput {
   toneNotes?: string | null;
 }
 
-interface ResolvedReelMediaItem extends LibraryMediaItem {
+export interface ResolvedReelMediaItem extends LibraryMediaItem {
   filePath: string;
   rotation: number;
+}
+
+export interface LibraryReelAdapters extends VideoPipelineAdapters {
+  ensureIndexed?: (tenantId: number) => Promise<void>;
+  listMedia?: () => Promise<ResolvedReelMediaItem[]>;
+  planReel?: typeof planLibraryReel;
+  synthesizeVoiceover?: typeof synthesizeReelVoiceover;
+  renderScene?: typeof renderNormalizedSceneClip;
+  assembleMontage?: typeof assembleMainMontage;
+  probeMedia?: typeof probe;
+  copyBroll?: typeof copyLibraryClipIntoProject;
+  listMusicTracks?: typeof listTracks;
+  inspectStoryboard?: typeof inspectRenderedReelStoryboard;
+}
+
+export interface BuildLibraryReelResult {
+  outputFilename: string;
+  qaPatched: boolean;
 }
 
 /**
@@ -679,7 +698,27 @@ export async function buildAndRenderLibraryReel(
   projectId: number,
   tenantId: number,
   input: CreateLibraryReelInput,
-): Promise<void> {
+  opts: { adapters?: LibraryReelAdapters } = {},
+): Promise<BuildLibraryReelResult | null> {
+  const adapters = opts.adapters;
+  const ensureIndexed =
+    adapters?.ensureIndexed ??
+    ((tid: number) =>
+      ensureLibraryIndexed(tid, {
+        limit: 12,
+        agentKey: "video",
+        includeVideos: true,
+      }).then(() => undefined));
+  const listMedia = adapters?.listMedia ?? listTenantReelMedia;
+  const planReel = adapters?.planReel ?? planLibraryReel;
+  const synthesizeVoiceover = adapters?.synthesizeVoiceover ?? synthesizeReelVoiceover;
+  const renderScene = adapters?.renderScene ?? renderNormalizedSceneClip;
+  const assembleMontage = adapters?.assembleMontage ?? assembleMainMontage;
+  const probeMedia = adapters?.probeMedia ?? probe;
+  const copyBroll = adapters?.copyBroll ?? copyLibraryClipIntoProject;
+  const listMusicTracks = adapters?.listMusicTracks ?? listTracks;
+  const inspectStoryboard = adapters?.inspectStoryboard ?? inspectRenderedReelStoryboard;
+
   const tempFiles: string[] = [];
   try {
     setStatus(projectId, "planning", {
@@ -689,16 +728,12 @@ export async function buildAndRenderLibraryReel(
 
     // Stage 1: Opportunistically vision-index unindexed videos & photos
     try {
-      await ensureLibraryIndexed(tenantId, {
-        limit: 12,
-        agentKey: "video",
-        includeVideos: true,
-      });
+      await ensureIndexed(tenantId);
     } catch (err) {
       console.warn("[library-reel] opportunistic media indexing skipped:", err);
     }
 
-    const allMediaItems = await listTenantReelMedia();
+    const allMediaItems = await listMedia();
     if (allMediaItems.length === 0) {
       throw new Error(
         "Your Media Library has no usable videos or photos yet. Upload a few clips or photos in Content Studio → Library first.",
@@ -732,7 +767,7 @@ export async function buildAndRenderLibraryReel(
 
     // Stage 2: Direct the reel with Claude using rotated style + vision catalog + live context
     setProjectStage(projectId, `Directing ${reelStyle.label} reel`);
-    const plan = await planLibraryReel({
+    const plan = await planReel({
       tenantId,
       topic: input.topic,
       style: input.style,
@@ -776,7 +811,7 @@ export async function buildAndRenderLibraryReel(
       voiceoverPath = path.join(projectDir, `voiceover-${runTag}.mp3`);
       tempFiles.push(voiceoverPath);
 
-      const vo = await synthesizeReelVoiceover({
+      const vo = await synthesizeVoiceover({
         tenantId,
         script: fullScript,
         voicePresetId: input.voicePreset || defaultVoicePresetForVenue(venueType),
@@ -856,7 +891,7 @@ export async function buildAndRenderLibraryReel(
         `scene-${runTag}-${idx}-${crypto.randomBytes(2).toString("hex")}.mp4`,
       );
       tempFiles.push(sceneFile);
-      await renderNormalizedSceneClip({
+      await renderScene({
         scene,
         sceneCount: matched.length,
         renderDurationSec: xfadePlan.renderDurations[idx] ?? scene.durationSec,
@@ -888,7 +923,7 @@ export async function buildAndRenderLibraryReel(
     setProjectStage(projectId, "Stitching smooth transitions");
     const mainFilename = `main-library-${runTag}.mp4`;
     const mainOutputPath = path.join(projectDir, mainFilename);
-    await assembleMainMontage({
+    await assembleMontage({
       scenePaths,
       xfadePlan,
       voiceoverPath,
@@ -896,9 +931,9 @@ export async function buildAndRenderLibraryReel(
       workDir: projectDir,
     });
 
-    const mainMeta = await probe(mainOutputPath);
+    const mainMeta = await probeMedia(mainOutputPath);
     const mainStat = fs.statSync(mainOutputPath);
-    const actualDuration = Math.max(
+    let actualDuration = Math.max(
       1,
       mainMeta.durationSeconds || transcript.durationSeconds,
     );
@@ -908,23 +943,18 @@ export async function buildAndRenderLibraryReel(
       durationSeconds: Number(actualDuration.toFixed(3)),
     };
 
-    const [mainAssetRow] = db
-      .insert(schema.videoAssets)
-      .values({
-        projectId,
-        kind: "main",
-        filename: mainFilename,
-        originalName: `${titleFrom(input.name || input.topic, 50) || "Library Reel"}.mp4`,
-        mimeType: "video/mp4",
-        sizeBytes: mainStat.size,
-        durationSeconds: actualDuration,
-        width: mainMeta.width ?? cfg.width,
-        height: mainMeta.height ?? cfg.height,
-        rotation: 0,
-        metaRotation: 0,
-      })
-      .returning()
-      .all();
+    const originalMainName = `${titleFrom(input.name || input.topic, 50) || "Library Reel"}.mp4`;
+    replaceMainAsset(projectId, {
+      filename: mainFilename,
+      originalName: originalMainName,
+      mimeType: "video/mp4",
+      sizeBytes: mainStat.size,
+      durationSeconds: actualDuration,
+      width: mainMeta.width ?? cfg.width,
+      height: mainMeta.height ?? cfg.height,
+      rotation: 0,
+      metaRotation: 0,
+    });
 
     // Attach distinct chosen library video clips as broll assets for editor visibility
     const uniqueVideoFilenames = [
@@ -936,14 +966,14 @@ export async function buildAndRenderLibraryReel(
     ].slice(0, 8);
     for (const fn of uniqueVideoFilenames) {
       try {
-        await copyLibraryClipIntoProject(projectId, tenantId, fn, "broll");
+        await copyBroll(projectId, tenantId, fn, "broll");
       } catch (err) {
         console.warn(`[library-reel] optional broll copy skipped for ${fn}:`, err);
       }
     }
 
     // Stage 5: Music + brand-matched VideoEditConfig
-    const tracks = listTracks();
+    const tracks = listMusicTracks();
     const musicFilename = chooseMusicTrack(tracks, plan.musicMood, venueType);
     const musicVolume = input.style === "voiceover" ? 0.16 : 0.42;
 
@@ -1010,14 +1040,22 @@ export async function buildAndRenderLibraryReel(
       editConfigJson: JSON.stringify(editConfig),
     });
 
-    // Stage 6: Broadcast FFmpeg render
+    // Stage 6: Draft broadcast FFmpeg render (keeps status = "rendering" so Export stays locked through QA!)
     setProjectStage(projectId, "Adding music, grade, and end card");
-    const firstRender = await renderProjectPipeline(projectId, { useSavedPlan: true });
+    const firstRender = await renderProjectPipeline(projectId, {
+      useSavedPlan: true,
+      publish: false,
+      adapters,
+    });
+
+    let finalOutputFilename = firstRender.outputFilename;
+    let supersededDraftOutput: string | null = null;
+    let qaPatched = false;
 
     // Stage 7: Post-Render Storyboard Vision QA Pass (1 contact sheet check, surgical 1-pass patch!)
     try {
       setProjectStage(projectId, "Checking visual quality");
-      const qa = await inspectRenderedReelStoryboard({
+      const qa = await inspectStoryboard({
         mp4Path: firstRender.outputPath,
         durationSec: actualDuration + (editConfig.endCard?.durationSec ?? 0),
         aspectRatio: input.aspectRatio,
@@ -1064,29 +1102,58 @@ export async function buildAndRenderLibraryReel(
           matched = nextMatched;
           const patchedMainFilename = `main-library-${runTag}-qa.mp4`;
           const patchedMainPath = path.join(projectDir, patchedMainFilename);
-          await assembleMainMontage({
+          await assembleMontage({
             scenePaths: nextScenePaths,
             xfadePlan,
             voiceoverPath,
             outputPath: patchedMainPath,
             workDir: projectDir,
           });
+          const patchedMeta = await probeMedia(patchedMainPath);
           const patchedStat = fs.statSync(patchedMainPath);
-          if (mainAssetRow) {
-            db.update(schema.videoAssets)
-              .set({
-                filename: patchedMainFilename,
-                sizeBytes: patchedStat.size,
-              })
-              .where(
-                and(
-                  eq(schema.videoAssets.id, mainAssetRow.id),
-                  eq(schema.videoAssets.projectId, projectId),
-                ),
-              )
-              .run();
-          }
-          await renderProjectPipeline(projectId, { useSavedPlan: true });
+          actualDuration = Math.max(1, patchedMeta.durationSeconds || actualDuration);
+
+          const syncedTranscript =
+            input.style === "text_music"
+              ? {
+                  ...beatsToTranscript(nextMatched),
+                  durationSeconds: Number(actualDuration.toFixed(3)),
+                }
+              : {
+                  ...transcript,
+                  durationSeconds: Number(actualDuration.toFixed(3)),
+                };
+          const syncedTimeline = {
+            mainSegments: [{ sourceStart: 0, sourceEnd: Number(actualDuration.toFixed(3)) }],
+            brollInserts: [],
+          };
+
+          updateProjectFields(projectId, {
+            targetSeconds: Math.round(actualDuration),
+            transcriptJson: JSON.stringify(syncedTranscript),
+            timelineJson: JSON.stringify(syncedTimeline),
+          });
+
+          replaceMainAsset(projectId, {
+            filename: patchedMainFilename,
+            originalName: originalMainName,
+            mimeType: "video/mp4",
+            sizeBytes: patchedStat.size,
+            durationSeconds: actualDuration,
+            width: patchedMeta.width ?? cfg.width,
+            height: patchedMeta.height ?? cfg.height,
+            rotation: 0,
+            metaRotation: 0,
+          });
+
+          const finalRender = await renderProjectPipeline(projectId, {
+            useSavedPlan: true,
+            publish: false,
+            adapters,
+          });
+          supersededDraftOutput = firstRender.outputFilename;
+          finalOutputFilename = finalRender.outputFilename;
+          qaPatched = true;
         }
       }
     } catch (err) {
@@ -1097,8 +1164,10 @@ export async function buildAndRenderLibraryReel(
       }
     }
 
-    // Stage 8: Remember this reel's visual style so the next reel rotates to a fresh look
-    setProjectStage(projectId, null);
+    // Stage 8: Single atomic publish -> flips status to "rendered" once and unlinks any superseded draft MP4.
+    publishRenderedOutput(projectId, finalOutputFilename, {
+      previousOutputFilename: supersededDraftOutput,
+    });
     try {
       setKey(
         RECENT_REEL_STYLES_KEY,
@@ -1107,6 +1176,7 @@ export async function buildAndRenderLibraryReel(
     } catch {
       // non-critical
     }
+    return { outputFilename: finalOutputFilename, qaPatched };
   } catch (err) {
     const message =
       err instanceof AiCapError
@@ -1116,6 +1186,7 @@ export async function buildAndRenderLibraryReel(
           : "Couldn't generate the video from your library.";
     console.error(`[library-reel] project ${projectId} failed:`, err);
     setStatus(projectId, "failed", { error: message });
+    return null;
   } finally {
     for (const f of tempFiles) {
       try {

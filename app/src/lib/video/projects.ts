@@ -1,8 +1,9 @@
 import "server-only";
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import type { VideoAsset, VideoProject } from "@/lib/db/schema";
@@ -321,6 +322,92 @@ export function addAsset(input: {
     .returning()
     .all();
   return row;
+}
+
+/**
+ * Insert or atomically replace a project's `main` video asset (used by Library
+ * Reel assembly and post-QA scene re-stitching so callers never write raw SQL
+ * against `video_assets`). Unlinks any superseded `main` MP4 on disk when the
+ * filename changes so re-renders never leak orphaned files.
+ */
+export function replaceMainAsset(
+  projectId: number,
+  input: {
+    filename: string;
+    originalName: string;
+    mimeType: string;
+    sizeBytes: number;
+    durationSeconds: number | null;
+    width: number | null;
+    height: number | null;
+    rotation?: number;
+    metaRotation?: number;
+  },
+): VideoAsset {
+  const existing = getAssets(projectId).find((a) => a.kind === "main");
+  if (!existing) {
+    return addAsset({
+      projectId,
+      kind: "main",
+      ...input,
+    });
+  }
+
+  const prevFilename = existing.filename;
+  const [updated] = db
+    .update(schema.videoAssets)
+    .set({
+      filename: input.filename,
+      originalName: input.originalName,
+      mimeType: input.mimeType,
+      sizeBytes: input.sizeBytes,
+      durationSeconds: input.durationSeconds,
+      width: input.width,
+      height: input.height,
+      rotation: input.rotation ?? 0,
+      metaRotation: input.metaRotation ?? 0,
+    })
+    .where(and(eq(schema.videoAssets.id, existing.id), eq(schema.videoAssets.projectId, projectId)))
+    .returning()
+    .all();
+
+  if (prevFilename && prevFilename !== input.filename) {
+    try {
+      const prevPath = path.join(uploadDir(projectId), prevFilename);
+      if (fs.existsSync(prevPath)) fs.unlinkSync(prevPath);
+    } catch {
+      // best effort cleanup of superseded main MP4
+    }
+  }
+
+  return updated;
+}
+
+/**
+ * Atomically publish a finished rendered MP4 on a project: stamps `"rendered"`,
+ * sets `outputFilename`, clears `generationStage`, and unlinks any superseded
+ * pre-QA draft output MP4 so Export unlocks strictly once on the verified file.
+ */
+export function publishRenderedOutput(
+  projectId: number,
+  outputFilename: string,
+  opts: { previousOutputFilename?: string | null } = {},
+): void {
+  setStatus(projectId, "rendered", {
+    outputFilename,
+    error: null,
+    generationStage: null,
+  });
+
+  const prev = opts.previousOutputFilename?.trim();
+  if (prev && prev !== outputFilename) {
+    try {
+      const prevPath = path.join(uploadDir(projectId), prev);
+      if (fs.existsSync(prevPath)) fs.unlinkSync(prevPath);
+    } catch {
+      // best effort cleanup of superseded draft output MP4
+    }
+  }
 }
 
 // ── Unified Project Status & Transition Guards ──────────────────────────────
@@ -1648,6 +1735,13 @@ export async function renderProjectPipeline(
   projectId: number,
   opts: {
     useSavedPlan?: boolean;
+    /**
+     * When `true` (default), stamps `status = "rendered"` and persists
+     * `outputFilename` immediately. Pass `false` for pre-QA draft renders so
+     * Export stays locked until Storyboard QA finishes and `publishRenderedOutput`
+     * stamps `"rendered"` once.
+     */
+    publish?: boolean;
     adapters?: VideoPipelineAdapters;
   } = {},
 ): Promise<RenderProjectPipelineResult> {
@@ -1713,7 +1807,11 @@ export async function renderProjectPipeline(
       });
     }
 
-    const outputFilename = `output-${Date.now()}.mp4`;
+    const renderTag = crypto.randomBytes(2).toString("hex");
+    const outputFilename =
+      opts.publish === false
+        ? `output-draft-${Date.now()}-${renderTag}.mp4`
+        : `output-${Date.now()}-${renderTag}.mp4`;
     const outputPath = path.join(projectDir, outputFilename);
     const musicPath = project.musicFilename
       ? resolveTrackPath(project.musicFilename)
@@ -1773,10 +1871,9 @@ export async function renderProjectPipeline(
       brandStyle,
     });
 
-    setStatus(projectId, "rendered", {
-      outputFilename,
-      error: null,
-    });
+    if (opts.publish !== false) {
+      publishRenderedOutput(projectId, outputFilename);
+    }
     return { outputFilename, outputPath };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

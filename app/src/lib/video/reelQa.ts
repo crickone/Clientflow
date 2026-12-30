@@ -114,6 +114,48 @@ export async function extractReelStoryboardSheet(opts: {
   }
 }
 
+/** Injectable adapters so Storyboard QA runs in-process without FFmpeg or Anthropic HTTP. */
+export interface ReelQaAdapters {
+  extractStoryboard?: typeof extractReelStoryboardSheet;
+  inspectVision?: (opts: {
+    sheetBase64: string;
+    prompt: string;
+    meter: MeterContext;
+  }) => Promise<string>;
+}
+
+async function defaultInspectVision(opts: {
+  sheetBase64: string;
+  prompt: string;
+  meter: MeterContext;
+}): Promise<string> {
+  const msg = await meteredCreate(opts.meter, () => ({
+    model: MODELS.sonnet,
+    max_tokens: 1400,
+    messages: [
+      {
+        role: "user",
+        content: [
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: "image/jpeg",
+              data: opts.sheetBase64,
+            },
+          },
+          { type: "text", text: opts.prompt },
+        ],
+      },
+    ],
+  }));
+
+  return msg.content
+    .filter((b) => b.type === "text")
+    .map((b) => (b.type === "text" ? b.text : ""))
+    .join("\n");
+}
+
 /**
  * Run a single Claude Sonnet Vision check on the rendered reel's 6-frame
  * storyboard contact sheet and return targeted scene patches (if any).
@@ -127,8 +169,10 @@ export async function inspectRenderedReelStoryboard(opts: {
   scenes: readonly MatchedSceneMedia[];
   catalogText: string;
   meter: MeterContext;
+  adapters?: ReelQaAdapters;
 }): Promise<ReelQaReport> {
-  const sheet = await extractReelStoryboardSheet({
+  const extract = opts.adapters?.extractStoryboard ?? extractReelStoryboardSheet;
+  const sheet = await extract({
     mp4Path: opts.mp4Path,
     durationSec: opts.durationSec,
     aspectRatio: opts.aspectRatio,
@@ -159,31 +203,12 @@ export async function inspectRenderedReelStoryboard(opts: {
     opts.catalogText ? `\nAvailable media library for replacements:\n${opts.catalogText}` : "",
   ].join("\n");
 
-  const msg = await meteredCreate(opts.meter, () => ({
-    model: MODELS.sonnet,
-    max_tokens: 1400,
-    messages: [
-      {
-        role: "user",
-        content: [
-          {
-            type: "image",
-            source: {
-              type: "base64",
-              media_type: "image/jpeg",
-              data: sheet.toString("base64"),
-            },
-          },
-          { type: "text", text: prompt },
-        ],
-      },
-    ],
-  }));
-
-  const text = msg.content
-    .filter((b) => b.type === "text")
-    .map((b) => (b.type === "text" ? b.text : ""))
-    .join("\n");
+  const inspect = opts.adapters?.inspectVision ?? defaultInspectVision;
+  const text = await inspect({
+    sheetBase64: sheet.toString("base64"),
+    prompt,
+    meter: opts.meter,
+  });
 
   return extractReelQaReport(text, opts.scenes.length);
 }
