@@ -99,11 +99,14 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     customerId: "cus_1",
     tenantId: 5,
     amountCents: 30627,
+    currency: "GBP",
+    imageUrl: "https://app.adonisagent.ie/adonis-logo-dark.png",
     sessionRef: "cs_a",
     successUrl: "https://app.test/ok",
     cancelUrl: "https://app.test/cancel",
   });
   assert.equal(payParams.mode, "payment");
+  assert.equal("payment_method_types" in payParams, false, "uses Stripe Automatic Payment Methods (Link + Apple Pay + cards)");
   const setupParams = buildStripeCaptureParams({
     customerId: "cus_1",
     tenantId: 5,
@@ -113,6 +116,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     cancelUrl: "https://app.test/cancel",
   });
   assert.equal(setupParams.mode, "setup");
+  assert.equal("payment_method_types" in setupParams, false);
 
   // 2. End-to-end provider fetch flow
   const { stripeProvider, retrieveStripeCaptureOutcome } = requireLocal("./stripeProvider") as typeof import("./stripeProvider");

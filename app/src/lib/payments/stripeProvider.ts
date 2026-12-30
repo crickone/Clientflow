@@ -129,7 +129,15 @@ interface StripePaymentIntent {
 export const stripeProvider: PaymentProvider = {
   name: "stripe",
 
-  async createCaptureSession({ tenantId, amountCents, returnUrl, sessionRef }) {
+  async createCaptureSession({
+    tenantId,
+    amountCents,
+    currency,
+    productName,
+    productDescription,
+    returnUrl,
+    sessionRef,
+  }) {
     const cust = await stripeCall<StripeCustomer>("/customers", {
       method: "POST",
       params: {
@@ -146,6 +154,7 @@ export const stripeProvider: PaymentProvider = {
     const safeReturn = returnUrl.startsWith("/") ? returnUrl : `/${returnUrl}`;
     const successUrl = `${origin}/api/billing/stripe-return?ref=${encodeURIComponent(sessionRef)}&session_id={CHECKOUT_SESSION_ID}`;
     const cancelUrl = `${origin}${safeReturn}`;
+    const imageUrl = origin.startsWith("https://") ? `${origin}/adonis-logo-dark.png` : null;
 
     const session = await stripeCall<StripeCheckoutSession>("/checkout/sessions", {
       method: "POST",
@@ -153,6 +162,10 @@ export const stripeProvider: PaymentProvider = {
         customerId: cust.data.id,
         tenantId,
         amountCents,
+        currency,
+        productName,
+        productDescription,
+        imageUrl,
         sessionRef,
         successUrl,
         cancelUrl,
@@ -182,7 +195,6 @@ export const stripeProvider: PaymentProvider = {
       idempotencyKey: `credit-topup-${ref}`,
       params: {
         mode: "payment",
-        payment_method_types: ["card"],
         line_items: [
           {
             quantity: 1,

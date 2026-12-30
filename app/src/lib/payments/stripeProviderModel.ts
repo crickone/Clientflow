@@ -60,6 +60,9 @@ export function buildStripeCaptureParams(opts: {
   successUrl: string;
   cancelUrl: string;
   currency?: string;
+  productName?: string;
+  productDescription?: string;
+  imageUrl?: string | null;
 }): Record<string, unknown> {
   const currency = (opts.currency ?? "eur").toLowerCase();
   const metadata = {
@@ -69,20 +72,29 @@ export function buildStripeCaptureParams(opts: {
   };
 
   if (opts.amountCents !== null && opts.amountCents > 0) {
+    const productData: Record<string, unknown> = {
+      name: opts.productName?.trim() || "Adonis Platform",
+      description:
+        opts.productDescription?.trim() ||
+        "All-in-one gym and wellness OS for bookings, memberships, Direct Debit, branded mobile app, and AI Content Studio.",
+    };
+    if (opts.imageUrl && opts.imageUrl.startsWith("https://")) {
+      productData.images = [opts.imageUrl];
+    }
+
+    // Omit `payment_method_types` so Stripe Checkout enables Automatic Payment
+    // Methods (Card + Link 1-tap autofill + Apple Pay / Google Pay) compatible
+    // with `setup_future_usage: "off_session"`.
     return {
       mode: "payment",
       customer: opts.customerId,
-      payment_method_types: ["card"],
       line_items: [
         {
           quantity: 1,
           price_data: {
             currency,
             unit_amount: opts.amountCents,
-            product_data: {
-              name: "AdonisAgent Subscription Activation",
-              description: "Monthly platform subscription (VAT inclusive)",
-            },
+            product_data: productData,
           },
         },
       ],
@@ -100,7 +112,6 @@ export function buildStripeCaptureParams(opts: {
   return {
     mode: "setup",
     customer: opts.customerId,
-    payment_method_types: ["card"],
     setup_intent_data: {
       metadata,
     },

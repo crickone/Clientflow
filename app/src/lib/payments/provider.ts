@@ -29,6 +29,9 @@ export interface PaymentProvider {
     tenantId: number;
     /** Gross amount to charge on completion; null = save card only. */
     amountCents: number | null;
+    currency?: string;
+    productName?: string;
+    productDescription?: string;
     returnUrl: string;
     /** Caller-generated capture_sessions.ref — the provider round-trips it. */
     sessionRef: string;
