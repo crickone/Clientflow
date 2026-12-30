@@ -20,6 +20,35 @@ import {
 } from "@/lib/membershipsModel";
 import { membershipStatusDates, type MembershipStatus } from "@/lib/statusDates";
 import { todayIso } from "@/lib/timetableModel";
+import {
+  evaluateBillingInviteEligibility,
+  isActiveOnGoCardless,
+  isActiveOnStripe,
+  needsBillingSetup,
+  resolveMemberBillingStanding,
+  type BillingInviteEligibility,
+  type BillingInviteRejection,
+  type GoCardlessStandingLike,
+  type MemberBillingLike,
+  type MemberBillingStanding,
+  type RecurringBillingRail,
+  type StripeStandingLike,
+} from "./billingModel";
+
+export {
+  evaluateBillingInviteEligibility,
+  isActiveOnGoCardless,
+  isActiveOnStripe,
+  needsBillingSetup,
+  resolveMemberBillingStanding,
+  type BillingInviteEligibility,
+  type BillingInviteRejection,
+  type GoCardlessStandingLike,
+  type MemberBillingLike,
+  type MemberBillingStanding,
+  type RecurringBillingRail,
+  type StripeStandingLike,
+};
 
 type DbReader = Pick<TenantDb, "select">;
 type DbWriter = Pick<TenantDb, "select" | "update">;
@@ -319,62 +348,49 @@ export function activeMembershipNameByClient(
   return map;
 }
 
-// ── Stripe billing standing predicates ────────────────────────────────────────
-
-export interface StripeStandingLike {
-  stripeSubscriptionId: string | null | undefined;
-  stripeStatus: string | null | undefined;
-}
+// ── recurring billing standing predicates ─────────────────────────────────────
 
 /**
- * True when the membership has an active or trialing Stripe subscription.
- * `past_due`, `canceled`, `incomplete`, `unpaid`, or missing subscriptions
- * return false so card-setup and switch flows can re-engage them.
+ * True when a live (`active` or `frozen`) membership has no active/trialing or
+ * past-due subscription on either Stripe or GoCardless and needs billing setup.
  */
-export function isActiveOnStripe(m: StripeStandingLike): boolean {
-  return Boolean(
-    m.stripeSubscriptionId &&
-      (m.stripeStatus === "active" || m.stripeStatus === "trialing"),
-  );
+export function needsCardSetup(m: MemberBillingLike): boolean {
+  return needsBillingSetup(m);
 }
 
-/**
- * True when a live (`active` or `frozen`) membership is not currently on an
- * active or trialing Stripe subscription and needs card setup or recovery.
- */
-export function needsCardSetup(m: { status: string } & StripeStandingLike): boolean {
-  return (m.status === "active" || m.status === "frozen") && !isActiveOnStripe(m);
-}
-
-export type SwitchEmailRejection = "inactive_status" | "already_on_stripe" | "missing_email";
+export type SwitchEmailRejection =
+  | "inactive_status"
+  | "already_on_stripe"
+  | "already_on_gocardless"
+  | "past_due"
+  | "missing_email";
 
 export type SwitchEmailEligibility =
   | { eligible: true }
   | { eligible: false; reason: SwitchEmailRejection };
 
 /**
- * Canonical switch-email eligibility shared by single-send and bulk-send
- * actions: requires an active or frozen membership, not active/trialing on
- * Stripe (so `past_due` and `canceled` Stripe subscriptions ARE eligible),
- * and a non-empty email address.
+ * Backwards-compatible Stripe switch-email eligibility backed by the canonical
+ * rail-agnostic billing standing model: requires active/frozen status, no
+ * active/trialing subscription on either Stripe or GoCardless, no open past-due
+ * obligation on either rail, and a non-empty email address.
  */
 export function evaluateSwitchEmailEligibility(
-  m: { status: string; clientEmail: string | null | undefined } & StripeStandingLike,
+  m: MemberBillingLike & { clientEmail: string | null | undefined },
 ): SwitchEmailEligibility {
-  if (m.status !== "active" && m.status !== "frozen") {
-    return { eligible: false, reason: "inactive_status" };
-  }
-  if (isActiveOnStripe(m)) {
+  const res = evaluateBillingInviteEligibility(m, "stripe", { requireEmail: true });
+  if (res.eligible) return { eligible: true };
+  if (res.reason === "already_active_same_rail") {
     return { eligible: false, reason: "already_on_stripe" };
   }
-  if (!(m.clientEmail ?? "").trim()) {
-    return { eligible: false, reason: "missing_email" };
+  if (res.reason === "already_billed_on_other_rail") {
+    return { eligible: false, reason: "already_on_gocardless" };
   }
-  return { eligible: true };
+  return { eligible: false, reason: res.reason };
 }
 
 export function isEligibleForSwitchEmail(
-  m: { status: string; clientEmail: string | null | undefined } & StripeStandingLike,
+  m: MemberBillingLike & { clientEmail: string | null | undefined },
 ): boolean {
   return evaluateSwitchEmailEligibility(m).eligible;
 }
@@ -386,6 +402,7 @@ export interface MembershipStatusTransitionOpts {
   nextBillingDate?: string | null;
   notes?: string | null;
   stripeStatus?: string | null;
+  gocardlessStatus?: string | null;
   now?: Date;
   /** Optional DB or transaction handle; defaults to the request-scoped tenant DB. */
   db?: DbWriter;
@@ -399,7 +416,8 @@ export interface MembershipStatusTransitionOpts {
  *    ended row without `endedAt` gets stamped).
  *  - Clears `endDate` and `endedAt` whenever transitioning to `active`
  *    (unfreezing or reactivating), unless `endDate` is explicitly provided.
- *  - Optionally updates `endDate`, `nextBillingDate`, `notes`, `stripeStatus`.
+ *  - Optionally updates `endDate`, `nextBillingDate`, `notes`, `stripeStatus`,
+ *    and `gocardlessStatus`.
  */
 export function transitionClientMembershipStatus(
   id: number,
@@ -431,6 +449,7 @@ export function transitionClientMembershipStatus(
   if (opts && "nextBillingDate" in opts) patch.nextBillingDate = opts.nextBillingDate ?? null;
   if (opts && "notes" in opts) patch.notes = opts.notes ?? null;
   if (opts && "stripeStatus" in opts) patch.stripeStatus = opts.stripeStatus ?? null;
+  if (opts && "gocardlessStatus" in opts) patch.gocardlessStatus = opts.gocardlessStatus ?? null;
 
   if (status === "active") {
     if (!opts || !("endDate" in opts)) {

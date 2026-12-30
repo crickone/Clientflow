@@ -41,17 +41,23 @@ import type { MembershipStatus } from "@/lib/statusDates";
 import type { PurchasedDetail } from "@/lib/memberships";
 import {
   assignMembershipAction,
-  createDirectDebitLinkAction,
+  createBillingSetupLinkAction,
   createMembershipAction,
-  createMembershipSwitchLinkAction,
   deleteMembershipAction,
-  emailDirectDebitLinkAction,
-  emailMembershipSwitchLinkAction,
+  emailBillingSetupLinkAction,
   getPurchasedDetailAction,
-  sendBulkMembershipSwitchEmailsAction,
+  sendBulkBillingSetupEmailsAction,
   setClientMembershipStatusAction,
   updateMembershipAction,
 } from "@/app/memberships/actions";
+import {
+  billingRailLabel,
+  billingRailShortLabel,
+  computeBillingMigrationStats,
+  resolveMemberBillingStanding,
+  type MemberBillingLike,
+  type RecurringBillingRail,
+} from "@/lib/memberships/billingModel";
 
 // ── shapes ────────────────────────────────────────────────────────────────────
 
@@ -154,28 +160,13 @@ function isLiveStatus(status: string): boolean {
 
 const BILLING_FILTERS = [
   { key: "all", label: "All billing" },
-  { key: "needs_card", label: "Needs card" },
+  { key: "needs_setup", label: "Needs setup" },
+  { key: "on_gocardless", label: "Direct Debit" },
   { key: "on_stripe", label: "On Stripe" },
+  { key: "past_due", label: "Past due" },
 ] as const;
 
 type BillingFilter = (typeof BILLING_FILTERS)[number]["key"];
-
-function isOnActiveStripe(r: {
-  stripeSubscriptionId: string | null;
-  stripeStatus: string | null;
-}): boolean {
-  return Boolean(
-    r.stripeSubscriptionId &&
-      (r.stripeStatus === "active" || r.stripeStatus === "trialing"),
-  );
-}
-
-function isNeedsCard(r: {
-  status: string;
-  stripeSubscriptionId: string | null;
-}): boolean {
-  return (r.status === "active" || r.status === "frozen") && !r.stripeSubscriptionId;
-}
 
 const VISIBILITY_OPTIONS: { value: ProductVisibility; label: string; hint: string }[] = [
   { value: "public", label: "Public", hint: "Visible on your public booking page and storefront." },
@@ -193,16 +184,20 @@ export function MembershipsView({
   purchased,
   clients,
   today,
+  activeBillingRail = null,
   stripeConnected = false,
   gocardlessConnected = false,
+  canChooseRail = false,
   isAdmin = false,
 }: {
   catalog: CatalogItem[];
   purchased: PurchasedItem[];
   clients: ClientLite[];
   today: string;
+  activeBillingRail?: RecurringBillingRail | null;
   stripeConnected?: boolean;
   gocardlessConnected?: boolean;
+  canChooseRail?: boolean;
   isAdmin?: boolean;
 }) {
   const router = useRouter();
@@ -230,22 +225,21 @@ export function MembershipsView({
       else toast.error("Could not load membership details.");
     });
 
-  const migrationStats = useMemo(() => {
-    const live = purchased.filter((r) => r.status === "active" || r.status === "frozen");
-    const onStripe = live.filter(isOnActiveStripe).length;
-    const needsCardRows = live.filter(isNeedsCard);
-    const pastDue = live.filter((r) => r.stripeStatus === "past_due").length;
-    const eligibleEmailIds = needsCardRows
-      .filter((r) => Boolean(r.clientEmail && r.clientEmail.trim()))
-      .map((r) => r.id);
-    return {
-      totalLive: live.length,
-      onStripe,
-      needsCard: needsCardRows.length,
-      pastDue,
-      eligibleEmailIds,
-    };
-  }, [purchased]);
+  const migrationStats = useMemo(
+    () => computeBillingMigrationStats(purchased, activeBillingRail),
+    [purchased, activeBillingRail],
+  );
+
+  const visibleBillingFilters = useMemo(
+    () =>
+      BILLING_FILTERS.filter((f) => {
+        if (f.key === "on_gocardless") return gocardlessConnected || migrationStats.onGoCardless > 0;
+        if (f.key === "on_stripe") return stripeConnected || migrationStats.onStripe > 0;
+        if (f.key === "past_due") return migrationStats.pastDue > 0;
+        return true;
+      }),
+    [gocardlessConnected, stripeConnected, migrationStats.onGoCardless, migrationStats.onStripe, migrationStats.pastDue],
+  );
 
   const planOptions = useMemo(() => {
     const byName = new Map<string, { key: string; label: string; live: number; total: number }>();
@@ -289,8 +283,12 @@ export function MembershipsView({
         return r.status === status;
       })
       .filter((r) => {
-        if (billingFilter === "needs_card") return isNeedsCard(r);
-        if (billingFilter === "on_stripe") return isOnActiveStripe(r);
+        if (billingFilter === "all") return true;
+        const bs = resolveMemberBillingStanding(r);
+        if (billingFilter === "needs_setup") return bs.needsSetup;
+        if (billingFilter === "on_gocardless") return bs.onGoCardless;
+        if (billingFilter === "on_stripe") return bs.onStripe;
+        if (billingFilter === "past_due") return bs.isPastDue;
         return true;
       })
       .filter((r) =>
@@ -315,7 +313,7 @@ export function MembershipsView({
   const sendBulkEmails = () =>
     startBulk(async () => {
       const batch = migrationStats.eligibleEmailIds.slice(0, 100);
-      const res = await sendBulkMembershipSwitchEmailsAction(batch);
+      const res = await sendBulkBillingSetupEmailsAction(batch);
       setConfirmBulk(false);
       if (!res.ok) {
         toast.error(res.error);
@@ -324,7 +322,8 @@ export function MembershipsView({
       const parts = [`${res.sent} sent`];
       if (res.skipped > 0) parts.push(`${res.skipped} skipped`);
       if (res.failed > 0) parts.push(`${res.failed} failed`);
-      toast.success(`Card-setup emails: ${parts.join(", ")}.`);
+      const label = res.rail === "gocardless" ? "Direct Debit setup emails" : "Card-setup emails";
+      toast.success(`${label}: ${parts.join(", ")}.`);
       router.refresh();
     });
 
@@ -539,23 +538,23 @@ export function MembershipsView({
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.07em", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
-                  Billing migration
+                  Recurring billing{activeBillingRail ? ` · ${billingRailLabel(activeBillingRail)}` : ""}
                 </div>
                 <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>
-                  {migrationStats.onStripe} of {migrationStats.totalLive} active/frozen members on Adonis Stripe
+                  {migrationStats.onAutomaticBilling} of {migrationStats.totalLive} active/frozen members on automatic billing
                   <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>
                     {" · "}
-                    {migrationStats.needsCard} needing card setup
+                    {migrationStats.needsSetup} needing setup
                     {migrationStats.pastDue > 0 ? ` · ${migrationStats.pastDue} past due` : ""}
                   </span>
                 </div>
               </div>
-              {stripeConnected && isAdmin && migrationStats.eligibleEmailIds.length > 0 && (
+              {activeBillingRail && isAdmin && migrationStats.eligibleEmailIds.length > 0 && (
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   {confirmBulk ? (
                     <>
                       <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                        Email {Math.min(100, migrationStats.eligibleEmailIds.length)} eligible members?
+                        Email {Math.min(100, migrationStats.eligibleEmailIds.length)} eligible members ({billingRailShortLabel(activeBillingRail)})?
                       </span>
                       <Button size="sm" variant="ghost" disabled={bulkPending} onClick={() => setConfirmBulk(false)}>
                         Cancel
@@ -568,7 +567,9 @@ export function MembershipsView({
                   ) : (
                     <Button size="sm" variant="outline" onClick={() => setConfirmBulk(true)}>
                       <Mail size={13} />
-                      Email card-setup links ({Math.min(100, migrationStats.eligibleEmailIds.length)})
+                      {activeBillingRail === "gocardless"
+                        ? `Email Direct Debit links (${Math.min(100, migrationStats.eligibleEmailIds.length)})`
+                        : `Email card-setup links (${Math.min(100, migrationStats.eligibleEmailIds.length)})`}
                     </Button>
                   )}
                 </div>
@@ -586,26 +587,38 @@ export function MembershipsView({
               <div
                 style={{
                   height: "100%",
-                  width: `${Math.round((migrationStats.onStripe / Math.max(1, migrationStats.totalLive)) * 100)}%`,
+                  width: `${Math.round((migrationStats.onAutomaticBilling / Math.max(1, migrationStats.totalLive)) * 100)}%`,
                   background: "var(--accent)",
                   transition: "width 0.25s ease",
                 }}
               />
             </div>
 
-            {!stripeConnected && (
+            {!activeBillingRail ? (
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", paddingTop: 2 }}>
                 <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
-                  Connect Stripe in Settings &gt; Integrations &gt; Stripe to send card-setup links and collect recurring renewals.
+                  Connect GoCardless Direct Debit or Stripe in Settings &gt; Connections to send billing setup links and collect recurring renewals.
                 </span>
                 <Link
-                  href="/settings/integrations/stripe"
+                  href="/settings/connections"
                   style={{ fontSize: 12.5, fontWeight: 500, color: "var(--accent-ink)", textDecoration: "none" }}
                 >
-                  Open Stripe settings
+                  Open Connections
                 </Link>
               </div>
-            )}
+            ) : canChooseRail && isAdmin ? (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", paddingTop: 2 }}>
+                <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                  Recurring memberships use {billingRailLabel(activeBillingRail)}. Stripe handles one-off offers and gift vouchers.
+                </span>
+                <Link
+                  href="/settings/connections"
+                  style={{ fontSize: 12, fontWeight: 500, color: "var(--accent-ink)", textDecoration: "none" }}
+                >
+                  Change billing rail
+                </Link>
+              </div>
+            ) : null}
           </div>
         )}
 
@@ -637,7 +650,7 @@ export function MembershipsView({
           </div>
 
           <div style={{ ...tabBar, marginBottom: 0 }} role="tablist" aria-label="Filter memberships by billing state">
-            {BILLING_FILTERS.map((f) => {
+            {visibleBillingFilters.map((f) => {
               const activeBilling = billingFilter === f.key;
               return (
                 <button
@@ -709,8 +722,7 @@ export function MembershipsView({
       <PurchasedDetailSheet
         detail={detail}
         today={today}
-        stripeConnected={stripeConnected}
-        gocardlessConnected={gocardlessConnected}
+        activeBillingRail={activeBillingRail}
         onClose={() => setDetail(null)}
         onReload={(id) => {
           openDetail(id);
@@ -768,11 +780,7 @@ function PurchasedRow({
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <StatusBadge status={r.status} />
-        <BillingBadge
-          status={r.status}
-          stripeSubscriptionId={r.stripeSubscriptionId}
-          stripeStatus={r.stripeStatus}
-        />
+        <BillingBadge membership={r} />
       </div>
       <div style={{ color: "var(--text-secondary)", fontSize: 12.5 }}>{fmtDate(r.startDate)}</div>
       <div style={{ color: "var(--text-secondary)", fontSize: 12.5 }}>{billingCell}</div>
@@ -796,23 +804,19 @@ function PurchasedRow({
 function PurchasedDetailSheet({
   detail,
   today,
-  stripeConnected,
-  gocardlessConnected,
+  activeBillingRail,
   onClose,
   onReload,
 }: {
   detail: PurchasedDetail | null;
   today: string;
-  stripeConnected: boolean;
-  gocardlessConnected: boolean;
+  activeBillingRail: RecurringBillingRail | null;
   onClose: () => void;
   onReload: (id: number) => void;
 }) {
   const [pending, start] = useTransition();
   const [linkPending, startLink] = useTransition();
   const [emailPending, startEmail] = useTransition();
-  const [ddLinkPending, startDdLink] = useTransition();
-  const [ddEmailPending, startDdEmail] = useTransition();
   const [mode, setMode] = useState<"none" | "freeze" | "ending">("none");
   const [actionDate, setActionDate] = useState("");
   const [actionNotes, setActionNotes] = useState("");
@@ -856,61 +860,37 @@ function PurchasedDetailSheet({
     setMode("ending");
   };
 
-  const onActiveGoCardless = Boolean(d.gocardlessSubscriptionId && d.gocardlessStatus === "active");
-  const canSetupCard =
-    (d.status === "active" || d.status === "frozen") && !isOnActiveStripe(d) && !onActiveGoCardless;
-  const canSetupDirectDebit =
-    (d.status === "active" || d.status === "frozen") && !onActiveGoCardless && !isOnActiveStripe(d);
+  const billingStanding = resolveMemberBillingStanding(d);
+  const canSetupActiveRail = billingStanding.needsSetup;
 
-  const copyDirectDebitLink = () =>
-    startDdLink(async () => {
-      const res = await createDirectDebitLinkAction(d.id);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      try {
-        await navigator.clipboard.writeText(res.url);
-        toast.success("Direct Debit setup link copied.");
-      } catch {
-        toast.info(res.url);
-      }
-    });
-
-  const emailDirectDebitLink = () =>
-    startDdEmail(async () => {
-      const res = await emailDirectDebitLinkAction(d.id);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      toast.success(`Direct Debit setup email sent to ${d.clientEmail}.`);
-      onReload(d.id);
-    });
-
-  const copyCardSetupLink = () =>
+  const copyBillingSetupLink = () =>
     startLink(async () => {
-      const res = await createMembershipSwitchLinkAction(d.id);
+      const res = await createBillingSetupLinkAction(d.id);
       if (!res.ok) {
         toast.error(res.error);
         return;
       }
+      const label = res.rail === "gocardless" ? "Direct Debit setup link copied." : "Card-setup link copied.";
       try {
         await navigator.clipboard.writeText(res.url);
-        toast.success("Card-setup link copied.");
+        toast.success(label);
       } catch {
         toast.info(res.url);
       }
     });
 
-  const emailCardSetupLink = () =>
+  const emailBillingSetupLink = () =>
     startEmail(async () => {
-      const res = await emailMembershipSwitchLinkAction(d.id);
+      const res = await emailBillingSetupLinkAction(d.id);
       if (!res.ok) {
         toast.error(res.error);
         return;
       }
-      toast.success(`Card-setup email sent to ${d.clientEmail}.`);
+      const label =
+        res.rail === "gocardless"
+          ? `Direct Debit setup email sent to ${d.clientEmail}.`
+          : `Card-setup email sent to ${d.clientEmail}.`;
+      toast.success(label);
       onReload(d.id);
     });
 
@@ -969,113 +949,97 @@ function PurchasedDetailSheet({
               <div style={{ textAlign: "right" }}>
                 <div style={detailLabel}>Payment type</div>
                 <div style={{ fontSize: 13, marginTop: 3, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                  {d.gocardlessSubscriptionId ? (
+                  {billingStanding.rail === "gocardless" ? (
                     <>
                       <Landmark size={13} /> GoCardless Direct Debit
-                      {d.gocardlessStatus === "active" ? (
-                        <Badge tone="green">Active</Badge>
-                      ) : d.gocardlessStatus === "past_due" ? (
-                        <Badge tone="amber">Past due</Badge>
-                      ) : (
-                        <Badge tone="neutral">{d.gocardlessStatus || "Pending"}</Badge>
-                      )}
+                      <BillingBadge membership={d} />
                     </>
-                  ) : d.stripeSubscriptionId ? (
+                  ) : billingStanding.rail === "stripe" ? (
                     <>
                       <CreditCard size={13} /> Stripe
-                      <BillingBadge
-                        status={d.status}
-                        stripeSubscriptionId={d.stripeSubscriptionId}
-                        stripeStatus={d.stripeStatus}
-                      />
+                      <BillingBadge membership={d} />
                     </>
                   ) : (
                     <>
-                      <Laptop size={13} /> Legacy / manual
-                      <BillingBadge
-                        status={d.status}
-                        stripeSubscriptionId={d.stripeSubscriptionId}
-                        stripeStatus={d.stripeStatus}
-                      />
+                      <Laptop size={13} /> Manual / not set up
+                      <BillingBadge membership={d} />
                     </>
                   )}
                 </div>
               </div>
             </div>
 
-            {canSetupCard && (
-              <div style={inlinePanel}>
-                <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
-                  Stripe recurring billing
+            {billingStanding.isPastDue && (
+              <div
+                style={{
+                  ...inlinePanel,
+                  borderColor: "rgba(239, 68, 68, 0.35)",
+                  background: "rgba(239, 68, 68, 0.06)",
+                }}
+              >
+                <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-primary)" }}>
+                  Payment past due ({billingStanding.rail ? billingRailLabel(billingStanding.rail) : "Billing"})
                 </div>
                 <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.45 }}>
-                  Send a secure Stripe card-setup link. No payment is taken today; the first renewal stays anchored to the member&apos;s next billing date.
+                  An automatic renewal failed on this subscription. Resolve or cancel the existing subscription before starting a new billing link so the member is not double-billed.
                 </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <Button size="sm" variant="outline" disabled={linkPending} onClick={copyCardSetupLink}>
-                    <Copy size={13} />
-                    {linkPending ? "Creating link..." : "Copy card-setup link"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    disabled={emailPending || !stripeConnected || !d.clientEmail}
-                    onClick={emailCardSetupLink}
-                  >
-                    <Mail size={13} />
-                    {emailPending ? "Sending..." : "Email card-setup link"}
-                  </Button>
-                </div>
-                {!stripeConnected ? (
-                  <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
-                    Connect Stripe in{" "}
-                    <Link href="/settings/integrations/stripe" style={{ color: "var(--accent-ink)" }}>
-                      Settings &gt; Integrations &gt; Stripe
-                    </Link>{" "}
-                    to email card-setup links.
-                  </div>
-                ) : !d.clientEmail ? (
-                  <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
-                    Add an email address on this client&apos;s profile to send them a card-setup email.
-                  </div>
-                ) : null}
               </div>
             )}
 
-            {canSetupDirectDebit && (
+            {canSetupActiveRail && activeBillingRail && (
               <div style={inlinePanel}>
                 <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
-                  GoCardless Direct Debit (SEPA / Bacs)
+                  {activeBillingRail === "gocardless"
+                    ? "GoCardless Direct Debit (SEPA / Bacs)"
+                    : "Stripe recurring billing"}
                 </div>
                 <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.45 }}>
-                  Send a secure GoCardless mandate link. No payment is taken today; the first Direct Debit collection stays anchored to the member&apos;s next billing date.
+                  {activeBillingRail === "gocardless"
+                    ? "Send a secure GoCardless mandate link. No payment is taken today; the first Direct Debit collection stays anchored to the member's next billing date."
+                    : "Send a secure Stripe card-setup link. No payment is taken today; the first renewal stays anchored to the member's next billing date."}
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <Button size="sm" variant="outline" disabled={ddLinkPending} onClick={copyDirectDebitLink}>
+                  <Button size="sm" variant="outline" disabled={linkPending} onClick={copyBillingSetupLink}>
                     <Copy size={13} />
-                    {ddLinkPending ? "Creating link..." : "Copy Direct Debit link"}
+                    {linkPending
+                      ? "Creating link..."
+                      : activeBillingRail === "gocardless"
+                        ? "Copy Direct Debit link"
+                        : "Copy card-setup link"}
                   </Button>
                   <Button
                     size="sm"
-                    disabled={ddEmailPending || !gocardlessConnected || !d.clientEmail}
-                    onClick={emailDirectDebitLink}
+                    disabled={emailPending || !d.clientEmail}
+                    onClick={emailBillingSetupLink}
                   >
                     <Mail size={13} />
-                    {ddEmailPending ? "Sending..." : "Email Direct Debit link"}
+                    {emailPending
+                      ? "Sending..."
+                      : activeBillingRail === "gocardless"
+                        ? "Email Direct Debit link"
+                        : "Email card-setup link"}
                   </Button>
                 </div>
-                {!gocardlessConnected ? (
+                {!d.clientEmail && (
                   <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
-                    Connect GoCardless in{" "}
-                    <Link href="/settings/integrations/gocardless" style={{ color: "var(--accent-ink)" }}>
-                      Settings &gt; Integrations &gt; GoCardless Direct Debit
-                    </Link>{" "}
-                    to email Direct Debit links.
+                    Add an email address on this client&apos;s profile to send them a billing setup email.
                   </div>
-                ) : !d.clientEmail ? (
-                  <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
-                    Add an email address on this client&apos;s profile to send them a Direct Debit email.
-                  </div>
-                ) : null}
+                )}
+              </div>
+            )}
+
+            {canSetupActiveRail && !activeBillingRail && (
+              <div style={inlinePanel}>
+                <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
+                  Automatic billing not connected
+                </div>
+                <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.45 }}>
+                  Connect GoCardless Direct Debit or Stripe in{" "}
+                  <Link href="/settings/connections" style={{ color: "var(--accent-ink)" }}>
+                    Settings &gt; Connections
+                  </Link>{" "}
+                  to generate or email setup links.
+                </div>
               </div>
             )}
 
@@ -2112,26 +2076,27 @@ function StatusBadge({ status }: { status: string }) {
   return <Badge tone={m.tone}>{m.label}</Badge>;
 }
 
-function BillingBadge({
-  status,
-  stripeSubscriptionId,
-  stripeStatus,
-}: {
-  status: string;
-  stripeSubscriptionId: string | null;
-  stripeStatus: string | null;
-}) {
-  if (stripeStatus === "past_due") {
-    return <Badge tone="red">Past due</Badge>;
+function BillingBadge({ membership }: { membership: MemberBillingLike }) {
+  const standing = resolveMemberBillingStanding(membership);
+  if (standing.state === "past_due") {
+    return (
+      <Badge tone="red">
+        {standing.rail === "gocardless" ? "Direct Debit past due" : "Past due"}
+      </Badge>
+    );
   }
-  if (stripeSubscriptionId && (stripeStatus === "active" || stripeStatus === "trialing")) {
-    return <Badge tone="green">On Stripe</Badge>;
+  if (standing.state === "active") {
+    return (
+      <Badge tone="green">
+        {standing.rail === "gocardless" ? "Direct Debit" : "On Stripe"}
+      </Badge>
+    );
   }
-  if (stripeStatus === "pending_setup") {
+  if (standing.state === "pending_setup") {
     return <Badge tone="amber">Setup pending</Badge>;
   }
-  if (!stripeSubscriptionId && (status === "active" || status === "frozen")) {
-    return <Badge tone="neutral">Legacy billing</Badge>;
+  if (standing.state === "needs_setup") {
+    return <Badge tone="neutral">Needs setup</Badge>;
   }
   return null;
 }

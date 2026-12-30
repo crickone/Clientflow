@@ -8,8 +8,7 @@ import {
   listMemberships,
   listPurchased,
 } from "@/lib/memberships";
-import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
-import { canCollectDirectDebit, getGoCardlessConnection } from "@/lib/gocardless/connection";
+import { getTenantBillingRailState } from "@/lib/memberships/billingRail";
 import { todayIso } from "@/lib/timetable";
 import { MembershipsView } from "@/components/memberships/MembershipsView";
 
@@ -18,8 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function MembershipsPage() {
   const me = await requireUser();
   const tenant = resolveCurrentTenant();
-  const stripeConnected = tenant ? canTakePayments(getStripeConnection(tenant.id)) : false;
-  const gocardlessConnected = tenant ? canCollectDirectDebit(getGoCardlessConnection(tenant.id)) : false;
+  const railState = tenant ? getTenantBillingRailState(tenant.id) : null;
 
   const catalog = listMemberships();
   const purchased = listPurchased({});
@@ -44,8 +42,10 @@ export default async function MembershipsPage() {
           purchased={purchased}
           clients={clients}
           today={todayIso()}
-          stripeConnected={stripeConnected}
-          gocardlessConnected={gocardlessConnected}
+          activeBillingRail={railState?.activeRail ?? null}
+          stripeConnected={railState?.stripeConnected ?? false}
+          gocardlessConnected={railState?.gocardlessConnected ?? false}
+          canChooseRail={railState?.canChooseRail ?? false}
           isAdmin={me.role === "admin"}
         />
       </div>

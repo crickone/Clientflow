@@ -209,7 +209,7 @@ const s = h.makeScratchTenant("gocardless-memberships-test");
       assert.equal(pays[0]!.amountEur, 149);
     });
 
-    // 8. Webhook: payments.failed marks Direct Debit past_due
+    // 8. Webhook: payments.failed marks Direct Debit past_due (keeps membership active, blocks duplicate setup)
     const wFail = await processGoCardlessWebhookEvent(
       s.tid,
       {
@@ -224,10 +224,20 @@ const s = h.makeScratchTenant("gocardless-memberships-test");
     assert.equal(wFail.status, "processed");
     runWithTenant(s.tid, () => {
       const row = db.select().from(schema.clientMemberships).all().find((r) => r.id === cmId)!;
+      assert.equal(row.status, "active", "single failed payment keeps membership active while past_due");
       assert.equal(row.gocardlessStatus, "past_due");
     });
 
-    // 9. Webhook: mandates.cancelled marks Direct Debit cancelled
+    const pastDueBlocked = await startDirectDebitSetupFlow(
+      s.tid,
+      cmId,
+      { redirectUri: "https://app.example.ie/dd/tok?done=1", exitUri: "https://app.example.ie/dd/tok?cancelled=1" },
+      { adapter: fakeAdapter },
+    );
+    assert.equal(pastDueBlocked.ok, false, "past_due membership blocked from opening a second subscription");
+    if (!pastDueBlocked.ok) assert.equal(pastDueBlocked.code, "past_due");
+
+    // 9. Webhook: mandates.cancelled transitions membership status to cancelled (matching Stripe)
     const wCancel = await processGoCardlessWebhookEvent(
       s.tid,
       {
@@ -242,6 +252,8 @@ const s = h.makeScratchTenant("gocardless-memberships-test");
     runWithTenant(s.tid, () => {
       const row = db.select().from(schema.clientMemberships).all().find((r) => r.id === cmId)!;
       assert.equal(row.gocardlessStatus, "cancelled");
+      assert.equal(row.status, "cancelled", "cancelled Direct Debit mandate cancels membership (matches Stripe)");
+      assert.ok(row.endedAt instanceof Date, "endedAt stamped via canonical Member standing transition");
     });
 
     // 10. UK region tenant automatically gets GBP + Bacs scheme on GoCardless

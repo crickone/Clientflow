@@ -1,6 +1,8 @@
 import { PageHeader } from "@/components/layout/PageHeader";
+import { PaymentRoutingCard } from "@/components/settings/PaymentRoutingCard";
 import { StripeSettings } from "@/components/settings/StripeSettings";
 import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
+import { getTenantBillingRailState } from "@/lib/memberships/billingRail";
 import { oauthConfigured, stripeConfigured } from "@/lib/stripe/api";
 import { getStripeConnection } from "@/lib/stripe/connection";
 import { countOffersOnSale, listRecentOrders } from "@/lib/offers/store";
@@ -22,10 +24,12 @@ export default async function StripeSettingsPage(props: { searchParams: Promise<
   await requireAdminPage();
   const tenantId = getCurrentMembership()!.tenant.id;
   const conn = getStripeConnection(tenantId);
+  const railState = getTenantBillingRailState(tenantId);
   const error = searchParams.error ? ERRORS[searchParams.error] ?? `Stripe wasn't connected: ${searchParams.error.slice(0, 200)}` : null;
   return (
     <div className="app-page">
-      <PageHeader eyebrow="Integrations" title="Stripe" subtitle="Sell offers from your campaign pages and get paid into your own Stripe account." />
+      <PageHeader eyebrow="Integrations" title="Stripe" subtitle="Take instant card and Apple Pay payments for offers, gift vouchers, and optionally recurring memberships." />
+      <PaymentRoutingCard state={railState} />
       <StripeSettings
         configured={stripeConfigured()}
         canLinkExisting={oauthConfigured()}

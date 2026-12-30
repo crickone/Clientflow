@@ -1,8 +1,10 @@
 import { PageHeader } from "@/components/layout/PageHeader";
 import { GoCardlessSettings } from "@/components/settings/GoCardlessSettings";
+import { PaymentRoutingCard } from "@/components/settings/PaymentRoutingCard";
 import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
 import { gocardlessConfigured, gocardlessMode } from "@/lib/gocardless/api";
 import { getGoCardlessConnection } from "@/lib/gocardless/connection";
+import { getTenantBillingRailState } from "@/lib/memberships/billingRail";
 import { db } from "@/lib/db";
 import { clientMemberships } from "@/lib/db/schema";
 import { isNotNull } from "drizzle-orm";
@@ -25,6 +27,7 @@ export default async function GoCardlessSettingsPage(props: {
   await requireAdminPage();
   const tenantId = getCurrentMembership()!.tenant.id;
   const conn = getGoCardlessConnection(tenantId);
+  const railState = getTenantBillingRailState(tenantId);
   const error = searchParams.error
     ? ERRORS[searchParams.error] ?? `GoCardless could not connect: ${searchParams.error.slice(0, 200)}`
     : null;
@@ -45,6 +48,7 @@ export default async function GoCardlessSettingsPage(props: {
         title="GoCardless Direct Debit"
         subtitle="Collect recurring SEPA Core (EUR) and Bacs (GBP) Direct Debit memberships with zero card expiry churn."
       />
+      <PaymentRoutingCard state={railState} />
       <GoCardlessSettings
         configured={gocardlessConfigured()}
         platformEnv={gocardlessMode()}

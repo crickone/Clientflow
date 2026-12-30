@@ -12,12 +12,9 @@ import { businessContact } from "@/lib/agreements";
 import { formatRegionalMoney } from "@/lib/locale/region";
 import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { pendingRequest } from "@/lib/cancellations";
-import { canTakePayments, getStripeConnection } from "@/lib/stripe/connection";
-import { canCollectDirectDebit, getGoCardlessConnection } from "@/lib/gocardless/connection";
-import { signDirectDebitSetupToken } from "@/lib/gocardless/memberships";
-import { isActiveOnGoCardless } from "@/lib/gocardless/model";
-import { isActiveOnStripe, needsCardSetup } from "@/lib/memberships/standing";
-import { signMembershipSwitchToken } from "@/lib/stripe/memberships";
+import { resolveMemberBillingStanding } from "@/lib/memberships/billingModel";
+import { getTenantBillingRailState } from "@/lib/memberships/billingRail";
+import { signBillingSetupToken } from "@/lib/memberships/setupTokens";
 
 export const dynamic = "force-dynamic";
 
@@ -47,37 +44,36 @@ export default async function ClientMembershipPage() {
   const hasPackages = therapyBundles.length > 0 || creditPackages.length > 0;
   const statusMeta = m ? membershipStatusMeta(m.status) : null;
 
-  const stripeReady = canTakePayments(getStripeConnection(tenantId));
-  const gocardlessReady = canCollectDirectDebit(getGoCardlessConnection(tenantId));
+  const activeBillingRail = getTenantBillingRailState(tenantId).activeRail;
   const billingTarget =
     m && m.status === "ending" && m.upcomingMembership ? m.upcomingMembership : m;
   const billingTargetStatus = billingTarget === m ? m?.status : "active";
-  const onStripe = Boolean(billingTarget && isActiveOnStripe(billingTarget));
-  const onGoCardless = Boolean(billingTarget && isActiveOnGoCardless(billingTarget));
-  const isPastDue = billingTarget?.stripeStatus === "past_due";
-  const isGcPastDue = billingTarget?.gocardlessStatus === "past_due";
+  const billingStanding =
+    billingTarget && billingTargetStatus
+      ? resolveMemberBillingStanding({
+          status: billingTargetStatus,
+          stripeSubscriptionId: billingTarget.stripeSubscriptionId,
+          stripeStatus: billingTarget.stripeStatus,
+          gocardlessSubscriptionId: billingTarget.gocardlessSubscriptionId,
+          gocardlessStatus: billingTarget.gocardlessStatus,
+        })
+      : null;
+  const onStripe = Boolean(billingStanding?.onStripe);
+  const onGoCardless = Boolean(billingStanding?.onGoCardless);
+  const isPastDue = Boolean(billingStanding?.stripePastDue);
+  const isGcPastDue = Boolean(billingStanding?.gocardlessPastDue);
   const showCardSetup = Boolean(
-    stripeReady &&
-      !onGoCardless &&
-      billingTarget &&
-      billingTargetStatus &&
-      needsCardSetup({
-        status: billingTargetStatus,
-        stripeSubscriptionId: billingTarget.stripeSubscriptionId,
-        stripeStatus: billingTarget.stripeStatus,
-      }),
+    activeBillingRail === "stripe" && billingTarget && billingStanding?.needsSetup,
   );
   const showDirectDebitSetup = Boolean(
-    gocardlessReady &&
-      !onStripe &&
-      !onGoCardless &&
-      billingTarget &&
-      (billingTargetStatus === "active" || billingTargetStatus === "frozen"),
+    activeBillingRail === "gocardless" && billingTarget && billingStanding?.needsSetup,
   );
   const switchToken =
-    showCardSetup && billingTarget ? signMembershipSwitchToken(tenantId, billingTarget.id) : null;
+    showCardSetup && billingTarget ? signBillingSetupToken("stripe", tenantId, billingTarget.id) : null;
   const ddToken =
-    showDirectDebitSetup && billingTarget ? signDirectDebitSetupToken(tenantId, billingTarget.id) : null;
+    showDirectDebitSetup && billingTarget
+      ? signBillingSetupToken("gocardless", tenantId, billingTarget.id)
+      : null;
   const nextBillingFormatted =
     billingTarget?.nextBillingDate
       ? dayLabel(billingTarget.nextBillingDate, { day: "numeric", month: "long", year: "numeric" })
@@ -198,7 +194,7 @@ export default async function ClientMembershipPage() {
                 Direct Debit needs attention
               </div>
               <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-                Your latest automatic Direct Debit payment could not be collected. Please contact {businessContact().name} or set up a fresh mandate below.
+                Your latest automatic Direct Debit payment could not be collected. Please contact {businessContact().name} to resolve your Direct Debit and keep your plan active.
               </div>
             </Card>
           )}

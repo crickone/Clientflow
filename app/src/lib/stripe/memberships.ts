@@ -7,19 +7,33 @@ import { runWithTenant } from "@/lib/db/tenant";
 import {
   clientMemberships,
   clients,
-  membershipBillingEvents,
   membershipPlans,
 } from "@/lib/db/schema";
 import { getConnectFeeBps } from "@/lib/billing/settings";
 import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { membershipCycle, type Interval } from "@/lib/membershipsModel";
 import {
+  claimBillingEvent,
+  isBillingEventRecorded,
+} from "@/lib/memberships/billingEvents";
+import {
+  billingInviteRejectionMessage,
+  evaluateBillingInviteEligibility,
+  isActiveOnGoCardless,
+} from "@/lib/memberships/billingModel";
+import { getTenantBillingRailState } from "@/lib/memberships/billingRail";
+import {
+  BILLING_SETUP_TOKEN_TTL_MS,
+  billingSetupUrl,
+  readBillingSetupToken,
+  signBillingSetupToken,
+} from "@/lib/memberships/setupTokens";
+import {
   DEFAULT_BILLING_CYCLE,
-  isActiveOnStripe,
   transitionClientMembershipStatus,
 } from "@/lib/memberships/standing";
 import { recordMoney } from "@/lib/money/record";
-import { readTokenPayload, signTokenPayload } from "@/lib/signedToken";
+import { logActivity } from "@/lib/queries";
 import {
   createCheckoutSession,
   createCustomer,
@@ -41,7 +55,7 @@ import {
   unixSecToDublinIso,
 } from "./membershipsModel";
 
-export const MEMBERSHIP_SWITCH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const MEMBERSHIP_SWITCH_TTL_MS = BILLING_SETUP_TOKEN_TTL_MS;
 
 // ── injectable Stripe client adapter seam ─────────────────────────────────────
 
@@ -85,7 +99,7 @@ export const defaultStripeMembershipsAdapter: StripeMembershipsAdapter = {
   getSubscription,
 };
 
-// ── signed card-switch tokens ─────────────────────────────────────────────────
+// ── signed card-switch tokens (delegated to shared Member standing tokens) ────
 
 /** Mint an HMAC-signed token allowing a member to set up their card for one membership. */
 export function signMembershipSwitchToken(
@@ -93,12 +107,7 @@ export function signMembershipSwitchToken(
   clientMembershipId: number,
   nowMs = Date.now(),
 ): string | null {
-  return signTokenPayload({
-    k: "membership-switch",
-    t: tenantId,
-    m: clientMembershipId,
-    e: nowMs + MEMBERSHIP_SWITCH_TTL_MS,
-  });
+  return signBillingSetupToken("stripe", tenantId, clientMembershipId, nowMs);
 }
 
 /** Verify and parse a membership card-switch token, returning null on any failure or expiry. */
@@ -106,22 +115,7 @@ export function readMembershipSwitchToken(
   token: string,
   nowMs = Date.now(),
 ): { tenantId: number; clientMembershipId: number } | null {
-  const p = readTokenPayload(token);
-  if (!p || p.k !== "membership-switch") return null;
-  const t = Number(p.t);
-  const m = Number(p.m);
-  const e = Number(p.e);
-  if (
-    !Number.isInteger(t) ||
-    t <= 0 ||
-    !Number.isInteger(m) ||
-    m <= 0 ||
-    !Number.isFinite(e) ||
-    e < nowMs
-  ) {
-    return null;
-  }
-  return { tenantId: t, clientMembershipId: m };
+  return readBillingSetupToken("stripe", token, nowMs);
 }
 
 /** Build an absolute `/m/<token>` card-setup link for a member. */
@@ -130,18 +124,19 @@ export function membershipSwitchUrl(
   tenantId: number,
   clientMembershipId: number,
 ): string | null {
-  const token = signMembershipSwitchToken(tenantId, clientMembershipId);
-  if (!token) return null;
-  return `${baseUrl.replace(/\/+$/, "")}/m/${encodeURIComponent(token)}`;
+  return billingSetupUrl("stripe", baseUrl, tenantId, clientMembershipId);
 }
 
 // ── shared recurring subscription preparation ─────────────────────────────────
 
 export type SubscriptionSetupErrorCode =
   | "stripe_not_ready"
+  | "rail_not_active"
   | "not_found"
   | "inactive"
   | "already_migrated"
+  | "already_billed_on_other_rail"
+  | "past_due"
   | "invalid_price"
   | "stripe_error";
 
@@ -203,6 +198,15 @@ async function withPreparedSubscription<T>(
     };
   }
 
+  const railState = getTenantBillingRailState(tenantId);
+  if (railState.activeRail !== "stripe") {
+    return {
+      ok: false,
+      code: "rail_not_active",
+      error: "Recurring memberships for this business are billed via GoCardless Direct Debit.",
+    };
+  }
+
   return runWithTenant(tenantId, async () => {
     const row = db
       .select({
@@ -218,6 +222,8 @@ async function withPreparedSubscription<T>(
         stripeCustomerId: clientMemberships.stripeCustomerId,
         stripeSubscriptionId: clientMemberships.stripeSubscriptionId,
         stripeStatus: clientMemberships.stripeStatus,
+        gocardlessSubscriptionId: clientMemberships.gocardlessSubscriptionId,
+        gocardlessStatus: clientMemberships.gocardlessStatus,
         firstName: clients.firstName,
         lastName: clients.lastName,
         email: clients.email,
@@ -234,14 +240,29 @@ async function withPreparedSubscription<T>(
     if (!row) {
       return { ok: false, code: "not_found", error: "Membership not found." };
     }
-    if (row.status === "expired" || row.status === "cancelled") {
-      return { ok: false, code: "inactive", error: "This membership is no longer active." };
-    }
-    if (isActiveOnStripe(row)) {
+    const eligibility = evaluateBillingInviteEligibility(row, "stripe", { requireEmail: false });
+    if (!eligibility.eligible) {
+      if (eligibility.reason === "inactive_status") {
+        return { ok: false, code: "inactive", error: "This membership is no longer active." };
+      }
+      if (eligibility.reason === "already_active_same_rail") {
+        return {
+          ok: false,
+          code: "already_migrated",
+          error: "Automatic card renewals are already set up for this membership.",
+        };
+      }
+      if (eligibility.reason === "already_billed_on_other_rail") {
+        return {
+          ok: false,
+          code: "already_billed_on_other_rail",
+          error: billingInviteRejectionMessage(eligibility.reason, "stripe"),
+        };
+      }
       return {
         ok: false,
-        code: "already_migrated",
-        error: "Automatic card renewals are already set up for this membership.",
+        code: "past_due",
+        error: billingInviteRejectionMessage(eligibility.reason, "stripe"),
       };
     }
     if (!Number.isFinite(row.priceCents) || row.priceCents <= 0) {
@@ -488,43 +509,6 @@ export async function attachStripeSubscriptionForMigratedCustomer(
 
 // ── idempotent webhook handlers ───────────────────────────────────────────────
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-function eventAlreadyRecorded(eventId: string): boolean {
-  const row = db
-    .select({ id: membershipBillingEvents.id })
-    .from(membershipBillingEvents)
-    .where(eq(membershipBillingEvents.stripeEventId, eventId))
-    .get();
-  return Boolean(row);
-}
-
-function claimBillingEvent(
-  tx: Tx,
-  input: {
-    stripeEventId: string;
-    stripeInvoiceId?: string | null;
-    clientMembershipId: number | null;
-    eventType: string;
-    amountCents?: number;
-    status: string;
-  },
-): boolean {
-  const res = tx
-    .insert(membershipBillingEvents)
-    .values({
-      stripeEventId: input.stripeEventId,
-      stripeInvoiceId: input.stripeInvoiceId ?? null,
-      clientMembershipId: input.clientMembershipId,
-      eventType: input.eventType,
-      amountCents: input.amountCents ?? 0,
-      status: input.status,
-    })
-    .onConflictDoNothing({ target: membershipBillingEvents.stripeEventId })
-    .run();
-  return res.changes === 1;
-}
-
 export type WebhookOutcome =
   | { status: "processed"; clientMembershipId: number; recordedPayment?: boolean }
   | { status: "duplicate" }
@@ -550,7 +534,33 @@ export async function handleMembershipCheckoutCompleted(
       .where(eq(clientMemberships.id, clientMembershipId))
       .get();
     if (!cm) return { status: "ignored" };
-    if (eventAlreadyRecorded(eventId)) return { status: "duplicate" };
+    if (isBillingEventRecorded("stripe", eventId)) return { status: "duplicate" };
+
+    // Guard against cross-rail race: do not double-activate a membership
+    // that already became active on GoCardless Direct Debit.
+    if (isActiveOnGoCardless(cm)) {
+      const claimedConflict = db.transaction((tx) =>
+        claimBillingEvent(tx, {
+          rail: "stripe",
+          eventId,
+          clientMembershipId: cm.id,
+          eventType: "checkout.session.completed",
+          amountCents: session.amount_total ?? 0,
+          status: "conflict_other_rail",
+        }),
+      );
+      if (!claimedConflict) return { status: "duplicate" };
+      try {
+        await logActivity(
+          "membership.billing_rail_conflict",
+          `Blocked Stripe checkout activation for ${cm.membershipName} because GoCardless Direct Debit is already active`,
+          { clientId: cm.clientId, clientMembershipId: cm.id, stripeSubscriptionId: session.subscription ?? null },
+        );
+      } catch {
+        // Non-fatal logging.
+      }
+      return { status: "ignored" };
+    }
 
     const subId = typeof session.subscription === "string" && session.subscription ? session.subscription : null;
     const custId = typeof session.customer === "string" && session.customer ? session.customer : null;
@@ -568,7 +578,8 @@ export async function handleMembershipCheckoutCompleted(
     const claimed = db.transaction((tx) => {
       if (
         !claimBillingEvent(tx, {
-          stripeEventId: eventId,
+          rail: "stripe",
+          eventId,
           clientMembershipId: cm.id,
           eventType: "checkout.session.completed",
           amountCents: session.amount_total ?? 0,
@@ -625,7 +636,7 @@ export async function handleMembershipInvoicePaid(
       .where(eq(clientMemberships.stripeSubscriptionId, subId))
       .get();
     if (!cm) return { status: "ignored" };
-    if (eventAlreadyRecorded(eventId)) return { status: "duplicate" };
+    if (isBillingEventRecorded("stripe", eventId)) return { status: "duplicate" };
 
     let nextBillingIso = invoiceLinePeriodEndIso(invoice);
     if (!nextBillingIso) {
@@ -643,8 +654,9 @@ export async function handleMembershipInvoicePaid(
     const claimed = db.transaction((tx) => {
       if (
         !claimBillingEvent(tx, {
-          stripeEventId: eventId,
-          stripeInvoiceId: invoice.id,
+          rail: "stripe",
+          eventId,
+          externalRefId: invoice.id,
           clientMembershipId: cm.id,
           eventType: "invoice.paid",
           amountCents: amountPaid,
@@ -705,8 +717,9 @@ export async function handleMembershipInvoiceFailed(
     const claimed = db.transaction((tx) => {
       if (
         !claimBillingEvent(tx, {
-          stripeEventId: eventId,
-          stripeInvoiceId: invoice.id,
+          rail: "stripe",
+          eventId,
+          externalRefId: invoice.id,
           clientMembershipId: cm.id,
           eventType: "invoice.payment_failed",
           amountCents: amountDue,
@@ -746,7 +759,8 @@ export async function handleMembershipSubscriptionUpdated(
     const claimed = db.transaction((tx) => {
       if (
         !claimBillingEvent(tx, {
-          stripeEventId: eventId,
+          rail: "stripe",
+          eventId,
           clientMembershipId: cm.id,
           eventType: "customer.subscription.updated",
           amountCents: 0,
@@ -821,7 +835,8 @@ export async function handleMembershipSubscriptionDeleted(
     const claimed = db.transaction((tx) => {
       if (
         !claimBillingEvent(tx, {
-          stripeEventId: eventId,
+          rail: "stripe",
+          eventId,
           clientMembershipId: cm.id,
           eventType: "customer.subscription.deleted",
           amountCents: 0,

@@ -7,18 +7,29 @@ import { runWithTenant } from "@/lib/db/tenant";
 import {
   clientMemberships,
   clients,
-  membershipBillingEvents,
   membershipPlans,
 } from "@/lib/db/schema";
 import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { addInterval, membershipCycle } from "@/lib/membershipsModel";
+import { claimBillingEvent } from "@/lib/memberships/billingEvents";
+import {
+  billingInviteRejectionMessage,
+  evaluateBillingInviteEligibility,
+  resolveMemberBillingStanding,
+} from "@/lib/memberships/billingModel";
+import { getTenantBillingRailState } from "@/lib/memberships/billingRail";
+import {
+  BILLING_SETUP_TOKEN_TTL_MS,
+  billingSetupUrl,
+  readBillingSetupToken,
+  signBillingSetupToken,
+} from "@/lib/memberships/setupTokens";
 import {
   DEFAULT_BILLING_CYCLE,
   transitionClientMembershipStatus,
 } from "@/lib/memberships/standing";
 import { recordMoney } from "@/lib/money/record";
 import { logActivity } from "@/lib/queries";
-import { readTokenPayload, signTokenPayload } from "@/lib/signedToken";
 import { todayIso } from "@/lib/timetable";
 import {
   createBillingRequest,
@@ -54,7 +65,7 @@ function resolveTenantCurrency(tenantId: number, explicit?: string): string {
   }
 }
 
-export const DIRECT_DEBIT_SETUP_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const DIRECT_DEBIT_SETUP_TTL_MS = BILLING_SETUP_TOKEN_TTL_MS;
 
 /** Narrow injectable adapter so GoCardless membership workflows are unit-testable offline. */
 export interface GoCardlessMembershipsAdapter {
@@ -73,41 +84,21 @@ export const defaultGoCardlessAdapter: GoCardlessMembershipsAdapter = {
   getGoCardlessPayment,
 };
 
-// ── Signed `/dd/<token>` Direct Debit setup tokens ───────────────────────────
+// ── Signed `/dd/<token>` Direct Debit setup tokens (delegated to shared seam) ─
 
 export function signDirectDebitSetupToken(
   tenantId: number,
   clientMembershipId: number,
   nowMs = Date.now(),
 ): string | null {
-  return signTokenPayload({
-    k: "gc-dd-setup",
-    t: tenantId,
-    m: clientMembershipId,
-    e: nowMs + DIRECT_DEBIT_SETUP_TTL_MS,
-  });
+  return signBillingSetupToken("gocardless", tenantId, clientMembershipId, nowMs);
 }
 
 export function readDirectDebitSetupToken(
   token: string,
   nowMs = Date.now(),
 ): { tenantId: number; clientMembershipId: number } | null {
-  const p = readTokenPayload(token);
-  if (!p || p.k !== "gc-dd-setup") return null;
-  const t = Number(p.t);
-  const m = Number(p.m);
-  const e = Number(p.e);
-  if (
-    !Number.isInteger(t) ||
-    t <= 0 ||
-    !Number.isInteger(m) ||
-    m <= 0 ||
-    !Number.isFinite(e) ||
-    e < nowMs
-  ) {
-    return null;
-  }
-  return { tenantId: t, clientMembershipId: m };
+  return readBillingSetupToken("gocardless", token, nowMs);
 }
 
 export function directDebitSetupUrl(
@@ -115,9 +106,7 @@ export function directDebitSetupUrl(
   tenantId: number,
   clientMembershipId: number,
 ): string | null {
-  const token = signDirectDebitSetupToken(tenantId, clientMembershipId);
-  if (!token) return null;
-  return `${baseUrl.replace(/\/+$/, "")}/dd/${encodeURIComponent(token)}`;
+  return billingSetupUrl("gocardless", baseUrl, tenantId, clientMembershipId);
 }
 
 // ── Member Direct Debit Billing Request launch ────────────────────────────────
@@ -142,6 +131,15 @@ export async function startDirectDebitSetupFlow(
     };
   }
 
+  const railState = getTenantBillingRailState(tenantId);
+  if (railState.activeRail !== "gocardless") {
+    return {
+      ok: false,
+      code: "rail_not_active",
+      error: "Recurring memberships for this business are billed via Stripe card.",
+    };
+  }
+
   const adapter = opts.adapter ?? defaultGoCardlessAdapter;
   const currency = resolveTenantCurrency(tenantId, opts.currency);
   const scheme = schemeForCurrency(currency);
@@ -154,6 +152,8 @@ export async function startDirectDebitSetupFlow(
         membershipName: clientMemberships.membershipName,
         priceCents: clientMemberships.priceCents,
         status: clientMemberships.status,
+        stripeSubscriptionId: clientMemberships.stripeSubscriptionId,
+        stripeStatus: clientMemberships.stripeStatus,
         gocardlessSubscriptionId: clientMemberships.gocardlessSubscriptionId,
         gocardlessStatus: clientMemberships.gocardlessStatus,
         firstName: clients.firstName,
@@ -168,18 +168,33 @@ export async function startDirectDebitSetupFlow(
     if (!row) {
       return { ok: false, code: "not_found", error: "Membership not found." };
     }
-    if (row.status !== "active" && row.status !== "frozen") {
+    const eligibility = evaluateBillingInviteEligibility(row, "gocardless", { requireEmail: false });
+    if (!eligibility.eligible) {
+      if (eligibility.reason === "inactive_status") {
+        return {
+          ok: false,
+          code: "inactive",
+          error: "This membership is no longer active.",
+        };
+      }
+      if (eligibility.reason === "already_active_same_rail") {
+        return {
+          ok: false,
+          code: "already_active",
+          error: "Direct Debit is already active on this membership.",
+        };
+      }
+      if (eligibility.reason === "already_billed_on_other_rail") {
+        return {
+          ok: false,
+          code: "already_billed_on_other_rail",
+          error: billingInviteRejectionMessage(eligibility.reason, "gocardless"),
+        };
+      }
       return {
         ok: false,
-        code: "inactive",
-        error: "This membership is no longer active.",
-      };
-    }
-    if (isActiveOnGoCardless(row)) {
-      return {
-        ok: false,
-        code: "already_active",
-        error: "Direct Debit is already active on this membership.",
+        code: "past_due",
+        error: billingInviteRejectionMessage(eligibility.reason, "gocardless"),
       };
     }
     if (!Number.isInteger(row.priceCents) || row.priceCents <= 0) {
@@ -283,6 +298,22 @@ export async function finalizeDirectDebitMandate(
       };
     }
 
+    // Prevent cross-rail or past-due race if Stripe became active or past_due
+    // while the member's bank mandate authorisation was in flight.
+    const standing = resolveMemberBillingStanding(cm);
+    if (standing.onStripe) {
+      return {
+        ok: false,
+        error: billingInviteRejectionMessage("already_billed_on_other_rail", "gocardless"),
+      };
+    }
+    if (standing.isPastDue) {
+      return {
+        ok: false,
+        error: billingInviteRejectionMessage("past_due", "gocardless"),
+      };
+    }
+
     const brId = opts.billingRequestId ?? cm.gocardlessBillingRequestId;
     if (!brId) {
       return { ok: false, error: "No pending Direct Debit authorisation found." };
@@ -379,32 +410,6 @@ export interface GoCardlessWebhookEvent {
   };
 }
 
-function claimGcEvent(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  input: {
-    eventId: string;
-    refId?: string | null;
-    clientMembershipId: number | null;
-    eventType: string;
-    amountCents?: number;
-    status: string;
-  },
-): boolean {
-  const res = tx
-    .insert(membershipBillingEvents)
-    .values({
-      stripeEventId: `gc:${input.eventId}`,
-      stripeInvoiceId: input.refId ?? null,
-      clientMembershipId: input.clientMembershipId,
-      eventType: input.eventType,
-      amountCents: input.amountCents ?? 0,
-      status: input.status,
-    })
-    .onConflictDoNothing({ target: membershipBillingEvents.stripeEventId })
-    .run();
-  return res.changes === 1;
-}
-
 export async function processGoCardlessWebhookEvent(
   tenantId: number,
   event: GoCardlessWebhookEvent,
@@ -472,9 +477,10 @@ export async function processGoCardlessWebhookEvent(
       // Dedupe on paymentId so confirmed + paid_out never double-record the same Direct Debit!
       const claimed = db.transaction((tx) => {
         if (
-          !claimGcEvent(tx, {
+          !claimBillingEvent(tx, {
+            rail: "gocardless",
             eventId: `payment:${payment.id}`,
-            refId: payment.id,
+            externalRefId: payment.id,
             clientMembershipId: cm.id,
             eventType,
             amountCents: payment.amount,
@@ -487,11 +493,8 @@ export async function processGoCardlessWebhookEvent(
         transitionClientMembershipStatus(cm.id, nextStatus, {
           db: tx,
           nextBillingDate,
+          gocardlessStatus: "active",
         });
-        tx.update(clientMemberships)
-          .set({ gocardlessStatus: "active" })
-          .where(eq(clientMemberships.id, cm.id))
-          .run();
         return true;
       });
       if (!claimed) return { status: "duplicate" };
@@ -543,9 +546,10 @@ export async function processGoCardlessWebhookEvent(
 
       const claimed = db.transaction((tx) => {
         if (
-          !claimGcEvent(tx, {
+          !claimBillingEvent(tx, {
+            rail: "gocardless",
             eventId: event.id,
-            refId: paymentId,
+            externalRefId: paymentId,
             clientMembershipId: cm.id,
             eventType,
             amountCents: fetched.ok ? fetched.data.amount : cm.priceCents,
@@ -554,10 +558,10 @@ export async function processGoCardlessWebhookEvent(
         ) {
           return false;
         }
-        tx.update(clientMemberships)
-          .set({ gocardlessStatus: "past_due" })
-          .where(eq(clientMemberships.id, cm.id))
-          .run();
+        transitionClientMembershipStatus(cm.id, cm.status, {
+          db: tx,
+          gocardlessStatus: "past_due",
+        });
         return true;
       });
       if (!claimed) return { status: "duplicate" };
@@ -596,9 +600,10 @@ export async function processGoCardlessWebhookEvent(
 
       const claimed = db.transaction((tx) => {
         if (
-          !claimGcEvent(tx, {
+          !claimBillingEvent(tx, {
+            rail: "gocardless",
             eventId: event.id,
-            refId: subId ?? mandateId,
+            externalRefId: subId ?? mandateId,
             clientMembershipId: cm.id,
             eventType,
             amountCents: 0,
@@ -607,10 +612,10 @@ export async function processGoCardlessWebhookEvent(
         ) {
           return false;
         }
-        tx.update(clientMemberships)
-          .set({ gocardlessStatus: event.action === "failed" ? "failed" : "cancelled" })
-          .where(eq(clientMemberships.id, cm.id))
-          .run();
+        transitionClientMembershipStatus(cm.id, "cancelled", {
+          db: tx,
+          gocardlessStatus: event.action === "failed" ? "failed" : "cancelled",
+        });
         return true;
       });
       if (!claimed) return { status: "duplicate" };

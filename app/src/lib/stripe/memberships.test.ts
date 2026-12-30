@@ -568,14 +568,16 @@ function createInMemoryStripeAdapter() {
         "past_due",
       );
 
-      // A past_due Stripe subscription is NOT active on Stripe, so switch checkout is permitted.
+      // A past_due Stripe subscription holds an open obligation, so switch checkout is
+      // blocked to prevent creating a duplicate second subscription during Stripe retries.
       const pastDueCheckout = await createMembershipSwitchCheckout(tid, cmAlice!.id, {
         successUrl: "https://www.inspire.ie/m/t?done=1",
         cancelUrl: "https://www.inspire.ie/m/t?cancelled=1",
         nowMs,
         stripe: fakeStripe.adapter,
       });
-      assert.equal(pastDueCheckout.ok, true, "past_due Stripe membership can open card-switch checkout");
+      assert.equal(pastDueCheckout.ok, false, "past_due Stripe membership blocks duplicate card-switch checkout");
+      if (!pastDueCheckout.ok) assert.equal(pastDueCheckout.code, "past_due");
 
       // cancel_at_period_end -> ending
       const endSec = Math.floor(Date.parse("2027-03-19T09:00:00Z") / 1000);

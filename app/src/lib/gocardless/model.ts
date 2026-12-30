@@ -86,12 +86,7 @@ export function computeGoCardlessStartDate(
   return nextBillingDate >= earliest ? nextBillingDate : null;
 }
 
-export interface GoCardlessStandingLike {
-  gocardlessSubscriptionId?: string | null;
-  gocardlessStatus?: string | null;
-}
-
-/** True when a membership has an active GoCardless Direct Debit subscription. */
-export function isActiveOnGoCardless(m: GoCardlessStandingLike): boolean {
-  return Boolean(m.gocardlessSubscriptionId && m.gocardlessStatus === "active");
-}
+export {
+  isActiveOnGoCardless,
+  type GoCardlessStandingLike,
+} from "@/lib/memberships/billingModel";

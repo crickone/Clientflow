@@ -4,7 +4,9 @@ import { ArrowRight, KeyRound, Sparkles } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ConnectionsGrid } from "@/components/onboarding/ConnectionsGrid";
+import { PaymentRoutingCard } from "@/components/settings/PaymentRoutingCard";
 import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
+import { getTenantBillingRailState } from "@/lib/memberships/billingRail";
 import { getIntegrationTiles } from "@/lib/onboarding/connections";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +17,7 @@ export default async function SettingsConnectionsPage() {
   const membership = getCurrentMembership();
   const tenantId = membership?.tenant.id ?? 0;
   const tiles = getIntegrationTiles(tenantId, "/settings/connections");
+  const railState = tenantId ? getTenantBillingRailState(tenantId) : null;
   const connectedCount = tiles.filter((t) => t.connected).length;
 
   return (
@@ -34,6 +37,8 @@ export default async function SettingsConnectionsPage() {
           </div>
         }
       />
+
+      {railState && <PaymentRoutingCard state={railState} />}
 
       <section className="ui-card" style={{ padding: "28px 24px" }}>
         <Suspense fallback={null}>
