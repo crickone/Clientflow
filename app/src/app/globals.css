@@ -11260,7 +11260,7 @@ table.dt, .ib-table, .cy-phase-table {
 }
 
 .macro-rail:hover,
-.macro-rail:focus-within,
+.macro-rail:has(:focus-visible),
 .macro-rail[data-pinned="true"] {
   width: 224px;
   background: color-mix(in srgb, var(--surface-1) 96%, var(--bg));
@@ -11269,7 +11269,7 @@ table.dt, .ib-table, .cy-phase-table {
 }
 
 :root[data-theme="light"] .macro-rail:hover,
-:root[data-theme="light"] .macro-rail:focus-within,
+:root[data-theme="light"] .macro-rail:has(:focus-visible),
 :root[data-theme="light"] .macro-rail[data-pinned="true"] {
   box-shadow: 12px 0 32px rgba(16, 24, 40, 0.12);
 }
@@ -11330,10 +11330,10 @@ table.dt, .ib-table, .cy-phase-table {
 }
 
 .macro-rail:hover .macro-rail-brand:hover,
-.macro-rail:focus-within .macro-rail-brand:hover,
+.macro-rail:has(:focus-visible) .macro-rail-brand:hover,
 .macro-rail[data-pinned="true"] .macro-rail-brand:hover,
 .macro-rail:hover .macro-rail-item:hover,
-.macro-rail:focus-within .macro-rail-item:hover,
+.macro-rail:has(:focus-visible) .macro-rail-item:hover,
 .macro-rail[data-pinned="true"] .macro-rail-item:hover {
   background: var(--surface-2);
   color: var(--text-primary);
@@ -11511,19 +11511,19 @@ table.dt, .ib-table, .cy-phase-table {
 }
 
 .macro-rail:hover .macro-rail-label,
-.macro-rail:focus-within .macro-rail-label,
+.macro-rail:has(:focus-visible) .macro-rail-label,
 .macro-rail[data-pinned="true"] .macro-rail-label,
 .macro-rail:hover .macro-rail-count,
-.macro-rail:focus-within .macro-rail-count,
+.macro-rail:has(:focus-visible) .macro-rail-count,
 .macro-rail[data-pinned="true"] .macro-rail-count,
 .macro-rail:hover .macro-rail-kbd,
-.macro-rail:focus-within .macro-rail-kbd,
+.macro-rail:has(:focus-visible) .macro-rail-kbd,
 .macro-rail[data-pinned="true"] .macro-rail-kbd,
 .macro-rail:hover .macro-rail-brand-chev,
-.macro-rail:focus-within .macro-rail-brand-chev,
+.macro-rail:has(:focus-visible) .macro-rail-brand-chev,
 .macro-rail[data-pinned="true"] .macro-rail-brand-chev,
 .macro-rail:hover .macro-rail-user-meta,
-.macro-rail:focus-within .macro-rail-user-meta,
+.macro-rail:has(:focus-visible) .macro-rail-user-meta,
 .macro-rail[data-pinned="true"] .macro-rail-user-meta {
   opacity: 1;
   transform: none;

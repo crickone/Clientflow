@@ -300,9 +300,16 @@ export function Sidebar({
   const [railAccountOpen, setRailAccountOpen] = useState(false);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const navRef = useRef<HTMLElement>(null);
+  const railRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     navRef.current?.querySelector(".nav-link--active")?.scrollIntoView({ block: "nearest" });
+    // Release click focus on rail links after route navigation so the rail folds
+    // back cleanly to 54px once the pointer moves away.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && railRef.current?.contains(active)) {
+      active.blur();
+    }
   }, [pathname]);
 
   const isAdmin = user.role === "admin";
@@ -489,7 +496,18 @@ export function Sidebar({
     <>
       {/* ── Desktop Macro-style slim hover rail (54px at rest, floats to 224px on hover) ── */}
       <div className="macro-rail-slot" aria-label="Primary navigation">
-        <nav className="macro-rail" data-pinned={railPinned ? "true" : undefined}>
+        <nav
+          ref={railRef}
+          className="macro-rail"
+          data-pinned={railPinned ? "true" : undefined}
+          onMouseLeave={() => {
+            if (railPinned) return;
+            const active = document.activeElement;
+            if (active instanceof HTMLElement && railRef.current?.contains(active)) {
+              active.blur();
+            }
+          }}
+        >
           {/* Top workspace switcher + quick Search (Cmd+K) */}
           <div className="macro-rail-top">
             {accounts.length >= 2 ? (
