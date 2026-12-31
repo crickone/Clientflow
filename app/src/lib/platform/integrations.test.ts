@@ -60,7 +60,18 @@ const requireLocal = createRequire(import.meta.url);
 
   const cleanup = () => {
     for (const t of [tid, emptyTid]) {
-      for (const table of ["gmail_connections", "imap_connections", "facebook_pages", "api_keys", "site_domains", "sending_domains"]) {
+      for (const table of [
+        "gmail_connections",
+        "imap_connections",
+        "google_business_connections",
+        "facebook_pages",
+        "stripe_connections",
+        "gocardless_connections",
+        "inbody_connections",
+        "api_keys",
+        "site_domains",
+        "sending_domains",
+      ]) {
         try {
           controlSqlite.prepare(`DELETE FROM ${table} WHERE tenant_id = ?`).run(t);
         } catch {
@@ -75,7 +86,19 @@ const requireLocal = createRequire(import.meta.url);
     // ── a tenant with nothing connected ──────────────────────────────────
     const empty = integrations.listTenantIntegrations(emptyTid);
     const emptyByKey = new Map(empty.connections.map((c) => [c.key, c]));
-    for (const key of ["gmail", "imap", "sending_domain", "facebook", "meta_posting"]) {
+    for (const key of [
+      "gmail",
+      "imap",
+      "sending_domain",
+      "google_business",
+      "facebook",
+      "meta_posting",
+      "stripe",
+      "gocardless",
+      "whatsapp",
+      "voice",
+      "inbody",
+    ]) {
       assert.equal(emptyByKey.get(key)?.state, "not_connected", `${key} reads as not connected`);
       assert.deepEqual(emptyByKey.get(key)?.actions, [], `${key} offers no actions when absent`);
     }

@@ -7,7 +7,7 @@ import { classSchedules } from "@/lib/db/schema";
 import { hasAppointments, hasTimetable, type SchedulingMode } from "@/lib/scheduling/mode";
 import type { RegionConfig } from "@/lib/locale/region";
 import { getTenantRegion } from "@/lib/locale/regionStore";
-import { getSchedulingMode, readKey, setKey } from "@/lib/settings";
+import { getSchedulingMode, readKey, readKeyForTenant, setKey } from "@/lib/settings";
 import { getBusinessName, getServicesList } from "@/lib/ai/businessContext";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { toE164 } from "@/lib/whatsapp/phone";
@@ -57,8 +57,7 @@ const DEFAULTS: VoiceAgentConfig = {
 
 const VALID_LANGS = new Set(["en-GB", "en-US", "en-AU"]);
 
-export function getVoiceAgentConfig(): VoiceAgentConfig {
-  const raw = readKey<Partial<VoiceAgentConfig>>(CONFIG_KEY, {});
+function normalizeVoiceAgentConfig(raw: Partial<VoiceAgentConfig>): VoiceAgentConfig {
   const merged = { ...DEFAULTS, ...raw };
   return {
     ...merged,
@@ -69,10 +68,25 @@ export function getVoiceAgentConfig(): VoiceAgentConfig {
   };
 }
 
+export function getVoiceAgentConfig(): VoiceAgentConfig {
+  return normalizeVoiceAgentConfig(readKey<Partial<VoiceAgentConfig>>(CONFIG_KEY, {}));
+}
+
+/** Explicit-tenant voice agent config (safe for console, onboarding, and background reads). */
+export function getVoiceAgentConfigForTenant(tenantId: number): VoiceAgentConfig {
+  return normalizeVoiceAgentConfig(readKeyForTenant<Partial<VoiceAgentConfig>>(tenantId, CONFIG_KEY, {}));
+}
+
 export function setVoiceAgentConfig(patch: Partial<VoiceAgentConfig>): VoiceAgentConfig {
   const next = { ...getVoiceAgentConfig(), ...patch };
   setKey(CONFIG_KEY, next);
   return next;
+}
+
+/** True once the named tenant has a valid E.164 Twilio phone number configured. */
+export function isVoiceProvisionedForTenant(tenantId: number): boolean {
+  const c = getVoiceAgentConfigForTenant(tenantId);
+  return Boolean(toE164(c.fromNumber));
 }
 
 /** True once this tenant has a valid E.164 Twilio phone number configured. */

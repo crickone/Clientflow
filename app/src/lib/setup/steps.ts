@@ -15,11 +15,7 @@ import {
 } from "@/lib/settings";
 import { isModuleOn, type FeatureFlags } from "@/lib/features";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
-import { isEmailConfiguredForTenant } from "@/lib/email";
-import { isWhatsAppConfiguredForTenant } from "@/lib/whatsapp/config";
-import { listFacebookPages } from "@/lib/facebook/pages";
-import { isGoogleProfileConnected } from "@/lib/google/business";
-import { getSendingDomain } from "@/lib/marketing/domains";
+import { getTenantIntegrationStanding } from "@/lib/integrations/standing";
 import { getVocab, type Vocab } from "@/lib/vocabulary";
 
 export type SetupGroup = "foundation" | "channels" | "data";
@@ -481,6 +477,7 @@ function detectForTenant(tenantId: number): {
     const flags = getFeatureFlagsForTenant(tenantId);
     const defs = setupStepsForBusiness(venueType, flags);
     const p = getBusinessProfileForTenant(tenantId);
+    const integrations = getTenantIntegrationStanding(tenantId);
 
     const detections: Record<string, boolean> = {
       business: p.businessName.trim().length > 0 && (p.phone.trim().length > 0 || p.location.trim().length > 0),
@@ -492,11 +489,11 @@ function detectForTenant(tenantId: number): {
       gaa_fixtures: gaaFixtureCount() > 0,
       gaa_team_sheet: gaaTeamSheetCount() > 0,
       training_plan: trainingPlanCount() > 0,
-      email: isEmailConfiguredForTenant(tenantId),
-      whatsapp: isWhatsAppConfiguredForTenant(tenantId),
-      facebook: listFacebookPages(tenantId).length > 0,
-      google: isGoogleProfileConnected(tenantId),
-      domain: getSendingDomain(tenantId)?.state === "verified",
+      email: integrations.customEmail.hasAnyEmail,
+      whatsapp: integrations.whatsapp.state === "connected",
+      facebook: integrations.facebook.state === "connected",
+      google: integrations.googleBusiness.hasListing,
+      domain: integrations.sendingDomain.verified,
       clients: clientCount() > 0,
       team: membershipCount(tenantId) > 1,
     };

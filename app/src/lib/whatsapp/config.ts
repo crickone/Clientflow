@@ -86,9 +86,27 @@ export function setWhatsAppConfig(config: Partial<WhatsAppConfig>): void {
   setKey("whatsapp_config", stored);
 }
 
+/** Safe non-secret WhatsApp standing view for an explicit tenant (never exposes token or webhook secret). */
+export interface WhatsAppStandingSummary {
+  configured: boolean;
+  provider: "whapi";
+  channel: string;
+  webhookHeaderMode: boolean;
+}
+
+export function getWhatsAppStandingForTenant(tenantId: number): WhatsAppStandingSummary {
+  const cfg = parseWhatsAppConfig(readKeyForTenant<StoredWhatsAppConfig>(tenantId, "whatsapp_config", {}));
+  return {
+    configured: cfg.token.trim().length > 0,
+    provider: cfg.provider,
+    channel: cfg.channel.trim(),
+    webhookHeaderMode: cfg.webhookHeaderMode,
+  };
+}
+
 /** True once a token is present for the named tenant — enough to attempt provider calls. */
 export function isWhatsAppConfiguredForTenant(tenantId: number): boolean {
-  return parseWhatsAppConfig(readKeyForTenant<StoredWhatsAppConfig>(tenantId, "whatsapp_config", {})).token.trim().length > 0;
+  return getWhatsAppStandingForTenant(tenantId).configured;
 }
 
 /** True once a token is present for the current tenant. */

@@ -1,30 +1,42 @@
 import "server-only";
 
-import { controlSqlite } from "@/lib/db/control";
-import { getGmailConnection, isDriveConnected, deleteGmailConnection } from "@/lib/gmail";
-import { getImapConnection, deleteImapConnection } from "@/lib/imapEmail";
-import { listFacebookPages, disconnectFacebookPage } from "@/lib/facebook/pages";
 import { listApiKeys, revokeApiKey } from "@/lib/apiKeys";
-import { getSendingDomain, refreshDomainStatus, disconnectDomain } from "@/lib/marketing/domains";
+import { controlSqlite } from "@/lib/db/control";
+import { disconnectFacebookPage } from "@/lib/facebook/pages";
+import { deleteGmailConnection, getGmailConnection } from "@/lib/gmail";
+import {
+  getGoCardlessConnection,
+  removeGoCardlessConnection,
+} from "@/lib/gocardless/connection";
+import {
+  deleteGoogleBusinessConnection,
+  getGoogleBusinessConnection,
+} from "@/lib/google/business";
+import { deleteImapConnection, getImapConnection } from "@/lib/imapEmail";
+import { disconnectInBody, isInBodyConnected } from "@/lib/inbody/connection";
+import {
+  getTenantIntegrationStanding,
+  type IntegrationState,
+} from "@/lib/integrations/standing";
+import {
+  disconnectDomain,
+  getSendingDomain,
+  refreshDomainStatus,
+} from "@/lib/marketing/domains";
 import { getMetaConnectionForTenant } from "@/lib/social/publisher";
+import { getStripeConnection, removeStripeConnection } from "@/lib/stripe/connection";
 
 /**
  * Every outside connection a business has, on one board.
  *
- * This is where support questions actually land -- a Gmail that stopped
- * syncing, a domain that will not verify, a Facebook page that dropped --
- * and until now none of it was visible without logging in as the client.
- *
- * ONE RULE runs through the whole file: a secret never leaves the server.
- * Not a refresh token, not a page access token, not an IMAP password, not
- * an API key body. What the console gets is presence, owner, state and
- * timestamps -- enough to answer "is it connected, since when, and by
- * whom", which is the question being asked. Every row here is assembled
- * field by field for that reason, rather than handing back a table row and
- * trusting the far end to drop things.
+ * Reads all 10 external integrations through `getTenantIntegrationStanding` so
+ * Platform Console, Settings, Onboarding, Setup, and Dashboard agree on every
+ * state. ONE RULE runs through the whole file: a secret never leaves the
+ * server (no OAuth tokens, IMAP passwords, Whapi tokens, InBody API keys or
+ * webhook secrets, or API key bodies).
  */
 
-export type ConnectionState = "connected" | "needs_attention" | "not_connected";
+export type ConnectionState = IntegrationState;
 
 export interface ConnectionRow {
   key: string;
@@ -64,80 +76,75 @@ export interface TenantIntegrations {
   siteDomains: SiteDomainView[];
 }
 
-/**
- * When a connection row was created. The `getGmailConnection` /
- * `getImapConnection` views deliberately expose no more than they must (no
- * tokens), and `created_at` is not among the fields they return -- so it is
- * read here rather than widening a deliberately narrow view.
- */
-function connectedAt(table: "gmail_connections" | "imap_connections", tenantId: number): number | null {
-  const row = controlSqlite
-    .prepare(`SELECT created_at FROM ${table} WHERE tenant_id = ?`)
-    .get(tenantId) as { created_at: number } | undefined;
-  return row?.created_at ?? null;
-}
-
 export function listTenantIntegrations(tenantId: number): TenantIntegrations {
+  const standing = getTenantIntegrationStanding(tenantId);
   const connections: ConnectionRow[] = [];
 
   // ── Google (Gmail, and Drive on the same grant) ──────────────────────
-  const gmail = getGmailConnection(tenantId);
   connections.push({
     key: "gmail",
     label: "Gmail",
-    state: gmail ? "connected" : "not_connected",
-    identity: gmail?.email ?? null,
-    detail: gmail ? (isDriveConnected(tenantId) ? "Drive access granted too" : "Mail only, no Drive access") : null,
-    connectedAt: gmail ? connectedAt("gmail_connections", tenantId) : null,
-    lastUsedAt: gmail?.lastSyncAt ?? null,
-    actions: gmail ? ["disconnect"] : [],
+    state: standing.gmail.state,
+    identity: standing.gmail.identity,
+    detail: standing.gmail.detail,
+    connectedAt: standing.gmail.connectedAt,
+    lastUsedAt: standing.gmail.lastUsedAt,
+    actions: standing.gmail.state !== "not_connected" ? ["disconnect"] : [],
   });
 
   // ── IMAP, the other way to bring mail in ─────────────────────────────
-  const imap = getImapConnection(tenantId);
   connections.push({
     key: "imap",
     label: "IMAP mailbox",
-    state: imap ? "connected" : "not_connected",
-    identity: imap?.email ?? null,
-    detail: imap ? `${imap.imapHost}:${imap.imapPort}` : null,
-    connectedAt: imap ? connectedAt("imap_connections", tenantId) : null,
-    lastUsedAt: imap?.lastSyncAt ?? null,
-    actions: imap ? ["disconnect"] : [],
+    state: standing.imap.state,
+    identity: standing.imap.identity,
+    detail: standing.imap.detail,
+    connectedAt: standing.imap.connectedAt,
+    lastUsedAt: standing.imap.lastUsedAt,
+    actions: standing.imap.state !== "not_connected" ? ["disconnect"] : [],
   });
 
   // ── Mailgun sending domain ───────────────────────────────────────────
-  const sending = getSendingDomain(tenantId);
   connections.push({
     key: "sending_domain",
     label: "Email sending domain",
-    state: sending ? (sending.state === "verified" ? "connected" : "needs_attention") : "not_connected",
-    identity: sending?.domain ?? null,
-    detail: sending
-      ? sending.state === "verified"
-        ? "DNS verified"
-        : `DNS ${sending.state} — ${sending.dnsRecords.length} record${sending.dnsRecords.length === 1 ? "" : "s"} to set`
-      : null,
-    connectedAt: sending?.createdAt ?? null,
-    lastUsedAt: sending?.verifiedAt ?? null,
-    actions: sending ? ["reverify", "disconnect"] : [],
+    state: standing.sendingDomain.state,
+    identity: standing.sendingDomain.identity,
+    detail: standing.sendingDomain.detail,
+    connectedAt: standing.sendingDomain.connectedAt,
+    lastUsedAt: standing.sendingDomain.lastUsedAt,
+    actions: standing.sendingDomain.state !== "not_connected" ? ["reverify", "disconnect"] : [],
+  });
+
+  // ── Google Business Profile (+ Search Console & Analytics) ───────────
+  connections.push({
+    key: "google_business",
+    label: "Google Business Profile",
+    state: standing.googleBusiness.state,
+    identity: standing.googleBusiness.identity,
+    detail: standing.googleBusiness.detail,
+    connectedAt: standing.googleBusiness.connectedAt,
+    lastUsedAt: standing.googleBusiness.lastUsedAt,
+    actions: standing.googleBusiness.state !== "not_connected" ? ["disconnect"] : [],
   });
 
   // ── Facebook pages (lead ads) ────────────────────────────────────────
-  const pages = listFacebookPages(tenantId);
-  for (const page of pages) {
+  for (const page of standing.facebook.pages) {
     connections.push({
       key: `facebook:${page.pageId}`,
       label: "Facebook page (lead ads)",
-      state: page.subscribedAt ? "connected" : "needs_attention",
+      state: page.state,
       identity: page.pageName ?? page.pageId,
-      detail: page.subscribedAt ? "Subscribed to lead notifications" : "Connected but not receiving leads",
+      detail:
+        page.state === "connected"
+          ? "Subscribed to lead notifications"
+          : "Connected but not receiving leads",
       connectedAt: page.createdAt,
       lastUsedAt: page.subscribedAt,
       actions: ["disconnect"],
     });
   }
-  if (pages.length === 0) {
+  if (standing.facebook.pages.length === 0) {
     connections.push({
       key: "facebook",
       label: "Facebook page (lead ads)",
@@ -151,20 +158,75 @@ export function listTenantIntegrations(tenantId: number): TenantIntegrations {
   }
 
   // ── Meta posting (the scheduler's publisher) ─────────────────────────
-  const meta = getMetaConnectionForTenant(tenantId);
   connections.push({
     key: "meta_posting",
     label: "Social posting",
-    state: meta ? "connected" : "not_connected",
-    identity: meta?.pageName ?? meta?.pageId ?? null,
-    detail: meta
-      ? meta.igUserId
-        ? "Facebook and Instagram"
-        : "Facebook only — no Instagram account linked"
-      : "Scheduled posts wait until this is connected (connect a Facebook Page)",
-    connectedAt: null,
-    lastUsedAt: null,
-    actions: meta ? ["disconnect"] : [],
+    state: standing.facebook.posting.state,
+    identity: standing.facebook.posting.identity,
+    detail: standing.facebook.posting.detail,
+    connectedAt: standing.facebook.posting.connectedAt,
+    lastUsedAt: standing.facebook.posting.lastUsedAt,
+    actions: standing.facebook.posting.state !== "not_connected" ? ["disconnect"] : [],
+  });
+
+  // ── Stripe Connect (card payments) ───────────────────────────────────
+  connections.push({
+    key: "stripe",
+    label: "Stripe",
+    state: standing.stripe.state,
+    identity: standing.stripe.identity,
+    detail: standing.stripe.detail,
+    connectedAt: standing.stripe.connectedAt,
+    lastUsedAt: standing.stripe.lastUsedAt,
+    actions: standing.stripe.state !== "not_connected" ? ["disconnect"] : [],
+  });
+
+  // ── GoCardless (Direct Debit recurring billing) ──────────────────────
+  connections.push({
+    key: "gocardless",
+    label: "GoCardless",
+    state: standing.gocardless.state,
+    identity: standing.gocardless.identity,
+    detail: standing.gocardless.detail,
+    connectedAt: standing.gocardless.connectedAt,
+    lastUsedAt: standing.gocardless.lastUsedAt,
+    actions: standing.gocardless.state !== "not_connected" ? ["disconnect"] : [],
+  });
+
+  // ── WhatsApp (tenant settings — read-only on console) ────────────────
+  connections.push({
+    key: "whatsapp",
+    label: "WhatsApp",
+    state: standing.whatsapp.state,
+    identity: standing.whatsapp.identity,
+    detail: standing.whatsapp.detail,
+    connectedAt: standing.whatsapp.connectedAt,
+    lastUsedAt: standing.whatsapp.lastUsedAt,
+    actions: [],
+  });
+
+  // ── Voice AI (tenant settings — read-only on console) ────────────────
+  connections.push({
+    key: "voice",
+    label: "Voice AI",
+    state: standing.voice.state,
+    identity: standing.voice.identity,
+    detail: standing.voice.detail,
+    connectedAt: standing.voice.connectedAt,
+    lastUsedAt: standing.voice.lastUsedAt,
+    actions: [],
+  });
+
+  // ── InBody (LookinBody Web body-composition scans) ───────────────────
+  connections.push({
+    key: "inbody",
+    label: "InBody",
+    state: standing.inbody.state,
+    identity: standing.inbody.identity,
+    detail: standing.inbody.detail,
+    connectedAt: standing.inbody.connectedAt,
+    lastUsedAt: standing.inbody.lastUsedAt,
+    actions: standing.inbody.state !== "not_connected" ? ["disconnect"] : [],
   });
 
   // ── API keys and site domains, listed separately: they are many ──────
@@ -193,9 +255,6 @@ export function listTenantIntegrations(tenantId: number): TenantIntegrations {
       id: d.id,
       host: d.host,
       siteId: d.site_id,
-      // Site names live in the TENANT's database, and this function is a
-      // control-plane read; the console links by id rather than opening a
-      // second connection per row just for a label.
       siteName: null,
       isPrimary: Boolean(d.is_primary),
       verifiedAt: d.verified_at,
@@ -206,11 +265,10 @@ export function listTenantIntegrations(tenantId: number): TenantIntegrations {
 export type IntegrationResult = { ok: true; note: string } | { ok: false; error: string };
 
 /**
- * Disconnect one integration. Deliberately narrow: the console can take a
- * connection AWAY, but never create one. Connecting means an OAuth consent
- * or a password, both of which belong to the client, and a console that
- * could mint them would be a console that could read a client's mail
- * without anyone agreeing to it.
+ * Disconnect one control-plane integration. Deliberately narrow: the console
+ * can take a connection away, never mint one, and tenant-settings connections
+ * (WhatsApp, Voice AI) remain read-only here so support never wipes live phone
+ * lines or webhook configs.
  */
 export async function disconnectIntegration(tenantId: number, key: string): Promise<IntegrationResult> {
   if (key === "gmail") {
@@ -228,6 +286,11 @@ export async function disconnectIntegration(tenantId: number, key: string): Prom
     disconnectDomain(tenantId);
     return { ok: true, note: "Sending domain removed. Campaign sends will fail until a new one is verified." };
   }
+  if (key === "google_business") {
+    if (!getGoogleBusinessConnection(tenantId)) return { ok: false, error: "Google Business Profile is not connected." };
+    deleteGoogleBusinessConnection(tenantId);
+    return { ok: true, note: "Google Business Profile disconnected." };
+  }
   if (key.startsWith("facebook:")) {
     const pageId = key.slice("facebook:".length);
     await disconnectFacebookPage(tenantId, pageId);
@@ -236,10 +299,23 @@ export async function disconnectIntegration(tenantId: number, key: string): Prom
   if (key === "meta_posting") {
     const meta = getMetaConnectionForTenant(tenantId);
     if (!meta) return { ok: false, error: "Social posting is not connected." };
-    // Posting rides on the Page connection, so stopping it means disconnecting
-    // that Page (which also stops its lead ads).
     await disconnectFacebookPage(tenantId, meta.pageId);
     return { ok: true, note: "Facebook page disconnected. Scheduled posts will wait rather than go out." };
+  }
+  if (key === "stripe") {
+    if (!getStripeConnection(tenantId)) return { ok: false, error: "Stripe is not connected." };
+    removeStripeConnection(tenantId);
+    return { ok: true, note: "Stripe disconnected. Online card checkouts will pause until reconnected." };
+  }
+  if (key === "gocardless") {
+    if (!getGoCardlessConnection(tenantId)) return { ok: false, error: "GoCardless is not connected." };
+    removeGoCardlessConnection(tenantId);
+    return { ok: true, note: "GoCardless disconnected. Direct Debit mandate setup will pause until reconnected." };
+  }
+  if (key === "inbody") {
+    if (!isInBodyConnected(tenantId)) return { ok: false, error: "InBody is not connected." };
+    disconnectInBody(tenantId);
+    return { ok: true, note: "InBody credentials cleared. Body scan sync will pause until reconnected." };
   }
   return { ok: false, error: "That connection cannot be disconnected from here." };
 }

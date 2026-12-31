@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import {
-  MapPin,
   CalendarClock,
   Ban,
   Building2,
@@ -13,18 +12,13 @@ import {
   UserCog,
   Image as ImageIcon,
   LayoutTemplate,
-  MessageCircle,
-  Mail,
   Bot,
   KeyRound,
-  Megaphone,
   PhoneOutgoing,
   Rocket,
   LayoutDashboard,
   CreditCard,
-  Landmark,
   Workflow,
-  Scale,
   Gauge,
   Bell,
   Clock,
@@ -43,28 +37,15 @@ import { getVocab } from "@/lib/vocabulary";
 
 export const dynamic = "force-dynamic";
 
-type Status = "connected" | "not-connected" | null;
-
 interface Item {
   href: string;
   icon: LucideIcon;
   title: string;
   desc: string;
-  status?: Status;
-}
-
-/** A status read must never take the Settings page down with it. */
-function safe(fn: () => boolean): Status {
-  try {
-    return fn() ? "connected" : "not-connected";
-  } catch {
-    return null;
-  }
 }
 
 function buildGroups(
   vocab: ReturnType<typeof getVocab>,
-  _tenantId: number,
 ): { title: string; desc: string; kind?: "connections"; items: Item[] }[] {
   return [
     {
@@ -118,7 +99,7 @@ function buildGroups(
     },
     {
       title: "Connections",
-      desc: "Connect your tools in one click. Green tiles are active for this workspace.",
+      desc: "Connect your tools in one click. Green tiles are active; amber tiles need a quick setup step.",
       kind: "connections" as const,
       items: [
         { href: "/settings/connections", icon: Sparkles, title: "All connections", desc: "Search and manage every integration in one view." },
@@ -154,7 +135,7 @@ export default async function SettingsIndex() {
   const tenantId = m?.tenant.id ?? 0;
   const isAdmin = m?.role === "admin";
   // Staff only have their own settings; the business's are for admins.
-  const groups = isAdmin ? [...buildGroups(getVocab(getVenueType()), tenantId), PERSONAL_GROUP] : [PERSONAL_GROUP];
+  const groups = isAdmin ? [...buildGroups(getVocab(getVenueType())), PERSONAL_GROUP] : [PERSONAL_GROUP];
   const connectionTiles = isAdmin ? getIntegrationTiles(tenantId, "/settings") : [];
   return (
     <div className="app-page">
@@ -210,10 +191,7 @@ export default async function SettingsIndex() {
                           <span className="set-title">{s.title}</span>
                           <span className="set-desc">{s.desc}</span>
                         </span>
-                        {/* Always rendered so the arrow stays in its column on rows without a status. */}
-                        <span className={s.status ? `set-status is-${s.status}` : "set-status-none"}>
-                          {s.status === "connected" ? "Connected" : s.status === "not-connected" ? "Not connected" : null}
-                        </span>
+                        <span className="set-status-none" />
                         <ChevronRight size={16} className="set-chev" aria-hidden />
                       </Link>
                     </li>

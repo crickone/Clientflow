@@ -1,18 +1,18 @@
 import "server-only";
 
-import { getGmailConnection } from "@/lib/gmail";
-import { googleConfigured } from "@/lib/google/oauth";
-import { getGoogleBusinessConnection } from "@/lib/google/business";
 import { facebookConfigured } from "@/lib/facebook/oauth";
-import { isMetaConnected } from "@/lib/social/publisher";
-import { getStripeConnection } from "@/lib/stripe/connection";
-import { oauthConfigured as stripeOAuthConfigured, stripeConfigured } from "@/lib/stripe/api";
 import { gocardlessConfigured } from "@/lib/gocardless/api";
-import { getGoCardlessConnection } from "@/lib/gocardless/connection";
-import { isWhatsAppConfigured } from "@/lib/whatsapp/config";
-import { getInBodyConnection, isInBodyConnected } from "@/lib/inbody/connection";
-import { isEmailConfiguredForTenant } from "@/lib/email";
-import { isVoiceProvisioned } from "@/lib/voice/config";
+import { googleConfigured } from "@/lib/google/oauth";
+import {
+  getTenantIntegrationStanding,
+  type IntegrationState,
+} from "@/lib/integrations/standing";
+import {
+  oauthConfigured as stripeOAuthConfigured,
+  stripeConfigured,
+} from "@/lib/stripe/api";
+
+export type { IntegrationState };
 
 export type IntegrationId =
   | "gmail"
@@ -43,10 +43,15 @@ export interface IntegrationTile {
   name: string;
   category: string;
   description: string;
+  /** Canonical 3-state standing from `Tenant integration standing`. */
+  state: IntegrationState;
+  /** Convenience boolean: true only when `state === "connected"` (fully usable). */
   connected: boolean;
   configured: boolean;
   accountLabel: string | null;
   badgeText: string | null;
+  /** Optional remediation/status detail shown in the action modal when `needs_attention` or `connected`. */
+  statusDetail: string | null;
   manageHref: string;
   connect: IntegrationConnectAction;
 }
@@ -65,20 +70,12 @@ function withReturn(path: string, returnTo: string): string {
 }
 
 /**
- * Snapshot of all external integrations for the active tenant, formatted for
- * both the full-screen `/onboarding` wizard and the Settings -> Connections grid.
+ * Snapshot of all external integrations for the explicit tenant, derived
+ * strictly from `getTenantIntegrationStanding(tenantId)` for the `/onboarding`
+ * wizard, Settings -> Connections grid, and How-to Guide.
  */
 export function getIntegrationTiles(tenantId: number, returnTo: string): IntegrationTile[] {
-  const gmail = safe(() => getGmailConnection(tenantId), null);
-  const gbp = safe(() => getGoogleBusinessConnection(tenantId), null);
-  const metaConnected = safe(() => facebookConfigured() && isMetaConnected(tenantId), false);
-  const stripe = safe(() => getStripeConnection(tenantId), null);
-  const gocardless = safe(() => getGoCardlessConnection(tenantId), null);
-  const whatsappConnected = safe(() => isWhatsAppConfigured(), false);
-  const inbodyConnected = safe(() => isInBodyConnected(tenantId), false);
-  const inbody = safe(() => getInBodyConnection(tenantId), null);
-  const customEmailConnected = safe(() => !gmail && isEmailConfiguredForTenant(tenantId), false);
-  const voiceConnected = safe(() => isVoiceProvisioned(), false);
+  const standing = getTenantIntegrationStanding(tenantId);
 
   const googleReady = safe(() => googleConfigured(), false);
   const metaReady = safe(() => facebookConfigured(), false);
@@ -92,10 +89,12 @@ export function getIntegrationTiles(tenantId: number, returnTo: string): Integra
       name: "Gmail",
       category: "Email",
       description: "Send and receive client emails directly from your business Gmail inbox.",
-      connected: Boolean(gmail),
+      state: standing.gmail.state,
+      connected: standing.gmail.state === "connected",
       configured: googleReady,
-      accountLabel: gmail?.email ?? null,
-      badgeText: null,
+      accountLabel: standing.gmail.identity,
+      badgeText: standing.gmail.badgeText,
+      statusDetail: standing.gmail.detail,
       manageHref: "/settings/email",
       connect: {
         kind: "oauth",
@@ -107,10 +106,12 @@ export function getIntegrationTiles(tenantId: number, returnTo: string): Integra
       name: "Google Business",
       category: "Reviews & Maps",
       description: "Sync Google Reviews, publish Business Profile updates, and track Search visibility.",
-      connected: Boolean(gbp),
+      state: standing.googleBusiness.state,
+      connected: standing.googleBusiness.state === "connected",
       configured: googleReady,
-      accountLabel: gbp?.email ?? null,
-      badgeText: null,
+      accountLabel: standing.googleBusiness.identity,
+      badgeText: standing.googleBusiness.badgeText,
+      statusDetail: standing.googleBusiness.detail,
       manageHref: "/settings/integrations/google",
       connect: {
         kind: "oauth",
@@ -122,10 +123,12 @@ export function getIntegrationTiles(tenantId: number, returnTo: string): Integra
       name: "Meta",
       category: "Social & Ads",
       description: "Connect Facebook and Instagram for posting, DMs, Lead Ads, and Ads reporting.",
-      connected: metaConnected,
+      state: standing.facebook.state,
+      connected: standing.facebook.state === "connected",
       configured: metaReady,
-      accountLabel: metaConnected ? "Pages & Instagram linked" : null,
-      badgeText: null,
+      accountLabel: standing.facebook.identity,
+      badgeText: standing.facebook.badgeText,
+      statusDetail: standing.facebook.detail,
       manageHref: "/settings/integrations/facebook",
       connect: {
         kind: "oauth",
@@ -137,10 +140,12 @@ export function getIntegrationTiles(tenantId: number, returnTo: string): Integra
       name: "Stripe",
       category: "Card Payments",
       description: "Take online card payments, recurring memberships, offers, and gift vouchers.",
-      connected: Boolean(stripe),
+      state: standing.stripe.state,
+      connected: standing.stripe.state === "connected",
       configured: stripeReady,
-      accountLabel: stripe?.displayName || stripe?.email || stripe?.accountId || null,
-      badgeText: stripe && !stripe.livemode ? "Test mode" : null,
+      accountLabel: standing.stripe.identity,
+      badgeText: standing.stripe.badgeText,
+      statusDetail: standing.stripe.detail,
       manageHref: "/settings/integrations/stripe",
       connect: stripeLinkReady
         ? {
@@ -162,10 +167,12 @@ export function getIntegrationTiles(tenantId: number, returnTo: string): Integra
       name: "GoCardless",
       category: "Direct Debit",
       description: "Collect recurring SEPA Core (EUR) and Bacs (GBP) bank mandates with zero card expiry churn.",
-      connected: Boolean(gocardless),
+      state: standing.gocardless.state,
+      connected: standing.gocardless.state === "connected",
       configured: gcReady,
-      accountLabel: gocardless?.creditorName || gocardless?.email || gocardless?.organisationId || null,
-      badgeText: gocardless?.environment === "sandbox" ? "Sandbox" : null,
+      accountLabel: standing.gocardless.identity,
+      badgeText: standing.gocardless.badgeText,
+      statusDetail: standing.gocardless.detail,
       manageHref: "/settings/integrations/gocardless",
       connect: {
         kind: "oauth_choice",
@@ -182,10 +189,12 @@ export function getIntegrationTiles(tenantId: number, returnTo: string): Integra
       name: "WhatsApp",
       category: "Messaging",
       description: "Message leads and members directly from your Adonis inbox and automated follow-ups.",
-      connected: whatsappConnected,
+      state: standing.whatsapp.state,
+      connected: standing.whatsapp.state === "connected",
       configured: true,
-      accountLabel: whatsappConnected ? "WhatsApp messaging active" : null,
-      badgeText: null,
+      accountLabel: standing.whatsapp.identity,
+      badgeText: standing.whatsapp.badgeText,
+      statusDetail: standing.whatsapp.detail,
       manageHref: "/settings/integrations/whatsapp",
       connect: {
         kind: "settings",
@@ -198,10 +207,12 @@ export function getIntegrationTiles(tenantId: number, returnTo: string): Integra
       name: "InBody",
       category: "Body Scans",
       description: "Sync body-composition scans straight to member profiles and the mobile app.",
-      connected: inbodyConnected,
+      state: standing.inbody.state,
+      connected: standing.inbody.state === "connected",
       configured: true,
-      accountLabel: inbody?.account ?? null,
-      badgeText: null,
+      accountLabel: standing.inbody.identity,
+      badgeText: standing.inbody.badgeText,
+      statusDetail: standing.inbody.detail,
       manageHref: "/settings/integrations/inbody",
       connect: {
         kind: "settings",
@@ -214,10 +225,12 @@ export function getIntegrationTiles(tenantId: number, returnTo: string): Integra
       name: "Custom Email",
       category: "SMTP / Domain",
       description: "Send automated emails and campaigns from your own verified custom domain.",
-      connected: customEmailConnected,
+      state: standing.customEmail.state,
+      connected: standing.customEmail.state === "connected",
       configured: true,
-      accountLabel: customEmailConnected ? "Custom sender active" : null,
-      badgeText: null,
+      accountLabel: standing.customEmail.identity,
+      badgeText: standing.customEmail.badgeText,
+      statusDetail: standing.customEmail.detail,
       manageHref: "/settings/email",
       connect: {
         kind: "settings",
@@ -230,10 +243,12 @@ export function getIntegrationTiles(tenantId: number, returnTo: string): Integra
       name: "Voice AI",
       category: "AI Phone",
       description: "24/7 AI receptionist and outbound speed-to-lead phone agent powered by Gemini Live.",
-      connected: voiceConnected,
+      state: standing.voice.state,
+      connected: standing.voice.state === "connected",
       configured: true,
-      accountLabel: voiceConnected ? "Voice phone line provisioned" : null,
-      badgeText: null,
+      accountLabel: standing.voice.identity,
+      badgeText: standing.voice.badgeText,
+      statusDetail: standing.voice.detail,
       manageHref: "/settings/voice",
       connect: {
         kind: "settings",

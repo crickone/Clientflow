@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, Check, ExternalLink, Plus, Search, X } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, ExternalLink, Plus, Search, X } from "lucide-react";
 import { toast } from "sonner";
 
 import type { IntegrationTile } from "@/lib/onboarding/connections";
@@ -79,7 +79,7 @@ export function ConnectionsGrid({
   }, [tiles, query]);
 
   function handleTileClick(tile: IntegrationTile) {
-    if (tile.connected) {
+    if (tile.state === "connected" || tile.state === "needs_attention") {
       setActiveTile(tile);
       return;
     }
@@ -125,8 +125,9 @@ export function ConnectionsGrid({
       ) : (
         <div className="cg-grid" role="list">
           {filtered.map((tile) => {
-            const isConnected = tile.connected;
-            const disabled = !isConnected && !tile.configured;
+            const isConnected = tile.state === "connected";
+            const needsAttention = tile.state === "needs_attention";
+            const disabled = !isConnected && !needsAttention && !tile.configured;
             return (
               <button
                 key={tile.id}
@@ -134,17 +135,23 @@ export function ConnectionsGrid({
                 role="listitem"
                 onClick={() => handleTileClick(tile)}
                 disabled={disabled}
-                className={`cg-tile${isConnected ? " is-connected" : ""}${disabled ? " is-disabled" : ""}`}
+                className={`cg-tile${isConnected ? " is-connected" : needsAttention ? " is-attention" : ""}${disabled ? " is-disabled" : ""}`}
                 title={
-                  isConnected && tile.accountLabel
-                    ? `${tile.name}: ${tile.accountLabel}`
+                  (isConnected || needsAttention) && (tile.statusDetail || tile.accountLabel)
+                    ? `${tile.name}: ${tile.statusDetail ?? tile.accountLabel}`
                     : tile.description
                 }
               >
                 <span className="cg-box">
                   <BrandLogo id={tile.id} size={34} />
                   <span className="cg-badge" aria-hidden>
-                    {isConnected ? <Check size={12} strokeWidth={3} /> : <Plus size={12} strokeWidth={2.5} />}
+                    {isConnected ? (
+                      <Check size={12} strokeWidth={3} />
+                    ) : needsAttention ? (
+                      <AlertCircle size={12} strokeWidth={2.75} />
+                    ) : (
+                      <Plus size={12} strokeWidth={2.5} />
+                    )}
                   </span>
                 </span>
                 <span className="cg-name">{tile.name}</span>
@@ -153,9 +160,11 @@ export function ConnectionsGrid({
                     ? tile.badgeText
                       ? `Connected · ${tile.badgeText}`
                       : "Connected"
-                    : disabled
-                      ? "Unavailable"
-                      : tile.category}
+                    : needsAttention
+                      ? tile.badgeText || "Needs setup"
+                      : disabled
+                        ? "Unavailable"
+                        : tile.category}
                 </span>
               </button>
             );
@@ -182,7 +191,15 @@ export function ConnectionsGrid({
             </button>
 
             <div className="cg-modal-head">
-              <span className={`cg-modal-icon${activeTile.connected ? " is-connected" : ""}`}>
+              <span
+                className={`cg-modal-icon${
+                  activeTile.state === "connected"
+                    ? " is-connected"
+                    : activeTile.state === "needs_attention"
+                      ? " is-attention"
+                      : ""
+                }`}
+              >
                 <BrandLogo id={activeTile.id} size={30} />
               </span>
               <div>
@@ -190,10 +207,14 @@ export function ConnectionsGrid({
                   {activeTile.name}
                 </h3>
                 <div className="cg-modal-cat">
-                  {activeTile.connected ? (
+                  {activeTile.state === "connected" ? (
                     <span className="cg-modal-connected">
                       <Check size={12} strokeWidth={3} /> Connected
                       {activeTile.badgeText ? ` (${activeTile.badgeText})` : ""}
+                    </span>
+                  ) : activeTile.state === "needs_attention" ? (
+                    <span className="cg-modal-attention">
+                      <AlertCircle size={12} strokeWidth={2.5} /> {activeTile.badgeText || "Needs setup"}
                     </span>
                   ) : (
                     activeTile.category
@@ -204,8 +225,11 @@ export function ConnectionsGrid({
 
             <p className="cg-modal-desc">{activeTile.description}</p>
 
-            {activeTile.connected ? (
+            {activeTile.state === "connected" || activeTile.state === "needs_attention" ? (
               <div className="cg-modal-actions">
+                {activeTile.state === "needs_attention" && activeTile.statusDetail && (
+                  <div className="cg-modal-note">{activeTile.statusDetail}</div>
+                )}
                 {activeTile.accountLabel && (
                   <div className="cg-modal-account">
                     <span className="cg-modal-account-label">Account</span>
@@ -217,7 +241,10 @@ export function ConnectionsGrid({
                   className="cg-modal-btn cg-modal-btn--primary"
                   onClick={() => setActiveTile(null)}
                 >
-                  Manage {activeTile.name} <ArrowRight size={15} />
+                  {activeTile.state === "needs_attention"
+                    ? `Finish ${activeTile.name} setup`
+                    : `Manage ${activeTile.name}`}{" "}
+                  <ArrowRight size={15} />
                 </Link>
               </div>
             ) : activeTile.connect.kind === "oauth_choice" ? (

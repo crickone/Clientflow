@@ -1,10 +1,8 @@
 import "server-only";
 
 import { getSiteAvailability } from "@/lib/campaigns/store";
-import { getSendingDomain } from "@/lib/marketing/domains";
+import { getTenantIntegrationStanding } from "@/lib/integrations/standing";
 import { listCompetitors } from "@/lib/research/store";
-import { hasSocialConnection } from "@/lib/social/metrics";
-import { getGoogleBusinessConnection, isAnalyticsConnected, isGoogleProfileConnected, isSearchConsoleConnected } from "@/lib/google/business";
 import type { Requirement } from "./types";
 
 export const REQUIREMENT_CTA: Record<Requirement | "googleListingPending", { title: string; body: string; href: string; action: string }> = {
@@ -73,22 +71,26 @@ async function safe(fn: () => boolean | Promise<boolean>): Promise<boolean> {
 }
 
 export async function checkRequirements(tenantId: number): Promise<Record<Requirement, boolean>> {
-  const [site, sendingDomain, competitors, social, google, searchConsole, analytics] = await Promise.all([
+  const standing = getTenantIntegrationStanding(tenantId);
+  const [site, competitors] = await Promise.all([
     safe(async () => (await getSiteAvailability()).siteCount > 0),
-    safe(() => getSendingDomain(tenantId)?.state === "verified"),
     safe(() => listCompetitors({ trackedOnly: true, excludeSelf: true }).length > 0),
-    safe(() => hasSocialConnection(tenantId)),
-    safe(() => isGoogleProfileConnected(tenantId)),
-    safe(() => isSearchConsoleConnected(tenantId)),
-    safe(() => isAnalyticsConnected(tenantId)),
   ]);
-  return { site, sendingDomain, competitors, social, google, searchConsole, analytics };
+  return {
+    site,
+    sendingDomain: standing.sendingDomain.verified,
+    competitors,
+    social: standing.facebook.hasPostingConnection,
+    google: standing.googleBusiness.hasListing,
+    searchConsole: standing.googleBusiness.hasSearchConsole,
+    analytics: standing.googleBusiness.hasAnalytics,
+  };
 }
 
 /** A Google account is connected for this business (whether or not a listing is chosen). */
 export function hasGoogleAccount(tenantId: number): boolean {
   try {
-    return getGoogleBusinessConnection(tenantId) !== null;
+    return getTenantIntegrationStanding(tenantId).googleBusiness.hasAccount;
   } catch {
     return false;
   }
