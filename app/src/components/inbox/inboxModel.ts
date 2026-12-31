@@ -1,7 +1,8 @@
 import { inUnreadView } from "@/lib/inbox/emailDisplay";
 import type { InboxChannel, InboxItem } from "@/lib/inbox/unified";
 
-export type InboxSubFilter = "all" | "needs" | "unread";
+export type InboxSubFilter = "focus" | "signal" | "receipts" | "noise";
+export type FocusSortMode = "date" | "score";
 
 export type MacroTimeGroup =
   | "Today"
@@ -35,7 +36,7 @@ function dublinParts(ms: number): { year: number; month: number; day: number } {
 }
 
 /**
- * Group inbox timestamps into Macro's exact chronological headings
+ * Group inbox timestamps into Macro's chronological headings
  * (Today, Yesterday, Last 7 days, Earlier this month, Last month, Earlier).
  */
 export function macroTimeGroup(ms: number, now = Date.now()): MacroTimeGroup {
@@ -59,10 +60,10 @@ export function macroTimeGroup(ms: number, now = Date.now()): MacroTimeGroup {
 }
 
 /**
- * True when an item belongs in the combined primary Inbox (incoming and two-way
- * conversations across Email, WhatsApp, Messenger, Instagram, and Google reviews).
- * Pure one-way outbound automated reminders and follow-up drips live cleanly in
- * Sent (and channel / All messages views) instead of crowding Inbox.
+ * True when an item belongs in the combined real-people Inbox ("Signal"):
+ * incoming and two-way conversations across Email, WhatsApp, Messenger,
+ * Instagram, and Google reviews. Pure one-way outbound automated reminders and
+ * follow-up drips live cleanly in Sent instead of crowding Inbox.
  */
 export function isInboxItem(i: InboxItem): boolean {
   if (i.bucket !== "people") return false;
@@ -80,12 +81,165 @@ export function isSentItem(i: InboxItem): boolean {
   return i.type === "sent" || i.outbound;
 }
 
+const RECEIPT_SUBJECT_RE =
+  /\b(payment receipt|tax invoice|vat invoice|your receipt|receipt from|receipt for|payment received|payment confirmation|payment succeeded|payment failed|invoice\s*#?\s*\d*|credit note|billing statement|order confirmation|purchase confirmation|payout|direct debit|transaction receipt|your bill is ready|new bill|statement ready|remittance|refund processed|refund confirmation|charge succeeded)\b/i;
+
+const RECEIPT_SNIPPET_RE =
+  /\b(receipt for your payment|amount paid|total paid|payment received|payment of\s*[€$£]|invoice\s*#\s*[a-z0-9-]+|vat invoice|billing statement|direct debit payment|has been charged|payout of\s*[€$£]|thank you for your payment|payment confirmation)\b/i;
+
+const RECEIPT_LOCAL_RE =
+  /^(?:receipts?|invoices?|billing|payments?|payouts?|remittance|accounts?payable|finance|orders?)(?:[-_.+].*)?$/i;
+
+const RECEIPT_PROCESSOR_DOMAINS =
+  /(?:^|\.)(?:stripe\.com|gocardless\.com|paypal\.(?:com|ie|co\.uk)|sumup\.com|square\.com|squareup\.com|revolut\.com|wise\.com|xero\.com|intuit\.com|quickbooks\.com|paddle\.com|chargebee\.com|clover\.com|worldpay\.com|elavon\.com|flogas\.ie|electricireland\.ie|bordgais\.ie|vodafone\.ie|eir\.ie|three\.ie|aib\.ie|bankofireland\.com|ptsb\.ie|aws\.amazon\.com|vercel\.com|railway\.app|google\.com|apple\.com|meta\.com|facebookmail\.com)$/i;
+
+const RECEIPT_PAYMENT_WORD_RE =
+  /\b(receipt|invoice|bill|statement|payment|paid|payout|charged|refund|order|subscription|direct debit|renewal|total|amount|€\s?\d|\$\s?\d|£\s?\d)\b/i;
+
+const PROMO_GUARD_RE =
+  /\b(flash sale|%\s*off|black friday|unsubscribe from offers|promo code|discount code|free shipping|shop now)\b/i;
+
+/**
+ * True when an incoming email is a payment receipt, invoice, payout, bill, or
+ * order confirmation. Works across Stripe, GoCardless, PayPal, SumUp, utilities,
+ * software bills, and supplier invoices regardless of whether it landed in
+ * Notifications or People.
+ */
+export function isReceiptItem(i: InboxItem): boolean {
+  if (i.channel !== "email") return false;
+  if (i.type === "sent" || i.hasInbound === false) return false;
+  const subject = i.subject ?? "";
+  const snippet = i.snippet ?? "";
+  const combined = `${subject} ${snippet}`;
+  if (i.bucket === "promotions" && PROMO_GUARD_RE.test(combined)) return false;
+
+  if (RECEIPT_SUBJECT_RE.test(subject)) return true;
+  if (RECEIPT_SNIPPET_RE.test(snippet)) return true;
+
+  const addr = (i.address ?? "").toLowerCase();
+  const [local = "", domain = ""] = addr.split("@");
+  if (RECEIPT_LOCAL_RE.test(local) && RECEIPT_PAYMENT_WORD_RE.test(combined)) {
+    return true;
+  }
+  if (RECEIPT_PROCESSOR_DOMAINS.test(domain) && RECEIPT_PAYMENT_WORD_RE.test(combined)) {
+    return true;
+  }
+  return false;
+}
+
+const AMOUNT_RE = /(?:€|£|\$)\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})?|\b(?:EUR|GBP|USD)\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})?\b/;
+
+/** Extract a display currency amount from a receipt subject/snippet when present (e.g. "€120.00"). */
+export function extractReceiptAmount(i: InboxItem): string | null {
+  const m = AMOUNT_RE.exec(i.subject ?? "") ?? AMOUNT_RE.exec(i.snippet ?? "");
+  return m ? m[0].replace(/\s+/g, "") : null;
+}
+
+/**
+ * Automated noise: newsletters, promos, and system notifications that are not
+ * financial receipts.
+ */
+export function isNoiseItem(i: InboxItem): boolean {
+  if (isReceiptItem(i)) return false;
+  return i.bucket === "notifications" || i.bucket === "promotions";
+}
+
+export type FocusKind = "urgent" | "reply" | "review" | "followup" | "contact";
+export type FocusTone = "high" | "mid" | "low";
+
+export interface FocusMeta {
+  kind: FocusKind;
+  label: string;
+  score: number;
+  /** 1..5 lit bars for Macro's 5-bar signal meter. */
+  bars: 1 | 2 | 3 | 4 | 5;
+  tone: FocusTone;
+}
+
+const FOLLOWUP_WINDOW_MS = 14 * DAY_MS;
+
+/**
+ * True when a real-people thread belongs in the actionable Focus queue:
+ * waiting on your reply, unread, failed send, urgent AI priority, or a recent
+ * active lead/client thread awaiting follow-up.
+ */
+export function isFocusItem(i: InboxItem, now = Date.now()): boolean {
+  if (!isInboxItem(i)) return false;
+  if (i.failed || i.conv?.aiPriority === "high") return true;
+  if (i.needsReply || i.unread) return true;
+  if (i.outbound && i.contact && !i.contact.inboxOnly && now - i.at <= FOLLOWUP_WINDOW_MS) {
+    return true;
+  }
+  return false;
+}
+
+const HIGH_INTENT_CATEGORIES = new Set(["new_lead", "booking", "cancellation", "complaint"]);
+
+/**
+ * Compute Macro-style Focus status pill, numeric priority score (15..99), and
+ * 5-bar signal meter deterministically from live Adonis signals.
+ */
+export function scoreFocusItem(i: InboxItem, now = Date.now()): FocusMeta {
+  let kind: FocusKind;
+  let label: string;
+
+  if (i.failed || i.conv?.aiPriority === "high") {
+    kind = "urgent";
+    label = i.failed ? "Not sent" : "Urgent";
+  } else if (i.type === "review" && i.needsReply) {
+    kind = "review";
+    label = "Reply needed";
+  } else if (i.needsReply) {
+    kind = "reply";
+    label = "Reply needed";
+  } else if (i.outbound) {
+    kind = "followup";
+    label = "Follow up";
+  } else {
+    kind = "contact";
+    label = "Contact";
+  }
+
+  let score = 20;
+
+  // Relationship value
+  if (i.type === "review") score += 20;
+  else if (i.contact?.type === "lead" && !i.contact.inboxOnly) score += 18;
+  else if (i.contact?.type === "client") score += 14;
+  else score += 6;
+
+  // Action urgency
+  if (i.needsReply) score += 26;
+  if (i.unread) score += 14;
+  if (i.failed) score += 22;
+  if (i.conv?.aiPriority === "high") score += 22;
+  else if (i.conv?.aiPriority === "normal") score += 8;
+  if (i.conv?.aiCategory && HIGH_INTENT_CATEGORIES.has(i.conv.aiCategory)) {
+    score += 10;
+  }
+
+  // Recency boost / gentle decay
+  const age = Math.max(0, now - i.at);
+  if (age <= DAY_MS) score += 14;
+  else if (age <= 3 * DAY_MS) score += 10;
+  else if (age <= 7 * DAY_MS) score += 5;
+  else if (age <= 14 * DAY_MS) score += 1;
+  else score -= 8;
+
+  const clamped = Math.max(15, Math.min(99, Math.round(score)));
+  const bars: 1 | 2 | 3 | 4 | 5 =
+    clamped >= 80 ? 5 : clamped >= 65 ? 4 : clamped >= 48 ? 3 : clamped >= 32 ? 2 : 1;
+  const tone: FocusTone = clamped >= 65 ? "high" : clamped >= 42 ? "mid" : "low";
+
+  return { kind, label, score: clamped, bars, tone };
+}
+
 export interface InboxViewDef {
   key: string;
   label: string;
   channel?: InboxChannel;
   test: (i: InboxItem) => boolean;
-  /** Count every matching item (e.g. Unread / Needs reply) instead of unread-only. */
+  /** Count every matching item (e.g. Unread / Needs reply / Receipts) instead of unread-only. */
   countAll?: boolean;
   /** Suppress the rail badge altogether (e.g. Sent). */
   hideCount?: boolean;
@@ -100,6 +254,7 @@ export const MACRO_PRIMARY_VIEWS: readonly InboxViewDef[] = [
 
 export const MACRO_LIBRARY_VIEWS: readonly InboxViewDef[] = [
   { key: "all", label: "All messages", test: () => true },
+  { key: "receipts", label: "Receipts", test: isReceiptItem, countAll: true },
   { key: "notifications", label: "Notifications", test: (i) => i.bucket === "notifications" },
   { key: "promotions", label: "Promotions", test: (i) => i.bucket === "promotions" },
 ];
@@ -141,18 +296,36 @@ export function filterInboxItems(
   opts: {
     viewKey: string;
     subFilter?: InboxSubFilter;
+    focusSort?: FocusSortMode;
     query?: string;
+    now?: number;
   },
 ): InboxItem[] {
+  const now = opts.now ?? Date.now();
   const q = (opts.query ?? "").trim();
   if (q) {
     return items.filter((i) => matchesSearch(i, q));
   }
-  const view = MACRO_ALL_VIEWS.find((v) => v.key === opts.viewKey) ?? MACRO_PRIMARY_VIEWS[0]!;
-  let list = items.filter(view.test);
   if (opts.viewKey === "inbox") {
-    if (opts.subFilter === "needs") list = list.filter((i) => i.needsReply);
-    else if (opts.subFilter === "unread") list = list.filter((i) => i.unread);
+    const sub = opts.subFilter ?? "signal";
+    if (sub === "focus") {
+      const list = items.filter((i) => isFocusItem(i, now));
+      if (opts.focusSort === "score") {
+        return [...list].sort(
+          (a, b) => scoreFocusItem(b, now).score - scoreFocusItem(a, now).score || b.at - a.at,
+        );
+      }
+      return list;
+    }
+    if (sub === "receipts") {
+      return items.filter(isReceiptItem);
+    }
+    if (sub === "noise") {
+      return items.filter(isNoiseItem);
+    }
+    return items.filter(isInboxItem);
   }
-  return list;
+
+  const view = MACRO_ALL_VIEWS.find((v) => v.key === opts.viewKey) ?? MACRO_PRIMARY_VIEWS[0]!;
+  return items.filter(view.test);
 }

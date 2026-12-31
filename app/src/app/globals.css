@@ -11984,9 +11984,120 @@ table.dt, .ib-table, .cy-phase-table {
   transition: background-color 130ms var(--ease), color 130ms var(--ease);
 }
 
-.inbox-top-text-btn:hover {
+.inbox-top-text-btn:hover,
+.inbox-top-text-btn.is-active {
   background: var(--surface-2);
   color: var(--text-primary);
+}
+
+/* Macro Focus status pills + 5-bar signal meter + Receipt amount pill */
+.inbox-focus-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  color: var(--text-secondary);
+  font: 500 11.5px/1 var(--font-body), sans-serif;
+  white-space: nowrap;
+}
+
+.inbox-focus-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--text-tertiary);
+  flex: none;
+}
+
+.inbox-focus-tag--urgent .inbox-focus-dot {
+  background: #f87171;
+  box-shadow: 0 0 6px rgba(248, 113, 113, 0.55);
+}
+
+.inbox-focus-tag--urgent {
+  color: var(--text-primary);
+}
+
+.inbox-focus-tag--reply .inbox-focus-dot,
+.inbox-focus-tag--review .inbox-focus-dot {
+  background: #f59e0b;
+}
+
+.inbox-focus-tag--followup .inbox-focus-dot {
+  background: #60a5fa;
+}
+
+.inbox-focus-score {
+  min-width: 22px;
+  text-align: right;
+  font: 500 11.5px/1 var(--font-mono), ui-monospace, monospace;
+  color: var(--text-tertiary);
+}
+
+.inbox-signal-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  margin-left: 2px;
+}
+
+.inbox-signal-bar {
+  width: 3px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--hairline-strong);
+}
+
+.inbox-signal-bars[data-tone="high"] .inbox-signal-bar.is-on {
+  background: #4ade80;
+}
+
+.inbox-signal-bars[data-tone="mid"] .inbox-signal-bar.is-on {
+  background: #f59e0b;
+}
+
+.inbox-signal-bars[data-tone="low"] .inbox-signal-bar.is-on {
+  background: #fb923c;
+}
+
+:root[data-theme="light"] .inbox-signal-bars[data-tone="high"] .inbox-signal-bar.is-on {
+  background: #16a34a;
+}
+
+.inbox-receipt-amt {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.24);
+  color: var(--macro-dot);
+  font: 600 11.5px/1 var(--font-mono), ui-monospace, monospace;
+  white-space: nowrap;
+}
+
+:root[data-theme="light"] .inbox-receipt-amt {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.28);
+  color: #059669;
+}
+
+.inbox-receipt-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  color: var(--text-secondary);
+  font: 500 11.5px/1 var(--font-body), sans-serif;
+  white-space: nowrap;
 }
 
 .inbox-top-pill,
