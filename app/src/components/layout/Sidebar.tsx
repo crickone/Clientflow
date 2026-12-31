@@ -6,9 +6,7 @@ import { type CSSProperties, useEffect, useRef, useState, useTransition } from "
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { EASE, DUR } from "@/lib/motion";
-import { Tooltip } from "@/components/ui/Tooltip";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
-import { BrandLogo } from "@/components/onboarding/BrandLogos";
 import type { ThemeMode } from "@/lib/theme";
 import {
   DropdownMenu,
@@ -28,27 +26,30 @@ import {
   CalendarDays,
   CalendarRange,
   Check,
-  ChevronDown,
-  ClipboardCheck,
-  ClipboardList,
   ChevronsUpDown,
   Clapperboard,
-  Dumbbell,
-  GraduationCap,
+  ClipboardCheck,
+  ClipboardList,
   CreditCard,
+  Dumbbell,
   Gift,
   Globe,
+  GraduationCap,
+  HelpCircle,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Megaphone,
+  MessageCircle,
   MessagesSquare,
-  Salad,
-  Send,
-  Shield,
   Package as PackageIcon,
   ReceiptText,
   Rocket,
+  Salad,
+  Search,
+  Send,
   Settings as SettingsIcon,
+  Shield,
   ShoppingBag,
   Smartphone,
   Sparkles,
@@ -58,8 +59,6 @@ import {
   BookUser,
   X,
   Zap,
-  PanelLeftClose,
-  MessageCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -81,6 +80,10 @@ import {
   type NavIconKey,
   type NavLinkDef,
 } from "@/lib/ui/navStructure";
+import {
+  buildPrimaryRailWorkspaces,
+  resolveActiveWorkspace,
+} from "@/lib/ui/workspaceNav";
 
 export type SidebarUser = {
   id: number;
@@ -133,7 +136,7 @@ function isActiveLink(
 ): boolean {
   if (!pathname) return false;
   if (item.href === "/dashboard") return pathname === "/dashboard" || pathname === "/" || pathname.startsWith("/dashboard/");
-  if (item.href === "/adonis") return pathname.startsWith("/adonis") || pathname.startsWith("/agents");
+  if (item.href === "/adonis") return pathname.startsWith("/adonis");
   if (item.href === "/clients") return pathname.startsWith("/clients") || pathname.startsWith("/contacts");
   if (item.href === "/appointments") {
     return (
@@ -174,17 +177,6 @@ function isActiveLink(
     return pathname.startsWith("/settings") || pathname.startsWith("/my-app") || pathname.startsWith("/change-password");
   }
   return item.exact ? pathname === item.href : pathname.startsWith(item.href);
-}
-
-/** True if any link anywhere under `group` — at any nesting depth — is the active route. */
-function groupHasActiveDescendant(
-  group: NavGroup,
-  pathname: string | null,
-  schedulingMode: SchedulingMode,
-): boolean {
-  return group.children.some((c) =>
-    isGroup(c) ? groupHasActiveDescendant(c, pathname, schedulingMode) : isActiveLink(c, pathname, schedulingMode)
-  );
 }
 
 const ICONS: Record<NavIconKey, typeof LayoutDashboard> = {
@@ -254,28 +246,15 @@ export const NAV_TOP: NavLink[] = NAV_TOP_DEFS.map(toNavLink);
 export const NAV_GROUPS: NavGroup[] = NAV_GROUP_DEFS.map(toNavGroup);
 export const PALETTE_SUB_GROUPS: NavGroup[] = PALETTE_SUB_GROUP_DEFS.map(toNavGroup);
 
-/**
- * Per-nesting-level sibling labels for every group, computed once from the
- * static NAV_GROUPS tree. Drives the sidebar's accordion behaviour: opening a
- * group collapses its SAME-LEVEL siblings only — so opening a nested sub-group
- * never collapses its parent (which would hide the child). See renderEntry's
- * onClick. (Group labels are unique across the tree — openGroups is already
- * keyed by label, so this mirrors that assumption.)
- */
-const GROUP_SIBLINGS: Record<string, string[]> = (() => {
-  const map: Record<string, string[]> = {};
-  const walk = (entries: NavEntry[]) => {
-    const groupLabels = entries.filter(isGroup).map((g) => g.label);
-    for (const e of entries) {
-      if (isGroup(e)) {
-        map[e.label] = groupLabels.filter((l) => l !== e.label);
-        walk(e.children);
-      }
-    }
-  };
-  walk(NAV_GROUPS);
-  return map;
-})();
+function initialsFor(name: string | null | undefined, fallback: string): string {
+  const clean = (name ?? "").trim();
+  if (!clean) return fallback.slice(0, 2).toUpperCase() || "A";
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
+  }
+  return clean.slice(0, 2).toUpperCase();
+}
 
 export function Sidebar({
   user,
@@ -292,8 +271,6 @@ export function Sidebar({
   open = false,
   drawerRef,
   onClose,
-  collapsed = false,
-  onToggleCollapsed,
 }: {
   user: SidebarUser;
   accounts: SidebarAccount[];
@@ -313,69 +290,48 @@ export function Sidebar({
    *  element. Absent on desktop, where there is no trap. */
   drawerRef?: React.Ref<HTMLElement>;
   onClose?: () => void;
-  /** Desktop: narrow icon-only rail. The mobile drawer ignores this. */
-  collapsed?: boolean;
-  onToggleCollapsed?: () => void;
 }) {
   const vocab = useVocab();
   const router = useRouter();
   const pathname = usePathname();
-  const [now, setNow] = useState<Date | null>(null);
   const [signingOut, setSigningOut] = useState(false);
-  const [homeBaseDismissed, setHomeBaseDismissed] = useState(true);
-
-  useEffect(() => {
-    if (!activeTenantId || user.role !== "admin") {
-      setHomeBaseDismissed(true);
-      return;
-    }
-    try {
-      const key = `adonis-home-base-dismissed:${activeTenantId}`;
-      setHomeBaseDismissed(localStorage.getItem(key) === "1");
-    } catch {
-      setHomeBaseDismissed(false);
-    }
-  }, [activeTenantId, user.role]);
-
-  function dismissHomeBase() {
-    setHomeBaseDismissed(true);
-    try {
-      if (activeTenantId) {
-        localStorage.setItem(`adonis-home-base-dismissed:${activeTenantId}`, "1");
-      }
-    } catch {}
-  }
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  // Which row the pointer is over. One shared pill slides between rows
-  // (layoutId) instead of each row flashing its own background on.
+  const [railMenuOpen, setRailMenuOpen] = useState(false);
+  const [railBellOpen, setRailBellOpen] = useState(false);
+  const [railAccountOpen, setRailAccountOpen] = useState(false);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
-  // The list is longer than the screen; bring the current page into view
-  // when it's below the fold (a form, a workout), without jumping otherwise.
   const navRef = useRef<HTMLElement>(null);
+
   useEffect(() => {
     navRef.current?.querySelector(".nav-link--active")?.scrollIntoView({ block: "nearest" });
   }, [pathname]);
 
-  useEffect(() => {
-    setNow(new Date());
-    const id = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(id);
-  }, []);
-
   const isAdmin = user.role === "admin";
+  const activeWorkspace = resolveActiveWorkspace(pathname);
+
+  const railWorkspaces = buildPrimaryRailWorkspaces({
+    isAdmin,
+    tenantSlug,
+    schedulingMode,
+    featureFlags,
+    vocab,
+    navBadges,
+    showSetup,
+  });
+
+  const railPinned = railMenuOpen || railBellOpen || railAccountOpen;
+  const userInitials = initialsFor(user.name, user.email);
+  const businessInitials = initialsFor(businessName, "A");
+
+  // Mobile drawer filtering (full labeled navigation for phones).
   const linkAllowed = (l: NavLink) =>
     (!l.adminOnly || isAdmin) &&
     (!l.tenants || l.tenants.includes(tenantSlug)) &&
     modeAllows(l.mode, schedulingMode) &&
-    // A module switched off in the platform console is not offered here.
-    // Hiding is the courtesy; the layout's gate is the actual enforcement.
     pathAllowed(featureFlags, l.href) &&
     (l.href !== "/setup" || showSetup);
   const filterEntry = (e: NavEntry): NavEntry | null => {
     if (isGroup(e)) {
       if (e.adminOnly && !isAdmin) return null;
-      // Recurse first — a nested group (e.g. Nutrition) is itself filtered by
-      // the same rule, so it disappears if none of ITS children survive.
       const children = e.children.map(filterEntry).filter((c): c is NavEntry => c !== null);
       return children.length ? { ...e, children } : null;
     }
@@ -384,9 +340,8 @@ export function Sidebar({
   const showAdonis = linkAllowed(ADONIS_LINK);
   const showDashboard = linkAllowed(DASHBOARD_LINK);
   const visibleGroups = NAV_GROUPS.map((g) => filterEntry(g) as NavGroup | null).filter(
-    (g): g is NavGroup => g !== null
+    (g): g is NavGroup => g !== null,
   );
-
   const topLinks = NAV_TOP.filter(linkAllowed);
 
   async function signOut() {
@@ -396,10 +351,14 @@ export function Sidebar({
     router.refresh();
   }
 
+  function openSearchPalette() {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("adonis:open-palette"));
+    }
+  }
+
   const navRowStyle: CSSProperties = {
     position: "relative",
-    // Own stacking context, so the hover pill (z-index -1) sits behind the
-    // icon and label but stays inside the row.
     isolation: "isolate",
     display: "flex",
     alignItems: "center",
@@ -414,29 +373,7 @@ export function Sidebar({
     transition: "background 0.15s var(--ease), color 0.15s var(--ease)",
   };
 
-  const hoverPill = (key: string, show = true) =>
-    show && hoverKey === key ? (
-      <motion.span
-        layoutId="nav-hover-pill"
-        aria-hidden
-        className="nav-hover-pill"
-        transition={{ duration: DUR.base, ease: [...EASE] }}
-      />
-    ) : null;
-
-  /** Left indent scales with nesting depth (0 = top level, matches the old indent/no-indent split at depth 1). */
-  const indentFor = (depth: number) => 13 + depth * 21;
-  /**
-   * On the collapsed rail rows stack icon-over-label and are centred, so the
-   * depth indent (and the right padding) would push the tile off-centre. Set
-   * here rather than in CSS because the indent itself is an inline style.
-   */
-  const rowPadding = (depth: number): CSSProperties =>
-    collapsed
-      ? { paddingLeft: 2, paddingRight: 2 }
-      : { paddingLeft: indentFor(depth) };
-
-  function renderLink(item: NavLink, depth = 0) {
+  function renderMobileLink(item: NavLink) {
     const active = isActiveLink(item, pathname, schedulingMode);
     const Icon = item.icon;
     const badge = navBadges[item.href] ?? 0;
@@ -445,13 +382,17 @@ export function Sidebar({
         key={item.href}
         href={item.href}
         className={cn("nav-link nav-link--slide", active && "nav-link--active")}
-        style={{
-          ...navRowStyle,
-          ...rowPadding(depth),
-        }}
+        style={navRowStyle}
         onMouseEnter={() => setHoverKey(item.href)}
       >
-        {hoverPill(item.href, !active)}
+        {!active && hoverKey === item.href && (
+          <motion.span
+            layoutId="nav-hover-pill"
+            aria-hidden
+            className="nav-hover-pill"
+            transition={{ duration: DUR.base, ease: [...EASE] }}
+          />
+        )}
         {active && (
           <motion.span
             layoutId="nav-active-bar"
@@ -461,10 +402,8 @@ export function Sidebar({
             transition={{ duration: DUR.base, ease: [...EASE] }}
           />
         )}
-        <Icon size={depth === 0 ? 16 : 15} strokeWidth={1.75} />
-        <span className="nav-label">
-          {item.labelKey ? vocab[item.labelKey] : item.label}
-        </span>
+        <Icon size={16} strokeWidth={1.75} />
+        <span className="nav-label">{item.labelKey ? vocab[item.labelKey] : item.label}</span>
         {badge > 0 && (
           <span
             className="nav-badge"
@@ -495,7 +434,7 @@ export function Sidebar({
               width: 7,
               height: 7,
               borderRadius: "50%",
-              background: "var(--warning, #f59e0b)",
+              background: "var(--macro-dot, #34d399)",
               flexShrink: 0,
             }}
           />
@@ -504,45 +443,20 @@ export function Sidebar({
     );
   }
 
-  /**
-   * The pinned Adonis row — visually distinct from every other row via accent
-   * text/icon + bold weight at ALL times (it's the product's flagship entry
-   * point, not a normal nav item). The accent-tinted BACKGROUND, however, is
-   * applied ONLY when active (on /adonis/**) — like any selected nav row — so
-   * it doesn't read as "selected" while you're on a different route. Inactive,
-   * `nav-link` supplies the standard hover background for affordance (the inline
-   * accent colour wins over nav-link's text colour, so the flagship stays accent
-   * on hover); the shared nav-active-bar still marks the active state.
-   */
-  function renderAdonisLink(item: NavLink) {
+  function renderMobileAdonisLink(item: NavLink) {
     const active = isActiveLink(item, pathname, schedulingMode);
-    const attention = (navBadges["/leads"] ?? 0) + (navBadges["/communication"] ?? 0);
+    const attention = navBadges["/adonis"] ?? 0;
     return (
       <Link
         key={item.href}
         href={item.href}
         className={cn("nav-link nav-link--slide nav-adonis", active && "nav-link--active")}
-        onMouseEnter={() => setHoverKey(item.href)}
         style={{
           ...navRowStyle,
-          ...rowPadding(0),
           color: active ? "var(--accent-ink)" : "var(--accent)",
-          fontSize: 14,
           fontWeight: 700,
-          border: active ? "1px solid var(--accent-ring)" : "1px solid transparent",
-          ...(active ? { background: "var(--accent-soft)" } : {}),
         }}
       >
-        {active && (
-          <motion.span
-            layoutId="nav-active-bar"
-            aria-hidden
-            className="nav-active-bar"
-            style={{ position: "absolute", left: 0, top: 5, bottom: 5, width: 3, background: "var(--accent)" }}
-            transition={{ duration: DUR.base, ease: [...EASE] }}
-          />
-        )}
-        {hoverPill(item.href, !active)}
         <AdonisMark size={18} pulse={attention > 0} />
         <span className="nav-label">{item.label}</span>
         {attention > 0 && (
@@ -571,268 +485,294 @@ export function Sidebar({
     );
   }
 
-  /** Recursive: an entry is either a leaf link or a group whose children may themselves be groups. */
-  function renderEntry(entry: NavEntry, depth: number) {
-    if (!isGroup(entry)) return renderLink(entry, depth);
-
-    const Icon = entry.icon;
-    const childActive = groupHasActiveDescendant(entry, pathname, schedulingMode);
-    // On the collapsed rail a group shows as a single icon+label tile; its
-    // children would have no room to read, so groups never expand there.
-    const expanded = collapsed ? false : (openGroups[entry.label] ?? childActive);
-    return (
-      <div key={entry.label}>
-        <button
-          onClick={() => {
-            // On the collapsed rail a group can't show its children (no room),
-            // so clicking one did nothing at all — it looked unclickable, and
-            // groups are most of the nav. Expand the sidebar and open it.
-            if (collapsed) {
-              onToggleCollapsed?.();
-              setOpenGroups((s) => {
-                const next = { ...s };
-                for (const sib of GROUP_SIBLINGS[entry.label] ?? []) next[sib] = false;
-                next[entry.label] = true;
-                return next;
-              });
-              return;
-            }
-            setOpenGroups((s) => {
-              // Accordion: opening a group collapses its same-level siblings;
-              // clicking an already-open group just collapses it. Setting a
-              // sibling explicitly `false` overrides the childActive auto-open
-              // fallback in `expanded` above, so the active-route group also
-              // closes when you open a different one (what the user expects).
-              if (expanded) return { ...s, [entry.label]: false };
-              const next = { ...s };
-              for (const sib of GROUP_SIBLINGS[entry.label] ?? []) next[sib] = false;
-              next[entry.label] = true;
-              return next;
-            });
-          }}
-          className="nav-link nav-link--slide"
-          onMouseEnter={() => setHoverKey(`group:${entry.label}`)}
-          style={{
-            ...navRowStyle,
-            width: "100%",
-            border: "none",
-            cursor: "pointer",
-            ...rowPadding(depth),
-            ...(childActive ? { color: "var(--text-primary)" } : {}),
-          }}
-        >
-          {hoverPill(`group:${entry.label}`)}
-          <Icon size={depth === 0 ? 16 : 15} strokeWidth={1.75} />
-          <span className="nav-label" style={{ flex: 1, textAlign: "left" }}>
-            {entry.label}
-          </span>
-          <ChevronDown
-            size={14}
-            className="nav-chevron"
-            style={{
-              transition: "transform 0.15s var(--ease)",
-              transform: expanded ? "rotate(0deg)" : "rotate(-90deg)",
-              opacity: 0.6,
-            }}
-          />
-        </button>
-        {expanded && entry.children.map((c) => renderEntry(c, depth + 1))}
-      </div>
-    );
-  }
-
   return (
-    <aside
-      // `drawerRef` and the dialog roles apply only while this is the mobile
-      // DRAWER. On desktop the same element is ordinary page furniture, and
-      // announcing permanent navigation as a modal dialog would be a lie --
-      // hence the conditionals rather than fixed attributes.
-      ref={drawerRef}
-      id="app-nav-drawer"
-      className={`app-sidebar${open ? " is-open" : ""}${collapsed ? " is-collapsed" : ""}`}
-      role={open ? "dialog" : undefined}
-      aria-modal={open ? true : undefined}
-      aria-label={open ? "Navigation" : undefined}
-      // Focusable only while open, and only programmatically: the focus trap
-      // moves focus here on open so the region is announced, and -1 keeps it
-      // out of the tab order the rest of the time.
-      tabIndex={open ? -1 : undefined}
-    >
-      <button
-        className="app-sidebar-close"
-        onClick={onClose}
-        aria-label="Close menu"
-      >
-        <X size={20} strokeWidth={2} />
-      </button>
-      <div
-        className="sidebar-header"
-        style={{
-          padding: "20px 12px 20px",
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-        }}
-      >
-        <div className="sidebar-fade" style={{ flex: 1, minWidth: 0 }}>
-          {accounts.length >= 2 ? (
-            <AccountSwitcher
-              accounts={accounts}
-              activeTenantId={activeTenantId}
-              logoSrc={logoSrc}
-              businessName={businessName}
-            />
-          ) : (
-            <div style={{ padding: "4px 4px 0" }}>
-              <Logo src={logoSrc} alt={businessName} height={24} oneColour />
-            </div>
-          )}
-        </div>
-        <NotificationBell placement="sidebar" />
-        {onToggleCollapsed && (
-          <Tooltip label={collapsed ? "Expand menu" : "Collapse menu"} side="right">
+    <>
+      {/* ── Desktop Macro-style slim hover rail (54px at rest, floats to 224px on hover) ── */}
+      <div className="macro-rail-slot" aria-label="Primary navigation">
+        <nav className="macro-rail" data-pinned={railPinned ? "true" : undefined}>
+          {/* Top workspace switcher + quick Search (Cmd+K) */}
+          <div className="macro-rail-top">
+            {accounts.length >= 2 ? (
+              <RailAccountSwitcher
+                accounts={accounts}
+                activeTenantId={activeTenantId}
+                businessName={businessName}
+                initials={businessInitials}
+                onOpenChange={setRailAccountOpen}
+              />
+            ) : (
+              <Link
+                href="/dashboard"
+                className="macro-rail-brand"
+                aria-label={businessName || "Home"}
+              >
+                <span className="macro-rail-brand-mark" aria-hidden>
+                  {businessInitials}
+                </span>
+                <span className="macro-rail-label macro-rail-brand-name">
+                  {businessName || "Adonis"}
+                </span>
+              </Link>
+            )}
+
             <button
               type="button"
-              className="app-sidebar-toggle"
-              onClick={onToggleCollapsed}
-              aria-label={collapsed ? "Expand menu" : "Collapse menu"}
-              aria-expanded={!collapsed}
+              className="macro-rail-item"
+              onClick={openSearchPalette}
+              aria-label="Search or jump to page (Cmd+K)"
             >
-              <PanelLeftClose size={15} strokeWidth={1.9} />
+              <span className="macro-rail-ic">
+                <Search size={17} strokeWidth={1.75} aria-hidden />
+              </span>
+              <span className="macro-rail-label">Search</span>
+              <kbd className="macro-rail-kbd">⌘K</kbd>
             </button>
-          </Tooltip>
-        )}
+          </div>
+
+          <div className="macro-rail-divider" aria-hidden />
+
+          {/* Primary workspace icons */}
+          <div className="macro-rail-main">
+            {railWorkspaces.map((ws) => {
+              const active = activeWorkspace === ws.id;
+              const Icon = ICONS[ws.iconKey];
+              return (
+                <Link
+                  key={ws.id}
+                  href={ws.href}
+                  className={`macro-rail-item${active ? " is-active" : ""}`}
+                  aria-current={active ? "page" : undefined}
+                  aria-label={ws.badge > 0 ? `${ws.label}, ${ws.badge} needing attention` : ws.label}
+                >
+                  <span className="macro-rail-ic">
+                    {ws.id === "adonis" ? (
+                      <AdonisMark size={18} />
+                    ) : (
+                      <Icon size={18} strokeWidth={1.75} aria-hidden />
+                    )}
+                    {ws.hasDot && <span className="macro-rail-dot" aria-hidden />}
+                  </span>
+                  <span className="macro-rail-label">{ws.label}</span>
+                  {ws.badge > 0 && (
+                    <span className="macro-rail-count tabular" aria-hidden>
+                      {ws.badge > 99 ? "99+" : ws.badge}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+
+          {/* Bottom utilities: Notifications, Guide, Theme, Settings, Profile */}
+          <div className="macro-rail-foot">
+            <NotificationBell placement="rail" onOpenChange={setRailBellOpen} />
+
+            <Link
+              href="/guide"
+              className={`macro-rail-item${activeWorkspace === "guide" ? " is-active" : ""}`}
+              aria-current={activeWorkspace === "guide" ? "page" : undefined}
+              aria-label="How-to guide"
+            >
+              <span className="macro-rail-ic">
+                <HelpCircle size={18} strokeWidth={1.75} aria-hidden />
+              </span>
+              <span className="macro-rail-label">How-to guide</span>
+            </Link>
+
+            <ThemeToggle initialMode={themeMode} variant="rail" />
+
+            <Link
+              href="/settings"
+              className={`macro-rail-item${activeWorkspace === "settings" ? " is-active" : ""}`}
+              aria-current={activeWorkspace === "settings" ? "page" : undefined}
+              aria-label="Settings"
+            >
+              <span className="macro-rail-ic">
+                <SettingsIcon size={18} strokeWidth={1.75} aria-hidden />
+                {showSetup && isAdmin && <span className="macro-rail-dot" aria-hidden />}
+              </span>
+              <span className="macro-rail-label">Settings</span>
+            </Link>
+
+            <DropdownMenu onOpenChange={setRailMenuOpen}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="macro-rail-item macro-rail-user"
+                  aria-label="Account menu"
+                >
+                  <span className="macro-rail-ic">
+                    <span className="macro-rail-avatar" aria-hidden>
+                      {userInitials}
+                    </span>
+                  </span>
+                  <span className="macro-rail-user-meta">
+                    <span className="macro-rail-user-name">{user.name || user.email}</span>
+                    <span className="macro-rail-user-role">{user.role}</span>
+                  </span>
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="right" align="end" sideOffset={12} style={{ minWidth: 210 }}>
+                <div style={{ padding: "8px 10px 6px" }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>
+                    {user.name || user.email}
+                  </div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 2 }}>
+                    {user.email}
+                  </div>
+                </div>
+                <DropdownMenuSeparator />
+                {accounts.length >= 2 && (
+                  <DropdownMenuItem asChild>
+                    <Link href="/select-account">
+                      <ChevronsUpDown size={14} style={{ marginRight: 8 }} />
+                      Switch business
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem asChild>
+                  <Link href="/change-password">
+                    <KeyRound size={14} style={{ marginRight: 8 }} />
+                    Change password
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={signingOut}
+                  onSelect={(e) => {
+                    e.preventDefault();
+                    void signOut();
+                  }}
+                >
+                  <LogOut size={14} style={{ marginRight: 8 }} />
+                  {signingOut ? "Signing out..." : "Sign out"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </nav>
       </div>
 
-      <nav ref={navRef} style={{ padding: "8px 8px 12px", flex: 1, overflowY: "auto" }} onMouseLeave={() => setHoverKey(null)}>
-        {(showAdonis || showDashboard) && (
-          <div
-            style={{
-              marginBottom: 10,
-              paddingBottom: 10,
-              borderBottom: "1px solid var(--hairline)",
-            }}
-          >
-            {showAdonis && renderAdonisLink(ADONIS_LINK)}
-            {showDashboard && renderLink(DASHBOARD_LINK)}
-          </div>
-        )}
-        {topLinks.length > 0 && (
-          <div style={{ marginBottom: 10, paddingBottom: 10, borderBottom: "1px solid var(--hairline)" }}>
-            {topLinks.map((l) => renderLink(l, 0))}
-          </div>
-        )}
-        {collapsed
-          ? // On the rail a section is one tile; clicking it expands the menu (renderEntry).
-            visibleGroups.map((group) => renderEntry(group, 0))
-          : visibleGroups.map((group) => (
-              <div key={group.label} className="nav-section">
-                <div className="nav-heading">{group.labelKey ? vocab[group.labelKey] : group.label}</div>
-                {group.children.map((c) => renderEntry(c, 0))}
-              </div>
-            ))}
-      </nav>
-
-      {!collapsed && user.role === "admin" && !homeBaseDismissed && (
-        <div className="sb-homebase" role="region" aria-label="Workspace quick setup">
-          <div className="sb-homebase-head">
-            <div className="sb-homebase-icons" aria-hidden>
-              {(["gmail", "google_business", "facebook", "stripe", "gocardless", "whatsapp"] as const).map(
-                (id) => (
-                  <span key={id} className="sb-homebase-chip">
-                    <BrandLogo id={id} size={13} />
-                  </span>
-                ),
-              )}
-            </div>
-            <button
-              type="button"
-              className="sb-homebase-close"
-              onClick={dismissHomeBase}
-              aria-label="Dismiss quick setup card"
-            >
-              ×
-            </button>
-          </div>
-          <div className="sb-homebase-title">Make Adonis your home base</div>
-          <p className="sb-homebase-desc">
-            Connect the tools you use every day and invite your team to work in Adonis.
-          </p>
-          <div className="sb-homebase-actions">
-            <Link href="/settings/connections" className="sb-homebase-btn">
-              Connect tools
-            </Link>
-            <Link href="/settings/users" className="sb-homebase-btn">
-              Invite team
-            </Link>
-            <Link href="/guide" className="sb-homebase-link">
-              Read how to guide
-            </Link>
-          </div>
-        </div>
-      )}
-
-      <div
-        className="sidebar-footer"
-        style={{
-          padding: "14px 16px",
-          // Softer than a full hairline: on a floating (background-less) nav a
-          // hard rule reads as leftover panel chrome.
-          borderTop: "1px solid var(--grid)",
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-        }}
+      {/* ── Mobile slide-over navigation drawer (<= 900px only) ── */}
+      <aside
+        ref={drawerRef}
+        id="app-nav-drawer"
+        className={`app-sidebar${open ? " is-open" : ""}`}
+        role={open ? "dialog" : undefined}
+        aria-modal={open ? true : undefined}
+        aria-label={open ? "Navigation" : undefined}
+        tabIndex={open ? -1 : undefined}
       >
+        <button className="app-sidebar-close" onClick={onClose} aria-label="Close menu">
+          <X size={20} strokeWidth={2} />
+        </button>
         <div
+          className="sidebar-header"
           style={{
-            width: 32,
-            height: 32,
-            borderRadius: "var(--radius)",
-            background: "var(--surface-2)",
-            border: "1px solid var(--grid)",
+            padding: "20px 12px 16px",
             display: "flex",
             alignItems: "center",
-            justifyContent: "center",
-            color: "var(--text-primary)",
-            fontFamily: "var(--font-mono), ui-monospace, monospace",
-            fontSize: 12,
-            fontWeight: 400,
-            flexShrink: 0,
+            gap: 8,
           }}
         >
-          {(user.name?.[0] ?? user.email[0] ?? "?").toUpperCase()}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {accounts.length >= 2 ? (
+              <AccountSwitcher
+                accounts={accounts}
+                activeTenantId={activeTenantId}
+                logoSrc={logoSrc}
+                businessName={businessName}
+              />
+            ) : (
+              <div style={{ padding: "4px 4px 0" }}>
+                <Logo src={logoSrc} alt={businessName} height={24} oneColour />
+              </div>
+            )}
+          </div>
         </div>
-        <div className="sidebar-fade" style={{ flex: 1, minWidth: 0 }}>
+
+        <nav
+          ref={navRef}
+          style={{ padding: "8px 8px 12px", flex: 1, overflowY: "auto" }}
+          onMouseLeave={() => setHoverKey(null)}
+        >
+          {(showAdonis || showDashboard) && (
+            <div style={{ marginBottom: 10, paddingBottom: 10, borderBottom: "1px solid var(--hairline)" }}>
+              {showAdonis && renderMobileAdonisLink(ADONIS_LINK)}
+              {showDashboard && renderMobileLink(DASHBOARD_LINK)}
+            </div>
+          )}
+          {topLinks.length > 0 && (
+            <div style={{ marginBottom: 10, paddingBottom: 10, borderBottom: "1px solid var(--hairline)" }}>
+              {topLinks.map((l) => renderMobileLink(l))}
+            </div>
+          )}
+          {visibleGroups.map((group) => (
+            <div key={group.label} className="nav-section">
+              <div className="nav-heading">{group.labelKey ? vocab[group.labelKey] : group.label}</div>
+              {group.children.map((c) => (!isGroup(c) ? renderMobileLink(c) : null))}
+            </div>
+          ))}
+        </nav>
+
+        <div
+          className="sidebar-footer"
+          style={{
+            padding: "14px 16px",
+            borderTop: "1px solid var(--grid)",
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+          }}
+        >
           <div
             style={{
+              width: 32,
+              height: 32,
+              borderRadius: "var(--radius)",
+              background: "var(--surface-2)",
+              border: "1px solid var(--grid)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
               color: "var(--text-primary)",
-              fontSize: 13,
-              fontWeight: 500,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-            title={user.email}
-          >
-            {user.name || user.email}
-          </div>
-          <div
-            style={{
               fontFamily: "var(--font-mono), ui-monospace, monospace",
-              color: "var(--text-tertiary)",
-              fontSize: 10,
-              textTransform: "uppercase",
-              letterSpacing: "0.1em",
+              fontSize: 12,
+              flexShrink: 0,
             }}
           >
-            {user.role}
+            {userInitials}
           </div>
-        </div>
-        <ThemeToggle initialMode={themeMode} />
-        <Tooltip label="Sign out">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div
+              style={{
+                color: "var(--text-primary)",
+                fontSize: 13,
+                fontWeight: 500,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+              title={user.email}
+            >
+              {user.name || user.email}
+            </div>
+            <div
+              style={{
+                fontFamily: "var(--font-mono), ui-monospace, monospace",
+                color: "var(--text-tertiary)",
+                fontSize: 10,
+                textTransform: "uppercase",
+                letterSpacing: "0.1em",
+              }}
+            >
+              {user.role}
+            </div>
+          </div>
+          <ThemeToggle initialMode={themeMode} />
           <button
-            onClick={signOut}
+            type="button"
+            onClick={() => void signOut()}
             disabled={signingOut}
             aria-label="Sign out"
             className="nav-link"
@@ -848,62 +788,13 @@ export function Sidebar({
           >
             <LogOut size={15} strokeWidth={1.75} />
           </button>
-        </Tooltip>
-      </div>
-
-      <div
-        className="sidebar-clock"
-        style={{
-          padding: "10px 20px 16px",
-          borderTop: "1px solid var(--grid)",
-          color: "var(--text-tertiary)",
-          fontFamily: "var(--font-mono), ui-monospace, monospace",
-          fontSize: 11,
-        }}
-      >
-        {now ? (
-          <>
-            <div style={{ color: "var(--text-secondary)", fontWeight: 500 }}>
-              {now.toLocaleDateString("en-IE", {
-                day: "2-digit",
-                month: "short",
-                year: "numeric",
-              })}
-            </div>
-            <div>
-              {now.toLocaleTimeString("en-IE", {
-                hour: "2-digit",
-                minute: "2-digit",
-                hour12: false,
-              })}
-            </div>
-          </>
-        ) : (
-          <div>—</div>
-        )}
-      </div>
-    </aside>
+        </div>
+      </aside>
+    </>
   );
 }
 
-/**
- * Brand-header account switcher, shown only when the identity belongs to >=2
- * clinics. Clicking a clinic posts to /api/auth/select-account (which
- * re-validates membership server-side and hard-reloads /dashboard for the new
- * tenant). "Manage accounts" links to the full selector. Single-clinic users
- * never see this — the Sidebar renders the plain Logo instead.
- */
-function AccountSwitcher({
-  accounts,
-  activeTenantId,
-  logoSrc,
-  businessName,
-}: {
-  accounts: SidebarAccount[];
-  activeTenantId: number | null;
-  logoSrc: string | null;
-  businessName: string;
-}) {
+function useAccountSwitcher(activeTenantId: number | null) {
   const [pending, start] = useTransition();
   const [switching, setSwitching] = useState<number | null>(null);
 
@@ -931,8 +822,6 @@ function AccountSwitcher({
           setSwitching(null);
           return;
         }
-        // Hold the branded loader for a full draw cycle, then hard-reload so the
-        // ROOT layout re-renders with the new tenant's theme, logo and nav.
         await finishSwitchLoader(startedAt);
       } catch {
         toast.error("Could not reach the server. Try again.");
@@ -941,70 +830,156 @@ function AccountSwitcher({
     });
   }
 
+  return { pending, switching, switchTo };
+}
+
+function RailAccountSwitcher({
+  accounts,
+  activeTenantId,
+  businessName,
+  initials,
+  onOpenChange,
+}: {
+  accounts: SidebarAccount[];
+  activeTenantId: number | null;
+  businessName: string;
+  initials: string;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { pending, switching, switchTo } = useAccountSwitcher(activeTenantId);
+  return (
+    <>
+      {switching !== null && <LogoLoader />}
+      <DropdownMenu onOpenChange={onOpenChange}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            disabled={pending}
+            aria-label="Switch business"
+            className="macro-rail-brand"
+          >
+            <span className="macro-rail-brand-mark" aria-hidden>
+              {initials}
+            </span>
+            <span className="macro-rail-label macro-rail-brand-name">
+              {businessName || "Workspace"}
+            </span>
+            <ChevronsUpDown size={14} strokeWidth={1.75} className="macro-rail-brand-chev" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="right" align="start" sideOffset={12} style={{ minWidth: 224 }}>
+          {accounts.map((a) => {
+            const active = a.tenantId === activeTenantId;
+            const busy = pending && switching === a.tenantId;
+            return (
+              <DropdownMenuItem
+                key={a.tenantId}
+                onSelect={(e) => {
+                  e.preventDefault();
+                  switchTo(a.tenantId);
+                }}
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span style={{ width: 16, flexShrink: 0, display: "inline-flex", justifyContent: "center", color: "var(--accent)" }}>
+                  {active && <Check size={14} strokeWidth={2} />}
+                </span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 13, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {a.name}
+                  </span>
+                  <span style={{ display: "block", fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-tertiary)" }}>
+                    {busy ? "Opening..." : a.role}
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            );
+          })}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem asChild style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 12 }}>
+            <Link href="/select-account">Manage accounts</Link>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  );
+}
+
+function AccountSwitcher({
+  accounts,
+  activeTenantId,
+  logoSrc,
+  businessName,
+}: {
+  accounts: SidebarAccount[];
+  activeTenantId: number | null;
+  logoSrc: string | null;
+  businessName: string;
+}) {
+  const { pending, switching, switchTo } = useAccountSwitcher(activeTenantId);
   return (
     <>
       {switching !== null && <LogoLoader />}
       <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          disabled={pending}
-          aria-label="Switch account"
-          className="account-trigger"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            width: "100%",
-            borderRadius: "var(--radius)",
-            padding: "8px 10px",
-            cursor: pending ? "default" : "pointer",
-            textAlign: "left",
-            transition: "background 0.15s var(--ease), border-color 0.15s var(--ease)",
-          }}
-        >
-          <span style={{ flex: 1, minWidth: 0 }}>
-            <Logo src={logoSrc} alt={businessName} height={24} oneColour />
-          </span>
-          <ChevronsUpDown
-            size={15}
-            strokeWidth={1.75}
-            style={{ color: "var(--text-tertiary)", flexShrink: 0 }}
-          />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" style={{ width: "var(--radix-dropdown-menu-trigger-width)" }}>
-        {accounts.map((a) => {
-          const active = a.tenantId === activeTenantId;
-          const busy = pending && switching === a.tenantId;
-          return (
-            <DropdownMenuItem
-              key={a.tenantId}
-              onSelect={(e) => {
-                e.preventDefault();
-                switchTo(a.tenantId);
-              }}
-              style={{ color: "var(--text-primary)" }}
-            >
-              <span style={{ width: 16, flexShrink: 0, display: "inline-flex", justifyContent: "center", color: "var(--accent)" }}>
-                {active && <Check size={14} strokeWidth={2} />}
-              </span>
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: "block", fontSize: 13, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {a.name}
+        <DropdownMenuTrigger asChild>
+          <button
+            disabled={pending}
+            aria-label="Switch account"
+            className="account-trigger"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              width: "100%",
+              borderRadius: "var(--radius)",
+              padding: "8px 10px",
+              cursor: pending ? "default" : "pointer",
+              textAlign: "left",
+              transition: "background 0.15s var(--ease), border-color 0.15s var(--ease)",
+            }}
+          >
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <Logo src={logoSrc} alt={businessName} height={24} oneColour />
+            </span>
+            <ChevronsUpDown
+              size={15}
+              strokeWidth={1.75}
+              style={{ color: "var(--text-tertiary)", flexShrink: 0 }}
+            />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" style={{ width: "var(--radix-dropdown-menu-trigger-width)" }}>
+          {accounts.map((a) => {
+            const active = a.tenantId === activeTenantId;
+            const busy = pending && switching === a.tenantId;
+            return (
+              <DropdownMenuItem
+                key={a.tenantId}
+                onSelect={(e) => {
+                  e.preventDefault();
+                  switchTo(a.tenantId);
+                }}
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span style={{ width: 16, flexShrink: 0, display: "inline-flex", justifyContent: "center", color: "var(--accent)" }}>
+                  {active && <Check size={14} strokeWidth={2} />}
                 </span>
-                <span style={{ display: "block", fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-tertiary)" }}>
-                  {busy ? "Opening…" : a.role}
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 13, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {a.name}
+                  </span>
+                  <span style={{ display: "block", fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-tertiary)" }}>
+                    {busy ? "Opening..." : a.role}
+                  </span>
                 </span>
-              </span>
-            </DropdownMenuItem>
-          );
-        })}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem asChild style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 12 }}>
-          <Link href="/select-account">Manage accounts →</Link>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+              </DropdownMenuItem>
+            );
+          })}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem asChild style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 12 }}>
+            <Link href="/select-account">Manage accounts</Link>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </>
   );
 }

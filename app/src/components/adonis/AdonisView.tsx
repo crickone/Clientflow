@@ -2,14 +2,14 @@
 
 import "./adonisWorkspace.css";
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { BookOpenText, Inbox, MessageSquare, Repeat2, Settings } from "lucide-react";
+import { PanelLeftOpen, Plus } from "lucide-react";
 
-import { Tooltip } from "@/components/ui/Tooltip";
+import type { ConversationSummary } from "@/lib/agents/conversationModel";
 import type { ProactiveActionRecord } from "@/lib/adonis/proactiveModel";
 import type { AdonisSuggestions } from "@/lib/adonis/suggestionsModel";
 import type { ThinkingEffort } from "@/lib/ai/modelCatalog";
-import { AdonisChat } from "./chat/AdonisChat";
+import { AdonisChat, type AdonisChatCommand } from "./chat/AdonisChat";
+import { AdonisSubPanel } from "./AdonisSubPanel";
 import { ModelPicker } from "./ModelPicker";
 import { ToolLabelsProvider } from "./chat/ToolLabelsContext";
 import type { ToolLabels } from "./chat/toolLabels";
@@ -26,21 +26,13 @@ const SUGGESTIONS = [
   "Who hasn't booked in 30 days?",
 ];
 
-const WORKSPACE_TABS: ReadonlyArray<{
-  id: AdonisWorkspaceTab;
-  label: string;
-  icon: typeof MessageSquare;
-}> = [
-  { id: "chat", label: "Chat", icon: MessageSquare },
-  { id: "queue", label: "Action Queue", icon: Inbox },
-  { id: "routines", label: "Routines", icon: Repeat2 },
-  { id: "memory", label: "Studio Memory", icon: BookOpenText },
-];
-
 /**
- * The /adonis cockpit: full-height live workspace with four clean hairline
- * views — Chat, Action Queue (24/7 Proactive Operator + Verified ROI),
- * Routines (Graduated Autonomy), and Studio Memory.
+ * The /adonis cockpit modeled after Macro's Agents screen:
+ * - Collapsible 240px left Adonis sub-panel flush beside the 54px rail with
+ *   "+ New", live grouped Conversations list, and pinned Action Queue /
+ *   Routines / Studio Memory / Model & cap footer links.
+ * - Ultra-clean centered main canvas with "What should we work on?", rounded
+ *   composer box, quiet model/voice bar, and only the suggested ideas below.
  */
 export function AdonisView({
   tenantId,
@@ -84,21 +76,43 @@ export function AdonisView({
 }) {
   const [tab, setTab] = useState<AdonisWorkspaceTab>(initialTab);
   const [queueCount, setQueueCount] = useState(0);
-  const [urgentActions, setUrgentActions] = useState<ProactiveActionRecord[]>([]);
-  const [targetConvId, setTargetConvId] = useState<string | null>(initialConversationId);
+  const [panelCollapsed, setPanelCollapsed] = useState(false);
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConvId, setActiveConvId] = useState("");
+  const [isEmptyChat, setIsEmptyChat] = useState(true);
+  const [chatCmd, setChatCmd] = useState<AdonisChatCommand | null>(null);
 
-  const refreshQueuePreview = useCallback(async () => {
+  useEffect(() => {
+    try {
+      setPanelCollapsed(localStorage.getItem("adonis-chat-panel-collapsed") === "1");
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const togglePanelCollapsed = useCallback(() => {
+    setPanelCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("adonis-chat-panel-collapsed", next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
+
+  const refreshQueueCount = useCallback(async () => {
     try {
       const res = await fetch("/api/adonis/actions?tab=needs_review&domain=all", { cache: "no-store" });
       if (!res.ok) return;
       const json = (await res.json()) as {
         ok?: boolean;
         counts?: { needsReview: number };
-        actions?: ProactiveActionRecord[];
       };
       if (json.ok && json.counts) {
         setQueueCount(json.counts.needsReview);
-        setUrgentActions((json.actions ?? []).slice(0, 3));
       }
     } catch {
       /* non-fatal */
@@ -110,20 +124,44 @@ export function AdonisView({
   }, [initialTab]);
 
   useEffect(() => {
-    void refreshQueuePreview();
-  }, [refreshQueuePreview]);
+    void refreshQueueCount();
+  }, [refreshQueueCount]);
 
-  const handleCountsChange = useCallback((needsReview: number, top: ProactiveActionRecord[]) => {
+  const handleCountsChange = useCallback((needsReview: number, _top: ProactiveActionRecord[]) => {
     setQueueCount(needsReview);
-    if (top.length > 0 || needsReview === 0) setUrgentActions(top);
   }, []);
+
+  const handleConversationsSync = useCallback(
+    (state: { items: ConversationSummary[]; activeId: string; isEmpty: boolean }) => {
+      setConversations(state.items);
+      setActiveConvId(state.activeId);
+      setIsEmptyChat(state.isEmpty);
+    },
+    [],
+  );
 
   function selectTab(next: AdonisWorkspaceTab) {
     setTab(next);
     try {
       const url = new URL(window.location.href);
       if (next === "chat") url.searchParams.delete("tab");
-      else url.searchParams.set("tab", next);
+      else {
+        url.searchParams.set("tab", next);
+        url.searchParams.delete("c");
+      }
+      window.history.replaceState(null, "", url.pathname + url.search);
+    } catch {
+      /* history unavailable */
+    }
+  }
+
+  function startNewChat() {
+    setTab("chat");
+    setChatCmd((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: "new" }));
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("tab");
+      url.searchParams.delete("c");
       window.history.replaceState(null, "", url.pathname + url.search);
     } catch {
       /* history unavailable */
@@ -131,8 +169,8 @@ export function AdonisView({
   }
 
   function openConversation(convId: string) {
-    setTargetConvId(convId);
     setTab("chat");
+    setChatCmd((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: "open", id: convId }));
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete("tab");
@@ -143,92 +181,132 @@ export function AdonisView({
     }
   }
 
+  function deleteConversation(convId: string) {
+    setChatCmd((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: "delete", id: convId }));
+  }
+
+  const activeMobileTitle =
+    tab === "queue"
+      ? "Action Queue"
+      : tab === "routines"
+        ? "Routines"
+        : tab === "memory"
+          ? "Studio Memory"
+          : "Adonis";
+
   return (
-    <div
-      className="adonis-shell"
-      style={{ display: "flex", flexDirection: "column", padding: "12px clamp(8px, 3vw, 20px) 0", boxSizing: "border-box" }}
-    >
-      <div className="adonis-ws-bar">
-        <div className="adonis-ws-tabs" role="tablist" aria-label="Adonis workspace views">
-          {WORKSPACE_TABS.map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className="adonis-ws-tab"
-                onClick={() => selectTab(item.id)}
-              >
-                <Icon size={14} strokeWidth={1.75} aria-hidden />
-                {item.label}
-                {item.id === "queue" && queueCount > 0 && (
-                  <span className="adonis-ws-badge tabular">{queueCount}</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="adonis-ws-meta">
-          {isAdmin && (
-            <Tooltip label="Model & monthly AI spend cap">
-              <Link href="/agents" aria-label="Agent settings" className="adonis-ws-link">
-                <Settings size={14} strokeWidth={1.75} aria-hidden />
-                Model &amp; cap
-              </Link>
-            </Tooltip>
-          )}
-        </div>
-      </div>
-
-      {tab === "chat" && (
-        <ToolLabelsProvider labels={toolLabels}>
-          <AdonisChat
-            tenantId={tenantId}
-            agentKey="orchestrator"
-            isAdmin={isAdmin}
-            firstName={firstName}
-            businessName={businessName}
-            suggestions={suggestions?.quick ?? SUGGESTIONS}
-            suggestionGroups={suggestions?.groups ?? []}
-            voiceEnabled={voiceEnabled}
-            initialInput={initialInput}
-            initialConversationId={targetConvId}
-            modelChip={
-              agentModel ? (
-                <ModelPicker
-                  agentKey="orchestrator"
-                  initialModel={agentModel}
-                  initialEffort={agentEffort}
-                  canEdit={isAdmin}
-                  openRouterConfigured={openRouterConfigured}
-                />
-              ) : undefined
-            }
-            urgentActions={urgentActions}
-            queueCount={queueCount}
-            onOpenQueue={() => selectTab("queue")}
-            onQueueChanged={() => void refreshQueuePreview()}
-          />
-        </ToolLabelsProvider>
-      )}
-
-      {tab === "queue" && (
-        <ActionQueuePanel
+    <div className="adonis-shell adonis-macro-shell">
+      {(!panelCollapsed || mobilePanelOpen) && (
+        <AdonisSubPanel
+          tab={tab}
+          onSelectTab={selectTab}
+          conversations={conversations}
+          activeId={activeConvId}
+          isEmptyChat={isEmptyChat}
+          onNewChat={startNewChat}
+          onOpenChat={openConversation}
+          onDeleteChat={deleteConversation}
+          queueCount={queueCount}
           isAdmin={isAdmin}
-          focusActionId={initialFocusId}
-          onCountsChange={handleCountsChange}
+          onCollapse={togglePanelCollapsed}
+          mobileOpen={mobilePanelOpen}
+          onCloseMobile={() => setMobilePanelOpen(false)}
         />
       )}
 
-      {tab === "routines" && (
-        <RoutinesPanel isAdmin={isAdmin} onOpenConversation={openConversation} />
-      )}
+      <div className="adonis-macro-main">
+        {/* Compact mobile bar to toggle Conversations / Queue / Routines / Memory on phones */}
+        <div className="adonis-mobile-bar">
+          <button
+            type="button"
+            className="adonis-mobile-bar-btn"
+            onClick={() => setMobilePanelOpen(true)}
+            aria-label="Open Adonis conversations and views"
+          >
+            <PanelLeftOpen size={15} strokeWidth={1.8} aria-hidden />
+            <span>{activeMobileTitle}</span>
+            {queueCount > 0 && <span className="adonis-sub-foot-dot" aria-hidden />}
+          </button>
+          <button
+            type="button"
+            className="adonis-mobile-bar-btn"
+            onClick={startNewChat}
+            aria-label="New conversation"
+          >
+            <Plus size={15} strokeWidth={2} aria-hidden />
+            <span>New</span>
+          </button>
+        </div>
 
-      {tab === "memory" && <StudioMemoryPanel isAdmin={isAdmin} businessName={businessName} />}
+        {/* Desktop floating restore button when left Adonis panel is collapsed */}
+        {panelCollapsed && (
+          <button
+            type="button"
+            className="adonis-sub-restore"
+            onClick={togglePanelCollapsed}
+            aria-label="Show Adonis panel"
+            title="Show Adonis panel"
+          >
+            <PanelLeftOpen size={15} strokeWidth={1.8} aria-hidden />
+            <span>Adonis</span>
+          </button>
+        )}
+
+        {/* Keep AdonisChat mounted across tab switches so live streams stay uninterrupted */}
+        <div
+          className="adonis-macro-chat-host"
+          style={{ display: tab === "chat" ? "flex" : "none" }}
+        >
+          <ToolLabelsProvider labels={toolLabels}>
+            <AdonisChat
+              tenantId={tenantId}
+              agentKey="orchestrator"
+              isAdmin={isAdmin}
+              firstName={firstName}
+              businessName={businessName}
+              suggestions={suggestions?.quick ?? SUGGESTIONS}
+              suggestionGroups={suggestions?.groups ?? []}
+              voiceEnabled={voiceEnabled}
+              initialInput={initialInput}
+              initialConversationId={initialConversationId}
+              macroLayout
+              externalCommand={chatCmd}
+              onConversationsSync={handleConversationsSync}
+              modelChip={
+                agentModel ? (
+                  <ModelPicker
+                    agentKey="orchestrator"
+                    initialModel={agentModel}
+                    initialEffort={agentEffort}
+                    canEdit={isAdmin}
+                    openRouterConfigured={openRouterConfigured}
+                    minimal
+                  />
+                ) : undefined
+              }
+              queueCount={queueCount}
+              onOpenQueue={() => selectTab("queue")}
+              onQueueChanged={() => void refreshQueueCount()}
+            />
+          </ToolLabelsProvider>
+        </div>
+
+        {tab === "queue" && (
+          <ActionQueuePanel
+            isAdmin={isAdmin}
+            focusActionId={initialFocusId}
+            onCountsChange={handleCountsChange}
+          />
+        )}
+
+        {tab === "routines" && (
+          <RoutinesPanel isAdmin={isAdmin} onOpenConversation={openConversation} />
+        )}
+
+        {tab === "memory" && (
+          <StudioMemoryPanel isAdmin={isAdmin} businessName={businessName} />
+        )}
+      </div>
     </div>
   );
 }

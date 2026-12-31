@@ -3,13 +3,18 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, Menu } from "lucide-react";
+import { LogOut, Menu, PanelLeftOpen } from "lucide-react";
 
 import {
   Sidebar,
   type SidebarAccount,
   type SidebarUser,
 } from "@/components/layout/Sidebar";
+import { WorkspaceSubPanel } from "@/components/layout/WorkspaceSubPanel";
+import {
+  buildSubPanelForWorkspace,
+  resolveActiveWorkspace,
+} from "@/lib/ui/workspaceNav";
 import { AdonisMark } from "@/components/ui/AdonisMark";
 import { Logo } from "@/components/ui/Logo";
 import { VocabProvider } from "@/components/providers/VocabProvider";
@@ -91,19 +96,18 @@ export function AppShell({
   useEffect(() => {
     if (isAdonisRoute) setCopilotOpen(false);
   }, [isAdonisRoute]);
-  // Desktop nav collapse. Persisted per browser so it survives navigation and
-  // reloads; read after mount so the server render stays deterministic.
-  const [navCollapsed, setNavCollapsed] = useState(false);
+  // Contextual workspace sub-panel collapse (Macro left sub-panel beside the 54px rail).
+  const [subPanelCollapsed, setSubPanelCollapsed] = useState(false);
   useEffect(() => {
     try {
-      setNavCollapsed(localStorage.getItem("nav-collapsed") === "1");
+      setSubPanelCollapsed(localStorage.getItem("adonis-subpanel-collapsed") === "1");
     } catch {}
   }, []);
-  const toggleNavCollapsed = () =>
-    setNavCollapsed((c) => {
+  const toggleSubPanelCollapsed = () =>
+    setSubPanelCollapsed((c) => {
       const next = !c;
       try {
-        localStorage.setItem("nav-collapsed", next ? "1" : "0");
+        localStorage.setItem("adonis-subpanel-collapsed", next ? "1" : "0");
       } catch {}
       return next;
     });
@@ -255,9 +259,20 @@ export function AppShell({
     );
   }
 
+  const activeWorkspace = resolveActiveWorkspace(pathname);
+  const subPanel = buildSubPanelForWorkspace(activeWorkspace, {
+    isAdmin: user.role === "admin",
+    tenantSlug,
+    schedulingMode,
+    featureFlags,
+    vocab,
+    navBadges,
+    showSetup,
+  });
+
   return (
     <VocabProvider value={vocab}>
-      {/* One poller for the bell, shared by the sidebar and top-bar bells. */}
+      {/* One poller for the bell, shared by the rail and top-bar bells. */}
       <NotificationsProvider>
       {/* Cmd+K and the app-wide keymap. Mounted here AND on the root layout's
           Studio branch, which skips this shell entirely. */}
@@ -269,7 +284,9 @@ export function AppShell({
         featureFlags={featureFlags}
         onToggleCopilot={activeTenantId ? toggleCopilot : undefined}
       />
-      <div className={`app-shell${welcomeBounce ? " app-shell--welcome" : ""}`}>
+      <div
+        className={`app-shell${welcomeBounce ? " app-shell--welcome" : ""}${subPanel ? " app-shell--has-subpanel" : ""}`}
+      >
         <Sidebar
           user={user}
           accounts={accounts}
@@ -285,9 +302,13 @@ export function AppShell({
           open={navOpen}
           drawerRef={drawerRef}
           onClose={() => setNavOpen(false)}
-          collapsed={navCollapsed}
-          onToggleCollapsed={toggleNavCollapsed}
         />
+        {subPanel && !subPanelCollapsed && (
+          <WorkspaceSubPanel
+            panel={subPanel}
+            onCollapse={toggleSubPanelCollapsed}
+          />
+        )}
         {navOpen && (
           <div
             className="app-backdrop"
@@ -310,6 +331,18 @@ export function AppShell({
             <Logo src={logoSrc} alt={businessName} height={22} oneColour />
             <NotificationBell placement="topbar" />
           </div>
+          {subPanel && subPanelCollapsed && (
+            <button
+              type="button"
+              className="macro-subpanel-restore"
+              onClick={toggleSubPanelCollapsed}
+              aria-label={`Show ${subPanel.title} panel`}
+              title={`Show ${subPanel.title} panel`}
+            >
+              <PanelLeftOpen size={15} strokeWidth={1.8} aria-hidden />
+              <span>{subPanel.title}</span>
+            </button>
+          )}
           {children}
         </main>
         {/* Renders nothing. It watches detached carousel generations started in

@@ -40,6 +40,8 @@ export type EmptyStateProps = {
   onOpenQueue?: () => void;
   /** Notify parent after approving an item from the review strip. */
   onQueueChanged?: () => void;
+  /** Macro minimal Agents layout: centered title + composer + ONLY suggested ideas. */
+  macro?: boolean;
   /** For screenshots with fixed data; defaults to the current time. */
   now?: number;
 };
@@ -66,6 +68,7 @@ export function EmptyState({
   queueCount = 0,
   onOpenQueue,
   onQueueChanged,
+  macro = false,
   now,
 }: EmptyStateProps) {
   const [approvingId, setApprovingId] = useState<number | null>(null);
@@ -73,8 +76,8 @@ export function EmptyState({
   const [activeGroup, setActiveGroup] = useState<string>("all");
   const [query, setQuery] = useState("");
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const briefCards = !compact && today ? buildMorningBrief(today, businessName) : [];
-  const visibleUrgent = !compact ? urgentActions.slice(0, 2) : [];
+  const briefCards = !compact && !macro && today ? buildMorningBrief(today, businessName) : [];
+  const visibleUrgent = !compact && !macro ? urgentActions.slice(0, 2) : [];
   const hasAttention = Boolean(
     queueCount > 0 || (today && (today.leadsWaiting > 0 || today.draftsToApprove > 0)),
   );
@@ -142,28 +145,45 @@ export function EmptyState({
   }
 
   return (
-    <div className={compact ? "ax-hero ax-hero--compact" : "ax-hero"}>
-      <div className="ax-hero-top">
-        <div className="ax-mark" aria-hidden>
-          <AdonisMark size={compact ? 20 : 22} pulse={hasAttention} />
+    <div
+      className={
+        compact
+          ? "ax-hero ax-hero--compact"
+          : macro
+            ? "ax-hero ax-hero--macro"
+            : "ax-hero"
+      }
+    >
+      {macro && !compact ? (
+        <div className="ax-macro-heading">
+          <span className="ax-macro-mark" aria-hidden>
+            <AdonisMark size={26} />
+          </span>
+          <h1 className="ax-macro-title">What should we work on?</h1>
         </div>
-        {compact && contextLabel ? <div className="ax-ctx-pill">{contextLabel}</div> : null}
-        <h1 className="ax-hello">{compact ? "Ask Adonis" : greetingFor(now ?? Date.now(), firstName)}</h1>
-        <p className="ax-sub">
-          {compact
-            ? contextSubtitle
-              ? `${contextSubtitle} — Adonis sees this record automatically.`
-              : `Working from ${contextLabel ? contextLabel.toLowerCase() : "this page"}${businessName ? ` for ${businessName}` : ""}. Nothing runs until you approve.`
-            : businessName
-              ? `What would you like to get done for ${businessName}?`
-              : "What would you like to get done today?"}
-        </p>
-      </div>
+      ) : (
+        <div className="ax-hero-top">
+          <div className="ax-mark" aria-hidden>
+            <AdonisMark size={compact ? 20 : 22} pulse={hasAttention} />
+          </div>
+          {compact && contextLabel ? <div className="ax-ctx-pill">{contextLabel}</div> : null}
+          <h1 className="ax-hello">{compact ? "Ask Adonis" : greetingFor(now ?? Date.now(), firstName)}</h1>
+          <p className="ax-sub">
+            {compact
+              ? contextSubtitle
+                ? `${contextSubtitle}. Adonis sees this record automatically.`
+                : `Working from ${contextLabel ? contextLabel.toLowerCase() : "this page"}${businessName ? ` for ${businessName}` : ""}. Nothing runs until you approve.`
+              : businessName
+                ? `What would you like to get done for ${businessName}?`
+                : "What would you like to get done today?"}
+          </p>
+        </div>
+      )}
 
       {composer}
 
       {(suggestions.length > 0 || suggestionGroups.length > 0) && (
-        <div className="ax-sug-wrap" ref={menuRef}>
+        <div className={macro && !compact ? "ax-sug-wrap ax-sug-wrap--macro" : "ax-sug-wrap"} ref={menuRef}>
           <div className="ax-sug">
             {suggestions.slice(0, 4).map((s) => (
               <button key={s} type="button" className="ax-sg" disabled={disabled} onClick={() => onPick(s)}>

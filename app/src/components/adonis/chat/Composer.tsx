@@ -2,7 +2,7 @@
 
 import "./chat.css";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { ArrowUp, Loader2, Mic, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, Loader2, Mic, Paperclip, Plus, Square, X } from "lucide-react";
 
 import { Soundwave } from "@/components/messaging/Soundwave";
 import { appendTranscript } from "@/components/messaging/voiceInput";
@@ -38,6 +38,10 @@ export type ComposerProps = {
   placeholder: string;
   variant?: "hero" | "dock";
   hint?: string;
+  /** Macro-style dark rounded box with "+" attach bottom-left, mic + send bottom-right, and quiet meta bar underneath. */
+  macro?: boolean;
+  /** Right-aligned controls in the Macro meta strip below the composer box. */
+  metaEnd?: ReactNode;
 };
 
 /**
@@ -65,6 +69,8 @@ export function Composer({
   placeholder,
   variant = "dock",
   hint,
+  macro = false,
+  metaEnd,
 }: ComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -105,9 +111,17 @@ export function Composer({
   const recording = voice.state === "recording";
   const canSend = !busy && voice.state === "idle" && (value.trim().length > 0 || attachments.length > 0);
 
+  const boxClass = [
+    "ax-box",
+    variant === "hero" ? "ax-box--hero" : "",
+    macro ? "ax-box--macro" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <div>
-      <div className={variant === "hero" ? "ax-box ax-box--hero" : "ax-box"}>
+    <div className={macro ? "ax-composer-macro" : undefined}>
+      <div className={boxClass}>
         {attachments.length > 0 && (
           <div className="ax-attachments">
             {attachments.map((a) => (
@@ -129,7 +143,7 @@ export function Composer({
           <textarea
             ref={textareaRef}
             className="ax-input"
-            rows={1}
+            rows={macro && variant === "hero" ? 2 : 1}
             value={value}
             placeholder={placeholder}
             aria-label="Message Adonis"
@@ -157,62 +171,135 @@ export function Composer({
           />
           <Tooltip label="Attach a file">
             <button type="button" className="ax-ic" onClick={() => fileRef.current?.click()} disabled={busy || attaching} aria-label="Attach a file">
-              {attaching ? <Loader2 size={16} className="spin" /> : <Paperclip size={16} strokeWidth={1.9} />}
+              {attaching ? (
+                <Loader2 size={16} className="spin" />
+              ) : macro ? (
+                <Plus size={18} strokeWidth={1.8} />
+              ) : (
+                <Paperclip size={16} strokeWidth={1.9} />
+              )}
             </button>
           </Tooltip>
-          {voiceEnabled && (
-            <Tooltip label={recording ? "Stop and transcribe" : "Speak instead of typing"}>
-              <button
-                type="button"
-                className="ax-ic"
-                data-recording={recording}
-                onClick={voice.toggle}
-                disabled={voice.state === "transcribing" || (voice.state === "idle" && busy)}
-                aria-label={recording ? "Stop and transcribe" : "Start voice input"}
-              >
-                {voice.state === "transcribing" ? (
-                  <Loader2 size={16} className="spin" />
-                ) : recording ? (
-                  <Square size={13} strokeWidth={2} fill="currentColor" />
-                ) : (
-                  <Mic size={16} strokeWidth={1.9} />
-                )}
-              </button>
-            </Tooltip>
-          )}
-          {voiceEnabled && onToggleAutoSendVoice && (
-            <Tooltip label={autoSendVoice ? "Hands-free auto-send on (voice sends immediately)" : "Hands-free auto-send off (review voice text first)"}>
-              <button
-                type="button"
-                className="ax-voice-mode"
-                data-active={autoSendVoice ? "true" : "false"}
-                aria-pressed={autoSendVoice}
-                onClick={onToggleAutoSendVoice}
-              >
-                {autoSendVoice ? "Auto-send" : "Review"}
-              </button>
-            </Tooltip>
-          )}
-          {recording && (
-            <span className="ax-rec-time" aria-hidden>
-              {voice.elapsedLabel}
-            </span>
-          )}
-          {modelChip}
-          {running && onStop ? (
-            <Tooltip label="Stop">
-              <button type="button" className="ax-send" onClick={onStop} aria-label="Stop Adonis">
-                <Square size={12} strokeWidth={2} fill="currentColor" />
-              </button>
-            </Tooltip>
+
+          {macro ? (
+            <div className="ax-row-end">
+              {recording && (
+                <span className="ax-rec-time" aria-hidden>
+                  {voice.elapsedLabel}
+                </span>
+              )}
+              {voiceEnabled && (
+                <Tooltip label={recording ? "Stop and transcribe" : "Speak instead of typing"}>
+                  <button
+                    type="button"
+                    className="ax-ic"
+                    data-recording={recording}
+                    onClick={voice.toggle}
+                    disabled={voice.state === "transcribing" || (voice.state === "idle" && busy)}
+                    aria-label={recording ? "Stop and transcribe" : "Start voice input"}
+                  >
+                    {voice.state === "transcribing" ? (
+                      <Loader2 size={16} className="spin" />
+                    ) : recording ? (
+                      <Square size={13} strokeWidth={2} fill="currentColor" />
+                    ) : (
+                      <Mic size={16} strokeWidth={1.85} />
+                    )}
+                  </button>
+                </Tooltip>
+              )}
+              {running && onStop ? (
+                <Tooltip label="Stop">
+                  <button type="button" className="ax-send ax-send--macro" onClick={onStop} aria-label="Stop Adonis">
+                    <Square size={11} strokeWidth={2} fill="currentColor" />
+                  </button>
+                </Tooltip>
+              ) : (
+                <button type="button" className="ax-send ax-send--macro" onClick={onSend} disabled={!canSend} aria-label="Send">
+                  {busy ? <Loader2 size={15} className="spin" /> : <ArrowUp size={16} strokeWidth={2.2} />}
+                </button>
+              )}
+            </div>
           ) : (
-            <button type="button" className="ax-send" onClick={onSend} disabled={!canSend} aria-label="Send">
-              {busy ? <Loader2 size={16} className="spin" /> : <ArrowUp size={17} strokeWidth={2.2} />}
-            </button>
+            <>
+              {voiceEnabled && (
+                <Tooltip label={recording ? "Stop and transcribe" : "Speak instead of typing"}>
+                  <button
+                    type="button"
+                    className="ax-ic"
+                    data-recording={recording}
+                    onClick={voice.toggle}
+                    disabled={voice.state === "transcribing" || (voice.state === "idle" && busy)}
+                    aria-label={recording ? "Stop and transcribe" : "Start voice input"}
+                  >
+                    {voice.state === "transcribing" ? (
+                      <Loader2 size={16} className="spin" />
+                    ) : recording ? (
+                      <Square size={13} strokeWidth={2} fill="currentColor" />
+                    ) : (
+                      <Mic size={16} strokeWidth={1.9} />
+                    )}
+                  </button>
+                </Tooltip>
+              )}
+              {voiceEnabled && onToggleAutoSendVoice && (
+                <Tooltip label={autoSendVoice ? "Hands-free auto-send on (voice sends immediately)" : "Hands-free auto-send off (review voice text first)"}>
+                  <button
+                    type="button"
+                    className="ax-voice-mode"
+                    data-active={autoSendVoice ? "true" : "false"}
+                    aria-pressed={autoSendVoice}
+                    onClick={onToggleAutoSendVoice}
+                  >
+                    {autoSendVoice ? "Auto-send" : "Review"}
+                  </button>
+                </Tooltip>
+              )}
+              {recording && (
+                <span className="ax-rec-time" aria-hidden>
+                  {voice.elapsedLabel}
+                </span>
+              )}
+              {modelChip}
+              {running && onStop ? (
+                <Tooltip label="Stop">
+                  <button type="button" className="ax-send" onClick={onStop} aria-label="Stop Adonis">
+                    <Square size={12} strokeWidth={2} fill="currentColor" />
+                  </button>
+                </Tooltip>
+              ) : (
+                <button type="button" className="ax-send" onClick={onSend} disabled={!canSend} aria-label="Send">
+                  {busy ? <Loader2 size={16} className="spin" /> : <ArrowUp size={17} strokeWidth={2.2} />}
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
-      {hint && <div className="ax-hint">{hint}</div>}
+
+      {macro && (modelChip || metaEnd || (voiceEnabled && onToggleAutoSendVoice)) && (
+        <div className="ax-composer-meta">
+          <div className="ax-composer-meta-left">{modelChip}</div>
+          <div className="ax-composer-meta-right">
+            {voiceEnabled && onToggleAutoSendVoice && (
+              <Tooltip label={autoSendVoice ? "Hands-free auto-send on" : "Review voice text before sending"}>
+                <button
+                  type="button"
+                  className="ax-meta-btn"
+                  data-active={autoSendVoice ? "true" : undefined}
+                  aria-pressed={autoSendVoice}
+                  onClick={onToggleAutoSendVoice}
+                >
+                  {autoSendVoice ? "Auto-send" : "Review voice"}
+                </button>
+              </Tooltip>
+            )}
+            {metaEnd}
+          </div>
+        </div>
+      )}
+
+      {hint && !macro && <div className="ax-hint">{hint}</div>}
     </div>
   );
 }

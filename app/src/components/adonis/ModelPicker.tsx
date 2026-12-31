@@ -36,12 +36,15 @@ export function ModelPicker({
   initialEffort = "medium",
   canEdit,
   openRouterConfigured,
+  minimal = false,
 }: {
   agentKey: string;
   initialModel: string;
   initialEffort?: ThinkingEffort;
   canEdit: boolean;
   openRouterConfigured: boolean;
+  /** Borderless Macro-style inline trigger beneath the composer. */
+  minimal?: boolean;
 }) {
   const [model, setModel] = useState(initialModel);
   const [effort, setEffort] = useState<ThinkingEffort>(() =>
@@ -80,21 +83,38 @@ export function ModelPicker({
     });
   }
 
-  const chipStyle: CSSProperties = {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 6,
-    minHeight: 32,
-    padding: "0 12px",
-    border: "1px solid var(--hairline)",
-    borderRadius: 999,
-    background: "transparent",
-    color: "var(--text-tertiary)",
-    fontSize: 12,
-    lineHeight: 1.3,
-    fontFamily: "inherit",
-    whiteSpace: "nowrap",
-  };
+  const chipStyle: CSSProperties = minimal
+    ? {
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        minHeight: 26,
+        padding: "2px 6px",
+        border: "1px solid transparent",
+        borderRadius: 7,
+        background: "transparent",
+        color: "var(--text-secondary)",
+        fontSize: 12.5,
+        fontWeight: 500,
+        lineHeight: 1.3,
+        fontFamily: "inherit",
+        whiteSpace: "nowrap",
+      }
+    : {
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        minHeight: 32,
+        padding: "0 12px",
+        border: "1px solid var(--hairline)",
+        borderRadius: 999,
+        background: "transparent",
+        color: "var(--text-tertiary)",
+        fontSize: 12,
+        lineHeight: 1.3,
+        fontFamily: "inherit",
+        whiteSpace: "nowrap",
+      };
 
   const showEffort = supportsThinkingEffort(model);
   const label = showEffort

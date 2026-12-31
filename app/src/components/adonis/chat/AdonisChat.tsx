@@ -47,6 +47,11 @@ const blankView = (id: string): ConversationView => ({
   stopRequested: false,
 });
 
+export type AdonisChatCommand =
+  | { seq: number; kind: "new" }
+  | { seq: number; kind: "open"; id: string }
+  | { seq: number; kind: "delete"; id: string };
+
 export type AdonisChatProps = {
   tenantId: number;
   /** The agent's registry key; its chats live under /api/agents/<key>/conversations. */
@@ -69,6 +74,16 @@ export type AdonisChatProps = {
   headerEnd?: ReactNode;
   /** Compact layout for the ambient slide-over CopilotDrawer (disables split rail & full brief). */
   compact?: boolean;
+  /** Macro-style full-page Agents layout: docked left Conversations sub-panel, clean opening hero, fresh chat on load. */
+  macroLayout?: boolean;
+  /** External commands triggered from the docked left AdonisSubPanel. */
+  externalCommand?: AdonisChatCommand | null;
+  /** Syncs conversation list & active state up to the docked AdonisSubPanel. */
+  onConversationsSync?: (state: {
+    items: ConversationSummary[];
+    activeId: string;
+    isEmpty: boolean;
+  }) => void;
   /** Active screen label displayed in compact mode (e.g. "Schedule", "Jacqui Dowling"). */
   contextLabel?: string;
   /** Live entity summary subtitle displayed in compact mode (e.g. "2 active packages · Last visit 01 Dec"). */
@@ -106,6 +121,9 @@ export function AdonisChat({
   modelChip,
   headerEnd,
   compact = false,
+  macroLayout = false,
+  externalCommand = null,
+  onConversationsSync,
   contextLabel,
   contextSubtitle = null,
   screenContext = null,
@@ -201,7 +219,9 @@ export function AdonisChat({
         ? undefined
         : initialConversationId && summaries.some((s) => s.id === initialConversationId)
           ? summaries.find((s) => s.id === initialConversationId)
-          : (summaries.find((s) => s.id === last) ?? summaries[0]);
+          : macroLayout
+            ? undefined
+            : (summaries.find((s) => s.id === last) ?? summaries[0]);
       if (pick) {
         setActiveId(pick.id);
       } else if (!initialInput && initialConversationId) {
@@ -219,15 +239,20 @@ export function AdonisChat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, legacyKey, openKey]);
 
-  // Remember which chat this device has open.
+  // Remember which chat this device has open (compact CopilotDrawer / non-macro mode).
   useEffect(() => {
-    if (!loaded || !activeId) return;
+    if (!loaded || !activeId || macroLayout) return;
     try {
       localStorage.setItem(openKey, activeId);
     } catch {
       /* storage blocked */
     }
-  }, [loaded, activeId, openKey]);
+  }, [loaded, activeId, openKey, macroLayout]);
+
+  // Keep docked AdonisSubPanel synced with the live conversations list & active chat.
+  useEffect(() => {
+    onConversationsSync?.({ items: list, activeId, isEmpty: empty });
+  }, [list, activeId, empty, onConversationsSync]);
 
   // A "Build campaign" starter fills an empty compose box, once.
   useEffect(() => {
@@ -244,9 +269,9 @@ export function AdonisChat({
     toLatest("auto");
   }, [conv, toLatest]);
 
-  // "Needs you today", read when the full-page opening screen shows.
+  // "Needs you today", read when the non-macro full-page opening screen shows.
   useEffect(() => {
-    if (!empty || compact) return;
+    if (!empty || compact || macroLayout) return;
     let off = false;
     fetch("/api/adonis/today", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
@@ -259,7 +284,7 @@ export function AdonisChat({
     return () => {
       off = true;
     };
-  }, [empty]);
+  }, [empty, compact, macroLayout]);
 
   // Keep the composer above the on-screen keyboard.
   useEffect(() => {
@@ -572,7 +597,7 @@ export function AdonisChat({
       openedAt.current = null;
       setConv(null);
       setExpanded(new Set());
-      const pick = next[0]?.id;
+      const pick = macroLayout ? undefined : next[0]?.id;
       if (pick) {
         setActiveId(pick);
       } else {
@@ -582,6 +607,21 @@ export function AdonisChat({
       }
     }
   }
+
+  // Handle commands dispatched from the docked AdonisSubPanel (New / Open / Delete).
+  const lastCmdSeq = useRef(0);
+  useEffect(() => {
+    if (!externalCommand || externalCommand.seq === lastCmdSeq.current) return;
+    lastCmdSeq.current = externalCommand.seq;
+    if (externalCommand.kind === "new") {
+      newChat();
+    } else if (externalCommand.kind === "open") {
+      openChat(externalCommand.id);
+    } else if (externalCommand.kind === "delete") {
+      void deleteChat(externalCommand.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalCommand]);
   function toggleFold(key: string) {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -642,6 +682,26 @@ export function AdonisChat({
     }
   }, [running, readAloud, conv]);
 
+  const macroVoiceToggle = (
+    <button
+      type="button"
+      className="ax-meta-btn"
+      data-active={readAloud || speaking ? "true" : undefined}
+      aria-pressed={readAloud}
+      title={
+        speaking
+          ? "Stop speaking"
+          : readAloud
+            ? "Read replies aloud is on, click to mute"
+            : "Read Adonis replies aloud"
+      }
+      onClick={() => (speaking ? stopSpeaking() : toggleReadAloud())}
+    >
+      {readAloud ? <Volume2 size={13} strokeWidth={1.9} aria-hidden /> : <VolumeX size={13} strokeWidth={1.9} aria-hidden />}
+      <span>{speaking ? "Stop audio" : readAloud ? "Voice on" : "Voice off"}</span>
+    </button>
+  );
+
   const composer = (variant: "hero" | "dock") => (
     <Composer
       value={input}
@@ -663,6 +723,8 @@ export function AdonisChat({
       placeholder={variant === "hero" ? "Ask Adonis anything, or tell it what to do" : "Ask a follow-up"}
       variant={variant}
       hint={variant === "dock" ? "Adonis asks before it changes anything." : undefined}
+      macro={macroLayout && !compact}
+      metaEnd={macroLayout && !compact ? macroVoiceToggle : undefined}
     />
   );
 
@@ -676,41 +738,44 @@ export function AdonisChat({
     "ax-root",
     splitActive ? "ax-root--split" : "",
     compact ? "ax-root--compact" : "",
+    macroLayout && !compact ? "ax-root--macro" : "",
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
     <div className={rootClass} ref={rootRef}>
-      <div className="ax-top">
-        <button type="button" className="ax-top-btn" onClick={newChat}>
-          <Plus size={15} strokeWidth={1.9} aria-hidden />
-          New chat
-        </button>
-        <div className="ax-top-end">
-          <button
-            type="button"
-            className="ax-top-btn"
-            aria-pressed={readAloud}
-            title={
-              speaking
-                ? "Stop speaking"
-                : readAloud
-                  ? "Read replies aloud is on — click to mute"
-                  : "Read Adonis replies aloud"
-            }
-            onClick={() => (speaking ? stopSpeaking() : toggleReadAloud())}
-          >
-            {readAloud ? <Volume2 size={15} strokeWidth={1.9} aria-hidden /> : <VolumeX size={15} strokeWidth={1.9} aria-hidden />}
-            {speaking ? "Stop audio" : readAloud ? "Voice on" : "Voice off"}
+      {(!macroLayout || compact) && (
+        <div className="ax-top">
+          <button type="button" className="ax-top-btn" onClick={newChat}>
+            <Plus size={15} strokeWidth={1.9} aria-hidden />
+            New chat
           </button>
-          <button type="button" className="ax-top-btn" onClick={() => setHistoryOpen(true)} aria-haspopup="dialog">
-            <History size={15} strokeWidth={1.9} aria-hidden />
-            History
-          </button>
-          {headerEnd}
+          <div className="ax-top-end">
+            <button
+              type="button"
+              className="ax-top-btn"
+              aria-pressed={readAloud}
+              title={
+                speaking
+                  ? "Stop speaking"
+                  : readAloud
+                    ? "Read replies aloud is on, click to mute"
+                    : "Read Adonis replies aloud"
+              }
+              onClick={() => (speaking ? stopSpeaking() : toggleReadAloud())}
+            >
+              {readAloud ? <Volume2 size={15} strokeWidth={1.9} aria-hidden /> : <VolumeX size={15} strokeWidth={1.9} aria-hidden />}
+              {speaking ? "Stop audio" : readAloud ? "Voice on" : "Voice off"}
+            </button>
+            <button type="button" className="ax-top-btn" onClick={() => setHistoryOpen(true)} aria-haspopup="dialog">
+              <History size={15} strokeWidth={1.9} aria-hidden />
+              History
+            </button>
+            {headerEnd}
+          </div>
         </div>
-      </div>
+      )}
 
       {conv?.building && running && (
         <div className="ax-autopilot" role="status">
@@ -739,6 +804,7 @@ export function AdonisChat({
             composer={composer("hero")}
             today={today}
             compact={compact}
+            macro={macroLayout && !compact}
             contextLabel={contextLabel}
             contextSubtitle={contextSubtitle}
             isAdmin={isAdmin}
@@ -808,15 +874,17 @@ export function AdonisChat({
 
       {!empty && !chatting && <div className="ax-scroll" aria-busy="true" />}
 
-      <HistoryDrawer
-        open={historyOpen}
-        onClose={() => setHistoryOpen(false)}
-        items={list}
-        activeId={activeId}
-        onOpen={openChat}
-        onNew={newChat}
-        onDelete={(id) => void deleteChat(id)}
-      />
+      {(!macroLayout || compact) && (
+        <HistoryDrawer
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          items={list}
+          activeId={activeId}
+          onOpen={openChat}
+          onNew={newChat}
+          onDelete={(id) => void deleteChat(id)}
+        />
+      )}
     </div>
   );
 }

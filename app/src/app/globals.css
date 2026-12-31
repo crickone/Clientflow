@@ -11212,3 +11212,572 @@ table.dt, .ib-table, .cy-phase-table {
 .gd-card-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
 .gd-card-meta { font-size: 12.5px; color: var(--text-tertiary); margin-top: 2px; }
 .gd-card-arr { color: var(--text-tertiary); flex-shrink: 0; }
+
+/* ----------------------------------------------------------------------- */
+/*  Macro-style slim hover icon rail + contextual workspace sub-panel      */
+/* ----------------------------------------------------------------------- */
+
+:root {
+  --macro-dot: #34d399;
+  --macro-dot-glow: rgba(52, 211, 153, 0.6);
+}
+
+@media (min-width: 901px) {
+  .app-sidebar {
+    display: none;
+  }
+  .app-shell--has-subpanel .workspace-tabs-bar {
+    display: none;
+  }
+}
+
+.macro-rail-slot {
+  width: 54px;
+  min-width: 54px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 48;
+}
+
+.macro-rail {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 52;
+  width: 54px;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 0 12px;
+  background: var(--sidebar-bg, var(--bg));
+  border-right: 1px solid var(--hairline);
+  overflow: hidden;
+  transition:
+    width 210ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 210ms ease,
+    background-color 210ms ease,
+    border-color 210ms ease;
+}
+
+.macro-rail:hover,
+.macro-rail:focus-within,
+.macro-rail[data-pinned="true"] {
+  width: 224px;
+  background: color-mix(in srgb, var(--surface-1) 96%, var(--bg));
+  border-right-color: var(--hairline-strong);
+  box-shadow: 16px 0 44px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="light"] .macro-rail:hover,
+:root[data-theme="light"] .macro-rail:focus-within,
+:root[data-theme="light"] .macro-rail[data-pinned="true"] {
+  box-shadow: 12px 0 32px rgba(16, 24, 40, 0.12);
+}
+
+.macro-rail-top,
+.macro-rail-main,
+.macro-rail-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 9px;
+}
+
+.macro-rail-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.macro-rail-main::-webkit-scrollbar {
+  display: none;
+}
+
+.macro-rail-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+}
+
+.macro-rail-divider {
+  height: 1px;
+  margin: 8px 10px;
+  background: var(--hairline);
+  flex-shrink: 0;
+}
+
+.macro-rail-brand,
+.macro-rail-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  text-decoration: none;
+  text-align: left;
+  font: 500 13.5px/1 var(--font-body), sans-serif;
+  letter-spacing: -0.008em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.macro-rail:hover .macro-rail-brand:hover,
+.macro-rail:focus-within .macro-rail-brand:hover,
+.macro-rail[data-pinned="true"] .macro-rail-brand:hover,
+.macro-rail:hover .macro-rail-item:hover,
+.macro-rail:focus-within .macro-rail-item:hover,
+.macro-rail[data-pinned="true"] .macro-rail-item:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.macro-rail-item:hover {
+  color: var(--text-primary);
+}
+
+.macro-rail-ic {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-grid;
+  place-items: center;
+  color: inherit;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.macro-rail-item:hover .macro-rail-ic {
+  background: var(--surface-2);
+}
+
+.macro-rail-item.is-active {
+  color: var(--text-primary);
+}
+
+.macro-rail-item.is-active .macro-rail-ic {
+  background: var(--text-primary);
+  color: var(--bg);
+}
+
+.macro-rail-brand-mark {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 0 4px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-2);
+  color: var(--text-primary);
+  display: inline-grid;
+  place-items: center;
+  font: 600 11px/1 var(--font-mono), ui-monospace, monospace;
+  letter-spacing: -0.02em;
+}
+
+.macro-rail-brand-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  max-width: 122px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macro-rail-brand-chev {
+  margin-left: auto;
+  margin-right: 8px;
+  color: var(--text-tertiary);
+  flex: none;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.macro-rail-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--macro-dot);
+  box-shadow:
+    0 0 0 2px var(--sidebar-bg, var(--bg)),
+    0 0 8px var(--macro-dot-glow);
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+.macro-rail-item.is-active .macro-rail-dot {
+  box-shadow:
+    0 0 0 2px var(--text-primary),
+    0 0 8px var(--macro-dot-glow);
+}
+
+.macro-rail-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transform: translateX(-4px);
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.macro-rail-count {
+  margin-left: auto;
+  margin-right: 8px;
+  flex: none;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.14);
+  color: var(--macro-dot);
+  font: 600 10.5px/18px var(--font-mono), ui-monospace, monospace;
+  text-align: center;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme="light"] .macro-rail-count {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+}
+
+.macro-rail-kbd {
+  margin-left: auto;
+  margin-right: 8px;
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  color: var(--text-tertiary);
+  font: 500 10.5px/1.2 var(--font-mono), ui-monospace, monospace;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.macro-rail-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-2);
+  color: var(--text-primary);
+  display: inline-grid;
+  place-items: center;
+  font: 600 10.5px/1 var(--font-mono), ui-monospace, monospace;
+}
+
+.macro-rail-user-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  padding-right: 8px;
+  opacity: 0;
+  transform: translateX(-4px);
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.macro-rail-user-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macro-rail-user-role {
+  font: 500 9.5px/1 var(--font-mono), ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-tertiary);
+}
+
+.macro-rail:hover .macro-rail-label,
+.macro-rail:focus-within .macro-rail-label,
+.macro-rail[data-pinned="true"] .macro-rail-label,
+.macro-rail:hover .macro-rail-count,
+.macro-rail:focus-within .macro-rail-count,
+.macro-rail[data-pinned="true"] .macro-rail-count,
+.macro-rail:hover .macro-rail-kbd,
+.macro-rail:focus-within .macro-rail-kbd,
+.macro-rail[data-pinned="true"] .macro-rail-kbd,
+.macro-rail:hover .macro-rail-brand-chev,
+.macro-rail:focus-within .macro-rail-brand-chev,
+.macro-rail[data-pinned="true"] .macro-rail-brand-chev,
+.macro-rail:hover .macro-rail-user-meta,
+.macro-rail:focus-within .macro-rail-user-meta,
+.macro-rail[data-pinned="true"] .macro-rail-user-meta {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+/* Contextual secondary left sub-panel (224px beside the 54px rail) */
+.macro-subpanel {
+  width: 224px;
+  min-width: 224px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--sidebar-bg, var(--bg));
+  border-right: 1px solid var(--hairline);
+}
+
+.macro-subpanel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 50px;
+  padding: 0 10px 0 16px;
+  flex-shrink: 0;
+}
+
+.macro-subpanel-title {
+  font: 600 14px/1 var(--font-body), sans-serif;
+  letter-spacing: -0.012em;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macro-subpanel-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.macro-subpanel-icon-btn:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.macro-subpanel-cta-wrap {
+  padding: 0 10px 10px;
+  flex-shrink: 0;
+}
+
+.macro-subpanel-new {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  text-decoration: none;
+  font: 500 13px/1 var(--font-body), sans-serif;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.macro-subpanel-new:hover {
+  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--text-primary) 24%, transparent);
+}
+
+.macro-subpanel-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 8px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.macro-subpanel-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.macro-subpanel-heading {
+  padding: 4px 10px 4px;
+  font: 500 11.5px/1.2 var(--font-body), sans-serif;
+  color: var(--text-tertiary);
+}
+
+.macro-subpanel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.macro-subpanel-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 33px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  font: 500 13.5px/1.25 var(--font-body), sans-serif;
+  letter-spacing: -0.008em;
+  transition: background-color 130ms var(--ease), color 130ms var(--ease);
+}
+
+.macro-subpanel-item:hover {
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  color: var(--text-primary);
+}
+
+.macro-subpanel-item.is-active {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.macro-subpanel-ic {
+  flex: none;
+  opacity: 0.78;
+}
+
+.macro-subpanel-item.is-active .macro-subpanel-ic {
+  opacity: 1;
+}
+
+.macro-subpanel-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macro-subpanel-badge {
+  flex: none;
+  font: 600 11px/1 var(--font-mono), ui-monospace, monospace;
+  color: var(--macro-dot);
+}
+
+.macro-subpanel-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--macro-dot);
+  box-shadow: 0 0 6px var(--macro-dot-glow);
+}
+
+.macro-subpanel-restore {
+  position: sticky;
+  top: 12px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin: 12px 0 -20px 16px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  font: 500 12.5px/1 var(--font-body), sans-serif;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.macro-subpanel-restore:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border-color: var(--hairline-strong);
+}
+
+/* Inbox (/communication): flush Macro Email layout on desktop */
+.inbox-rail-top {
+  display: none;
+}
+
+@media (min-width: 901px) {
+  .app-shell:has(.inbox-page) {
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .inbox-page {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  .inbox-page-head {
+    display: none;
+  }
+  .inbox {
+    flex: 1;
+    height: 100%;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--bg);
+    box-shadow: none;
+    grid-template-columns: 224px minmax(300px, 376px) minmax(0, 1fr);
+  }
+  .inbox-rail {
+    background: var(--sidebar-bg, var(--bg));
+    padding: 10px 8px 12px;
+  }
+  .inbox-rail-top {
+    display: flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 10px;
+    margin-bottom: 6px;
+    font: 600 14px/1 var(--font-body), sans-serif;
+    letter-spacing: -0.012em;
+    color: var(--text-primary);
+  }
+}
+
+@media (max-width: 900px) {
+  .macro-rail-slot,
+  .macro-subpanel,
+  .macro-subpanel-restore {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .macro-rail,
+  .macro-rail-label,
+  .macro-rail-count,
+  .macro-rail-kbd,
+  .macro-rail-brand-chev,
+  .macro-rail-user-meta {
+    transition: none;
+  }
+}

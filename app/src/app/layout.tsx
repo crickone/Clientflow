@@ -49,6 +49,7 @@ import { isSetupDismissed } from "@/lib/setup/steps";
 import { getBilling } from "@/lib/billing/engine";
 import { countWaitingLeads } from "@/lib/firstContact";
 import { countPendingRequests } from "@/lib/cms/requests";
+import { countProactiveBuckets } from "@/lib/adonis/proactiveStore";
 import { unreadMessages } from "@/lib/dashboard/metrics/communicationQueries";
 import { PastDueBanner } from "@/components/billing/PastDueBanner";
 import { FacebookProblemBanner } from "@/components/settings/FacebookProblemBanner";
@@ -92,6 +93,16 @@ function inboxBadge(tenantId: number): number {
     return unreadMessages(tenantId).total;
   } catch (err) {
     console.error("[nav] inbox badge count failed", err);
+    return 0;
+  }
+}
+
+/** Waiting Adonis Action Queue count for the rail dot/badge. Fail-soft. */
+function adonisBadge(tenantId: number): number {
+  try {
+    return countProactiveBuckets(tenantId).needsReview;
+  } catch (err) {
+    console.error("[nav] adonis badge count failed", err);
     return 0;
   }
 }
@@ -534,6 +545,7 @@ export default async function RootLayout({
   // that count is skipped entirely for non-admins rather than computed unused.
   const navBadges: Record<string, number> = current
     ? {
+        "/adonis": pathAllowed(featureFlags, "/adonis") ? adonisBadge(current.tenant.id) : 0,
         "/leads": countWaitingLeads(),
         "/cms": user?.role === "admin" ? countPendingRequests() : 0,
         // Same count as the dashboard's "Unread messages": unread email + unread chats.

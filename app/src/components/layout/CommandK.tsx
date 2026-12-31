@@ -123,8 +123,13 @@ export function CommandK({
         form.requestSubmit(submit ?? undefined);
       }
     };
+    const onOpenPalette = () => setPalette("commands");
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("adonis:open-palette", onOpenPalette);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("adonis:open-palette", onOpenPalette);
+    };
   }, [palette, onToggleCopilot]);
 
   return (

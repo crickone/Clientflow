@@ -647,6 +647,148 @@ a.ax-ti:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 
   color: var(--text-primary);
 }
 
+/* Macro-inspired clean Agents opening canvas & composer */
+.ax-hero--macro {
+  justify-content: center;
+  align-items: center;
+  max-width: 720px;
+  width: 100%;
+  padding: 24px 24px 48px;
+}
+
+.ax-hero--macro .ax-composer-macro {
+  width: 100%;
+}
+
+.ax-macro-heading {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  margin-bottom: 24px;
+  text-align: center;
+}
+
+.ax-macro-mark {
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-primary);
+  flex: none;
+}
+
+.ax-macro-title {
+  margin: 0;
+  font: 500 clamp(22px, 2.8vw, 27px)/1.2 var(--font-heading), sans-serif;
+  letter-spacing: -0.024em;
+  color: var(--text-primary);
+}
+
+.ax-composer-macro {
+  max-width: 680px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.ax-box--macro {
+  max-width: none;
+  padding: 15px 14px 10px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--ax-line-2);
+  background: var(--surface-1);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme="light"] .ax-box--macro {
+  box-shadow: 0 8px 26px rgba(16, 24, 40, 0.08);
+}
+
+.ax-box--macro .ax-row {
+  margin-top: 12px;
+  justify-content: space-between;
+}
+
+.ax-row-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.ax-send--macro {
+  width: 32px;
+  height: 32px;
+  margin-left: 0;
+  background: var(--text-primary);
+  color: var(--bg);
+}
+
+.ax-send--macro:disabled {
+  opacity: 0.28;
+}
+
+.ax-composer-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 9px;
+  padding: 0 4px;
+}
+
+.ax-composer-meta-left,
+.ax-composer-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ax-meta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-tertiary);
+  font: 500 12px/1 var(--font-body), sans-serif;
+  cursor: pointer;
+  transition: background-color 130ms var(--ease), color 130ms var(--ease);
+}
+
+.ax-meta-btn:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.ax-meta-btn[data-active="true"] {
+  color: var(--text-primary);
+}
+
+.ax-sug-wrap--macro {
+  width: 100%;
+  margin-top: 18px;
+}
+
+.ax-sug-wrap--macro .ax-sug {
+  justify-content: center;
+}
+
+.ax-sug-wrap--macro .ax-sg {
+  background: color-mix(in srgb, var(--surface-1) 65%, transparent);
+}
+
+@media (max-width: 640px) {
+  .ax-hero--macro {
+    padding: 18px 16px 28px;
+  }
+  .ax-macro-heading {
+    margin-bottom: 18px;
+  }
+}
+
 /* Interactive Studio Tables inside AnswerDocument */
 .ax-itbl {
   margin: 16px 0;

@@ -350,6 +350,7 @@ export function UnifiedInbox({
     <div className="inbox" data-open={openItem ? "true" : undefined}>
       {/* Filters */}
       <nav className="inbox-rail" aria-label="Inbox views">
+        <div className="inbox-rail-top">Inbox</div>
         {PRIMARY.map(railItem)}
         <div className="inbox-rail-heading">Sorted for you</div>
         {SORTED.map(railItem)}
