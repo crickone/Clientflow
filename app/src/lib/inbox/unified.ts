@@ -33,6 +33,8 @@ export type InboxItem = {
   bucket: InboxBucket;
   /** The latest message is ours. */
   outbound: boolean;
+  /** True when the other party has written at least one inbound message on this thread. */
+  hasInbound?: boolean;
   messageCount: number;
   threadId: string | null;
   /** A member or lead this person matches, for the row chip and context card. inboxOnly: a conversation, not on the board. */
@@ -69,35 +71,73 @@ function contactIndex(): Map<string, InboxContact> {
 }
 
 function emailItems(index: ReturnType<typeof contactIndex>, maxThreads: number): InboxItem[] {
-  const rows = db
-    .select({
-      id: emailMessages.id,
-      threadId: emailMessages.gmailThreadId,
-      direction: emailMessages.direction,
-      fromEmail: emailMessages.fromEmail,
-      fromName: emailMessages.fromName,
-      toEmail: emailMessages.toEmail,
-      subject: emailMessages.subject,
-      snippet: emailMessages.snippet,
-      clientId: emailMessages.clientId,
-      at: emailMessages.internalDate,
-      isRead: emailMessages.isRead,
-      // Bulk mail carries an unsubscribe link; checked in SQL so no body
-      // ever leaves the database for the list.
-      hasUnsubscribe: sql<number>`(instr(lower(coalesce(${emailMessages.bodyHtml}, '')), 'unsubscribe') > 0 or instr(lower(coalesce(${emailMessages.bodyText}, '')), 'unsubscribe') > 0)`,
-    })
+  const selectCols = {
+    id: emailMessages.id,
+    threadId: emailMessages.gmailThreadId,
+    direction: emailMessages.direction,
+    fromEmail: emailMessages.fromEmail,
+    fromName: emailMessages.fromName,
+    toEmail: emailMessages.toEmail,
+    subject: emailMessages.subject,
+    snippet: emailMessages.snippet,
+    clientId: emailMessages.clientId,
+    at: emailMessages.internalDate,
+    isRead: emailMessages.isRead,
+    // Bulk mail carries an unsubscribe link; checked in SQL so no body
+    // ever leaves the database for the list.
+    hasUnsubscribe: sql<number>`(instr(lower(coalesce(${emailMessages.bodyHtml}, '')), 'unsubscribe') > 0 or instr(lower(coalesce(${emailMessages.bodyText}, '')), 'unsubscribe') > 0)`,
+  };
+
+  // Fetch recent inbound and outbound rows separately so automated outbound
+  // follow-up blasts never push inbound customer emails past the thread limit.
+  const inboundRows = db
+    .select(selectCols)
     .from(emailMessages)
+    .where(eq(emailMessages.direction, "in"))
     .orderBy(desc(emailMessages.internalDate))
-    .limit(maxThreads * 4)
+    .limit(maxThreads * 3)
     .all();
 
-  // Group newest-first rows into threads; the first row seen is the latest.
-  const threads = new Map<string, typeof rows>();
+  const outboundRows = db
+    .select(selectCols)
+    .from(emailMessages)
+    .where(eq(emailMessages.direction, "out"))
+    .orderBy(desc(emailMessages.internalDate))
+    .limit(maxThreads * 2)
+    .all();
+
+  const byId = new Map<number, (typeof inboundRows)[number]>();
+  for (const r of inboundRows) byId.set(r.id, r);
+  for (const r of outboundRows) byId.set(r.id, r);
+  const rows = [...byId.values()].sort(
+    (a, b) => (b.at?.getTime() ?? 0) - (a.at?.getTime() ?? 0),
+  );
+
+  // Group newest-first rows into threads, reserving up to `maxThreads` slots
+  // for threads that include an inbound message and up to `maxThreads` for
+  // outbound-only threads so Sent never starves Inbox.
+  const allGrouped = new Map<string, typeof rows>();
   for (const r of rows) {
     const key = r.threadId ?? `m${r.id}`;
-    const list = threads.get(key);
+    const list = allGrouped.get(key);
     if (list) list.push(r);
-    else if (threads.size < maxThreads) threads.set(key, [r]);
+    else allGrouped.set(key, [r]);
+  }
+
+  const threads: Array<[string, typeof rows]> = [];
+  let inCount = 0;
+  let outOnlyCount = 0;
+  for (const entry of allGrouped.entries()) {
+    const hasIn = entry[1].some((m) => m.direction === "in");
+    if (hasIn) {
+      if (inCount >= maxThreads) continue;
+      inCount++;
+      threads.push(entry);
+    } else {
+      if (outOnlyCount >= maxThreads) continue;
+      outOnlyCount++;
+      threads.push(entry);
+    }
   }
 
   const out: InboxItem[] = [];
@@ -127,6 +167,7 @@ function emailItems(index: ReturnType<typeof contactIndex>, maxThreads: number):
       needsReply: latest.direction === "in" && bucket === "people",
       bucket,
       outbound: latest.direction === "out",
+      hasInbound: Boolean(lastIn),
       messageCount: msgs.length,
       threadId: latest.threadId,
       contact: matched,
@@ -173,6 +214,7 @@ function sentLogItems(): InboxItem[] {
     needsReply: false,
     bucket: "people" as const,
     outbound: true,
+    hasInbound: false,
     messageCount: 1,
     threadId: null,
     contact: { type: "client" as const, id: m.clientId },
@@ -202,6 +244,7 @@ function conversationItems(): InboxItem[] {
       needsReply: c.needsReply,
       bucket: chatBucket(c.aiCategory),
       outbound: c.lastDirection === "outbound",
+      hasInbound: c.hasInbound,
       messageCount: 0,
       threadId: null,
       contact: c.kind === "lead" && inboxOnly.has(c.contactId) ? { type: c.kind, id: c.contactId, inboxOnly: true } : { type: c.kind, id: c.contactId },
@@ -232,6 +275,7 @@ function reviewItems(tenantId: number): InboxItem[] {
     needsReply: !r.reply,
     bucket: "people" as const,
     outbound: !!r.reply,
+    hasInbound: true,
     messageCount: 0,
     threadId: null,
     contact: null,

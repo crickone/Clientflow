@@ -45,12 +45,20 @@ describe("macroTimeGroup", () => {
 });
 
 describe("Inbox vs Sent separation", () => {
-  const inboundEmail = makeItem({ key: "email:in", unread: true, needsReply: true, outbound: false, messageCount: 1 });
+  const inboundEmail = makeItem({
+    key: "email:in",
+    unread: true,
+    needsReply: true,
+    outbound: false,
+    hasInbound: true,
+    messageCount: 1,
+  });
   const dripOutboundEmail = makeItem({
     key: "email:drip",
     subject: "Still thinking about it?",
     snippet: "You: Hi Catherine, This is the last email in this series...",
     outbound: true,
+    hasInbound: false,
     unread: false,
     needsReply: false,
     messageCount: 1,
@@ -58,31 +66,50 @@ describe("Inbox vs Sent separation", () => {
   const twoWayRepliedEmail = makeItem({
     key: "email:twoway",
     outbound: true,
+    hasInbound: true,
     messageCount: 3,
     unread: false,
     needsReply: false,
   });
-  const outboundWhatsApp = makeItem({
+  const oneWayWhatsAppReminder = makeItem({
+    key: "conv:client-9",
+    type: "conversation",
+    channel: "whatsapp",
+    snippet: "You: Hi Aine, see you soon for your Infrared Therapy...",
+    outbound: true,
+    hasInbound: false,
+    messageCount: 0,
+  });
+  const twoWayWhatsApp = makeItem({
     key: "conv:lead-1",
     type: "conversation",
     channel: "whatsapp",
     outbound: true,
+    hasInbound: true,
     messageCount: 0,
   });
 
-  it("keeps one-way outbound drip emails in Sent and out of primary Inbox", () => {
+  it("keeps one-way outbound drips and reminders in Sent while combining all real channels in Inbox", () => {
     assert.equal(isInboxItem(inboundEmail), true);
     assert.equal(isInboxItem(dripOutboundEmail), false);
     assert.equal(isSentItem(dripOutboundEmail), true);
-    // Two-way conversations and WhatsApp threads remain visible in both Inbox and Sent
+    assert.equal(isInboxItem(oneWayWhatsAppReminder), false);
+    assert.equal(isSentItem(oneWayWhatsAppReminder), true);
+    // Two-way conversations across email and WhatsApp stay visible in both Inbox and Sent
     assert.equal(isInboxItem(twoWayRepliedEmail), true);
     assert.equal(isSentItem(twoWayRepliedEmail), true);
-    assert.equal(isInboxItem(outboundWhatsApp), true);
-    assert.equal(isSentItem(outboundWhatsApp), true);
+    assert.equal(isInboxItem(twoWayWhatsApp), true);
+    assert.equal(isSentItem(twoWayWhatsApp), true);
   });
 
   it("applies inline Inbox sub-filters cleanly (All, Needs reply, Unread)", () => {
-    const items = [inboundEmail, dripOutboundEmail, twoWayRepliedEmail, outboundWhatsApp];
+    const items = [
+      inboundEmail,
+      dripOutboundEmail,
+      twoWayRepliedEmail,
+      oneWayWhatsAppReminder,
+      twoWayWhatsApp,
+    ];
     assert.deepEqual(
       filterInboxItems(items, { viewKey: "inbox", subFilter: "all" }).map((i) => i.key),
       ["email:in", "email:twoway", "conv:lead-1"],
@@ -97,7 +124,7 @@ describe("Inbox vs Sent separation", () => {
     );
     assert.deepEqual(
       filterInboxItems(items, { viewKey: "sent" }).map((i) => i.key),
-      ["email:drip", "email:twoway", "conv:lead-1"],
+      ["email:drip", "email:twoway", "conv:client-9", "conv:lead-1"],
     );
   });
 });

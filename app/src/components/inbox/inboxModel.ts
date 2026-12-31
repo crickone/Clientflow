@@ -59,14 +59,18 @@ export function macroTimeGroup(ms: number, now = Date.now()): MacroTimeGroup {
 }
 
 /**
- * True when an item belongs in the primary Inbox (real incoming / two-way
- * conversations, chats, and reviews). Pure 1-way outbound automated/sent
- * emails belong in Sent and All messages instead of crowding Inbox.
+ * True when an item belongs in the combined primary Inbox (incoming and two-way
+ * conversations across Email, WhatsApp, Messenger, Instagram, and Google reviews).
+ * Pure one-way outbound automated reminders and follow-up drips live cleanly in
+ * Sent (and channel / All messages views) instead of crowding Inbox.
  */
 export function isInboxItem(i: InboxItem): boolean {
   if (i.bucket !== "people") return false;
   if (i.type === "sent") return false;
-  if (i.type === "email" && i.outbound && i.messageCount <= 1 && !i.unread && !i.needsReply) {
+  if (i.hasInbound === false && !i.unread && !i.needsReply) {
+    return false;
+  }
+  if (i.hasInbound === undefined && i.type === "email" && i.outbound && i.messageCount <= 1 && !i.unread && !i.needsReply) {
     return false;
   }
   return true;

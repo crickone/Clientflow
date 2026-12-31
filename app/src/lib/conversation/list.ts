@@ -40,6 +40,8 @@ export interface ConversationSummary {
   aiDraftWaiting: boolean;
   /** A lead row kept off the board (leads.inbox_only): a DM chat, not a lead. Always false for a client. */
   inboxOnly: boolean;
+  /** True when the contact has ever sent at least one inbound message (not a one-way automated send). */
+  hasInbound: boolean;
 }
 
 const PRIORITY_RANK: Record<string, number> = { high: 0, normal: 1, low: 2 };
@@ -116,6 +118,7 @@ export function listConversations(): ConversationSummary[] {
       unread: state.unread,
       aiDraftWaiting: state.awaitingStaffReview,
       inboxOnly: lead?.inboxOnly ?? false,
+      hasInbound: Boolean(inbound),
     });
   }
 
