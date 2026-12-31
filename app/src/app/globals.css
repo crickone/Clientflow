@@ -3874,45 +3874,64 @@ a.stat-row:hover .stat-label { color: var(--text-primary); }
 .inbox-flag--danger { justify-content: flex-start; border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: var(--danger-soft); color: var(--text-primary); }
 .inbox-flag--danger svg { color: var(--danger); flex-shrink: 0; }
 
-/* Docked AI suggested reply strip (sits flush above the composer, below the newest message). */
+/* Floating inset AI suggested reply card above the composer. */
+.inbox-draft-wrap {
+  padding: 4px 12px 10px;
+}
 .inbox-draft {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 16px 12px;
-  border-top: 1px solid var(--hairline);
-  background: color-mix(in srgb, var(--surface-2) 65%, transparent);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-.inbox-draft-head {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
+  padding: 10px 10px 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
 }
-.inbox-draft-label {
+.inbox-draft-icon {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  color: var(--text-tertiary);
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  color: var(--text-secondary);
 }
-.inbox-draft-label svg { color: var(--accent-ink, var(--accent)); }
+.inbox-draft-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.inbox-draft-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  line-height: 1.2;
+}
+.inbox-draft-text {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 .inbox-draft-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  flex-shrink: 0;
 }
 .inbox-draft-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
+  height: 28px;
   padding: 0 10px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid var(--hairline);
   background: transparent;
   color: var(--text-secondary);
@@ -3922,20 +3941,20 @@ a.stat-row:hover .stat-label { color: var(--text-primary); }
   transition: background 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
 }
 .inbox-draft-btn:hover:not(:disabled) {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   color: var(--text-primary);
   border-color: var(--hairline-strong);
 }
 .inbox-draft-btn--send {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-contrast);
+  background: var(--text-primary);
+  border-color: var(--text-primary);
+  color: var(--surface-1);
   font-weight: 600;
 }
 .inbox-draft-btn--send:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--accent-contrast);
-  opacity: 0.9;
+  background: var(--text-primary);
+  color: var(--surface-1);
+  opacity: 0.88;
 }
 .inbox-draft-btn:disabled {
   opacity: 0.45;
@@ -3945,9 +3964,9 @@ a.stat-row:hover .stat-label { color: var(--text-primary); }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   border: none;
   background: transparent;
   color: var(--text-tertiary);
@@ -3955,15 +3974,12 @@ a.stat-row:hover .stat-label { color: var(--text-primary); }
   transition: background 0.14s var(--ease), color 0.14s var(--ease);
 }
 .inbox-draft-dismiss:hover:not(:disabled) {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   color: var(--text-primary);
 }
-.inbox-draft-text {
-  font-size: 13.5px;
-  line-height: 1.5;
-  color: var(--text-primary);
-  white-space: pre-wrap;
-  word-break: break-word;
+@media (max-width: 720px) {
+  .inbox-draft { flex-wrap: wrap; align-items: flex-start; }
+  .inbox-draft-actions { width: 100%; justify-content: flex-end; }
 }
 
 /* Contact: side panel when the pane is wide, a strip when it is not. */

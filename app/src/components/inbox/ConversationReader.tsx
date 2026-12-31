@@ -182,22 +182,16 @@ export function ConversationReader({
               }}
             />
             {showDraft && detail.draft && (
-              <div className="inbox-draft" role="region" aria-label="Suggested reply">
-                <div className="inbox-draft-head">
-                  <span className="inbox-draft-label">
-                    <Sparkles size={12} />
-                    <span>Suggested reply</span>
+              <div className="inbox-draft-wrap">
+                <div className="inbox-draft" role="region" aria-label="Suggested reply">
+                  <span className="inbox-draft-icon" aria-hidden>
+                    <Sparkles size={13} />
                   </span>
+                  <div className="inbox-draft-body">
+                    <span className="inbox-draft-label">Suggested reply</span>
+                    <div className="inbox-draft-text">{detail.draft.text}</div>
+                  </div>
                   <div className="inbox-draft-actions">
-                    <button
-                      type="button"
-                      className="inbox-draft-btn inbox-draft-btn--send"
-                      disabled={!detail.canReply || sending}
-                      onClick={() => void handleSend(detail.draft!.text, [], true)}
-                    >
-                      <Check size={12} />
-                      <span>{sending ? "Sending..." : "Send"}</span>
-                    </button>
                     <button
                       type="button"
                       className="inbox-draft-btn"
@@ -213,6 +207,15 @@ export function ConversationReader({
                     </button>
                     <button
                       type="button"
+                      className="inbox-draft-btn inbox-draft-btn--send"
+                      disabled={!detail.canReply || sending}
+                      onClick={() => void handleSend(detail.draft!.text, [], true)}
+                    >
+                      <Check size={12} />
+                      <span>{sending ? "Sending" : "Send"}</span>
+                    </button>
+                    <button
+                      type="button"
                       className="inbox-draft-dismiss"
                       aria-label="Dismiss suggested reply"
                       title="Dismiss"
@@ -223,7 +226,6 @@ export function ConversationReader({
                     </button>
                   </div>
                 </div>
-                <div className="inbox-draft-text">{detail.draft.text}</div>
               </div>
             )}
           </>
