@@ -8,7 +8,7 @@ import { SeriesChart } from "@/components/dashboard/views/SeriesChart";
 import { TableView } from "@/components/dashboard/views/TableView";
 import { getEmailBalanceCents, isMarketingSuspended } from "@/lib/email/credits";
 import { getSentThisMonth, getTenantIncludedSends } from "@/lib/email/included";
-import { formatEur } from "@/lib/utils";
+import { getTenantLocale } from "@/lib/locale/regionStore";
 import { EMPTY_SEND_STATS, addSendStats, type SendStats } from "@/lib/marketing/sendStatsModel";
 import { automatedEmailSub, campaignRates, linkLabel, netDeltaPct } from "../metrics/email";
 import {
@@ -46,8 +46,6 @@ const totalStats = (cs: { stats: SendStats }[]) => cs.reduce((t, c) => addSendSt
 const rates = (cs: { stats: SendStats }[]) => campaignRates(totalStats(cs));
 const fmtPct = (v: number | null) => (v === null ? null : `${v}%`);
 const num = (n: number) => n.toLocaleString("en-IE");
-const dubDate = (ms: number) =>
-  new Date(ms).toLocaleDateString("en-IE", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Dublin" });
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const EMPTY_PERIOD = "No bulk campaigns sent in this period.";
 
@@ -85,9 +83,10 @@ export const EMAIL_WIDGETS = {
   "email.credits": {
     href: "/campaigns",
     async load(ctx) {
+      const tl = getTenantLocale();
       const cents = getEmailBalanceCents(ctx.tenantId);
       const paused = isMarketingSuspended(ctx.tenantId);
-      return { value: formatEur(cents / 100), sub: paused ? "Sending paused" : "Prepaid balance" };
+      return { value: tl.formatCents(cents), sub: paused ? "Sending paused" : "Prepaid balance" };
     },
     render: kpi,
   },
@@ -125,12 +124,13 @@ export const EMAIL_WIDGETS = {
   "email.campaignTable": {
     href: "/campaigns",
     async load(ctx) {
+      const tl = getTenantLocale();
       return (await sentIn(ctx)).slice(0, 12).map((c) => {
         const r = campaignRates(c.stats);
         return {
           id: c.id,
           Campaign: c.name,
-          Sent: dubDate(c.sentAtMs),
+          Sent: tl.formatShortDay(c.sentAtMs),
           Recipients: c.stats.sent + c.stats.failed,
           Delivered: fmtPct(r.deliveredRate),
           Open: fmtPct(r.openRate),
@@ -193,7 +193,8 @@ export const EMAIL_WIDGETS = {
   "email.sendTimeHeatmap": {
     href: "/campaigns",
     async load(ctx) {
-      return weekdayHourGrid(openTimes(ctx.range.fromMs, ctx.range.toMs, await events(ctx, "opened")), "Europe/Dublin");
+      const tl = getTenantLocale();
+      return weekdayHourGrid(openTimes(ctx.range.fromMs, ctx.range.toMs, await events(ctx, "opened")), tl.timeZone);
     },
     render: (grid: number[][]) => <HeatmapView grid={grid} empty="No opens yet." />,
   },
@@ -321,7 +322,7 @@ export const EMAIL_WIDGETS = {
           {d.sent === 0 && d.failed === 0 ? (
             <div style={{ padding: "12px 0", color: "var(--text-tertiary)", fontSize: 14 }}>
               {d.queued > 0
-                ? `No automated emails sent in this period — ${num(d.queued)} queued to send.`
+                ? `No automated emails sent in this period: ${num(d.queued)} queued to send.`
                 : "No automated or follow-up emails sent in this period."}
             </div>
           ) : (

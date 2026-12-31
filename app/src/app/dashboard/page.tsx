@@ -25,6 +25,7 @@ import { appliesToVenue, canSee, visibleRefs } from "@/lib/dashboard/visibility"
 import { getVisibilityOverrides } from "@/lib/dashboard/visibilityStore";
 import { WIDGET_IMPLS } from "@/lib/dashboard/widgets";
 import { getCurrentTenant } from "@/lib/db/tenant";
+import { getTenantLocale } from "@/lib/locale/regionStore";
 import { getRecorderStart } from "@/lib/recorders/startedStore";
 import { getSchedulingMode, getVenueType } from "@/lib/settings";
 import { hasTimetable } from "@/lib/scheduling/mode";
@@ -162,7 +163,8 @@ export default async function DashboardPage(
     count: visibleRefs(p.widgets[venue], { venue, role: membership.role, overrides }).length,
   })).filter((p) => p.count > 0);
 
-  const dateLine = now.toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Dublin" });
+  const tl = getTenantLocale();
+  const dateLine = now.toLocaleDateString(tl.locale, { weekday: "long", day: "numeric", month: "long", timeZone: tl.timeZone });
   // A tab with its own Needs attention block gets no page-wide brief above it.
   const showBrief = !refs.some((r) => r.key === ATTENTION_KEY);
   // The day's list then Needs attention at the very top: on a phone the next

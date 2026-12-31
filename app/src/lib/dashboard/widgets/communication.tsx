@@ -7,8 +7,9 @@ import { kpi } from "@/components/dashboard/views/kpi";
 import { RowList } from "@/components/dashboard/views/RowList";
 import { SeriesChart } from "@/components/dashboard/views/SeriesChart";
 import { categoryLabel, channelLabel, countByChannel, formatDuration, responseStats, triagedPool, truncate, type MsgRow } from "../metrics/communication";
-import { automationCounts, loadMessages, topTags, triageReplyCounts, unreadEmails } from "../metrics/communicationQueries";
+import { automationCounts, loadMessages, topTags, triageReplyCounts, unreadMessages } from "../metrics/communicationQueries";
 import { awaitingReply } from "@/lib/conversation";
+import { getTenantLocale } from "@/lib/locale/regionStore";
 import { bucketIndex, seriesBuckets, weekdayHourGrid } from "../metrics/stats";
 import { deltaPct } from "../range";
 import type { WidgetCtx, WidgetImpl } from "../types";
@@ -41,9 +42,16 @@ const PRIORITIES = ["high", "normal", "low"] as const;
 export const COMMUNICATION_WIDGETS = {
   "communication.unread": {
     href: "/communication",
-    async load() {
-      const n = unreadEmails();
-      return { value: String(n), sub: n === 1 ? "Unread email" : "Unread emails", accent: n > 0 };
+    async load(ctx) {
+      const u = unreadMessages(ctx.tenantId);
+      const parts: string[] = [];
+      if (u.emails > 0) parts.push(`${u.emails} ${u.emails === 1 ? "email" : "emails"}`);
+      if (u.chats > 0) parts.push(`${u.chats} ${u.chats === 1 ? "chat" : "chats"}`);
+      return {
+        value: String(u.total),
+        sub: parts.length > 0 ? parts.join(", ") : "All caught up across email & chats",
+        accent: u.total > 0,
+      };
     },
     render: kpi,
   },
@@ -174,8 +182,9 @@ export const COMMUNICATION_WIDGETS = {
   "communication.busiestHours": {
     href: "/communication",
     async load(ctx) {
+      const tl = getTenantLocale();
       const times = inboundIn(await messages(ctx), ctx.range.fromMs, ctx.range.toMs).map((r) => r.atMs);
-      return weekdayHourGrid(times, "Europe/Dublin");
+      return weekdayHourGrid(times, tl.timeZone);
     },
     render: (grid: number[][]) => <HeatmapView grid={grid} empty="No messages in this period." />,
   },

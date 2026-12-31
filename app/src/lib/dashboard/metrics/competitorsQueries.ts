@@ -93,3 +93,18 @@ export function activeAds(limit: number): RunningAd[] {
     .sort((a, b) => t(b) - t(a))
     .slice(0, limit);
 }
+
+/** Count of all currently active ads across tracked competitors + how many competitors are running them. */
+export function activeAdsSummary(): { ads: number; activeCompetitors: number; trackedCompetitors: number } {
+  const comps = tracked();
+  let ads = 0;
+  let activeCompetitors = 0;
+  for (const c of comps) {
+    const count = listAds(c.id, { activeOnly: true }).length;
+    if (count > 0) {
+      ads += count;
+      activeCompetitors++;
+    }
+  }
+  return { ads, activeCompetitors, trackedCompetitors: comps.length };
+}

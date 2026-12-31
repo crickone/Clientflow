@@ -5,7 +5,7 @@ import { kpi } from "@/components/dashboard/views/kpi";
 import { RowList } from "@/components/dashboard/views/RowList";
 import { SeriesChart } from "@/components/dashboard/views/SeriesChart";
 import { TableView } from "@/components/dashboard/views/TableView";
-import { formatEur } from "@/lib/utils";
+import { getTenantLocale } from "@/lib/locale/regionStore";
 import { blendedTotals, cacCents, roasRatio, sourceLabel } from "../metrics/marketing";
 import {
   campaignLandingViewsIn,
@@ -29,7 +29,7 @@ import type { MarketingKey } from "./keys";
 
 const scores = (ctx: WidgetCtx) => cached(ctx, "marketing.scoreboards", () => scoredCampaigns());
 
-const eur = (cents: number) => formatEur(cents / 100);
+const money = (cents: number) => getTenantLocale().formatCentsExact(cents);
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export const MARKETING_WIDGETS = {
@@ -56,7 +56,7 @@ export const MARKETING_WIDGETS = {
       const t = blendedTotals((await scores(ctx)).map((x) => x.score));
       const sub = `All time, ${plural(t.campaigns, "campaign", "campaigns")} with ad spend`;
       const cac = cacCents(t.spendCents, t.converts);
-      return cac === null ? { value: "No customers yet", sub } : { value: eur(cac), sub };
+      return cac === null ? { value: "No customers yet", sub } : { value: money(cac), sub };
     },
     render: kpi,
   },
@@ -67,7 +67,21 @@ export const MARKETING_WIDGETS = {
       const r = roasRatio(t.revenueCents, t.spendCents);
       return r === null
         ? { value: "No ad spend recorded", sub: "All time" }
-        : { value: `${r}x`, sub: `All time, ${eur(t.revenueCents)} from ${eur(t.spendCents)} spent` };
+        : { value: `${r}x`, sub: `All time, ${money(t.revenueCents)} from ${money(t.spendCents)} spent` };
+    },
+    render: kpi,
+  },
+  "marketing.adSpend": {
+    href: "/marketing/campaigns",
+    async load(ctx) {
+      const t = blendedTotals((await scores(ctx)).map((x) => x.score));
+      if (t.spendCents === 0) {
+        return { value: money(0), sub: "No tracked campaign ad spend yet" };
+      }
+      return {
+        value: money(t.spendCents),
+        sub: `${money(t.revenueCents)} attributed across ${plural(t.campaigns, "campaign", "campaigns")}`,
+      };
     },
     render: kpi,
   },
@@ -84,7 +98,7 @@ export const MARKETING_WIDGETS = {
           Leads: s.leads,
           Customers: s.converts,
           Conversion: conv === null ? null : `${conv}%`,
-          "Cost per customer": s.cacCents === null ? null : eur(s.cacCents),
+          "Cost per customer": s.cacCents === null ? null : money(s.cacCents),
           ROAS: (r => (r === null ? null : `${r}x`))(roasRatio(s.upfrontCashCents, s.adSpendCents)),
         };
       });
@@ -188,17 +202,18 @@ export const MARKETING_WIDGETS = {
   "marketing.upcomingSends": {
     href: "/content-studio",
     async load(ctx) {
+      const tl = getTenantLocale();
       return upcomingSendItems(ctx.now.getTime(), 14, 8).map((x, i) => ({
         id: `${x.kind}:${i}`,
         primary: x.name,
         secondary: x.kind === "post" ? "Social post" : "Email",
-        meta: new Date(x.atMs).toLocaleString("en-IE", {
+        meta: new Date(x.atMs).toLocaleString(tl.locale, {
           weekday: "short",
           day: "numeric",
           month: "short",
           hour: "2-digit",
           minute: "2-digit",
-          timeZone: "Europe/Dublin",
+          timeZone: tl.timeZone,
         }),
       }));
     },

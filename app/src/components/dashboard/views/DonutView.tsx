@@ -9,10 +9,14 @@ export function DonutView({
   data,
   height = 172,
   empty,
+  valuePrefix = "",
+  locale = "en-IE",
 }: {
   data: { label: string; value: number; color?: string }[];
   height?: number;
   empty: string;
+  valuePrefix?: string;
+  locale?: string;
 }) {
   const total = data.reduce((s, d) => s + d.value, 0);
   if (total === 0) {
@@ -42,7 +46,7 @@ export function DonutView({
             <Tooltip
               content={
                 <ChartTooltip
-                  valueFormatter={(v) => `${v.toLocaleString("en-IE")} (${Math.round((v / total) * 100)}%)`}
+                  valueFormatter={(v) => `${valuePrefix}${v.toLocaleString(locale)} (${Math.round((v / total) * 100)}%)`}
                 />
               }
             />
@@ -67,7 +71,7 @@ export function DonutView({
               lineHeight: 1.1,
             }}
           >
-            {formatCompactNumber(total)}
+            {valuePrefix}{formatCompactNumber(total)}
           </strong>
           <span
             style={{
@@ -108,7 +112,7 @@ export function DonutView({
               {d.label}
             </span>
             <span style={{ color: "var(--text-primary)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
-              {d.value.toLocaleString("en-IE")}
+              {valuePrefix}{d.value.toLocaleString(locale)}
             </span>
             <span
               style={{

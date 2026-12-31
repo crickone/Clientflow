@@ -5,7 +5,7 @@ import { DonutView } from "@/components/dashboard/views/DonutView";
 import { kpi } from "@/components/dashboard/views/kpi";
 import { RowList } from "@/components/dashboard/views/RowList";
 import { SeriesChart } from "@/components/dashboard/views/SeriesChart";
-import { formatEur } from "@/lib/utils";
+import { getTenantLocale } from "@/lib/locale/regionStore";
 import { churnPct, gainedLostByBucket, methodTotals, revenueByBucket, revenueSummary, windowEndIso } from "../metrics/finance";
 import {
   churnCounts,
@@ -17,7 +17,7 @@ import {
   topSpenders,
   voucherStats,
 } from "../metrics/financeQueries";
-import { addDaysIso, dublinIso, seriesBuckets, shortDay } from "../metrics/stats";
+import { seriesBuckets, shortDay } from "../metrics/stats";
 import { deltaPct } from "../range";
 import type { WidgetCtx, WidgetImpl } from "../types";
 import { cached } from "./cache";
@@ -39,10 +39,11 @@ export const FINANCE_WIDGETS = {
   "finance.revenue": {
     href: moneyHref("payments"),
     async load(ctx) {
+      const tl = getTenantLocale();
       const cur = revenueSummary(await payments(ctx));
       const prev = revenueSummary(await payments(ctx, true));
       return {
-        value: formatEur(cur.total),
+        value: tl.formatMajor(cur.total),
         sub: `${plural(cur.count, "payment or voucher sale", "payments and voucher sales")}, excluding redemptions`,
         delta: deltaPct(cur.total, prev.total),
         accent: cur.total > 0,
@@ -53,13 +54,14 @@ export const FINANCE_WIDGETS = {
   "finance.avgSpend": {
     href: moneyHref("clients"),
     async load(ctx) {
+      const tl = getTenantLocale();
       const cur = revenueSummary(await payments(ctx));
       const prev = revenueSummary(await payments(ctx, true));
       if (cur.clients === 0) return { value: "No payments", sub: ctx.range.label };
       const avg = cur.clientTotal / cur.clients;
       const prevAvg = prev.clients > 0 ? prev.clientTotal / prev.clients : 0;
       return {
-        value: formatEur(avg),
+        value: tl.formatMajor(avg),
         sub: `across ${plural(cur.clients, "client", "clients")}`,
         delta: deltaPct(avg, prevAvg),
       };
@@ -69,24 +71,28 @@ export const FINANCE_WIDGETS = {
   "finance.revenueTrend": {
     href: moneyHref("payments"),
     async load(ctx) {
+      const tl = getTenantLocale();
       const [cur, prev] = await Promise.all([payments(ctx), payments(ctx, true)]);
       const buckets = seriesBuckets(ctx.range.fromMs, ctx.range.toMs);
       const prevBuckets = seriesBuckets(ctx.previous.fromMs, ctx.previous.toMs);
       const now = revenueByBucket(cur, buckets);
       const before = revenueByBucket(prev, prevBuckets);
-      return buckets.map((b, i) => ({ label: b.label, Payments: now[i], Previous: before[i] ?? 0 }));
+      return {
+        currency: tl.currency,
+        data: buckets.map((b, i) => ({ label: b.label, Payments: now[i], Previous: before[i] ?? 0 })),
+      };
     },
-    render: (data: { label: string; Payments: number; Previous: number }[]) =>
-      data.every((r) => r.Payments === 0 && r.Previous === 0) ? (
+    render: (d: { currency: string; data: { label: string; Payments: number; Previous: number }[] }) =>
+      d.data.every((r) => r.Payments === 0 && r.Previous === 0) ? (
         noData("No payments in this period.")
       ) : (
         <SeriesChart
-          data={data}
+          data={d.data}
           xKey="label"
           kind="bar"
           series={[
-            { key: "Payments", label: "Payments (EUR)" },
-            { key: "Previous", label: "Previous period (EUR)", color: "var(--text-tertiary)" },
+            { key: "Payments", label: `Payments (${d.currency})` },
+            { key: "Previous", label: `Previous period (${d.currency})`, color: "var(--text-tertiary)" },
           ]}
         />
       ),
@@ -94,51 +100,52 @@ export const FINANCE_WIDGETS = {
   "finance.byMethod": {
     href: moneyHref("cash"),
     async load(ctx) {
-      return methodTotals(await payments(ctx));
+      const tl = getTenantLocale();
+      return { symbol: tl.symbol, locale: tl.locale, data: methodTotals(await payments(ctx)) };
     },
-    render: (data: { label: string; value: number }[]) => <DonutView data={data} empty="No payments in this period." />,
+    render: (d: { symbol: string; locale: string; data: { label: string; value: number }[] }) => (
+      <DonutView data={d.data} valuePrefix={d.symbol} locale={d.locale} empty="No payments in this period." />
+    ),
   },
   "finance.topClients": {
     href: moneyHref("clients"),
     async load(ctx) {
-      return topSpenders(await payments(ctx), 8);
+      const tl = getTenantLocale();
+      const rows = await topSpenders(await payments(ctx), 8);
+      return rows.map((r) => ({ label: r.name, value: r.total, display: tl.formatMajor(r.total), href: `/clients/${r.clientId}` }));
     },
-    render: (rows: { clientId: number; name: string; total: number }[]) => (
-      <BarListView
-        rows={rows.map((r) => ({ label: r.name, value: r.total, display: formatEur(r.total), href: `/clients/${r.clientId}` }))}
-        empty="No payments in this period."
-      />
+    render: (rows: { label: string; value: number; display: string; href: string }[]) => (
+      <BarListView rows={rows} empty="No payments in this period." />
     ),
   },
   "finance.vouchers": {
     href: "/vouchers",
     async load(ctx) {
-      return voucherStats(ctx.range.fromIso, ctx.range.toIso, dublinIso(ctx.now.getTime()));
+      const tl = getTenantLocale();
+      const v = await voucherStats(ctx.range.fromIso, ctx.range.toIso, tl.localDay(ctx.now.getTime()));
+      if (v.outstanding === 0 && v.soldCount === 0 && v.redeemedCount === 0) return [];
+      return [
+        { label: "Outstanding balance", value: v.outstanding, display: tl.formatMajor(v.outstanding) },
+        { label: `Sold (${v.soldCount})`, value: v.soldValue, display: tl.formatMajor(v.soldValue) },
+        { label: `Redeemed (${v.redeemedCount})`, value: v.redeemedValue, display: tl.formatMajor(v.redeemedValue) },
+      ];
     },
-    render: (v: Awaited<ReturnType<typeof voucherStats>>) => {
-      if (v.outstanding === 0 && v.soldCount === 0 && v.redeemedCount === 0) return noData("No gift vouchers outstanding, sold or redeemed.");
-      return (
-        <BarListView
-          rows={[
-            { label: "Outstanding balance", value: v.outstanding, display: formatEur(v.outstanding) },
-            { label: `Sold (${v.soldCount})`, value: v.soldValue, display: formatEur(v.soldValue) },
-            { label: `Redeemed (${v.redeemedCount})`, value: v.redeemedValue, display: formatEur(v.redeemedValue) },
-          ]}
-          empty="No gift vouchers outstanding, sold or redeemed."
-        />
-      );
-    },
+    render: (rows: { label: string; value: number; display: string }[]) =>
+      rows.length === 0 ? (
+        noData("No gift vouchers outstanding, sold or redeemed.")
+      ) : (
+        <BarListView rows={rows} empty="No gift vouchers outstanding, sold or redeemed." />
+      ),
   },
   "finance.byService": {
     href: moneyHref("services"),
     async load(ctx) {
-      return revenueByService(ctx.range.fromIso, ctx.range.toIso, 8);
+      const tl = getTenantLocale();
+      const rows = await revenueByService(ctx.range.fromIso, ctx.range.toIso, 8);
+      return rows.map((r) => ({ ...r, display: tl.formatMajor(r.value) }));
     },
-    render: (rows: { label: string; value: number }[]) => (
-      <BarListView
-        rows={rows.map((r) => ({ ...r, display: formatEur(r.value) }))}
-        empty="No completed appointments with a price in this period."
-      />
+    render: (rows: { label: string; value: number; display: string }[]) => (
+      <BarListView rows={rows} empty="No completed appointments with a price in this period." />
     ),
   },
   "finance.packages": {
@@ -200,12 +207,13 @@ export const FINANCE_WIDGETS = {
   "finance.renewals": {
     href: "/memberships",
     async load(ctx) {
-      const from = dublinIso(ctx.now.getTime());
+      const tl = getTenantLocale();
+      const from = tl.localDay(ctx.now.getTime());
       const list = await renewalsBetween(from, windowEndIso(from, 14), 10);
       return list.map((r) => ({
         id: r.id,
         primary: r.client,
-        secondary: `${r.plan}, ${formatEur(r.amountCents / 100)}`,
+        secondary: `${r.plan}, ${tl.formatCents(r.amountCents)}`,
         meta: shortDay(r.date),
         href: `/clients/${r.clientId}`,
       }));

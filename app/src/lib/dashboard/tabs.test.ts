@@ -143,7 +143,59 @@ const requireLocal = createRequire(import.meta.url);
         .run();
       const upgradedMkt = tabs.resolveTabs(907, "clinic").tabs[0].widgets.map((w) => w.key);
       assert.ok(!upgradedMkt.includes("marketing.landingFunnel"), "untouched Marketing tab drops redundant landingFunnel");
-      assert.equal(upgradedMkt.length, 11, "untouched Marketing tab gets the 11-widget merged preset");
+      assert.ok(!upgradedMkt.includes("marketing.ratingGap"), "untouched Marketing tab replaces ratingGap with adSpend");
+      assert.ok(upgradedMkt.includes("marketing.adSpend"), "untouched Marketing tab receives adSpend");
+      assert.equal(upgradedMkt.length, 11, "untouched Marketing tab gets the 11-widget aligned preset");
+
+      // An untouched legacy Sales tab (old 15 lead-pipeline widgets) upgrades to the real customer Sales preset;
+      // a customised Sales tab is left alone.
+      const legacySales = [
+        "sales.newLeads", "sales.conversionRate", "sales.wonThisPeriod", "sales.openPipeline",
+        "sales.funnel", "sales.stageDistribution", "sales.timeInStage", "sales.leadsBySource",
+        "sales.conversionBySource", "sales.conversionByService", "sales.leadsByCampaign",
+        "sales.staleLeads", "sales.slaBreaches", "sales.wonLostTrend", "sales.velocity",
+      ].map((key) => ({ key, size: "S" }));
+      getTenantDbById(tid)
+        .insert(schema.dashboards)
+        .values({ userId: 908, name: "Sales", presetKey: "sales", position: 0, range: "30d", widgets: JSON.stringify(legacySales) })
+        .run();
+      const upgradedSales = tabs.resolveTabs(908, "clinic").tabs[0].widgets.map((w) => w.key);
+      assert.equal(upgradedSales.length, 10, "untouched legacy Sales tab upgrades to 10-widget customer Sales preset");
+      assert.ok(upgradedSales.every((k) => k.startsWith("orders.")), "upgraded Sales tab uses orders.* widgets");
+      getTenantDbById(tid)
+        .insert(schema.dashboards)
+        .values({ userId: 909, name: "Sales", presetKey: "sales", position: 0, range: "30d", widgets: JSON.stringify(legacySales.slice(0, 5)) })
+        .run();
+      assert.equal(tabs.resolveTabs(909, "clinic").tabs[0].widgets.length, 5, "customised Sales tab is left untouched");
+
+      // Untouched gym Finance (old 6 widgets) upgrades to include total payments received + trend.
+      const legacyGymFinance = [
+        "overview.mrr", "overview.activeMembers", "finance.churn",
+        "finance.membersGainedLost", "finance.renewals", "finance.vouchers",
+      ].map((key) => ({ key, size: "S" }));
+      getTenantDbById(tid)
+        .insert(schema.dashboards)
+        .values({ userId: 910, name: "Finance", presetKey: "finance", position: 0, range: "30d", widgets: JSON.stringify(legacyGymFinance) })
+        .run();
+      const upgradedGymFin = tabs.resolveTabs(910, "gym").tabs[0].widgets.map((w) => w.key);
+      assert.equal(upgradedGymFin.length, 8, "untouched gym Finance upgrades to 8 widgets");
+      assert.ok(upgradedGymFin.includes("finance.revenue"), "upgraded gym Finance includes payments received");
+      assert.ok(upgradedGymFin.includes("finance.revenueTrend"), "upgraded gym Finance includes payments trend");
+
+      // Untouched Competitors (old 9 widgets) upgrades to include activeAdsCount.
+      const legacyCompetitors = [
+        "marketing.ratingGap", "competitors.reviewGap", "competitors.newAds", "competitors.researchSpend",
+        "competitors.ratingTrend", "competitors.reviewVelocity", "competitors.recentReviews",
+        "competitors.activity", "competitors.activeAds",
+      ].map((key) => ({ key, size: "S" }));
+      getTenantDbById(tid)
+        .insert(schema.dashboards)
+        .values({ userId: 911, name: "Competitors", presetKey: "competitors", position: 0, range: "30d", widgets: JSON.stringify(legacyCompetitors) })
+        .run();
+      const upgradedComp = tabs.resolveTabs(911, "clinic").tabs[0].widgets.map((w) => w.key);
+      assert.equal(upgradedComp.length, 10, "untouched Competitors upgrades to 10 widgets");
+      assert.ok(upgradedComp.includes("competitors.activeAdsCount"), "upgraded Competitors includes activeAdsCount");
+
       getTenantDbById(tid).delete(schema.dashboards).run();
 
       // 3: first edit materialises the user's own rows.

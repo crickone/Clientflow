@@ -15,8 +15,8 @@ import { TodaysClassesView } from "@/components/dashboard/views/TodaysClassesVie
 import { NeedsAttentionView } from "@/components/dashboard/views/NeedsAttentionView";
 import { MonthStrip, type MonthFigure, type MonthFigureBreakdownRow } from "@/components/dashboard/views/MonthStrip";
 import { moneyReceivedBetween } from "@/lib/money/received";
-import { dublinHHMM } from "@/lib/classes/classRowState";
 import { countWaitingLeads } from "@/lib/firstContact";
+import { getTenantLocale } from "@/lib/locale/regionStore";
 import { TodaysScheduleView } from "@/components/dashboard/views/TodaysScheduleView";
 import { depositStatusByAppointment } from "@/lib/appointments/lifecycle";
 import { getGymDashboard } from "@/lib/dashboard";
@@ -29,11 +29,11 @@ import {
   prepaidOutstanding,
   recentActivity,
 } from "@/lib/queries";
-import { formatEur, relativeTime } from "@/lib/utils";
+import { relativeTime } from "@/lib/utils";
 import type { OverviewKey } from "./keys";
 import { cached } from "./cache";
 import { deltaPct } from "../range";
-import { bucketIndex, dublinIso, seriesBuckets } from "../metrics/stats";
+import { bucketIndex, seriesBuckets } from "../metrics/stats";
 import { receivedByDay } from "../metrics/financeQueries";
 import { unreadMessages } from "../metrics/communicationQueries";
 import { moneyHref } from "../moneyHref";
@@ -79,6 +79,18 @@ function leadSpark(fromMs: number, toMs: number): number[] {
   return out;
 }
 
+function localHHMM(now: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const h = parts.find((p) => p.type === "hour")?.value ?? "00";
+  const m = parts.find((p) => p.type === "minute")?.value ?? "00";
+  return `${h === "24" ? "00" : h}:${m}`;
+}
+
 export const OVERVIEW_WIDGETS = {
   "overview.todaysBookings": {
     label: (ctx) => `Today's ${ctx.vocab.bookings.toLowerCase()}`,
@@ -92,22 +104,25 @@ export const OVERVIEW_WIDGETS = {
   "overview.todaysEarnings": {
     href: moneyHref("services"),
     async load(ctx) {
+      const tl = getTenantLocale();
       const k = await kpis(ctx);
-      return { value: formatEur(k.todaysEarnings), sub: "From sessions completed today" };
+      return { value: tl.formatMajor(k.todaysEarnings), sub: "From sessions completed today" };
     },
     render: kpi,
   },
   "overview.cashToday": {
     href: moneyHref("cash"),
     async load(ctx) {
-      return { value: formatEur(await todayCash(ctx)), sub: "Cash, card and bank transfer today, plus gift vouchers sold" };
+      const tl = getTenantLocale();
+      return { value: tl.formatMajor(await todayCash(ctx)), sub: "Cash, card and bank transfer today, plus gift vouchers sold" };
     },
     render: kpi,
   },
   "overview.deferredRevenue": {
     href: moneyHref("deferred"),
     async load(ctx) {
-      return { value: formatEur(prepaidOutstanding(dublinIso(ctx.now.getTime()))), sub: "Unused credits and open vouchers" };
+      const tl = getTenantLocale();
+      return { value: tl.formatMajor(prepaidOutstanding(tl.localDay(ctx.now.getTime()))), sub: "Unused credits and open vouchers" };
     },
     render: kpi,
   },
@@ -132,7 +147,8 @@ export const OVERVIEW_WIDGETS = {
   "overview.todaysSchedule": {
     href: "/appointments/new",
     async load(ctx) {
-      const today = dublinIso(ctx.now.getTime());
+      const tl = getTenantLocale();
+      const today = tl.localDay(ctx.now.getTime());
       const [todays, therapyMap] = await Promise.all([listAppointmentsForDate(today), getTherapyMap()]);
       const ids = [...new Set(todays.map((a) => a.clientId))];
       const depositMap = depositStatusByAppointment(todays);
@@ -146,28 +162,31 @@ export const OVERVIEW_WIDGETS = {
               .map((c) => [c.id, `${c.firstName} ${c.lastName}`] as const)
           : [],
       );
-      return todays.map((a) => {
-        const therapyIds: number[] = JSON.parse(a.therapyIds || "[]");
-        const therapies = therapyIds.map((id) => therapyMap.get(id)).filter((t) => !!t);
-        const dep = depositMap.get(a.id) ?? { isPartial: false, totalEur: a.totalPriceEur, paidEur: 0, balanceDueEur: a.totalPriceEur };
-        return {
-          id: a.id,
-          startTime: a.startTime,
-          endTime: a.endTime ?? "",
-          // Only used when the row has no end time: the treatments' lengths added up.
-          durationMinutes: therapies.reduce((n, t) => n + (t.defaultDurationMinutes ?? 0), 0),
-          status: a.status,
-          clientName: clients.get(a.clientId) ?? "Unknown client",
-          therapies: therapies.map((t) => ({ id: t.id, name: t.name, colourHex: t.colourHex })),
-          depositBalanceDueEur: dep.isPartial ? dep.balanceDueEur : 0,
-        };
-      });
+      return {
+        nowHHMM: localHHMM(ctx.now, tl.timeZone),
+        items: todays.map((a) => {
+          const therapyIds: number[] = JSON.parse(a.therapyIds || "[]");
+          const therapies = therapyIds.map((id) => therapyMap.get(id)).filter((t) => !!t);
+          const dep = depositMap.get(a.id) ?? { isPartial: false, totalEur: a.totalPriceEur, paidEur: 0, balanceDueEur: a.totalPriceEur };
+          return {
+            id: a.id,
+            startTime: a.startTime,
+            endTime: a.endTime ?? "",
+            // Only used when the row has no end time: the treatments' lengths added up.
+            durationMinutes: therapies.reduce((n, t) => n + (t.defaultDurationMinutes ?? 0), 0),
+            status: a.status,
+            clientName: clients.get(a.clientId) ?? "Unknown client",
+            therapies: therapies.map((t) => ({ id: t.id, name: t.name, colourHex: t.colourHex })),
+            depositBalanceDueEur: dep.isPartial ? dep.balanceDueEur : 0,
+          };
+        }),
+      };
     },
     label: (ctx) => `${ctx.vocab.bookings} today`,
-    render: (items, ctx) => (
+    render: (d, ctx) => (
       <TodaysScheduleView
-        items={items}
-        nowHHMM={dublinHHMM(ctx.now)}
+        items={d.items}
+        nowHHMM={d.nowHHMM}
         words={{ bookings: ctx.vocab.bookings, service: ctx.vocab.service }}
       />
     ),
@@ -177,7 +196,8 @@ export const OVERVIEW_WIDGETS = {
       // The money tile's three figures and links, in one row. The catalog
       // marks it financial, so staff see it only when money figures are
       // shown to them (as the money tile).
-      const today = dublinIso(ctx.now.getTime());
+      const tl = getTenantLocale();
+      const today = tl.localDay(ctx.now.getTime());
       const [k, todaysAppts, therapyMap] = await Promise.all([
         kpis(ctx),
         listAppointmentsForDate(today),
@@ -207,7 +227,7 @@ export const OVERVIEW_WIDGETS = {
         return {
           label: `${a.startTime} · ${clientNames.get(a.clientId) ?? "Client"}`,
           meta: tNames || undefined,
-          value: formatEur(a.totalPriceEur),
+          value: tl.formatMajor(a.totalPriceEur),
         };
       });
       if (completed.length > MAX_HOVER_ROWS) {
@@ -216,7 +236,7 @@ export const OVERVIEW_WIDGETS = {
         deliveredRows.push({
           label: `+${extra} more completed`,
           meta: "Click to view full breakdown",
-          value: formatEur(extraSum),
+          value: tl.formatMajor(extraSum),
         });
       }
 
@@ -226,7 +246,7 @@ export const OVERVIEW_WIDGETS = {
         cashRows.push({
           label: "Desk & treatment payments",
           meta: "Cash, card & bank transfer",
-          value: formatEur(cashToday.paymentsTotal),
+          value: tl.formatMajor(cashToday.paymentsTotal),
         });
       }
       if (cashToday.voucherSalesTotal > 0) {
@@ -234,13 +254,13 @@ export const OVERVIEW_WIDGETS = {
         if (deskVouchers > 0) {
           cashRows.push({
             label: "Gift vouchers sold at desk",
-            value: formatEur(deskVouchers),
+            value: tl.formatMajor(deskVouchers),
           });
         }
         if (cashToday.onlineVoucherTotal > 0) {
           cashRows.push({
             label: "Gift vouchers sold online",
-            value: formatEur(cashToday.onlineVoucherTotal),
+            value: tl.formatMajor(cashToday.onlineVoucherTotal),
           });
         }
       }
@@ -248,7 +268,7 @@ export const OVERVIEW_WIDGETS = {
       return [
         {
           label: "Treatments delivered",
-          value: formatEur(k.todaysEarnings),
+          value: tl.formatMajor(k.todaysEarnings),
           sub: "Sessions completed today",
           href: "/dashboard/money/services?range=today",
           breakdown: {
@@ -260,7 +280,7 @@ export const OVERVIEW_WIDGETS = {
         },
         {
           label: "Cash taken",
-          value: formatEur(cashToday.total),
+          value: tl.formatMajor(cashToday.total),
           sub: "Cash, card, transfer and vouchers sold today",
           href: "/dashboard/money/payments?range=today",
           breakdown: {
@@ -272,7 +292,7 @@ export const OVERVIEW_WIDGETS = {
         },
         {
           label: "Deferred revenue",
-          value: formatEur(prepaidOutstanding(today)),
+          value: tl.formatMajor(prepaidOutstanding(today)),
           sub: "Unused credits and open vouchers",
           href: "/dashboard/money/deferred",
         },
@@ -283,11 +303,12 @@ export const OVERVIEW_WIDGETS = {
   "overview.money": {
     href: "/reports",
     async load(ctx): Promise<StatRow[]> {
+      const tl = getTenantLocale();
       const k = await kpis(ctx);
       return [
-        { label: "Treatments delivered", sub: "Sessions completed today", value: formatEur(k.todaysEarnings), href: "/dashboard/money/services?range=today" },
-        { label: "Cash taken", sub: "Cash, card, transfer and vouchers sold today", value: formatEur(await todayCash(ctx)), href: "/dashboard/money/payments?range=today" },
-        { label: "Deferred revenue", sub: "Unused credits and open vouchers", value: formatEur(prepaidOutstanding(dublinIso(ctx.now.getTime()))), href: "/dashboard/money/deferred" },
+        { label: "Treatments delivered", sub: "Sessions completed today", value: tl.formatMajor(k.todaysEarnings), href: "/dashboard/money/services?range=today" },
+        { label: "Cash taken", sub: "Cash, card, transfer and vouchers sold today", value: tl.formatMajor(await todayCash(ctx)), href: "/dashboard/money/payments?range=today" },
+        { label: "Deferred revenue", sub: "Unused credits and open vouchers", value: tl.formatMajor(prepaidOutstanding(tl.localDay(ctx.now.getTime()))), href: "/dashboard/money/deferred" },
       ];
     },
     render: (rows) => <StatList rows={rows} />,
@@ -321,8 +342,9 @@ export const OVERVIEW_WIDGETS = {
   "overview.mrr": {
     href: "/memberships",
     async load(ctx) {
+      const tl = getTenantLocale();
       const g = await gym(ctx);
-      return { value: formatEur(g.mrrCents / 100), sub: "From active memberships" };
+      return { value: tl.formatCents(g.mrrCents), sub: "From active memberships" };
     },
     render: kpi,
   },
@@ -345,10 +367,15 @@ export const OVERVIEW_WIDGETS = {
   "overview.todaysClasses": {
     href: "/timetable",
     async load(ctx) {
-      return (await gym(ctx)).todayClasses;
+      const tl = getTenantLocale();
+      return {
+        classes: (await gym(ctx)).todayClasses,
+        dateIso: tl.localDay(ctx.now.getTime()),
+        nowHHMM: localHHMM(ctx.now, tl.timeZone),
+      };
     },
-    render: (classes, ctx) => (
-      <TodaysClassesView classes={classes} dateIso={dublinIso(ctx.now.getTime())} nowHHMM={dublinHHMM(ctx.now)} />
+    render: (d) => (
+      <TodaysClassesView classes={d.classes} dateIso={d.dateIso} nowHHMM={d.nowHHMM} />
     ),
   },
   "overview.attention": {
@@ -368,7 +395,8 @@ export const OVERVIEW_WIDGETS = {
       ];
       // Recurring revenue is a money figure: only for people who may see the Monthly recurring tile.
       if (ctx.canSeeKey?.("overview.mrr")) {
-        figures.push({ label: "Recurring revenue", value: formatEur(g.mrrCents / 100), sub: "A month, from active memberships", href: "/memberships" });
+        const tl = getTenantLocale();
+        figures.push({ label: "Recurring revenue", value: tl.formatCents(g.mrrCents), sub: "A month, from active memberships", href: "/memberships" });
       }
       figures.push({
         label: "Attendance",
@@ -413,6 +441,7 @@ export const OVERVIEW_WIDGETS = {
   "overview.revenueTrend": {
     href: "/reports",
     async load(ctx) {
+      const tl = getTenantLocale();
       // Money received (lib/money/received), as the finance widgets count it.
       const cur = receivedByDay(ctx.range.fromIso, ctx.range.toIso);
       const prev = receivedByDay(ctx.previous.fromIso, ctx.previous.toIso);
@@ -428,7 +457,15 @@ export const OVERVIEW_WIDGETS = {
           highlightDay = ctx.range.toIso;
         }
       }
-      return { series: chartSeries, highlightDay, total: cur.total, delta: deltaPct(cur.total, prev.total) };
+      return {
+        series: chartSeries,
+        highlightDay,
+        total: cur.total,
+        totalFormatted: tl.formatMajor(cur.total),
+        symbol: tl.symbol,
+        locale: tl.locale,
+        delta: deltaPct(cur.total, prev.total),
+      };
     },
     render: (d, ctx) =>
       d.total === 0 && !d.series.some((p: { total: number }) => p.total > 0) ? (
@@ -436,7 +473,7 @@ export const OVERVIEW_WIDGETS = {
       ) : (
         <>
           <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-            <KpiTile value={formatEur(d.total)} sub={ctx.range.label} delta={d.delta} />
+            <KpiTile value={d.totalFormatted} sub={ctx.range.label} delta={d.delta} />
             {d.highlightDay && (
               <span
                 style={{
@@ -452,7 +489,7 @@ export const OVERVIEW_WIDGETS = {
             )}
           </div>
           <div style={{ marginTop: 12 }}>
-            <RevenueBars data={d.series} highlightDay={d.highlightDay} />
+            <RevenueBars data={d.series} highlightDay={d.highlightDay} currencySymbol={d.symbol} locale={d.locale} />
           </div>
         </>
       ),
@@ -488,6 +525,7 @@ export const OVERVIEW_WIDGETS = {
   "overview.upcomingPosts": {
     href: "/content-studio",
     async load(ctx) {
+      const tl = getTenantLocale();
       const rows = db
         .select({
           id: schema.scheduledPosts.id,
@@ -503,7 +541,7 @@ export const OVERVIEW_WIDGETS = {
       return rows.map((r) => ({
         id: r.id,
         primary: r.name ?? "Untitled post",
-        meta: r.when.toLocaleString("en-IE", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Dublin" }),
+        meta: r.when.toLocaleString(tl.locale, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: tl.timeZone }),
       }));
     },
     render: (rows) => (

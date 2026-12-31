@@ -555,7 +555,7 @@ export function businessPaymentHistory(h: TenantDb): BusinessPaymentRow[] {
       clientId: c?.id ?? null,
       clientName: fullName(c) || o.buyerName?.trim() || o.buyerEmail?.trim() || "Online buyer",
       clientEmail: c?.email?.trim() || o.buyerEmail?.trim() || null,
-      what: `Gift voucher ${voucherTitle({ kind: o.kind, valueEur: o.valueCents / 100, therapyName: names.get(o.therapyId ?? -1) ?? null })} for ${o.recipientName} (online)`,
+      what: `Gift voucher ${voucherTitle({ kind: o.kind, valueEur: o.valueCents / 100, therapyName: names.get(o.therapyId ?? -1) ?? null }, currency)} for ${o.recipientName} (online)`,
       method: methodLabel("online_card"),
       amountCents: o.valueCents,
       refundedCents: refunded ? o.valueCents : 0,

@@ -8,6 +8,7 @@ export const SIZE_ORDER: readonly WidgetSize[] = ["S", "M", "L", "XL"];
 
 export type Domain =
   | "overview"
+  | "orders"
   | "sales"
   | "marketing"
   | "email"
@@ -24,17 +25,18 @@ export type Domain =
 
 export const DOMAIN_LABELS: Record<Domain, string> = {
   overview: "Overview",
-  sales: "Sales",
+  orders: "Sales",
+  sales: "Leads & Pipeline",
   marketing: "Marketing",
   email: "Email",
   communication: "Communication",
   frontdesk: "Front desk",
   classes: "Classes",
   finance: "Finance",
-  content: "Content & Social",
+  content: "Content Studio",
   website: "Website",
   competitors: "Competitors",
-  social: "Social",
+  social: "Social Media",
   google: "Google",
   ai: "AI & Usage",
 };

@@ -27,12 +27,12 @@ import {
   serviceTotals,
 } from "@/lib/dashboard/metrics/breakdownQueries";
 import { methodTotals } from "@/lib/dashboard/metrics/finance";
-import { dublinIso } from "@/lib/dashboard/metrics/stats";
 import { RANGE_LABELS, STORED_RANGE_KEYS, parseRangeKey, resolveRange, type ResolvedRange } from "@/lib/dashboard/range";
 import type { WidgetMeta } from "@/lib/dashboard/types";
 import { canSee } from "@/lib/dashboard/visibility";
 import { getVisibilityOverrides } from "@/lib/dashboard/visibilityStore";
-import { formatEur } from "@/lib/utils";
+import { getTenantLocale } from "@/lib/locale/regionStore";
+import type { TenantLocale } from "@/lib/locale/region";
 
 export const dynamic = "force-dynamic";
 
@@ -54,9 +54,14 @@ const SUBS: Record<MoneyView, string> = {
   packages: "Every active package and how much of it has been used.",
 };
 
-const dayFmt = new Intl.DateTimeFormat("en-IE", { timeZone: "Europe/Dublin", day: "numeric", month: "short", year: "numeric" });
-const timeFmt = new Intl.DateTimeFormat("en-IE", { timeZone: "Europe/Dublin", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-const isoDay = (iso: string) => dayFmt.format(new Date(`${iso}T12:00:00Z`));
+function formatLocalTime(ms: number, tl: TenantLocale): string {
+  return new Intl.DateTimeFormat(tl.locale, {
+    timeZone: tl.timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(ms));
+}
 
 function Summary({ items }: { items: { label: string; value: string }[] }) {
   return (
@@ -87,7 +92,7 @@ function ClientLink({ id, name }: { id: number | null; name: string }) {
   return id === null ? <>{name}</> : <Link href={`/clients/${id}`}>{name}</Link>;
 }
 
-function PaymentsTable({ lines, empty }: { lines: PaymentLine[]; empty: string }) {
+function PaymentsTable({ lines, empty, tl }: { lines: PaymentLine[]; empty: string; tl: TenantLocale }) {
   return (
     <div className="dt-wrap">
       <table className="dt">
@@ -110,14 +115,14 @@ function PaymentsTable({ lines, empty }: { lines: PaymentLine[]; empty: string }
               <tr key={`${l.method}:${l.id}`}>
                 <td className="dt-nowrap">
                   <div className="dt-cell">
-                    <span className="dt-title">{dayFmt.format(new Date(l.atMs))}</span>
-                    <span className="dt-meta">{timeFmt.format(new Date(l.atMs))}</span>
+                    <span className="dt-title">{tl.formatShortDay(l.atMs)}</span>
+                    <span className="dt-meta">{formatLocalTime(l.atMs, tl)}</span>
                   </div>
                 </td>
                 <td><ClientLink id={l.clientId} name={l.clientName} /></td>
                 <td className="dt-muted">{l.forWhat}</td>
                 <td className="dt-nowrap">{methodLabel(l.method)}</td>
-                <td className="dt-num dt-nowrap">{formatEur(l.amount)}</td>
+                <td className="dt-num dt-nowrap">{tl.formatMajor(l.amount)}</td>
               </tr>
             ))
           )}
@@ -157,8 +162,10 @@ export default async function MoneyBreakdownPage(props: {
   const meta = CATALOG_BY_KEY.get(VIEW_WIDGET[view]) as WidgetMeta | undefined;
   if (!meta || !canSee(meta, membership.role, getVisibilityOverrides())) redirect("/dashboard");
 
+  const tl = getTenantLocale();
+  const isoDay = (iso: string) => tl.formatShortDay(iso);
   const now = new Date();
-  const today = dublinIso(now.getTime());
+  const today = tl.localDay(now.getTime());
   const range = resolveRange(parseRangeKey(sp.range) ?? "30d", now, { from: sp.from, to: sp.to });
   const tab = /^\d+$/.test(sp.tab ?? "") ? sp.tab! : "";
   const ranged = !NO_RANGE_VIEWS.includes(view);
@@ -170,13 +177,13 @@ export default async function MoneyBreakdownPage(props: {
     const total = sumAmounts(lines);
     const clients = new Set(lines.flatMap((l) => (l.clientId === null ? [] : [l.clientId]))).size;
     const summary = [
-      { label: "Total", value: formatEur(total) },
+      { label: "Total", value: tl.formatMajor(total) },
       { label: "Payments", value: String(lines.length) },
       { label: "Clients", value: String(clients) },
     ];
     if (view === "cash") {
       for (const m of methodTotals(lines.map((l) => ({ clientId: l.clientId, amount: l.amount, method: l.method, atMs: l.atMs })))) {
-        summary.push({ label: m.label, value: formatEur(m.value) });
+        summary.push({ label: m.label, value: tl.formatMajor(m.value) });
       }
     }
     const left = all.length - lines.length;
@@ -191,7 +198,7 @@ export default async function MoneyBreakdownPage(props: {
               : undefined
           }
         >
-          <PaymentsTable lines={lines} empty="No payments in this period." />
+          <PaymentsTable lines={lines} empty="No payments in this period." tl={tl} />
         </Section>
         {view === "payments" && left > 0 && (
           <p className="money-foot">
@@ -209,9 +216,9 @@ export default async function MoneyBreakdownPage(props: {
       <>
         <Summary
           items={[
-            { label: "Total", value: formatEur(total) },
+            { label: "Total", value: tl.formatMajor(total) },
             { label: "Clients who paid", value: String(rows.length) },
-            { label: "Average per client", value: rows.length ? formatEur(total / rows.length) : "None" },
+            { label: "Average per client", value: rows.length ? tl.formatMajor(total / rows.length) : "None" },
           ]}
         />
         <Section title="Clients">
@@ -236,7 +243,7 @@ export default async function MoneyBreakdownPage(props: {
                       <td><ClientLink id={r.clientId} name={r.clientName} /></td>
                       <td className="dt-num">{r.payments}</td>
                       <td className="dt-num dt-muted">{total > 0 ? `${Math.round((r.total / total) * 100)}%` : ""}</td>
-                      <td className="dt-num dt-nowrap">{formatEur(r.total)}</td>
+                      <td className="dt-num dt-nowrap">{tl.formatMajor(r.total)}</td>
                     </tr>
                   ))
                 )}
@@ -255,9 +262,9 @@ export default async function MoneyBreakdownPage(props: {
       <>
         <Summary
           items={[
-            { label: "Total", value: formatEur(pkgTotal + voucherTotal) },
-            { label: "Unused package sessions", value: formatEur(pkgTotal) },
-            { label: "Gift voucher balances", value: formatEur(voucherTotal) },
+            { label: "Total", value: tl.formatMajor(pkgTotal + voucherTotal) },
+            { label: "Unused package sessions", value: tl.formatMajor(pkgTotal) },
+            { label: "Gift voucher balances", value: tl.formatMajor(voucherTotal) },
           ]}
         />
         <Section title="Packages with sessions left" note="Value left is the price paid divided by the sessions in the package, times the sessions not used.">
@@ -285,7 +292,7 @@ export default async function MoneyBreakdownPage(props: {
                       <td>
                         <div className="dt-cell">
                           <span className="dt-title">{p.packageName}</span>
-                          <span className="dt-meta">{formatEur(p.pricePaid)} paid</span>
+                          <span className="dt-meta">{tl.formatMajor(p.pricePaid)} paid</span>
                         </div>
                       </td>
                       <td className="dt-num dt-nowrap">
@@ -293,7 +300,7 @@ export default async function MoneyBreakdownPage(props: {
                       </td>
                       <td className="dt-nowrap dt-muted">{isoDay(p.purchaseDate)}</td>
                       <td className="dt-nowrap">{isoDay(p.expiryDate)}</td>
-                      <td className="dt-num dt-nowrap">{formatEur(packageValueLeft(p))}</td>
+                      <td className="dt-num dt-nowrap">{tl.formatMajor(packageValueLeft(p))}</td>
                     </tr>
                   ))
                 )}
@@ -336,8 +343,8 @@ export default async function MoneyBreakdownPage(props: {
                       <td className="dt-nowrap">{isoDay(v.expiryDate)}</td>
                       <td className="dt-num dt-nowrap">
                         <div className="dt-cell">
-                          <span className="dt-title">{formatEur(v.balance)}</span>
-                          {v.balance !== v.value && <span className="dt-meta" style={{ justifyContent: "flex-end" }}>of {formatEur(v.value)}</span>}
+                          <span className="dt-title">{tl.formatMajor(v.balance)}</span>
+                          {v.balance !== v.value && <span className="dt-meta" style={{ justifyContent: "flex-end" }}>of {tl.formatMajor(v.value)}</span>}
                         </div>
                       </td>
                     </tr>
@@ -357,7 +364,7 @@ export default async function MoneyBreakdownPage(props: {
       <>
         <Summary
           items={[
-            { label: "Total value", value: formatEur(total) },
+            { label: "Total value", value: tl.formatMajor(total) },
             { label: "Sessions completed", value: String(lines.length) },
           ]}
         />
@@ -381,7 +388,7 @@ export default async function MoneyBreakdownPage(props: {
                     <tr key={s.label}>
                       <td>{s.label}</td>
                       <td className="dt-num">{s.count}</td>
-                      <td className="dt-num dt-nowrap">{formatEur(s.value)}</td>
+                      <td className="dt-num dt-nowrap">{tl.formatMajor(s.value)}</td>
                     </tr>
                   ))
                 )}
@@ -413,7 +420,7 @@ export default async function MoneyBreakdownPage(props: {
                       </td>
                       <td><ClientLink id={l.clientId} name={l.clientName} /></td>
                       <td className="dt-muted">{l.services}</td>
-                      <td className={`dt-num dt-nowrap${l.value ? "" : " dt-muted"}`}>{formatEur(l.value)}</td>
+                      <td className={`dt-num dt-nowrap${l.value ? "" : " dt-muted"}`}>{tl.formatMajor(l.value)}</td>
                     </tr>
                   ))
                 )}
@@ -470,7 +477,7 @@ export default async function MoneyBreakdownPage(props: {
                         {isoDay(p.expiryDate)}
                         {p.expiryDate < today ? " (expired)" : ""}
                       </td>
-                      <td className="dt-num dt-nowrap">{formatEur(p.expiryDate < today ? 0 : packageValueLeft(p))}</td>
+                      <td className="dt-num dt-nowrap">{tl.formatMajor(p.expiryDate < today ? 0 : packageValueLeft(p))}</td>
                     </tr>
                   ))
                 )}

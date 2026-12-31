@@ -8,6 +8,7 @@ import { COMPETITORS_WIDGETS } from "./competitors";
 import { FINANCE_WIDGETS } from "./finance";
 import { FRONTDESK_WIDGETS } from "./frontdesk";
 import { OVERVIEW_WIDGETS } from "./overview";
+import { ORDERS_WIDGETS } from "./orders";
 import { COMMUNICATION_WIDGETS } from "./communication";
 import { CONTENT_WIDGETS } from "./content";
 import { EMAIL_WIDGETS } from "./email";
@@ -22,6 +23,7 @@ export { cached } from "./cache";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const WIDGET_IMPLS = {
   ...OVERVIEW_WIDGETS,
+  ...ORDERS_WIDGETS,
   ...SALES_WIDGETS,
   ...MARKETING_WIDGETS,
   ...EMAIL_WIDGETS,

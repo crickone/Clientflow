@@ -19,6 +19,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  Receipt,
   RotateCcw,
   Search,
   Settings2,
@@ -71,6 +72,7 @@ export type TabBarProps = {
 
 const ICONS: Record<PresetIcon, LucideIcon> = {
   LayoutDashboard,
+  Receipt,
   TrendingUp,
   Megaphone,
   Mail,

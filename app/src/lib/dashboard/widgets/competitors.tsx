@@ -4,10 +4,11 @@ import { BarListView } from "@/components/dashboard/views/BarListView";
 import { kpi } from "@/components/dashboard/views/kpi";
 import { RowList } from "@/components/dashboard/views/RowList";
 import { SeriesChart } from "@/components/dashboard/views/SeriesChart";
-import { formatEur } from "@/lib/utils";
+import { getTenantLocale } from "@/lib/locale/regionStore";
 import { mergeRatingSeries, newestReviews, reviewsGained, signedCount, starsLabel } from "../metrics/competitors";
 import {
   activeAds,
+  activeAdsSummary,
   newAdCount,
   recentActivity,
   researchSpend,
@@ -21,12 +22,14 @@ import type { WidgetImpl } from "../types";
 import { cached } from "./cache";
 import type { CompetitorsKey } from "./keys";
 
-const dublinDate = (iso: string) => {
+const localDate = (iso: string) => {
   const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? new Date(ms).toLocaleDateString("en-IE", { day: "numeric", month: "short", timeZone: "Europe/Dublin" }) : "";
+  if (!Number.isFinite(ms)) return "";
+  const tl = getTenantLocale();
+  return new Date(ms).toLocaleDateString(tl.locale, { day: "numeric", month: "short", timeZone: tl.timeZone });
 };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const eur = (cents: number) => formatEur(cents / 100);
+const money = (cents: number) => getTenantLocale().formatCentsExact(cents);
 
 export const COMPETITORS_WIDGETS = {
   "competitors.reviewGap": {
@@ -52,11 +55,23 @@ export const COMPETITORS_WIDGETS = {
     },
     render: kpi,
   },
+  "competitors.activeAdsCount": {
+    href: "/marketing/research",
+    async load() {
+      const s = activeAdsSummary();
+      const sub =
+        s.ads === 0
+          ? `across ${plural(s.trackedCompetitors, "tracked competitor", "tracked competitors")}`
+          : `from ${plural(s.activeCompetitors, "competitor", "competitors")} right now`;
+      return { value: String(s.ads), sub, accent: s.ads > 0 };
+    },
+    render: kpi,
+  },
   "competitors.researchSpend": {
     href: "/marketing/research",
     async load(ctx) {
       const s = researchSpend(ctx.tenantId);
-      return { value: eur(s.spentCents), sub: `of ${eur(s.capCents)} this month`, accent: s.spentCents >= s.capCents };
+      return { value: money(s.spentCents), sub: `of ${money(s.capCents)} this month`, accent: s.spentCents >= s.capCents };
     },
     render: kpi,
   },
@@ -122,7 +137,7 @@ export const COMPETITORS_WIDGETS = {
         id: e.id,
         primary: e.summary,
         secondary: e.competitor ?? undefined,
-        meta: dublinDate(e.occurredAt),
+        meta: localDate(e.occurredAt),
       }));
     },
     render: (rows) => <RowList rows={rows} empty="No competitor activity spotted yet." />,
@@ -134,7 +149,7 @@ export const COMPETITORS_WIDGETS = {
         id: `${a.competitorId}:${a.adId}`,
         primary: a.pageName || a.competitor,
         secondary: truncateText(a.bodies[0] ?? a.linkTitle ?? "", 100) || undefined,
-        meta: a.startedAt ? `running since ${dublinDate(a.startedAt)}` : undefined,
+        meta: a.startedAt ? `running since ${localDate(a.startedAt)}` : undefined,
       }));
     },
     render: (rows) => <RowList rows={rows} empty="No competitor ads running right now." />,

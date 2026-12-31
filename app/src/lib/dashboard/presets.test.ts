@@ -40,14 +40,32 @@ for (const p of PRESETS) {
 assert.ok(keys.has(OVERVIEW_PRESET_KEY), "overview preset exists");
 assert.equal(presetWidgets("nope", "clinic"), null);
 assert.ok(keys.has("sales"), "sales preset exists");
+assert.equal(PRESETS.find((p) => p.key === "sales")!.icon, "Receipt");
 for (const venue of ["clinic", "gym"] as const) {
-  assert.equal(presetWidgets("sales", venue)!.length, 15, `sales/${venue} has 15 widgets`);
+  const salesWidgets = presetWidgets("sales", venue)!;
+  assert.equal(salesWidgets.length, 10, `sales/${venue} has 10 real-sales widgets`);
+  assert.ok(salesWidgets.every((r) => r.key.startsWith("orders.")), `sales/${venue} only contains customer sales widgets`);
+  assert.ok(
+    salesWidgets.every((r) => CATALOG_BY_KEY.get(r.key)!.sensitivity === "financial"),
+    `sales/${venue} widgets are gated as financial`,
+  );
+  assert.equal(salesWidgets.reduce((n, r) => n + SIZE_SPAN[r.size], 0) % 4, 0, `sales/${venue} rows are full`);
+}
+assert.ok(keys.has("leads"), "leads preset exists");
+assert.equal(PRESETS.find((p) => p.key === "leads")!.name, "Leads & Pipeline");
+for (const venue of ["clinic", "gym"] as const) {
+  const leadWidgets = presetWidgets("leads", venue)!;
+  assert.equal(leadWidgets.length, 15, `leads/${venue} has 15 pipeline widgets`);
+  assert.ok(leadWidgets.every((r) => r.key.startsWith("sales.")), `leads/${venue} keeps legacy sales.* keys`);
+  assert.equal(leadWidgets.reduce((n, r) => n + SIZE_SPAN[r.size], 0) % 4, 0, `leads/${venue} rows are full`);
 }
 assert.ok(keys.has("marketing"), "marketing preset exists");
 for (const venue of ["clinic", "gym"] as const) {
   const mktWidgets = presetWidgets("marketing", venue)!;
   assert.equal(mktWidgets.length, 11, `marketing/${venue} has 11 widgets`);
   assert.ok(!mktWidgets.some((r) => r.key === "marketing.landingFunnel"), `marketing/${venue} merged landingFunnel into scoreboard`);
+  assert.ok(!mktWidgets.some((r) => r.key === "marketing.ratingGap"), `marketing/${venue} moved ratingGap out to Competitors`);
+  assert.ok(mktWidgets.some((r) => r.key === "marketing.adSpend"), `marketing/${venue} includes adSpend`);
   assert.equal(mktWidgets.reduce((n, r) => n + SIZE_SPAN[r.size], 0) % 4, 0, `marketing/${venue} rows are full`);
 }
 assert.ok(keys.has("email"), "email preset exists");
@@ -67,9 +85,17 @@ assert.deepEqual(PRESETS.find((p) => p.key === "classes")!.venues, ["gym"]);
 assert.equal(presetWidgets("classes", "gym")!.length, 11, "classes/gym has 11 widgets");
 assert.ok(keys.has("finance"), "finance preset exists");
 assert.equal(PRESETS.find((p) => p.key === "finance")!.venues, undefined, "finance applies to both venues");
-assert.equal(presetWidgets("finance", "clinic")!.length, 10, "finance/clinic has 10 widgets");
-assert.equal(presetWidgets("finance", "gym")!.length, 6, "finance/gym has 6 widgets");
+const finClinic = presetWidgets("finance", "clinic")!;
+const finGym = presetWidgets("finance", "gym")!;
+assert.equal(finClinic.length, 9, "finance/clinic has 9 widgets");
+assert.equal(finGym.length, 8, "finance/gym has 8 widgets");
+assert.ok(finGym.some((r) => r.key === "finance.revenue"), "finance/gym shows total payments received");
+assert.ok(finGym.some((r) => r.key === "finance.revenueTrend"), "finance/gym shows payments trend");
+assert.equal(finClinic.reduce((n, r) => n + SIZE_SPAN[r.size], 0) % 4, 0, "finance/clinic rows are full");
+assert.equal(finGym.reduce((n, r) => n + SIZE_SPAN[r.size], 0) % 4, 0, "finance/gym rows are full");
 assert.ok(keys.has("content"), "content preset exists");
+assert.equal(PRESETS.find((p) => p.key === "content")!.name, "Content Studio");
+assert.equal(PRESETS.find((p) => p.key === "social")!.name, "Social Media");
 assert.ok(keys.has("website"), "website preset exists");
 for (const venue of ["clinic", "gym"] as const) {
   assert.equal(presetWidgets("content", venue)!.length, 10, `content/${venue} has 10 widgets`);
@@ -78,7 +104,10 @@ for (const venue of ["clinic", "gym"] as const) {
 assert.ok(keys.has("competitors"), "competitors preset exists");
 assert.ok(keys.has("ai"), "ai preset exists");
 for (const venue of ["clinic", "gym"] as const) {
-  assert.equal(presetWidgets("competitors", venue)!.length, 9, `competitors/${venue} has 9 widgets`);
+  const compWidgets = presetWidgets("competitors", venue)!;
+  assert.equal(compWidgets.length, 10, `competitors/${venue} has 10 widgets`);
+  assert.ok(compWidgets.some((r) => r.key === "competitors.activeAdsCount"), `competitors/${venue} includes activeAdsCount`);
+  assert.equal(compWidgets.reduce((n, r) => n + SIZE_SPAN[r.size], 0) % 4, 0, `competitors/${venue} rows are full`);
   assert.equal(presetWidgets("ai", venue)!.length, 8, `ai/${venue} has 8 widgets`);
 }
 for (const p of PRESETS) assert.ok(ALL_VENUES.some((v) => presetAppliesTo(p, v)), `${p.key} applies somewhere`);

@@ -20,9 +20,11 @@ interface Props {
   height?: number;
   /** Optional ISO day (e.g. Today) highlighted in full accent while sibling context bars sit softly muted. */
   highlightDay?: string;
+  currencySymbol?: string;
+  locale?: string;
 }
 
-export function RevenueBars({ data, height = 220, highlightDay }: Props) {
+export function RevenueBars({ data, height = 220, highlightDay, currencySymbol = "€", locale = "en-IE" }: Props) {
   const avg =
     data.length >= 2
       ? data.reduce((sum, row) => sum + (Number(row.total) || 0), 0) / data.length
@@ -47,7 +49,7 @@ export function RevenueBars({ data, height = 220, highlightDay }: Props) {
             axisLine={false}
             tickLine={false}
             width={52}
-            tickFormatter={(v: number) => formatCompactCurrency(v)}
+            tickFormatter={(v: number) => formatCompactCurrency(v, currencySymbol)}
           />
           {avg > 0 && (
             <ReferenceLine
@@ -55,7 +57,7 @@ export function RevenueBars({ data, height = 220, highlightDay }: Props) {
               stroke="var(--hairline-strong)"
               strokeDasharray="3 4"
               label={{
-                value: `Avg ${formatCompactCurrency(Math.round(avg))}`,
+                value: `Avg ${formatCompactCurrency(Math.round(avg), currencySymbol)}`,
                 position: "insideTopRight",
                 fill: "var(--text-tertiary)",
                 fontSize: 10.5,
@@ -70,7 +72,7 @@ export function RevenueBars({ data, height = 220, highlightDay }: Props) {
                   highlightDay && l === highlightDay ? `${formatShortDateLabel(l)} (Selected)` : formatShortDateLabel(l)
                 }
                 valueFormatter={(v) =>
-                  `€${v.toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                  `${currencySymbol}${v.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                 }
               />
             }

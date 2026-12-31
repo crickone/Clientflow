@@ -9,6 +9,7 @@ import type { Venue, WidgetRef } from "./types";
 
 export type PresetIcon =
   | "LayoutDashboard"
+  | "Receipt"
   | "Search"
   | "TrendingUp"
   | "Megaphone"
@@ -70,9 +71,25 @@ export const LEGACY_EMAIL_KEYS: readonly (readonly string[])[] = [
 ];
 
 /**
+ * The Sales preset's widgets before the 2026-12-31 split into real customer
+ * Sales (orders.*) and Leads & Pipeline (sales.*). An untouched Sales tab
+ * holding the old 15 lead-pipeline widgets upgrades cleanly onto the new
+ * Sales preset; customised tabs are left alone.
+ */
+export const LEGACY_SALES_KEYS: readonly (readonly string[])[] = [
+  [
+    "sales.newLeads", "sales.conversionRate", "sales.wonThisPeriod", "sales.openPipeline",
+    "sales.funnel", "sales.stageDistribution", "sales.timeInStage", "sales.leadsBySource",
+    "sales.conversionBySource", "sales.conversionByService", "sales.leadsByCampaign",
+    "sales.staleLeads", "sales.slaBreaches", "sales.wonLostTrend", "sales.velocity",
+  ],
+];
+
+/**
  * The Marketing preset's widgets before landing-page views were merged into
- * Campaign scoreboard (2026-12-05). An untouched Marketing tab holding this
- * exact set upgrades cleanly without losing anyone's customisations.
+ * Campaign scoreboard (2026-12-05) and before ratingGap moved to Competitors
+ * in favour of adSpend (2026-12-31). An untouched Marketing tab holding either
+ * set upgrades cleanly without losing anyone's customisations.
  */
 export const LEGACY_MARKETING_KEYS: readonly (readonly string[])[] = [
   [
@@ -80,6 +97,44 @@ export const LEGACY_MARKETING_KEYS: readonly (readonly string[])[] = [
     "marketing.scoreboard", "marketing.landingFunnel", "marketing.formSubmissions",
     "marketing.visitorsTrend", "marketing.ratingGap", "marketing.trafficSources",
     "marketing.upcomingSends", "marketing.seasonalDates",
+  ],
+  [
+    "marketing.activeCampaigns", "marketing.campaignLeads", "marketing.blendedCac", "marketing.roas",
+    "marketing.scoreboard", "marketing.visitorsTrend", "marketing.formSubmissions",
+    "marketing.trafficSources", "marketing.upcomingSends", "marketing.seasonalDates",
+    "marketing.ratingGap",
+  ],
+];
+
+/**
+ * The Finance preset's widgets before the 2026-12-31 alignment (gyms gained
+ * total payments received & trend; clinics moved top-buyer ranking to Sales).
+ */
+export const LEGACY_FINANCE_KEYS: Record<Venue, readonly (readonly string[])[]> = {
+  clinic: [
+    [
+      "finance.revenue", "overview.cashToday", "overview.deferredRevenue", "finance.avgSpend",
+      "finance.revenueTrend", "finance.byMethod", "finance.byService", "finance.topClients",
+      "finance.packages", "finance.vouchers",
+    ],
+  ],
+  gym: [
+    [
+      "overview.mrr", "overview.activeMembers", "finance.churn",
+      "finance.membersGainedLost", "finance.renewals", "finance.vouchers",
+    ],
+  ],
+};
+
+/**
+ * The Competitors preset's widgets before activeAdsCount joined the top KPI
+ * row and researchSpend moved beside activeAds (2026-12-31).
+ */
+export const LEGACY_COMPETITORS_KEYS: readonly (readonly string[])[] = [
+  [
+    "marketing.ratingGap", "competitors.reviewGap", "competitors.newAds", "competitors.researchSpend",
+    "competitors.ratingTrend", "competitors.reviewVelocity", "competitors.recentReviews",
+    "competitors.activity", "competitors.activeAds",
   ],
 ];
 
@@ -156,7 +211,39 @@ export const PRESETS: Preset[] = [
   {
     key: "sales",
     name: "Sales",
-    description: "Pipeline health, conversion and where your best leads come from.",
+    description: "Real customer sales: who bought, what they bought, how they paid and payment types.",
+    icon: "Receipt",
+    widgets: {
+      clinic: [
+        { key: "orders.totalSales", size: "S" },
+        { key: "orders.transactionCount", size: "S" },
+        { key: "orders.buyers", size: "S" },
+        { key: "orders.avgSale", size: "S" },
+        { key: "orders.trend", size: "XL" },
+        { key: "orders.byCategory", size: "M" },
+        { key: "orders.byMethod", size: "M" },
+        { key: "orders.byPaymentType", size: "M" },
+        { key: "orders.topCustomers", size: "M" },
+        { key: "orders.recentSales", size: "XL" },
+      ],
+      gym: [
+        { key: "orders.totalSales", size: "S" },
+        { key: "orders.transactionCount", size: "S" },
+        { key: "orders.buyers", size: "S" },
+        { key: "orders.avgSale", size: "S" },
+        { key: "orders.trend", size: "XL" },
+        { key: "orders.byCategory", size: "M" },
+        { key: "orders.byMethod", size: "M" },
+        { key: "orders.byPaymentType", size: "M" },
+        { key: "orders.topCustomers", size: "M" },
+        { key: "orders.recentSales", size: "XL" },
+      ],
+    },
+  },
+  {
+    key: "leads",
+    name: "Leads & Pipeline",
+    description: "Pipeline health, conversion, speed to reply and where your best leads come from.",
     icon: "TrendingUp",
     widgets: {
       clinic: [
@@ -198,7 +285,7 @@ export const PRESETS: Preset[] = [
   {
     key: "marketing",
     name: "Marketing",
-    description: "Campaign returns, website traffic and what is coming up.",
+    description: "Campaign returns, ad spend, website traffic and what is coming up.",
     icon: "Megaphone",
     widgets: {
       clinic: [
@@ -211,8 +298,8 @@ export const PRESETS: Preset[] = [
         { key: "marketing.formSubmissions", size: "S" },
         { key: "marketing.trafficSources", size: "M" },
         { key: "marketing.upcomingSends", size: "M" },
+        { key: "marketing.adSpend", size: "M" },
         { key: "marketing.seasonalDates", size: "M" },
-        { key: "marketing.ratingGap", size: "M" },
       ],
       gym: [
         { key: "marketing.activeCampaigns", size: "S" },
@@ -224,8 +311,8 @@ export const PRESETS: Preset[] = [
         { key: "marketing.formSubmissions", size: "S" },
         { key: "marketing.trafficSources", size: "M" },
         { key: "marketing.upcomingSends", size: "M" },
+        { key: "marketing.adSpend", size: "M" },
         { key: "marketing.seasonalDates", size: "M" },
-        { key: "marketing.ratingGap", size: "M" },
       ],
     },
   },
@@ -363,7 +450,7 @@ export const PRESETS: Preset[] = [
   {
     key: "finance",
     name: "Finance",
-    description: "Money in and what is owed or coming up. Gyms see membership revenue, churn and renewals.",
+    description: "Cashflow, deferred liabilities, service accounting, recurring memberships, churn and renewals.",
     icon: "Wallet",
     widgets: {
       clinic: [
@@ -372,16 +459,17 @@ export const PRESETS: Preset[] = [
         { key: "overview.deferredRevenue", size: "S" },
         { key: "finance.avgSpend", size: "S" },
         { key: "finance.revenueTrend", size: "XL" },
-        { key: "finance.byMethod", size: "M" },
         { key: "finance.byService", size: "M" },
-        { key: "finance.topClients", size: "M" },
         { key: "finance.packages", size: "M" },
         { key: "finance.vouchers", size: "M" },
+        { key: "finance.byMethod", size: "M" },
       ],
       gym: [
+        { key: "finance.revenue", size: "S" },
         { key: "overview.mrr", size: "S" },
         { key: "overview.activeMembers", size: "S" },
         { key: "finance.churn", size: "S" },
+        { key: "finance.revenueTrend", size: "XL" },
         { key: "finance.membersGainedLost", size: "XL" },
         { key: "finance.renewals", size: "M" },
         { key: "finance.vouchers", size: "M" },
@@ -390,8 +478,8 @@ export const PRESETS: Preset[] = [
   },
   {
     key: "content",
-    name: "Content & Social",
-    description: "What went out, what is coming, and what failed.",
+    name: "Content Studio",
+    description: "Publishing cadence, scheduled posts, failures, designs and blog pipeline.",
     icon: "Images",
     widgets: {
       clinic: [
@@ -464,23 +552,25 @@ export const PRESETS: Preset[] = [
         { key: "marketing.ratingGap", size: "S" },
         { key: "competitors.reviewGap", size: "S" },
         { key: "competitors.newAds", size: "S" },
-        { key: "competitors.researchSpend", size: "S" },
+        { key: "competitors.activeAdsCount", size: "S" },
         { key: "competitors.ratingTrend", size: "XL" },
         { key: "competitors.reviewVelocity", size: "M" },
         { key: "competitors.recentReviews", size: "M" },
         { key: "competitors.activity", size: "XL" },
-        { key: "competitors.activeAds", size: "XL" },
+        { key: "competitors.activeAds", size: "L" },
+        { key: "competitors.researchSpend", size: "S" },
       ],
       gym: [
         { key: "marketing.ratingGap", size: "S" },
         { key: "competitors.reviewGap", size: "S" },
         { key: "competitors.newAds", size: "S" },
-        { key: "competitors.researchSpend", size: "S" },
+        { key: "competitors.activeAdsCount", size: "S" },
         { key: "competitors.ratingTrend", size: "XL" },
         { key: "competitors.reviewVelocity", size: "M" },
         { key: "competitors.recentReviews", size: "M" },
         { key: "competitors.activity", size: "XL" },
-        { key: "competitors.activeAds", size: "XL" },
+        { key: "competitors.activeAds", size: "L" },
+        { key: "competitors.researchSpend", size: "S" },
       ],
     },
   },
@@ -528,7 +618,7 @@ export const PRESETS: Preset[] = [
   },
   {
     key: "social",
-    name: "Social",
+    name: "Social Media",
     description: "Facebook and Instagram: followers, reach, engagement and your best posts.",
     icon: "Heart",
     widgets: {
