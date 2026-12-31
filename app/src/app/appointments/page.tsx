@@ -205,7 +205,7 @@ export default async function AppointmentsPage(props: Props) {
                       </Link>
                     </td>
                     <td>
-                      {formatTime(a.startTime)}–{formatTime(a.endTime)}
+                      {formatTime(a.startTime)}-{formatTime(a.endTime)}
                     </td>
                     <td>
                       {client ? (
@@ -213,11 +213,11 @@ export default async function AppointmentsPage(props: Props) {
                           {client.firstName} {client.lastName}
                         </Link>
                       ) : (
-                        "—"
+                        "-"
                       )}
                     </td>
                     <td>
-                      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                      <div style={{ display: "inline-flex", gap: 5, flexWrap: "nowrap" }}>
                         {tids.map((tid) => {
                           const t = therapyMap.get(tid);
                           if (!t) return null;
@@ -230,7 +230,7 @@ export default async function AppointmentsPage(props: Props) {
                       </div>
                     </td>
                     <td className="dt-num">
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "flex-end", flexWrap: "nowrap" }}>
                         <span>€{a.totalPriceEur.toFixed(2)}</span>
                         {dep.isPartial && (
                           <Badge tone="amber">Deposit · {compactEur(dep.balanceDueEur)} due</Badge>

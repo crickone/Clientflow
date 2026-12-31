@@ -101,7 +101,7 @@ export function FlowActivity({ triggerKey, status }: { triggerKey: string; statu
                     </td>
                     <td className="dt-nowrap">
                       {r.progress.sent} of {r.progress.messages} sent
-                      {r.progress.failed > 0 && <div style={{ color: "var(--danger, #e5484d)", fontSize: 12 }}>{r.progress.failed} failed</div>}
+                      {r.progress.failed > 0 && <span style={{ color: "var(--danger, #e5484d)", fontSize: 12, marginLeft: 8 }}>{r.progress.failed} failed</span>}
                     </td>
                     <td className="dt-nowrap">{r.progress.lastSentAt ? fmtWhen(r.progress.lastSentAt) : "None yet"}</td>
                     <td className="dt-nowrap">

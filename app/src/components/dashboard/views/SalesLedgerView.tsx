@@ -114,7 +114,7 @@ export function SalesLedgerView({
                 </td>
                 <td className="dt-nowrap dt-muted">{r.paymentRailLabel}</td>
                 <td className="dt-num dt-nowrap">
-                  <div className="dt-cell" style={{ alignItems: "flex-end" }}>
+                  <div className="dt-cell">
                     <span
                       className="dt-title"
                       style={

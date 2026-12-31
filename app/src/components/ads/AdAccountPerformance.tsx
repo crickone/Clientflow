@@ -143,14 +143,14 @@ function Account({ account: a, several }: { account: AccountPerformance; several
                 const st = STATE[c.state] ?? STATE.other;
                 return (
                   <tr key={c.id}>
-                    <td style={{ maxWidth: 280, overflow: "hidden", textOverflow: "ellipsis" }}>
+                    <td style={{ maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {c.builtHere ? (
-                        <Link href={c.href} className="adp-link">
-                          {c.name}
+                        <Link href={c.href} className="adp-link" title={c.name}>
+                          <span>{c.name}</span>
                         </Link>
                       ) : (
-                        <a href={c.href} target="_blank" rel="noopener noreferrer" className="adp-link" title="Open in Meta Ads Manager">
-                          {c.name} <ExternalLink size={11} aria-hidden />
+                        <a href={c.href} target="_blank" rel="noopener noreferrer" className="adp-link" title={`${c.name} (Open in Meta Ads Manager)`}>
+                          <span>{c.name}</span> <ExternalLink size={11} style={{ flexShrink: 0 }} aria-hidden />
                         </a>
                       )}
                     </td>

@@ -162,16 +162,29 @@ export function VoucherList({ vouchers, figures, today, help }: { vouchers: Vouc
               const redeemable = s !== "used" && s !== "cancelled";
               return (
                 <div key={v.id} className="vh-row" role="row" data-state={s}>
-                  <div className="vh-who" role="cell">
+                  <div
+                    className="vh-who"
+                    role="cell"
+                    title={[
+                      v.recipientName || from,
+                      v.recipientName ? `from ${from}` : "Bought for themselves",
+                      v.recipientPhone || (!v.recipientName && v.purchaserPhone)
+                        ? phoneForDisplay(v.recipientPhone || v.purchaserPhone)
+                        : null,
+                      v.delivery?.label ?? null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  >
                     <Link href={`/vouchers/${encodeURIComponent(v.code)}`} className="vh-name">
                       {v.recipientName || from}
                     </Link>
                     <span className="vh-from">
-                      {v.recipientName ? `from ${from}` : "Bought for themselves"}
+                      {v.recipientName ? `from ${from}` : "Self"}
                       {v.source === "online" ? " · online" : ""}
                     </span>
                     {(v.recipientPhone || (!v.recipientName && v.purchaserPhone)) && (
-                      <span className="vh-from">{phoneForDisplay(v.recipientPhone || v.purchaserPhone)}</span>
+                      <span className="vh-from vh-from--phone">{phoneForDisplay(v.recipientPhone || v.purchaserPhone)}</span>
                     )}
                     {v.delivery && (
                       <span className="vh-delivery" data-tone={v.delivery.tone}>

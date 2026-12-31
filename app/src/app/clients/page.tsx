@@ -210,7 +210,8 @@ export default async function ClientsPage(props: Props) {
               {list.map((c) => {
                 const f = facts.get(c.id) ?? NO_FACTS;
                 const risk = churnMap.get(c.id) ?? null;
-                const name = `${c.firstName} ${c.lastName ?? ""}`.trim() || "No name";
+                const cleanLast = c.lastName && !/^[-—–]+$/.test(c.lastName.trim()) ? c.lastName.trim() : "";
+                const name = `${c.firstName ?? ""} ${cleanLast}`.trim() || "No name";
                 const showCheckIn = Boolean(risk && (risk.band === "high" || risk.band === "medium"));
                 const checkInHref = risk
                   ? `/adonis?prompt=${encodeURIComponent(buildCheckInPrompt(name, risk))}`
@@ -263,18 +264,17 @@ function RetentionCell({
   return (
     <div className="mdir-risk-cell">
       <div className="mdir-risk-top">
-        <span className={`mdir-risk-pill mdir-risk-pill--${risk.band}`}>
+        <span className={`mdir-risk-pill mdir-risk-pill--${risk.band}`} title={topSignal ?? undefined}>
           <i aria-hidden />
           {label} &middot; {risk.score}
         </span>
         {checkInHref && (
-          <Link href={checkInHref} className="mdir-risk-act" title="Draft check-in with Adonis">
+          <Link href={checkInHref} className="mdir-risk-act" title={topSignal ? `${topSignal}. Draft check-in with Adonis` : "Draft check-in with Adonis"}>
             Check in
             <ArrowUpRight size={12} strokeWidth={2} aria-hidden />
           </Link>
         )}
       </div>
-      {topSignal && <span className="mdir-risk-sig">{topSignal}</span>}
     </div>
   );
 }
@@ -311,7 +311,7 @@ function VisitCell({ visit, text }: { visit: DirectoryVisit | null; text: string
   return (
     <div className="dt-cell">
       <span className="dt-nowrap">{text}</span>
-      {visit.name && <span className="dt-meta">{visit.name}</span>}
+      {visit.name && <span className="dt-meta" title={visit.name}>{visit.name}</span>}
     </div>
   );
 }

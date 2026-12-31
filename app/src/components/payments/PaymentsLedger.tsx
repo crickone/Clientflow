@@ -327,7 +327,7 @@ export function PaymentsLedger({
                   <td>
                     {r.receipt ? (
                       <div className="dt-cell">
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "nowrap" }}>
                           <span className="dt-mono" style={{ fontFamily: "var(--font-mono), ui-monospace, monospace" }}>
                             {r.receipt.number}
                           </span>
