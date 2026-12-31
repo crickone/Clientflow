@@ -3867,15 +3867,104 @@ a.stat-row:hover .stat-label { color: var(--text-primary); }
 .inbox-composer-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .inbox-composer-hint { margin-left: auto; font-size: 11.5px; color: var(--text-tertiary); }
 
-.inbox-conv-notes { display: grid; gap: 10px; padding: 14px 18px 0; }
-.inbox-summary { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
-.inbox-summary svg { flex-shrink: 0; margin-top: 3px; color: var(--text-tertiary); }
-.inbox-flag { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--hairline); background: var(--surface-2); font-size: 13px; color: var(--text-secondary); }
+.inbox-conv-notes { display: grid; gap: 8px; padding: 9px 18px; border-bottom: 1px solid var(--grid); background: rgba(255, 255, 255, 0.015); }
+.inbox-summary { display: flex; gap: 7px; align-items: center; font-size: 12px; line-height: 1.45; color: var(--text-tertiary); }
+.inbox-summary svg { flex-shrink: 0; color: var(--text-tertiary); opacity: 0.75; }
+.inbox-flag { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--hairline); background: var(--surface-2); font-size: 12.5px; color: var(--text-secondary); }
 .inbox-flag--danger { justify-content: flex-start; border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: var(--danger-soft); color: var(--text-primary); }
 .inbox-flag--danger svg { color: var(--danger); flex-shrink: 0; }
-.inbox-draft { padding: 14px; border-radius: 12px; border: 1px solid var(--hairline-strong); background: var(--card-sheen), var(--surface-2); box-shadow: var(--edge-light); }
-.inbox-draft-label { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
-.inbox-draft-text { font-size: 14px; line-height: 1.6; color: var(--text-primary); white-space: pre-wrap; }
+
+/* Docked AI suggested reply strip (sits flush above the composer, below the newest message). */
+.inbox-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--surface-2) 65%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.inbox-draft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.inbox-draft-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.inbox-draft-label svg { color: var(--accent-ink, var(--accent)); }
+.inbox-draft-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.inbox-draft-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
+}
+.inbox-draft-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border-color: var(--hairline-strong);
+}
+.inbox-draft-btn--send {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+.inbox-draft-btn--send:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  opacity: 0.9;
+}
+.inbox-draft-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.inbox-draft-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+}
+.inbox-draft-dismiss:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+.inbox-draft-text {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 
 /* Contact: side panel when the pane is wide, a strip when it is not. */
 .inbox-context { display: none; width: 260px; flex-shrink: 0; padding: 22px 18px; border-left: 1px solid var(--grid); overflow-y: auto; }

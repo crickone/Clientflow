@@ -135,11 +135,11 @@ export function ConversationReader({
 
   return (
     <div className="inbox-reader-body">
-      {(detail.aiSummary || detail.sensitive || detail.untriaged || showDraft) && (
+      {(detail.aiSummary || detail.sensitive || detail.untriaged) && (
         <div className="inbox-conv-notes">
           {detail.aiSummary && (
             <div className="inbox-summary">
-              <Sparkles size={13} /> <span>{detail.aiSummary}</span>
+              <Sparkles size={12} /> <span>{detail.aiSummary}</span>
             </div>
           )}
           {detail.sensitive && (
@@ -156,32 +156,6 @@ export function ConversationReader({
               </Button>
             </div>
           )}
-          {showDraft && detail.draft && (
-            <div className="inbox-draft">
-              <div className="inbox-draft-label">
-                <Sparkles size={13} /> Suggested reply
-              </div>
-              <div className="inbox-draft-text">{detail.draft.text}</div>
-              <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-                <Button size="sm" disabled={!detail.canReply || sending} onClick={() => void handleSend(detail.draft!.text, [], true)}>
-                  <Check size={14} /> Approve and send
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setSeedText(detail.draft!.text);
-                    setDraftDismissed(true);
-                  }}
-                >
-                  <Pencil size={14} /> Edit
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setDraftDismissed(true)}>
-                  <X size={14} /> Discard
-                </Button>
-              </div>
-            </div>
-          )}
         </div>
       )}
       <ConversationThread
@@ -196,15 +170,63 @@ export function ConversationReader({
         note={detail.replyNote}
         noteLink={detail.replyLink ?? null}
         aboveComposer={
-          <SmartActionsBar
-            kind={kind}
-            contactId={contactId}
-            messageSignal={detail.messages.length}
-            onDraftReply={(reply) => {
-              setSeedText(reply);
-              composer.current?.focus();
-            }}
-          />
+          <>
+            <SmartActionsBar
+              kind={kind}
+              contactId={contactId}
+              messageSignal={detail.messages.length}
+              onDraftReply={(reply) => {
+                setSeedText(reply);
+                setDraftDismissed(true);
+                requestAnimationFrame(() => composer.current?.focus());
+              }}
+            />
+            {showDraft && detail.draft && (
+              <div className="inbox-draft" role="region" aria-label="Suggested reply">
+                <div className="inbox-draft-head">
+                  <span className="inbox-draft-label">
+                    <Sparkles size={12} />
+                    <span>Suggested reply</span>
+                  </span>
+                  <div className="inbox-draft-actions">
+                    <button
+                      type="button"
+                      className="inbox-draft-btn inbox-draft-btn--send"
+                      disabled={!detail.canReply || sending}
+                      onClick={() => void handleSend(detail.draft!.text, [], true)}
+                    >
+                      <Check size={12} />
+                      <span>{sending ? "Sending..." : "Send"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="inbox-draft-btn"
+                      disabled={sending}
+                      onClick={() => {
+                        setSeedText(detail.draft!.text);
+                        setDraftDismissed(true);
+                        requestAnimationFrame(() => composer.current?.focus());
+                      }}
+                    >
+                      <Pencil size={12} />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="inbox-draft-dismiss"
+                      aria-label="Dismiss suggested reply"
+                      title="Dismiss"
+                      disabled={sending}
+                      onClick={() => setDraftDismissed(true)}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+                <div className="inbox-draft-text">{detail.draft.text}</div>
+              </div>
+            )}
+          </>
         }
         emptyHint={
           detail.canReply

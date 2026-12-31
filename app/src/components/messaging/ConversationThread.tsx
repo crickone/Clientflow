@@ -89,16 +89,20 @@ export function ConversationThread({
   const [text, setText] = useState("");
   const att = useAttachments({ disabled: !canSend });
   const scroller = useRef<HTMLDivElement>(null);
+  const pinnedToBottom = useRef(true);
   const inFlight = useRef(false);
-  // Lets the parent drop an AI draft into the composer ("Edit" on the draft banner).
+  // Lets the parent drop an AI draft into the composer ("Edit" on the draft bar).
   useEffect(() => {
     if (seedText) setText(seedText);
   }, [seedText]);
   // Newest at the bottom, like the apps: land there, and follow new messages.
+  const lastMsgId = messages[messages.length - 1]?.id ?? 0;
   useEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length]);
+    if (!el) return;
+    pinnedToBottom.current = true;
+    el.scrollTop = el.scrollHeight;
+  }, [messages.length, lastMsgId]);
 
   async function send() {
     const t = text.trim();
@@ -138,6 +142,15 @@ export function ConversationThread({
     >
       <div
         ref={scroller}
+        onScroll={() => {
+          const el = scroller.current;
+          if (!el) return;
+          pinnedToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}
+        onLoadCapture={() => {
+          const el = scroller.current;
+          if (el && pinnedToBottom.current) el.scrollTop = el.scrollHeight;
+        }}
         style={{
           ...(fill ? { flex: 1, minHeight: 0 } : { maxHeight: "min(62vh, 640px)", minHeight: 240 }),
           overflowY: "auto",
