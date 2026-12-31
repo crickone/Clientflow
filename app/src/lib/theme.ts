@@ -455,7 +455,7 @@ function resolveModeVars(mode: ThemeMode, headingFont?: string): Array<[string, 
     ["--shadow-2", "0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 60px -24px rgba(0, 0, 0, 0.88)"],
     ["--glass", "rgba(14, 14, 16, 0.82)"],
     ["--fw-display", "480"],
-    ["--fw-body", "390"],
+    ["--fw-body", "400"],
     ["--font-heading", headingFontStack(headingFont)],
     ["color-scheme", "dark"],
   ];
