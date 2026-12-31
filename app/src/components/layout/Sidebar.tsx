@@ -508,12 +508,13 @@ export function Sidebar({
             }
           }}
         >
-          {/* Top workspace switcher + quick Search (Cmd+K) */}
+          {/* Top business logo + account switcher + quick Search (Cmd+K) */}
           <div className="macro-rail-top">
             {accounts.length >= 2 ? (
               <RailAccountSwitcher
                 accounts={accounts}
                 activeTenantId={activeTenantId}
+                logoSrc={logoSrc}
                 businessName={businessName}
                 initials={businessInitials}
                 onOpenChange={setRailAccountOpen}
@@ -524,11 +525,17 @@ export function Sidebar({
                 className="macro-rail-brand"
                 aria-label={businessName || "Home"}
               >
-                <span className="macro-rail-brand-mark" aria-hidden>
-                  {businessInitials}
+                <span className="macro-rail-brand-compact" aria-hidden>
+                  {logoSrc ? (
+                    <Logo src={logoSrc} alt={businessName} height={22} oneColour />
+                  ) : (
+                    <span className="macro-rail-brand-mark">{businessInitials}</span>
+                  )}
                 </span>
-                <span className="macro-rail-label macro-rail-brand-name">
-                  {businessName || "Adonis"}
+                <span className="macro-rail-brand-full">
+                  <span className="macro-rail-brand-logo">
+                    <Logo src={logoSrc} alt={businessName} height={24} oneColour />
+                  </span>
                 </span>
               </Link>
             )}
@@ -854,12 +861,14 @@ function useAccountSwitcher(activeTenantId: number | null) {
 function RailAccountSwitcher({
   accounts,
   activeTenantId,
+  logoSrc,
   businessName,
   initials,
   onOpenChange,
 }: {
   accounts: SidebarAccount[];
   activeTenantId: number | null;
+  logoSrc: string | null;
   businessName: string;
   initials: string;
   onOpenChange: (open: boolean) => void;
@@ -873,16 +882,22 @@ function RailAccountSwitcher({
           <button
             type="button"
             disabled={pending}
-            aria-label="Switch business"
+            aria-label={`Switch business (${businessName || "Workspace"})`}
             className="macro-rail-brand"
           >
-            <span className="macro-rail-brand-mark" aria-hidden>
-              {initials}
+            <span className="macro-rail-brand-compact" aria-hidden>
+              {logoSrc ? (
+                <Logo src={logoSrc} alt={businessName} height={22} oneColour />
+              ) : (
+                <span className="macro-rail-brand-mark">{initials}</span>
+              )}
             </span>
-            <span className="macro-rail-label macro-rail-brand-name">
-              {businessName || "Workspace"}
+            <span className="macro-rail-brand-full">
+              <span className="macro-rail-brand-logo">
+                <Logo src={logoSrc} alt={businessName} height={24} oneColour />
+              </span>
+              <ChevronsUpDown size={14} strokeWidth={1.75} className="macro-rail-brand-chev" aria-hidden />
             </span>
-            <ChevronsUpDown size={14} strokeWidth={1.75} className="macro-rail-brand-chev" aria-hidden />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="right" align="start" sideOffset={12} style={{ minWidth: 224 }}>

@@ -11368,11 +11368,56 @@ table.dt, .ib-table, .cy-phase-table {
   color: var(--bg);
 }
 
+.macro-rail-brand {
+  height: 42px;
+  margin-bottom: 2px;
+}
+
+.macro-rail-brand-compact {
+  position: absolute;
+  left: -4px;
+  top: 0;
+  width: 44px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 2px;
+  overflow: hidden;
+  opacity: 1;
+  transition: opacity 140ms ease;
+}
+
+.macro-rail-brand-compact > span,
+.macro-rail-brand-compact > img {
+  max-width: 100%;
+  max-height: 24px;
+}
+
+.macro-rail-brand-full {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 6px 0 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+.macro-rail-brand-logo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
 .macro-rail-brand-mark {
   flex: none;
   width: 28px;
   height: 28px;
-  margin: 0 4px;
   border-radius: 8px;
   border: 1px solid var(--hairline-strong);
   background: var(--surface-2);
@@ -11383,22 +11428,24 @@ table.dt, .ib-table, .cy-phase-table {
   letter-spacing: -0.02em;
 }
 
-.macro-rail-brand-name {
-  font-weight: 600;
-  color: var(--text-primary);
-  max-width: 122px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .macro-rail-brand-chev {
   margin-left: auto;
-  margin-right: 8px;
   color: var(--text-tertiary);
   flex: none;
+}
+
+.macro-rail:hover .macro-rail-brand-compact,
+.macro-rail:has(:focus-visible) .macro-rail-brand-compact,
+.macro-rail[data-pinned="true"] .macro-rail-brand-compact {
   opacity: 0;
-  transform: translateX(-4px);
-  transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.macro-rail:hover .macro-rail-brand-full,
+.macro-rail:has(:focus-visible) .macro-rail-brand-full,
+.macro-rail[data-pinned="true"] .macro-rail-brand-full {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .macro-rail-dot {
