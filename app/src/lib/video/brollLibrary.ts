@@ -29,6 +29,8 @@ export interface LibraryClip {
   durationSeconds: number | null;
   width: number | null;
   height: number | null;
+  /** Cached display rotation in degrees (0 / 90 / 180 / 270) from ffprobe. */
+  rotation?: number;
   source: "media_library" | "builtin";
   /** Preview URL served behind auth for tenant media library clips (null for built-in clips). */
   previewUrl: string | null;
@@ -40,6 +42,7 @@ export interface LibraryVideoClip extends LibraryClip {
   originalName: string;
   rawLabel: string | null;
   folderId: number | null;
+  rotation: number;
   source: "media_library";
   previewUrl: string;
 }
@@ -56,6 +59,7 @@ interface ProbeCacheEntry {
   durationSeconds: number | null;
   width: number | null;
   height: number | null;
+  rotation: number;
 }
 
 const LIBRARY_DIR = path.join(process.cwd(), "data", "broll-library");
@@ -80,7 +84,12 @@ function ensureDiskCacheLoaded(): void {
     if (!fs.existsSync(file)) return;
     const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, ProbeCacheEntry>;
     for (const [k, v] of Object.entries(raw)) {
-      if (v && typeof v.mtimeMs === "number" && typeof v.durationSeconds === "number") {
+      if (
+        v &&
+        typeof v.mtimeMs === "number" &&
+        typeof v.durationSeconds === "number" &&
+        typeof v.rotation === "number"
+      ) {
         probeCache.set(k, v);
       }
     }
@@ -176,10 +185,12 @@ export function resolveLibraryPath(filename: string): string | null {
 async function probeCached(
   fullPath: string,
   mtimeMs: number,
+  probeFn: typeof probe = probe,
 ): Promise<{
   durationSeconds: number | null;
   width: number | null;
   height: number | null;
+  rotation: number;
   cacheMiss: boolean;
 }> {
   const cached = probeCache.get(fullPath);
@@ -188,17 +199,19 @@ async function probeCached(
       durationSeconds: cached.durationSeconds,
       width: cached.width,
       height: cached.height,
+      rotation: cached.rotation,
       cacheMiss: false,
     };
   }
   try {
     const p = await Promise.race([
-      probe(fullPath),
+      probeFn(fullPath),
       new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error("ffprobe timed out")), PROBE_TIMEOUT_MS).unref(),
       ),
     ]);
-    const turned = p.rotation === 90 || p.rotation === 270;
+    const rotation = typeof p.rotation === "number" && Number.isFinite(p.rotation) ? p.rotation : 0;
+    const turned = rotation === 90 || rotation === 270;
     const width = turned ? p.height : p.width;
     const height = turned ? p.width : p.height;
     const durationSeconds = p.durationSeconds > 0 ? p.durationSeconds : null;
@@ -207,11 +220,13 @@ async function probeCached(
       durationSeconds,
       width,
       height,
+      rotation,
     });
     return {
       durationSeconds,
       width,
       height,
+      rotation,
       cacheMiss: durationSeconds != null,
     };
   } catch (err) {
@@ -221,8 +236,9 @@ async function probeCached(
       durationSeconds: null,
       width: null,
       height: null,
+      rotation: 0,
     });
-    return { durationSeconds: null, width: null, height: null, cacheMiss: false };
+    return { durationSeconds: null, width: null, height: null, rotation: 0, cacheMiss: false };
   }
 }
 
@@ -250,6 +266,8 @@ export interface ListLibraryVideoClipsOpts {
   sort?: "newest" | "label";
   /** Include DB rows whose file is currently missing on disk (with null duration). Default false. */
   includeMissingDisk?: boolean;
+  /** Injectable probe adapter for in-process tests. */
+  probeMedia?: typeof probe;
 }
 
 /**
@@ -292,10 +310,11 @@ export async function listLibraryVideoClips(
   }
 
   let anyMiss = false;
+  const probeFn = opts.probeMedia ?? probe;
   const clips = await mapWithConcurrency(candidates, PROBE_CONCURRENCY, async (c) => {
     const meta = c.existsOnDisk
-      ? await probeCached(c.fullPath, c.mtimeMs)
-      : { durationSeconds: null, width: null, height: null, cacheMiss: false };
+      ? await probeCached(c.fullPath, c.mtimeMs, probeFn)
+      : { durationSeconds: null, width: null, height: null, rotation: 0, cacheMiss: false };
     if (meta.cacheMiss) anyMiss = true;
     const rawLabel = c.asset.label?.trim() || null;
     const label = rawLabel || toLabel(c.asset.originalName);
@@ -312,6 +331,7 @@ export async function listLibraryVideoClips(
       durationSeconds: meta.durationSeconds,
       width: meta.width ?? c.asset.width,
       height: meta.height ?? c.asset.height,
+      rotation: meta.rotation,
       source: "media_library" as const,
       previewUrl: `/api/content-studio/image-library/file/${encodeURIComponent(c.asset.filename)}`,
     } satisfies LibraryVideoClip;
@@ -332,13 +352,16 @@ export async function listLibraryVideoClips(
  * Look up one owned Media Library video clip by asset id for the current tenant,
  * enriched with its folder path and cached ffprobe metadata.
  */
-export async function getLibraryClipById(assetId: number): Promise<LibraryVideoClip | null> {
+export async function getLibraryClipById(
+  assetId: number,
+  opts: { probeMedia?: typeof probe } = {},
+): Promise<LibraryVideoClip | null> {
   const owned = resolveOwnedLibraryFile({ id: assetId }, { kind: "video" });
   if (!owned) return null;
   ensureDiskCacheLoaded();
 
   const stat = fs.statSync(owned.filePath);
-  const meta = await probeCached(owned.filePath, stat.mtimeMs);
+  const meta = await probeCached(owned.filePath, stat.mtimeMs, opts.probeMedia ?? probe);
   if (meta.cacheMiss) {
     persistDiskCache();
   }
@@ -362,17 +385,22 @@ export async function getLibraryClipById(assetId: number): Promise<LibraryVideoC
     durationSeconds: meta.durationSeconds,
     width: meta.width ?? owned.asset.width,
     height: meta.height ?? owned.asset.height,
+    rotation: meta.rotation,
     source: "media_library",
     previewUrl: `/api/content-studio/image-library/file/${encodeURIComponent(owned.asset.filename)}`,
   };
 }
 
-export async function listClips(): Promise<LibraryClip[]> {
+export async function listClips(opts: { probeMedia?: typeof probe } = {}): Promise<LibraryClip[]> {
   ensureDiskCacheLoaded();
 
   let mediaClips: LibraryVideoClip[] = [];
   try {
-    mediaClips = await listLibraryVideoClips({ sort: "label", includeMissingDisk: false });
+    mediaClips = await listLibraryVideoClips({
+      sort: "label",
+      includeMissingDisk: false,
+      probeMedia: opts.probeMedia,
+    });
   } catch (err) {
     console.warn("[broll-library] media library merge failed:", err);
   }
@@ -405,8 +433,9 @@ export async function listClips(): Promise<LibraryClip[]> {
   }
 
   let anyMiss = false;
+  const probeFn = opts.probeMedia ?? probe;
   const builtinClips = await mapWithConcurrency(builtinCandidates, PROBE_CONCURRENCY, async (c) => {
-    const meta = await probeCached(c.fullPath, c.mtimeMs);
+    const meta = await probeCached(c.fullPath, c.mtimeMs, probeFn);
     if (meta.cacheMiss) anyMiss = true;
     return {
       assetId: null,
@@ -420,6 +449,7 @@ export async function listClips(): Promise<LibraryClip[]> {
       durationSeconds: meta.durationSeconds,
       width: meta.width,
       height: meta.height,
+      rotation: meta.rotation,
       source: "builtin" as const,
       previewUrl: null,
     } satisfies LibraryClip;

@@ -4,6 +4,11 @@
  * directly without a database or network.
  */
 
+import {
+  filterEligibleRawMedia,
+  isGeneratedExportFilename,
+} from "./rawMediaHygiene";
+
 export interface PhotoVisionMetadata {
   description: string;
   tags: string[];
@@ -101,28 +106,94 @@ function orientationLabel(width: number | null, height: number | null): string {
   return "square";
 }
 
+export interface EligibleLibraryPhotoOptions {
+  folderPaths?: Map<number, string>;
+  topic?: string | null;
+  preferredFolder?: string | null;
+  /** Default true: fall back to non-excluded quality >= 2 photos only when a tiny library has zero clean raw photos. */
+  fallbackToNonExcluded?: boolean;
+}
+
 /**
- * Filter library assets to real, usable, non-excluded photographs sorted by
- * usability quality (indexed high-quality shots first).
+ * Select unindexed non-excluded library assets eligible for opportunistic
+ * Haiku vision tagging, automatically skipping Adonis-generated export
+ * filenames (`reel-*`, `post-*`, `sandbox-*`, etc.) so credits are spent only
+ * on real uploaded media.
  */
-export function eligibleLibraryPhotos<T extends PhotoCatalogAsset>(assets: T[]): T[] {
-  return assets
-    .filter(
-      (a) =>
-        a.kind !== "video" &&
-        a.kind !== "file" &&
-        !a.excludeFromAi &&
-        (a.aiQuality == null || a.aiQuality >= 2),
-    )
-    .sort((a, b) => {
-      const aIndexed = a.aiDescription ? 1 : 0;
-      const bIndexed = b.aiDescription ? 1 : 0;
-      if (aIndexed !== bIndexed) return bIndexed - aIndexed;
-      const aq = a.aiQuality ?? 3;
-      const bq = b.aiQuality ?? 3;
-      if (aq !== bq) return bq - aq;
-      return b.id - a.id;
-    });
+export function selectAssetsToIndex<
+  T extends {
+    filename: string;
+    kind: string;
+    excludeFromAi: boolean;
+    aiIndexedAt: Date | number | null;
+  },
+>(
+  assets: readonly T[],
+  opts: { limit?: number; includeVideos?: boolean } = {},
+): T[] {
+  const limit = opts.limit ?? 12;
+  const includeVideos = Boolean(opts.includeVideos);
+  const candidates = assets.filter(
+    (a) =>
+      !a.excludeFromAi &&
+      a.aiIndexedAt == null &&
+      !isGeneratedExportFilename(a.filename),
+  );
+  return includeVideos
+    ? [
+        ...candidates.filter((a) => a.kind === "video"),
+        ...candidates.filter((a) => a.kind === "image"),
+      ].slice(0, limit)
+    : candidates.filter((a) => a.kind === "image").slice(0, limit);
+}
+
+/**
+ * Filter library assets to real, usable, non-excluded raw photographs sorted by
+ * usability quality (indexed high-quality shots first). Applies the canonical
+ * `Media library` raw-media hygiene seam (blocking generated exports, finished
+ * ad folders, baked-text graphics, and off-season holiday photos).
+ */
+export function eligibleLibraryPhotos<T extends PhotoCatalogAsset>(
+  assets: T[],
+  opts: EligibleLibraryPhotoOptions = {},
+): T[] {
+  const folderPaths = opts.folderPaths;
+  const photoPool = assets.filter(
+    (a) =>
+      a.kind !== "video" &&
+      a.kind !== "file" &&
+      !a.excludeFromAi &&
+      (a.aiQuality == null || a.aiQuality >= 2),
+  );
+  const enriched = photoPool.map((asset) => ({
+    asset,
+    filename: asset.filename,
+    originalName: asset.originalName,
+    label: asset.label,
+    category:
+      asset.folderId != null && folderPaths
+        ? folderPaths.get(asset.folderId) ?? null
+        : null,
+    aiDescription: asset.aiDescription,
+    aiTags: asset.aiTags,
+    aiQuality: asset.aiQuality,
+    excludeFromAi: asset.excludeFromAi,
+  }));
+  const clean = filterEligibleRawMedia(enriched, {
+    topic: opts.topic,
+    preferredFolder: opts.preferredFolder,
+    fallbackToNonExcluded: opts.fallbackToNonExcluded ?? true,
+  }).map((entry) => entry.asset);
+
+  return clean.sort((a, b) => {
+    const aIndexed = a.aiDescription ? 1 : 0;
+    const bIndexed = b.aiDescription ? 1 : 0;
+    if (aIndexed !== bIndexed) return bIndexed - aIndexed;
+    const aq = a.aiQuality ?? 3;
+    const bq = b.aiQuality ?? 3;
+    if (aq !== bq) return bq - aq;
+    return b.id - a.id;
+  });
 }
 
 /**
@@ -133,8 +204,13 @@ export function formatLibraryCatalogForBrief(
   assets: PhotoCatalogAsset[],
   folderPaths: Map<number, string> = new Map(),
   maxItems = 45,
+  opts: { topic?: string | null; preferredFolder?: string | null } = {},
 ): string {
-  const usable = eligibleLibraryPhotos(assets).slice(0, maxItems);
+  const usable = eligibleLibraryPhotos(assets, {
+    folderPaths,
+    topic: opts.topic,
+    preferredFolder: opts.preferredFolder,
+  }).slice(0, maxItems);
   if (usable.length === 0) return "";
 
   const lines = usable.map((a) => {
@@ -186,8 +262,13 @@ export function pickBestLibraryPhoto<T extends PhotoCatalogAsset>(
   usedIds: Set<number>,
   folderPaths: Map<number, string> = new Map(),
   preferOrientation?: "landscape" | "portrait" | null,
+  opts: { topic?: string | null; preferredFolder?: string | null } = {},
 ): T | null {
-  const pool = eligibleLibraryPhotos(assets).filter((a) => !usedIds.has(a.id));
+  const pool = eligibleLibraryPhotos(assets, {
+    folderPaths,
+    topic: opts.topic ?? query,
+    preferredFolder: opts.preferredFolder,
+  }).filter((a) => !usedIds.has(a.id));
   if (pool.length === 0) return null;
 
   const qTokens = tokenize(query);

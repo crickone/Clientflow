@@ -68,6 +68,7 @@ const testFilePath = path.join(libraryDir(), testFile);
       assert.equal(found!.label, "HBOT Chamber Walk-in");
       assert.equal(found!.category, "B-roll");
       assert.equal(found!.source, "media_library");
+      assert.equal(typeof found!.rotation, "number", "LibraryClip exposes cached rotation");
       assert.equal(
         found!.previewUrl,
         `/api/content-studio/image-library/file/${encodeURIComponent(testFile)}`,

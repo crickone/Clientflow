@@ -222,8 +222,8 @@ async function resolvePhotoForSlide(args: {
       ? "portrait"
       : null;
   const matched =
-    pickBestLibraryPhoto(query, eligible, usedIds, folderPaths, preferOrient) ??
-    pickBestLibraryPhoto(query, eligible, new Set(), folderPaths, preferOrient);
+    pickBestLibraryPhoto(query, eligible, usedIds, folderPaths, preferOrient, { topic }) ??
+    pickBestLibraryPhoto(query, eligible, new Set(), folderPaths, preferOrient, { topic });
 
   if (matched) {
     const p = libraryFilePath(matched.filename);
@@ -445,9 +445,11 @@ export async function artDirectPost(
 
   const allAssets = listLibraryAssets();
   const folderPaths = buildFolderPathMap();
-  const eligible = eligibleLibraryPhotos(allAssets);
+  const eligible = eligibleLibraryPhotos(allAssets, { folderPaths, topic: input.topic });
   const eligibleById = new Map(eligible.map((a) => [a.id, a]));
-  const catalogText = formatLibraryCatalogForBrief(allAssets, folderPaths, 45);
+  const catalogText = formatLibraryCatalogForBrief(allAssets, folderPaths, 45, {
+    topic: input.topic,
+  });
   const hasPhotography =
     eligible.length > 0 || (options.photos?.length ?? 0) > 0 || Boolean(options.makePhoto);
 
@@ -753,9 +755,11 @@ export async function redesignArchetypeSlide(
   const { width, height } = canvasFor(aspectRatio);
   const allAssets = listLibraryAssets();
   const folderPaths = buildFolderPathMap();
-  const eligible = eligibleLibraryPhotos(allAssets);
+  const eligible = eligibleLibraryPhotos(allAssets, { folderPaths, topic: input.topic });
   const eligibleById = new Map(eligible.map((a) => [a.id, a]));
-  const catalogText = formatLibraryCatalogForBrief(allAssets, folderPaths, 45);
+  const catalogText = formatLibraryCatalogForBrief(allAssets, folderPaths, 45, {
+    topic: input.topic,
+  });
   const hasPhotography = eligible.length > 0 || Boolean(input.photo) || Boolean(input.makePhoto);
 
   const logoReserve = input.logoPath ? await logoBox(input.logoPath, width, height) : null;

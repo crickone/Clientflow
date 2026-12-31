@@ -14,7 +14,7 @@ import { meteredCreate, type MeterContext } from "@/lib/ai/metered";
 import { MODELS } from "@/lib/ai/modelRegistry";
 import { AiCapError } from "@/lib/ai/usage";
 import { libraryFilePath, listLibraryAssets } from "@/lib/image/library";
-import { parsePhotoVisionJson } from "@/lib/image/photoIndex.parse";
+import { parsePhotoVisionJson, selectAssetsToIndex } from "@/lib/image/photoIndex.parse";
 import { probe, runFfmpeg } from "@/lib/video/ffmpeg";
 
 const VISION_TAG_PROMPT = `Inspect this real business photo for social media carousel/post graphics.
@@ -286,13 +286,10 @@ export async function ensureLibraryIndexed(
   const limit = opts.limit ?? 12;
   const agentKey = opts.agentKey ?? "carousel";
   const includeVideos = Boolean(opts.includeVideos);
-  const all = listLibraryAssets().filter((a) => !a.excludeFromAi && a.aiIndexedAt == null);
-  const unindexed = includeVideos
-    ? [
-        ...all.filter((a) => a.kind === "video"),
-        ...all.filter((a) => a.kind === "image"),
-      ].slice(0, limit)
-    : all.filter((a) => a.kind === "image").slice(0, limit);
+  const unindexed = selectAssetsToIndex(listLibraryAssets(), {
+    limit,
+    includeVideos,
+  });
 
   if (unindexed.length === 0) return 0;
 

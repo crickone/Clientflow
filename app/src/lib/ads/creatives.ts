@@ -290,7 +290,14 @@ async function runImageAd(tenantId: number, adId: number): Promise<void> {
   // engine, so the pictures are CHOSEN by looking at them (./pickAdPhotos);
   // a version with nothing fitting is generated to the design's own brief.
   setState(adId, { stage: "Choosing the photographs" });
-  const picks = await pickAdPhotos(meter, brief.offer, copies, photoChoices().filter((p): p is { id: number; path: string } => p.id != null));
+  const picks = await pickAdPhotos(
+    meter,
+    brief.offer,
+    copies,
+    photoChoices({ topic: brief.offer }).filter(
+      (p): p is { id: number; path: string } => p.id != null,
+    ),
+  );
   const plan = planAdPhotos(picks, !!(imageGen && houseStyle));
   const ownPhotos = plan.photos;
   const makePhoto =

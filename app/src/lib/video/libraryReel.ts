@@ -151,13 +151,8 @@ export async function listTenantReelMedia(): Promise<ResolvedReelMediaItem[]> {
 
     const resolved = resolveLibraryClip(clip.filename);
     if (!resolved || !fs.existsSync(resolved.path)) continue;
-    let rotation = 0;
-    try {
-      const p = await probe(resolved.path);
-      rotation = p.rotation ?? 0;
-    } catch {
-      rotation = 0;
-    }
+    // Rotation is cached in brollLibrary's probe cache (zero sequential ffprobe per build).
+    const rotation = clip.rotation ?? 0;
     seenAssetIds.add(clip.assetId);
     out.push({
       kind: "video",

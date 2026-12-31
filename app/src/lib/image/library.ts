@@ -16,6 +16,7 @@ import {
   type LibraryCategory,
 } from "@/lib/image/libraryPolicy";
 import { processImageUpload } from "@/lib/image/processUpload";
+import { filterEligibleRawMedia } from "@/lib/image/rawMediaHygiene";
 import { probe } from "@/lib/video/ffmpeg";
 
 const LIBRARY_ROOT = path.join(process.cwd(), "data", "image-library");
@@ -272,25 +273,50 @@ export function getLibraryAsset(id: number) {
  * through here so they cannot drift apart: they did, and the result was a
  * seven-slide set with `listLibraryAssets()[0]` on every photo slide.
  */
-export function photoChoices(opts: { includeExcluded?: boolean } = {}): {
+export function photoChoices(
+  opts: { includeExcluded?: boolean; topic?: string | null; rawOnly?: boolean } = {},
+): {
   id: number;
   path: string;
   focalX?: number | null;
   focalY?: number | null;
 }[] {
-  return listLibraryAssets()
-    .filter(
-      (a) =>
-        a.kind !== "video" &&
-        a.kind !== "file" &&
-        (opts.includeExcluded || !a.excludeFromAi),
-    )
-    .map((a) => ({
+  const images = listLibraryAssets().filter((a) => a.kind !== "video" && a.kind !== "file");
+  if (opts.includeExcluded) {
+    return images.map((a) => ({
       id: a.id,
       path: libraryFilePath(a.filename),
       focalX: a.focalX,
       focalY: a.focalY,
     }));
+  }
+
+  const folderPaths = buildFolderPathMap();
+  const candidates = images
+    .filter((a) => !a.excludeFromAi && (a.aiQuality == null || a.aiQuality >= 2))
+    .map((asset) => ({
+      asset,
+      filename: asset.filename,
+      originalName: asset.originalName,
+      label: asset.label,
+      category: asset.folderId != null ? folderPaths.get(asset.folderId) ?? null : null,
+      aiDescription: asset.aiDescription,
+      aiTags: asset.aiTags,
+      aiQuality: asset.aiQuality,
+      excludeFromAi: asset.excludeFromAi,
+    }));
+
+  const eligible = filterEligibleRawMedia(candidates, {
+    topic: opts.topic,
+    fallbackToNonExcluded: opts.rawOnly !== true,
+  });
+
+  return eligible.map(({ asset: a }) => ({
+    id: a.id,
+    path: libraryFilePath(a.filename),
+    focalX: a.focalX,
+    focalY: a.focalY,
+  }));
 }
 
 /**
