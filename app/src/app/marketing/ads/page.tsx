@@ -32,16 +32,33 @@ export default async function AdsPage(props: { searchParams?: Promise<{ range?: 
   // Meta's numbers for every campaign on the ad account, Ads Manager ones too.
   const overview = ready ? await getAdsOverview(tenantId, searchParams?.range, { fresh: searchParams?.fresh === "1" }) : null;
   // The cards take the live row for the same Meta campaign id; the cached figures only when it is missing.
-  const live = new Map<string, { spend: number; results: number; resultLabel: string }>();
-  for (const a of overview?.accounts ?? []) for (const r of a.campaigns) live.set(r.id, { spend: r.numbers.spend, results: r.results, resultLabel: r.resultLabel });
+  const live = new Map<string, { spend: number; results: number; resultLabel: string; state: string }>();
+  for (const a of overview?.accounts ?? []) for (const r of a.campaigns) live.set(r.id, { spend: r.numbers.spend, results: r.results, resultLabel: r.resultLabel, state: r.state });
 
   const campaigns = listAdCampaigns().map((c) => {
-    const figures = cardFigures(c.insights, c.insightsAt, c.metaIds.campaignId ? live.get(c.metaIds.campaignId) : null);
+    const liveRow = c.metaIds.campaignId ? live.get(c.metaIds.campaignId) : null;
+    const figures = cardFigures(c.insights, c.insightsAt, liveRow);
+    const liveStatus =
+      liveRow && (c.status === "active" || c.status === "paused")
+        ? liveRow.state === "ended"
+          ? "ended"
+          : liveRow.state === "paused"
+            ? "paused"
+            : liveRow.state === "active" || liveRow.state === "in_review" || liveRow.state === "rejected"
+              ? "active"
+              : c.status
+        : c.status;
+    const liveReviewState =
+      liveRow?.state === "in_review" || liveRow?.state === "rejected"
+        ? liveRow.state
+        : liveRow
+          ? null
+          : c.insights?.reviewState ?? null;
     return {
       id: c.id,
       name: c.name,
       objective: c.objective,
-      status: c.status,
+      status: liveStatus,
       dailyBudget: totalDailyBudget(c.spec),
       currency: currency[c.adAccountId] ?? "",
       spend: figures.spend,
@@ -49,7 +66,7 @@ export default async function AdsPage(props: { searchParams?: Promise<{ range?: 
       resultLabel: figures.resultLabel,
       asOf: figures.asOf ? figures.asOf.toISOString() : null,
       error: c.error,
-      reviewState: c.insights?.reviewState ?? null,
+      reviewState: liveReviewState,
     };
   });
 

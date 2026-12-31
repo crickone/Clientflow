@@ -155,20 +155,78 @@ export function stateOf(effectiveStatus: string | null | undefined): CampaignSta
 }
 
 const IN_REVIEW = new Set(["PENDING_REVIEW", "IN_PROCESS"]);
+const DELIVERING_AD = new Set(["ACTIVE", "PENDING_REVIEW", "IN_PROCESS", "PREAPPROVED"]);
+const PAUSED_AD = new Set(["PAUSED", "ADSET_PAUSED", "CAMPAIGN_PAUSED"]);
+const ENDED_AD = new Set(["COMPLETED", "ARCHIVED", "DELETED"]);
+const ISSUE_AD = new Set(["WITH_ISSUES", "PENDING_BILLING_INFO", "DISAPPROVED"]);
+
+export interface MetaAdSetState {
+  effective_status?: string | null;
+  end_time?: string | null;
+}
+
+function isPastIso(iso: string | null | undefined, nowMs: number): boolean {
+  if (!iso) return false;
+  const t = Date.parse(iso);
+  return Number.isFinite(t) && t <= nowMs;
+}
 
 /**
- * What a campaign's ads say about review, the way Ads Manager shows it: an
- * ACTIVE campaign whose ads are all still being checked is "In review", and
- * one whose ads were all refused is "Rejected". Some refused and some
- * delivering keeps the campaign's own state (see disapprovedCount). Campaigns
- * that are paused, archived or without ads are never changed.
+ * True delivery state of a campaign from Meta's campaign + ad sets + ads,
+ * matching Ads Manager. Meta keeps `campaign.effective_status` as `ACTIVE`
+ * even after every ad set's `end_time` has passed or all ad sets/ads have
+ * been paused, so we check child ad sets and ads before calling it active.
  */
-export function reviewStateOf(campaignStatus: string | null | undefined, adStatuses: ReadonlyArray<string | null | undefined> | null | undefined): CampaignState {
+export function reviewStateOf(
+  campaignStatus: string | null | undefined,
+  adStatuses: ReadonlyArray<string | null | undefined> | null | undefined,
+  opts?: {
+    stopTime?: string | null;
+    adSets?: ReadonlyArray<MetaAdSetState> | null;
+    nowMs?: number;
+  },
+): CampaignState {
   const own = stateOf(campaignStatus);
-  const ads = (adStatuses ?? []).map((s) => (s ?? "").toUpperCase());
-  if (own !== "active" || ads.length === 0) return own;
+  if (own !== "active") return own;
+
+  const nowMs = opts?.nowMs ?? Date.now();
+  if (isPastIso(opts?.stopTime, nowMs)) return "ended";
+
+  const adSets = opts?.adSets ?? [];
+  if (adSets.length > 0) {
+    const resolvedSets = adSets.map((s) => {
+      const raw = (s.effective_status ?? "").toUpperCase();
+      if (raw === "DELETED" || raw === "ARCHIVED") return { state: "ended" as CampaignState, removed: true };
+      if (isPastIso(s.end_time, nowMs)) return { state: "ended" as CampaignState, removed: false };
+      return { state: stateOf(s.effective_status), removed: false };
+    });
+    const livePool = resolvedSets.some((s) => !s.removed) ? resolvedSets.filter((s) => !s.removed) : resolvedSets;
+    const anyActiveSet = livePool.some((s) => s.state === "active");
+    if (!anyActiveSet) {
+      if (livePool.some((s) => s.state === "ended")) return "ended";
+      if (livePool.some((s) => s.state === "paused")) return "paused";
+      if (livePool.some((s) => s.state === "issue")) return "issue";
+      return "other";
+    }
+  }
+
+  const ads = (adStatuses ?? []).map((s) => (s ?? "").toUpperCase()).filter(Boolean);
+  if (ads.length === 0) return own;
   if (ads.every((s) => IN_REVIEW.has(s))) return "in_review";
   if (ads.every((s) => s === "DISAPPROVED")) return "rejected";
+
+  if (!ads.some((s) => DELIVERING_AD.has(s))) {
+    const nonRemoved = ads.filter((s) => s !== "DELETED" && s !== "ARCHIVED");
+    const pool = nonRemoved.length > 0 ? nonRemoved : ads;
+    if (pool.every((s) => ENDED_AD.has(s))) return "ended";
+    if (pool.every((s) => PAUSED_AD.has(s))) return "paused";
+    if (pool.every((s) => s === "DISAPPROVED")) return "rejected";
+    if (pool.every((s) => ISSUE_AD.has(s))) return "issue";
+    if (pool.some((s) => PAUSED_AD.has(s))) return "paused";
+    if (pool.some((s) => ENDED_AD.has(s))) return "ended";
+    return "other";
+  }
+
   return own;
 }
 

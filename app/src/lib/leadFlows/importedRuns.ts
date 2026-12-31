@@ -73,7 +73,7 @@ export function placeImportedRun(leadId: number, plan: ImportedRunPlan, now: num
     const sendTo = channel === "whatsapp" ? lead.phone : lead.email;
     if (!sendTo) continue;
     rows.push({
-      ...messageRow({ triggerKey: plan.triggerKey, leadId, step: s.step, channel, sendTo, subject, template: m.template, dueAt: s.dueAt, vars, businessName: profile.businessName }),
+      ...messageRow({ triggerKey: plan.triggerKey, leadId, step: s.step, messagePosition: m.position, channel, sendTo, subject, template: m.template, dueAt: s.dueAt, vars, businessName: profile.businessName }),
       status,
     });
   }

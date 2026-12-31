@@ -6,6 +6,7 @@ export const AD_STATUS: Record<string, { label: string; tone: "neutral" | "succe
   in_review: { label: "In review", tone: "info" },
   rejected: { label: "Rejected", tone: "danger" },
   paused: { label: "Paused", tone: "warning" },
+  ended: { label: "Ended", tone: "neutral" },
   error: { label: "Needs attention", tone: "danger" },
   archived: { label: "Archived", tone: "neutral" },
 };

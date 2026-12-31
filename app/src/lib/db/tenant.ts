@@ -1111,8 +1111,14 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       subject TEXT,
       sent_to TEXT,
       status TEXT NOT NULL DEFAULT 'sent',
+      message_position INTEGER,
+      body TEXT,
+      client_id INTEGER,
+      lead_id INTEGER,
+      error TEXT,
       sent_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
+    CREATE INDEX IF NOT EXISTS idx_automation_log_trigger_sent ON automation_log(trigger_key, sent_at);
 
     CREATE TABLE IF NOT EXISTS forms (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -4296,6 +4302,20 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
         ["gocardless_status", "gocardless_status TEXT"],
         ["gocardless_billing_request_id", "gocardless_billing_request_id TEXT"],
       ],
+    ],
+    [
+      "automation_log",
+      [
+        ["message_position", "message_position INTEGER"],
+        ["body", "body TEXT"],
+        ["client_id", "client_id INTEGER"],
+        ["lead_id", "lead_id INTEGER"],
+        ["error", "error TEXT"],
+      ],
+    ],
+    [
+      "automation_queue",
+      [["message_position", "message_position INTEGER"]],
     ],
   ] as Array<[string, Array<[string, string]>]>) {
     const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;

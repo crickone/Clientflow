@@ -34,13 +34,32 @@ export function AdAccountPerformance({ overview }: { overview: AdsOverview }) {
         <h2 id="adp-title" className="adp-title">
           Ad account performance
         </h2>
-        <nav className="adp-range" aria-label="Date range">
-          {RANGES.map((r) => (
-            <Link key={r.key} href={`/marketing/ads?range=${r.key}`} className="adp-range-a" aria-current={r.key === overview.range.key ? "page" : undefined}>
-              {r.label}
-            </Link>
-          ))}
-        </nav>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <nav className="adp-range" aria-label="Date range">
+            {RANGES.map((r) => (
+              <Link key={r.key} href={`/marketing/ads?range=${r.key}`} className="adp-range-a" aria-current={r.key === overview.range.key ? "page" : undefined}>
+                {r.label}
+              </Link>
+            ))}
+          </nav>
+          <Link
+            href={`/marketing/ads?range=${overview.range.key}&fresh=1`}
+            className="adp-refresh"
+            title={`Last synced from Meta at ${fetched}`}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "6px 11px",
+              borderRadius: 999,
+              border: "1px solid var(--hairline)",
+              fontSize: 12,
+              textDecoration: "none",
+            }}
+          >
+            <RefreshCw size={12} /> Sync Meta
+          </Link>
+        </div>
       </div>
       {overview.accounts.map((a) => (
         <Account key={a.adAccountId} account={a} several={overview.accounts.length > 1} />

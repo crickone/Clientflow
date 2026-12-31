@@ -4,6 +4,7 @@ import { resolvePlace, suggestPlaces } from "@/lib/ads/geocode";
 import { revalidatePath } from "next/cache";
 
 import { requireAdmin } from "@/lib/auth";
+import { invalidateAdsOverviewCache } from "@/lib/ads/accountInsights";
 import { getAdCreative } from "@/lib/ads/creatives";
 import { adSpecsFromCreative } from "@/lib/ads/fromCreative";
 import { getBusinessProfile } from "@/lib/businessProfile";
@@ -38,7 +39,10 @@ async function run<T>(fn: () => Promise<T> | T, opts: { revalidate?: boolean } =
     await requireAdmin();
     const data = await fn();
     // Lookups (place suggestions on every keystroke) change nothing: skip it.
-    if (opts.revalidate !== false) revalidatePath("/marketing/ads");
+    if (opts.revalidate !== false) {
+      invalidateAdsOverviewCache();
+      revalidatePath("/marketing/ads");
+    }
     return { ok: true, data };
   } catch (err) {
     if (err instanceof AdsError) return { ok: false, error: err.message };

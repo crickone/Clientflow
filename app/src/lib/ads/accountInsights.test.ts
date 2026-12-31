@@ -55,6 +55,42 @@ const requireLocal = createRequire(import.meta.url);
   assert.equal(m.reviewStateOf("ACTIVE", undefined), "active", "ads unknown: today's behaviour");
   assert.equal(m.reviewStateOf("PAUSED", ["PENDING_REVIEW"]), "paused", "paused stays paused");
   assert.equal(m.reviewStateOf("ARCHIVED", ["DISAPPROVED"]), "ended", "archived stays ended");
+  // Child ad sets & ads that paused or passed their end_time override a stale ACTIVE campaign toggle.
+  const dec31 = Date.parse("2026-12-31T18:00:00Z");
+  assert.equal(
+    m.reviewStateOf("ACTIVE", ["ACTIVE"], {
+      adSets: [{ effective_status: "ACTIVE", end_time: "2026-12-25T23:59:00+0000" }],
+      nowMs: dec31,
+    }),
+    "ended",
+    "campaign whose ad sets all passed their end date shows Ended",
+  );
+  assert.equal(
+    m.reviewStateOf("ACTIVE", ["ACTIVE"], {
+      adSets: [
+        { effective_status: "ACTIVE", end_time: "2026-12-25T23:59:00+0000" },
+        { effective_status: "ACTIVE", end_time: "2027-01-15T23:59:00+0000" },
+      ],
+      nowMs: dec31,
+    }),
+    "active",
+    "campaign with at least one non-expired active ad set stays Active",
+  );
+  assert.equal(
+    m.reviewStateOf("ACTIVE", ["ADSET_PAUSED", "PAUSED"]),
+    "paused",
+    "campaign whose ads are all paused shows Paused",
+  );
+  assert.equal(
+    m.reviewStateOf("ACTIVE", ["COMPLETED"]),
+    "ended",
+    "campaign whose ads are all completed shows Ended",
+  );
+  assert.equal(
+    m.reviewStateOf("ACTIVE", ["ACTIVE"], { stopTime: "2026-12-25T00:00:00Z", nowMs: dec31 }),
+    "ended",
+    "campaign past its stop_time shows Ended",
+  );
   assert.equal(m.disapprovedCount(["DISAPPROVED", "ACTIVE", "disapproved"]), 2);
   assert.equal(m.rangeOf("bogus").key, "30d", "an unknown range falls back to 30 days");
   assert.equal(m.adsManagerUrl("act_123", "999"), "https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=123&selected_campaign_ids=999");
@@ -104,6 +140,15 @@ const requireLocal = createRequire(import.meta.url);
           { id: "c-old", name: "Summer HBOT", objective: "OUTCOME_TRAFFIC", effective_status: "PAUSED" },
           { id: "c-paused-spent", name: "Infrared push", objective: "OUTCOME_TRAFFIC", effective_status: "PAUSED" },
           { id: "c-ours", name: "Built here", objective: "OUTCOME_ENGAGEMENT", effective_status: "ACTIVE" },
+        ],
+      };
+    }
+    if (call.path === "act_77/adsets") {
+      return {
+        data: [
+          { id: "as-lead", campaign_id: "c-lead", effective_status: "ACTIVE" },
+          { id: "as-ours", campaign_id: "c-ours", effective_status: "ACTIVE" },
+          { id: "as-paused", campaign_id: "c-paused-spent", effective_status: "PAUSED" },
         ],
       };
     }

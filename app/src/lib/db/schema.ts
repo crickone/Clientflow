@@ -3070,6 +3070,16 @@ export const automationLog = sqliteTable("automation_log", {
   subject: text("subject"),
   sentTo: text("sent_to"),
   status: text("status").notNull().default("sent"),
+  /** 0-based index of the message card in the trigger that produced this send (null on legacy rows). */
+  messagePosition: integer("message_position"),
+  /** Rendered message body actually sent (null on legacy rows). */
+  body: text("body"),
+  /** Recipient client id when known. */
+  clientId: integer("client_id"),
+  /** Recipient lead id when known. */
+  leadId: integer("lead_id"),
+  /** Failure reason when status is "failed". */
+  error: text("error"),
   sentAt: integer("sent_at", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(unixepoch() * 1000)`),
@@ -3106,6 +3116,8 @@ export const automationQueue = sqliteTable(
     runId: integer("run_id"),
     /** The message's position in its flow (the first WhatsApp of a run is its lowest WhatsApp step). */
     step: integer("step"),
+    /** Original 0-based card index in the trigger editor (distinguishes matchInterest variants sharing a step). */
+    messagePosition: integer("message_position"),
     /** What the row is: a message to the lead, or a timed step of the flow itself (lib/leadFlows/flowModel QueueKind). */
     kind: text("kind", { enum: ["message", "move", "callback_check", "reply_check", "staff_alert"] }).notNull().default("message"),
     /** JSON for the non-message kinds (lib/leadFlows/flowModel QueuePayload). */

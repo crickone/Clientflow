@@ -270,10 +270,10 @@ export async function fireTrigger(triggerKey: string, clientId: number): Promise
       .where(eq(automationMessages.triggerKey, triggerKey))
       .orderBy(asc(automationMessages.position))
       .all();
-    const messages: Pick<MessageInput, "channel" | "subject" | "template" | "delayValue">[] =
+    const messages: (Pick<MessageInput, "channel" | "subject" | "template" | "delayValue"> & { position: number })[] =
       saved.length > 0
-        ? saved.map((m) => ({ channel: m.channel as Channel, subject: m.subject, template: m.template ?? "", delayValue: m.delayValue }))
-        : (DEFAULT_MESSAGES[triggerKey] ?? []).map((m) => ({ channel: m.channel, subject: m.subject, template: m.template, delayValue: m.delayValue }));
+        ? saved.map((m, idx) => ({ position: m.position ?? idx, channel: m.channel as Channel, subject: m.subject, template: m.template ?? "", delayValue: m.delayValue }))
+        : (DEFAULT_MESSAGES[triggerKey] ?? []).map((m, idx) => ({ position: idx, channel: m.channel, subject: m.subject, template: m.template, delayValue: m.delayValue }));
 
     const emailMessages = messages.filter((m) => isMessageLive(m) && m.template.trim());
     if (emailMessages.length === 0) return;
@@ -308,6 +308,10 @@ export async function fireTrigger(triggerKey: string, clientId: number): Promise
           subject,
           sentTo: client.email,
           status: res.ok ? "sent" : "failed",
+          messagePosition: m.position,
+          body: bodyText,
+          clientId,
+          error: res.ok ? null : ("error" in res && typeof res.error === "string" ? res.error : "Send failed."),
           sentAt: new Date(),
         })
         .run();

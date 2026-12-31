@@ -82,6 +82,10 @@ function logDelivery(args: {
   subject: string;
   sentTo: string;
   status: "sent" | "failed";
+  messagePosition: number;
+  body: string;
+  clientId: number;
+  error?: string | null;
 }) {
   db.insert(automationLog)
     .values({
@@ -91,6 +95,10 @@ function logDelivery(args: {
       subject: args.subject,
       sentTo: args.sentTo,
       status: args.status,
+      messagePosition: args.messagePosition,
+      body: args.body,
+      clientId: args.clientId,
+      error: args.error ?? null,
     })
     .run();
 }
@@ -177,6 +185,7 @@ async function deliverToClient(
     logSubject: string;
     triggerKey: string;
     triggerName: string;
+    messagePosition: number;
   },
   transport: AppointmentNotificationTransport,
 ): Promise<boolean> {
@@ -195,6 +204,9 @@ async function deliverToClient(
         subject: args.logSubject,
         sentTo: args.clientPhone.trim(),
         status: "sent",
+        messagePosition: args.messagePosition,
+        body: args.body,
+        clientId: args.clientId,
       });
       return true;
     } catch {
@@ -226,9 +238,13 @@ async function deliverToClient(
         subject: args.logSubject,
         sentTo: args.clientEmail.trim(),
         status: res.ok ? "sent" : "failed",
+        messagePosition: args.messagePosition,
+        body: args.body,
+        clientId: args.clientId,
+        error: res.ok ? null : "Email delivery failed.",
       });
       return res.ok;
-    } catch {
+    } catch (err) {
       logDelivery({
         triggerKey: args.triggerKey,
         triggerName: args.triggerName,
@@ -236,6 +252,10 @@ async function deliverToClient(
         subject: args.logSubject,
         sentTo: args.clientEmail.trim(),
         status: "failed",
+        messagePosition: args.messagePosition,
+        body: args.body,
+        clientId: args.clientId,
+        error: err instanceof Error ? err.message.slice(0, 300) : "Email delivery failed.",
       });
       return false;
     }
@@ -298,6 +318,7 @@ export async function sendAppointmentConfirmation(
         logSubject,
         triggerKey: "appointment_confirmed",
         triggerName: opts.rescheduled ? "Appointment rescheduled" : "Appointment confirmation",
+        messagePosition: 0,
       },
       opts.transport ?? defaultNotificationTransport,
     );
@@ -367,6 +388,7 @@ export async function dispatchAppointmentReminders(
           logSubject,
           triggerKey: "appointment_reminder",
           triggerName: kind === "24h" ? "Appointment reminder (24h)" : "Appointment reminder (2h)",
+          messagePosition: kind === "2h" ? 1 : 0,
         },
         transport,
       );

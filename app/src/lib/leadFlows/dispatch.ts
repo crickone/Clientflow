@@ -67,6 +67,11 @@ export function logSend(ctx: DispatchContext, row: AutomationQueueRow, channel: 
       subject,
       sentTo,
       status: error ? "failed" : "sent",
+      messagePosition: row.messagePosition ?? row.step ?? null,
+      body: row.body ?? null,
+      leadId: row.leadId ?? null,
+      clientId: row.clientId ?? null,
+      error: error ?? null,
       sentAt: new Date(ctx.now),
     })
     .run();

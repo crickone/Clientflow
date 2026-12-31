@@ -4,7 +4,7 @@ import { graph, type GraphOptions } from "@/lib/facebook/graph";
 import { getGrantToken, listAdAccounts } from "@/lib/facebook/grants";
 import { listAdCampaigns } from "@/lib/ads/service";
 import { getTenantDbById } from "@/lib/db/tenant";
-import { leads, offerOrders } from "@/lib/db/schema";
+import { leads, offerOrders, adCampaigns } from "@/lib/db/schema";
 import { parseArrival } from "@/lib/arrival";
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import {
@@ -82,8 +82,19 @@ export interface AdsOverview {
   fetchedAt: number;
 }
 
-const TTL_MS = 10 * 60 * 1000;
+const TTL_MS = 2 * 60 * 1000;
 const cache = new Map<string, AdsOverview>();
+
+export function invalidateAdsOverviewCache(tenantId?: number) {
+  if (tenantId == null) {
+    cache.clear();
+    return;
+  }
+  const prefix = `${tenantId}:`;
+  for (const k of cache.keys()) {
+    if (k.startsWith(prefix)) cache.delete(k);
+  }
+}
 
 /** The read's options: a refused token marks the business's grant for reconnect; Meta's silence names the account as act_*. */
 /** Insights over a long range can be slow to come back. */
@@ -102,7 +113,8 @@ function getAll<T>(tenantId: number, path: string, token: string, params: Record
   return graph.pages<T>(path, token, { ...params, limit: "200" }, { ...readOptions(tenantId, path), maxPages: 10 });
 }
 
-type MetaCampaign = { id: string; name?: string; objective?: string; effective_status?: string };
+type MetaCampaign = { id: string; name?: string; objective?: string; effective_status?: string; stop_time?: string };
+type MetaAdSet = { campaign_id?: string; effective_status?: string; end_time?: string };
 type CampaignInsight = InsightRow & { campaign_id?: string };
 type MetaAd = { campaign_id?: string; effective_status?: string };
 
@@ -133,12 +145,13 @@ async function accountPerformance(
   };
   try {
     const act = account.adAccountId.startsWith("act_") ? account.adAccountId : `act_${account.adAccountId}`;
-    const [campaigns, insights, totals, ads] = await Promise.all([
-      getAll<MetaCampaign>(tenantId, `${act}/campaigns`, token, { fields: "id,name,objective,effective_status" }),
+    const [campaigns, insights, totals, ads, adSets] = await Promise.all([
+      getAll<MetaCampaign>(tenantId, `${act}/campaigns`, token, { fields: "id,name,objective,effective_status,stop_time" }),
       getAll<CampaignInsight>(tenantId, `${act}/insights`, token, { level: "campaign", fields: `campaign_id,${FIELDS}`, date_preset: preset }),
       get<{ data?: InsightRow[] }>(tenantId, `${act}/insights`, token, { fields: FIELDS, date_preset: preset }),
-      // Review state comes from the ads. Fail-soft: without it a campaign shows its own status.
+      // Review + delivery state comes from the ads & ad sets. Fail-soft: without them a campaign shows its own status.
       getAll<MetaAd>(tenantId, `${act}/ads`, token, { fields: "campaign_id,effective_status" }).catch(() => [] as MetaAd[]),
+      getAll<MetaAdSet>(tenantId, `${act}/adsets`, token, { fields: "campaign_id,effective_status,end_time" }).catch(() => [] as MetaAdSet[]),
     ]);
     const adStatuses = new Map<string, string[]>();
     for (const ad of ads) {
@@ -147,14 +160,26 @@ async function accountPerformance(
       list.push(ad.effective_status);
       adStatuses.set(ad.campaign_id, list);
     }
+    const adSetsByCampaign = new Map<string, MetaAdSet[]>();
+    for (const set of adSets) {
+      if (!set.campaign_id) continue;
+      const list = adSetsByCampaign.get(set.campaign_id) ?? [];
+      list.push(set);
+      adSetsByCampaign.set(set.campaign_id, list);
+    }
     const byId = new Map(insights.map((r) => [r.campaign_id ?? "", r]));
 
     const rows: CampaignPerformance[] = [];
     let quiet = 0;
+    const nowMs = Date.now();
     for (const c of campaigns) {
       const ins = byId.get(c.id);
       const numbers = numbersOf(ins);
-      const state = reviewStateOf(c.effective_status, adStatuses.get(c.id));
+      const state = reviewStateOf(c.effective_status, adStatuses.get(c.id), {
+        stopTime: c.stop_time,
+        adSets: adSetsByCampaign.get(c.id),
+        nowMs,
+      });
       if (numbers.spend === 0 && state !== "active" && state !== "in_review" && state !== "rejected") {
         quiet++;
         continue;
@@ -230,6 +255,29 @@ export async function getAdsOverview(tenantId: number, rangeKey: string | null |
     accounts: await Promise.all(accounts.map((a) => accountPerformance(tenantId, a, token, range.preset, builtHere, ours))),
     fetchedAt: Date.now(),
   };
+  // Keep local ad_campaigns status aligned when a campaign was paused or resumed in Meta Ads Manager.
+  try {
+    const tdb = getTenantDbById(tenantId);
+    for (const acc of overview.accounts) {
+      if (acc.error) continue;
+      for (const row of acc.campaigns) {
+        const localId = builtHere.get(row.id);
+        if (!localId) continue;
+        const nextStatus =
+          row.state === "paused" ? "paused"
+          : row.state === "active" || row.state === "in_review" || row.state === "rejected" ? "active"
+          : null;
+        if (!nextStatus) continue;
+        tdb
+          .update(adCampaigns)
+          .set({ status: nextStatus, updatedAt: new Date() })
+          .where(and(eq(adCampaigns.id, localId), eq(adCampaigns.status, nextStatus === "paused" ? "active" : "paused")))
+          .run();
+      }
+    }
+  } catch {
+    // best-effort status sync
+  }
   if (overview.accounts.every((a) => !a.error)) cache.set(key, overview);
   return overview;
 }

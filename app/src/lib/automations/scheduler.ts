@@ -53,10 +53,10 @@ async function runBirthdayForTenant(tenantId: number): Promise<number> {
     .where(eq(automationMessages.triggerKey, "client_birthday"))
     .orderBy(asc(automationMessages.position))
     .all();
-  const messages: { channel: Channel; subject: string | null; template: string; delayValue: number }[] =
+  const messages: { position: number; channel: Channel; subject: string | null; template: string; delayValue: number }[] =
     saved.length > 0
-      ? saved.map((m) => ({ channel: m.channel as Channel, subject: m.subject, template: m.template ?? "", delayValue: m.delayValue }))
-      : (DEFAULT_MESSAGES["client_birthday"] ?? []).map((m) => ({ channel: m.channel, subject: m.subject, template: m.template, delayValue: m.delayValue }));
+      ? saved.map((m, idx) => ({ position: m.position ?? idx, channel: m.channel as Channel, subject: m.subject, template: m.template ?? "", delayValue: m.delayValue }))
+      : (DEFAULT_MESSAGES["client_birthday"] ?? []).map((m, idx) => ({ position: idx, channel: m.channel, subject: m.subject, template: m.template, delayValue: m.delayValue }));
   const emailMessages = messages.filter((m) => isMessageLive(m) && m.template.trim());
   if (emailMessages.length === 0) return 0;
 
@@ -97,6 +97,10 @@ async function runBirthdayForTenant(tenantId: number): Promise<number> {
         subject,
         sentTo: c.email,
         status: res.ok ? "sent" : "failed",
+        messagePosition: m.position,
+        body: bodyText,
+        clientId: c.id,
+        error: res.ok ? null : ("error" in res && typeof res.error === "string" ? res.error : "Send failed."),
         sentAt: new Date(),
       }).run();
       if (res.ok) sent++;

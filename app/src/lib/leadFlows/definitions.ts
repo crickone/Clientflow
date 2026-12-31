@@ -13,6 +13,8 @@ import { flowTenant } from "./tenant";
 
 /** One message of a flow, ready to schedule. */
 export interface FlowMessage {
+  /** Original 0-based index in the trigger editor (stable across interest variants). */
+  position: number;
   channel: Channel;
   subject: string | null;
   template: string;
@@ -68,7 +70,8 @@ export function getFlowDefinition(key: string): FlowDefinition {
     .all();
   const source =
     saved.length > 0
-      ? saved.map((m) => ({
+      ? saved.map((m, idx) => ({
+          position: m.position ?? idx,
           channel: m.channel as Channel,
           subject: m.subject,
           template: m.template ?? "",
@@ -76,10 +79,11 @@ export function getFlowDefinition(key: string): FlowDefinition {
           delayUnit: m.delayUnit as IntervalUnit,
           matchInterest: m.matchInterest ?? null,
         }))
-      : defaultMessagesFor(key, flowTenant()?.slug).map((m) => ({ ...m, matchInterest: m.matchInterest ?? null }));
+      : defaultMessagesFor(key, flowTenant()?.slug).map((m, idx) => ({ ...m, position: idx, matchInterest: m.matchInterest ?? null }));
   const messages = source
     .filter((m) => isMessageLive(m, key) && m.template.trim())
     .map((m) => ({
+      position: m.position,
       channel: m.channel,
       subject: m.subject,
       template: m.template,

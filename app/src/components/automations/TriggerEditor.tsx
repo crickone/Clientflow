@@ -3,14 +3,16 @@
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileText, Loader2, Plus, Trash2, X } from "lucide-react";
+import { FileText, History, Loader2, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
 import { Input, Label, Textarea } from "@/components/ui/Input";
+import { AutomationHistorySheet } from "@/components/automations/AutomationHistorySheet";
 import { ComingSoonBadge, Switch } from "@/components/automations/TriggerListView";
 import { saveTriggerAction } from "@/app/automations/actions";
 import {
+  APPOINTMENT_TRIGGER_KEYS,
   applyShortcodes,
   blankMessage,
   CHANNEL_LABEL,
@@ -43,10 +45,13 @@ export function TriggerEditor({
   initial,
   businessName,
   isAdmin = true,
+  historyCounts = {},
 }: {
   initial: Detail;
   businessName: string;
   isAdmin?: boolean;
+  /** Per-message historical send counts keyed by 0-based message index. */
+  historyCounts?: Record<number, number>;
 }) {
   const router = useRouter();
   const comingSoon = initial.status === "coming_soon";
@@ -60,6 +65,13 @@ export function TriggerEditor({
   const [finishAfterValue, setFinishAfterValue] = useState<number>(initial.finishAfterValue ?? 7);
   const [finishAfterUnit, setFinishAfterUnit] = useState<IntervalUnit>(initial.finishAfterUnit ?? "days");
   const [saving, start] = useTransition();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyIndex, setHistoryIndex] = useState<number | null>(null);
+
+  const openMessageHistory = (index: number) => {
+    setHistoryIndex(index);
+    setHistoryOpen(true);
+  };
 
   const patch = (i: number, p: Partial<MessageInput>) =>
     setMessages((prev) => prev.map((m, j) => (j === i ? { ...m, ...p } : m)));
@@ -204,10 +216,13 @@ export function TriggerEditor({
             <MessageCard
               key={i}
               index={i}
+              triggerKey={initial.key}
               message={m}
               canRemove={messages.length > 1}
               onPatch={(p) => patch(i, p)}
               onRemove={() => removeMsg(i)}
+              onOpenHistory={() => openMessageHistory(i)}
+              historyCount={historyCounts[i] ?? 0}
               businessName={businessName}
               delaysLive={supportsDelays(initial.key)}
               liveChannels={liveChannelsFor(initial.key)}
@@ -243,16 +258,27 @@ export function TriggerEditor({
           {saving ? "Saving…" : "Save trigger"}
         </Button>
       </div>
+
+      <AutomationHistorySheet
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        triggerKey={initial.key}
+        triggerLabel={initial.label}
+        initialMessageIndex={historyIndex}
+      />
     </div>
   );
 }
 
 function MessageCard({
   index,
+  triggerKey,
   message,
   canRemove,
   onPatch,
   onRemove,
+  onOpenHistory,
+  historyCount,
   businessName,
   delaysLive,
   liveChannels,
@@ -260,10 +286,13 @@ function MessageCard({
   beforeCall,
 }: {
   index: number;
+  triggerKey: string;
   message: MessageInput;
   canRemove: boolean;
   onPatch: (p: Partial<MessageInput>) => void;
   onRemove: () => void;
+  onOpenHistory: () => void;
+  historyCount: number;
   businessName: string;
   /** Whether this trigger honours the delay (the lead sequences do; see DELAYED_TRIGGER_KEYS). */
   delaysLive: boolean;
@@ -296,15 +325,52 @@ function MessageCard({
 
   return (
     <div style={card}>
-      <div style={{ display: "flex", alignItems: "center" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <div style={{ fontSize: 12.5, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
           Message {index + 1}
         </div>
-        {canRemove && (
-          <button onClick={onRemove} aria-label="Remove message" style={{ marginLeft: "auto", background: "transparent", border: "none", color: "#f87171", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5 }}>
-            <Trash2 size={14} /> Remove
+        <div style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 12 }}>
+          <button
+            type="button"
+            onClick={onOpenHistory}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              height: 30,
+              padding: "0 11px",
+              borderRadius: "var(--radius)",
+              border: "1px solid var(--hairline)",
+              background: "var(--surface-2)",
+              color: "var(--text-secondary)",
+              cursor: "pointer",
+              fontSize: 12.5,
+              fontWeight: 500,
+            }}
+          >
+            <History size={13} />
+            <span>History</span>
+            {historyCount > 0 && (
+              <span
+                style={{
+                  fontSize: 11,
+                  fontFamily: "var(--font-mono), monospace",
+                  padding: "0 6px",
+                  borderRadius: 999,
+                  background: "var(--surface-3, rgba(255,255,255,0.08))",
+                  color: "var(--text-primary)",
+                }}
+              >
+                {historyCount}
+              </span>
+            )}
           </button>
-        )}
+          {canRemove && (
+            <button type="button" onClick={onRemove} aria-label="Remove message" style={{ background: "transparent", border: "none", color: "#f87171", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5 }}>
+              <Trash2 size={14} /> Remove
+            </button>
+          )}
+        </div>
       </div>
 
       {/* channel */}
@@ -368,7 +434,19 @@ function MessageCard({
               Preview (example client)
             </div>
             <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
-              {applyShortcodes(message.template, { firstName: "Aoife", lastName: "Brennan", businessName })}
+              {applyShortcodes(message.template, {
+                firstName: "Aoife",
+                lastName: "Brennan",
+                businessName,
+                ...(APPOINTMENT_TRIGGER_KEYS.has(triggerKey)
+                  ? {
+                      treatment: "Infrared Therapy",
+                      appointmentDay: "Thu 8 Jan",
+                      appointmentTime: "10:30",
+                      depositLine: "",
+                    }
+                  : {}),
+              })}
             </div>
           </div>
         )}
@@ -456,7 +534,11 @@ function MessageCard({
             ? beforeCall
               ? "Counted back from the call. A reminder that sending hours would push past the call is not sent."
               : "Counted from when the flow starts. Messages go inside your sending hours (Settings, Lead follow-ups); with none set, WhatsApps go between 9am and 9pm Irish time and emails straight away."
-            : "Scheduled & multi-channel sending coming soon — for now every message sends by Email, immediately."}
+            : triggerKey === "appointment_reminder"
+              ? "Sends automatically via WhatsApp (with email fallback) 24 hours and 2 hours before each appointment."
+              : triggerKey === "appointment_confirmed"
+                ? "Sends immediately via WhatsApp (with email fallback) when an appointment is booked or rescheduled."
+                : "Scheduled & multi-channel sending coming soon. For now every message sends by Email immediately."}
         </div>
           </>
         )}

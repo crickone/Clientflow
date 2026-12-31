@@ -3,9 +3,11 @@ import { notFound } from "next/navigation";
 
 import { getCurrentMembership, requireUser } from "@/lib/auth";
 import { getTrigger } from "@/lib/automations";
+import { getTriggerHistoryCounts } from "@/lib/automations/history";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { LEAD_SEQUENCE_KEYS } from "@/lib/automationModel";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { TriggerHistoryButton } from "@/components/automations/AutomationHistorySheet";
 import { TriggerEditor } from "@/components/automations/TriggerEditor";
 import { FlowActivity } from "@/components/automations/FlowActivity";
 import type { RunStatus } from "@/lib/leadFlows/activityModel";
@@ -24,6 +26,7 @@ export default async function TriggerDetailPage(props: {
   const isAdmin = getCurrentMembership()?.role === "admin";
   const trigger = getTrigger(params.key);
   if (!trigger) notFound();
+  const historyCounts = trigger.status === "coming_soon" ? { total: 0, byMessage: {} } : getTriggerHistoryCounts(params.key);
   // Lead follow-ups keep a record of everyone who went through them.
   const hasPeople = (LEAD_SEQUENCE_KEYS as readonly string[]).includes(params.key);
   const tab = hasPeople && sp.tab === "people" ? "people" : "messages";
@@ -51,6 +54,15 @@ export default async function TriggerDetailPage(props: {
         eyebrow="Automations"
         title={trigger.label}
         subtitle={trigger.description}
+        actions={
+          trigger.status !== "coming_soon" ? (
+            <TriggerHistoryButton
+              triggerKey={params.key}
+              triggerLabel={trigger.label}
+              totalCount={historyCounts.total}
+            />
+          ) : undefined
+        }
       />
       {hasPeople && (
         <nav aria-label="Automation sections" style={{ display: "flex", gap: 22, borderBottom: "1px solid var(--hairline)", marginBottom: 20 }}>
@@ -65,6 +77,7 @@ export default async function TriggerDetailPage(props: {
           initial={trigger}
           businessName={getBusinessProfile().businessName}
           isAdmin={isAdmin}
+          historyCounts={historyCounts.byMessage}
         />
       )}
     </div>

@@ -130,6 +130,7 @@ export function messageRow(input: {
   triggerKey: string;
   leadId: number;
   step: number;
+  messagePosition?: number | null;
   channel: Channel;
   sendTo: string;
   subject: string | null;
@@ -144,6 +145,7 @@ export function messageRow(input: {
     leadId: input.leadId,
     kind: "message",
     step: input.step,
+    messagePosition: input.messagePosition ?? null,
     channel: input.channel,
     sendTo: input.sendTo,
     subject: input.channel === "email" ? applyShortcodes((input.subject ?? "").trim() || `A message from ${input.businessName}`, input.vars) : null,
@@ -206,6 +208,7 @@ export function startFlow(leadId: number, triggerKey: string, opts: StartFlowOpt
         triggerKey,
         leadId,
         step: i,
+        messagePosition: m.position,
         channel,
         sendTo,
         subject,
