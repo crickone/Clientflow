@@ -47,4 +47,46 @@ const low = scoreMemberChurnRisk({
 assert.equal(low.band, "low");
 assert.equal(low.score, 0);
 
+// 4. First-time client with an upcoming booking -> low risk (not flagged as churn)
+const bookedFirstTimer = scoreMemberChurnRisk({
+  daysSinceLastVisit: null,
+  visitsLast30d: 0,
+  visitsPrior30d: 0,
+  noShowsLast14d: 0,
+  unusedExpiringCredits: 0,
+  hasActiveMembership: false,
+  hasActivePlan: false,
+  hasUpcomingBooking: true,
+});
+assert.equal(bookedFirstTimer.band, "low");
+assert.equal(bookedFirstTimer.score, 0);
+
+// 5. Imported/lapsed contact with no visits, no plan, and no booking -> low risk
+const unengagedContact = scoreMemberChurnRisk({
+  daysSinceLastVisit: null,
+  visitsLast30d: 0,
+  visitsPrior30d: 0,
+  noShowsLast14d: 0,
+  unusedExpiringCredits: 0,
+  hasActiveMembership: false,
+  hasActivePlan: false,
+  hasUpcomingBooking: false,
+});
+assert.equal(unengagedContact.band, "low");
+assert.equal(unengagedContact.score, 0);
+
+// 6. Active package/membership holder who has not visited or booked yet -> watch (medium)
+const unbookedPlanHolder = scoreMemberChurnRisk({
+  daysSinceLastVisit: null,
+  visitsLast30d: 0,
+  visitsPrior30d: 0,
+  noShowsLast14d: 0,
+  unusedExpiringCredits: 0,
+  hasActiveMembership: false,
+  hasActivePlan: true,
+  hasUpcomingBooking: false,
+});
+assert.equal(unbookedPlanHolder.band, "medium");
+assert.equal(unbookedPlanHolder.score, 35);
+
 console.log("outcomeAndChurn.test.ts: all checks passed.");

@@ -89,6 +89,8 @@ export function computeClientChurnMap(
         ? plan.left
         : 0;
     const hasActiveMembership = Boolean(plan && plan.kind === "membership");
+    const hasActivePlan = Boolean(plan);
+    const hasUpcomingBooking = Boolean(f?.next);
 
     out.set(
       id,
@@ -99,6 +101,8 @@ export function computeClientChurnMap(
         noShowsLast14d: noShows14.get(id) ?? 0,
         unusedExpiringCredits,
         hasActiveMembership,
+        hasActivePlan,
+        hasUpcomingBooking,
       }),
     );
   }

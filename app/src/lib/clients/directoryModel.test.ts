@@ -38,6 +38,7 @@ assert.equal(dayLabel("2026-11-30", today), "Yesterday");
 assert.equal(dayLabel("2026-12-02", today), "Tomorrow");
 assert.equal(dayLabel("2026-11-28", today), "Sat 28 Nov");
 assert.equal(dayLabel("2025-11-28", today), "Fri 28 Nov 2025");
+assert.equal(dayLabel("2027-01-04", "2026-12-31"), "Mon 4 Jan");
 
 const cls = { kind: "class" as const, id: 1, date: today, time: "07:00", name: "Strength" };
 assert.equal(lastText(cls, today), "Today, 07:00");

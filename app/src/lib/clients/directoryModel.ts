@@ -342,15 +342,19 @@ export function directoryLabels(venue: VenueType, vocab: Vocab): DirectoryLabels
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "Today", "Yesterday", "Tomorrow", "Sat 28 Nov", or "Sat 28 Nov 2025" for another year. */
+/** "Today", "Yesterday", "Tomorrow", "Sat 28 Nov", or "Sat 28 Nov 2025" when more than 6 months away. */
 export function dayLabel(dateIso: string, todayIso: string): string {
   if (dateIso === todayIso) return "Today";
   if (dateIso === addDaysIso(todayIso, -1)) return "Yesterday";
   if (dateIso === addDaysIso(todayIso, 1)) return "Tomorrow";
   const [y, m, d] = dateIso.split("-").map(Number);
-  const wd = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  const [ty, tm, td] = todayIso.split("-").map(Number);
+  const targetMs = Date.UTC(y, m - 1, d);
+  const todayMs = Date.UTC(ty, tm - 1, td);
+  const wd = WEEKDAYS[new Date(targetMs).getUTCDay()];
   const base = `${wd} ${d} ${MONTHS[m - 1]}`;
-  return dateIso.slice(0, 4) === todayIso.slice(0, 4) ? base : `${base} ${y}`;
+  const diffDays = Math.abs(Math.round((targetMs - todayMs) / 86_400_000));
+  return dateIso.slice(0, 4) === todayIso.slice(0, 4) || diffDays <= 180 ? base : `${base} ${y}`;
 }
 
 /** Last attended: the time only when it was today ("Today, 07:00"), else the day ("Sat 28 Nov"). */

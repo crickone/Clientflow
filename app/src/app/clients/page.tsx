@@ -87,11 +87,14 @@ export default async function ClientsPage(props: Props) {
   for (const id of everyone) {
     if (facts.get(id)?.plan) totalWithPlan++;
     const r = churnMap.get(id);
-    if (r) {
+    const tracked = activeIds.has(id) || Boolean(facts.get(id)?.plan);
+    if (r && tracked) {
       riskScores.set(id, r.score);
-      if ((r.band === "high" || r.band === "medium") && (activeIds.has(id) || facts.get(id)?.plan)) {
+      if (r.band === "high" || r.band === "medium") {
         atRiskIds.add(id);
       }
+    } else {
+      riskScores.set(id, 0);
     }
   }
   const atRiskCount = atRiskIds.size;
@@ -210,9 +213,10 @@ export default async function ClientsPage(props: Props) {
               {list.map((c) => {
                 const f = facts.get(c.id) ?? NO_FACTS;
                 const risk = churnMap.get(c.id) ?? null;
+                const tracked = activeIds.has(c.id) || Boolean(f.plan);
                 const cleanLast = c.lastName && !/^[-—–]+$/.test(c.lastName.trim()) ? c.lastName.trim() : "";
                 const name = `${c.firstName ?? ""} ${cleanLast}`.trim() || "No name";
-                const showCheckIn = Boolean(risk && (risk.band === "high" || risk.band === "medium"));
+                const showCheckIn = Boolean(tracked && risk && (risk.band === "high" || risk.band === "medium"));
                 const checkInHref = risk
                   ? `/adonis?prompt=${encodeURIComponent(buildCheckInPrompt(name, risk))}`
                   : "/adonis";
@@ -235,7 +239,12 @@ export default async function ClientsPage(props: Props) {
                       <VisitCell visit={f.next} text={f.next ? nextText(f.next, today) : labels.noneBooked} />
                     </td>
                     <td>
-                      <RetentionCell risk={risk} checkInHref={showCheckIn ? checkInHref : null} />
+                      <RetentionCell
+                        risk={tracked ? risk : null}
+                        isUpcomingFirstVisit={!f.last && Boolean(f.next)}
+                        isTracked={tracked}
+                        checkInHref={showCheckIn ? checkInHref : null}
+                      />
                     </td>
                   </tr>
                 );
@@ -251,11 +260,21 @@ export default async function ClientsPage(props: Props) {
 
 function RetentionCell({
   risk,
+  isUpcomingFirstVisit,
+  isTracked,
   checkInHref,
 }: {
   risk: ChurnRiskAssessment | null;
+  isUpcomingFirstVisit: boolean;
+  isTracked: boolean;
   checkInHref: string | null;
 }) {
+  if (isUpcomingFirstVisit && (!risk || risk.band === "low")) {
+    return <span className="mdir-risk-ok">Upcoming</span>;
+  }
+  if (!isTracked) {
+    return <span className="mdir-risk-ok">-</span>;
+  }
   if (!risk || risk.band === "low") {
     return <span className="mdir-risk-ok">Steady</span>;
   }

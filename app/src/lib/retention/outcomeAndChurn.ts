@@ -92,6 +92,10 @@ export interface ChurnRiskInput {
   noShowsLast14d: number;
   unusedExpiringCredits: number;
   hasActiveMembership: boolean;
+  /** True when the client already has an upcoming appointment or class booked. */
+  hasUpcomingBooking?: boolean;
+  /** True when the client holds an active package or membership. */
+  hasActivePlan?: boolean;
 }
 
 export type ChurnBand = "low" | "medium" | "high";
@@ -110,16 +114,22 @@ export function scoreMemberChurnRisk(input: ChurnRiskInput): ChurnRiskAssessment
   let score = 0;
   const signals: string[] = [];
 
-  // 1. Attendance recency
-  if (input.daysSinceLastVisit === null) {
-    score += 35;
-    signals.push("No recorded visits yet");
-  } else if (input.daysSinceLastVisit >= 21) {
-    score += 45;
-    signals.push(`No visit in ${input.daysSinceLastVisit} days`);
-  } else if (input.daysSinceLastVisit >= 12) {
-    score += 25;
-    signals.push(`${input.daysSinceLastVisit} days since last visit`);
+  const hasPlan = input.hasActivePlan ?? input.hasActiveMembership;
+
+  // 1. Attendance recency (skipped when the client already has an upcoming booking)
+  if (!input.hasUpcomingBooking) {
+    if (input.daysSinceLastVisit === null) {
+      if (hasPlan) {
+        score += 35;
+        signals.push("Active plan with no recorded visits yet");
+      }
+    } else if (input.daysSinceLastVisit >= 21) {
+      score += 45;
+      signals.push(`No visit in ${input.daysSinceLastVisit} days`);
+    } else if (input.daysSinceLastVisit >= 12) {
+      score += 25;
+      signals.push(`${input.daysSinceLastVisit} days since last visit`);
+    }
   }
 
   // 2. Sharp frequency drop vs personal prior-30d baseline
@@ -149,7 +159,7 @@ export function scoreMemberChurnRisk(input: ChurnRiskInput): ChurnRiskAssessment
   score = Math.min(100, Math.max(0, score));
   const band: ChurnBand = score >= 60 ? "high" : score >= 30 ? "medium" : "low";
 
-  let recommendedAction = "Keep current cadence — no intervention needed.";
+  let recommendedAction = "Keep current cadence. No intervention needed.";
   if (band === "high") {
     recommendedAction = input.unusedExpiringCredits > 0
       ? "Send personal WhatsApp check-in with 1-tap booking link to use expiring credits."
