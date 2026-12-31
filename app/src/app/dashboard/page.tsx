@@ -108,7 +108,7 @@ export default async function DashboardPage(
         : ref.range
           ? resolveRange(ref.range, now)
           : tabRange;
-    const ctx: WidgetCtx = { venue, vocab, range, previous: previousRange(range), now, cache, tenantId, recorderStart, canSeeKey };
+    const ctx: WidgetCtx = { venue, vocab, range, previous: previousRange(range), now, cache, tenantId, tabIndex: active, recorderStart, canSeeKey };
     const unmet = (meta.requires as readonly Requirement[] | undefined)?.find((r) => !reqs[r]);
     const impl = (WIDGET_IMPLS as Record<string, { label?: (c: WidgetCtx) => string; href?: string | ((c: WidgetCtx) => string) }>)[ref.key];
     const href = typeof impl?.href === "function" ? withTab(impl.href(ctx), active) : impl?.href;

@@ -93,6 +93,15 @@ assert.ok(finGym.some((r) => r.key === "finance.revenue"), "finance/gym shows to
 assert.ok(finGym.some((r) => r.key === "finance.revenueTrend"), "finance/gym shows payments trend");
 assert.equal(finClinic.reduce((n, r) => n + SIZE_SPAN[r.size], 0) % 4, 0, "finance/clinic rows are full");
 assert.equal(finGym.reduce((n, r) => n + SIZE_SPAN[r.size], 0) % 4, 0, "finance/gym rows are full");
+assert.ok(keys.has("vouchers"), "vouchers preset exists");
+assert.equal(PRESETS.find((p) => p.key === "vouchers")!.icon, "Gift");
+for (const venue of ["clinic", "gym"] as const) {
+  const vw = presetWidgets("vouchers", venue)!;
+  assert.equal(vw.length, 8, `vouchers/${venue} has 8 widgets`);
+  assert.ok(vw.every((r) => r.key.startsWith("vouchers.")), `vouchers/${venue} only contains voucher widgets`);
+  assert.ok(vw.every((r) => CATALOG_BY_KEY.get(r.key)!.sensitivity === "financial"), `vouchers/${venue} widgets are gated as financial`);
+  assert.equal(vw.reduce((n, r) => n + SIZE_SPAN[r.size], 0) % 4, 0, `vouchers/${venue} rows are full`);
+}
 assert.ok(keys.has("content"), "content preset exists");
 assert.equal(PRESETS.find((p) => p.key === "content")!.name, "Content Studio");
 assert.equal(PRESETS.find((p) => p.key === "social")!.name, "Social Media");

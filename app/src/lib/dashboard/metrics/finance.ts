@@ -80,6 +80,33 @@ export function methodTotals(rows: PaymentRow[]): { label: string; value: number
     .sort((a, b) => b.value - a.value);
 }
 
+/**
+ * Money received grouped by method (cash, card, bank transfer, gift vouchers sold),
+ * excluding voucher and package redemptions so totals never double-count prepaid value.
+ */
+export function revenueMethodTotals(rows: PaymentRow[]): { label: string; value: number }[] {
+  const by = new Map<string, number>();
+  for (const r of rows) {
+    if (!isMoneyReceived(r.method) || r.amount <= 0) continue;
+    by.set(r.method, (by.get(r.method) ?? 0) + r.amount);
+  }
+  return [...by]
+    .map(([m, v]) => ({ label: METHOD_LABELS[m] ?? m, value: round2(v) }))
+    .sort((a, b) => b.value - a.value);
+}
+
+/** Total count and nominal value of voucher/package redemptions in `rows` (never added to revenue). */
+export function redemptionSummary(rows: PaymentRow[]): { count: number; total: number } {
+  let count = 0;
+  let total = 0;
+  for (const r of rows) {
+    if (isMoneyReceived(r.method)) continue;
+    count++;
+    if (r.amount > 0) total += r.amount;
+  }
+  return { count, total: round2(total) };
+}
+
 /** Money received per client, largest first, capped at `limit`. Rows with no client are left out. */
 export function topSpenders(rows: PaymentRow[], limit: number): { clientId: number; total: number }[] {
   const by = new Map<number, number>();

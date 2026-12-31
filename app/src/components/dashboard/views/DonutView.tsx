@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 
 import { ChartTooltip } from "@/components/charts/ChartTooltip";
@@ -12,7 +13,7 @@ export function DonutView({
   valuePrefix = "",
   locale = "en-IE",
 }: {
-  data: { label: string; value: number; color?: string }[];
+  data: { label: string; value: number; color?: string; href?: string }[];
   height?: number;
   empty: string;
   valuePrefix?: string;
@@ -88,44 +89,66 @@ export function DonutView({
         </div>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: 1, minWidth: 150 }}>
-        {data.map((d, i) => (
-          <div key={d.label} style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 12.5 }}>
-            <span
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                background: seriesColor(i, d.color),
-                flexShrink: 0,
-              }}
-            />
-            <span
-              style={{
-                color: "var(--text-secondary)",
-                flex: 1,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 150 }}>
+        {data.map((d, i) => {
+          const inner = (
+            <>
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: "50%",
+                  background: seriesColor(i, d.color),
+                  flexShrink: 0,
+                }}
+              />
+              <span
+                style={{
+                  color: "var(--text-secondary)",
+                  flex: 1,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {d.label}
+              </span>
+              <span style={{ color: "var(--text-primary)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                {valuePrefix}{d.value.toLocaleString(locale)}
+              </span>
+              <span
+                style={{
+                  color: "var(--text-tertiary)",
+                  width: 44,
+                  textAlign: "right",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {Math.round((d.value / total) * 1000) / 10}%
+              </span>
+            </>
+          );
+          const rowStyle: React.CSSProperties = {
+            display: "flex",
+            alignItems: "center",
+            gap: 9,
+            fontSize: 12.5,
+          };
+          return d.href ? (
+            <Link
+              key={d.label}
+              href={d.href}
+              className="donut-legend-row donut-legend-row--link"
+              style={rowStyle}
             >
-              {d.label}
-            </span>
-            <span style={{ color: "var(--text-primary)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
-              {valuePrefix}{d.value.toLocaleString(locale)}
-            </span>
-            <span
-              style={{
-                color: "var(--text-tertiary)",
-                width: 44,
-                textAlign: "right",
-                fontVariantNumeric: "tabular-nums",
-              }}
-            >
-              {Math.round((d.value / total) * 1000) / 10}%
-            </span>
-          </div>
-        ))}
+              {inner}
+            </Link>
+          ) : (
+            <div key={d.label} className="donut-legend-row" style={rowStyle}>
+              {inner}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

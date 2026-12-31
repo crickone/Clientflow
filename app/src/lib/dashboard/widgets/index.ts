@@ -6,6 +6,7 @@ import { AI_WIDGETS } from "./ai";
 import { CLASSES_WIDGETS } from "./classes";
 import { COMPETITORS_WIDGETS } from "./competitors";
 import { FINANCE_WIDGETS } from "./finance";
+import { VOUCHERS_WIDGETS } from "./vouchers";
 import { FRONTDESK_WIDGETS } from "./frontdesk";
 import { OVERVIEW_WIDGETS } from "./overview";
 import { ORDERS_WIDGETS } from "./orders";
@@ -31,6 +32,7 @@ export const WIDGET_IMPLS = {
   ...FRONTDESK_WIDGETS,
   ...CLASSES_WIDGETS,
   ...FINANCE_WIDGETS,
+  ...VOUCHERS_WIDGETS,
   ...CONTENT_WIDGETS,
   ...WEBSITE_WIDGETS,
   ...COMPETITORS_WIDGETS,

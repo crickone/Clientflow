@@ -10,16 +10,21 @@ import {
   SALE_CATEGORY_SINGULAR,
   SALE_PAYMENT_RAIL_LABELS,
   SALE_PAYMENT_TYPE_LABELS,
+  itemGroupLabel,
   salesByBucket,
   salesByCategory,
   salesByPaymentRail,
   salesByPaymentType,
   summarizeSales,
   topSalesCustomers,
+  type SaleCategory,
+  type SalePaymentRail,
+  type SalePaymentType,
 } from "../metrics/salesLedger";
 import { loadSalesLedger } from "../metrics/salesLedgerQueries";
 import { seriesBuckets } from "../metrics/stats";
 import { deltaPct } from "../range";
+import { buildSalesDrillHref, salesHref } from "../salesHref";
 import type { WidgetCtx, WidgetImpl } from "../types";
 import { cached } from "./cache";
 import type { OrdersKey } from "./keys";
@@ -44,7 +49,7 @@ function formatTimeLocal(ms: number, locale: string, timeZone: string): string {
 
 export const ORDERS_WIDGETS = {
   "orders.totalSales": {
-    href: "/payments",
+    href: salesHref(),
     async load(ctx) {
       const tl = getTenantLocale();
       const [cur, prev] = await Promise.all([ledger(ctx), ledger(ctx, true)]);
@@ -63,7 +68,7 @@ export const ORDERS_WIDGETS = {
   },
 
   "orders.transactionCount": {
-    href: "/payments",
+    href: salesHref(),
     async load(ctx) {
       const [cur, prev] = await Promise.all([ledger(ctx), ledger(ctx, true)]);
       const s = summarizeSales(cur.sales, cur.priorBuyerClientIds);
@@ -82,7 +87,7 @@ export const ORDERS_WIDGETS = {
   },
 
   "orders.buyers": {
-    href: "/payments",
+    href: salesHref({ view: "buyers" }),
     async load(ctx) {
       const [cur, prev] = await Promise.all([ledger(ctx), ledger(ctx, true)]);
       const s = summarizeSales(cur.sales, cur.priorBuyerClientIds);
@@ -101,7 +106,7 @@ export const ORDERS_WIDGETS = {
   },
 
   "orders.avgSale": {
-    href: "/payments",
+    href: salesHref(),
     async load(ctx) {
       const tl = getTenantLocale();
       const [cur, prev] = await Promise.all([ledger(ctx), ledger(ctx, true)]);
@@ -120,7 +125,7 @@ export const ORDERS_WIDGETS = {
   },
 
   "orders.trend": {
-    href: "/payments",
+    href: salesHref(),
     async load(ctx) {
       const tl = getTenantLocale();
       const [cur, prev] = await Promise.all([ledger(ctx), ledger(ctx, true)]);
@@ -156,7 +161,7 @@ export const ORDERS_WIDGETS = {
   },
 
   "orders.byCategory": {
-    href: "/payments",
+    href: salesHref({ view: "categories" }),
     async load(ctx) {
       const tl = getTenantLocale();
       const cur = await ledger(ctx);
@@ -164,15 +169,21 @@ export const ORDERS_WIDGETS = {
         label: r.label,
         value: r.netCents,
         display: `${tl.formatCentsExact(r.netCents)} (${r.count})`,
+        href: buildSalesDrillHref({
+          range: ctx.range,
+          tab: ctx.tabIndex,
+          view: "categories",
+          category: r.key as SaleCategory,
+        }),
       }));
     },
-    render: (rows: { label: string; value: number; display: string }[]) => (
+    render: (rows: { label: string; value: number; display: string; href: string }[]) => (
       <BarListView rows={rows} empty="No sales in this period." />
     ),
   },
 
   "orders.byMethod": {
-    href: "/payments",
+    href: salesHref({ view: "methods" }),
     async load(ctx) {
       const tl = getTenantLocale();
       const cur = await ledger(ctx);
@@ -180,15 +191,21 @@ export const ORDERS_WIDGETS = {
         label: r.label,
         value: r.netCents,
         display: `${tl.formatCentsExact(r.netCents)} (${r.count})`,
+        href: buildSalesDrillHref({
+          range: ctx.range,
+          tab: ctx.tabIndex,
+          view: "methods",
+          method: r.key as SalePaymentRail,
+        }),
       }));
     },
-    render: (rows: { label: string; value: number; display: string }[]) => (
+    render: (rows: { label: string; value: number; display: string; href: string }[]) => (
       <BarListView rows={rows} empty="No sales in this period." />
     ),
   },
 
   "orders.byPaymentType": {
-    href: "/payments",
+    href: salesHref({ view: "types" }),
     async load(ctx) {
       const tl = getTenantLocale();
       const cur = await ledger(ctx);
@@ -196,14 +213,28 @@ export const ORDERS_WIDGETS = {
       return {
         symbol: tl.symbol,
         locale: tl.locale,
-        donut: rows.map((r) => ({ label: r.label, value: Math.round(r.netCents) / 100 })),
+        donut: rows.map((r) => ({
+          label: r.label,
+          value: Math.round(r.netCents) / 100,
+          href: buildSalesDrillHref({
+            range: ctx.range,
+            tab: ctx.tabIndex,
+            view: "types",
+            type: r.key as SalePaymentType,
+          }),
+        })),
         redemptionNote:
           cur.redemptionCount > 0
             ? `${plural(cur.redemptionCount, "prepaid or voucher redemption", "prepaid and voucher redemptions")} (${tl.formatCentsExact(cur.redemptionCents)}) excluded from new sales`
             : null,
       };
     },
-    render: (d: { symbol: string; locale: string; donut: { label: string; value: number }[]; redemptionNote: string | null }) => (
+    render: (d: {
+      symbol: string;
+      locale: string;
+      donut: { label: string; value: number; href?: string }[];
+      redemptionNote: string | null;
+    }) => (
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <DonutView data={d.donut} valuePrefix={d.symbol} locale={d.locale} empty="No sales in this period." />
         {d.redemptionNote && (
@@ -214,15 +245,20 @@ export const ORDERS_WIDGETS = {
   },
 
   "orders.topCustomers": {
-    href: "/payments",
+    href: salesHref({ view: "buyers" }),
     async load(ctx) {
       const tl = getTenantLocale();
       const cur = await ledger(ctx);
+      const fallbackHref = buildSalesDrillHref({
+        range: ctx.range,
+        tab: ctx.tabIndex,
+        view: "buyers",
+      });
       return topSalesCustomers(cur.sales, 8).map((c) => ({
         label: c.clientName,
         value: c.netCents,
         display: `${tl.formatCentsExact(c.netCents)} (${c.count})`,
-        href: c.clientId != null ? `/clients/${c.clientId}` : "/payments",
+        href: c.clientId != null ? `/clients/${c.clientId}` : fallbackHref,
       }));
     },
     render: (rows: { label: string; value: number; display: string; href: string }[]) => (
@@ -231,7 +267,7 @@ export const ORDERS_WIDGETS = {
   },
 
   "orders.recentSales": {
-    href: "/payments",
+    href: salesHref(),
     async load(ctx) {
       const tl = getTenantLocale();
       const cur = await ledger(ctx);
@@ -242,6 +278,12 @@ export const ORDERS_WIDGETS = {
         clientId: s.clientId,
         clientName: s.clientName,
         itemLabel: s.itemLabel,
+        itemHref: buildSalesDrillHref({
+          range: ctx.range,
+          tab: ctx.tabIndex,
+          category: s.category,
+          item: itemGroupLabel(s),
+        }),
         categoryLabel: SALE_CATEGORY_SINGULAR[s.category],
         paymentTypeLabel: SALE_PAYMENT_TYPE_LABELS[s.paymentType],
         isRecurring: s.paymentType === "recurring",
@@ -258,12 +300,18 @@ export const ORDERS_WIDGETS = {
               : null,
         state: s.state,
       }));
-      return { rows, totalCount: cur.sales.length };
+      return {
+        rows,
+        totalCount: cur.sales.length,
+        moreHref: buildSalesDrillHref({ range: ctx.range, tab: ctx.tabIndex }),
+      };
     },
-    render: (d: { rows: SalesLedgerRowView[]; totalCount: number }) => (
+    render: (d: { rows: SalesLedgerRowView[]; totalCount: number; moreHref: string }) => (
       <SalesLedgerView
         rows={d.rows}
         totalCount={d.totalCount}
+        moreHref={d.moreHref}
+        moreLabel="Open full sales drill-down"
         empty="No customer sales recorded in this period."
       />
     ),

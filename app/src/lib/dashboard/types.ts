@@ -16,6 +16,7 @@ export type Domain =
   | "frontdesk"
   | "classes"
   | "finance"
+  | "vouchers"
   | "content"
   | "website"
   | "competitors"
@@ -33,6 +34,7 @@ export const DOMAIN_LABELS: Record<Domain, string> = {
   frontdesk: "Front desk",
   classes: "Classes",
   finance: "Finance",
+  vouchers: "Gift Vouchers",
   content: "Content Studio",
   website: "Website",
   competitors: "Competitors",
@@ -89,6 +91,8 @@ export interface WidgetCtx {
   previous: ResolvedRange;
   now: Date;
   tenantId: number;
+  /** Active dashboard tab index so per-row drill-down links return to the same tab. */
+  tabIndex?: number;
   /** When the given recorder started collecting for this tenant, or null. */
   recorderStart: (key: RecorderKey) => Date | null;
   /** Per-request memo shared by every widget on the page. */

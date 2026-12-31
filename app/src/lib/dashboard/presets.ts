@@ -18,6 +18,7 @@ export type PresetIcon =
   | "CalendarCheck"
   | "Dumbbell"
   | "Wallet"
+  | "Gift"
   | "Images"
   | "Globe"
   | "Binoculars"
@@ -473,6 +474,34 @@ export const PRESETS: Preset[] = [
         { key: "finance.membersGainedLost", size: "XL" },
         { key: "finance.renewals", size: "M" },
         { key: "finance.vouchers", size: "M" },
+      ],
+    },
+  },
+  {
+    key: "vouchers",
+    name: "Gift Vouchers",
+    description: "Total bought vs redeemed, live outstanding balances, redemption rate and recent voucher activity.",
+    icon: "Gift",
+    widgets: {
+      clinic: [
+        { key: "vouchers.sold", size: "S" },
+        { key: "vouchers.redeemed", size: "S" },
+        { key: "vouchers.outstanding", size: "S" },
+        { key: "vouchers.redemptionRate", size: "S" },
+        { key: "vouchers.boughtVsRedeemedTrend", size: "XL" },
+        { key: "vouchers.byChannel", size: "M" },
+        { key: "vouchers.statusMix", size: "M" },
+        { key: "vouchers.recentActivity", size: "XL" },
+      ],
+      gym: [
+        { key: "vouchers.sold", size: "S" },
+        { key: "vouchers.redeemed", size: "S" },
+        { key: "vouchers.outstanding", size: "S" },
+        { key: "vouchers.redemptionRate", size: "S" },
+        { key: "vouchers.boughtVsRedeemedTrend", size: "XL" },
+        { key: "vouchers.byChannel", size: "M" },
+        { key: "vouchers.statusMix", size: "M" },
+        { key: "vouchers.recentActivity", size: "XL" },
       ],
     },
   },

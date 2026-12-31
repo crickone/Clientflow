@@ -7,7 +7,9 @@ import {
   isRevenueMethod,
   methodTotals,
   parseTherapyIds,
+  redemptionSummary,
   revenueByBucket,
+  revenueMethodTotals,
   revenueSummary,
   splitAcrossTherapies,
   topSpenders,
@@ -46,6 +48,18 @@ assert.deepEqual(methodTotals(rows), [
   { label: "Card", value: 30 },
   { label: "Bank transfer", value: 20.5 },
 ]);
+
+assert.deepEqual(
+  revenueMethodTotals(withSales),
+  [
+    { label: "Gift voucher sold", value: 85 },
+    { label: "Cash", value: 50 },
+    { label: "Card", value: 30 },
+    { label: "Bank transfer", value: 20.5 },
+  ],
+  "revenueMethodTotals excludes voucher and package redemptions so totals never double-count",
+);
+assert.deepEqual(redemptionSummary(withSales), { count: 2, total: 139 });
 
 const buckets = seriesBuckets(0, 3 * DAY);
 assert.deepEqual(

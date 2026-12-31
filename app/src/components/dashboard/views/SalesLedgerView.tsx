@@ -8,6 +8,7 @@ export interface SalesLedgerRowView {
   clientId: number | null;
   clientName: string;
   itemLabel: string;
+  itemHref?: string;
   categoryLabel: string;
   paymentTypeLabel: string;
   isRecurring: boolean;
@@ -21,10 +22,14 @@ export function SalesLedgerView({
   rows,
   totalCount,
   empty,
+  moreHref = "/payments",
+  moreLabel = "View all sales & drill down",
 }: {
   rows: SalesLedgerRowView[];
   totalCount: number;
   empty: string;
+  moreHref?: string;
+  moreLabel?: string;
 }) {
   if (rows.length === 0) {
     return <WidgetEmpty text={empty} />;
@@ -76,7 +81,17 @@ export function SalesLedgerView({
                 </td>
                 <td>
                   <div className="dt-cell">
-                    <span className="dt-title">{r.itemLabel}</span>
+                    {r.itemHref ? (
+                      <Link
+                        href={r.itemHref}
+                        className="dt-title"
+                        style={{ color: "var(--text-primary)", textDecoration: "none" }}
+                      >
+                        {r.itemLabel}
+                      </Link>
+                    ) : (
+                      <span className="dt-title">{r.itemLabel}</span>
+                    )}
                     <span className="dt-meta">{r.categoryLabel}</span>
                   </div>
                 </td>
@@ -127,8 +142,8 @@ export function SalesLedgerView({
           <span>
             Showing latest {rows.length} of {totalCount} sales
           </span>
-          <Link href="/payments" style={{ color: "var(--text-secondary)", fontWeight: 500, textDecoration: "underline" }}>
-            Open full payments ledger
+          <Link href={moreHref} style={{ color: "var(--text-secondary)", fontWeight: 500, textDecoration: "underline" }}>
+            {moreLabel}
           </Link>
         </div>
       )}

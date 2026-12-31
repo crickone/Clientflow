@@ -57,6 +57,50 @@ export interface SalesLedgerPeriod {
   priorBuyerClientIds: ReadonlySet<number>;
 }
 
+export const SALE_CATEGORIES: readonly SaleCategory[] = [
+  "treatment",
+  "membership",
+  "package",
+  "online_offer",
+  "gift_voucher",
+  "other",
+];
+
+export const SALE_PAYMENT_TYPES: readonly SalePaymentType[] = [
+  "one_off",
+  "recurring",
+  "deposit",
+  "balance",
+];
+
+export const SALE_PAYMENT_RAILS: readonly SalePaymentRail[] = [
+  "stripe_card",
+  "gocardless_dd",
+  "card",
+  "cash",
+  "bank_transfer",
+  "desk",
+];
+
+export const SALES_DRILL_VIEWS = ["all", "categories", "methods", "types", "buyers"] as const;
+export type SalesDrillView = (typeof SALES_DRILL_VIEWS)[number];
+
+export function parseSaleCategory(raw: string | undefined): SaleCategory | null {
+  return raw && (SALE_CATEGORIES as readonly string[]).includes(raw) ? (raw as SaleCategory) : null;
+}
+
+export function parseSalePaymentType(raw: string | undefined): SalePaymentType | null {
+  return raw && (SALE_PAYMENT_TYPES as readonly string[]).includes(raw) ? (raw as SalePaymentType) : null;
+}
+
+export function parseSalePaymentRail(raw: string | undefined): SalePaymentRail | null {
+  return raw && (SALE_PAYMENT_RAILS as readonly string[]).includes(raw) ? (raw as SalePaymentRail) : null;
+}
+
+export function parseSalesDrillView(raw: string | undefined): SalesDrillView {
+  return raw && (SALES_DRILL_VIEWS as readonly string[]).includes(raw) ? (raw as SalesDrillView) : "all";
+}
+
 export const SALE_CATEGORY_LABELS: Record<SaleCategory, string> = {
   membership: "Memberships",
   package: "Packages",
@@ -352,4 +396,184 @@ export function salesByBucket(sales: readonly SaleRecord[], buckets: readonly Bu
     if (idx >= 0) out[idx] += s.netCents / 100;
   }
   return out.map(round2);
+}
+
+/**
+ * Normalised grouping label for an item bought, stripping unique voucher codes
+ * like ` (OH-1234)` so voucher sales roll up cleanly by treatment or amount
+ * while keeping full voucher codes visible in the itemised ledger rows.
+ */
+export function itemGroupLabel(sale: Pick<SaleRecord, "category" | "itemLabel">): string {
+  const raw = sale.itemLabel.trim();
+  if (!raw) return SALE_CATEGORY_SINGULAR[sale.category];
+  if (sale.category === "gift_voucher") {
+    const stripped = raw.replace(/\s*\([A-Za-z0-9_-]{3,}\)\s*$/, "").trim();
+    return stripped || "Gift voucher";
+  }
+  return raw;
+}
+
+export interface SalesDrillFilters {
+  category?: SaleCategory | null;
+  method?: SalePaymentRail | null;
+  type?: SalePaymentType | null;
+  item?: string | null;
+}
+
+/** Filter sales records by category, payment rail, payment type, and exact item group. */
+export function filterSales(
+  sales: readonly SaleRecord[],
+  filters: SalesDrillFilters,
+): SaleRecord[] {
+  const needle = filters.item?.trim().toLowerCase() || null;
+  return sales.filter((s) => {
+    if (filters.category && s.category !== filters.category) return false;
+    if (filters.method && s.paymentRail !== filters.method) return false;
+    if (filters.type && s.paymentType !== filters.type) return false;
+    if (needle) {
+      const grouped = itemGroupLabel(s).toLowerCase();
+      const raw = s.itemLabel.trim().toLowerCase();
+      if (grouped !== needle && raw !== needle) return false;
+    }
+    return true;
+  });
+}
+
+export interface SalesItemBreakdownRow {
+  item: string;
+  category: SaleCategory;
+  count: number;
+  uniqueBuyers: number;
+  netCents: number;
+  lastAtMs: number;
+}
+
+/** Breakdown of net sales by exact treatment, package, membership, offer, or voucher bought. */
+export function salesByItem(sales: readonly SaleRecord[]): SalesItemBreakdownRow[] {
+  const by = new Map<
+    string,
+    {
+      item: string;
+      category: SaleCategory;
+      count: number;
+      buyers: Set<string>;
+      netCents: number;
+      lastAtMs: number;
+    }
+  >();
+
+  for (const s of sales) {
+    if (s.netCents <= 0) continue;
+    const item = itemGroupLabel(s);
+    const key = `${s.category}:${item.toLowerCase()}`;
+    const buyerKey =
+      s.clientId != null
+        ? `client:${s.clientId}`
+        : `anon:${(s.clientName || "buyer").trim().toLowerCase()}`;
+    const cur = by.get(key);
+    if (cur) {
+      cur.count++;
+      cur.netCents += s.netCents;
+      cur.buyers.add(buyerKey);
+      if (s.atMs > cur.lastAtMs) cur.lastAtMs = s.atMs;
+    } else {
+      by.set(key, {
+        item,
+        category: s.category,
+        count: 1,
+        buyers: new Set([buyerKey]),
+        netCents: s.netCents,
+        lastAtMs: s.atMs,
+      });
+    }
+  }
+
+  return [...by.values()]
+    .map((v) => ({
+      item: v.item,
+      category: v.category,
+      count: v.count,
+      uniqueBuyers: v.buyers.size,
+      netCents: v.netCents,
+      lastAtMs: v.lastAtMs,
+    }))
+    .sort((a, b) => b.netCents - a.netCents || b.count - a.count || a.item.localeCompare(b.item));
+}
+
+export interface SalesCustomerDetailRow {
+  key: string;
+  clientId: number | null;
+  clientName: string;
+  count: number;
+  netCents: number;
+  isRepeat: boolean;
+  lastAtMs: number;
+  itemsSummary: string;
+}
+
+/** Full buyer breakdown for the Sales drill-down buyers view. */
+export function salesByCustomerDetail(
+  sales: readonly SaleRecord[],
+  priorBuyerClientIds: ReadonlySet<number> = new Set(),
+): SalesCustomerDetailRow[] {
+  const by = new Map<
+    string,
+    {
+      key: string;
+      clientId: number | null;
+      clientName: string;
+      count: number;
+      netCents: number;
+      lastAtMs: number;
+      items: Map<string, number>;
+    }
+  >();
+
+  for (const s of sales) {
+    if (s.netCents <= 0) continue;
+    const key =
+      s.clientId != null
+        ? `client:${s.clientId}`
+        : `anon:${(s.clientName || "buyer").trim().toLowerCase()}`;
+    const label = itemGroupLabel(s);
+    const cur = by.get(key);
+    if (cur) {
+      cur.count++;
+      cur.netCents += s.netCents;
+      if (s.atMs > cur.lastAtMs) cur.lastAtMs = s.atMs;
+      cur.items.set(label, (cur.items.get(label) ?? 0) + 1);
+    } else {
+      by.set(key, {
+        key,
+        clientId: s.clientId,
+        clientName: s.clientName,
+        count: 1,
+        netCents: s.netCents,
+        lastAtMs: s.atMs,
+        items: new Map([[label, 1]]),
+      });
+    }
+  }
+
+  return [...by.values()]
+    .map((v) => {
+      const sortedItems = [...v.items.entries()]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .map(([name, qty]) => (qty > 1 ? `${name} ×${qty}` : name));
+      const itemsSummary =
+        sortedItems.length <= 3
+          ? sortedItems.join(", ")
+          : `${sortedItems.slice(0, 3).join(", ")} +${sortedItems.length - 3} more`;
+      return {
+        key: v.key,
+        clientId: v.clientId,
+        clientName: v.clientName,
+        count: v.count,
+        netCents: v.netCents,
+        isRepeat: (v.clientId != null && priorBuyerClientIds.has(v.clientId)) || v.count > 1,
+        lastAtMs: v.lastAtMs,
+        itemsSummary,
+      };
+    })
+    .sort((a, b) => b.netCents - a.netCents || b.count - a.count || a.clientName.localeCompare(b.clientName));
 }

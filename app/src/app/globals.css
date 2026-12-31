@@ -7556,6 +7556,73 @@ table.dt, .ib-table, .cy-phase-table {
   .money-summary-value { font-size: 20px; }
 }
 
+/* Interactive drill-down rows on BarListView, DonutView, and /dashboard/sales */
+.bar-list-row--link,
+.donut-legend-row--link {
+  text-decoration: none;
+  padding: 5px 8px;
+  margin: -5px -8px;
+  border-radius: 8px;
+  transition: background-color 0.16s var(--ease);
+}
+.bar-list-row--link:hover,
+.donut-legend-row--link:hover {
+  background: var(--surface-2);
+}
+.sales-filter-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+.sales-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.sales-filter-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  min-width: 110px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.sales-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  text-decoration: none;
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+.sales-chip:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border-color: var(--hairline-strong);
+}
+.sales-chip--active {
+  background: var(--accent-soft, rgba(59, 130, 246, 0.14));
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.sales-chip-count {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.sales-chip--active .sales-chip-count {
+  color: var(--accent);
+  opacity: 0.85;
+}
+
 /* ── Editorial Email Studio (/campaigns/[id] & /campaigns/new) ────────────── */
 
 .ems-shell {

@@ -26,7 +26,7 @@ import {
   serviceLines,
   serviceTotals,
 } from "@/lib/dashboard/metrics/breakdownQueries";
-import { methodTotals } from "@/lib/dashboard/metrics/finance";
+import { isMoneyReceived, revenueMethodTotals } from "@/lib/dashboard/metrics/finance";
 import { RANGE_LABELS, STORED_RANGE_KEYS, parseRangeKey, resolveRange, type ResolvedRange } from "@/lib/dashboard/range";
 import type { WidgetMeta } from "@/lib/dashboard/types";
 import { canSee } from "@/lib/dashboard/visibility";
@@ -38,7 +38,7 @@ export const dynamic = "force-dynamic";
 
 const TITLES: Record<MoneyView, string> = {
   payments: "Payments received",
-  cash: "All payments",
+  cash: "Money received",
   clients: "Spend per client",
   deferred: "Deferred revenue",
   services: "Completed sessions",
@@ -46,9 +46,9 @@ const TITLES: Record<MoneyView, string> = {
 };
 
 const SUBS: Record<MoneyView, string> = {
-  payments: "Cash, card and bank transfer. Voucher and package redemptions are left out: that money was counted when the voucher or package was sold.",
-  cash: "Every payment recorded, including voucher and package redemptions.",
-  clients: "Money received per client: cash, card and bank transfer.",
+  payments: "Cash, card, bank transfer and gift vouchers sold. Voucher and package redemptions are left out because that money was counted when originally sold.",
+  cash: "Money received by cash, card, bank transfer and gift vouchers sold. Any voucher or package redemptions are shown separately below and never added to the total.",
+  clients: "Money received per client: cash, card, bank transfer and desk vouchers.",
   deferred: "Money already paid for sessions not given yet: unused package sessions plus what is left on gift vouchers.",
   services: "Completed appointments and their value.",
   packages: "Every active package and how much of it has been used.",
@@ -173,37 +173,46 @@ export default async function MoneyBreakdownPage(props: {
   let body: React.ReactNode;
   if (view === "payments" || view === "cash") {
     const all = paymentLines(range.fromIso, range.toIso);
-    const lines = view === "payments" ? revenueLines(all) : all;
-    const total = sumAmounts(lines);
-    const clients = new Set(lines.flatMap((l) => (l.clientId === null ? [] : [l.clientId]))).size;
+    const revLines = revenueLines(all);
+    const redemptionLines = all.filter((l) => !isMoneyReceived(l.method));
+    const total = sumAmounts(revLines);
+    const clients = new Set(revLines.flatMap((l) => (l.clientId === null ? [] : [l.clientId]))).size;
     const summary = [
-      { label: "Total", value: tl.formatMajor(total) },
-      { label: "Payments", value: String(lines.length) },
+      { label: "Total received", value: tl.formatMajor(total) },
+      { label: "Payments", value: String(revLines.length) },
       { label: "Clients", value: String(clients) },
     ];
     if (view === "cash") {
-      for (const m of methodTotals(lines.map((l) => ({ clientId: l.clientId, amount: l.amount, method: l.method, atMs: l.atMs })))) {
+      for (const m of revenueMethodTotals(revLines.map((l) => ({ clientId: l.clientId, amount: l.amount, method: l.method, atMs: l.atMs })))) {
         summary.push({ label: m.label, value: tl.formatMajor(m.value) });
       }
     }
-    const left = all.length - lines.length;
+    const left = redemptionLines.length;
     body = (
       <>
         <Summary items={summary} />
         <Section
-          title="Payments"
+          title="Payments received"
           note={
-            view === "payments" && left > 0
-              ? `${left} voucher or package ${left === 1 ? "redemption is" : "redemptions are"} not counted here.`
+            left > 0
+              ? `${left} voucher or package ${left === 1 ? "redemption is" : "redemptions are"} excluded from totals so prepaid money is never double-counted.`
               : undefined
           }
         >
-          <PaymentsTable lines={lines} empty="No payments in this period." tl={tl} />
+          <PaymentsTable lines={revLines} empty="No payments in this period." tl={tl} />
         </Section>
+        {view === "cash" && left > 0 && (
+          <Section
+            title={`Voucher & package redemptions (${left})`}
+            note="Shown separately for reference only. Not added to Total received above."
+          >
+            <PaymentsTable lines={redemptionLines} empty="No redemptions in this period." tl={tl} />
+          </Section>
+        )}
         {view === "payments" && left > 0 && (
           <p className="money-foot">
             <Link href={`/dashboard/money/cash?range=${range.key}${range.key === "custom" ? `&from=${range.fromIso}&to=${range.toIso}` : ""}${tab ? `&tab=${tab}` : ""}`}>
-              See every payment, redemptions included
+              View redemptions separately ({left})
             </Link>
           </p>
         )}

@@ -48,23 +48,9 @@ export function BarListView({ rows, empty, max }: { rows: BarRow[]; empty: strin
             )}
           </div>
         );
-        return (
-          <div
-            key={`${r.label}:${i}`}
-            style={{
-              display: "grid",
-              gridTemplateColumns: "minmax(96px, 36%) 1fr minmax(40px, auto)",
-              gap: 12,
-              alignItems: "center",
-            }}
-          >
-            {r.href ? (
-              <Link href={r.href} style={{ minWidth: 0 }}>
-                {label}
-              </Link>
-            ) : (
-              label
-            )}
+        const inner = (
+          <>
+            {label}
             <div style={ARCHITECTURAL_BAR_TRACK}>
               <div
                 className="bar-grow"
@@ -85,6 +71,26 @@ export function BarListView({ rows, empty, max }: { rows: BarRow[]; empty: strin
             >
               {r.display ?? r.value.toLocaleString("en-IE")}
             </div>
+          </>
+        );
+        const rowStyle: React.CSSProperties = {
+          display: "grid",
+          gridTemplateColumns: "minmax(96px, 36%) 1fr minmax(40px, auto)",
+          gap: 12,
+          alignItems: "center",
+        };
+        return r.href ? (
+          <Link
+            key={`${r.label}:${i}`}
+            href={r.href}
+            className="bar-list-row bar-list-row--link"
+            style={rowStyle}
+          >
+            {inner}
+          </Link>
+        ) : (
+          <div key={`${r.label}:${i}`} className="bar-list-row" style={rowStyle}>
+            {inner}
           </div>
         );
       })}

@@ -6,7 +6,15 @@ import { kpi } from "@/components/dashboard/views/kpi";
 import { RowList } from "@/components/dashboard/views/RowList";
 import { SeriesChart } from "@/components/dashboard/views/SeriesChart";
 import { getTenantLocale } from "@/lib/locale/regionStore";
-import { churnPct, gainedLostByBucket, methodTotals, revenueByBucket, revenueSummary, windowEndIso } from "../metrics/finance";
+import {
+  churnPct,
+  gainedLostByBucket,
+  redemptionSummary,
+  revenueByBucket,
+  revenueMethodTotals,
+  revenueSummary,
+  windowEndIso,
+} from "../metrics/finance";
 import {
   churnCounts,
   membershipEvents,
@@ -98,13 +106,28 @@ export const FINANCE_WIDGETS = {
       ),
   },
   "finance.byMethod": {
-    href: moneyHref("cash"),
+    href: moneyHref("payments"),
     async load(ctx) {
       const tl = getTenantLocale();
-      return { symbol: tl.symbol, locale: tl.locale, data: methodTotals(await payments(ctx)) };
+      const rows = await payments(ctx);
+      const redemptions = redemptionSummary(rows);
+      return {
+        symbol: tl.symbol,
+        locale: tl.locale,
+        data: revenueMethodTotals(rows),
+        redemptionNote:
+          redemptions.count > 0
+            ? `${plural(redemptions.count, "voucher or package redemption", "voucher and package redemptions")} (${tl.formatMajor(redemptions.total)}) excluded from total`
+            : null,
+      };
     },
-    render: (d: { symbol: string; locale: string; data: { label: string; value: number }[] }) => (
-      <DonutView data={d.data} valuePrefix={d.symbol} locale={d.locale} empty="No payments in this period." />
+    render: (d: { symbol: string; locale: string; data: { label: string; value: number }[]; redemptionNote: string | null }) => (
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <DonutView data={d.data} valuePrefix={d.symbol} locale={d.locale} empty="No payments in this period." />
+        {d.redemptionNote && (
+          <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{d.redemptionNote}</div>
+        )}
+      </div>
     ),
   },
   "finance.topClients": {

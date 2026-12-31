@@ -6,15 +6,24 @@ import assert from "node:assert/strict";
 
 import {
   classifyPaymentSale,
+  filterSales,
+  itemGroupLabel,
+  parseSaleCategory,
+  parseSalePaymentRail,
+  parseSalePaymentType,
+  parseSalesDrillView,
   railFromRawMethod,
   salesByBucket,
   salesByCategory,
+  salesByCustomerDetail,
+  salesByItem,
   salesByPaymentRail,
   salesByPaymentType,
   summarizeSales,
   topSalesCustomers,
   type SaleRecord,
 } from "./salesLedger";
+import { buildSalesDrillHref } from "../salesHref";
 import { seriesBuckets } from "./stats";
 
 // 1. railFromRawMethod
@@ -289,5 +298,98 @@ assert.equal(
 // Empty ledger
 assert.equal(summarizeSales([]).avgSaleCents, null);
 assert.equal(summarizeSales([]).uniqueBuyers, 0);
+
+// 4. Drill-down parsers, item grouping, filtering, item breakdown, buyer detail, and href builder
+assert.equal(parseSaleCategory("treatment"), "treatment");
+assert.equal(parseSaleCategory("bogus"), null);
+assert.equal(parseSalePaymentRail("gocardless_dd"), "gocardless_dd");
+assert.equal(parseSalePaymentRail("nope"), null);
+assert.equal(parseSalePaymentType("deposit"), "deposit");
+assert.equal(parseSalePaymentType("nope"), null);
+assert.equal(parseSalesDrillView("buyers"), "buyers");
+assert.equal(parseSalesDrillView("other"), "all");
+
+assert.equal(
+  itemGroupLabel({ category: "gift_voucher", itemLabel: "Gift voucher (OH-8492)" }),
+  "Gift voucher",
+  "strips unique voucher code for clean item rollups",
+);
+assert.equal(
+  itemGroupLabel({ category: "gift_voucher", itemLabel: "Voucher: HBOT (GV-123)" }),
+  "Voucher: HBOT",
+);
+assert.equal(
+  itemGroupLabel({ category: "treatment", itemLabel: "Lymphatic drainage" }),
+  "Lymphatic drainage",
+);
+
+const extraSales: SaleRecord[] = [
+  ...sales,
+  {
+    id: "voucher:6",
+    atMs: baseMs + 3 * DAY,
+    clientId: 4,
+    clientName: "Dan Doyle",
+    itemLabel: "Gift voucher (OH-9999)",
+    category: "gift_voucher",
+    paymentType: "one_off",
+    paymentRail: "card",
+    grossCents: 10000,
+    refundedCents: 0,
+    netCents: 10000,
+    state: "paid",
+  },
+];
+
+// Filtering by category, method, type, and exact item group
+assert.equal(filterSales(extraSales, { category: "gift_voucher" }).length, 2);
+assert.equal(filterSales(extraSales, { category: "gift_voucher", method: "cash" }).length, 1);
+assert.equal(filterSales(extraSales, { type: "deposit" }).length, 1);
+assert.equal(filterSales(extraSales, { item: "Gift voucher" }).length, 2, "matches both coded gift vouchers under normalized group label");
+assert.equal(filterSales(extraSales, { item: "HBOT" }).length, 1);
+
+// salesByItem rolls up both gift vouchers into one row with 2 buyers & €150.00
+const byItem = salesByItem(extraSales);
+assert.deepEqual(
+  byItem.map((r) => [r.item, r.category, r.count, r.uniqueBuyers, r.netCents]),
+  [
+    ["Gift voucher", "gift_voucher", 2, 2, 15000],
+    ["Intro 3-Pack", "online_offer", 1, 1, 9000],
+    ["Unlimited Monthly", "membership", 1, 1, 8900],
+    ["HBOT", "treatment", 1, 1, 2500],
+  ],
+);
+
+// salesByCustomerDetail summarises what each buyer purchased and marks repeat buyers
+const buyers = salesByCustomerDetail(extraSales, new Set([1]));
+assert.deepEqual(
+  buyers.map((b) => [b.clientName, b.isRepeat, b.count, b.netCents, b.itemsSummary]),
+  [
+    ["Bob Kelly", true, 2, 11500, "HBOT, Intro 3-Pack"],
+    ["Dan Doyle", false, 1, 10000, "Gift voucher"],
+    ["Ann Murphy", true, 1, 8900, "Unlimited Monthly"],
+    ["Walk-in Buyer", false, 1, 5000, "Gift voucher"],
+  ],
+);
+
+// buildSalesDrillHref preserves range, custom bounds, tab, view, and slice filters
+assert.equal(
+  buildSalesDrillHref({
+    range: { key: "30d", fromIso: "2026-12-01", toIso: "2026-12-31" },
+    tab: 2,
+    view: "categories",
+    category: "treatment",
+    item: "Lymphatic drainage",
+  }),
+  "/dashboard/sales?range=30d&view=categories&category=treatment&item=Lymphatic+drainage&tab=2",
+);
+assert.equal(
+  buildSalesDrillHref({
+    range: { key: "custom", fromIso: "2026-12-01", toIso: "2026-12-15" },
+    tab: 0,
+    method: "gocardless_dd",
+  }),
+  "/dashboard/sales?range=custom&from=2026-12-01&to=2026-12-15&method=gocardless_dd",
+);
 
 console.log("salesLedger.test.ts: ok");
