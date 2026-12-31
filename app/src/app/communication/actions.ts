@@ -141,6 +141,47 @@ export async function replyEmailAction(
   return { ok: true, learned };
 }
 
+/** Compose and send a brand-new email directly from the Inbox "+ New" modal. */
+export async function composeEmailAction(input: {
+  to: string;
+  subject: string;
+  body: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireUser();
+  const parsed = z
+    .object({
+      to: z.string().trim().email("Enter a valid email address"),
+      subject: z.string().trim().min(1, "Add a subject line").max(200),
+      body: z.string().trim().min(1, "Write a message first").max(20_000),
+    })
+    .safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid email" };
+  }
+
+  const business = getBusinessProfile().businessName;
+  const html = renderEmailShell({
+    businessName: business,
+    accent: getTheme().accent,
+    bodyHtml: textToParagraphs(parsed.data.body),
+    footer: `Sent by ${business}.`,
+  });
+
+  const res = await sendEmail({
+    to: parsed.data.to,
+    subject: parsed.data.subject,
+    html,
+    text: parsed.data.body,
+  });
+  if (!res.ok) return res;
+
+  if (getEmailProvider() === "gmail") {
+    await syncGmailInbox(currentTenantId(), { days: 1, max: 10 });
+  }
+  revalidatePath("/communication");
+  return { ok: true };
+}
+
 /** Manual "refresh" of the inbox from the Communication page — provider-aware. */
 export async function refreshInboxAction(): Promise<
   { ok: true; synced: number } | { ok: false; error: string }
