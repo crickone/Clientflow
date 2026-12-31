@@ -52,8 +52,8 @@ import { fullTime, initials, listTime } from "./format";
 import {
   extractReceiptAmount,
   filterInboxItems,
-  isFocusItem,
-  isNoiseItem,
+  isOtherItem,
+  isPriorityItem,
   isReceiptItem,
   MACRO_ALL_VIEWS,
   MACRO_CHANNEL_VIEWS,
@@ -61,12 +61,12 @@ import {
   MACRO_LIBRARY_VIEWS,
   MACRO_PRIMARY_VIEWS,
   macroTimeGroup,
-  scoreFocusItem,
-  type FocusMeta,
-  type FocusSortMode,
+  scorePriorityItem,
   type InboxSubFilter,
   type InboxViewDef,
   type MacroTimeGroup,
+  type PriorityMeta,
+  type PrioritySortMode,
 } from "./inboxModel";
 
 /**
@@ -135,8 +135,8 @@ export function UnifiedInbox({
     const open = initialItems.find((i) => i.key === initialOpen);
     return open && open.bucket !== "people" ? open.bucket : "inbox";
   });
-  const [subFilter, setSubFilter] = useState<InboxSubFilter>("signal");
-  const [focusSort, setFocusSort] = useState<FocusSortMode>("date");
+  const [subFilter, setSubFilter] = useState<InboxSubFilter>("people");
+  const [prioritySort, setPrioritySort] = useState<PrioritySortMode>("date");
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -187,8 +187,8 @@ export function UnifiedInbox({
 
   const view = MACRO_ALL_VIEWS.find((v) => v.key === viewKey) ?? MACRO_PRIMARY_VIEWS[0]!;
   const visible = useMemo(
-    () => filterInboxItems(items, { viewKey, subFilter, focusSort, query, now: nowMs }),
-    [items, viewKey, subFilter, focusSort, query, nowMs],
+    () => filterInboxItems(items, { viewKey, subFilter, prioritySort, query, now: nowMs }),
+    [items, viewKey, subFilter, prioritySort, query, nowMs],
   );
   const openItem = items.find((i) => i.key === openKey) ?? null;
 
@@ -207,13 +207,13 @@ export function UnifiedInbox({
 
   const inboxSubCounts = useMemo(() => {
     return {
-      focus: items.filter((i) => isFocusItem(i, nowMs)).length,
+      priority: items.filter((i) => isPriorityItem(i, nowMs)).length,
       receipts: items.filter(isReceiptItem).length,
-      noise: items.filter(isNoiseItem).filter((i) => i.unread).length,
+      other: items.filter(isOtherItem).filter((i) => i.unread).length,
     };
   }, [items, nowMs]);
 
-  const focusMode = viewKey === "inbox" && subFilter === "focus" && !query.trim();
+  const priorityMode = viewKey === "inbox" && subFilter === "priority" && !query.trim();
   const receiptsMode =
     !query.trim() && (viewKey === "receipts" || (viewKey === "inbox" && subFilter === "receipts"));
 
@@ -412,8 +412,8 @@ export function UnifiedInbox({
   }, [cursor]);
 
   const groups = useMemo(() => {
-    if (focusMode && focusSort === "score") {
-      return visible.length ? ([["Priority", visible]] as const) : [];
+    if (priorityMode && prioritySort === "score") {
+      return visible.length ? ([["Highest priority", visible]] as const) : [];
     }
     const by = new Map<MacroTimeGroup, InboxItem[]>();
     for (const i of visible) {
@@ -421,14 +421,14 @@ export function UnifiedInbox({
       by.set(g, [...(by.get(g) ?? []), i]);
     }
     return MACRO_GROUP_ORDER.filter((g) => by.has(g)).map((g) => [g, by.get(g)!] as const);
-  }, [visible, focusMode, focusSort, nowMs]);
+  }, [visible, priorityMode, prioritySort, nowMs]);
 
   const selectedUnread = items.filter((i) => selected.has(i.key) && markable(i)).length;
   const viewUnread = visible.filter(markable);
 
   function setView(key: string) {
     setViewKey(key);
-    setSubFilter("signal");
+    setSubFilter("people");
     setQuery("");
     setSearchOpen(false);
     setSelected(new Set());
@@ -619,23 +619,23 @@ export function UnifiedInbox({
                         <button
                           type="button"
                           role="tab"
-                          aria-selected={subFilter === "focus"}
-                          className={`inbox-subtab${subFilter === "focus" ? " is-active" : ""}`}
-                          onClick={() => setSubFilter("focus")}
+                          aria-selected={subFilter === "priority"}
+                          className={`inbox-subtab${subFilter === "priority" ? " is-active" : ""}`}
+                          onClick={() => setSubFilter("priority")}
                         >
-                          Focus
-                          {inboxSubCounts.focus > 0 && (
-                            <span className="inbox-subtab-n tabular">{inboxSubCounts.focus}</span>
+                          Priority
+                          {inboxSubCounts.priority > 0 && (
+                            <span className="inbox-subtab-n tabular">{inboxSubCounts.priority}</span>
                           )}
                         </button>
                         <button
                           type="button"
                           role="tab"
-                          aria-selected={subFilter === "signal"}
-                          className={`inbox-subtab${subFilter === "signal" ? " is-active" : ""}`}
-                          onClick={() => setSubFilter("signal")}
+                          aria-selected={subFilter === "people"}
+                          className={`inbox-subtab${subFilter === "people" ? " is-active" : ""}`}
+                          onClick={() => setSubFilter("people")}
                         >
-                          Signal
+                          People
                         </button>
                         <button
                           type="button"
@@ -652,13 +652,13 @@ export function UnifiedInbox({
                         <button
                           type="button"
                           role="tab"
-                          aria-selected={subFilter === "noise"}
-                          className={`inbox-subtab${subFilter === "noise" ? " is-active" : ""}`}
-                          onClick={() => setSubFilter("noise")}
+                          aria-selected={subFilter === "other"}
+                          className={`inbox-subtab${subFilter === "other" ? " is-active" : ""}`}
+                          onClick={() => setSubFilter("other")}
                         >
-                          Noise
-                          {inboxSubCounts.noise > 0 && (
-                            <span className="inbox-subtab-n tabular">{inboxSubCounts.noise}</span>
+                          Other
+                          {inboxSubCounts.other > 0 && (
+                            <span className="inbox-subtab-n tabular">{inboxSubCounts.other}</span>
                           )}
                         </button>
                       </div>
@@ -690,15 +690,15 @@ export function UnifiedInbox({
                       </div>
                     ) : (
                       <>
-                        {focusMode && (
+                        {priorityMode && (
                           <button
                             type="button"
-                            className={`inbox-top-text-btn${focusSort === "score" ? " is-active" : ""}`}
-                            onClick={() => setFocusSort((s) => (s === "date" ? "score" : "date"))}
-                            title={focusSort === "score" ? "Sorted by highest priority score" : "Sorted by newest"}
+                            className={`inbox-top-text-btn${prioritySort === "score" ? " is-active" : ""}`}
+                            onClick={() => setPrioritySort((s) => (s === "date" ? "score" : "date"))}
+                            title={prioritySort === "score" ? "Sorted by urgency score" : "Sorted by newest"}
                           >
                             <ArrowUpDown size={13} />
-                            <span>{focusSort === "score" ? "Priority" : "Newest"}</span>
+                            <span>{prioritySort === "score" ? "Score" : "Newest"}</span>
                           </button>
                         )}
                         {viewUnread.length > 0 && (
@@ -769,12 +769,12 @@ export function UnifiedInbox({
                   <div className="wempty-text">
                     {query
                       ? `Nothing matches "${query}".`
-                      : focusMode
-                        ? "Nothing needs your focus right now."
+                      : priorityMode
+                        ? "Nothing needs your attention right now."
                         : receiptsMode
                           ? "No incoming payment receipts found."
-                          : viewKey === "inbox" && subFilter === "noise"
-                            ? "No automated noise here."
+                          : viewKey === "inbox" && subFilter === "other"
+                            ? "No newsletters or automated alerts here."
                             : viewKey === "needs"
                               ? "Nothing waiting on a reply."
                               : viewKey === "unread"
@@ -795,7 +795,7 @@ export function UnifiedInbox({
                         memberLabel={memberLabel}
                         compact={splitView}
                         isSentView={viewKey === "sent"}
-                        focusMeta={focusMode ? scoreFocusItem(i, nowMs) : null}
+                        priorityMeta={priorityMode ? scorePriorityItem(i, nowMs) : null}
                         receiptAmount={receiptsMode ? extractReceiptAmount(i) : null}
                         isReceiptView={receiptsMode}
                         active={i.key === openKey}
@@ -1164,7 +1164,7 @@ function Row({
   memberLabel,
   compact,
   isSentView,
-  focusMeta,
+  priorityMeta,
   receiptAmount,
   isReceiptView,
   active,
@@ -1180,7 +1180,7 @@ function Row({
   memberLabel: string;
   compact: boolean;
   isSentView: boolean;
-  focusMeta: FocusMeta | null;
+  priorityMeta: PriorityMeta | null;
   receiptAmount: string | null;
   isReceiptView: boolean;
   active: boolean;
@@ -1241,29 +1241,29 @@ function Row({
         )}
       </span>
 
-      {/* Col 5: Focus status + 5-bar signal meter, Receipt amount, or subtle inline tags */}
+      {/* Col 5: Priority status + 5-bar urgency meter, Receipt amount, or subtle inline tags */}
       <span className="inbox-row-meta">
-        {focusMeta ? (
+        {priorityMeta ? (
           <>
-            <span className={`inbox-focus-tag inbox-focus-tag--${focusMeta.kind}`}>
+            <span className={`inbox-focus-tag inbox-focus-tag--${priorityMeta.kind}`}>
               <span className="inbox-focus-dot" aria-hidden />
-              {focusMeta.label}
+              {priorityMeta.label}
             </span>
             <span
               className="inbox-focus-score tabular"
-              title={`Priority score ${focusMeta.score} out of 99`}
+              title={`Priority score ${priorityMeta.score} out of 99`}
             >
-              {focusMeta.score}
+              {priorityMeta.score}
             </span>
             <span
               className="inbox-signal-bars"
-              data-tone={focusMeta.tone}
-              aria-label={`Priority ${focusMeta.bars} of 5`}
+              data-tone={priorityMeta.tone}
+              aria-label={`Priority ${priorityMeta.bars} of 5`}
             >
               {[1, 2, 3, 4, 5].map((bar) => (
                 <span
                   key={bar}
-                  className={`inbox-signal-bar${bar <= focusMeta.bars ? " is-on" : ""}`}
+                  className={`inbox-signal-bar${bar <= priorityMeta.bars ? " is-on" : ""}`}
                 />
               ))}
             </span>

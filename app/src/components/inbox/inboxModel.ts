@@ -1,8 +1,8 @@
 import { inUnreadView } from "@/lib/inbox/emailDisplay";
 import type { InboxChannel, InboxItem } from "@/lib/inbox/unified";
 
-export type InboxSubFilter = "focus" | "signal" | "receipts" | "noise";
-export type FocusSortMode = "date" | "score";
+export type InboxSubFilter = "priority" | "people" | "receipts" | "other";
+export type PrioritySortMode = "date" | "score";
 
 export type MacroTimeGroup =
   | "Today"
@@ -60,7 +60,7 @@ export function macroTimeGroup(ms: number, now = Date.now()): MacroTimeGroup {
 }
 
 /**
- * True when an item belongs in the combined real-people Inbox ("Signal"):
+ * True when an item belongs in the combined real-people Inbox ("People"):
  * incoming and two-way conversations across Email, WhatsApp, Messenger,
  * Instagram, and Google reviews. Pure one-way outbound automated reminders and
  * follow-up drips live cleanly in Sent instead of crowding Inbox.
@@ -136,34 +136,34 @@ export function extractReceiptAmount(i: InboxItem): string | null {
 }
 
 /**
- * Automated noise: newsletters, promos, and system notifications that are not
- * financial receipts.
+ * Other automated mail: newsletters, promos, and system notifications that are
+ * not financial receipts.
  */
-export function isNoiseItem(i: InboxItem): boolean {
+export function isOtherItem(i: InboxItem): boolean {
   if (isReceiptItem(i)) return false;
   return i.bucket === "notifications" || i.bucket === "promotions";
 }
 
-export type FocusKind = "urgent" | "reply" | "review" | "followup" | "contact";
-export type FocusTone = "high" | "mid" | "low";
+export type PriorityKind = "urgent" | "reply" | "review" | "followup" | "contact";
+export type PriorityTone = "high" | "mid" | "low";
 
-export interface FocusMeta {
-  kind: FocusKind;
+export interface PriorityMeta {
+  kind: PriorityKind;
   label: string;
   score: number;
-  /** 1..5 lit bars for Macro's 5-bar signal meter. */
+  /** 1..5 lit bars for the priority meter. */
   bars: 1 | 2 | 3 | 4 | 5;
-  tone: FocusTone;
+  tone: PriorityTone;
 }
 
 const FOLLOWUP_WINDOW_MS = 14 * DAY_MS;
 
 /**
- * True when a real-people thread belongs in the actionable Focus queue:
- * waiting on your reply, unread, failed send, urgent AI priority, or a recent
- * active lead/client thread awaiting follow-up.
+ * True when a real-people thread belongs in the Priority queue: waiting on your
+ * reply, unread, failed send, urgent AI priority, or a recent active
+ * lead/client thread awaiting follow-up.
  */
-export function isFocusItem(i: InboxItem, now = Date.now()): boolean {
+export function isPriorityItem(i: InboxItem, now = Date.now()): boolean {
   if (!isInboxItem(i)) return false;
   if (i.failed || i.conv?.aiPriority === "high") return true;
   if (i.needsReply || i.unread) return true;
@@ -176,11 +176,11 @@ export function isFocusItem(i: InboxItem, now = Date.now()): boolean {
 const HIGH_INTENT_CATEGORIES = new Set(["new_lead", "booking", "cancellation", "complaint"]);
 
 /**
- * Compute Macro-style Focus status pill, numeric priority score (15..99), and
- * 5-bar signal meter deterministically from live Adonis signals.
+ * Compute status pill, numeric priority score (15..99), and 5-bar urgency meter
+ * deterministically from live Adonis signals.
  */
-export function scoreFocusItem(i: InboxItem, now = Date.now()): FocusMeta {
-  let kind: FocusKind;
+export function scorePriorityItem(i: InboxItem, now = Date.now()): PriorityMeta {
+  let kind: PriorityKind;
   let label: string;
 
   if (i.failed || i.conv?.aiPriority === "high") {
@@ -229,7 +229,7 @@ export function scoreFocusItem(i: InboxItem, now = Date.now()): FocusMeta {
   const clamped = Math.max(15, Math.min(99, Math.round(score)));
   const bars: 1 | 2 | 3 | 4 | 5 =
     clamped >= 80 ? 5 : clamped >= 65 ? 4 : clamped >= 48 ? 3 : clamped >= 32 ? 2 : 1;
-  const tone: FocusTone = clamped >= 65 ? "high" : clamped >= 42 ? "mid" : "low";
+  const tone: PriorityTone = clamped >= 65 ? "high" : clamped >= 42 ? "mid" : "low";
 
   return { kind, label, score: clamped, bars, tone };
 }
@@ -296,7 +296,7 @@ export function filterInboxItems(
   opts: {
     viewKey: string;
     subFilter?: InboxSubFilter;
-    focusSort?: FocusSortMode;
+    prioritySort?: PrioritySortMode;
     query?: string;
     now?: number;
   },
@@ -307,12 +307,12 @@ export function filterInboxItems(
     return items.filter((i) => matchesSearch(i, q));
   }
   if (opts.viewKey === "inbox") {
-    const sub = opts.subFilter ?? "signal";
-    if (sub === "focus") {
-      const list = items.filter((i) => isFocusItem(i, now));
-      if (opts.focusSort === "score") {
+    const sub = opts.subFilter ?? "people";
+    if (sub === "priority") {
+      const list = items.filter((i) => isPriorityItem(i, now));
+      if (opts.prioritySort === "score") {
         return [...list].sort(
-          (a, b) => scoreFocusItem(b, now).score - scoreFocusItem(a, now).score || b.at - a.at,
+          (a, b) => scorePriorityItem(b, now).score - scorePriorityItem(a, now).score || b.at - a.at,
         );
       }
       return list;
@@ -320,8 +320,8 @@ export function filterInboxItems(
     if (sub === "receipts") {
       return items.filter(isReceiptItem);
     }
-    if (sub === "noise") {
-      return items.filter(isNoiseItem);
+    if (sub === "other") {
+      return items.filter(isOtherItem);
     }
     return items.filter(isInboxItem);
   }

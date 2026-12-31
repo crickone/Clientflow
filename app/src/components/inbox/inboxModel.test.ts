@@ -5,13 +5,13 @@ import type { InboxItem } from "@/lib/inbox/unified";
 import {
   extractReceiptAmount,
   filterInboxItems,
-  isFocusItem,
   isInboxItem,
-  isNoiseItem,
+  isOtherItem,
+  isPriorityItem,
   isReceiptItem,
   isSentItem,
   macroTimeGroup,
-  scoreFocusItem,
+  scorePriorityItem,
 } from "./inboxModel";
 
 const NOW = Date.UTC(2026, 11, 31, 17, 0); // 31 Dec 2026 17:00 UTC/Dublin
@@ -50,7 +50,7 @@ describe("macroTimeGroup", () => {
   });
 });
 
-describe("Focus, Signal, Receipts, and Noise classification", () => {
+describe("Priority, People, Receipts, and Other classification", () => {
   const urgentLead = makeItem({
     key: "conv:lead-1",
     type: "conversation",
@@ -142,7 +142,7 @@ describe("Focus, Signal, Receipts, and Noise classification", () => {
     messageCount: 0,
   });
 
-  it("identifies incoming payment receipts and keeps them out of Noise", () => {
+  it("identifies incoming payment receipts and keeps them out of Other", () => {
     assert.equal(isReceiptItem(stripeReceipt), true);
     assert.equal(isReceiptItem(gocardlessPayout), true);
     assert.equal(isReceiptItem(promoBlast), false);
@@ -151,23 +151,23 @@ describe("Focus, Signal, Receipts, and Noise classification", () => {
     assert.equal(extractReceiptAmount(stripeReceipt), "€120.00");
     assert.equal(extractReceiptAmount(gocardlessPayout), "€1,450.00");
 
-    assert.equal(isNoiseItem(stripeReceipt), false);
-    assert.equal(isNoiseItem(gocardlessPayout), false);
-    assert.equal(isNoiseItem(promoBlast), true);
-    assert.equal(isNoiseItem(githubAlert), true);
+    assert.equal(isOtherItem(stripeReceipt), false);
+    assert.equal(isOtherItem(gocardlessPayout), false);
+    assert.equal(isOtherItem(promoBlast), true);
+    assert.equal(isOtherItem(githubAlert), true);
   });
 
-  it("scores Focus items accurately with status labels and 5-bar tiers", () => {
-    assert.equal(isFocusItem(urgentLead, NOW), true);
-    assert.equal(isFocusItem(inboundClientEmail, NOW), true);
-    assert.equal(isFocusItem(recentFollowUp, NOW), true);
-    assert.equal(isFocusItem(promoBlast, NOW), false);
-    assert.equal(isFocusItem(dripOutboundEmail, NOW), false);
-    assert.equal(isFocusItem(oneWayWhatsAppReminder, NOW), false);
+  it("scores Priority items accurately with status labels and 5-bar tiers", () => {
+    assert.equal(isPriorityItem(urgentLead, NOW), true);
+    assert.equal(isPriorityItem(inboundClientEmail, NOW), true);
+    assert.equal(isPriorityItem(recentFollowUp, NOW), true);
+    assert.equal(isPriorityItem(promoBlast, NOW), false);
+    assert.equal(isPriorityItem(dripOutboundEmail, NOW), false);
+    assert.equal(isPriorityItem(oneWayWhatsAppReminder, NOW), false);
 
-    const urgentScore = scoreFocusItem(urgentLead, NOW);
-    const clientScore = scoreFocusItem(inboundClientEmail, NOW);
-    const followScore = scoreFocusItem(recentFollowUp, NOW);
+    const urgentScore = scorePriorityItem(urgentLead, NOW);
+    const clientScore = scorePriorityItem(inboundClientEmail, NOW);
+    const followScore = scorePriorityItem(recentFollowUp, NOW);
 
     assert.equal(urgentScore.kind, "urgent");
     assert.equal(urgentScore.label, "Urgent");
@@ -183,7 +183,7 @@ describe("Focus, Signal, Receipts, and Noise classification", () => {
     assert.equal(followScore.label, "Follow up");
   });
 
-  it("filters Focus, Signal, Receipts, Noise, and Sent cleanly", () => {
+  it("filters Priority, People, Receipts, Other, and Sent cleanly", () => {
     const all = [
       recentFollowUp,
       inboundClientEmail,
@@ -197,11 +197,11 @@ describe("Focus, Signal, Receipts, and Noise classification", () => {
     ];
 
     assert.deepEqual(
-      filterInboxItems(all, { viewKey: "inbox", subFilter: "focus", focusSort: "score", now: NOW }).map((i) => i.key),
+      filterInboxItems(all, { viewKey: "inbox", subFilter: "priority", prioritySort: "score", now: NOW }).map((i) => i.key),
       ["conv:lead-1", "email:in", "email:followup"],
     );
     assert.deepEqual(
-      filterInboxItems(all, { viewKey: "inbox", subFilter: "signal", now: NOW }).map((i) => i.key),
+      filterInboxItems(all, { viewKey: "inbox", subFilter: "people", now: NOW }).map((i) => i.key),
       ["email:followup", "email:in", "conv:lead-1"],
     );
     assert.deepEqual(
@@ -209,7 +209,7 @@ describe("Focus, Signal, Receipts, and Noise classification", () => {
       ["email:stripe", "email:gc"],
     );
     assert.deepEqual(
-      filterInboxItems(all, { viewKey: "inbox", subFilter: "noise", now: NOW }).map((i) => i.key),
+      filterInboxItems(all, { viewKey: "inbox", subFilter: "other", now: NOW }).map((i) => i.key),
       ["email:promo", "email:gh"],
     );
     assert.equal(isInboxItem(oneWayWhatsAppReminder), false);
