@@ -12,6 +12,7 @@ import { dispatchDueScheduledPosts, failStuckPosts } from "@/lib/social/schedule
 import { dispatchDueAutomationQueue } from "@/lib/automations/nurture";
 import { publishDueScheduledPosts } from "@/lib/cms/blog";
 import { syncGoogleReviewsIfStale } from "@/lib/google/business";
+import { syncEmailInboxIfStale } from "@/lib/email/autoSync";
 import { syncInBodyIfStale } from "@/lib/inbody/scans";
 import { sweepLegacyUploads } from "@/lib/video/uploadSweep";
 import { listTenants } from "@/lib/tenants";
@@ -109,6 +110,9 @@ async function runTenant(tenantId: number, baseUrl: string, summary: DispatchSum
     // New Google reviews, at most every half hour per tenant (a no-op for a
     // tenant without a Google listing).
     await syncGoogleReviewsIfStale(tenantId, 15_000).catch(() => undefined);
+    // Inbound emails (Gmail or IMAP), at most every 3 minutes per tenant (a
+    // fast no-op when neither is connected).
+    await syncEmailInboxIfStale(tenantId, { timeoutMs: 20_000, days: 7, max: 25 }).catch(() => undefined);
     // InBody scans the webhook missed, and results still waiting, at most
     // hourly (a no-op for a tenant without an InBody connection).
     await syncInBodyIfStale(tenantId).catch((err) => console.error(`[dispatch] tenant ${tenantId} inbody sync failed:`, err));

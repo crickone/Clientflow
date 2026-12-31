@@ -82,10 +82,13 @@ export function isSentItem(i: InboxItem): boolean {
 }
 
 const RECEIPT_SUBJECT_RE =
-  /\b(payment receipt|tax invoice|vat invoice|your receipt|receipt from|receipt for|payment received|payment confirmation|payment succeeded|payment failed|invoice\s*#?\s*\d*|credit note|billing statement|order confirmation|purchase confirmation|payout|direct debit|transaction receipt|your bill is ready|new bill|statement ready|remittance|refund processed|refund confirmation|charge succeeded)\b/i;
+  /\b(payment receipt|tax invoice|vat invoice|your receipt|receipt from|receipt for|payment received|payment confirmation|payment succeeded|your invoice|invoices?\b|invoice\s*#?\s*\d+|credit note|billing statement|order confirmation|purchase confirmation|payout|direct debit (?:payment|receipt|confirmation|collected)|transaction receipt|your bill is ready|new bill|statement ready|remittance|refund processed|refund confirmation|charge succeeded)\b/i;
 
 const RECEIPT_SNIPPET_RE =
-  /\b(receipt for your payment|amount paid|total paid|payment received|payment of\s*[€$£]|invoice\s*#\s*[a-z0-9-]+|vat invoice|billing statement|direct debit payment|has been charged|payout of\s*[€$£]|thank you for your payment|payment confirmation)\b/i;
+  /\b(receipt for your payment|amount paid|total paid|payment received|payment of\s*[€$£]|invoice\s*#\s*[a-z0-9-]+|vat invoice|billing statement|direct debit payment|has been charged|payout of\s*[€$£]|thank you for your payment|payment confirmation|e-?invoice|latest invoices)\b/i;
+
+const NOT_RECEIPT_RE =
+  /\b(payment failed|failed payment|payment (?:was )?declined|card (?:was )?declined|payment unsuccessful|unable to (?:process|charge|collect)|could not (?:be )?charged|charge failed|direct debit (?:failed|cancelled|rejected|bounced)|set up direct debit|mandate cancelled|payment overdue|past due|action required|update your payment|update payment method|expiring card|card expiring|subscription cancelled|membership cancelled|failed to renew|renewal failed|payment retry|retry payment|has failed)\b/i;
 
 const RECEIPT_LOCAL_RE =
   /^(?:receipts?|invoices?|billing|payments?|payouts?|remittance|accounts?payable|finance|orders?)(?:[-_.+].*)?$/i;
@@ -100,10 +103,9 @@ const PROMO_GUARD_RE =
   /\b(flash sale|%\s*off|black friday|unsubscribe from offers|promo code|discount code|free shipping|shop now)\b/i;
 
 /**
- * True when an incoming email is a payment receipt, invoice, payout, bill, or
- * order confirmation. Works across Stripe, GoCardless, PayPal, SumUp, utilities,
- * software bills, and supplier invoices regardless of whether it landed in
- * Notifications or People.
+ * True when an incoming email is an actual payment receipt, invoice, payout,
+ * bill, or order confirmation. Explicitly excludes failed/declined payment
+ * alerts, direct debit setup prompts, and promos.
  */
 export function isReceiptItem(i: InboxItem): boolean {
   if (i.channel !== "email") return false;
@@ -111,6 +113,7 @@ export function isReceiptItem(i: InboxItem): boolean {
   const subject = i.subject ?? "";
   const snippet = i.snippet ?? "";
   const combined = `${subject} ${snippet}`;
+  if (NOT_RECEIPT_RE.test(combined)) return false;
   if (i.bucket === "promotions" && PROMO_GUARD_RE.test(combined)) return false;
 
   if (RECEIPT_SUBJECT_RE.test(subject)) return true;

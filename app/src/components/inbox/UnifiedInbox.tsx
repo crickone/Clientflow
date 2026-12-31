@@ -130,6 +130,20 @@ export function UnifiedInbox({
   const [items, setItems] = useState(initialItems);
   useEffect(() => setItems(initialItems), [initialItems]);
 
+  // Quietly refresh Inbox every 90s while the tab is visible and the user is
+  // not typing, so emails synced in the background appear without manual clicks.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      const active = document.activeElement;
+      if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || (active as HTMLElement).isContentEditable)) {
+        return;
+      }
+      router.refresh();
+    }, 90_000);
+    return () => window.clearInterval(id);
+  }, [router]);
+
   const [viewKey, setViewKey] = useState(() => {
     if (initialView && MACRO_ALL_VIEWS.some((v) => v.key === initialView)) return initialView;
     const open = initialItems.find((i) => i.key === initialOpen);

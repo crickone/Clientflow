@@ -7,6 +7,7 @@ import { getImapConnection } from "@/lib/imapEmail";
 import { listInboxItems } from "@/lib/inbox/unified";
 import { conversationOwner } from "@/lib/messaging/conversationOwner";
 import { isGoogleProfileConnected, syncGoogleReviewsIfStale } from "@/lib/google/business";
+import { INBOX_OPEN_SYNC_GAP_MS, syncEmailInboxIfStale } from "@/lib/email/autoSync";
 import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
 
@@ -31,8 +32,11 @@ export default async function CommunicationPage(
   // With Gmail or IMAP connected the inbox is two-way; otherwise email is the
   // log of what was sent from client profiles.
   const emailConn = getGmailConnection(tenantId) ?? getImapConnection(tenantId);
-  // Fresh Google reviews first, but never hold the page up for long (4s cap).
-  await syncGoogleReviewsIfStale(tenantId);
+  // Fresh Google reviews & email inbox (capped so the page never blocks long).
+  await Promise.all([
+    syncGoogleReviewsIfStale(tenantId),
+    emailConn ? syncEmailInboxIfStale(tenantId, { minGapMs: INBOX_OPEN_SYNC_GAP_MS, timeoutMs: 3500, days: 7, max: 25 }) : Promise.resolve(),
+  ]);
   const items = listInboxItems(emailConn ? "two-way" : "sent-log", tenantId);
   // ?c=<kind>-<id> is the older link to a conversation (a lead's "Open chat").
   // A lead linked to a client opens the client's conversation (it owns the chat).

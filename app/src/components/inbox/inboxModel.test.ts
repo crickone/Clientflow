@@ -142,9 +142,49 @@ describe("Priority, People, Receipts, and Other classification", () => {
     messageCount: 0,
   });
 
-  it("identifies incoming payment receipts and keeps them out of Other", () => {
+  const failedPaymentAlert = makeItem({
+    key: "email:failed-pay",
+    name: "LegitFit",
+    address: "noreply@legitfit.com",
+    subject: "Payment Failed for Juliana Anyoko ❌",
+    snippet: "A recent payment from one of your clients has failed.",
+    bucket: "notifications",
+  });
+
+  const legitfitReceipt = makeItem({
+    key: "email:legitfit-rcpt",
+    name: "LegitFit",
+    address: "receipts@legitfit.com",
+    subject: "Your receipt from LegitFit #2164-1958",
+    snippet: "Your receipt from LegitFit #2164-1958",
+    bucket: "notifications",
+  });
+
+  const supplierInvoice = makeItem({
+    key: "email:oneposting",
+    name: "Oneposting",
+    address: "noreply@oneposting.com",
+    subject: "BALLYGOWAN WATER COOLER DIV Invoice(s) for DJ O DWYER INSPIRE",
+    snippet: "e-invoice Ballygowan Water Cooler Div Your Invoice is now available Online!",
+    bucket: "notifications",
+  });
+
+  const ddSetup = makeItem({
+    key: "email:dd-setup",
+    name: "Inspire Health & Fitness",
+    address: "billing@gocardless.com",
+    subject: "Inspire Health & Fitness: set up Direct Debit for automatic membership renewals",
+    snippet: "Set up Direct Debit for your membership",
+    bucket: "notifications",
+  });
+
+  it("identifies incoming payment receipts and keeps failed payments and promos out", () => {
     assert.equal(isReceiptItem(stripeReceipt), true);
     assert.equal(isReceiptItem(gocardlessPayout), true);
+    assert.equal(isReceiptItem(legitfitReceipt), true);
+    assert.equal(isReceiptItem(supplierInvoice), true);
+    assert.equal(isReceiptItem(failedPaymentAlert), false);
+    assert.equal(isReceiptItem(ddSetup), false);
     assert.equal(isReceiptItem(promoBlast), false);
     assert.equal(isReceiptItem(githubAlert), false);
     assert.equal(isReceiptItem(dripOutboundEmail), false);
@@ -153,6 +193,7 @@ describe("Priority, People, Receipts, and Other classification", () => {
 
     assert.equal(isOtherItem(stripeReceipt), false);
     assert.equal(isOtherItem(gocardlessPayout), false);
+    assert.equal(isOtherItem(failedPaymentAlert), true);
     assert.equal(isOtherItem(promoBlast), true);
     assert.equal(isOtherItem(githubAlert), true);
   });
