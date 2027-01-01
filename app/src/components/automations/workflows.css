@@ -262,21 +262,21 @@
 }
 
 .wf-folder-rail {
-  width: 232px;
+  width: 238px;
   flex-shrink: 0;
   border-right: 1px solid color-mix(in srgb, var(--hairline) 80%, transparent);
   background: var(--bg);
-  padding: 14px 10px 24px;
+  padding: 16px 12px 24px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .wf-folder-section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 8px 6px;
+  padding: 16px 10px 6px;
   font: 600 11.5px/1 var(--font-body), sans-serif;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -287,14 +287,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 33px;
-  padding: 0 9px;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 11px;
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
-  font: 500 13.5px/1.2 var(--font-body), sans-serif;
+  font: 500 14px/1.2 var(--font-body), sans-serif;
   cursor: pointer;
   text-align: left;
   width: 100%;
