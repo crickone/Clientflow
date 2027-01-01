@@ -1,11 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import type { LeadWithSla } from "@/lib/leads";
 import { Card } from "@/components/ui/Card";
-import { Reveal, RevealGroup } from "@/components/motion/Reveal";
 import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
 import { StageChip } from "@/components/pipeline/StageChip";
@@ -13,6 +12,8 @@ import type { StageRecord } from "@/lib/pipeline/roles";
 import { useVocab } from "@/components/providers/VocabProvider";
 import { formatDate, initialsOf } from "@/lib/utils";
 import { LeadScoreBadge } from "./LeadScoreBadge";
+
+const LIST_PAGE_SIZE = 60;
 
 type Filter = number | "all";
 
@@ -25,6 +26,11 @@ export function LeadList({ leads, stages }: Props) {
   const vocab = useVocab();
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
+  const [limit, setLimit] = useState(LIST_PAGE_SIZE);
+
+  useEffect(() => {
+    setLimit(LIST_PAGE_SIZE);
+  }, [filter, q, leads]);
 
   // Stage counts computed client-side from the full leads array.
   const counts = useMemo(() => {
@@ -174,22 +180,22 @@ export function LeadList({ leads, stages }: Props) {
           {q ? `No leads match "${q}".` : "No leads in this view."}
         </div>
       ) : (
-        <RevealGroup
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))",
-            gap: 16,
-          }}
-        >
-          {visible.map((l) => {
-            const name =
-              [l.firstName, l.lastName].filter(Boolean).join(" ") || "Anonymous";
-            const initials =
-              initialsOf(l.firstName ?? "?", l.lastName ?? "") || "??";
-            return (
-              <Reveal key={l.id}>
-              <Link href={`/leads/${l.id}`}>
-                <Card interactive>
+        <>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))",
+              gap: 16,
+            }}
+          >
+            {visible.slice(0, limit).map((l) => {
+              const name =
+                [l.firstName, l.lastName].filter(Boolean).join(" ") || "Anonymous";
+              const initials =
+                initialsOf(l.firstName ?? "?", l.lastName ?? "") || "??";
+              return (
+                <Link key={l.id} href={`/leads/${l.id}`}>
+                  <Card interactive>
                   <div
                     style={{
                       display: "flex",
@@ -283,10 +289,21 @@ export function LeadList({ leads, stages }: Props) {
                   </div>
                 </Card>
               </Link>
-              </Reveal>
-            );
-          })}
-        </RevealGroup>
+              );
+            })}
+          </div>
+          {visible.length > limit && (
+            <div style={{ display: "flex", justifyContent: "center", marginTop: 20 }}>
+              <button
+                type="button"
+                className="btn btn--outline btn--sm"
+                onClick={() => setLimit((n) => n + LIST_PAGE_SIZE)}
+              >
+                Show {Math.min(LIST_PAGE_SIZE, visible.length - limit)} more ({(visible.length - limit).toLocaleString()} left)
+              </button>
+            </div>
+          )}
+        </>
       )}
     </>
   );

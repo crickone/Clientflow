@@ -1,8 +1,8 @@
 "use client";
 
+import { memo } from "react";
 import { Sparkles, MessageCircle, PhoneCall } from "lucide-react";
 import type { LeadWithSla } from "@/lib/leads";
-import { Tooltip } from "@/components/ui/Tooltip";
 import { slaTone } from "@/lib/pipeline/boardMetrics";
 import { waitingMs as waitingFor } from "@/lib/firstContact/model";
 import { initialsOf } from "@/lib/utils";
@@ -39,7 +39,7 @@ function formatSource(raw: string | null | undefined): string {
  *  - Line 3: Subtle tags (Hot reason, Therapy, Campaign, Source)
  *  - Footer: Next step on left, quick actions + initials on right
  */
-export function LeadCard({ lead, now, onDraft, onWhatsApp, onCall }: LeadCardProps) {
+export const LeadCard = memo(function LeadCard({ lead, now, onDraft, onWhatsApp, onCall }: LeadCardProps) {
   const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ") || "Anonymous";
   const initials = initialsOf(lead.firstName ?? "?", lead.lastName ?? "") || "??";
   const role = lead.stage?.role ?? null;
@@ -134,50 +134,47 @@ export function LeadCard({ lead, now, onDraft, onWhatsApp, onCall }: LeadCardPro
         <span className="leads-card-end">
           <span className="leads-card-actions">
             {onCall && (
-              <Tooltip label="Log or schedule a call">
-                <button
-                  type="button"
-                  aria-label="Log or schedule a call"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onCall(lead.id);
-                  }}
-                  className="leads-card-act"
-                >
-                  <PhoneCall size={13} />
-                </button>
-              </Tooltip>
-            )}
-            <Tooltip label="AI draft">
               <button
                 type="button"
-                aria-label="AI draft"
+                aria-label="Log or schedule a call"
+                title="Log or schedule a call"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onDraft(lead.id);
+                  onCall(lead.id);
                 }}
                 className="leads-card-act"
               >
-                <Sparkles size={13} />
+                <PhoneCall size={13} />
               </button>
-            </Tooltip>
+            )}
+            <button
+              type="button"
+              aria-label="AI draft"
+              title="AI draft"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDraft(lead.id);
+              }}
+              className="leads-card-act"
+            >
+              <Sparkles size={13} />
+            </button>
             {lead.phone && (
-              <Tooltip label="WhatsApp">
-                <button
-                  type="button"
-                  aria-label="WhatsApp"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onWhatsApp(lead.id);
-                  }}
-                  className="leads-card-act"
-                >
-                  <MessageCircle size={13} />
-                </button>
-              </Tooltip>
+              <button
+                type="button"
+                aria-label="WhatsApp"
+                title="WhatsApp"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onWhatsApp(lead.id);
+                }}
+                className="leads-card-act"
+              >
+                <MessageCircle size={13} />
+              </button>
             )}
           </span>
           <span className="leads-card-avatar" aria-hidden>
@@ -187,4 +184,4 @@ export function LeadCard({ lead, now, onDraft, onWhatsApp, onCall }: LeadCardPro
       </div>
     </div>
   );
-}
+});

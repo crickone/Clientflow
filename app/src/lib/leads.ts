@@ -1088,10 +1088,43 @@ export type LeadWithSla = Lead & {
 export function listLeadsForBoard(pipelineId?: number): LeadWithSla[] {
   const firstContact = firstContactTimes(pipelineId != null ? { pipelineId } : undefined);
   const since = leadFiguresSince();
+  // Explicit column projection skips multi-KB raw_payload / arrival JSON blobs at the SQLite layer
+  // so the board never pulls thousands of overflow pages off disk.
   const rows = db
     .select({
-      lead: leads,
-      sId: pipelineStages.id, sName: pipelineStages.name, sColour: pipelineStages.colour, sPos: pipelineStages.position, sRole: pipelineStages.role,
+      id: leads.id,
+      source: leads.source,
+      sourceLeadId: leads.sourceLeadId,
+      campaign: leads.campaign,
+      firstName: leads.firstName,
+      lastName: leads.lastName,
+      email: leads.email,
+      phone: leads.phone,
+      therapyInterest: leads.therapyInterest,
+      notes: leads.notes,
+      status: leads.status,
+      pipelineId: leads.pipelineId,
+      pipelineStage: leads.pipelineStage,
+      stageId: leads.stageId,
+      doNotCall: leads.doNotCall,
+      doNotContact: leads.doNotContact,
+      inboxOnly: leads.inboxOnly,
+      importQuiet: leads.importQuiet,
+      clientId: leads.clientId,
+      assignedUserId: leads.assignedUserId,
+      leadScore: leads.leadScore,
+      leadNextStep: leads.leadNextStep,
+      leadScoredAt: leads.leadScoredAt,
+      hotReason: leads.hotReason,
+      marketingConsentAt: leads.marketingConsentAt,
+      marketingConsentSource: leads.marketingConsentSource,
+      createdAt: leads.createdAt,
+      updatedAt: leads.updatedAt,
+      sId: pipelineStages.id,
+      sName: pipelineStages.name,
+      sColour: pipelineStages.colour,
+      sPos: pipelineStages.position,
+      sRole: pipelineStages.role,
     })
     .from(leads)
     .leftJoin(pipelineStages, eq(pipelineStages.id, leads.stageId))
@@ -1100,13 +1133,47 @@ export function listLeadsForBoard(pipelineId?: number): LeadWithSla[] {
     .all();
 
   return rows.map((r) => ({
-    ...r.lead,
-    // Raw webhook JSON and arrival payloads are only read on /leads/[id];
-    // omitting them here keeps the /leads board RSC payload lean.
+    id: r.id,
+    source: r.source,
+    sourceLeadId: r.sourceLeadId,
+    campaign: r.campaign,
+    firstName: r.firstName,
+    lastName: r.lastName,
+    email: r.email,
+    phone: r.phone,
+    therapyInterest: r.therapyInterest,
+    notes: r.notes,
     rawPayload: null,
     arrival: null,
-    firstContactAt: firstContact.get(r.lead.id) ?? null,
-    ...(isBeforeFigures(r.lead.createdAt.getTime(), since) ? { beforeFigures: true } : {}),
-    stage: r.sId != null ? { id: r.sId, name: r.sName!, colour: r.sColour!, position: r.sPos!, role: (r.sRole as StageRole | null) } : null,
+    status: r.status,
+    pipelineId: r.pipelineId,
+    pipelineStage: r.pipelineStage,
+    stageId: r.stageId,
+    doNotCall: r.doNotCall,
+    doNotContact: r.doNotContact,
+    inboxOnly: r.inboxOnly,
+    importQuiet: r.importQuiet,
+    clientId: r.clientId,
+    assignedUserId: r.assignedUserId,
+    leadScore: r.leadScore,
+    leadNextStep: r.leadNextStep,
+    leadScoredAt: r.leadScoredAt,
+    hotReason: r.hotReason,
+    marketingConsentAt: r.marketingConsentAt,
+    marketingConsentSource: r.marketingConsentSource,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+    firstContactAt: firstContact.get(r.id) ?? null,
+    ...(isBeforeFigures(r.createdAt.getTime(), since) ? { beforeFigures: true } : {}),
+    stage:
+      r.sId != null
+        ? {
+            id: r.sId,
+            name: r.sName!,
+            colour: r.sColour!,
+            position: r.sPos!,
+            role: r.sRole as StageRole | null,
+          }
+        : null,
   }));
 }

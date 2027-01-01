@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { LayoutGroup, motion } from "motion/react";
 import {
   DndContext,
   DragOverlay,
@@ -57,6 +56,10 @@ import { PipelineStagesManager } from "@/components/settings/PipelineStagesManag
 import { NewPipelineButton, PipelineSettings } from "./PipelineControls";
 
 const WON_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const INITIAL_COL_LIMIT = 40;
+const COL_LOAD_STEP = 60;
+const REFRESH_INTERVAL_MS = 120_000;
+const FOCUS_REFRESH_COOLDOWN_MS = 60_000;
 
 /** Distinct, non-null, sorted values — for populating a filter dropdown's options. */
 function distinctValues(values: (string | null)[]): string[] {
@@ -111,13 +114,20 @@ export function PipelineBoard({
   const [range, setRange] = useState<LeadRange>(ALL_TIME);
   const [now, setNow] = useState(() => Date.now());
   const [railOpen, setRailOpen] = useState<Record<string, boolean>>({});
+  const [colLimits, setColLimits] = useState<Record<number, number>>({});
   const [activeId, setActiveId] = useState<number | null>(null);
   const [manageOpen, setManageOpen] = useState(false);
   const [callLead, setCallLead] = useState<{ id: number; name: string } | null>(null);
   const [, startTransition] = useTransition();
   const draggingRef = useRef(false);
+  const lastRefreshRef = useRef<number>(Date.now());
+  const leadsRef = useRef<LeadWithSla[]>(propLeads);
   const pendingIds = useRef<Set<number>>(new Set());
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    leadsRef.current = leads;
+  }, [leads]);
 
   // Server is the source of truth; adopt refreshed props — but never mid-drag,
   // and preserve the optimistic stage of any move still awaiting the server, so
@@ -179,21 +189,35 @@ export function PipelineBoard({
     }
   }
 
-  // Live-ish clock + auto-move visibility: re-tick `now` and pull fresh server
-  // data every 30s only while the tab is visible and not mid-drag, plus on focus.
+  // Keep waiting badges fresh every 60s locally without forcing a full RSC round-trip,
+  // and refresh server data gently every 2m (or on focus if > 60s stale).
   useEffect(() => {
-    const tick = () => {
+    const clockIv = setInterval(() => {
+      if (document.visibilityState === "visible" && !draggingRef.current) {
+        setNow(Date.now());
+      }
+    }, 60_000);
+    const maybeRefresh = () => {
       if (document.visibilityState !== "visible" || draggingRef.current) return;
-      setNow(Date.now());
+      const t = Date.now();
+      if (t - lastRefreshRef.current < FOCUS_REFRESH_COOLDOWN_MS) return;
+      lastRefreshRef.current = t;
+      setNow(t);
       router.refresh();
     };
-    const iv = setInterval(tick, 30_000);
-    window.addEventListener("focus", tick);
+    const refreshIv = setInterval(maybeRefresh, REFRESH_INTERVAL_MS);
+    window.addEventListener("focus", maybeRefresh);
     return () => {
-      clearInterval(iv);
-      window.removeEventListener("focus", tick);
+      clearInterval(clockIv);
+      clearInterval(refreshIv);
+      window.removeEventListener("focus", maybeRefresh);
     };
   }, [router]);
+
+  // Reset per-column progressive page limits when filters or search change
+  useEffect(() => {
+    setColLimits({});
+  }, [q, campaignFilter, therapyFilter, sourceFilter, range, sort, activePipelineId]);
 
   useEffect(() => {
     if (searchOpen) searchInputRef.current?.focus();
@@ -290,13 +314,10 @@ export function PipelineBoard({
   const openLead = useCallback((id: number) => router.push(`/leads/${id}`), [router]);
   const draftLead = useCallback((id: number) => router.push(`/leads/${id}?draft=1`), [router]);
   const whatsappLead = useCallback((id: number) => router.push(`/leads/${id}?reply=whatsapp`), [router]);
-  const callLeadOpen = useCallback(
-    (id: number) => {
-      const l = leads.find((x) => x.id === id);
-      if (l) setCallLead({ id, name: [l.firstName, l.lastName].filter(Boolean).join(" ") || "This lead" });
-    },
-    [leads],
-  );
+  const callLeadOpen = useCallback((id: number) => {
+    const l = leadsRef.current.find((x) => x.id === id);
+    if (l) setCallLead({ id, name: [l.firstName, l.lastName].filter(Boolean).join(" ") || "This lead" });
+  }, []);
 
   const move = useCallback(
     (id: number, to: StageRecord, from: StageRecord) => {
@@ -562,68 +583,99 @@ export function PipelineBoard({
           collisionDetection={dropUnderPointer}
           autoScroll={BOARD_AUTO_SCROLL}
         >
-          <LayoutGroup>
-            <div
-              className="leads-board"
-              style={{
-                // Snapping fights the auto-scroll mid-drag and makes the board jump.
-                scrollSnapType: activeLead ? "none" : "x proximity",
-              }}
-            >
-              {funnelStages.map((stage) => {
-                const cards = byStage.visible.get(stage.id) ?? [];
-                return (
-                  <StageColumn
-                    key={stage.id}
-                    stageId={stage.id}
-                    stage={stage}
-                    count={cards.length}
-                    total={byStage.totals.get(stage.id)}
-                    addHref="/leads/new"
-                  >
-                    {cards.map((lead) => (
-                      <DraggableCard
-                        key={lead.id}
-                        lead={lead}
-                        now={now}
-                        onOpen={openLead}
-                        onDraft={draftLead}
-                        onWhatsApp={whatsappLead}
-                        onCall={callLeadOpen}
-                      />
-                    ))}
-                  </StageColumn>
-                );
-              })}
-              {railStages.map((stage) => {
-                const cards = byStage.visible.get(stage.id) ?? [];
-                return (
-                  <StageColumn
-                    key={stage.id}
-                    stageId={stage.id}
-                    stage={stage}
-                    count={cards.length}
-                    total={byStage.totals.get(stage.id)}
-                    rail
-                    expanded={!!railOpen[stage.id]}
-                    onToggle={() => setRailOpen((r) => ({ ...r, [stage.id]: !r[stage.id] }))}
-                  >
-                    {cards.map((lead) => (
-                      <DraggableCard
-                        key={lead.id}
-                        lead={lead}
-                        now={now}
-                        onOpen={openLead}
-                        onDraft={draftLead}
-                        onWhatsApp={whatsappLead}
-                        onCall={callLeadOpen}
-                      />
-                    ))}
-                  </StageColumn>
-                );
-              })}
-            </div>
-          </LayoutGroup>
+          <div className="leads-board">
+            {funnelStages.map((stage) => {
+              const cards = byStage.visible.get(stage.id) ?? [];
+              const limit = colLimits[stage.id] ?? INITIAL_COL_LIMIT;
+              const shown = cards.length > limit ? cards.slice(0, limit) : cards;
+              const remaining = cards.length - shown.length;
+              return (
+                <StageColumn
+                  key={stage.id}
+                  stageId={stage.id}
+                  stage={stage}
+                  count={cards.length}
+                  total={byStage.totals.get(stage.id)}
+                  addHref="/leads/new"
+                >
+                  {shown.map((lead) => (
+                    <DraggableCard
+                      key={lead.id}
+                      lead={lead}
+                      now={now}
+                      onOpen={openLead}
+                      onDraft={draftLead}
+                      onWhatsApp={whatsappLead}
+                      onCall={callLeadOpen}
+                    />
+                  ))}
+                  {remaining > 0 && (
+                    <button
+                      type="button"
+                      className="leads-col-more"
+                      onClick={() =>
+                        setColLimits((cur) => ({
+                          ...cur,
+                          [stage.id]: (cur[stage.id] ?? INITIAL_COL_LIMIT) + COL_LOAD_STEP,
+                        }))
+                      }
+                    >
+                      Show {Math.min(COL_LOAD_STEP, remaining)} more ({remaining.toLocaleString()} left)
+                    </button>
+                  )}
+                </StageColumn>
+              );
+            })}
+            {railStages.map((stage) => {
+              const cards = byStage.visible.get(stage.id) ?? [];
+              const isExpanded = !!railOpen[stage.id];
+              const limit = colLimits[stage.id] ?? INITIAL_COL_LIMIT;
+              const shown = isExpanded
+                ? cards.length > limit
+                  ? cards.slice(0, limit)
+                  : cards
+                : [];
+              const remaining = isExpanded ? cards.length - shown.length : 0;
+              return (
+                <StageColumn
+                  key={stage.id}
+                  stageId={stage.id}
+                  stage={stage}
+                  count={cards.length}
+                  total={byStage.totals.get(stage.id)}
+                  rail
+                  expanded={isExpanded}
+                  onToggle={() => setRailOpen((r) => ({ ...r, [stage.id]: !r[stage.id] }))}
+                >
+                  {shown.map((lead) => (
+                    <DraggableCard
+                      key={lead.id}
+                      lead={lead}
+                      now={now}
+                      onOpen={openLead}
+                      onDraft={draftLead}
+                      onWhatsApp={whatsappLead}
+                      onCall={callLeadOpen}
+                    />
+                  ))}
+                  {remaining > 0 && (
+                    <button
+                      type="button"
+                      className="leads-col-more"
+                      onClick={() =>
+                        setColLimits((cur) => ({
+                          ...cur,
+                          [stage.id]: (cur[stage.id] ?? INITIAL_COL_LIMIT) + COL_LOAD_STEP,
+                        }))
+                      }
+                    >
+                      Show {Math.min(COL_LOAD_STEP, remaining)} more ({remaining.toLocaleString()} left)
+                    </button>
+                  )}
+                </StageColumn>
+              );
+            })}
+          </div>
           <DragOverlay>
             {activeLead ? (
               <div style={{ width: 272 }}>
@@ -653,8 +705,8 @@ export function PipelineBoard({
   );
 }
 
-/** Wraps a LeadCard: outer motion.div owns the auto-move glide; inner node owns the drag transform. */
-function DraggableCard({
+/** Memoized draggable card wrapper (no Framer Motion layout projection overhead). */
+const DraggableCard = memo(function DraggableCard({
   lead,
   now,
   onOpen,
@@ -669,24 +721,19 @@ function DraggableCard({
   onWhatsApp: (id: number) => void;
   onCall: (id: number) => void;
 }) {
-  // The DragOverlay is what follows the pointer. The card itself stays put:
-  // moving it too stretched the board's scroll width as it went, so the
-  // board kept scrolling away from the column being aimed at.
   const { setNodeRef, listeners, attributes, isDragging } = useDraggable({ id: lead.id });
   return (
-    <motion.div layout layoutId={String(lead.id)} transition={{ duration: 0.25 }} style={{ opacity: isDragging ? 0.35 : 1 }}>
-      <div
-        ref={setNodeRef}
-        {...listeners}
-        {...attributes}
-        onClick={() => onOpen(lead.id)}
-        style={{
-          cursor: "grab",
-          touchAction: "none",
-        }}
-      >
-        <LeadCard lead={lead} now={now} onDraft={onDraft} onWhatsApp={onWhatsApp} onCall={onCall} />
-      </div>
-    </motion.div>
+    <div
+      ref={setNodeRef}
+      {...listeners}
+      {...attributes}
+      onClick={() => onOpen(lead.id)}
+      style={{
+        cursor: "grab",
+        opacity: isDragging ? 0.35 : 1,
+      }}
+    >
+      <LeadCard lead={lead} now={now} onDraft={onDraft} onWhatsApp={onWhatsApp} onCall={onCall} />
+    </div>
   );
-}
+});

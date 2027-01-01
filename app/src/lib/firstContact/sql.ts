@@ -9,18 +9,26 @@ import { isOtherChat } from "./model";
 
 /**
  * Linked leads on a different chat from their client (model.isOtherChat:
- * both have a number and the normalised numbers differ), as SQL rows
- * (lead_id). The numbers are normalised in TS, so the list is built here,
- * once per statement. Ids are integers from the database.
+ * both have a number and the normalised numbers differ). The numbers are
+ * normalised in TS, so the set is built once per call.
  */
-function otherChatLeadsSql(): SQL {
-  const ids = db
+export function otherChatLeadIds(): Set<number> {
+  const rows = db
     .select({ id: leads.id, leadPhone: leads.phone, clientPhone: clients.phone })
     .from(leads)
     .innerJoin(clients, eq(clients.id, leads.clientId))
-    .all()
-    .filter((r) => isOtherChat(normalizePhone(r.leadPhone ?? "") || "", normalizePhone(r.clientPhone ?? "") || ""))
-    .map((r) => Math.trunc(r.id));
+    .all();
+  const out = new Set<number>();
+  for (const r of rows) {
+    if (isOtherChat(normalizePhone(r.leadPhone ?? "") || "", normalizePhone(r.clientPhone ?? "") || "")) {
+      out.add(Math.trunc(r.id));
+    }
+  }
+  return out;
+}
+
+function otherChatLeadsSql(idsSet?: Set<number>): SQL {
+  const ids = Array.from(idsSet ?? otherChatLeadIds());
   if (ids.length === 0) return sql.raw(`SELECT NULL AS lead_id WHERE 0`);
   return sql.raw(`SELECT column1 AS lead_id FROM (VALUES ${ids.map((id) => `(${id})`).join(", ")})`);
 }
@@ -64,10 +72,27 @@ export function firstContactSql(): SQL {
  * model.isWaiting as conditions on the lead row: no contact, not imported
  * with nobody to chase here (model.importedNotChased) and, when
  * lead_figures_since is set, created on or after it.
+ *
+ * Uses three separate indexed NOT EXISTS clauses instead of a UNION ALL so
+ * SQLite uses the per-table lead_id / client_id indexes directly.
  */
 export function waitingConditions(sinceMs: number | null): SQL[] {
+  const otherSql = otherChatLeadsSql();
   const conds: SQL[] = [
-    sql`NOT EXISTS (${contactsSql()})`,
+    sql`NOT EXISTS (
+      SELECT 1 FROM lead_messages lm
+       WHERE lm.lead_id = "leads"."id" AND lm.direction = 'outbound' AND lm.sent_at IS NOT NULL
+    )`,
+    sql`NOT EXISTS (
+      SELECT 1 FROM client_messages cm
+       WHERE cm.client_id = "leads"."client_id" AND cm.direction = 'outbound' AND cm.sent_at IS NOT NULL
+         AND cm.sent_at >= "leads"."created_at"
+         AND "leads"."id" NOT IN (SELECT lead_id FROM (${otherSql}))
+    )`,
+    sql`NOT EXISTS (
+      SELECT 1 FROM automation_queue aq
+       WHERE aq.lead_id = "leads"."id" AND aq.kind = 'message' AND aq.status = 'sent' AND aq.sent_at IS NOT NULL
+    )`,
     sql`COALESCE("leads"."source", '') <> 'gohighlevel'`,
     sql`COALESCE("leads"."import_quiet", 0) = 0`,
   ];
