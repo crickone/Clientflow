@@ -568,7 +568,8 @@ export async function scheduleCampaignAssetAction(
     if (!Number.isInteger(emailId) || emailId <= 0) {
       return { ok: false, error: "This email hasn't been created in Broadcasts yet. Launch the campaign first." };
     }
-    const r = scheduleEmailCampaign(emailId, when);
+    const tid = getCurrentMembership()?.tenant.id ?? getCurrentTenant().id;
+    const r = scheduleEmailCampaign(emailId, when, { tenantId: tid });
     if (!r.ok) return r;
     revalidatePath(`/marketing/campaigns/${cid}`);
     return { ok: true };

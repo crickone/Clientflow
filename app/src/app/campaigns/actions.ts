@@ -239,9 +239,10 @@ export async function sendCampaignAction(id: number): Promise<SendCampaignAction
 /** Book a draft's send for a time (an ISO instant from the browser). Admin-only. */
 export async function scheduleCampaignAction(id: number, whenIso: string): Promise<SendCampaignActionResult> {
   await requireAdmin();
+  const tid = tenantId();
   const when = new Date(String(whenIso ?? ""));
   if (!Number.isFinite(when.getTime())) return { ok: false, error: "Pick a date and time." };
-  const res = scheduleEmailCampaign(id, when);
+  const res = scheduleEmailCampaign(id, when, { tenantId: tid });
   if (!res.ok) return { ok: false, error: res.error };
   await logActivity("campaigns.send", `Scheduled "${res.campaign.name}" to send at ${when.toISOString()}`);
   revalidatePath(`/campaigns/${id}`);

@@ -20,6 +20,8 @@ import { getBrandImageStyle } from "@/lib/settings";
 import { getBusinessProfile } from "@/lib/businessProfile";
 
 import { createCampaign as createEmailCampaign } from "@/lib/marketing/campaigns";
+import { getSendingDomain } from "@/lib/marketing/domains";
+import { marketingFromEmailForDomain } from "@/lib/marketing/senderAddress";
 import { getEmailSenderForTenant } from "@/lib/email";
 import { createAdCreative, enqueueImageAd } from "@/lib/ads/creatives";
 import { parseBrief, type AdBrief, type AdGoal } from "@/lib/ads/adCopy";
@@ -258,11 +260,13 @@ function materialiseEmail(asset: CampaignAsset, campaign: Campaign, tenantId: nu
   }
 
   const sender = getEmailSenderForTenant(tenantId);
+  const domain = getSendingDomain(tenantId);
+  const fromEmail = marketingFromEmailForDomain(sender.fromEmail, domain?.domain);
   const emailCampaign = createEmailCampaign({
     name: `${campaign.name} — ${asset.title}`,
     subject: parsed.subject,
     fromName: sender.fromName,
-    fromEmail: sender.fromEmail,
+    fromEmail,
     bodyHtml: parsed.content,
   });
 

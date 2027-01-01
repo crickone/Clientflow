@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Mail, Save, Send, Sparkles } from "lucide-react";
+import { AlertTriangle, Mail, Save, Send, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -24,6 +24,7 @@ import { EmailStudioPanel } from "@/components/campaigns/EmailStudioPanel";
 // SendingDomainRecord import).
 import type { CampaignAudience, CampaignRecord } from "@/lib/marketing/campaigns";
 import type { EmailDesign } from "@/lib/marketing/emailDesignModel";
+import { isFromAddressOnDomain, marketingFromEmailForDomain } from "@/lib/marketing/senderAddress";
 
 const STATUS_TONE: Record<CampaignRecord["status"], "neutral" | "amber" | "green" | "red"> = {
   draft: "neutral",
@@ -43,8 +44,12 @@ interface Props {
   recipientCount?: number | null;
   defaultFromName?: string;
   defaultFromEmail?: string;
-  /** The tenant's verified sending domain, if connected — shown as a hint near From. */
+  /** The tenant's sending domain, if connected — shown as a hint near From. */
   sendingDomain?: string | null;
+  /** Whether `sendingDomain` has passed DNS verification. */
+  sendingDomainVerified?: boolean;
+  /** Inbox address where subscriber replies will be routed via Reply-To. */
+  replyToEmail?: string | null;
   /** Optional saved Editorial Email Studio design for this campaign. */
   initialDesign?: EmailDesign | null;
   /** Server-rendered initial inbox HTML preview matching what gets sent. */
@@ -72,6 +77,8 @@ export function CampaignEditor({
   defaultFromName,
   defaultFromEmail,
   sendingDomain,
+  sendingDomainVerified,
+  replyToEmail,
   initialDesign = null,
   initialPreviewHtml = "",
   libraryPhotos = [],
@@ -110,6 +117,12 @@ export function CampaignEditor({
   const busy = saving || drafting || sending;
 
   const canSave = name.trim() && subject.trim() && fromName.trim() && fromEmail.trim();
+  const domainMismatch = Boolean(sendingDomain && fromEmail.trim() && !isFromAddressOnDomain(fromEmail, sendingDomain));
+  const suggestedFromEmail = sendingDomain ? marketingFromEmailForDomain(fromEmail, sendingDomain) : "";
+  const effectiveReplyTo =
+    replyToEmail && replyToEmail.trim().toLowerCase() !== fromEmail.trim().toLowerCase()
+      ? replyToEmail.trim()
+      : null;
 
   function currentAudience(): CampaignAudience {
     return audienceKind === "tag" && audienceTag ? { kind: "tag", tag: audienceTag } : { kind: "all_subscribed" };
@@ -263,9 +276,52 @@ export function CampaignEditor({
               </div>
             </div>
             {sendingDomain && (
-              <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
-                Verified sending domain: <strong style={{ color: "var(--text-secondary)" }}>{sendingDomain}</strong>
-              </div>
+              domainMismatch ? (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    flexWrap: "wrap",
+                    padding: "9px 12px",
+                    borderRadius: 8,
+                    background: "rgba(245, 158, 11, 0.1)",
+                    border: "1px solid rgba(245, 158, 11, 0.3)",
+                    fontSize: 12.5,
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <AlertTriangle size={14} style={{ color: "var(--warning, #f59e0b)", flexShrink: 0 }} />
+                    <span>
+                      From address must use <strong style={{ color: "var(--text-primary)" }}>{sendingDomain}</strong> to send.
+                      {effectiveReplyTo ? ` Replies still go to ${effectiveReplyTo}.` : ""}
+                    </span>
+                  </span>
+                  {!locked && suggestedFromEmail && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setFromEmail(suggestedFromEmail)}
+                    >
+                      Use {suggestedFromEmail}
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                  {sendingDomainVerified === false ? "Sending domain (unverified): " : "Verified sending domain: "}
+                  <strong style={{ color: "var(--text-secondary)" }}>{sendingDomain}</strong>
+                  {effectiveReplyTo ? (
+                    <>
+                      {" · Replies go to "}
+                      <strong style={{ color: "var(--text-secondary)" }}>{effectiveReplyTo}</strong>
+                    </>
+                  ) : null}
+                </div>
+              )
             )}
           </Card>
 

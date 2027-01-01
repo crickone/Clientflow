@@ -277,6 +277,58 @@ export function safeEmailUrl(raw: string | null | undefined): string | null {
   return null;
 }
 
+const STARTER_PLACEHOLDER_PATTERNS: Array<{ re: RegExp; label: string }> = [
+  { re: /add key dates,\s*pricing,\s*or booking notes here/i, label: "Add key dates, pricing, or booking notes here." },
+  { re: /short description of this therapy or gift/i, label: "Short description of this therapy or gift." },
+  { re: /\blorem ipsum\b/i, label: "Lorem ipsum placeholder text" },
+  { re: /\[(?:insert|add|your)\s+[^\]]{2,60}\]/i, label: "Bracketed placeholder text" },
+];
+
+/**
+ * Inspect an email campaign's subject, plain body, and optional Editorial
+ * Email Studio design for unfinished template placeholder copy so starter
+ * hints can never reach real subscribers.
+ */
+export function findEmailPlaceholderIssues(input: {
+  subject?: string | null;
+  plainBody?: string | null;
+  design?: EmailDesign | null;
+}): string[] {
+  const issues = new Set<string>();
+  const check = (value: string | null | undefined) => {
+    if (!value) return;
+    for (const { re, label } of STARTER_PLACEHOLDER_PATTERNS) {
+      if (re.test(value)) issues.add(label);
+    }
+  };
+
+  check(input.subject);
+  check(input.plainBody);
+
+  const d = input.design;
+  if (d) {
+    check(d.eyebrow);
+    check(d.headline);
+    check(d.subheadline);
+    check(d.body);
+    check(d.footnote);
+    if (d.highlight) {
+      check(d.highlight.eyebrow);
+      check(d.highlight.title);
+      for (const line of d.highlight.lines) check(line);
+    }
+    for (const feat of d.features ?? []) {
+      check(feat.title);
+      check(feat.description);
+      if (/^option (?:one|two)$/i.test(feat.title.trim()) && (!feat.description.trim() || /short description/i.test(feat.description))) {
+        issues.add(`Placeholder feature card "${feat.title.trim()}"`);
+      }
+    }
+  }
+
+  return Array.from(issues);
+}
+
 export function normalizeEmailDesign(raw: unknown): EmailDesign | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;

@@ -248,12 +248,12 @@ export async function publishSocialPostTool(ctx: ToolContext, input: Record<stri
 }
 
 /** WRITE -- book an email campaign's send. Approve-gated. */
-export function scheduleEmailCampaignTool(_ctx: ToolContext, input: Record<string, unknown>): ToolResult {
+export function scheduleEmailCampaignTool(ctx: ToolContext, input: Record<string, unknown>): ToolResult {
   const id = Number(input.emailCampaignId);
   if (!id) return { text: JSON.stringify({ error: "emailCampaignId is required." }) };
   const when = parseWhen(input.when);
   if (!when) return { text: JSON.stringify({ error: "when must be YYYY-MM-DDTHH:mm (Irish time) or an ISO timestamp." }) };
-  const res = scheduleEmailCampaign(id, when);
+  const res = scheduleEmailCampaign(id, when, { tenantId: ctx.tenantId });
   if (!res.ok) return { text: JSON.stringify({ error: res.error }) };
   return {
     text: JSON.stringify({

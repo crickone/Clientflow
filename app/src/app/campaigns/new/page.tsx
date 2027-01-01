@@ -8,6 +8,7 @@ import { getEmailSender } from "@/lib/email";
 import { listLibraryAssets } from "@/lib/image/library";
 import { listContactTags } from "@/lib/marketing/campaigns";
 import { getSendingDomain } from "@/lib/marketing/domains";
+import { marketingFromEmailForDomain, resolveMarketingReplyTo } from "@/lib/marketing/senderAddress";
 import { emailMediaUrl } from "@/lib/marketing/emailMediaToken";
 import { compileCampaignEmail } from "@/lib/marketing/emailRender";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -25,6 +26,8 @@ export default async function NewCampaignPage() {
   // come from here.
   const sender = getEmailSender();
   const domain = getSendingDomain(tenantId);
+  const defaultFromEmail = marketingFromEmailForDomain(sender.fromEmail, domain?.domain);
+  const replyToEmail = resolveMarketingReplyTo(sender, defaultFromEmail);
   const tags = listContactTags();
   const profile = getBusinessProfile();
   const initialPreview = compileCampaignEmail({
@@ -62,8 +65,10 @@ export default async function NewCampaignPage() {
         campaign={null}
         availableTags={tags}
         defaultFromName={sender.fromName}
-        defaultFromEmail={sender.fromEmail}
+        defaultFromEmail={defaultFromEmail}
         sendingDomain={domain?.domain ?? null}
+        sendingDomainVerified={domain?.state === "verified"}
+        replyToEmail={replyToEmail}
         initialDesign={null}
         initialPreviewHtml={initialPreview.html}
         libraryPhotos={libraryPhotos}

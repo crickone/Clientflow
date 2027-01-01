@@ -29,6 +29,7 @@ import { Input, Label, Textarea } from "@/components/ui/Input";
 import type { CampaignRecord } from "@/lib/marketing/campaigns";
 import {
   EMAIL_LAYOUT_META,
+  findEmailPlaceholderIssues,
   type EmailDesign,
   type EmailFeatureItem,
   type EmailLayoutId,
@@ -116,7 +117,7 @@ function starterDesign(
   firstPhotoId: number | null,
   defaultCtaUrl: string | null,
 ): EmailDesign {
-  const base: EmailDesign = {
+  return {
     version: 1,
     layout,
     eyebrow: null,
@@ -126,26 +127,12 @@ function starterDesign(
     heroAlt: subject.trim() || "Studio photography",
     applyPhotoGrade: true,
     body: plainBody.trim() || "",
-    highlight:
-      layout === "offer_spotlight"
-        ? {
-            eyebrow: "Details",
-            title: "What is included",
-            lines: ["Add key dates, pricing, or booking notes here."],
-          }
-        : null,
-    features:
-      layout === "gift_guide"
-        ? [
-            { title: "Option one", description: "Short description of this therapy or gift.", imageAssetId: firstPhotoId },
-            { title: "Option two", description: "Short description of this therapy or gift.", imageAssetId: null },
-          ]
-        : [],
+    highlight: null,
+    features: [],
     ctaLabel: defaultCtaUrl ? "Learn more" : null,
     ctaUrl: defaultCtaUrl,
     footnote: null,
   };
-  return base;
 }
 
 export function EmailStudioPanel({
@@ -326,7 +313,7 @@ export function EmailStudioPanel({
     if (!design) return;
     updateDesign({
       highlight: {
-        eyebrow: "Key details",
+        eyebrow: null,
         title: "",
         lines: [""],
       },
@@ -356,6 +343,7 @@ export function EmailStudioPanel({
   }
 
   const busy = aiDesigning || savingDesign || generatingPhoto;
+  const placeholderIssues = findEmailPlaceholderIssues({ subject, plainBody, design });
   const normalizedPhotoQuery = photoQuery.trim().toLowerCase();
   const visibleHeroPhotos = normalizedPhotoQuery
     ? photos.filter((p) => p.label.toLowerCase().includes(normalizedPhotoQuery))
@@ -939,6 +927,23 @@ export function EmailStudioPanel({
                 </div>
               )}
             </div>
+
+            {placeholderIssues.length > 0 && (
+              <div
+                style={{
+                  margin: "0 16px 12px",
+                  padding: "10px 12px",
+                  borderRadius: 8,
+                  background: "rgba(248,113,113,0.1)",
+                  border: "1px solid rgba(248,113,113,0.32)",
+                  color: "var(--danger, #f87171)",
+                  fontSize: 12.5,
+                  lineHeight: 1.45,
+                }}
+              >
+                <strong>Placeholder text detected:</strong> {placeholderIssues.join(" · ")}. Edit or remove this before scheduling or sending.
+              </div>
+            )}
 
             <div className="ems-iframe-stage" data-mobile={viewport === "mobile"}>
               <iframe

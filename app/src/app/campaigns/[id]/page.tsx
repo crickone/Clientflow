@@ -1,9 +1,10 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { AlertTriangle, ArrowLeft } from "lucide-react";
 
 import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
 import { getBusinessProfile } from "@/lib/businessProfile";
+import { getEmailSender } from "@/lib/email";
 import { isImageGenConfigured } from "@/lib/ai/image/falClient";
 import { listLibraryAssets } from "@/lib/image/library";
 import { findCampaignForExternalAsset } from "@/lib/campaigns/store";
@@ -13,6 +14,7 @@ import { getEmailDesign } from "@/lib/marketing/emailDesignStore";
 import { emailMediaUrl } from "@/lib/marketing/emailMediaToken";
 import { compileCampaignEmail } from "@/lib/marketing/emailRender";
 import { lastScheduleError } from "@/lib/marketing/schedule";
+import { resolveMarketingReplyTo } from "@/lib/marketing/senderAddress";
 import { ScheduleSendCard } from "@/components/campaigns/ScheduleSendCard";
 import { getSendStats } from "@/lib/marketing/sendStats";
 import type { SendStats } from "@/lib/marketing/sendStatsModel";
@@ -51,6 +53,9 @@ export default async function CampaignDetailPage(
 
   const tenantId = getCurrentMembership()!.tenant.id;
   const domain = getSendingDomain(tenantId);
+  const sender = getEmailSender();
+  const replyToEmail = resolveMarketingReplyTo(sender, campaign.fromEmail);
+  const scheduleErr = lastScheduleError(campaign);
   const tags = listContactTags();
   const profile = getBusinessProfile();
   const initialDesign = getEmailDesign(id);
@@ -109,11 +114,36 @@ export default async function CampaignDetailPage(
         title={campaign.name}
         subtitle={`Status: ${campaign.status}`}
       />
+      {scheduleErr && campaign.status === "draft" && (
+        <div
+          role="alert"
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 10,
+            padding: "12px 14px",
+            marginBottom: 20,
+            borderRadius: 10,
+            background: "rgba(248,113,113,0.1)",
+            border: "1px solid rgba(248,113,113,0.32)",
+            color: "var(--text-primary)",
+            fontSize: 13.5,
+            lineHeight: 1.5,
+          }}
+        >
+          <AlertTriangle size={16} style={{ color: "var(--danger, #f87171)", flexShrink: 0, marginTop: 2 }} />
+          <div>
+            <strong>Last scheduled send did not go out:</strong> {scheduleErr}
+          </div>
+        </div>
+      )}
       <CampaignEditor
         campaign={campaign}
         availableTags={tags}
         recipientCount={recipientCount}
         sendingDomain={domain?.domain ?? null}
+        sendingDomainVerified={domain?.state === "verified"}
+        replyToEmail={replyToEmail}
         initialDesign={initialDesign}
         initialPreviewHtml={initialPreview.html}
         libraryPhotos={libraryPhotos}
@@ -124,7 +154,7 @@ export default async function CampaignDetailPage(
         campaignId={campaign.id}
         status={campaign.status}
         scheduledAt={campaign.scheduledAt}
-        lastError={lastScheduleError(campaign)}
+        lastError={scheduleErr}
       />
       {counts && (
         <Card style={{ padding: 20, marginTop: 24 }}>

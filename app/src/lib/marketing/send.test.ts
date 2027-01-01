@@ -102,7 +102,10 @@ function makeFakeSender(opts: { failTo?: Set<string> } = {}): { sender: Campaign
 // is unsupported (same reasoning as campaigns.test.ts).
 (async () => {
   const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
-  const { getTenantDbById } = requireLocal("../db/tenant") as typeof import("../db/tenant");
+  const { getTenantDbById, runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
+  const { setEmailSender } = requireLocal("../email") as typeof import("../email");
+  const { setEmailDesignForTenant } = requireLocal("./emailDesignStore") as typeof import("./emailDesignStore");
+  const { scheduleEmailCampaign } = requireLocal("./schedule") as typeof import("./schedule");
   const { contacts, suppressions, sendingDomains, emailCampaigns, campaignSends } =
     requireLocal("../db/schema") as typeof import("../db/schema");
   const {
@@ -231,6 +234,36 @@ function makeFakeSender(opts: { failTo?: Set<string> } = {}): { sender: Campaign
     assert.equal(wrongDomain.ok, false);
     assert.match((wrongDomain as { error: string }).error, /verified sending domain/i);
 
+    // ── 3b. scheduleEmailCampaign with tenantId rejects wrong domain & placeholder copy ──
+    const future = new Date(Date.now() + 3_600_000);
+    runWithTenant(tid, () => {
+      const schedWrong = scheduleEmailCampaign(wrongDomainCampaign.id, future, { tenantId: tid });
+      assert.equal(schedWrong.ok, false, "scheduling refuses wrong sending domain");
+      assert.match((schedWrong as { error: string }).error, /verified sending domain/i);
+    });
+
+    const placeholderCampaign = makeCampaign();
+    setEmailDesignForTenant(tid, placeholderCampaign.id, {
+      version: 1,
+      layout: "offer_spotlight",
+      headline: "Vouchers",
+      body: "Buy a voucher.",
+      highlight: {
+        eyebrow: "Details",
+        title: "What is included",
+        lines: ["Add key dates, pricing, or booking notes here."],
+      },
+      features: [],
+    });
+    const blockedPlaceholder = await precheckCampaign(tid, placeholderCampaign.id, fakeBaseUrl);
+    assert.equal(blockedPlaceholder.ok, false, "precheck blocks leftover template placeholder copy");
+    assert.match((blockedPlaceholder as { error: string }).error, /placeholder/i);
+    runWithTenant(tid, () => {
+      const schedPlaceholder = scheduleEmailCampaign(placeholderCampaign.id, future, { tenantId: tid });
+      assert.equal(schedPlaceholder.ok, false, "scheduling blocks leftover template placeholder copy");
+      assert.match((schedPlaceholder as { error: string }).error, /placeholder/i);
+    });
+
     // ── 4a. the monthly INCLUDED-SENDS tranche: a send inside the base
     // plan's allowance costs no credits, so a zero balance is fine. This is
     // the behaviour that makes email usable for a small client who never
@@ -317,6 +350,13 @@ function makeFakeSender(opts: { failTo?: Set<string> } = {}): { sender: Campaign
     assert.equal(markedAgain.ok, false, "already-sending campaign can't be marked sending again");
 
     // ── 9. runCampaignSend: the real batch loop, fake sender ──
+    runWithTenant(tid, () => {
+      setEmailSender({
+        fromName: "Send Pipeline Test",
+        fromEmail: "info@example.com",
+        replyTo: "info@example.com",
+      });
+    });
     const { sender: sender1, calls: calls1 } = makeFakeSender();
     const balanceBeforeSend = getEmailBalanceCents(tid);
     await runCampaignSend(tid, c1.id, fakeBaseUrl, { sender: sender1 });
@@ -334,6 +374,7 @@ function makeFakeSender(opts: { failTo?: Set<string> } = {}): { sender: Campaign
       assert.ok(listUnsub!.startsWith("<") && listUnsub!.endsWith(">"), "List-Unsubscribe is angle-bracketed");
       assert.ok(listUnsub!.includes("/u/"), "List-Unsubscribe points at the /u/ unsubscribe route");
       assert.equal(call.headers?.["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
+      assert.equal(call.headers?.["Reply-To"], "info@example.com", "Reply-To routes replies back to the tenant inbox");
       // Review fix 1: the unsubscribe link uses the baseUrl PASSED IN to
       // runCampaignSend, never a localhost fallback — proves this function
       // never calls getAppBaseUrl() itself (it's detached; see send.ts).

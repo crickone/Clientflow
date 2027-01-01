@@ -16,9 +16,11 @@ import {
   recordCreditSpend,
 } from "@/lib/email/credits";
 import { recordSent, splitBillable } from "@/lib/email/included";
-import { escapeHtml, renderEmailShell, textToParagraphs } from "@/lib/email";
+import { escapeHtml, getEmailSenderForTenant, renderEmailShell, textToParagraphs } from "@/lib/email";
+import { findEmailPlaceholderIssues } from "./emailDesignModel";
 import { getEmailDesignForTenant } from "./emailDesignStore";
 import { compileCampaignEmail } from "./emailRender";
+import { isFromAddressOnDomain, resolveMarketingReplyTo } from "./senderAddress";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { getThemeForTenant } from "@/lib/settings";
 import { isStopped } from "@/lib/platform/killSwitch";
@@ -74,12 +76,6 @@ export function normalizeMessageId(id: string): string {
  *  but a header value must never carry a raw newline regardless. */
 export function sanitizeHeader(s: string): string {
   return s.replace(/[\r\n]/g, "").trim();
-}
-
-/** The domain half of an email address, lowercased. Empty string if there's no '@'. */
-function domainPart(email: string): string {
-  const at = email.lastIndexOf("@");
-  return at === -1 ? "" : email.slice(at + 1).toLowerCase();
 }
 
 /**
@@ -241,8 +237,21 @@ export async function precheckCampaign(
     if (domain.state !== "verified") {
       return { ok: false, error: "Your sending domain isn't verified yet — finish DNS verification and try again." };
     }
-    if (domainPart(campaign.fromEmail) !== domain.domain.toLowerCase()) {
+    if (!isFromAddressOnDomain(campaign.fromEmail, domain.domain)) {
       return { ok: false, error: `The from address must use your verified sending domain (${domain.domain}).` };
+    }
+
+    const savedDesign = getEmailDesignForTenant(tenantId, campaignId);
+    const placeholderIssues = findEmailPlaceholderIssues({
+      subject: campaign.subject,
+      plainBody: campaign.bodyHtml,
+      design: savedDesign,
+    });
+    if (placeholderIssues.length > 0) {
+      return {
+        ok: false,
+        error: `Remove placeholder text before sending: ${placeholderIssues.join("; ")}`,
+      };
     }
 
     if (!process.env.EMAIL_TOKEN_SECRET) {
@@ -447,6 +456,7 @@ export async function runCampaignSend(
     const theme = getThemeForTenant(tenantId);
     const businessName = profile.businessName || "Our business";
     const fromName = sanitizeHeader(campaign.fromName);
+    const replyTo = resolveMarketingReplyTo(getEmailSenderForTenant(tenantId), campaign.fromEmail);
 
     let cursor = campaign.cursor;
 
@@ -529,6 +539,7 @@ export async function runCampaignSend(
               headers: {
                 "List-Unsubscribe": `<${unsubUrl}>`,
                 "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+                ...(replyTo ? { "Reply-To": replyTo } : {}),
               },
               campaignId,
               contactId: contact.contactId,

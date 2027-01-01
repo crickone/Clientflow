@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { OPTIMAL_HEALTH_DESIGN_SYSTEM } from "@/lib/design/presets";
 import {
   contrastRatio,
+  findEmailPlaceholderIssues,
   normalizeEmailDesign,
   renderDesignedEmail,
   renderDesignedEmailText,
@@ -103,5 +104,40 @@ const text = renderDesignedEmailText(baseDesign, ctx);
 assert.ok(text.includes("CHRISTMAS 2026"));
 assert.ok(text.includes("Buy a gift voucher: https://www.optimalhealthatinspire.ie/vouchers"));
 assert.ok(text.includes("Unsubscribe: https://app.adonisagent.ie/u/test-tok"));
+
+// 5. Placeholder detector catches template starter copy and passes clean real copy.
+assert.deepEqual(
+  findEmailPlaceholderIssues({ subject: "Still looking for a gift?", plainBody: "Real body copy.", design: baseDesign }),
+  [],
+  "clean design has zero placeholder issues",
+);
+const badHighlight = findEmailPlaceholderIssues({
+  subject: "Still looking for a gift?",
+  plainBody: "Real body copy.",
+  design: {
+    ...baseDesign,
+    highlight: {
+      eyebrow: "Details",
+      title: "What is included",
+      lines: ["Add key dates, pricing, or booking notes here."],
+    },
+  },
+});
+assert.equal(badHighlight.length, 1, "catches leftover highlight starter text");
+const badFeatures = findEmailPlaceholderIssues({
+  subject: "Gift guide",
+  plainBody: "Body",
+  design: {
+    ...baseDesign,
+    features: [{ title: "Option one", description: "Short description of this therapy or gift." }],
+  },
+});
+assert.ok(badFeatures.length >= 1, "catches leftover feature card starter text");
+const badBracket = findEmailPlaceholderIssues({
+  subject: "January offer",
+  plainBody: "Book before [insert date] to save.",
+  design: null,
+});
+assert.equal(badBracket.length, 1, "catches bracketed placeholder text in plain body");
 
 console.log("emailDesignModel.test.ts: all checks passed.");

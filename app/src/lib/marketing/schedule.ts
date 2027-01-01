@@ -6,7 +6,11 @@ import { db } from "@/lib/db";
 import { getTenantDbById } from "@/lib/db/tenant";
 import { emailCampaigns } from "@/lib/db/schema";
 import { logActivity } from "@/lib/queries";
+import { getSendingDomain } from "./domains";
+import { findEmailPlaceholderIssues } from "./emailDesignModel";
+import { getEmailDesign, getEmailDesignForTenant } from "./emailDesignStore";
 import { markCampaignSending, precheckCampaign, runCampaignSend } from "./send";
+import { isFromAddressOnDomain } from "./senderAddress";
 import { toRecord, type CampaignRecord } from "./campaigns";
 
 /**
@@ -32,7 +36,11 @@ export type ScheduleResult = { ok: true; campaign: CampaignRecord } | { ok: fals
 /** The earliest a send may be booked for: a minute out, so "now" is not a schedule. */
 const MIN_LEAD_MS = 60_000;
 
-export function scheduleEmailCampaign(campaignId: number, sendAt: Date): ScheduleResult {
+export function scheduleEmailCampaign(
+  campaignId: number,
+  sendAt: Date,
+  opts?: { tenantId?: number },
+): ScheduleResult {
   const row = db.select().from(emailCampaigns).where(eq(emailCampaigns.id, campaignId)).get();
   if (!row) return { ok: false, error: "Campaign not found." };
   if (row.status !== "draft" && row.status !== "scheduled") {
@@ -42,8 +50,41 @@ export function scheduleEmailCampaign(campaignId: number, sendAt: Date): Schedul
   if (sendAt.getTime() < Date.now() + MIN_LEAD_MS) {
     return { ok: false, error: "Pick a time in the future." };
   }
+
+  const savedDesign =
+    opts?.tenantId != null ? getEmailDesignForTenant(opts.tenantId, campaignId) : getEmailDesign(campaignId);
+  const placeholderIssues = findEmailPlaceholderIssues({
+    subject: row.subject,
+    plainBody: row.bodyHtml,
+    design: savedDesign,
+  });
+  if (placeholderIssues.length > 0) {
+    return {
+      ok: false,
+      error: `Remove placeholder text before scheduling: ${placeholderIssues.join("; ")}`,
+    };
+  }
+
+  if (opts?.tenantId != null) {
+    const domain = getSendingDomain(opts.tenantId);
+    if (!domain) {
+      return { ok: false, error: "Connect a sending domain before scheduling a campaign." };
+    }
+    if (domain.state !== "verified") {
+      return { ok: false, error: "Your sending domain is not verified yet. Finish DNS verification before scheduling." };
+    }
+    if (!isFromAddressOnDomain(row.fromEmail, domain.domain)) {
+      return { ok: false, error: `The from address must use your verified sending domain (${domain.domain}).` };
+    }
+  }
+
+  const stats = parseStats(row.stats);
+  delete stats.lastScheduleError;
+  delete stats.lastScheduleAttemptAt;
+  const nextStats = Object.keys(stats).length > 0 ? JSON.stringify(stats) : null;
+
   db.update(emailCampaigns)
-    .set({ status: "scheduled", scheduledAt: sendAt })
+    .set({ status: "scheduled", scheduledAt: sendAt, stats: nextStats })
     .where(eq(emailCampaigns.id, campaignId))
     .run();
   return { ok: true, campaign: toRecord(db.select().from(emailCampaigns).where(eq(emailCampaigns.id, campaignId)).get()!) };
