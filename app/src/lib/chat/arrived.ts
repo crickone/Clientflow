@@ -22,6 +22,7 @@ import { recordConsent } from "@/lib/marketingConsent";
 import { conversationOwner, linkedLeadCount, routeChatByPhone, soleOpenLinkedLead, type ChatOwner } from "@/lib/messaging/conversationOwner";
 import { notifyInboundMessage } from "@/lib/notifications/notify";
 import { onInboundFromLead } from "@/lib/pipeline/stage";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
 import { logActivity } from "@/lib/queries";
 import { dmLabel, type DmChannel } from "@/lib/social/dm";
 import { hasFormDetails, parseFormDetails } from "@/lib/social/formDetails";
@@ -172,10 +173,24 @@ async function followOns(m: Taken): Promise<void> {
     if (card != null && !m.formCopy) {
       // That card only. A message stored on the client is keyed by its owner type for the reply check.
       onInboundFromLead(card, { text: m.text, messageId: m.messageId, ...(m.owner.type === "client" ? { messageOwner: "client" as const } : {}), channel: m.channel });
-    } else if (card == null && m.whatsapp && m.owner.type === "client" && linkedLeadCount(m.owner.id) === 0) {
-      // No lead is linked to this client, but a lead may share the number.
-      const sameNumber = findLeadByPhone(m.whatsapp.from);
-      if (sameNumber) onInboundFromLead(sameNumber.id, { text: m.text, channel: m.channel });
+    } else if (card == null && m.owner.type === "client" && !m.formCopy) {
+      let matchedLead = false;
+      if (m.whatsapp && linkedLeadCount(m.owner.id) === 0) {
+        // No lead is linked to this client, but a lead may share the number.
+        const sameNumber = findLeadByPhone(m.whatsapp.from);
+        if (sameNumber) {
+          onInboundFromLead(sameNumber.id, { text: m.text, channel: m.channel });
+          matchedLead = true;
+        }
+      }
+      if (!matchedLead) {
+        void emitWorkflowEvent({
+          type: "lead.replied",
+          clientId: m.owner.id,
+          channel: m.channel,
+          context: { replyText: m.text, replyChannel: m.channel },
+        });
+      }
     }
     // Several open linked leads and none that wrote: no card moves on a guess.
   } catch (err) {

@@ -2,8 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { guard } from "@/lib/api/guard";
 import { getCurrentMembership } from "@/lib/auth";
+import { stopAllRunsForWorkflow } from "@/lib/workflows/engine";
 import { ensureLegacyAutomationsMigrated } from "@/lib/workflows/migrateLegacy";
 import {
+  redactWorkflowSecrets,
   TRIGGER_MAP,
   validateWorkflowSteps,
   type WorkflowSettings,
@@ -27,11 +29,13 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   if (denied) return denied;
   ensureLegacyAutomationsMigrated();
   const { id } = await ctx.params;
-  const workflow = getWorkflowBySlugOrId(id);
-  if (!workflow) return NextResponse.json({ ok: false, error: "Workflow not found." }, { status: 404 });
+  const rawWorkflow = getWorkflowBySlugOrId(id);
+  if (!rawWorkflow) return NextResponse.json({ ok: false, error: "Workflow not found." }, { status: 404 });
 
   const m = getCurrentMembership();
-  const stepCounts = getWorkflowStepCounts(workflow.id);
+  const isAdmin = m?.role === "admin";
+  const workflow = isAdmin ? rawWorkflow : redactWorkflowSecrets(rawWorkflow);
+  const stepCounts = getWorkflowStepCounts(rawWorkflow.id);
   const lookups = m ? getWorkflowBuilderLookups(m.tenant.id) : null;
   return NextResponse.json(
     { ok: true, workflow, stepCounts, lookups },
@@ -57,6 +61,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     steps?: WorkflowStep[];
     settings?: Partial<WorkflowSettings>;
     regenerateWebhookToken?: boolean;
+    cancelInFlight?: boolean;
   } = {};
   try {
     body = (await req.json()) ?? {};
@@ -67,13 +72,16 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (body.triggerType && !TRIGGER_MAP[body.triggerType]) {
     return NextResponse.json({ ok: false, error: "Unknown trigger type." }, { status: 400 });
   }
+  if (body.status !== undefined && body.status !== "active" && body.status !== "paused" && body.status !== "draft") {
+    return NextResponse.json({ ok: false, error: "Invalid workflow status." }, { status: 400 });
+  }
 
   const nextStatus = body.status ?? existing.status;
   const nextSteps = Array.isArray(body.steps) ? body.steps : existing.steps;
   if (nextStatus === "active") {
     const errs = validateWorkflowSteps(nextSteps);
     if (errs.length > 0) {
-      return NextResponse.json({ ok: false, error: errs[0] }, { status: 400 });
+      return NextResponse.json({ ok: false, error: errs[0], errors: errs }, { status: 400 });
     }
   }
 
@@ -81,7 +89,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     name: typeof body.name === "string" ? body.name : undefined,
     description: typeof body.description === "string" ? body.description : undefined,
     folderId: body.folderId !== undefined ? (typeof body.folderId === "number" ? body.folderId : null) : undefined,
-    status: body.status === "active" || body.status === "paused" || body.status === "draft" ? body.status : undefined,
+    status: body.status,
     triggerType: body.triggerType,
     triggerConfig: body.triggerConfig,
     steps: Array.isArray(body.steps) ? body.steps : undefined,
@@ -89,7 +97,19 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     regenerateWebhookToken: Boolean(body.regenerateWebhookToken),
   });
 
-  return NextResponse.json({ ok: true, workflow });
+  let cancelledRuns = 0;
+  if (workflow) {
+    const shouldCancel =
+      Boolean(body.cancelInFlight) ||
+      (existing.status === "active" &&
+        workflow.status !== "active" &&
+        workflow.settings.pauseInFlightPolicy === "cancel");
+    if (shouldCancel) {
+      cancelledRuns = stopAllRunsForWorkflow(existing.id, `Workflow ${workflow.status}`);
+    }
+  }
+
+  return NextResponse.json({ ok: true, workflow, cancelledRuns });
 }
 
 export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {

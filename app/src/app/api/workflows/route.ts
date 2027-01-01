@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { guard } from "@/lib/api/guard";
+import { getCurrentMembership } from "@/lib/auth";
 import { ensureLegacyAutomationsMigrated } from "@/lib/workflows/migrateLegacy";
 import {
+  redactWorkflowSecrets,
   TRIGGER_MAP,
   validateWorkflowSteps,
   type WorkflowSettings,
@@ -20,7 +22,10 @@ export async function GET() {
   if (denied) return denied;
   ensureLegacyAutomationsMigrated();
   ensureStarterWorkflowFolders();
-  const workflows = listWorkflows();
+  const m = getCurrentMembership();
+  const isAdmin = m?.role === "admin";
+  const rawWorkflows = listWorkflows();
+  const workflows = isAdmin ? rawWorkflows : rawWorkflows.map((w) => redactWorkflowSecrets(w));
   const folders = listWorkflowFolders();
   return NextResponse.json({ ok: true, workflows, folders }, { headers: { "Cache-Control": "no-store" } });
 }
@@ -50,10 +55,13 @@ export async function POST(req: NextRequest) {
   if (body.triggerType && !TRIGGER_MAP[body.triggerType]) {
     return NextResponse.json({ ok: false, error: "Unknown trigger type." }, { status: 400 });
   }
+  if (body.status !== undefined && body.status !== "active" && body.status !== "paused" && body.status !== "draft") {
+    return NextResponse.json({ ok: false, error: "Invalid workflow status." }, { status: 400 });
+  }
   if (Array.isArray(body.steps)) {
     const errs = validateWorkflowSteps(body.steps);
     if (errs.length > 0 && body.status === "active") {
-      return NextResponse.json({ ok: false, error: errs[0] }, { status: 400 });
+      return NextResponse.json({ ok: false, error: errs[0], errors: errs }, { status: 400 });
     }
   }
 
@@ -65,7 +73,7 @@ export async function POST(req: NextRequest) {
     triggerConfig: body.triggerConfig,
     steps: Array.isArray(body.steps) ? body.steps : undefined,
     settings: body.settings,
-    status: body.status === "active" || body.status === "paused" || body.status === "draft" ? body.status : "draft",
+    status: body.status ?? "draft",
     templateId: typeof body.templateId === "string" ? body.templateId : null,
   });
 

@@ -28,6 +28,7 @@ import { flowNow } from "./clock";
 import { CALL_ALERT_KEY, CALL_BOOKED_FLOW, resolveColumn, type ColumnRef } from "./flowModel";
 import { startFlow } from "./runs";
 import { emitWorkflowEvent } from "@/lib/workflows/events";
+import { getTenantLocale } from "@/lib/locale/regionStore";
 import { endOfLocalDay, localParts, morningOf, todayIn } from "./sendingWindow";
 import { getLeadFlowSettings } from "./settings";
 
@@ -93,6 +94,7 @@ export function scheduleCall(leadId: number, input: ScheduleCallInput, userId: n
   const lead = db.select().from(schema.leads).where(eq(schema.leads.id, leadId)).get();
   if (!lead) return { ok: false, error: "Lead not found." };
   const now = flowNow();
+  const tz = getTenantLocale().timeZone;
   const settings = getLeadFlowSettings();
   const name = personName(lead.firstName, lead.lastName, lead.phone || lead.email || "this lead");
   // The alert goes to the lead's assignee, else to whoever scheduled the call.
@@ -113,13 +115,15 @@ export function scheduleCall(leadId: number, input: ScheduleCallInput, userId: n
     void emitWorkflowEvent({
       type: "lead.call_booked",
       leadId,
+      entityKey: `lead_call:${leadId}`,
+      now,
       context: { eventAt: input.at, callDay: formatCallDay(input.at), callTime: start },
     });
     const eventId = createEvent(
       {
         title: `Call: ${name}`,
         description: [lead.phone, `/leads/${leadId}`].filter(Boolean).join("\n"),
-        date: localParts(input.at).date,
+        date: localParts(input.at, tz).date,
         startTime: start,
         endTime: formatCallTime(input.at + CALL_LENGTH_MINUTES * 60_000),
         allDay: false,
@@ -143,12 +147,12 @@ export function scheduleCall(leadId: number, input: ScheduleCallInput, userId: n
   }
 
   if (input.day) {
-    const err = callbackDayError(input.day, todayIn(now));
+    const err = callbackDayError(input.day, todayIn(now, tz));
     if (err) return { ok: false, error: err };
     const moved = moveTo(lead, "key:call_back", false);
     if (!moved.ok) return moved;
     clearUpcomingCall(leadId, now);
-    const morning = Math.max(now, morningOf(input.day, settings.window));
+    const morning = Math.max(now, morningOf(input.day, settings.window, tz));
     queueStaffAlert({
       leadId,
       triggerKey: CALL_ALERT_KEY,
@@ -167,12 +171,12 @@ export function scheduleCall(leadId: number, input: ScheduleCallInput, userId: n
         kind: "callback_check",
         channel: "chat",
         body: `Call back check for ${input.day}`,
-        dueAt: new Date(endOfLocalDay(input.day)),
+        dueAt: new Date(endOfLocalDay(input.day, tz)),
         payload: JSON.stringify({ day: input.day }),
       })
       .run();
     record({ scheduledDay: input.day });
-    const dayText = formatCallDay(morningOf(input.day, settings.window));
+    const dayText = formatCallDay(morningOf(input.day, settings.window, tz));
     addMessage({ leadId, direction: "note", channel: "call", content: `Call back on ${dayText}.` });
     return { ok: true, message: `Call back on ${dayText}. Moved to ${moved.name}.` };
   }

@@ -24,7 +24,7 @@ import { emailAttachmentsFrom, emailAttachmentsRefusal } from "@/lib/email/attac
 import { setSentEmailMedia } from "@/lib/email/sentMedia";
 import { mediaPlaceholder } from "@/lib/inbox/mediaModel";
 import { getBusinessProfile } from "@/lib/businessProfile";
-import { setStageToId } from "@/lib/pipeline/stage";
+import { onInboundFromLead, setStageToId } from "@/lib/pipeline/stage";
 import { dialLead } from "@/lib/voice/dial";
 import { cancelForLead } from "@/lib/voice/queue";
 import { getCurrentTenant, getCurrentTenantDb } from "@/lib/db/tenant";
@@ -271,6 +271,11 @@ export async function logInboundReplyAction(
   // Staff logged it, so they have seen it: the chat is not unread.
   tryMarkConversationRead("lead", leadId, channel);
   setLeadStatus(leadId, "replied");
+  try {
+    onInboundFromLead(leadId, { text: content, channel });
+  } catch (err) {
+    console.error(`[leads] inbound reply hook failed for lead #${leadId}:`, err);
+  }
   await rescore(leadId);
   revalidatePath(`/leads/${leadId}`);
   revalidatePath("/leads");

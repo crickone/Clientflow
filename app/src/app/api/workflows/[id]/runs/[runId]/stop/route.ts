@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { guard } from "@/lib/api/guard";
 import { db, schema } from "@/lib/db";
@@ -29,17 +29,31 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     source = "workflow";
   }
 
-  if (source === "legacy_run" && existing.legacyTriggerKey) {
+  if (source === "legacy_run") {
+    if (!existing.legacyTriggerKey) {
+      return NextResponse.json({ ok: false, error: "Run not found for this workflow." }, { status: 404 });
+    }
     const lr = db
-      .select({ leadId: schema.leadFlowRuns.leadId })
+      .select({ id: schema.leadFlowRuns.id, leadId: schema.leadFlowRuns.leadId })
       .from(schema.leadFlowRuns)
-      .where(eq(schema.leadFlowRuns.id, numericRunId))
+      .where(and(eq(schema.leadFlowRuns.id, numericRunId), eq(schema.leadFlowRuns.triggerKey, existing.legacyTriggerKey)))
       .get();
-    if (!lr) return NextResponse.json({ ok: true, stopped: false });
+    if (!lr) {
+      return NextResponse.json({ ok: false, error: "Run not found for this workflow." }, { status: 404 });
+    }
     const count = stopFlows(lr.leadId, "Stopped by staff", { only: [existing.legacyTriggerKey] });
     return NextResponse.json({ ok: true, stopped: count > 0 });
   }
 
-  const stopped = stopWorkflowRunById(numericRunId, "Stopped by staff");
+  const run = db
+    .select({ id: schema.workflowRuns.id, workflowId: schema.workflowRuns.workflowId })
+    .from(schema.workflowRuns)
+    .where(and(eq(schema.workflowRuns.id, numericRunId), eq(schema.workflowRuns.workflowId, existing.id)))
+    .get();
+  if (!run) {
+    return NextResponse.json({ ok: false, error: "Run not found for this workflow." }, { status: 404 });
+  }
+
+  const stopped = stopWorkflowRunById(numericRunId, "Stopped by staff", existing.id);
   return NextResponse.json({ ok: true, stopped });
 }

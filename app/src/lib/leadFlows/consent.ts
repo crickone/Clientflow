@@ -13,6 +13,7 @@ import { flowNow } from "./clock";
 import type { ConsentSource } from "./consentModel";
 import { NURTURE_FLOW, PENDING_STATUSES } from "./flowModel";
 import { stopFlows } from "./runs";
+import { stopLeadSequenceWorkflowRuns } from "@/lib/workflows/engine";
 
 /**
  * A lead's yes or no to marketing (news and offers). Only Long-term nurture
@@ -75,6 +76,11 @@ export function setLeadMarketingConsent(
   if (!granted) {
     db.update(schema.leads).set({ marketingConsentAt: null, marketingConsentSource: null }).where(eq(schema.leads.id, leadId)).run();
     stopFlows(leadId, "marketing consent withdrawn", { only: [NURTURE_FLOW] });
+    try {
+      stopLeadSequenceWorkflowRuns(leadId, "Marketing consent withdrawn", { only: [NURTURE_FLOW] });
+    } catch (err) {
+      console.error(`[lead flows] could not stop marketing workflow runs for lead #${leadId}:`, err);
+    }
     return { ok: true };
   }
   if (lead.email) {
@@ -137,6 +143,11 @@ export function onEmailSuppressed(tenantId: number, email: string, reason: Suppr
     for (const l of leads) {
       db.update(schema.leads).set({ marketingConsentAt: null, marketingConsentSource: null }).where(eq(schema.leads.id, l.id)).run();
       stopFlows(l.id, "unsubscribed", { except: KEEP_ON_REPLY });
+      try {
+        stopLeadSequenceWorkflowRuns(l.id, "Email unsubscribed / suppressed", { except: [...KEEP_ON_REPLY] });
+      } catch (err) {
+        console.error(`[lead flows] could not stop workflow runs on email suppression for lead #${l.id}:`, err);
+      }
     }
   });
 }

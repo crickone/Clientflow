@@ -4298,6 +4298,8 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       settings_json       TEXT NOT NULL DEFAULT '{}',
       webhook_token       TEXT UNIQUE,
       template_id         TEXT,
+      last_webhook_payload_json TEXT,
+      last_webhook_at     INTEGER,
       created_at          INTEGER NOT NULL,
       updated_at          INTEGER NOT NULL
     );
@@ -4319,6 +4321,9 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       context_json    TEXT NOT NULL DEFAULT '{}',
       stop_reason     TEXT,
       error           TEXT,
+      retry_count     INTEGER NOT NULL DEFAULT 0,
+      entity_key      TEXT,
+      claimed_at      INTEGER,
       started_at      INTEGER NOT NULL,
       ended_at        INTEGER
     );
@@ -4379,6 +4384,16 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       "workflows",
       [
         ["folder_id", "folder_id INTEGER REFERENCES workflow_folders(id) ON DELETE SET NULL"],
+        ["last_webhook_payload_json", "last_webhook_payload_json TEXT"],
+        ["last_webhook_at", "last_webhook_at INTEGER"],
+      ],
+    ],
+    [
+      "workflow_runs",
+      [
+        ["retry_count", "retry_count INTEGER NOT NULL DEFAULT 0"],
+        ["entity_key", "entity_key TEXT"],
+        ["claimed_at", "claimed_at INTEGER"],
       ],
     ],
     [
@@ -4469,6 +4484,7 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     CREATE INDEX IF NOT EXISTS idx_adonis_actions_executed_at ON adonis_actions(executed_at);
     CREATE INDEX IF NOT EXISTS idx_automation_queue_run_status ON automation_queue(run_id, status);
     CREATE INDEX IF NOT EXISTS idx_workflows_folder ON workflows(folder_id);
+    CREATE INDEX IF NOT EXISTS idx_workflow_runs_entity ON workflow_runs(entity_key, status);
     CREATE INDEX IF NOT EXISTS idx_automation_queue_kind_status_sent ON automation_queue(kind, status, sent_at);
     CREATE INDEX IF NOT EXISTS idx_offer_orders_payment ON offer_orders(payment_id);
     CREATE INDEX IF NOT EXISTS idx_offer_orders_status_paid ON offer_orders(status, paid_at);

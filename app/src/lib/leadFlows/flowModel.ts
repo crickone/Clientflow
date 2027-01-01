@@ -74,7 +74,7 @@ export function isColumnRef(v: unknown): v is ColumnRef {
   const [kind, value] = p;
   if (kind === "role") return (ALL_ROLES as string[]).includes(value);
   if (kind === "key") return isFollowUpKey(value);
-  if (kind === "stage") return /^[1-9]\d*$/.test(value);
+  if (kind === "stage" || kind === "id") return /^[1-9]\d*$/.test(value);
   return false;
 }
 
@@ -84,7 +84,7 @@ export function columnMatches(ref: ColumnRef, c: ColumnLike): boolean {
   const [kind, value] = p;
   if (kind === "role") return c.role === value;
   if (kind === "key") return (c.systemKey ?? null) === value;
-  if (kind === "stage") return String(c.id) === value;
+  if (kind === "stage" || kind === "id") return String(c.id) === value;
   return false;
 }
 

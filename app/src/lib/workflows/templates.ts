@@ -403,4 +403,67 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
       },
     ],
   },
+  {
+    id: "missed_class_checkin",
+    name: "Missed class check-in",
+    category: "Retention",
+    description: "Reach out with a supportive WhatsApp and in-app chat when a member misses a booked class.",
+    triggerType: "class.no_show",
+    triggerConfig: {},
+    settings: defaultSettingsForTrigger("class.no_show"),
+    steps: [
+      {
+        id: "tpl_cls_delay",
+        type: "delay",
+        label: "Wait 2 hours",
+        config: { mode: "after", value: 2, unit: "hours", respectSendingHours: true },
+      },
+      {
+        id: "tpl_cls_wa",
+        type: "send_whatsapp",
+        label: "Friendly check-in",
+        config: {
+          message:
+            "Hi {{first_name | there}}, we missed you at {{business_name}} today! Hope everything is okay — let us know if you'd like help booking your next session.",
+          fallbackToEmail: true,
+          fallbackSubject: "We missed you at {{business_name}}",
+          respectSendingHours: true,
+        },
+      },
+    ],
+  },
+  {
+    id: "failed_payment_recovery",
+    name: "Failed membership payment follow-up",
+    category: "Retention",
+    description: "Notify staff and send a polite email to the member when a recurring payment fails.",
+    triggerType: "payment.failed",
+    triggerConfig: {},
+    settings: defaultSettingsForTrigger("payment.failed"),
+    steps: [
+      {
+        id: "tpl_pay_notify",
+        type: "notify_staff",
+        label: "Alert admin of failed payment",
+        config: {
+          userId: null,
+          title: "Payment failed: {{full_name}}",
+          body: "Recurring payment failed for {{full_name}} ({{amount}}).",
+          alsoSendWhatsApp: false,
+        },
+      },
+      {
+        id: "tpl_pay_email",
+        type: "send_email",
+        label: "Card update email",
+        config: {
+          subject: "Quick heads-up about your {{business_name}} membership payment",
+          body: "Hi {{first_name | there}},\n\nYour latest membership payment didn't go through. No stress at all — just reply here or pop into reception and we'll get your card details updated.\n\nBest,\n{{business_name}}",
+          requireMarketingConsent: false,
+          includeUnsubscribe: false,
+          respectSendingHours: true,
+        },
+      },
+    ],
+  },
 ];

@@ -4891,6 +4891,8 @@ export const workflows = sqliteTable(
     settingsJson: text("settings_json").notNull().default("{}"),
     webhookToken: text("webhook_token").unique(),
     templateId: text("template_id"),
+    lastWebhookPayloadJson: text("last_webhook_payload_json"),
+    lastWebhookAt: integer("last_webhook_at"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
@@ -4924,6 +4926,9 @@ export const workflowRuns = sqliteTable(
     contextJson: text("context_json").notNull().default("{}"),
     stopReason: text("stop_reason"),
     error: text("error"),
+    retryCount: integer("retry_count").notNull().default(0),
+    entityKey: text("entity_key"),
+    claimedAt: integer("claimed_at"),
     startedAt: integer("started_at").notNull(),
     endedAt: integer("ended_at"),
   },
@@ -4932,6 +4937,7 @@ export const workflowRuns = sqliteTable(
     byWorkflow: index("idx_workflow_runs_workflow").on(t.workflowId, t.startedAt),
     byLead: index("idx_workflow_runs_lead").on(t.leadId, t.status),
     byClient: index("idx_workflow_runs_client").on(t.clientId, t.status),
+    byEntityKey: index("idx_workflow_runs_entity").on(t.entityKey, t.status),
   }),
 );
 

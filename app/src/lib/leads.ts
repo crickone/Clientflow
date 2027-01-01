@@ -10,6 +10,7 @@ import { recordStageEvent, type StageActor } from "./pipeline/stageEvents";
 import { defaultPipelineId, getPipeline } from "./pipeline/pipelineRepo";
 import { enrolLeadInNurture, enrolLeadInSequence, sequenceEnabled } from "./automations/nurture";
 import { emitWorkflowEvent } from "./workflows/events";
+import { stopLeadSequenceWorkflowRuns } from "./workflows/engine";
 import { getCurrentTenantDb } from "./db/tenant";
 import { getCallFlow } from "./voice/flow";
 import { enqueueCall } from "./voice/queue";
@@ -272,6 +273,11 @@ export function upsertVoucherSaleLead(input: VoucherSaleLeadInput): UpsertLeadRe
 
     if ((onThisBoard || canMoveFromOtherBoard) && wonStageId != null && !alreadyWonHere) {
       stopFlows(id, "voucher sale", "all");
+      try {
+        stopLeadSequenceWorkflowRuns(id, "Voucher sale");
+      } catch (err) {
+        console.error(`[leads] could not stop workflow runs on voucher sale for lead #${id}:`, err);
+      }
       const fromStageId = same.inboxOnly ? null : same.stageId;
       db.update(leads)
         .set({
@@ -525,6 +531,13 @@ function placeImportedLead(lead: Lead, fromStageId: number | null, actor: StageA
   if (lead.stageId === entryStageId) {
     enrolInCallFlow(lead);
     enrolInNurture(lead, { enquiry: true });
+    void emitWorkflowEvent({
+      type: "lead.created",
+      leadId: lead.id,
+      source: lead.source,
+      campaign: lead.campaign,
+      isEnquiry: true,
+    });
     return;
   }
   try {
@@ -532,6 +545,11 @@ function placeImportedLead(lead: Lead, fromStageId: number | null, actor: StageA
   } catch (err) {
     console.error(`[leads] follow-up flow for imported lead #${lead.id} not started:`, err);
   }
+  void emitWorkflowEvent({
+    type: "lead.stage_changed",
+    leadId: lead.id,
+    stage,
+  });
 }
 
 /**
@@ -738,6 +756,11 @@ function reuseSamePersonLead(
   // Its parked flows end here (Long-term nurture, a lost lead's last messages):
   // the entry column's flow and the new-lead sequence start below.
   stopFlows(id, "enquired again", "all");
+  try {
+    stopLeadSequenceWorkflowRuns(id, "Enquired again");
+  } catch (err) {
+    console.error(`[leads] could not stop workflow runs on re-enquiry for lead #${id}:`, err);
+  }
 
   db.update(leads)
     .set({
@@ -761,6 +784,18 @@ function reuseSamePersonLead(
   // The call flow as for a new lead; a call already queued for them is not queued twice (lib/voice/queue.ts).
   enrolInCallFlow(moved);
   enrolInNurture(asEnquiry);
+  if (asEnquiry.source !== "corporate_outreach") {
+    const isEnquiry =
+      Boolean(asEnquiry.campaign) &&
+      !["landing", "offer", "checkout", "voucher"].includes(asEnquiry.source ?? "");
+    void emitWorkflowEvent({
+      type: "lead.created",
+      leadId: moved.id,
+      source: asEnquiry.source,
+      campaign: asEnquiry.campaign,
+      ...(isEnquiry ? { isEnquiry: true } : {}),
+    });
+  }
   notifyNewLead(asEnquiry, input.actor, { again: true });
   alertNewLead(asEnquiry, input.actor, { again: true });
   return { lead: moved, created: false, reopened: true, samePerson: true };
@@ -804,11 +839,15 @@ function welcomeLead(lead: Lead, actor?: StageActor): void {
   enrolInCallFlow(lead);
   enrolInNurture(lead);
   if (lead.source !== "corporate_outreach") {
+    const isEnquiry =
+      Boolean(lead.campaign) &&
+      !["landing", "offer", "checkout", "voucher"].includes(lead.source ?? "");
     void emitWorkflowEvent({
       type: "lead.created",
       leadId: lead.id,
       source: lead.source,
       campaign: lead.campaign,
+      ...(isEnquiry ? { isEnquiry: true } : {}),
     });
   }
   // Tell the team (not for a lead that came in on a message, which already

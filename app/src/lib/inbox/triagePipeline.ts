@@ -30,6 +30,7 @@ import { logActivity } from "@/lib/queries";
 import { shadowJevTriage } from "@/lib/inbox/jevTrial";
 import { scoreLead } from "@/lib/leadScore";
 import { onLeadReplyTriaged } from "@/lib/pipeline/stage";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
 import { evaluateAutonomy } from "@/lib/adonis/autonomyPolicy";
 import { getAutonomyPolicy } from "@/lib/adonis/autonomyStore";
 import {
@@ -124,10 +125,20 @@ function applyTags(ownerType: OwnerType, ownerId: number, labels: string[]): voi
       tag = db.select().from(tagsTable).where(eq(tagsTable.slug, slug)).get();
     }
     if (tag) {
-      db.insert(conversationTags)
+      const inserted = db
+        .insert(conversationTags)
         .values({ ownerType, ownerId, tagId: tag.id, addedBy: "ai" })
         .onConflictDoNothing()
         .run();
+      if (inserted.changes > 0) {
+        void emitWorkflowEvent({
+          type: "lead.tag_added",
+          leadId: ownerType === "lead" ? ownerId : null,
+          clientId: ownerType === "client" ? ownerId : null,
+          tagSlug: tag.slug,
+          context: { tagSlug: tag.slug },
+        });
+      }
     }
   }
 }

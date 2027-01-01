@@ -8,6 +8,21 @@ import { flowNow } from "./clock";
 import { getFlowDefinition } from "./definitions";
 import { parsePayload, THINKING_FLOW } from "./flowModel";
 import { activeRun } from "./runs";
+import { stopLeadSequenceWorkflowRuns } from "@/lib/workflows/engine";
+
+function isThinkingFlowEnabled(): boolean {
+  try {
+    const wf = db
+      .select({ status: schema.workflows.status })
+      .from(schema.workflows)
+      .where(eq(schema.workflows.legacyTriggerKey, THINKING_FLOW))
+      .get();
+    if (wf) return wf.status === "active";
+  } catch {
+    // fall back to legacy definition
+  }
+  return getFlowDefinition(THINKING_FLOW).enabled;
+}
 
 /**
  * The Thinking about it flow reads a reply before acting on it. The reply
@@ -24,7 +39,7 @@ export const THINKING_NURTURE_AFTER_MS = 7 * 86_400_000;
 /** Start a reply check when the lead is in Thinking about it with its flow on. True when one started. */
 export function beginThinkingReplyCheck(leadId: number, inThinkingColumn: boolean, reply?: { text: string; messageId?: number; messageOwner?: "lead" | "client" }): boolean {
   if (!inThinkingColumn) return false;
-  if (!getFlowDefinition(THINKING_FLOW).enabled) return false;
+  if (!isThinkingFlowEnabled()) return false;
   const run = activeRun(leadId, THINKING_FLOW);
   const now = flowNow();
   // They answered: no more nudges, and no move until the reply is read.
@@ -39,6 +54,11 @@ export function beginThinkingReplyCheck(leadId: number, inThinkingColumn: boolea
       ),
     )
     .run();
+  try {
+    stopLeadSequenceWorkflowRuns(leadId, "Stopped: replied (awaiting triage)", { only: [THINKING_FLOW] });
+  } catch (err) {
+    console.error(`[lead flows] could not stop thinking workflow runs for lead #${leadId}:`, err);
+  }
   db.insert(schema.automationQueue)
     .values({
       triggerKey: THINKING_FLOW,

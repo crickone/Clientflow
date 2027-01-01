@@ -22,8 +22,11 @@ import { clientName, findOrCreateClient, findSameClient } from "@/lib/people/cli
 import { linkMatchingLeadsToClient } from "@/lib/people/linkLead";
 import { firstNameKey } from "@/lib/people/samePersonModel";
 import { recordCompletedSessionRows } from "@/lib/appointments/complete";
+import { appointmentDepositStatus } from "@/lib/appointments/lifecycle";
 import { sendAppointmentConfirmation } from "@/lib/appointments/notifications";
-import { formatAppointmentDay } from "@/lib/appointments/notificationsModel";
+import { formatAppointmentDay, formatDepositLine, isFutureAppointment } from "@/lib/appointments/notificationsModel";
+import { getTenantLocale } from "@/lib/locale/regionStore";
+import { zonedTimeToUtc } from "@/lib/leadFlows/sendingWindow";
 
 /**
  * Booking a 1:1 appointment: the one function the booking screen
@@ -419,11 +422,12 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
     if (!recorded.ok) return rollback(apptId, recorded.error);
   }
 
-  // Send immediate confirmation (WhatsApp or email, including 12-hour cancellation
-  // policy and any deposit balance line) for upcoming bookings. Fail-soft.
-  if (status === "scheduled" || status === "confirmed") {
-    void sendAppointmentConfirmation(apptId);
-    const apptEpochMs = Date.parse(`${input.date}T${input.startTime}:00`);
+  const buildAppointmentWorkflowPayload = () => {
+    const tz = getTenantLocale().timeZone;
+    const apptEpochMs =
+      /^\d{4}-\d{2}-\d{2}$/.test(input.date) && /^\d{2}:\d{2}$/.test(input.startTime)
+        ? zonedTimeToUtc(input.date, input.startTime, tz)
+        : NaN;
     const therapyNames =
       therapyIds.length > 0
         ? db
@@ -434,19 +438,51 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
             .map((t) => t.name)
             .join(" + ")
         : "";
-    void emitWorkflowEvent({
-      type: "appointment.booked",
-      clientId: resolvedClientId,
-      leadId: leadIdForClient(resolvedClientId),
-      therapyIds,
+    let depositLine = "";
+    try {
+      const deposit = appointmentDepositStatus({ id: apptId, status, totalPriceEur });
+      depositLine = deposit.isPartial ? formatDepositLine(deposit.paidEur, deposit.totalEur) : "";
+    } catch {
+      depositLine = "";
+    }
+    return {
+      tz,
+      apptEpochMs,
       context: {
         appointmentId: apptId,
         eventAt: Number.isFinite(apptEpochMs) ? apptEpochMs : null,
         treatment: therapyNames || "Appointment",
         appointmentDay: formatAppointmentDay(input.date),
         appointmentTime: input.startTime,
+        depositLine,
       },
-    });
+    };
+  };
+
+  // Send immediate confirmation (WhatsApp or email, including 12-hour cancellation
+  // policy and any deposit balance line) for upcoming bookings. Fail-soft.
+  if (status === "scheduled" || status === "confirmed") {
+    void sendAppointmentConfirmation(apptId);
+    try {
+      const nowMs = Date.now();
+      const { tz, apptEpochMs, context } = buildAppointmentWorkflowPayload();
+      const isFuture =
+        tz === "Europe/Dublin"
+          ? isFutureAppointment(input.date, input.startTime, nowMs)
+          : Number.isFinite(apptEpochMs) && apptEpochMs > nowMs - 15 * 60_000;
+      if (isFuture) {
+        void emitWorkflowEvent({
+          type: "appointment.booked",
+          clientId: resolvedClientId,
+          leadId: leadIdForClient(resolvedClientId),
+          therapyIds,
+          entityKey: `appointment:${apptId}`,
+          context,
+        });
+      }
+    } catch (err) {
+      console.error(`[workflows] appointment.booked emit failed for #${apptId}:`, err);
+    }
   }
 
   // If the booking was created already marked completed (e.g. logging a past
@@ -466,6 +502,19 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
         packageId: input.paymentMethod === "package" ? packageId : null,
       },
     );
+    try {
+      const { context } = buildAppointmentWorkflowPayload();
+      void emitWorkflowEvent({
+        type: "appointment.completed",
+        clientId: resolvedClientId,
+        leadId: leadIdForClient(resolvedClientId),
+        therapyIds,
+        entityKey: `appointment:${apptId}`,
+        context,
+      });
+    } catch (err) {
+      console.error(`[workflows] appointment.completed emit failed for #${apptId}:`, err);
+    }
   }
 
   return {

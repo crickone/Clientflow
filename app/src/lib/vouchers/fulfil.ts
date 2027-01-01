@@ -5,14 +5,16 @@ import { db } from "@/lib/db";
 import { runWithTenant } from "@/lib/db/tenant";
 import { activityLog, giftVouchers, leads, leadSourceRefs, voucherOrders, type Voucher, type VoucherOrder } from "@/lib/db/schema";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
-import { regionalDateIso } from "@/lib/locale/region";
+import { formatRegionalMoney, regionalDateIso } from "@/lib/locale/region";
 import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { cancelSequences, enrolLeadInSequence } from "@/lib/automations/nurture";
 import { activeVoucherCampaign } from "@/lib/campaigns/scoreboardData";
 import { enquiryArrived } from "@/lib/leads/intake";
 import { WON_ROLES } from "@/lib/pipeline/roles";
-import { currentStageRecord, writeStageId } from "@/lib/pipeline/stage";
+import { currentStageRecord, leadIdForClient, writeStageId } from "@/lib/pipeline/stage";
 import { resolveStageIdByRole } from "@/lib/pipeline/stageRepo";
+import { stopLeadSequenceWorkflowRuns, stopWorkflowRunsForContact } from "@/lib/workflows/engine";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
 import { logActivity } from "@/lib/queries";
 import { notifyVoucherSale } from "@/lib/notifications/notify";
 import type { CheckoutSession } from "@/lib/stripe/api";
@@ -175,7 +177,38 @@ export async function fulfilVoucherCheckout(
     // If an active voucher-store campaign is running (e.g. Christmas Gift Vouchers),
     // quietly place the buyer into that campaign board's Sale column and cancel any
     // unfinished-checkout chase sequence. Fail-soft: never delays receipt or gift emails.
-    await recordVoucherSaleOnCampaignBoard(paid, voucher, now);
+    const { leadId: voucherLeadId } = await recordVoucherSaleOnCampaignBoard(paid, voucher, now);
+
+    const voucherTitleText = voucherTitle({
+      kind: order.kind,
+      valueEur: order.valueCents / 100,
+      therapyName: therapyName(order.therapyId),
+    });
+    await emitWorkflowEvent({
+      type: "offer.purchased",
+      clientId: voucher.purchaserClientId ?? null,
+      leadId:
+        voucherLeadId ??
+        (voucher.purchaserClientId != null ? leadIdForClient(voucher.purchaserClientId) : null),
+      contactName: order.buyerName,
+      contactEmail: order.buyerEmail,
+      contactPhone: order.buyerPhone,
+      entityKey: `voucher_order:${order.id}`,
+      context: {
+        offerName: `${voucherTitleText} gift voucher`,
+        amount: formatRegionalMoney(order.valueCents, region),
+        webhook: {
+          kind: "voucher",
+          orderId: order.id,
+          voucherId: voucher.id,
+          voucherCode: voucher.code,
+          name: order.buyerName,
+          email: order.buyerEmail,
+          phone: order.buyerPhone,
+          recipientName: order.recipientName,
+        },
+      },
+    });
 
     // Only this caller won the claim above, so the admins hear about it once.
     notifyVoucherSale({
@@ -266,8 +299,22 @@ export async function recordVoucherSaleOnCampaignBoard(
         .where(sql`${leads.source} = 'checkout' and lower(${leads.email}) = ${email}`)
         .all()) {
         cancelSequences(a.id, ["checkout_abandoned"]);
+        try {
+          stopWorkflowRunsForContact({ leadId: a.id }, "stopOnPurchased", "Completed voucher purchase");
+          stopLeadSequenceWorkflowRuns(a.id, "Completed voucher purchase", { only: ["checkout_abandoned"] });
+        } catch (err) {
+          console.error(`[vouchers] could not stop checkout workflow runs for lead #${a.id}:`, err);
+        }
       }
-      if (leadId != null) cancelSequences(leadId, ["checkout_abandoned"]);
+      if (leadId != null) {
+        cancelSequences(leadId, ["checkout_abandoned"]);
+        try {
+          stopWorkflowRunsForContact({ leadId }, "stopOnPurchased", "Completed voucher purchase");
+          stopLeadSequenceWorkflowRuns(leadId, "Completed voucher purchase", { only: ["checkout_abandoned"] });
+        } catch (err) {
+          console.error(`[vouchers] could not stop checkout workflow runs for lead #${leadId}:`, err);
+        }
+      }
     }
     return { leadId };
   } catch (err) {
@@ -320,6 +367,16 @@ export async function recoverAbandonedVoucherCheckout(tenantId: number, session:
       });
       const voucherLink = `${order.siteUrl.replace(/\/+$/, "")}/vouchers`;
       enrolLeadInSequence(lead, "checkout_abandoned", { offerName: `${title} gift voucher`, offerLink: voucherLink });
+      await emitWorkflowEvent({
+        type: "checkout.abandoned",
+        leadId: lead.id,
+        entityKey: `voucher_order:${order.id}`,
+        context: {
+          offerName: `${title} gift voucher`,
+          offerLink: voucherLink,
+          amount: formatRegionalMoney(order.valueCents, getTenantRegionFor(tenantId)),
+        },
+      });
       await logActivity(
         "voucher_checkout_abandoned",
         `${lead.firstName || email || phone} started buying a ${title} gift voucher but did not pay`,

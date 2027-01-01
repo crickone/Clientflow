@@ -237,7 +237,8 @@ a {
    height in the mobile media query below so the subtraction is exact. */
 .adonis-shell { height: 100dvh; }
 @media (max-width: 900px) {
-  .adonis-shell { height: calc(100dvh - var(--app-topbar-h)); }
+  .adonis-shell,
+  .wf-builder-shell { height: calc(100dvh - var(--app-topbar-h)); }
 }
 
 /* /adonis is a fixed-viewport view: lock the shell to the dynamic viewport and
@@ -247,7 +248,8 @@ a {
    other page still scrolls the window normally. With no page scroll, the sticky
    sidebar stays pinned at the top. (Tooltip/account-switcher menus portal to
    <body>, so overflow:hidden here never clips them.) */
-.app-shell:has(.adonis-shell) { height: 100dvh; overflow: hidden; }
+.app-shell:has(.adonis-shell),
+.app-shell:has(.wf-builder-shell) { height: 100dvh; overflow: hidden; }
 
 /* Keyboard-focus baseline — the app is built from inline styles that can't
    express :focus-visible, so keyboard users had no visible focus anywhere.

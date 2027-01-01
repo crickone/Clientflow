@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, gte } from "drizzle-orm";
+import { and, asc, eq, gte, ne } from "drizzle-orm";
 
 import { claimDailyRun, controlDb, getCronState, isWeeklyDue, resetDailyClaim, setCronState } from "@/lib/db/control";
 import { purgeOldVisitorHashes } from "@/lib/analytics/pageViews";
@@ -27,7 +27,7 @@ import { runDuePurges } from "@/lib/platform/lifecycle";
 import { recordJobRun } from "@/lib/platform/jobRuns";
 import { emitWorkflowEvent } from "@/lib/workflows/events";
 import { isHandledByWorkflow } from "@/lib/workflows/store";
-import { workflowRuns } from "@/lib/db/schema";
+import { workflowRuns, workflows } from "@/lib/db/schema";
 
 function isLeapYear(y: number): boolean {
   return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
@@ -58,19 +58,39 @@ async function runBirthdayForTenant(tenantId: number): Promise<number> {
   todayStart.setUTCHours(0, 0, 0, 0);
   const todayStartMs = todayStart.getTime();
 
-  // Emit into unified workflow engine (idempotent per client per day)
+  // Emit into unified workflow engine (idempotent per workflow + client + day,
+  // excluding failed runs so transient errors retry cleanly).
   let workflowSent = 0;
   if (bdayClients.length > 0) {
     await runWithTenant(tenantId, async () => {
-      for (const c of bdayClients) {
-        const alreadyRun = tdb
-          .select({ id: workflowRuns.id })
-          .from(workflowRuns)
-          .where(and(eq(workflowRuns.triggerEvent, "client.birthday"), eq(workflowRuns.clientId, c.id), gte(workflowRuns.startedAt, todayStartMs)))
-          .get();
-        if (alreadyRun) continue;
-        const runs = await emitWorkflowEvent({ type: "client.birthday", clientId: c.id });
-        workflowSent += runs.length;
+      const activeBirthdayWorkflows = tdb
+        .select({ id: workflows.id })
+        .from(workflows)
+        .where(and(eq(workflows.triggerType, "client.birthday"), eq(workflows.status, "active")))
+        .all();
+      for (const wf of activeBirthdayWorkflows) {
+        for (const c of bdayClients) {
+          const alreadyRun = tdb
+            .select({ id: workflowRuns.id })
+            .from(workflowRuns)
+            .where(
+              and(
+                eq(workflowRuns.workflowId, wf.id),
+                eq(workflowRuns.triggerEvent, "client.birthday"),
+                eq(workflowRuns.clientId, c.id),
+                gte(workflowRuns.startedAt, todayStartMs),
+                ne(workflowRuns.status, "failed"),
+              ),
+            )
+            .get();
+          if (alreadyRun) continue;
+          const runs = await emitWorkflowEvent({
+            type: "client.birthday",
+            workflowId: wf.id,
+            clientId: c.id,
+          });
+          workflowSent += runs.length;
+        }
       }
     });
   }

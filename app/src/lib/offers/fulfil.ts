@@ -17,6 +17,7 @@ import { logActivity } from "@/lib/queries";
 import { recordMoney, recordRefund } from "@/lib/money/record";
 import { fireTrigger } from "@/lib/automations";
 import { emitWorkflowEvent } from "@/lib/workflows/events";
+import { stopLeadSequenceWorkflowRuns, stopWorkflowRunsForContact } from "@/lib/workflows/engine";
 import { leadIdForClient } from "@/lib/pipeline/stage";
 import { notifyOfferSale } from "@/lib/notifications/notify";
 import { renderEmailShell, sendEmailForTenant, textToParagraphs, type EmailAttachment } from "@/lib/email";
@@ -174,6 +175,12 @@ export async function fulfilCheckout(
             if (email) {
               for (const a of db.select({ id: leads.id }).from(leads).where(sql`${leads.source} = 'checkout' and lower(${leads.email}) = ${email}`).all()) {
                 cancelSequences(a.id, ["checkout_abandoned"]);
+                try {
+                  stopWorkflowRunsForContact({ leadId: a.id }, "stopOnPurchased", "Completed offer purchase");
+                  stopLeadSequenceWorkflowRuns(a.id, "Completed offer purchase", { only: ["checkout_abandoned"] });
+                } catch (err) {
+                  console.error(`[offers] could not stop checkout workflow runs for lead #${a.id}:`, err);
+                }
               }
             }
             return { leadId };

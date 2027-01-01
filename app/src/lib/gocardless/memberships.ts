@@ -9,7 +9,10 @@ import {
   clients,
   membershipPlans,
 } from "@/lib/db/schema";
+import { formatRegionalMoney } from "@/lib/locale/region";
 import { getTenantRegionFor } from "@/lib/locale/regionStore";
+import { leadIdForClient } from "@/lib/pipeline/stage";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
 import { addInterval, membershipCycle } from "@/lib/membershipsModel";
 import { claimBillingEvent } from "@/lib/memberships/billingEvents";
 import {
@@ -374,6 +377,30 @@ export async function finalizeDirectDebitMandate(
       `Direct Debit mandate authorised for ${cm.membershipName} (${mandateId})`,
       { clientId: cm.clientId, clientMembershipId: cm.id, mandateId, subscriptionId: sub.data.id },
     );
+    try {
+      const region = getTenantRegionFor(tenantId);
+      void emitWorkflowEvent({
+        type: "membership.created",
+        clientId: cm.clientId,
+        leadId: leadIdForClient(cm.clientId),
+        entityKey: `membership:${cm.id}`,
+        context: {
+          membershipName: cm.membershipName,
+          offerName: cm.membershipName,
+          amount: formatRegionalMoney(cm.priceCents, region),
+          webhook: {
+            rail: "gocardless",
+            clientMembershipId: cm.id,
+            membershipName: cm.membershipName,
+            subscriptionId: sub.data.id,
+            mandateId,
+            nextBillingDate: nextBilling ?? null,
+          },
+        },
+      });
+    } catch (err) {
+      console.error(`[workflows] gocardless membership.created emit failed for #${cm.id}:`, err);
+    }
 
     return {
       ok: true,
@@ -566,6 +593,31 @@ export async function processGoCardlessWebhookEvent(
         `Direct Debit payment failed for ${cm.membershipName} (${event.details?.description ?? event.action})`,
         { clientId: cm.clientId, clientMembershipId: cm.id, paymentId },
       );
+      try {
+        const region = getTenantRegionFor(tenantId);
+        const failedCents = fetched.ok ? fetched.data.amount : cm.priceCents;
+        void emitWorkflowEvent({
+          type: "payment.failed",
+          clientId: cm.clientId,
+          leadId: leadIdForClient(cm.clientId),
+          entityKey: `membership:${cm.id}`,
+          context: {
+            membershipName: cm.membershipName,
+            offerName: cm.membershipName,
+            amount: formatRegionalMoney(failedCents, region),
+            webhook: {
+              rail: "gocardless",
+              clientMembershipId: cm.id,
+              membershipName: cm.membershipName,
+              paymentId,
+              action: event.action,
+              reason: event.details?.description ?? event.action,
+            },
+          },
+        });
+      } catch (err) {
+        console.error(`[workflows] gocardless payment.failed emit failed for #${cm.id}:`, err);
+      }
       return { status: "processed" };
     });
   }
@@ -620,6 +672,31 @@ export async function processGoCardlessWebhookEvent(
         `Direct Debit ${event.resource_type.slice(0, -1)} ${event.action} for ${cm.membershipName}`,
         { clientId: cm.clientId, clientMembershipId: cm.id },
       );
+      if (cm.status !== "cancelled") {
+        try {
+          const region = getTenantRegionFor(tenantId);
+          void emitWorkflowEvent({
+            type: "membership.cancelled",
+            clientId: cm.clientId,
+            leadId: leadIdForClient(cm.clientId),
+            entityKey: `membership:${cm.id}`,
+            context: {
+              membershipName: cm.membershipName,
+              offerName: cm.membershipName,
+              amount: formatRegionalMoney(cm.priceCents, region),
+              webhook: {
+                rail: "gocardless",
+                clientMembershipId: cm.id,
+                membershipName: cm.membershipName,
+                resourceType: event.resource_type,
+                action: event.action,
+              },
+            },
+          });
+        } catch (err) {
+          console.error(`[workflows] gocardless membership.cancelled emit failed for #${cm.id}:`, err);
+        }
+      }
       return { status: "processed" };
     });
   }

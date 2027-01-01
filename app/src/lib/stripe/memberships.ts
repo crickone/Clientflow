@@ -10,7 +10,10 @@ import {
   membershipPlans,
 } from "@/lib/db/schema";
 import { getConnectFeeBps } from "@/lib/billing/settings";
+import { formatRegionalMoney } from "@/lib/locale/region";
 import { getTenantRegionFor } from "@/lib/locale/regionStore";
+import { leadIdForClient } from "@/lib/pipeline/stage";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
 import { membershipCycle, type Interval } from "@/lib/membershipsModel";
 import {
   claimBillingEvent,
@@ -603,6 +606,30 @@ export async function handleMembershipCheckoutCompleted(
     });
 
     if (!claimed) return { status: "duplicate" };
+    try {
+      const region = getTenantRegionFor(tenantId);
+      void emitWorkflowEvent({
+        type: "membership.created",
+        clientId: cm.clientId,
+        leadId: leadIdForClient(cm.clientId),
+        entityKey: `membership:${cm.id}`,
+        context: {
+          membershipName: cm.membershipName,
+          offerName: cm.membershipName,
+          amount: formatRegionalMoney(cm.priceCents, region),
+          webhook: {
+            rail: "stripe",
+            clientMembershipId: cm.id,
+            membershipName: cm.membershipName,
+            stripeSubscriptionId: subId,
+            stripeStatus,
+            nextBillingDate: periodEndIso ?? cm.nextBillingDate,
+          },
+        },
+      });
+    } catch (err) {
+      console.error(`[workflows] stripe membership.created emit failed for #${cm.id}:`, err);
+    }
     return { status: "processed", clientMembershipId: cm.id };
   });
 }
@@ -737,6 +764,29 @@ export async function handleMembershipInvoiceFailed(
     });
 
     if (!claimed) return { status: "duplicate" };
+    try {
+      const region = getTenantRegionFor(tenantId);
+      void emitWorkflowEvent({
+        type: "payment.failed",
+        clientId: cm.clientId,
+        leadId: leadIdForClient(cm.clientId),
+        entityKey: `membership:${cm.id}`,
+        context: {
+          membershipName: cm.membershipName,
+          offerName: cm.membershipName,
+          amount: formatRegionalMoney(amountDue || cm.priceCents, region),
+          webhook: {
+            rail: "stripe",
+            clientMembershipId: cm.id,
+            membershipName: cm.membershipName,
+            invoiceId: invoice.id,
+            amountCents: amountDue,
+          },
+        },
+      });
+    } catch (err) {
+      console.error(`[workflows] stripe payment.failed emit failed for #${cm.id}:`, err);
+    }
     return { status: "processed", clientMembershipId: cm.id };
   });
 }
@@ -813,6 +863,31 @@ export async function handleMembershipSubscriptionUpdated(
     });
 
     if (!claimed) return { status: "duplicate" };
+    if (sub.status === "canceled" && cm.status !== "cancelled") {
+      try {
+        const region = getTenantRegionFor(tenantId);
+        void emitWorkflowEvent({
+          type: "membership.cancelled",
+          clientId: cm.clientId,
+          leadId: leadIdForClient(cm.clientId),
+          entityKey: `membership:${cm.id}`,
+          context: {
+            membershipName: cm.membershipName,
+            offerName: cm.membershipName,
+            amount: formatRegionalMoney(cm.priceCents, region),
+            webhook: {
+              rail: "stripe",
+              clientMembershipId: cm.id,
+              membershipName: cm.membershipName,
+              stripeSubscriptionId: sub.id,
+              reason: "canceled",
+            },
+          },
+        });
+      } catch (err) {
+        console.error(`[workflows] stripe membership.cancelled emit failed for #${cm.id}:`, err);
+      }
+    }
     return { status: "processed", clientMembershipId: cm.id };
   });
 }
@@ -854,6 +929,31 @@ export async function handleMembershipSubscriptionDeleted(
     });
 
     if (!claimed) return { status: "duplicate" };
+    if (cm.status !== "cancelled") {
+      try {
+        const region = getTenantRegionFor(tenantId);
+        void emitWorkflowEvent({
+          type: "membership.cancelled",
+          clientId: cm.clientId,
+          leadId: leadIdForClient(cm.clientId),
+          entityKey: `membership:${cm.id}`,
+          context: {
+            membershipName: cm.membershipName,
+            offerName: cm.membershipName,
+            amount: formatRegionalMoney(cm.priceCents, region),
+            webhook: {
+              rail: "stripe",
+              clientMembershipId: cm.id,
+              membershipName: cm.membershipName,
+              stripeSubscriptionId: sub.id,
+              reason: "deleted",
+            },
+          },
+        });
+      } catch (err) {
+        console.error(`[workflows] stripe membership.cancelled emit failed for #${cm.id}:`, err);
+      }
+    }
     return { status: "processed", clientMembershipId: cm.id };
   });
 }

@@ -1,8 +1,9 @@
 import { clientIp, rateLimit } from "@/lib/rateLimit";
 import { runWithTenant } from "@/lib/db/tenant";
 import { logActivity } from "@/lib/queries";
-import { buildAnswers, insertFormSubmission, resolveFormBySlug, validateRequired } from "@/lib/publicForms";
+import { buildAnswers, extractSubmitter, insertFormSubmission, resolveFormBySlug, validateRequired } from "@/lib/publicForms";
 import { PUBLIC_FORM_HONEYPOT_FIELD, parsePublicFormFields, respondPublicForm } from "@/lib/publicFormExchange";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
 
 export const dynamic = "force-dynamic";
 
@@ -76,8 +77,40 @@ export async function POST(req: Request, props: { params: Promise<{ slug: string
   }
 
   await runWithTenant(resolved.tenantId, async () => {
-    insertFormSubmission(resolved.tenantId, formId, answers);
+    const submissionId = insertFormSubmission(resolved.tenantId, formId, answers);
     await logActivity("form.submission", `New submission: ${resolved.form.title || "Contact form"}`, { formId });
+    try {
+      const { name, email } = extractSubmitter(answers);
+      const phone = answers.find((a) => /phone|mobile|tel/i.test(a.label))?.value.trim() || null;
+      const submittedFields: Record<string, string> = {};
+      for (const a of answers) {
+        if (a.label) submittedFields[a.label] = a.value;
+      }
+      await emitWorkflowEvent({
+        type: "form.submitted",
+        formSlug: slug,
+        contactName: name,
+        contactEmail: email,
+        contactPhone: phone,
+        entityKey: `form_submission:${submissionId}`,
+        context: {
+          formSlug: slug,
+          webhook: {
+            formSlug: slug,
+            formId,
+            formTitle: resolved.form.title || "Contact form",
+            submissionId,
+            name,
+            email,
+            phone,
+            fields: submittedFields,
+            answers,
+          },
+        },
+      });
+    } catch (err) {
+      console.error(`[workflows] form.submitted emit failed for /f/${slug}:`, err);
+    }
   });
 
   return respondPublicForm(req, `/f/${slug}`, true);

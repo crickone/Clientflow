@@ -263,7 +263,20 @@ async function runCallbackCheckRow(ctx: DispatchContext, item: AutomationQueueRo
   const { listStages } = await import("@/lib/pipeline/stageRepo");
   const current = listStages(lead.pipelineId).find((s) => s.id === lead.stageId);
   if (current?.systemKey !== "call_back") return false;
-  startFlow(item.leadId, CALL_BACK_FLOW, { firstAt: fitToWindow(endOfLocalDay(day) + 1, "whatsapp", ctx.settings.window), now: ctx.now });
+  const firstAt = fitToWindow(endOfLocalDay(day) + 1, "whatsapp", ctx.settings.window);
+  const { isHandledByWorkflow } = await import("@/lib/workflows/store");
+  if (isHandledByWorkflow(CALL_BACK_FLOW)) {
+    const { emitWorkflowEvent } = await import("@/lib/workflows/events");
+    await emitWorkflowEvent({
+      type: "lead.stage_changed",
+      leadId: item.leadId,
+      stage: current,
+      now: ctx.now,
+      context: { firstAt },
+    });
+    return false;
+  }
+  startFlow(item.leadId, CALL_BACK_FLOW, { firstAt, now: ctx.now });
   return false;
 }
 
@@ -336,6 +349,17 @@ async function dispatchBound(tenantId: number, now: number, baseUrl?: string): P
       : [],
   );
   const triggerStates = new Map(tdb.select().from(schema.automationTriggers).all().map((t) => [t.key, t]));
+  const migratedWorkflowStatus = new Map<string, string>();
+  try {
+    for (const w of tdb
+      .select({ key: schema.workflows.legacyTriggerKey, status: schema.workflows.status })
+      .from(schema.workflows)
+      .all()) {
+      if (w.key) migratedWorkflowStatus.set(w.key, w.status);
+    }
+  } catch {
+    // older scratch DB without workflows table
+  }
 
   let resolvedBase = baseUrl;
   if (!resolvedBase) {
@@ -375,6 +399,12 @@ async function dispatchBound(tenantId: number, now: number, baseUrl?: string): P
         if (item.runId != null) closeRunIfDone(tdb, item.runId, now);
         continue;
       }
+    }
+    const wfStatus = migratedWorkflowStatus.get(item.triggerKey);
+    if (wfStatus !== undefined && wfStatus !== "active") {
+      // Migrated workflow is paused/draft in Workflows UI -> hold remaining legacy queue rows.
+      markRow(tdb, item.id, { status: "held" });
+      continue;
     }
     if (item.runId != null && importedRuns.has(item.runId) && !isTriggerEnabled(item.triggerKey, triggerStates.get(item.triggerKey))) {
       // Waits, untouched, until the flow is switched on (lib/leadFlows/importedRuns.ts releaseHeldImportRows).

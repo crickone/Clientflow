@@ -1,7 +1,7 @@
 import "server-only";
 import { isTriggerEnabled } from "@/lib/automations/nurture";
 
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, like, or } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { automationLog, automationMessages, automationTriggers, clients } from "@/lib/db/schema";
@@ -218,28 +218,74 @@ export function saveTrigger(input: TriggerInput) {
 
 export interface SentRow {
   id: number;
+  triggerKey: string;
   triggerName: string;
   channel: string;
   subject: string | null;
   sentTo: string | null;
   status: string;
+  body: string | null;
+  error: string | null;
+  leadId: number | null;
+  clientId: number | null;
   sentAt: number;
 }
 
-/** Sent-automation log (empty until a sending engine is wired up). */
-export function listSent(): SentRow[] {
-  return db
-    .select()
-    .from(automationLog)
-    .orderBy(desc(automationLog.sentAt))
+export interface ListSentOptions {
+  limit?: number;
+  offset?: number;
+  channel?: string | null;
+  status?: string | null;
+  q?: string | null;
+}
+
+/** Sent-automation log with pagination, channel/status/text filtering, and full delivery details. */
+export function listSent(opts?: ListSentOptions): SentRow[] {
+  const limit = Math.max(1, Math.min(1000, Math.round(opts?.limit ?? 250)));
+  const offset = Math.max(0, Math.round(opts?.offset ?? 0));
+  const filters = [];
+  const channel = opts?.channel?.trim().toLowerCase();
+  if (channel && channel !== "all") {
+    filters.push(eq(automationLog.channel, channel));
+  }
+  const status = opts?.status?.trim().toLowerCase();
+  if (status && status !== "all") {
+    filters.push(eq(automationLog.status, status));
+  }
+  const q = opts?.q?.trim();
+  if (q) {
+    const pattern = `%${q}%`;
+    filters.push(
+      or(
+        like(automationLog.triggerName, pattern),
+        like(automationLog.triggerKey, pattern),
+        like(automationLog.subject, pattern),
+        like(automationLog.sentTo, pattern),
+        like(automationLog.body, pattern),
+        like(automationLog.error, pattern),
+      ),
+    );
+  }
+
+  const base = db.select().from(automationLog);
+  const query = filters.length > 0 ? base.where(and(...filters)) : base;
+  return query
+    .orderBy(desc(automationLog.sentAt), desc(automationLog.id))
+    .limit(limit)
+    .offset(offset)
     .all()
     .map((r) => ({
       id: r.id,
+      triggerKey: r.triggerKey,
       triggerName: r.triggerName || TRIGGER_LABELS[r.triggerKey] || r.triggerKey,
       channel: r.channel,
       subject: r.subject,
       sentTo: r.sentTo,
       status: r.status,
+      body: r.body ?? null,
+      error: r.error ?? null,
+      leadId: r.leadId ?? null,
+      clientId: r.clientId ?? null,
       sentAt: r.sentAt.getTime(),
     }));
 }

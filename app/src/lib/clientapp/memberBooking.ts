@@ -4,7 +4,12 @@ import { and, asc, eq, gte, inArray, lte, ne } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { classSessions, sessionBookings } from "@/lib/db/schema";
+import { formatAppointmentDay } from "@/lib/appointments/notificationsModel";
+import { zonedTimeToUtc } from "@/lib/leadFlows/sendingWindow";
+import { getTenantLocale } from "@/lib/locale/regionStore";
 import { notifyClassBooked } from "@/lib/notifications/notify";
+import { leadIdForClient } from "@/lib/pipeline/stage";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
 import {
   addDaysIso,
   bookClient,
@@ -146,6 +151,51 @@ export type MemberBookOneResult =
   | { ok: true; newBooking: boolean }
   | { ok: false; error: string };
 
+function emitClassBookedWorkflow(
+  session: {
+    id: number;
+    name: string;
+    date: string;
+    startTime: string;
+    endTime?: string | null;
+    location?: string | null;
+    instructor?: string | null;
+  },
+  clientId: number,
+): void {
+  try {
+    const tz = getTenantLocale().timeZone;
+    const eventAt =
+      /^\d{4}-\d{2}-\d{2}$/.test(session.date) && /^\d{2}:\d{2}$/.test(session.startTime)
+        ? zonedTimeToUtc(session.date, session.startTime, tz)
+        : NaN;
+    void emitWorkflowEvent({
+      type: "class.booked",
+      clientId,
+      leadId: leadIdForClient(clientId),
+      entityKey: `class_session:${session.id}:${clientId}`,
+      context: {
+        eventAt: Number.isFinite(eventAt) ? eventAt : null,
+        className: session.name,
+        treatment: session.name,
+        appointmentDay: formatAppointmentDay(session.date),
+        appointmentTime: session.startTime,
+        webhook: {
+          sessionId: session.id,
+          className: session.name,
+          date: session.date,
+          startTime: session.startTime,
+          endTime: session.endTime ?? null,
+          location: session.location ?? null,
+          instructor: session.instructor ?? null,
+        },
+      },
+    });
+  } catch (err) {
+    console.error(`[workflows] class.booked emit failed for session #${session.id}:`, err);
+  }
+}
+
 /**
  * Book one class session as a member through canonical `bookClientAsMember`
  * and notify staff when a fresh booking is created.
@@ -160,6 +210,22 @@ export function bookMemberClass(
   if (res.newBooking && !opts?.skipNotify) {
     const key = opts?.notifyKey ?? `booking:${sessionId}:${clientId}:${Date.now()}`;
     notifyClassBooked(sessionId, clientId, key);
+  }
+  if (res.newBooking) {
+    const session = db
+      .select({
+        id: classSessions.id,
+        name: classSessions.name,
+        date: classSessions.date,
+        startTime: classSessions.startTime,
+        endTime: classSessions.endTime,
+        location: classSessions.location,
+        instructor: classSessions.instructor,
+      })
+      .from(classSessions)
+      .where(eq(classSessions.id, sessionId))
+      .get();
+    if (session) emitClassBookedWorkflow(session, clientId);
   }
   return { ok: true, newBooking: res.newBooking };
 }
@@ -388,6 +454,9 @@ export function bookTrialClass(input: BookTrialClassInput): BookTrialClassResult
   if (booked.newBooking && !input.skipNotify) {
     const key = input.notifyKey ?? `voice-booking:${targetSession.id}:${clientId}:${nowMs}`;
     notifyClassBooked(targetSession.id, clientId, key);
+  }
+  if (booked.newBooking) {
+    emitClassBookedWorkflow(targetSession, clientId);
   }
 
   return {

@@ -3,7 +3,9 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
+import { runWithTenant } from "@/lib/db/tenant";
 import { columnMatches } from "@/lib/leadFlows/flowModel";
+import { flowTenant } from "@/lib/leadFlows/tenant";
 import type { StageRecord } from "@/lib/pipeline/roles";
 
 import {
@@ -19,18 +21,36 @@ export interface WorkflowEvent {
   type: WorkflowTriggerType;
   leadId?: number | null;
   clientId?: number | null;
+  /** Optional entity key for deduplication / cancellation (e.g. "appointment:42"). */
+  entityKey?: string | null;
+  contactName?: string | null;
+  contactEmail?: string | null;
+  contactPhone?: string | null;
   source?: string | null;
   campaign?: string | null;
+  /** True for enquiries/follow-up imports that should match new_lead "website_or_facebook". */
+  isEnquiry?: boolean;
   stage?: Pick<StageRecord, "id" | "role" | "systemKey"> | null;
   channel?: string | null;
   tagSlug?: string | null;
   therapyIds?: number[];
   offerId?: number | null;
   planKind?: "workout" | "nutrition" | null;
+  formSlug?: string | null;
   workflowId?: number | null;
   context?: WorkflowRunContextData;
   now?: number;
 }
+
+const ENQUIRY_SOURCES = new Set([
+  "website",
+  "facebook",
+  "form",
+  "meta",
+  "messenger",
+  "instagram",
+  "inbound_integration",
+]);
 
 function matchesTriggerConfig(wf: WorkflowDefinition, ev: WorkflowEvent): boolean {
   const cfg = wf.triggerConfig ?? {};
@@ -40,7 +60,9 @@ function matchesTriggerConfig(wf: WorkflowDefinition, ev: WorkflowEvent): boolea
       const actualSrc = (ev.source ?? "").trim().toLowerCase();
       if (srcFilter && srcFilter !== "any") {
         if (srcFilter === "website_or_facebook") {
-          if (!["website", "facebook", "form"].includes(actualSrc)) return false;
+          if (!ENQUIRY_SOURCES.has(actualSrc) && !ev.isEnquiry) return false;
+        } else if (srcFilter === "enquiry_or_campaign") {
+          if (!ENQUIRY_SOURCES.has(actualSrc) && !ev.isEnquiry && !(ev.campaign ?? "").trim()) return false;
         } else if (actualSrc !== srcFilter) {
           return false;
         }
@@ -71,10 +93,20 @@ function matchesTriggerConfig(wf: WorkflowDefinition, ev: WorkflowEvent): boolea
       return true;
     }
 
+    case "form.submitted": {
+      const wanted = (cfg.formSlug ?? "").trim().toLowerCase();
+      if (wanted && wanted !== "any" && (ev.formSlug ?? "").trim().toLowerCase() !== wanted) return false;
+      return true;
+    }
+
     case "appointment.booked":
+    case "appointment.rescheduled":
     case "appointment.cancelled":
     case "appointment.completed":
-    case "appointment.no_show": {
+    case "appointment.no_show":
+    case "class.booked":
+    case "class.cancelled":
+    case "class.no_show": {
       if (cfg.therapyId != null) {
         if (!ev.therapyIds || !ev.therapyIds.includes(cfg.therapyId)) return false;
       }
@@ -101,73 +133,115 @@ function matchesTriggerConfig(wf: WorkflowDefinition, ev: WorkflowEvent): boolea
   }
 }
 
+function preferClientContactType(triggerType: WorkflowTriggerType): boolean {
+  return (
+    triggerType.startsWith("appointment.") ||
+    triggerType.startsWith("client.") ||
+    triggerType.startsWith("class.") ||
+    triggerType.startsWith("membership.") ||
+    triggerType === "payment.failed"
+  );
+}
+
 /**
- * Single event bus for all Adonis workflows. Fail-soft: never throws to callers
- * (leads, appointments, payments, inbox) so business actions never fail because
- * of an automation error.
+ * Single event bus for all Adonis workflows. Captures the ambient tenant ID
+ * synchronously before any `await` so fire-and-forget callers inside HTTP routes
+ * never lose tenant context after Next.js tears down `cookies()`.
+ * Fail-soft: never throws to callers.
  */
 export async function emitWorkflowEvent(ev: WorkflowEvent): Promise<number[]> {
-  try {
-    // 1. Apply auto-stop rules on existing active runs BEFORE starting new ones
-    if (ev.type === "lead.replied") {
-      stopWorkflowRunsForContact({ leadId: ev.leadId, clientId: ev.clientId }, "stopOnReply", "Contact replied");
-    } else if (ev.type === "appointment.booked") {
-      stopWorkflowRunsForContact({ leadId: ev.leadId, clientId: ev.clientId }, "stopOnBooked", "Booked an appointment");
-    } else if (ev.type === "offer.purchased") {
-      stopWorkflowRunsForContact({ leadId: ev.leadId, clientId: ev.clientId }, "stopOnPurchased", "Completed a purchase");
-    } else if (ev.type === "appointment.no_show") {
-      stopWorkflowRunsForContact({ leadId: ev.leadId, clientId: ev.clientId }, "stopOnNoShow", "Marked no-show");
-    } else if (ev.type === "lead.stage_changed" && ev.stage) {
-      if (ev.stage.role === "booked") {
-        stopWorkflowRunsForContact({ leadId: ev.leadId }, "stopOnBooked", "Moved to booked stage");
-      } else if (ev.stage.role === "lost") {
-        stopWorkflowRunsForContact({ leadId: ev.leadId }, "stopOnLost", "Marked lost");
-      } else if (ev.stage.role === "no_show") {
-        stopWorkflowRunsForContact({ leadId: ev.leadId }, "stopOnNoShow", "Marked no-show");
-      } else if (ev.stage.role === "won" || ev.stage.role === "repeat") {
-        stopWorkflowRunsForContact({ leadId: ev.leadId }, "stopOnPurchased", "Won / purchased");
+  const tenantId = flowTenant()?.id ?? null;
+  if (!tenantId) return [];
+
+  return runWithTenant(tenantId, async () => {
+    try {
+      // 1. Apply auto-stop rules on existing active runs BEFORE starting new ones
+      if (ev.type === "lead.replied") {
+        stopWorkflowRunsForContact({ leadId: ev.leadId, clientId: ev.clientId }, "stopOnReply", "Contact replied");
+      } else if (ev.type === "appointment.booked" || ev.type === "lead.call_booked") {
+        stopWorkflowRunsForContact(
+          { leadId: ev.leadId, clientId: ev.clientId },
+          "stopOnBooked",
+          ev.type === "lead.call_booked" ? "Call booked" : "Booked an appointment",
+        );
+      } else if (ev.type === "offer.purchased") {
+        stopWorkflowRunsForContact({ leadId: ev.leadId, clientId: ev.clientId }, "stopOnPurchased", "Completed a purchase");
+      } else if (ev.type === "appointment.no_show" || ev.type === "class.no_show") {
+        stopWorkflowRunsForContact({ leadId: ev.leadId, clientId: ev.clientId }, "stopOnNoShow", "Marked no-show");
+      } else if (ev.type === "lead.stage_changed" && ev.stage) {
+        if (ev.stage.role === "booked") {
+          stopWorkflowRunsForContact({ leadId: ev.leadId, clientId: ev.clientId }, "stopOnBooked", "Moved to booked stage");
+        } else if (ev.stage.role === "lost") {
+          stopWorkflowRunsForContact({ leadId: ev.leadId, clientId: ev.clientId }, "stopOnLost", "Marked lost");
+        } else if (ev.stage.role === "no_show") {
+          stopWorkflowRunsForContact({ leadId: ev.leadId, clientId: ev.clientId }, "stopOnNoShow", "Marked no-show");
+        } else if (ev.stage.role === "won" || ev.stage.role === "repeat") {
+          stopWorkflowRunsForContact({ leadId: ev.leadId, clientId: ev.clientId }, "stopOnPurchased", "Won / purchased");
+        }
       }
+
+      // 2. Find matching active workflows
+      const rows =
+        ev.workflowId != null
+          ? db
+              .select()
+              .from(schema.workflows)
+              .where(and(eq(schema.workflows.id, ev.workflowId), eq(schema.workflows.status, "active")))
+              .all()
+          : db
+              .select()
+              .from(schema.workflows)
+              .where(and(eq(schema.workflows.triggerType, ev.type), eq(schema.workflows.status, "active")))
+              .all();
+
+      if (rows.length === 0) return [];
+
+      const contactType: "lead" | "client" | "external" = preferClientContactType(ev.type)
+        ? ev.clientId != null
+          ? "client"
+          : ev.leadId != null
+            ? "lead"
+            : "external"
+        : ev.leadId != null
+          ? "lead"
+          : ev.clientId != null
+            ? "client"
+            : "external";
+
+      const startedRunIds: number[] = [];
+      const depth = currentWorkflowDepth();
+
+      const mergedContext: WorkflowRunContextData = {
+        ...(ev.context ?? {}),
+        depth,
+        ...(ev.channel != null && ev.context?.replyChannel == null ? { replyChannel: ev.channel } : {}),
+        ...(ev.tagSlug != null && ev.context?.tagSlug == null ? { tagSlug: ev.tagSlug } : {}),
+        ...(ev.planKind != null && ev.context?.planKind == null ? { planKind: ev.planKind } : {}),
+        ...(ev.formSlug != null && ev.context?.formSlug == null ? { formSlug: ev.formSlug } : {}),
+      };
+
+      for (const row of rows) {
+        const wf = rowToWorkflow(row);
+        if (!matchesTriggerConfig(wf, ev)) continue;
+        const res = await startWorkflowRun(wf, {
+          contactType,
+          leadId: ev.leadId ?? null,
+          clientId: ev.clientId ?? null,
+          entityKey: ev.entityKey ?? null,
+          contactName: ev.contactName ?? null,
+          contactEmail: ev.contactEmail ?? null,
+          contactPhone: ev.contactPhone ?? null,
+          triggerEvent: ev.type,
+          context: mergedContext,
+          now: ev.now,
+        });
+        if (res.runId != null) startedRunIds.push(res.runId);
+      }
+
+      return startedRunIds;
+    } catch (err) {
+      console.error(`[workflows] emitWorkflowEvent(${ev.type}) failed:`, err);
+      return [];
     }
-
-    // 2. Find matching active workflows
-    const rows =
-      ev.workflowId != null
-        ? db
-            .select()
-            .from(schema.workflows)
-            .where(and(eq(schema.workflows.id, ev.workflowId), eq(schema.workflows.status, "active")))
-            .all()
-        : db
-            .select()
-            .from(schema.workflows)
-            .where(and(eq(schema.workflows.triggerType, ev.type), eq(schema.workflows.status, "active")))
-            .all();
-
-    if (rows.length === 0) return [];
-
-    const contactType: "lead" | "client" | "external" =
-      ev.leadId != null ? "lead" : ev.clientId != null ? "client" : "external";
-
-    const startedRunIds: number[] = [];
-    const depth = currentWorkflowDepth();
-
-    for (const row of rows) {
-      const wf = rowToWorkflow(row);
-      if (!matchesTriggerConfig(wf, ev)) continue;
-      const res = await startWorkflowRun(wf, {
-        contactType,
-        leadId: ev.leadId ?? null,
-        clientId: ev.clientId ?? null,
-        triggerEvent: ev.type,
-        context: { ...(ev.context ?? {}), depth },
-        now: ev.now,
-      });
-      if (res.runId != null) startedRunIds.push(res.runId);
-    }
-
-    return startedRunIds;
-  } catch (err) {
-    console.error(`[workflows] emitWorkflowEvent(${ev.type}) failed:`, err);
-    return [];
-  }
+  });
 }

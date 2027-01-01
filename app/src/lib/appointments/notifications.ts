@@ -11,6 +11,8 @@ import {
   automationTriggers,
   clients,
   therapies,
+  workflowRuns,
+  workflows,
 } from "@/lib/db/schema";
 import {
   applyShortcodes,
@@ -341,13 +343,32 @@ export async function dispatchAppointmentReminders(
   opts: { transport?: AppointmentNotificationTransport } = {},
 ): Promise<number> {
   return runWithTenant(tenantId, async () => {
-    if (isHandledByWorkflow("appointment_reminder")) return 0;
-    if (!triggerIsEnabled("appointment_reminder")) return 0;
+    let reminderWf: { id: number; status: string; createdAt: number } | undefined;
+    try {
+      reminderWf = db
+        .select({ id: workflows.id, status: workflows.status, createdAt: workflows.createdAt })
+        .from(workflows)
+        .where(eq(workflows.legacyTriggerKey, "appointment_reminder"))
+        .get();
+    } catch {
+      reminderWf = undefined;
+    }
+
+    if (reminderWf) {
+      if (reminderWf.status !== "active") return 0;
+    } else if (!triggerIsEnabled("appointment_reminder")) {
+      return 0;
+    }
 
     const today = dateKey(nowMs);
     const dates = [today, addDays(today, 1), addDays(today, 2)];
     const upcoming = db
-      .select({ id: appointments.id, date: appointments.date, startTime: appointments.startTime })
+      .select({
+        id: appointments.id,
+        date: appointments.date,
+        startTime: appointments.startTime,
+        createdAt: appointments.createdAt,
+      })
       .from(appointments)
       .where(
         and(
@@ -357,11 +378,49 @@ export async function dispatchAppointmentReminders(
       )
       .all();
 
+    // When appointment_reminder is migrated to Workflows, keep serving future
+    // appointments created BEFORE the workflow existed that have no matching
+    // workflow_runs row so pre-migration bookings are never stranded.
+    let workflowHandledApptIds: Set<number> | null = null;
+    if (reminderWf) {
+      workflowHandledApptIds = new Set<number>();
+      try {
+        const runRows = db
+          .select({ contextJson: workflowRuns.contextJson, entityKey: workflowRuns.entityKey })
+          .from(workflowRuns)
+          .where(eq(workflowRuns.workflowId, reminderWf.id))
+          .all();
+        for (const r of runRows) {
+          if (r.entityKey?.startsWith("appointment:")) {
+            const idFromKey = Number(r.entityKey.slice("appointment:".length));
+            if (Number.isInteger(idFromKey) && idFromKey > 0) {
+              workflowHandledApptIds.add(idFromKey);
+            }
+          }
+          try {
+            const parsed = JSON.parse(r.contextJson || "{}") as { appointmentId?: unknown };
+            if (typeof parsed.appointmentId === "number") {
+              workflowHandledApptIds.add(parsed.appointmentId);
+            }
+          } catch {
+            // ignore malformed context JSON
+          }
+        }
+      } catch {
+        // fail-soft
+      }
+    }
+
     let sent = 0;
     const profile = getBusinessProfile();
     const transport = opts.transport ?? defaultNotificationTransport;
 
     for (const row of upcoming) {
+      if (reminderWf) {
+        const createdMs = row.createdAt instanceof Date ? row.createdAt.getTime() : Number(row.createdAt ?? 0);
+        if (createdMs >= reminderWf.createdAt) continue;
+        if (workflowHandledApptIds?.has(row.id)) continue;
+      }
       const kind = appointmentReminderDue(row.date, row.startTime, nowMs);
       if (!kind) continue;
       const logSubject = appointmentLogSubject(kind, row.id, row.date, row.startTime);

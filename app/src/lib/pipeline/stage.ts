@@ -1,25 +1,34 @@
 import "server-only";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { logActivity } from "@/lib/queries";
 import { listStages, resolveStageIdByRole, resolveEntryStageId } from "./stageRepo";
 import { leadPipelineId } from "./pipelineRepo";
 import { recordStageEvent, type StageActor } from "./stageEvents";
-import { KEEP_ON_REPLY } from "@/lib/automationModel";
+import { KEEP_ON_BOOKING, KEEP_ON_REPLY } from "@/lib/automationModel";
 import { alertHotLead } from "@/lib/leadFlows/alerts";
 import { applyColumnEntry } from "@/lib/leadFlows/columnEntry";
+import { columnMatches, THINKING_FLOW } from "@/lib/leadFlows/flowModel";
+import { zonedTimeToUtc } from "@/lib/leadFlows/sendingWindow";
 import { emitWorkflowEvent } from "@/lib/workflows/events";
-import { stopWorkflowRunsForContact } from "@/lib/workflows/engine";
+import {
+  stopLeadSequenceWorkflowRuns,
+  stopWorkflowRunsByEntityKey,
+  stopWorkflowRunsForContact,
+} from "@/lib/workflows/engine";
 import { stopFlows } from "@/lib/leadFlows/runs";
 import { runWithTenant } from "@/lib/db/tenant";
+import { getTenantLocale } from "@/lib/locale/regionStore";
+import { depositStatusOf, sumDirectAppointmentPayments } from "@/lib/appointments/depositBalance";
+import { formatAppointmentDay, formatDepositLine } from "@/lib/appointments/notificationsModel";
 import { purchaseCount } from "@/lib/money/purchases";
 import { EMAIL_MAX_AGE_MS } from "@/lib/notifications/model";
 import { isPositiveReply } from "@/lib/leadFlows/flowPlan";
 import { beginThinkingReplyCheck, queueThinkingNurtureMove, takeReplyCheck } from "@/lib/leadFlows/replies";
 import { notifyCrmStage, notifyCrmStageForClient } from "./crmStage";
-import { reopensOnRepeatEnquiry, shouldAdvance, ROLE_TO_LEGACY_KEY, type StageRecord, type StageRole } from "./roles";
+import { INACTIVE_ROLES, reopensOnRepeatEnquiry, shouldAdvance, ROLE_TO_LEGACY_KEY, type StageRecord, type StageRole } from "./roles";
 
 export type { StageRole } from "./roles";
 
@@ -69,6 +78,29 @@ export function stageColumns(stageId: number, stage: StageRecord | undefined): {
   return { stageId, ...(legacy ? { pipelineStage: legacy as typeof schema.leads.$inferInsert.pipelineStage } : {}) };
 }
 
+function hasMatchingActiveStageWorkflow(stage: StageRecord): boolean {
+  try {
+    const rows = db
+      .select({ triggerConfigJson: schema.workflows.triggerConfigJson })
+      .from(schema.workflows)
+      .where(and(eq(schema.workflows.triggerType, "lead.stage_changed"), eq(schema.workflows.status, "active")))
+      .all();
+    for (const row of rows) {
+      let cfg: { stageRef?: string | null } = {};
+      try {
+        cfg = JSON.parse(row.triggerConfigJson || "{}") as { stageRef?: string | null };
+      } catch {
+        cfg = {};
+      }
+      const ref = (cfg.stageRef ?? "").trim();
+      if (ref && columnMatches(ref, stage)) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Canonical writer: set a lead's stage_id + dual-write the frozen pipeline_stage
  * text (stageColumns). Logs an activity row.
@@ -98,6 +130,27 @@ export function writeStageId(leadId: number, stageId: number, note: string, acto
       applyColumnEntry(leadId, stage, actor, { startFlow: opts.startFlow });
     } catch (err) {
       console.error(`[pipeline] follow-up flows for lead #${leadId} not updated:`, err);
+    }
+    // Mirror columnEntryEffect for unified workflow runs so moving a lead across
+    // columns never leaves concurrent lead-sequence workflows spamming in parallel.
+    const wfStarts = opts.startFlow !== false && hasMatchingActiveStageWorkflow(stage);
+    const why = actor === "user" || actor === "agent" ? `Moved to ${stage.name} by a person` : `Moved to ${stage.name}`;
+    try {
+      if (stage.role && INACTIVE_ROLES.has(stage.role)) {
+        stopLeadSequenceWorkflowRuns(leadId, why);
+      } else if (actor === "user" || actor === "agent") {
+        stopLeadSequenceWorkflowRuns(leadId, why);
+      } else if (wfStarts) {
+        stopLeadSequenceWorkflowRuns(leadId, why);
+        // Prevent dual-engine duplicate sends when a column workflow takes over.
+        stopFlows(leadId, why, "all");
+      } else if (stage.role === "booked") {
+        stopLeadSequenceWorkflowRuns(leadId, why, { except: [...KEEP_ON_BOOKING] });
+      } else if (stage.role === "no_show") {
+        stopLeadSequenceWorkflowRuns(leadId, why, { only: [...KEEP_ON_BOOKING] });
+      }
+    } catch (err) {
+      console.error(`[workflows] column entry stop failed for lead #${leadId}:`, err);
     }
     if (opts.startFlow !== false) {
       void emitWorkflowEvent({
@@ -232,18 +285,23 @@ export interface LeadReply {
 
 export function onInboundFromLead(leadId: number, reply?: LeadReply): void {
   // In Thinking about it (flow on), the reply is read by the inbox triage
-  // before anything moves (lib/leadFlows/replies.ts).
+  // before anything moves (lib/leadFlows/replies.ts). Even when deferred for
+  // triage, still emit `lead.replied` so workflow listeners fire and active
+  // `lead_thinking` workflow runs stop immediately.
+  let awaitingThinkingTriage = false;
   try {
-    if (beginThinkingReplyCheck(leadId, currentStageRecord(leadId)?.systemKey === "thinking", reply)) return;
+    awaitingThinkingTriage = beginThinkingReplyCheck(leadId, currentStageRecord(leadId)?.systemKey === "thinking", reply);
   } catch (err) {
     console.error(`[pipeline] reply check for lead #${leadId} not started:`, err);
   }
-  // They replied: a person takes it from here, so the automatic nudges stop
-  // (a booked call's confirmation and reminder carry on).
-  try {
-    stopFlows(leadId, "replied", { except: KEEP_ON_REPLY });
-  } catch (err) {
-    console.error(`[pipeline] could not stop follow-ups for lead #${leadId}:`, err);
+  if (!awaitingThinkingTriage) {
+    // They replied: a person takes it from here, so the automatic nudges stop
+    // (a booked call's confirmation and reminder carry on).
+    try {
+      stopFlows(leadId, "replied", { except: KEEP_ON_REPLY });
+    } catch (err) {
+      console.error(`[pipeline] could not stop follow-ups for lead #${leadId}:`, err);
+    }
   }
   void emitWorkflowEvent({
     type: "lead.replied",
@@ -251,6 +309,7 @@ export function onInboundFromLead(leadId: number, reply?: LeadReply): void {
     channel: reply?.channel ?? "whatsapp",
     context: { replyText: reply?.text ?? "", replyChannel: reply?.channel ?? "whatsapp" },
   });
+  if (awaitingThinkingTriage) return;
   // Hot now, and only now: the assignee and the alert number are told.
   if (advanceStage(leadId, "engaged", "replied")) alertHotLead(leadId, reply?.text ?? null);
 }
@@ -277,8 +336,18 @@ export function resolveThinkingReply(leadId: number, text: string, positive: boo
   if (currentStageRecord(leadId)?.systemKey !== "thinking") return;
   if (positive) {
     stopFlows(leadId, "replied: wants to book or talk", "all");
+    try {
+      stopLeadSequenceWorkflowRuns(leadId, "Replied: wants to book or talk", { only: [THINKING_FLOW] });
+    } catch (err) {
+      console.error(`[workflows] could not stop thinking runs for lead #${leadId}:`, err);
+    }
     if (advanceStage(leadId, "engaged", "replied")) alertHotLead(leadId, text || null);
     return;
+  }
+  try {
+    stopLeadSequenceWorkflowRuns(leadId, "Replied: deferred to nurture", { only: [THINKING_FLOW] });
+  } catch (err) {
+    console.error(`[workflows] could not stop thinking runs for lead #${leadId}:`, err);
   }
   queueThinkingNurtureMove(leadId);
 }
@@ -354,11 +423,19 @@ export function onAppointmentStatus(appointmentId: number, status: string): void
       date: schema.appointments.date,
       startTime: schema.appointments.startTime,
       therapyIds: schema.appointments.therapyIds,
+      totalPriceEur: schema.appointments.totalPriceEur,
     })
     .from(schema.appointments)
     .where(eq(schema.appointments.id, appointmentId))
     .get();
   if (!appt) return;
+  if (status === "cancelled" || status === "no_show") {
+    try {
+      stopWorkflowRunsByEntityKey(`appointment:${appointmentId}`, `Appointment ${status}`);
+    } catch (err) {
+      console.error(`[workflows] stop by entityKey failed for appointment #${appointmentId}:`, err);
+    }
+  }
   const leadId = leadIdForClient(appt.clientId);
   if (status === "completed" || status === "no_show") {
     if (leadId) advanceStage(leadId, status === "completed" ? "attended" : "no_show");
@@ -371,6 +448,46 @@ export function onAppointmentStatus(appointmentId: number, status: string): void
   } catch {
     therapyIds = [];
   }
+  let treatment = "";
+  try {
+    if (therapyIds.length > 0) {
+      treatment = db
+        .select({ name: schema.therapies.name })
+        .from(schema.therapies)
+        .where(inArray(schema.therapies.id, therapyIds))
+        .all()
+        .map((t) => t.name)
+        .join(" + ");
+    }
+  } catch {
+    treatment = "";
+  }
+  let depositLine = "";
+  try {
+    const paidRows = db
+      .select({
+        amountEur: schema.payments.amountEur,
+        paymentMethod: schema.payments.paymentMethod,
+        packageId: schema.payments.packageId,
+      })
+      .from(schema.payments)
+      .where(eq(schema.payments.appointmentId, appointmentId))
+      .all();
+    const paidEur = sumDirectAppointmentPayments(paidRows);
+    const deposit = depositStatusOf({
+      status,
+      totalPriceEur: appt.totalPriceEur ?? 0,
+      paidEur,
+    });
+    depositLine = deposit.isPartial ? formatDepositLine(deposit.paidEur, deposit.totalEur) : "";
+  } catch {
+    depositLine = "";
+  }
+  const tz = getTenantLocale().timeZone;
+  const eventAt =
+    /^\d{4}-\d{2}-\d{2}$/.test(appt.date) && /^\d{2}:\d{2}$/.test(appt.startTime)
+      ? zonedTimeToUtc(appt.date, appt.startTime, tz)
+      : NaN;
   const eventType =
     status === "completed"
       ? "appointment.completed"
@@ -382,10 +499,14 @@ export function onAppointmentStatus(appointmentId: number, status: string): void
     clientId: appt.clientId,
     leadId,
     therapyIds,
+    entityKey: `appointment:${appointmentId}`,
     context: {
       appointmentId,
-      appointmentDay: appt.date,
+      eventAt: Number.isFinite(eventAt) ? eventAt : null,
+      treatment: treatment || "Appointment",
+      appointmentDay: formatAppointmentDay(appt.date),
       appointmentTime: appt.startTime,
+      depositLine,
     },
   });
 }

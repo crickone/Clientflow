@@ -3,9 +3,13 @@ import "server-only";
 import { eq, inArray } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { appointments, payments, type Appointment, type Receipt } from "@/lib/db/schema";
+import { appointments, payments, therapies, type Appointment, type Receipt } from "@/lib/db/schema";
 import { recordBookingCancelled, recordMoney, type ReceivedMethod } from "@/lib/money/record";
-import { onAppointmentStatus } from "@/lib/pipeline/stage";
+import { leadIdForClient, onAppointmentStatus } from "@/lib/pipeline/stage";
+import { getTenantLocale } from "@/lib/locale/regionStore";
+import { zonedTimeToUtc } from "@/lib/leadFlows/sendingWindow";
+import { stopWorkflowRunsByEntityKey } from "@/lib/workflows/engine";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
 import { logActivity } from "@/lib/queries";
 import { currentTenantIdOrNull, receiptsForCompletedAppointment, type ReceiptSender } from "@/lib/receipts/email";
 import { check } from "@/lib/scheduling/bookingRules";
@@ -19,6 +23,7 @@ import {
   type DepositStatus,
 } from "./depositBalance";
 import { sendAppointmentConfirmation } from "./notifications";
+import { formatAppointmentDay, formatDepositLine, isFutureAppointment } from "./notificationsModel";
 
 /**
  * Appointment lifecycle module: the single seam for mutating an existing
@@ -273,6 +278,73 @@ export async function rescheduleAppointment(
   );
   void sendAppointmentConfirmation(appt.id, { rescheduled: true });
 
+  try {
+    const entityKey = `appointment:${appt.id}`;
+    stopWorkflowRunsByEntityKey(entityKey, "Appointment rescheduled");
+
+    const tz = getTenantLocale().timeZone;
+    const apptEpochMs = zonedTimeToUtc(input.date, input.startTime, tz);
+    const nowMs = Date.now();
+    const isFuture =
+      tz === "Europe/Dublin"
+        ? isFutureAppointment(input.date, input.startTime, nowMs)
+        : Number.isFinite(apptEpochMs) && apptEpochMs > nowMs - 15 * 60_000;
+    const therapyNames =
+      therapyIds.length > 0
+        ? db
+            .select({ name: therapies.name })
+            .from(therapies)
+            .where(inArray(therapies.id, therapyIds))
+            .all()
+            .map((t) => t.name)
+            .join(" + ")
+        : "";
+    const nextStatus = reopenFromNoShow ? "scheduled" : appt.status;
+    let depositLine = "";
+    try {
+      const deposit = appointmentDepositStatus({
+        id: appt.id,
+        status: nextStatus,
+        totalPriceEur: appt.totalPriceEur ?? 0,
+      });
+      depositLine = deposit.isPartial ? formatDepositLine(deposit.paidEur, deposit.totalEur) : "";
+    } catch {
+      depositLine = "";
+    }
+    const leadId = leadIdForClient(appt.clientId);
+    const context = {
+      appointmentId: appt.id,
+      eventAt: Number.isFinite(apptEpochMs) ? apptEpochMs : null,
+      treatment: therapyNames || "Appointment",
+      appointmentDay: formatAppointmentDay(input.date),
+      appointmentTime: input.startTime,
+      depositLine,
+      rescheduled: true,
+    };
+
+    void emitWorkflowEvent({
+      type: "appointment.rescheduled",
+      clientId: appt.clientId,
+      leadId,
+      therapyIds,
+      entityKey,
+      context,
+    });
+
+    if (isFuture) {
+      void emitWorkflowEvent({
+        type: "appointment.booked",
+        clientId: appt.clientId,
+        leadId,
+        therapyIds,
+        entityKey,
+        context,
+      });
+    }
+  } catch (err) {
+    console.error(`[workflows] reschedule hooks failed for appointment #${appt.id}:`, err);
+  }
+
   const updated = db.select().from(appointments).where(eq(appointments.id, appt.id)).get() ?? {
     ...appt,
     date: input.date,
@@ -302,6 +374,11 @@ export function deleteAppointment(appointmentId: number): { deleted: boolean; cl
     .where(eq(payments.appointmentId, appointmentId))
     .run();
   db.delete(appointments).where(eq(appointments.id, appointmentId)).run();
+  try {
+    stopWorkflowRunsByEntityKey(`appointment:${appointmentId}`, "Appointment deleted");
+  } catch (err) {
+    console.error(`[workflows] delete stop failed for appointment #${appointmentId}:`, err);
+  }
   return { deleted: true, clientId: prev.clientId };
 }
 
