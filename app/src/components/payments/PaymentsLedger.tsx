@@ -352,7 +352,7 @@ export function PaymentsLedger({
                           <a
                             href={`/api/receipts/${r.receipt.id}/pdf`}
                             download
-                            style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--text-secondary)" }}
+                            className="btn btn--ghost btn--sm"
                           >
                             <Download size={13} /> PDF
                           </a>

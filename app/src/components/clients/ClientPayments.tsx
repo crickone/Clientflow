@@ -96,7 +96,7 @@ export function ClientPayments({ clientId, rows, thisYear, hasEmail }: { clientI
                     <div className="dt-cell">
                       <span className="dt-mono">{r.receipt.number}</span>
                       <span className="dt-meta">
-                        <a href={`/api/receipts/${r.receipt.id}/pdf`} download>
+                        <a href={`/api/receipts/${r.receipt.id}/pdf`} download className="btn btn--ghost btn--sm">
                           <Download size={13} /> Download receipt
                         </a>
                         {hasEmail && r.state !== "void" && <EmailReceipt id={r.receipt.id} number={r.receipt.number} />}

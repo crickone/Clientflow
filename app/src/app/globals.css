@@ -201,6 +201,18 @@ a {
   text-decoration: none;
 }
 
+/* Tailwind Preflight sets svg { display: block }, which splits any bare inline
+   <a>, <button>, or <span> containing an icon + text onto two lines. Zero
+   specificity via :where() ensures explicit flex/grid/block rules always win. */
+:where(a, button, span):has(> svg) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+:where(a, button, span):has(> svg) > svg {
+  flex-shrink: 0;
+}
+
 /* ----------------------------------------------------------------------- */
 /*  Grain overlay — kept for texture, multiply blend on light bg            */
 /* ----------------------------------------------------------------------- */
@@ -7574,6 +7586,8 @@ table.dt, .ib-table, .cy-phase-table {
 .dt tbody tr:hover, .ib-table tbody tr:hover { background: var(--dt-row-hover); }
 .dt a { color: var(--text-primary); text-decoration: none; font-weight: 500; }
 .dt a:hover { text-decoration: underline; text-decoration-color: var(--hairline-strong); text-underline-offset: 3px; }
+.dt a.btn:hover { text-decoration: none; }
+.dt .btn--sm { height: 28px; padding: 0 9px; font-size: 12.5px; gap: 5px; }
 .dt a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .dt .dt-num, .dt th.dt-num { text-align: right; }
 .dt .dt-nowrap { white-space: nowrap; }
@@ -7604,7 +7618,11 @@ table.dt, .ib-table, .cy-phase-table {
   white-space: nowrap;
   min-width: 0;
 }
-.dt-meta > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.dt-meta > span,
+.dt-meta > a,
+.dt-meta > button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.dt-meta > a:not(.btn) { color: var(--text-secondary); font-weight: 500; }
+.dt-meta > a:not(.btn):hover { color: var(--text-primary); }
 .dt-cell > .dt-meta:not(:empty)::before {
   content: "·";
   color: var(--text-tertiary);
