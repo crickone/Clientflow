@@ -1,24 +1,33 @@
 import type { CarouselSlide, VideoProject } from "@/lib/db/schema";
 import { db, schema } from "@/lib/db";
-import { listProjects } from "@/lib/video/projects";
-import { listCarousels, type CarouselSummary } from "@/lib/image/carousels";
-import { listBlogPosts } from "@/lib/blog/posts";
+import { getProject, listProjects } from "@/lib/video/projects";
+import { getCarousel, listCarousels, type CarouselSummary } from "@/lib/image/carousels";
+import { getBlogPost, listBlogPosts } from "@/lib/blog/posts";
 import { titleFrom } from "./title";
-import { listAdCreatives, type AdCreativeView } from "@/lib/ads/creatives";
+import { getAdCreative, listAdCreatives, type AdCreativeView } from "@/lib/ads/creatives";
 import { renderFileUrl } from "@/lib/image/renderStore.client";
 
 /**
- * The Content Studio home shows every video, carousel and blog in ONE grid,
+ * The Content Studio home shows every video, carousel, blog and ad in ONE grid,
  * newest first, each with a real thumbnail. This module is the single source
- * that merges the three per-type lists into a uniform shape the home grid can
+ * that merges the per-type lists into a uniform shape the home grid can
  * render without knowing the per-type quirks. Server-only (ambient tenant db).
  */
 
 export type ContentKind = "video" | "image" | "blog" | "ad";
 export type ContentTone = "neutral" | "info" | "success" | "warning" | "danger";
+export type ContentStatusBucket =
+  | "draft"
+  | "ready"
+  | "scheduled"
+  | "published"
+  | "working"
+  | "failed";
+
 export interface ContentStatus {
   label: string;
   tone: ContentTone;
+  bucket: ContentStatusBucket;
 }
 
 export interface ContentItem {
@@ -47,13 +56,13 @@ export interface ContentItem {
 }
 
 const VIDEO_STATUS: Record<VideoProject["status"], ContentStatus> = {
-  queued: { label: "Queued", tone: "info" },
-  transcribing: { label: "Transcribing", tone: "info" },
-  transcribed: { label: "Ready to edit", tone: "neutral" },
-  planning: { label: "Planning cuts", tone: "info" },
-  rendering: { label: "Rendering", tone: "info" },
-  rendered: { label: "Rendered", tone: "success" },
-  failed: { label: "Failed", tone: "danger" },
+  queued: { label: "Queued", tone: "info", bucket: "working" },
+  transcribing: { label: "Transcribing", tone: "info", bucket: "working" },
+  transcribed: { label: "Ready to edit", tone: "neutral", bucket: "draft" },
+  planning: { label: "Planning cuts", tone: "info", bucket: "working" },
+  rendering: { label: "Rendering", tone: "info", bucket: "working" },
+  rendered: { label: "Rendered", tone: "success", bucket: "ready" },
+  failed: { label: "Failed", tone: "danger", bucket: "failed" },
 };
 
 function videoToItem(p: VideoProject): ContentItem {
@@ -64,21 +73,62 @@ function videoToItem(p: VideoProject): ContentItem {
     title: titleFrom(p.name),
     href: `/content-studio/videos/${p.id}`,
     updatedAt: p.updatedAt,
-    status: VIDEO_STATUS[p.status] ?? { label: p.status, tone: "neutral" },
+    status: VIDEO_STATUS[p.status] ?? { label: p.status, tone: "neutral", bucket: "draft" },
     meta: `${p.aspectRatio} · ${p.targetSeconds}s`,
     aspectRatio: p.aspectRatio,
     videoPosterUrl: rendered ? `/api/content-studio/projects/${p.id}/output` : null,
   };
 }
 
-function carouselToItem(c: CarouselSummary): ContentItem {
+type CarouselScheduleState = "posted" | "scheduled" | "failed";
+
+function loadCarouselScheduleStates(): Map<number, CarouselScheduleState> {
+  const map = new Map<number, CarouselScheduleState>();
+  const rank: Record<CarouselScheduleState, number> = { posted: 3, scheduled: 2, failed: 1 };
+  try {
+    const rows = db
+      .select({
+        carouselSetId: schema.scheduledPosts.carouselSetId,
+        status: schema.scheduledPosts.status,
+      })
+      .from(schema.scheduledPosts)
+      .all();
+    for (const r of rows) {
+      let state: CarouselScheduleState | null = null;
+      if (r.status === "posted") state = "posted";
+      else if (r.status === "scheduled" || r.status === "posting") state = "scheduled";
+      else if (r.status === "failed") state = "failed";
+      if (!state) continue;
+      const cur = map.get(r.carouselSetId);
+      if (!cur || rank[state] > rank[cur]) {
+        map.set(r.carouselSetId, state);
+      }
+    }
+  } catch {
+    /* scheduled_posts unavailable in minimal test fixtures */
+  }
+  return map;
+}
+
+function carouselToItem(
+  c: CarouselSummary,
+  scheduleState?: CarouselScheduleState,
+): ContentItem {
   const s = c.firstSlide;
-  const status: ContentStatus =
-    s?.imageStatus === "generating"
-      ? { label: "Generating", tone: "info" }
-      : s?.imageStatus === "failed"
-        ? { label: "AI image failed", tone: "danger" }
-        : { label: "Draft", tone: "neutral" };
+  let status: ContentStatus;
+  if (c.generationStatus === "writing" || s?.imageStatus === "generating") {
+    status = { label: "Generating", tone: "info", bucket: "working" };
+  } else if (c.generationStatus === "failed" || s?.imageStatus === "failed") {
+    status = { label: "Failed", tone: "danger", bucket: "failed" };
+  } else if (scheduleState === "posted") {
+    status = { label: "Published", tone: "success", bucket: "published" };
+  } else if (scheduleState === "scheduled") {
+    status = { label: "Scheduled", tone: "info", bucket: "scheduled" };
+  } else if (scheduleState === "failed") {
+    status = { label: "Publish failed", tone: "danger", bucket: "failed" };
+  } else {
+    status = { label: "Draft", tone: "neutral", bucket: "draft" };
+  }
   return {
     kind: "image",
     id: c.id,
@@ -102,14 +152,14 @@ function blogToItem(
 ): ContentItem {
   const status: ContentStatus =
     b.status === "generating"
-      ? { label: "Generating", tone: "info" }
+      ? { label: "Generating", tone: "info", bucket: "working" }
       : b.status === "failed"
-        ? { label: "Failed", tone: "danger" }
+        ? { label: "Failed", tone: "danger", bucket: "failed" }
         : b.publishState === "published"
-          ? { label: "Published", tone: "success" }
+          ? { label: "Published", tone: "success", bucket: "published" }
           : b.publishState === "scheduled"
-            ? { label: "Scheduled", tone: "info" }
-            : { label: "Draft", tone: "neutral" };
+            ? { label: "Scheduled", tone: "info", bucket: "scheduled" }
+            : { label: "Draft", tone: "neutral", bucket: "draft" };
   const words = b.content ? b.content.trim().split(/\s+/).filter(Boolean).length : 0;
   const readMin = words ? Math.max(1, Math.round(words / 200)) : 0;
   const siteSlug = b.siteId != null ? siteSlugById.get(b.siteId) ?? null : null;
@@ -128,6 +178,16 @@ function blogToItem(
 
 function adToItem(a: AdCreativeView): ContentItem {
   const feed = a.versions[0]?.images["4:5"]?.renderFilename ?? null;
+  const hasOutput = a.kind === "video" ? Boolean(a.videoUrls["9:16"]) : Boolean(feed);
+  const status: ContentStatus =
+    a.status === "writing"
+      ? { label: "Making", tone: "info", bucket: "working" }
+      : a.status === "failed"
+        ? { label: "Failed", tone: "danger", bucket: "failed" }
+        : hasOutput
+          ? { label: "Ready", tone: "success", bucket: "ready" }
+          : { label: "Draft", tone: "neutral", bucket: "draft" };
+
   if (a.kind === "video") {
     return {
       kind: "ad",
@@ -135,18 +195,12 @@ function adToItem(a: AdCreativeView): ContentItem {
       title: titleFrom(a.name),
       href: `/content-studio/ads/${a.id}`,
       updatedAt: new Date(a.updatedAt),
-      status: a.status === "writing" ? { label: "Making", tone: "info" } : a.status === "failed" ? { label: "Failed", tone: "danger" } : { label: "Ad", tone: "neutral" },
-      meta: "Video ad · 9:16 and square",
+      status,
+      meta: "Video ad · 9:16",
       aspectRatio: "9:16",
       videoPosterUrl: a.videoUrls["9:16"] ?? null,
     };
   }
-  const status: ContentStatus =
-    a.status === "writing"
-      ? { label: "Making", tone: "info" }
-      : a.status === "failed"
-        ? { label: "Failed", tone: "danger" }
-        : { label: "Ad", tone: "neutral" };
   return {
     kind: "ad",
     id: a.id,
@@ -160,10 +214,7 @@ function adToItem(a: AdCreativeView): ContentItem {
   };
 }
 
-/** Every piece of content across the tools, newest-updated first. */
-export function listRecentWork(opts?: { isAdmin?: boolean }): ContentItem[] {
-  const isAdmin = opts?.isAdmin ?? false;
-  const ads = listAdCreatives();
+function loadSiteSlugs(): Map<number, string> {
   const siteSlugById = new Map<number, string>();
   try {
     for (const s of db.select({ id: schema.sites.id, slug: schema.sites.slug }).from(schema.sites).all()) {
@@ -172,11 +223,52 @@ export function listRecentWork(opts?: { isAdmin?: boolean }): ContentItem[] {
   } catch {
     /* sites table unavailable in minimal test fixtures */
   }
+  return siteSlugById;
+}
+
+/** Load a single ContentItem view by kind + id (used after quick-duplicate). */
+export function getContentItem(
+  kind: ContentKind,
+  id: number,
+  opts?: { isAdmin?: boolean },
+): ContentItem | null {
+  const isAdmin = opts?.isAdmin ?? false;
+  if (kind === "video") {
+    const p = getProject(id);
+    return p ? videoToItem(p) : null;
+  }
+  if (kind === "image") {
+    const c = getCarousel(id);
+    if (!c) return null;
+    const summary: CarouselSummary = {
+      ...c,
+      slideCount: c.slides.length,
+      firstSlide: c.slides[0] ?? null,
+    };
+    return carouselToItem(summary, loadCarouselScheduleStates().get(c.id));
+  }
+  if (kind === "blog") {
+    const b = getBlogPost(id);
+    return b ? blogToItem(b, loadSiteSlugs(), isAdmin) : null;
+  }
+  if (kind === "ad") {
+    const a = getAdCreative(id);
+    return a ? adToItem(a) : null;
+  }
+  return null;
+}
+
+/** Every piece of content across the tools, newest-updated first. */
+export function listRecentWork(opts?: { isAdmin?: boolean }): ContentItem[] {
+  const isAdmin = opts?.isAdmin ?? false;
+  const ads = listAdCreatives();
+  const siteSlugById = loadSiteSlugs();
+  const scheduleStates = loadCarouselScheduleStates();
   // A video ad's clip lives in a video project; it shows as the ad, not twice.
   const adProjects = new Set(ads.map((a) => a.videoProjectId).filter((id): id is number => id != null));
   const items: ContentItem[] = [
     ...listProjects().filter((p) => !adProjects.has(p.id)).map(videoToItem),
-    ...listCarousels().map(carouselToItem),
+    ...listCarousels().map((c) => carouselToItem(c, scheduleStates.get(c.id))),
     ...listBlogPosts().map((b) => blogToItem(b, siteSlugById, isAdmin)),
     ...ads.map(adToItem),
   ];

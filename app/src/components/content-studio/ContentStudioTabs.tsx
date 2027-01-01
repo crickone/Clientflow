@@ -1,16 +1,15 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 /**
- * Content Studio nav. The home (`/content-studio`) is the hub — create tiles +
- * a unified, filterable work grid — so it needs no nav of its own. Every other
- * Content Studio route (the per-type lists, the create flows, the editors) gets
- * a single "back to Content Studio" link instead of the old 4-tab bar (which
- * duplicated the home's own filter tabs and was one of three competing tab
- * styles on screen).
+ * Content Studio nav. The home (`/content-studio`) renders full-bleed using
+ * its own Macro topbar (matching Automations, Tasks, and Ads). Every subpage
+ * (editors, create flows, libraries) keeps the padded `.app-page` container
+ * with a clean back link to Content Studio.
  */
 export function ContentStudioTabs() {
   const pathname = usePathname() ?? "";
@@ -21,12 +20,11 @@ export function ContentStudioTabs() {
       style={{
         display: "inline-flex",
         alignItems: "center",
-        gap: 8,
-        marginBottom: 24,
-        fontFamily: "var(--font-mono), ui-monospace, monospace",
-        fontSize: 13,
-        letterSpacing: "0.04em",
-        textTransform: "uppercase",
+        gap: 6,
+        marginBottom: 20,
+        fontFamily: "var(--font-body), sans-serif",
+        fontSize: 13.5,
+        fontWeight: 500,
         color: "var(--text-tertiary)",
         textDecoration: "none",
         transition: "color 0.15s var(--ease)",
@@ -36,5 +34,25 @@ export function ContentStudioTabs() {
       <ArrowLeft size={14} />
       Content Studio
     </Link>
+  );
+}
+
+export function ContentStudioShell({
+  fontVarsClass,
+  children,
+}: {
+  fontVarsClass: string;
+  children: ReactNode;
+}) {
+  const pathname = usePathname() ?? "";
+  const isHome = pathname === "/content-studio";
+  if (isHome) {
+    return <div className={fontVarsClass}>{children}</div>;
+  }
+  return (
+    <div className={`app-page ${fontVarsClass}`}>
+      <ContentStudioTabs />
+      {children}
+    </div>
   );
 }

@@ -650,6 +650,7 @@ export function setProjectStage(id: number, stage: string | null): void {
 export function updateProjectFields(
   id: number,
   patch: {
+    name?: string;
     transcriptJson?: string;
     planJson?: string;
     timelineJson?: string;
@@ -665,6 +666,7 @@ export function updateProjectFields(
   },
 ): void {
   const update: Record<string, unknown> = { updatedAt: new Date() };
+  if (patch.name !== undefined) update.name = patch.name;
   if (patch.transcriptJson !== undefined)
     update.transcriptJson = patch.transcriptJson;
   if (patch.planJson !== undefined) update.planJson = patch.planJson;

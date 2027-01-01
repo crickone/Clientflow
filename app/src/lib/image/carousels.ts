@@ -110,19 +110,68 @@ export function listCarousels(opts: { includeAdVersions?: boolean } = {}): Carou
     .orderBy(desc(schema.carouselSets.updatedAt))
     .all()
     .filter((s) => opts.includeAdVersions || s.adCreativeId == null);
+
+  if (sets.length === 0) return [];
+
+  // Single query for all slides instead of N+1 per carousel set.
+  const allSlides = db
+    .select()
+    .from(schema.carouselSlides)
+    .orderBy(asc(schema.carouselSlides.slideOrder), asc(schema.carouselSlides.id))
+    .all();
+
+  const slidesBySet = new Map<number, CarouselSlide[]>();
+  for (const slide of allSlides) {
+    const arr = slidesBySet.get(slide.carouselSetId);
+    if (arr) arr.push(slide);
+    else slidesBySet.set(slide.carouselSetId, [slide]);
+  }
+
   return sets.map((s) => {
-    const slides = db
-      .select()
-      .from(schema.carouselSlides)
-      .where(eq(schema.carouselSlides.carouselSetId, s.id))
-      .orderBy(asc(schema.carouselSlides.slideOrder))
-      .all();
+    const slides = slidesBySet.get(s.id) ?? [];
     return {
       ...withHonestGenerationState(s),
       slideCount: slides.length,
       firstSlide: slides[0] ?? null,
     };
   });
+}
+
+export function duplicateCarousel(id: number): CarouselWithSlides | null {
+  const src = getCarousel(id);
+  if (!src) return null;
+  const baseName = src.name.replace(/\s*\(copy(?:\s+\d+)?\)\s*$/i, "").trim() || src.name;
+  const copyName = `${baseName} (copy)`.slice(0, 180);
+  const now = new Date();
+
+  const newSetId = db.transaction((tx) => {
+    const inserted = tx
+      .insert(schema.carouselSets)
+      .values({
+        name: copyName,
+        showLogo: src.showLogo,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: schema.carouselSets.id })
+      .get();
+
+    for (const s of src.slides) {
+      const { id: _slideId, carouselSetId: _oldSetId, ...rest } = s;
+      tx.insert(schema.carouselSlides)
+        .values({
+          ...rest,
+          carouselSetId: inserted.id,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    }
+
+    return inserted.id;
+  });
+
+  return getCarousel(newSetId);
 }
 
 export function updateCarousel(

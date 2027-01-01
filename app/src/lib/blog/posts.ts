@@ -73,3 +73,41 @@ export function updateBlogContent(
 export function deleteBlogPost(id: number) {
   db.delete(schema.blogPosts).where(eq(schema.blogPosts.id, id)).run();
 }
+
+export function duplicateBlogPost(id: number) {
+  const src = getBlogPost(id);
+  if (!src) return null;
+  const baseTitle = src.title.replace(/\s*\(copy(?:\s+\d+)?\)\s*$/i, "").trim() || src.title;
+  const now = new Date();
+  const [row] = db
+    .insert(schema.blogPosts)
+    .values({
+      title: `${baseTitle} (copy)`.slice(0, 200),
+      inputMode: src.inputMode,
+      sourceVideoProjectId: src.sourceVideoProjectId,
+      sourceTherapyId: src.sourceTherapyId,
+      prompt: src.prompt,
+      tone: src.tone,
+      targetWords: src.targetWords,
+      content: src.content,
+      status: src.status === "generating" ? "ready" : src.status,
+      error: null,
+      siteId: src.siteId,
+      slug: null,
+      excerpt: src.excerpt,
+      coverImageUrl: src.coverImageUrl,
+      coverAspect: src.coverAspect,
+      coverPosition: src.coverPosition,
+      seoTitle: src.seoTitle,
+      seoDescription: src.seoDescription,
+      ogImageAssetId: src.ogImageAssetId,
+      publishState: "draft",
+      publishedAt: null,
+      scheduledFor: null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning()
+    .all();
+  return row ?? null;
+}

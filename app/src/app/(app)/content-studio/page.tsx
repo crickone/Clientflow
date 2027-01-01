@@ -1,6 +1,7 @@
 import { getCurrentMembership } from "@/lib/auth";
-import { listRecentWork, countByKind, type ContentKind } from "@/lib/content-studio/recentWork";
+import { listRecentWork, type ContentKind } from "@/lib/content-studio/recentWork";
 import { listLibraryAssets } from "@/lib/image/library";
+import { parsePhotoAssetIds } from "@/lib/image/photoAssetIds";
 import { getBrandFontIds } from "@/lib/settings";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getChromeLogoSrc } from "@/lib/branding";
@@ -21,14 +22,27 @@ export default async function ContentStudioIndex(props: {
       ? (sp.type as ContentKind)
       : "all";
   const items = listRecentWork({ isAdmin });
-  const counts = countByKind(items);
-  const library = listLibraryAssets();
+
+  // Trim the library payload to only assets referenced by visible carousel cover slides
+  // instead of shipping hundreds of unused media rows in the RSC payload.
+  const referencedAssetIds = new Set<number>();
+  for (const item of items) {
+    const slide = item.firstSlide;
+    if (!slide) continue;
+    if (slide.backgroundAssetId != null) referencedAssetIds.add(slide.backgroundAssetId);
+    for (const id of parsePhotoAssetIds(slide.photoAssetIds, slide.backgroundAssetId)) {
+      if (id != null) referencedAssetIds.add(id);
+    }
+  }
+  const library = referencedAssetIds.size > 0
+    ? listLibraryAssets().filter((a) => referencedAssetIds.has(a.id))
+    : [];
+
   const brandFonts = getBrandFontIds();
   const bp = getBusinessProfile();
   return (
     <ContentStudioHome
-      items={items}
-      counts={counts}
+      initialItems={items}
       library={library}
       initialFilter={initialFilter}
       brand={{
