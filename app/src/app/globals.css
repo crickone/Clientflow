@@ -7624,6 +7624,13 @@ table.dt, .ib-table, .cy-phase-table {
   flex-wrap: nowrap;
   font-size: 12.5px;
   color: var(--text-tertiary);
+  white-space: nowrap;
+  min-width: 0;
+}
+.dt-meta > span,
+.dt-meta > a,
+.dt-meta > button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.dt-meta > a:not(.btn) { color: var(--text-secondary); font-weight: 500; }
 .dt-meta > a:not(.btn):hover { color: var(--text-primary); }
 .dt-cell > .dt-meta:not(:empty)::before {
   content: "·";
