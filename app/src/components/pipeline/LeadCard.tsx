@@ -21,10 +21,10 @@ const SLA_HEX = { neutral: "var(--text-tertiary)", amber: "#d29922", red: "#f871
 
 function waitLabel(ms: number): string {
   const m = Math.floor(ms / 60_000);
-  if (m < 60) return `${m}m`;
+  if (m < 60) return `waiting ${m}m`;
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
+  if (h < 24) return `waiting ${h}h`;
+  return `waiting ${Math.floor(h / 24)}d`;
 }
 
 function formatSource(raw: string | null | undefined): string {
@@ -33,9 +33,11 @@ function formatSource(raw: string | null | undefined): string {
 }
 
 /**
- * Clean Macro-style board card: two-row cadence with crisp lead name on top,
- * quiet single-line topic/status cue on bottom-left, hover-revealed quick
- * actions and compact circular initials monogram on bottom-right.
+ * Macro-style board card with full sales context at a glance:
+ *  - Line 1: Name + compact score pill + waiting time if uncontacted
+ *  - Line 2: Phone or email (quiet muted line)
+ *  - Line 3: Subtle tags (Hot reason, Therapy, Campaign, Source)
+ *  - Footer: Next step on left, quick actions + initials on right
  */
 export function LeadCard({ lead, now, onDraft, onWhatsApp, onCall }: LeadCardProps) {
   const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ") || "Anonymous";
@@ -62,51 +64,71 @@ export function LeadCard({ lead, now, onDraft, onWhatsApp, onCall }: LeadCardPro
       ? NEXT_STEPS[lead.leadNextStep as NextStep].label
       : null;
 
-  // Prefer the single cleanest context label (therapy or campaign, falling back to source).
-  const topic =
-    (role === "engaged" && hotLabel) ||
-    lead.therapyInterest ||
-    lead.campaign ||
-    formatSource(lead.source) ||
-    "Lead";
+  const contactLine = lead.phone || lead.email || null;
+  const sourceLabel = formatSource(lead.source);
 
-  const cueTooltip = [
-    scoreBand && lead.leadScore !== null ? `${BAND_LABEL[scoreBand]} lead (${lead.leadScore}/100)` : null,
-    nextLabel ? `Next: ${nextLabel}` : null,
-    lead.email || lead.phone || null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const tags: Array<{ text: string; kind: "hot" | "primary" | "muted" }> = [];
+  if (role === "engaged" && hotLabel) {
+    tags.push({ text: hotLabel, kind: "hot" });
+  }
+  if (lead.therapyInterest) {
+    tags.push({ text: lead.therapyInterest, kind: "primary" });
+  }
+  if (lead.campaign && lead.campaign !== lead.therapyInterest) {
+    tags.push({ text: lead.campaign, kind: "primary" });
+  }
+  if (sourceLabel && sourceLabel.toLowerCase() !== (lead.therapyInterest ?? "").toLowerCase()) {
+    tags.push({ text: sourceLabel, kind: "muted" });
+  }
 
   return (
-    <div className="leads-card" data-band={scoreBand} title={cueTooltip || undefined}>
-      <div className="leads-card-top">
-        <span className="leads-card-name">{name}</span>
-        {tone && (
-          <span
-            className="leads-card-wait"
-            style={{ color: SLA_HEX[tone] }}
-            title={`Waiting ${waitLabel(waitingMs!)} for first reply`}
-          >
-            {waitLabel(waitingMs!)}
-          </span>
-        )}
+    <div className="leads-card" data-band={scoreBand}>
+      <div className="leads-card-head">
+        <div className="leads-card-top">
+          <span className="leads-card-name">{name}</span>
+          {tone && (
+            <span
+              className="leads-card-wait"
+              style={{ color: SLA_HEX[tone] }}
+              title={`Uncontacted: ${waitLabel(waitingMs!)}`}
+            >
+              {waitLabel(waitingMs!)}
+            </span>
+          )}
+          {scoreBand && lead.leadScore !== null && (
+            <span
+              className="leads-card-score"
+              data-band={scoreBand}
+              title={`${BAND_LABEL[scoreBand]} lead · score ${lead.leadScore}/100${nextLabel ? ` · ${nextLabel}` : ""}`}
+            >
+              {lead.leadScore}
+            </span>
+          )}
+        </div>
+        {contactLine && <div className="leads-card-contact">{contactLine}</div>}
       </div>
+
+      {tags.length > 0 && (
+        <div className="leads-card-tags">
+          {tags.map((t, i) => (
+            <span key={`${t.kind}-${i}`} className={`leads-card-tag leads-card-tag--${t.kind}`}>
+              {t.text}
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="leads-card-foot">
         <span className="leads-card-cue">
-          <span
-            className="leads-card-cue-dot"
-            style={{
-              background:
-                role === "engaged" && hotLabel
-                  ? "#d29922"
-                  : scoreBand
-                    ? "var(--band)"
-                    : "var(--text-tertiary)",
-            }}
-          />
-          <span className="leads-card-cue-text">{topic}</span>
+          {nextLabel ? (
+            <>
+              <span
+                className="leads-card-cue-dot"
+                style={{ background: scoreBand ? "var(--band)" : "var(--text-tertiary)" }}
+              />
+              <span className="leads-card-cue-text">{nextLabel}</span>
+            </>
+          ) : null}
         </span>
 
         <span className="leads-card-end">
