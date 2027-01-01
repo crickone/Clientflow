@@ -3,7 +3,7 @@
 import { Sparkles, MessageCircle, PhoneCall } from "lucide-react";
 import type { LeadWithSla } from "@/lib/leads";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { slaTone, isStale } from "@/lib/pipeline/boardMetrics";
+import { slaTone } from "@/lib/pipeline/boardMetrics";
 import { waitingMs as waitingFor } from "@/lib/firstContact/model";
 import { initialsOf } from "@/lib/utils";
 import { band, BAND_LABEL, NEXT_STEPS, type NextStep } from "@/lib/leadScoreModel";
@@ -33,9 +33,9 @@ function formatSource(raw: string | null | undefined): string {
 }
 
 /**
- * Macro-style minimal board card: crisp name, one quiet metadata line,
- * subtle status/next-step cue on bottom left, hover-revealed quick actions
- * and a compact circular monogram on bottom right.
+ * Clean Macro-style board card: two-row cadence with crisp lead name on top,
+ * quiet single-line topic/status cue on bottom-left, hover-revealed quick
+ * actions and compact circular initials monogram on bottom-right.
  */
 export function LeadCard({ lead, now, onDraft, onWhatsApp, onCall }: LeadCardProps) {
   const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ") || "Anonymous";
@@ -56,29 +56,33 @@ export function LeadCard({ lead, now, onDraft, onWhatsApp, onCall }: LeadCardPro
   const waitingMs = waitingFor({ ...lead, createdAtMs: lead.createdAt.getTime() }, now);
   const tone = waitingMs != null ? slaTone(waitingMs) : null;
 
-  const msInStage = now - lead.updatedAt.getTime();
-  const stale = isStale(msInStage, role);
-  const staleDays = Math.floor(msInStage / 86_400_000);
-
   const scoreBand = lead.leadScore !== null ? band(lead.leadScore) : undefined;
   const nextLabel =
     lead.leadNextStep && lead.leadNextStep in NEXT_STEPS
       ? NEXT_STEPS[lead.leadNextStep as NextStep].label
       : null;
 
-  const metaParts = [lead.therapyInterest || lead.campaign, lead.email || lead.phone].filter(Boolean);
-  const metaLine = metaParts.join(" · ");
+  // Prefer the single cleanest context label (therapy or campaign, falling back to source).
+  const topic =
+    (role === "engaged" && hotLabel) ||
+    lead.therapyInterest ||
+    lead.campaign ||
+    formatSource(lead.source) ||
+    "Lead";
 
-  const scoreTitle =
-    scoreBand && lead.leadScore !== null
-      ? `${BAND_LABEL[scoreBand]} lead · score ${lead.leadScore}/100${nextLabel ? ` · ${nextLabel}` : ""}`
-      : undefined;
+  const cueTooltip = [
+    scoreBand && lead.leadScore !== null ? `${BAND_LABEL[scoreBand]} lead (${lead.leadScore}/100)` : null,
+    nextLabel ? `Next: ${nextLabel}` : null,
+    lead.email || lead.phone || null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <div className="leads-card" data-band={scoreBand}>
+    <div className="leads-card" data-band={scoreBand} title={cueTooltip || undefined}>
       <div className="leads-card-top">
         <span className="leads-card-name">{name}</span>
-        {tone ? (
+        {tone && (
           <span
             className="leads-card-wait"
             style={{ color: SLA_HEX[tone] }}
@@ -86,31 +90,23 @@ export function LeadCard({ lead, now, onDraft, onWhatsApp, onCall }: LeadCardPro
           >
             {waitLabel(waitingMs!)}
           </span>
-        ) : stale ? (
-          <span
-            className="leads-card-stale"
-            title={`${staleDays}d in ${lead.stage?.name ?? "this stage"}`}
-          />
-        ) : null}
+        )}
       </div>
 
-      {metaLine && <div className="leads-card-meta">{metaLine}</div>}
-
       <div className="leads-card-foot">
-        <span className="leads-card-cue" title={scoreTitle}>
-          {role === "engaged" && hotLabel ? (
-            <>
-              <span className="leads-card-cue-dot" style={{ background: "#d29922" }} />
-              <span>{hotLabel}</span>
-            </>
-          ) : nextLabel ? (
-            <>
-              <span className="leads-card-cue-dot" style={{ background: scoreBand ? "var(--band)" : "var(--text-tertiary)" }} />
-              <span>{nextLabel}</span>
-            </>
-          ) : (
-            <span>{formatSource(lead.source) || "Lead"}</span>
-          )}
+        <span className="leads-card-cue">
+          <span
+            className="leads-card-cue-dot"
+            style={{
+              background:
+                role === "engaged" && hotLabel
+                  ? "#d29922"
+                  : scoreBand
+                    ? "var(--band)"
+                    : "var(--text-tertiary)",
+            }}
+          />
+          <span className="leads-card-cue-text">{topic}</span>
         </span>
 
         <span className="leads-card-end">

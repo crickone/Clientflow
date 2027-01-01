@@ -354,8 +354,7 @@ export function PipelineBoard({
     <>
       <header className="leads-topbar">
         <div className="leads-topbar-left">
-          <h1 className="leads-topbar-title">{activePipeline?.name ?? "Leads"}</h1>
-          <span className="leads-topbar-count">{filtered.length}</span>
+          <h1 className="leads-topbar-title">Leads</h1>
         </div>
 
         <div className="leads-topbar-right">
@@ -386,50 +385,54 @@ export function PipelineBoard({
 
           <button
             type="button"
-            className={`leads-tool-btn${filtersOpen || activeFilterCount > 0 ? " is-active" : ""}`}
+            className={`leads-tool-icon${filtersOpen || activeFilterCount > 0 ? " is-active" : ""}${activeFilterCount > 0 ? " has-badge" : ""}`}
             onClick={() => setFiltersOpen((o) => !o)}
             aria-expanded={filtersOpen}
+            aria-label="Filter leads"
             title="Filter leads"
           >
-            <Filter size={13.5} />
-            <span>Filter</span>
+            <Filter size={14} />
             {activeFilterCount > 0 && <span className="leads-tool-badge">{activeFilterCount}</span>}
           </button>
 
           {anyScored && (
             <button
               type="button"
-              className={`leads-tool-btn${sort === "hottest" ? " is-active" : ""}`}
+              className={`leads-tool-icon${sort === "hottest" ? " is-active" : ""}`}
               onClick={toggleSort}
-              title={`Sorting by ${sort === "hottest" ? "hottest first" : "newest first"} (click to switch)`}
+              aria-label={`Sort: ${sort === "hottest" ? "Hottest first" : "Newest first"}`}
+              title={`Sort: ${sort === "hottest" ? "Hottest first" : "Newest first"} (click to switch)`}
             >
-              <ArrowUpDown size={13.5} />
-              <span>{sort === "hottest" ? "Hottest" : "Newest"}</span>
+              <ArrowUpDown size={14} />
             </button>
           )}
 
           {canManageStages && (
             <button
               type="button"
-              className="leads-tool-btn"
+              className="leads-tool-icon"
               onClick={() => setManageOpen(true)}
+              aria-label="Manage stages"
               title="Manage stages and pipeline"
             >
-              <SlidersHorizontal size={13.5} />
-              <span className="leads-tool-label-lg">Stages</span>
+              <SlidersHorizontal size={14} />
             </button>
           )}
 
           {canManageStages && (
-            <Link href="/leads/import" className="leads-tool-btn" title="Import leads">
-              <Upload size={13.5} />
-              <span className="leads-tool-label-lg">Import</span>
+            <Link
+              href="/leads/import"
+              className="leads-tool-icon"
+              aria-label="Import leads"
+              title="Import leads"
+            >
+              <Upload size={14} />
             </Link>
           )}
 
           <Link href="/leads/new" className="inbox-top-new">
             <Plus size={14} strokeWidth={2} />
-            <span>New</span>
+            <span>Add lead</span>
           </Link>
 
           {searchOpen || q ? (
