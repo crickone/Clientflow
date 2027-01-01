@@ -486,6 +486,105 @@ export function deleteWorkflowFolder(id: number): boolean {
   return res.changes > 0;
 }
 
+export function duplicateWorkflowFolder(id: number): {
+  folder: WorkflowFolder;
+  workflows: WorkflowListItem[];
+} | null {
+  const src = db.select().from(schema.workflowFolders).where(eq(schema.workflowFolders.id, id)).get();
+  if (!src) return null;
+
+  const existingNames = new Set(
+    db
+      .select({ name: schema.workflowFolders.name })
+      .from(schema.workflowFolders)
+      .all()
+      .map((r) => r.name.toLowerCase()),
+  );
+  const baseName = src.name.replace(/\s*\(copy(?:\s+\d+)?\)\s*$/i, "").trim() || src.name;
+  let nextName = `${baseName} (copy)`.slice(0, 80);
+  for (let n = 2; existingNames.has(nextName.toLowerCase()) && n < 100; n++) {
+    nextName = `${baseName} (copy ${n})`.slice(0, 80);
+  }
+
+  const now = Date.now();
+  const tid = flowTenant()?.id ?? null;
+
+  return db.transaction((tx) => {
+    const maxPos = tx
+      .select({ m: sql<number | null>`max(${schema.workflowFolders.position})` })
+      .from(schema.workflowFolders)
+      .get()?.m;
+
+    const newFolderRow = tx
+      .insert(schema.workflowFolders)
+      .values({
+        name: nextName,
+        color: src.color ?? null,
+        position: (maxPos ?? -1) + 1,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning()
+      .get();
+
+    const srcWorkflowRows = tx
+      .select()
+      .from(schema.workflows)
+      .where(eq(schema.workflows.folderId, id))
+      .orderBy(asc(schema.workflows.id))
+      .all();
+
+    const createdItems: WorkflowListItem[] = [];
+    for (const row of srcWorkflowRows) {
+      const wf = rowToWorkflow(row);
+      const clonedSteps = wf.steps.map(cloneStepWithFreshIds);
+      const webhookToken =
+        wf.triggerType === "webhook.received" && tid ? generateWebhookToken(tid) : null;
+
+      const inserted = tx
+        .insert(schema.workflows)
+        .values({
+          folderId: newFolderRow.id,
+          name: wf.name,
+          description: wf.description,
+          status: "draft",
+          triggerType: wf.triggerType,
+          triggerConfigJson: JSON.stringify({ ...wf.triggerConfig }),
+          stepsJson: JSON.stringify(clonedSteps),
+          settingsJson: JSON.stringify({ ...wf.settings }),
+          webhookToken,
+          templateId: wf.templateId,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning()
+        .get();
+
+      const createdWf = rowToWorkflow(inserted);
+      createdItems.push({
+        ...createdWf,
+        stepCount: countSteps(createdWf.steps),
+        totalRuns: 0,
+        activeRuns: 0,
+        failedRuns: 0,
+        lastRunAt: null,
+      });
+    }
+
+    const folder: WorkflowFolder = {
+      id: newFolderRow.id,
+      name: newFolderRow.name,
+      color: newFolderRow.color ?? null,
+      position: newFolderRow.position,
+      workflowCount: createdItems.length,
+      createdAt: newFolderRow.createdAt,
+      updatedAt: newFolderRow.updatedAt,
+    };
+
+    return { folder, workflows: createdItems };
+  });
+}
+
 /**
  * One-time starter grouping: when a tenant has migrated legacy automations and
  * zero folders yet, organises them into 3 tidy folders (Lead follow-ups,

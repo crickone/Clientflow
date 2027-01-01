@@ -97,6 +97,7 @@ export function WorkflowsListClient({
   const [showNewModal, setShowNewModal] = useState(false);
   const [tplCat, setTplCat] = useState<string>("All");
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [duplicatingFolderId, setDuplicatingFolderId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
 
   // Inline folder create & rename/recolor
@@ -453,6 +454,35 @@ export function WorkflowsListClient({
     }
   }
 
+  async function handleDuplicateFolder(folder: WorkflowFolder) {
+    if (!isAdmin || duplicatingFolderId != null) return;
+    setDuplicatingFolderId(folder.id);
+    try {
+      const res = await fetch(`/api/workflows/folders/${folder.id}/duplicate`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        const createdFolder: WorkflowFolder = data.folder;
+        const createdWorkflows: WorkflowListItem[] = Array.isArray(data.workflows) ? data.workflows : [];
+        setFolders((prev) => [...prev, createdFolder]);
+        if (createdWorkflows.length > 0) {
+          setItems((prev) => [...createdWorkflows, ...prev]);
+        }
+        setSelectedFolder(createdFolder.id);
+        toast.success(
+          createdWorkflows.length > 0
+            ? `Duplicated "${folder.name}" (${createdWorkflows.length} automation${createdWorkflows.length === 1 ? "" : "s"} copied as draft)`
+            : `Duplicated folder "${folder.name}"`,
+        );
+      } else {
+        toast.error(data.error || "Could not duplicate folder.");
+      }
+    } catch {
+      toast.error("Network error while duplicating folder.");
+    } finally {
+      setDuplicatingFolderId(null);
+    }
+  }
+
   async function handleDeleteFolder(folder: WorkflowFolder) {
     if (!isAdmin) return;
     const ok = await confirm({
@@ -577,6 +607,18 @@ export function WorkflowsListClient({
           </button>
           <h1 className="wf-topbar-title">{headingTitle}</h1>
           <span className="wf-hint">{counts.active} active</span>
+          {activeFolderObj && isAdmin && (
+            <button
+              type="button"
+              className="wf-icon-btn"
+              title={`Duplicate folder "${activeFolderObj.name}"`}
+              aria-label={`Duplicate folder ${activeFolderObj.name}`}
+              disabled={duplicatingFolderId === activeFolderObj.id}
+              onClick={() => void handleDuplicateFolder(activeFolderObj)}
+            >
+              <Copy size={14} />
+            </button>
+          )}
         </div>
         <div className="wf-topbar-right">
           <Link href="/automations/sent" className="wf-btn">
@@ -839,6 +881,17 @@ export function WorkflowsListClient({
                 </button>
                 {isAdmin && (
                   <span className="wf-folder-actions">
+                    <button
+                      type="button"
+                      className="wf-icon-btn"
+                      style={{ width: 22, height: 22 }}
+                      title="Duplicate folder"
+                      aria-label={`Duplicate folder ${folder.name}`}
+                      disabled={duplicatingFolderId === folder.id}
+                      onClick={() => void handleDuplicateFolder(folder)}
+                    >
+                      <Copy size={11} />
+                    </button>
                     <button
                       type="button"
                       className="wf-icon-btn"
