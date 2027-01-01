@@ -211,7 +211,7 @@ export function SentMessagesView({
               onKeyDown={(e) => {
                 if (e.key === "Enter") submitSearchNow();
               }}
-              placeholder="Search recipient, message, error..."
+              placeholder="Search name, email, phone, message..."
               aria-label="Search sent messages"
             />
           </div>
@@ -276,8 +276,12 @@ export function SentMessagesView({
                 const hasDetail = Boolean(s.body || s.error);
                 const wfLink = resolveWorkflowLink(s);
                 const contactHref =
-                  s.leadId != null ? `/leads/${s.leadId}` : s.clientId != null ? `/clients/${s.clientId}` : null;
-                const preview = s.subject?.trim() || s.body?.trim().slice(0, 72) || "—";
+                  s.clientId != null ? `/clients/${s.clientId}` : s.leadId != null ? `/leads/${s.leadId}` : null;
+                const preview = s.subject?.trim() || s.body?.trim().slice(0, 72) || "-";
+                const recipientPrimary =
+                  s.recipientName || s.sentTo || (s.clientId != null ? `Client #${s.clientId}` : s.leadId != null ? `Lead #${s.leadId}` : "-");
+                const recipientTitle =
+                  s.recipientName && s.sentTo ? `${s.recipientName} (${s.sentTo})` : recipientPrimary;
 
                 return (
                   <Fragment key={s.id}>
@@ -333,19 +337,47 @@ export function SentMessagesView({
                         </span>
                       </td>
                       <td>
-                        {contactHref ? (
-                          <Link
-                            href={contactHref}
-                            className="wf-name-link"
-                            style={{ fontWeight: 400 }}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <span>{s.sentTo ?? (s.leadId != null ? `Lead #${s.leadId}` : `Client #${s.clientId}`)}</span>
-                            <ExternalLink size={11} />
-                          </Link>
-                        ) : (
-                          <span>{s.sentTo ?? "—"}</span>
-                        )}
+                        <div
+                          title={recipientTitle}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                            maxWidth: 280,
+                            minWidth: 0,
+                            overflow: "hidden",
+                          }}
+                        >
+                          {contactHref ? (
+                            <Link
+                              href={contactHref}
+                              className="wf-name-link"
+                              style={{ flexShrink: 0, fontWeight: s.recipientName ? 500 : 400 }}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <span>{recipientPrimary}</span>
+                              <ExternalLink size={11} />
+                            </Link>
+                          ) : (
+                            <span style={{ color: "var(--text-primary)", fontWeight: s.recipientName ? 500 : 400, flexShrink: 0 }}>
+                              {recipientPrimary}
+                            </span>
+                          )}
+                          {s.recipientName && s.sentTo && (
+                            <span
+                              style={{
+                                color: "var(--text-tertiary)",
+                                fontSize: "12.5px",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                                minWidth: 0,
+                              }}
+                            >
+                              {s.sentTo}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td style={{ maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis" }}>
                         {preview}
@@ -370,6 +402,12 @@ export function SentMessagesView({
                               <div className="wf-banner wf-banner-error" role="alert">
                                 <AlertCircle size={14} style={{ flexShrink: 0 }} />
                                 <span>{s.error}</span>
+                              </div>
+                            )}
+                            {s.sentTo && (
+                              <div className="wf-hint">
+                                <strong style={{ color: "var(--text-primary)" }}>To:</strong>{" "}
+                                {s.recipientName ? `${s.recipientName} (${s.sentTo})` : s.sentTo}
                               </div>
                             )}
                             {s.subject && (

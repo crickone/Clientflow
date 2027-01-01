@@ -1,10 +1,10 @@
 import "server-only";
 import { isTriggerEnabled } from "@/lib/automations/nurture";
 
-import { and, asc, desc, eq, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, like, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { automationLog, automationMessages, automationTriggers, clients } from "@/lib/db/schema";
+import { automationLog, automationMessages, automationTriggers, clients, leads } from "@/lib/db/schema";
 import {
   ACTIVE_TRIGGER_KEYS,
   applyShortcodes,
@@ -29,6 +29,7 @@ import { flowTenant } from "@/lib/leadFlows/tenant";
 import { listStages } from "@/lib/pipeline/stageRepo";
 import { emitWorkflowEvent } from "@/lib/workflows/events";
 import { isHandledByWorkflow } from "@/lib/workflows/store";
+import { normalizePhone } from "@/lib/whatsapp/phone";
 
 const VALID_KEYS = new Set(TRIGGER_CATALOG.map((t) => t.key));
 
@@ -223,6 +224,7 @@ export interface SentRow {
   channel: string;
   subject: string | null;
   sentTo: string | null;
+  recipientName: string | null;
   status: string;
   body: string | null;
   error: string | null;
@@ -258,18 +260,171 @@ export interface SentSummaryCounts {
   hasPush: boolean;
 }
 
+function phoneVariants(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  const trimmed = raw.trim();
+  const out = new Set<string>();
+  if (trimmed) out.add(trimmed);
+  const digits = normalizePhone(trimmed);
+  if (digits) {
+    out.add(digits);
+    out.add(`+${digits}`);
+    if (digits.startsWith("353") && digits.length > 3) {
+      out.add(`0${digits.slice(3)}`);
+    }
+  }
+  return Array.from(out);
+}
+
 function buildSentSearchFilter(q?: string | null) {
   const trimmed = q?.trim();
   if (!trimmed) return null;
   const pattern = `%${trimmed}%`;
-  return or(
+  const clauses = [
     like(automationLog.triggerName, pattern),
     like(automationLog.triggerKey, pattern),
     like(automationLog.subject, pattern),
     like(automationLog.sentTo, pattern),
     like(automationLog.body, pattern),
     like(automationLog.error, pattern),
-  );
+  ];
+
+  // Also match by client or lead name so searching "Sarah" finds all rows sent to Sarah's email/phone.
+  if (trimmed.length >= 2) {
+    const clientNameExpr = sql<string>`trim(coalesce(${clients.firstName}, '') || ' ' || coalesce(${clients.lastName}, ''))`;
+    const leadNameExpr = sql<string>`trim(coalesce(${leads.firstName}, '') || ' ' || coalesce(${leads.lastName}, ''))`;
+
+    const matchedClients = db
+      .select({ id: clients.id, email: clients.email, phone: clients.phone })
+      .from(clients)
+      .where(like(clientNameExpr, pattern))
+      .limit(150)
+      .all();
+
+    const matchedLeads = db
+      .select({ id: leads.id, email: leads.email, phone: leads.phone })
+      .from(leads)
+      .where(like(leadNameExpr, pattern))
+      .limit(150)
+      .all();
+
+    const clientIds = matchedClients.map((c) => c.id);
+    const leadIds = matchedLeads.map((l) => l.id);
+    const emails = new Set<string>();
+    const phones = new Set<string>();
+
+    for (const c of matchedClients) {
+      if (c.email?.trim()) emails.add(c.email.trim().toLowerCase());
+      for (const v of phoneVariants(c.phone)) phones.add(v);
+    }
+    for (const l of matchedLeads) {
+      if (l.email?.trim()) emails.add(l.email.trim().toLowerCase());
+      for (const v of phoneVariants(l.phone)) phones.add(v);
+    }
+
+    if (clientIds.length > 0) clauses.push(inArray(automationLog.clientId, clientIds));
+    if (leadIds.length > 0) clauses.push(inArray(automationLog.leadId, leadIds));
+    if (emails.size > 0) {
+      clauses.push(inArray(sql<string>`lower(trim(coalesce(${automationLog.sentTo}, '')))`, Array.from(emails)));
+    }
+    if (phones.size > 0) {
+      clauses.push(inArray(automationLog.sentTo, Array.from(phones)));
+    }
+  }
+
+  return or(...clauses);
+}
+
+interface RecipientContactHit {
+  name: string;
+  clientId: number | null;
+  leadId: number | null;
+}
+
+function loadRecipientLookup() {
+  const clientById = new Map<number, RecipientContactHit>();
+  const clientByEmail = new Map<string, RecipientContactHit>();
+  const clientByPhone = new Map<string, RecipientContactHit>();
+  const leadById = new Map<number, RecipientContactHit>();
+  const leadByEmail = new Map<string, RecipientContactHit>();
+  const leadByPhone = new Map<string, RecipientContactHit>();
+
+  const clientRows = db
+    .select({
+      id: clients.id,
+      firstName: clients.firstName,
+      lastName: clients.lastName,
+      email: clients.email,
+      phone: clients.phone,
+    })
+    .from(clients)
+    .all();
+
+  for (const c of clientRows) {
+    const name = [c.firstName, c.lastName].filter(Boolean).join(" ").trim();
+    if (!name) continue;
+    const hit: RecipientContactHit = { name, clientId: c.id, leadId: null };
+    clientById.set(c.id, hit);
+    if (c.email?.trim()) clientByEmail.set(c.email.trim().toLowerCase(), hit);
+    const digits = normalizePhone(c.phone);
+    if (digits) clientByPhone.set(digits, hit);
+  }
+
+  const leadRows = db
+    .select({
+      id: leads.id,
+      firstName: leads.firstName,
+      lastName: leads.lastName,
+      email: leads.email,
+      phone: leads.phone,
+      clientId: leads.clientId,
+    })
+    .from(leads)
+    .all();
+
+  for (const l of leadRows) {
+    const name = [l.firstName, l.lastName].filter(Boolean).join(" ").trim();
+    if (!name) continue;
+    const hit: RecipientContactHit = {
+      name,
+      clientId: l.clientId ?? null,
+      leadId: l.id,
+    };
+    leadById.set(l.id, hit);
+    if (l.email?.trim() && !leadByEmail.has(l.email.trim().toLowerCase())) {
+      leadByEmail.set(l.email.trim().toLowerCase(), hit);
+    }
+    const digits = normalizePhone(l.phone);
+    if (digits && !leadByPhone.has(digits)) {
+      leadByPhone.set(digits, hit);
+    }
+  }
+
+  return function resolve(row: {
+    clientId: number | null;
+    leadId: number | null;
+    sentTo: string | null;
+  }): RecipientContactHit | null {
+    if (row.clientId != null) {
+      const byClient = clientById.get(row.clientId);
+      if (byClient) return byClient;
+    }
+    if (row.leadId != null) {
+      const byLead = leadById.get(row.leadId);
+      if (byLead) return byLead;
+    }
+    const raw = row.sentTo?.trim();
+    if (!raw) return null;
+    if (raw.includes("@")) {
+      const lower = raw.toLowerCase();
+      return clientByEmail.get(lower) ?? leadByEmail.get(lower) ?? null;
+    }
+    const digits = normalizePhone(raw);
+    if (digits) {
+      return clientByPhone.get(digits) ?? leadByPhone.get(digits) ?? null;
+    }
+    return null;
+  };
 }
 
 /** Faceted full-table counts for /automations/sent (channel + status pills across all rows, not just the loaded slice). */
@@ -370,25 +525,37 @@ export function listSent(opts?: ListSentOptions): SentRow[] {
 
   const base = db.select().from(automationLog);
   const query = filters.length > 0 ? base.where(and(...filters)) : base;
-  return query
+  const rows = query
     .orderBy(desc(automationLog.sentAt), desc(automationLog.id))
     .limit(limit)
     .offset(offset)
-    .all()
-    .map((r) => ({
+    .all();
+
+  if (rows.length === 0) return [];
+  const resolveRecipient = loadRecipientLookup();
+
+  return rows.map((r) => {
+    const hit = resolveRecipient({
+      clientId: r.clientId ?? null,
+      leadId: r.leadId ?? null,
+      sentTo: r.sentTo ?? null,
+    });
+    return {
       id: r.id,
       triggerKey: r.triggerKey,
       triggerName: r.triggerName || TRIGGER_LABELS[r.triggerKey] || r.triggerKey,
       channel: r.channel,
       subject: r.subject,
       sentTo: r.sentTo,
+      recipientName: hit?.name ?? null,
       status: r.status,
       body: r.body ?? null,
       error: r.error ?? null,
-      leadId: r.leadId ?? null,
-      clientId: r.clientId ?? null,
+      leadId: r.leadId ?? hit?.leadId ?? null,
+      clientId: r.clientId ?? hit?.clientId ?? null,
       sentAt: r.sentAt.getTime(),
-    }));
+    };
+  });
 }
 
 // ── Sending engine (email channel) ──────────────────────────────────────────
