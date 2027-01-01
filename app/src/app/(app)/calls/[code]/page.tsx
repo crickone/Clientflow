@@ -19,16 +19,21 @@ export default async function StaffCallRoomPage(props: {
   if (!call) notFound();
 
   const teammates = listTenantTeammates(m.tenant.id, m.user.id);
+  const isHost = call.hostEmail.trim().toLowerCase() === m.user.email.trim().toLowerCase();
 
   return (
     <CallStudio
       mode="staff"
+      isHost={isHost}
       initialCall={{
         code: call.code,
         title: call.title,
+        description: call.description,
         businessName: call.businessName,
         hostName: call.hostName,
         recordEnabled: call.recordEnabled,
+        scheduledFor: call.scheduledFor,
+        durationMin: call.durationMin,
       }}
       userName={(m.user.name || m.user.email).trim()}
       userEmail={m.user.email}

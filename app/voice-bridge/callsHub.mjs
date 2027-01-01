@@ -4,19 +4,23 @@
  *
  * Protocol (JSON frames):
  *   Client -> Server:
+ *     { type: "peek" }                       // Lobby presence watcher (before joining)
  *     { type: "join", name, email?, role?, audio?, video?, screen? }
- *     { type: "signal", to, data }          // SDP offer/answer or ICE candidate
+ *     { type: "ping" }                       // Application-level keepalive (proxy-safe)
+ *     { type: "signal", to, data }           // SDP offer/answer or ICE candidate
  *     { type: "state", audio?, video?, screen? }
  *     { type: "chat", text }
  *     { type: "end-call" }
  *
  *   Server -> Client:
+ *     { type: "presence", room, peers: PeerInfo[] } // Sent to lobby watchers
  *     { type: "welcome", peerId, room, peers: PeerInfo[] }
  *     { type: "peer-joined", peer: PeerInfo }
  *     { type: "peer-left", peerId }
  *     { type: "signal", from, data }
  *     { type: "peer-state", peerId, audio, video, screen }
  *     { type: "chat", id, peerId, name, text, at }
+ *     { type: "pong" }
  *     { type: "call-ended", by }
  *     { type: "error", message }
  *
@@ -27,11 +31,15 @@ import crypto from "node:crypto";
 
 const MAX_ROOM_PEERS = 12;
 const MAX_CHAT_LEN = 1200;
-const HEARTBEAT_MS = 25_000;
+const HEARTBEAT_MS = 30_000;
+const MAX_MISSED_HEARTBEATS = 2;
 const ROOM_CODE_RE = /^[a-z0-9][a-z0-9-]{3,40}$/;
 
-/** @type {Map<string, Map<string, { id: string, ws: import("ws").WebSocket, name: string, email: string, role: string, audio: boolean, video: boolean, screen: boolean, alive: boolean }>>} */
+/** @type {Map<string, Map<string, { id: string, ws: import("ws").WebSocket, name: string, email: string, role: string, audio: boolean, video: boolean, screen: boolean, missed: number }>>} */
 const rooms = new Map();
+
+/** @type {Map<string, Set<{ ws: import("ws").WebSocket, missed: number }>>} */
+const watchers = new Map();
 
 function safeSend(ws, payload) {
   if (ws.readyState !== 1) return;
@@ -54,6 +62,11 @@ function publicPeer(p) {
   };
 }
 
+function roomPeerList(code) {
+  const roomMap = rooms.get(code);
+  return roomMap ? Array.from(roomMap.values()).map(publicPeer) : [];
+}
+
 function broadcast(roomMap, payload, excludeId = null) {
   for (const [id, peer] of roomMap) {
     if (id === excludeId) continue;
@@ -61,11 +74,23 @@ function broadcast(roomMap, payload, excludeId = null) {
   }
 }
 
-// Keep connections fresh across Cloudflare / Railway proxies and reap ghosts.
+function notifyWatchers(code) {
+  const set = watchers.get(code);
+  if (!set || set.size === 0) return;
+  const peers = roomPeerList(code);
+  for (const w of set) {
+    safeSend(w.ws, { type: "presence", room: code, peers });
+  }
+}
+
+// Reap dead sockets only after 2 consecutive missed 30s cycles (60s true silence).
+// Clients also send JSON `{ type: "ping" }` every 15s, which resets `missed`
+// AND keeps Cloudflare / Railway proxies from closing idle WebSockets.
 const heartbeatTimer = setInterval(() => {
   for (const [code, roomMap] of rooms) {
+    let changed = false;
     for (const [id, peer] of roomMap) {
-      if (!peer.alive) {
+      if (peer.missed >= MAX_MISSED_HEARTBEATS) {
         try {
           peer.ws.terminate();
         } catch {
@@ -73,9 +98,10 @@ const heartbeatTimer = setInterval(() => {
         }
         roomMap.delete(id);
         broadcast(roomMap, { type: "peer-left", peerId: id });
+        changed = true;
         continue;
       }
-      peer.alive = false;
+      peer.missed += 1;
       try {
         peer.ws.ping();
       } catch {
@@ -83,6 +109,28 @@ const heartbeatTimer = setInterval(() => {
       }
     }
     if (roomMap.size === 0) rooms.delete(code);
+    if (changed) notifyWatchers(code);
+  }
+
+  for (const [code, set] of watchers) {
+    for (const w of set) {
+      if (w.missed >= MAX_MISSED_HEARTBEATS) {
+        try {
+          w.ws.terminate();
+        } catch {
+          // ignore
+        }
+        set.delete(w);
+        continue;
+      }
+      w.missed += 1;
+      try {
+        w.ws.ping();
+      } catch {
+        // ignore
+      }
+    }
+    if (set.size === 0) watchers.delete(code);
   }
 }, HEARTBEAT_MS);
 heartbeatTimer.unref?.();
@@ -105,11 +153,23 @@ export function handleCallSocket(ws, roomCode, opts = {}) {
   }
 
   let joinedPeer = null;
+  let watcherEntry = null;
   let closed = false;
+
+  const removeWatcher = () => {
+    if (!watcherEntry) return;
+    const set = watchers.get(code);
+    if (set) {
+      set.delete(watcherEntry);
+      if (set.size === 0) watchers.delete(code);
+    }
+    watcherEntry = null;
+  };
 
   const cleanup = () => {
     if (closed) return;
     closed = true;
+    removeWatcher();
     if (joinedPeer) {
       const roomMap = rooms.get(code);
       if (roomMap) {
@@ -118,12 +178,14 @@ export function handleCallSocket(ws, roomCode, opts = {}) {
         if (roomMap.size === 0) rooms.delete(code);
       }
       joinedPeer = null;
+      notifyWatchers(code);
     }
     opts.onClose?.();
   };
 
   ws.on("pong", () => {
-    if (joinedPeer) joinedPeer.alive = true;
+    if (joinedPeer) joinedPeer.missed = 0;
+    if (watcherEntry) watcherEntry.missed = 0;
   });
 
   ws.on("message", (raw) => {
@@ -135,8 +197,32 @@ export function handleCallSocket(ws, roomCode, opts = {}) {
     }
     if (!msg || typeof msg.type !== "string") return;
 
+    if (msg.type === "ping") {
+      if (joinedPeer) joinedPeer.missed = 0;
+      if (watcherEntry) watcherEntry.missed = 0;
+      safeSend(ws, { type: "pong" });
+      return;
+    }
+
+    if (msg.type === "peek") {
+      if (joinedPeer) return;
+      if (!watcherEntry) {
+        let set = watchers.get(code);
+        if (!set) {
+          set = new Set();
+          watchers.set(code, set);
+        }
+        watcherEntry = { ws, missed: 0 };
+        set.add(watcherEntry);
+      }
+      watcherEntry.missed = 0;
+      safeSend(ws, { type: "presence", room: code, peers: roomPeerList(code) });
+      return;
+    }
+
     if (msg.type === "join") {
       if (joinedPeer) return;
+      removeWatcher();
       let roomMap = rooms.get(code);
       if (!roomMap) {
         roomMap = new Map();
@@ -163,7 +249,7 @@ export function handleCallSocket(ws, roomCode, opts = {}) {
         audio: msg.audio !== false,
         video: Boolean(msg.video),
         screen: false,
-        alive: true,
+        missed: 0,
       };
       joinedPeer = peer;
 
@@ -177,11 +263,12 @@ export function handleCallSocket(ws, roomCode, opts = {}) {
         peers: existingPeers,
       });
       broadcast(roomMap, { type: "peer-joined", peer: publicPeer(peer) }, id);
+      notifyWatchers(code);
       return;
     }
 
     if (!joinedPeer) return;
-    joinedPeer.alive = true;
+    joinedPeer.missed = 0;
     const roomMap = rooms.get(code);
     if (!roomMap) return;
 

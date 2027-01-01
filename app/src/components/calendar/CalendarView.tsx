@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Trash2, Video } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -258,6 +258,17 @@ function EventDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) 
           <div>
             <Label htmlFor="ev-loc" srOnly>Location (optional)</Label>
             <Input id="ev-loc" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Location (optional)" disabled={pending} />
+            {(() => {
+              const m = location.trim().match(/\/meet\/([a-z0-9-]+)$/i);
+              if (!m) return null;
+              return (
+                <div style={{ marginTop: 8 }}>
+                  <Link href={`/calls/${m[1]}`} className="btn btn--outline btn--sm">
+                    <Video size={13} /> Open call room
+                  </Link>
+                </div>
+              );
+            })()}
           </div>
           <div>
             <Label htmlFor="ev-desc" srOnly>Notes (optional)</Label>

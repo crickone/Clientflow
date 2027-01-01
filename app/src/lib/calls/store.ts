@@ -46,11 +46,40 @@ export function ensureCallTables() {
       action_items_json TEXT NOT NULL DEFAULT '[]',
       recording_file TEXT,
       linked_client_id INTEGER,
-      linked_lead_id INTEGER
+      linked_lead_id INTEGER,
+      scheduled_for INTEGER,
+      duration_min INTEGER,
+      description TEXT NOT NULL DEFAULT '',
+      invited_emails_json TEXT NOT NULL DEFAULT '[]',
+      calendar_event_id INTEGER,
+      reminder_sent_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_video_call_rooms_tenant_created
       ON video_call_rooms(tenant_id, created_at DESC);
   `);
+
+  // Safe additive migrations for existing production databases.
+  const cols = new Set(
+    (
+      controlSqlite
+        .prepare("PRAGMA table_info(video_call_rooms)")
+        .all() as Array<{ name: string }>
+    ).map((c) => c.name),
+  );
+  const migrations: Array<[string, string]> = [
+    ["scheduled_for", "ALTER TABLE video_call_rooms ADD COLUMN scheduled_for INTEGER"],
+    ["duration_min", "ALTER TABLE video_call_rooms ADD COLUMN duration_min INTEGER"],
+    ["description", "ALTER TABLE video_call_rooms ADD COLUMN description TEXT NOT NULL DEFAULT ''"],
+    ["invited_emails_json", "ALTER TABLE video_call_rooms ADD COLUMN invited_emails_json TEXT NOT NULL DEFAULT '[]'"],
+    ["calendar_event_id", "ALTER TABLE video_call_rooms ADD COLUMN calendar_event_id INTEGER"],
+    ["reminder_sent_at", "ALTER TABLE video_call_rooms ADD COLUMN reminder_sent_at INTEGER"],
+  ];
+  for (const [col, sql] of migrations) {
+    if (!cols.has(col)) controlSqlite.exec(sql);
+  }
+  controlSqlite.exec(
+    "CREATE INDEX IF NOT EXISTS idx_video_call_rooms_scheduled ON video_call_rooms(status, scheduled_for)",
+  );
   ensured = true;
 }
 
@@ -75,6 +104,12 @@ interface RawCallRow {
   recording_file: string | null;
   linked_client_id: number | null;
   linked_lead_id: number | null;
+  scheduled_for: number | null;
+  duration_min: number | null;
+  description: string | null;
+  invited_emails_json: string | null;
+  calendar_event_id: number | null;
+  reminder_sent_at: number | null;
 }
 
 function parseJsonStringArray(raw: string | null | undefined): string[] {
@@ -87,20 +122,37 @@ function parseJsonStringArray(raw: string | null | undefined): string[] {
   }
 }
 
+function cleanEmailList(emails: string[] | undefined): string[] {
+  if (!emails) return [];
+  return Array.from(
+    new Set(
+      emails
+        .map((e) => String(e || "").trim().toLowerCase())
+        .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)),
+    ),
+  ).slice(0, 20);
+}
+
 function toRecord(r: RawCallRow): VideoCallRecord {
   const status: VideoCallStatus =
-    r.status === "live" || r.status === "ended" ? r.status : "lobby";
+    r.status === "scheduled" || r.status === "live" || r.status === "ended" ? r.status : "lobby";
   return {
     code: r.code,
     tenantId: r.tenant_id,
     businessName: r.business_name,
     title: r.title,
+    description: r.description ?? "",
     hostName: r.host_name,
     hostEmail: r.host_email,
     status,
     recordEnabled: Boolean(r.record_enabled),
     guestAllowed: Boolean(r.guest_allowed),
     createdAt: r.created_at,
+    scheduledFor: r.scheduled_for ?? null,
+    durationMin: r.duration_min ?? null,
+    invitedEmails: parseJsonStringArray(r.invited_emails_json),
+    calendarEventId: r.calendar_event_id ?? null,
+    reminderSentAt: r.reminder_sent_at ?? null,
     startedAt: r.started_at,
     endedAt: r.ended_at,
     durationSec: r.duration_sec,
@@ -130,10 +182,15 @@ export function createCallRoom(input: {
   tenantId: number;
   businessName: string;
   title?: string;
+  description?: string;
   hostName: string;
   hostEmail: string;
   recordEnabled?: boolean;
   guestAllowed?: boolean;
+  scheduledFor?: number | null;
+  durationMin?: number | null;
+  invitedEmails?: string[];
+  calendarEventId?: number | null;
   linkedClientId?: number | null;
   linkedLeadId?: number | null;
 }): VideoCallRecord {
@@ -141,26 +198,43 @@ export function createCallRoom(input: {
   const code = generateUniqueCode();
   const now = Date.now();
   const title = (input.title || "Quick Call").trim().slice(0, 100) || "Quick Call";
+  const description = (input.description || "").trim().slice(0, 2000);
   const participants = [input.hostName.trim() || input.hostEmail];
+  const scheduledFor =
+    typeof input.scheduledFor === "number" && Number.isFinite(input.scheduledFor) && input.scheduledFor > 0
+      ? Math.round(input.scheduledFor)
+      : null;
+  const durationMin = scheduledFor
+    ? Math.min(240, Math.max(15, Math.round(input.durationMin ?? 30)))
+    : null;
+  const invitedEmails = cleanEmailList(input.invitedEmails);
+  const status: VideoCallStatus = scheduledFor ? "scheduled" : "lobby";
 
   controlSqlite
     .prepare(
       `INSERT INTO video_call_rooms (
-        code, tenant_id, business_name, title, host_name, host_email,
-        status, record_enabled, guest_allowed, created_at, participants_json,
-        linked_client_id, linked_lead_id
-      ) VALUES (?, ?, ?, ?, ?, ?, 'lobby', ?, ?, ?, ?, ?, ?)`,
+        code, tenant_id, business_name, title, description, host_name, host_email,
+        status, record_enabled, guest_allowed, created_at,
+        scheduled_for, duration_min, invited_emails_json, calendar_event_id,
+        participants_json, linked_client_id, linked_lead_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       code,
       input.tenantId,
       input.businessName.trim() || "Adonis",
       title,
+      description,
       input.hostName.trim() || input.hostEmail,
       input.hostEmail.trim(),
+      status,
       input.recordEnabled === false ? 0 : 1,
       input.guestAllowed === false ? 0 : 1,
       now,
+      scheduledFor,
+      durationMin,
+      JSON.stringify(invitedEmails),
+      input.calendarEventId ?? null,
       JSON.stringify(participants),
       input.linkedClientId ?? null,
       input.linkedLeadId ?? null,
@@ -202,11 +276,14 @@ export function getPublicCallInfo(code: string): PublicCallInfo | null {
   return {
     code: rec.code,
     title: rec.title,
+    description: rec.description,
     businessName: rec.businessName,
     hostName: rec.hostName,
     status: rec.status,
     recordEnabled: rec.recordEnabled,
     guestAllowed: rec.guestAllowed,
+    scheduledFor: rec.scheduledFor,
+    durationMin: rec.durationMin,
   };
 }
 
@@ -215,8 +292,15 @@ export function updateCallForTenant(
   code: string,
   patch: {
     title?: string;
+    description?: string;
     status?: VideoCallStatus;
     recordEnabled?: boolean;
+    scheduledFor?: number | null;
+    durationMin?: number | null;
+    invitedEmails?: string[];
+    addInvitedEmails?: string[];
+    calendarEventId?: number | null;
+    reminderSentAt?: number | null;
     startedAt?: number;
     endedAt?: number;
     durationSec?: number;
@@ -228,14 +312,44 @@ export function updateCallForTenant(
   if (!existing) return null;
 
   const nextTitle = patch.title !== undefined ? (patch.title.trim().slice(0, 100) || existing.title) : existing.title;
+  const nextDescription =
+    patch.description !== undefined ? patch.description.trim().slice(0, 2000) : existing.description;
   const nextStatus = patch.status ?? existing.status;
   const nextRecord = patch.recordEnabled !== undefined ? (patch.recordEnabled ? 1 : 0) : (existing.recordEnabled ? 1 : 0);
+  const nextScheduledFor =
+    patch.scheduledFor !== undefined
+      ? patch.scheduledFor && Number.isFinite(patch.scheduledFor)
+        ? Math.round(patch.scheduledFor)
+        : null
+      : existing.scheduledFor;
+  const nextDurationMin =
+    patch.durationMin !== undefined
+      ? patch.durationMin
+        ? Math.min(240, Math.max(15, Math.round(patch.durationMin)))
+        : null
+      : existing.durationMin;
+  // Reset reminder timestamp if the call is rescheduled to a different time
+  const rescheduled =
+    patch.scheduledFor !== undefined && nextScheduledFor !== existing.scheduledFor;
+  const nextReminderSentAt =
+    patch.reminderSentAt !== undefined
+      ? patch.reminderSentAt
+      : rescheduled
+        ? null
+        : existing.reminderSentAt;
+  const nextCalendarEventId =
+    patch.calendarEventId !== undefined ? patch.calendarEventId : existing.calendarEventId;
   const nextStarted = patch.startedAt ?? existing.startedAt;
   const nextEnded = patch.endedAt ?? existing.endedAt;
   const nextDuration =
     patch.durationSec !== undefined
       ? Math.max(0, Math.round(patch.durationSec))
       : existing.durationSec;
+
+  const invitedSet = new Set(
+    patch.invitedEmails !== undefined ? cleanEmailList(patch.invitedEmails) : existing.invitedEmails,
+  );
+  for (const em of cleanEmailList(patch.addInvitedEmails)) invitedSet.add(em);
 
   const partSet = new Set(patch.participants ?? existing.participants);
   if (patch.addParticipant && patch.addParticipant.trim()) {
@@ -245,13 +359,22 @@ export function updateCallForTenant(
   controlSqlite
     .prepare(
       `UPDATE video_call_rooms
-       SET title = ?, status = ?, record_enabled = ?, started_at = ?, ended_at = ?, duration_sec = ?, participants_json = ?
+       SET title = ?, description = ?, status = ?, record_enabled = ?,
+           scheduled_for = ?, duration_min = ?, invited_emails_json = ?,
+           calendar_event_id = ?, reminder_sent_at = ?,
+           started_at = ?, ended_at = ?, duration_sec = ?, participants_json = ?
        WHERE code = ? AND tenant_id = ?`,
     )
     .run(
       nextTitle,
+      nextDescription,
       nextStatus,
       nextRecord,
+      nextScheduledFor,
+      nextDurationMin,
+      JSON.stringify(Array.from(invitedSet)),
+      nextCalendarEventId,
+      nextReminderSentAt,
       nextStarted,
       nextEnded,
       nextDuration,
@@ -261,6 +384,33 @@ export function updateCallForTenant(
     );
 
   return getCallForTenant(tenantId, existing.code);
+}
+
+/** Find scheduled calls starting within the next ~16 minutes whose reminder hasn't fired yet. */
+export function listDueCallReminders(nowMs = Date.now()): VideoCallRecord[] {
+  ensureCallTables();
+  const windowEnd = nowMs + 16 * 60_000;
+  const windowStart = nowMs - 2 * 60_000;
+  const rows = controlSqlite
+    .prepare(
+      `SELECT * FROM video_call_rooms
+       WHERE status = 'scheduled'
+         AND scheduled_for IS NOT NULL
+         AND reminder_sent_at IS NULL
+         AND scheduled_for >= ?
+         AND scheduled_for <= ?
+       ORDER BY scheduled_for ASC
+       LIMIT 25`,
+    )
+    .all(windowStart, windowEnd) as RawCallRow[];
+  return rows.map(toRecord);
+}
+
+export function markCallReminderSent(tenantId: number, code: string, sentAt = Date.now()): void {
+  ensureCallTables();
+  controlSqlite
+    .prepare("UPDATE video_call_rooms SET reminder_sent_at = ? WHERE code = ? AND tenant_id = ?")
+    .run(sentAt, code.toLowerCase(), tenantId);
 }
 
 export function recordGuestParticipant(code: string, guestName: string): void {

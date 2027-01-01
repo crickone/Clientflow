@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Calendar,
   Check,
   Copy,
+  Download,
   Image as ImageIcon,
   MessageSquare,
   Mic,
@@ -30,6 +32,7 @@ import { Input, Label } from "@/components/ui/Input";
 import {
   callInitials,
   formatCallDuration,
+  formatScheduledRange,
   type CallTeammateOption,
   type IceServerConfig,
   type VideoCallRecord,
@@ -59,10 +62,12 @@ type BackgroundMode = "none" | "dim" | "blur";
 
 export interface CallStudioProps {
   mode: "staff" | "guest";
+  /** True only for the room organiser (only the host can End Call for everyone). */
+  isHost?: boolean;
   /** Present when joining/hosting a specific room; null on `/calls/new` before room creation. */
   initialCall: Pick<
     VideoCallRecord,
-    "code" | "title" | "businessName" | "hostName" | "recordEnabled"
+    "code" | "title" | "description" | "businessName" | "hostName" | "recordEnabled" | "scheduledFor" | "durationMin"
   > | null;
   userName: string;
   userEmail: string;
@@ -127,6 +132,7 @@ function RemoteVideoTile({
 
 export function CallStudio({
   mode,
+  isHost: isHostProp,
   initialCall,
   userName,
   userEmail,
@@ -137,6 +143,7 @@ export function CallStudio({
 }: CallStudioProps) {
   const router = useRouter();
   const isStaff = mode === "staff";
+  const isHost = isHostProp !== undefined ? isHostProp : isStaff;
 
   // Room metadata
   const [roomCode, setRoomCode] = React.useState<string | null>(initialCall?.code ?? null);
@@ -150,7 +157,11 @@ export function CallStudio({
   const [phase, setPhase] = React.useState<"lobby" | "live" | "saving" | "ended">("lobby");
   const [starting, setStarting] = React.useState(false);
   const [elapsedSec, setElapsedSec] = React.useState(0);
+  const [connectionState, setConnectionState] = React.useState<"connected" | "reconnecting">("connected");
+  const [lobbyPeers, setLobbyPeers] = React.useState<Array<{ id: string; name: string; role: string }>>([]);
   const startedAtRef = React.useRef<number | null>(null);
+  const phaseRef = React.useRef<"lobby" | "live" | "saving" | "ended">("lobby");
+  const intentionalLeaveRef = React.useRef(false);
 
   // Local media & devices
   const [micOn, setMicOn] = React.useState(true);
@@ -189,8 +200,31 @@ export function CallStudio({
   const localStreamRef = React.useRef<MediaStream | null>(null);
   const screenStreamRef = React.useRef<MediaStream | null>(null);
   const wsRef = React.useRef<WebSocket | null>(null);
+  const peekWsRef = React.useRef<WebSocket | null>(null);
+  const pingTimerRef = React.useRef<number | null>(null);
+  const reconnectTimerRef = React.useRef<number | null>(null);
+  const reconnectAttemptRef = React.useRef(0);
   const pcsRef = React.useRef<Map<string, RTCPeerConnection>>(new Map());
+  const pendingIceRef = React.useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const signalChainRef = React.useRef<Map<string, Promise<void>>>(new Map());
+  const remoteStreamsRef = React.useRef<Map<string, MediaStream>>(new Map());
   const chatOpenRef = React.useRef(false);
+  const micOnRef = React.useRef(true);
+  const camOnRef = React.useRef(false);
+  const screenOnRef = React.useRef(false);
+
+  React.useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
+  React.useEffect(() => {
+    micOnRef.current = micOn;
+  }, [micOn]);
+  React.useEffect(() => {
+    camOnRef.current = camOn;
+  }, [camOn]);
+  React.useEffect(() => {
+    screenOnRef.current = screenOn;
+  }, [screenOn]);
 
   const analyserCtxRef = React.useRef<AudioContext | null>(null);
   const meterRafRef = React.useRef<number>(0);
@@ -326,15 +360,94 @@ export function CallStudio({
     return () => window.clearInterval(id);
   }, [phase]);
 
+  // Live lobby presence watcher: shows who is already waiting in the room before clicking Start/Join
+  React.useEffect(() => {
+    if (phase !== "lobby" || !roomCode) {
+      setLobbyPeers([]);
+      try {
+        peekWsRef.current?.close();
+      } catch {}
+      peekWsRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    let retryTimer: number | null = null;
+    let peekPingTimer: number | null = null;
+
+    const connectPeek = () => {
+      if (cancelled) return;
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${proto}//${window.location.host}/api/calls/ws?room=${encodeURIComponent(roomCode)}`);
+      peekWsRef.current = ws;
+
+      ws.onopen = () => {
+        if (cancelled) {
+          ws.close();
+          return;
+        }
+        ws.send(JSON.stringify({ type: "peek" }));
+        if (peekPingTimer) window.clearInterval(peekPingTimer);
+        peekPingTimer = window.setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "ping" }));
+          }
+        }, 15_000);
+      };
+
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(String(ev.data)) as {
+            type?: string;
+            peers?: Array<{ id: string; name: string; role: string }>;
+          };
+          if (msg.type === "presence" && Array.isArray(msg.peers)) {
+            setLobbyPeers(msg.peers);
+          }
+        } catch {
+          // ignore
+        }
+      };
+
+      ws.onclose = () => {
+        if (peekPingTimer) {
+          window.clearInterval(peekPingTimer);
+          peekPingTimer = null;
+        }
+        if (!cancelled) {
+          retryTimer = window.setTimeout(connectPeek, 3000);
+        }
+      };
+    };
+
+    connectPeek();
+
+    return () => {
+      cancelled = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      if (peekPingTimer) window.clearInterval(peekPingTimer);
+      try {
+        peekWsRef.current?.close();
+      } catch {}
+      peekWsRef.current = null;
+    };
+  }, [phase, roomCode]);
+
   // Cleanup everything on unmount
   React.useEffect(() => {
     return () => {
+      intentionalLeaveRef.current = true;
       if (meterRafRef.current) cancelAnimationFrame(meterRafRef.current);
+      if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);
+      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       try {
         analyserCtxRef.current?.close();
       } catch {}
       try {
         recCtxRef.current?.close();
+      } catch {}
+      try {
+        peekWsRef.current?.close();
       } catch {}
       try {
         wsRef.current?.close();
@@ -345,6 +458,9 @@ export function CallStudio({
         } catch {}
       }
       pcsRef.current.clear();
+      pendingIceRef.current.clear();
+      signalChainRef.current.clear();
+      remoteStreamsRef.current.clear();
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
       screenStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
@@ -378,7 +494,7 @@ export function CallStudio({
   }
 
   function startMixedRecording() {
-    if (!isStaff || !recordEnabled) return;
+    if (!isHost || !recordEnabled) return;
     if (typeof MediaRecorder === "undefined") return;
     try {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -663,6 +779,28 @@ export function CallStudio({
     }
   }
 
+  function cleanupPeer(peerId: string) {
+    const pc = pcsRef.current.get(peerId);
+    if (pc) {
+      try {
+        pc.close();
+      } catch {}
+      pcsRef.current.delete(peerId);
+    }
+    pendingIceRef.current.delete(peerId);
+    signalChainRef.current.delete(peerId);
+    remoteStreamsRef.current.delete(peerId);
+    recSourcesRef.current.get(peerId)?.disconnect();
+    recSourcesRef.current.delete(peerId);
+  }
+
+  function cleanupAllPeers() {
+    for (const id of Array.from(pcsRef.current.keys())) {
+      cleanupPeer(id);
+    }
+    setPeers([]);
+  }
+
   // Build RTCPeerConnection for one peer
   function createPeerConnection(peerId: string, initiator: boolean): RTCPeerConnection {
     const existing = pcsRef.current.get(peerId);
@@ -694,11 +832,40 @@ export function CallStudio({
     };
 
     pc.ontrack = (ev) => {
-      const remoteStream = ev.streams[0] || new MediaStream([ev.track]);
-      addAudioTrackToMixer(peerId, remoteStream);
+      let combined = remoteStreamsRef.current.get(peerId);
+      if (!combined) {
+        combined = new MediaStream();
+        remoteStreamsRef.current.set(peerId, combined);
+      }
+      // Replace stale tracks of the same kind without clobbering the other kind (e.g. keep audio when video/screen starts)
+      for (const old of combined.getTracks()) {
+        if (old.id === ev.track.id) continue;
+        if (old.kind === ev.track.kind && (old.readyState === "ended" || ev.track.kind === "video")) {
+          combined.removeTrack(old);
+        }
+      }
+      if (!combined.getTracks().some((t) => t.id === ev.track.id)) {
+        combined.addTrack(ev.track);
+      }
+      // Snapshot into a fresh MediaStream reference so React cleanly re-binds video/audio playback
+      const snapshot = new MediaStream(combined.getTracks());
+      addAudioTrackToMixer(peerId, snapshot);
       setPeers((prev) =>
-        prev.map((p) => (p.id === peerId ? { ...p, stream: remoteStream } : p)),
+        prev.map((p) => (p.id === peerId ? { ...p, stream: snapshot } : p)),
       );
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === "failed" && initiator && wsRef.current?.readyState === WebSocket.OPEN) {
+        pc.createOffer({ iceRestart: true })
+          .then((offer) => pc.setLocalDescription(offer))
+          .then(() => {
+            if (pc.localDescription) {
+              sendWs({ type: "signal", to: peerId, data: { sdp: pc.localDescription } });
+            }
+          })
+          .catch(() => {});
+      }
     };
 
     if (initiator) {
@@ -715,6 +882,197 @@ export function CallStudio({
     return pc;
   }
 
+  // Serialize incoming WebRTC SDP & ICE messages per peer so early ICE candidates are queued until remoteDescription is set
+  function handleIncomingSignal(
+    from: string,
+    data: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit },
+  ) {
+    const prev = signalChainRef.current.get(from) ?? Promise.resolve();
+    const next = prev
+      .then(async () => {
+        const pc = createPeerConnection(from, false);
+        if (data.sdp) {
+          if (data.sdp.type === "offer" && pc.signalingState !== "stable") {
+            await Promise.all([
+              pc.setLocalDescription({ type: "rollback" }),
+              pc.setRemoteDescription(new RTCSessionDescription(data.sdp)),
+            ]);
+          } else {
+            await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+          }
+          // Flush any ICE candidates that arrived while SDP was still negotiating
+          const queued = pendingIceRef.current.get(from);
+          if (queued && queued.length > 0) {
+            pendingIceRef.current.delete(from);
+            for (const cand of queued) {
+              try {
+                await pc.addIceCandidate(new RTCIceCandidate(cand));
+              } catch {
+                // ignore stale candidate
+              }
+            }
+          }
+          if (data.sdp.type === "offer") {
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            sendWs({ type: "signal", to: from, data: { sdp: pc.localDescription } });
+          }
+        } else if (data.candidate) {
+          if (pc.remoteDescription && pc.remoteDescription.type) {
+            await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+          } else {
+            const list = pendingIceRef.current.get(from) ?? [];
+            list.push(data.candidate);
+            pendingIceRef.current.set(from, list);
+          }
+        }
+      })
+      .catch(() => {
+        // ignore out-of-order signaling errors on closed peers
+      });
+    signalChainRef.current.set(from, next);
+  }
+
+  // Open (or reconnect) the live WebSocket signaling connection with 15s JSON keepalive
+  function connectLiveSocket(code: string) {
+    if (pingTimerRef.current) {
+      window.clearInterval(pingTimerRef.current);
+      pingTimerRef.current = null;
+    }
+    if (reconnectTimerRef.current) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    try {
+      wsRef.current?.close();
+    } catch {}
+
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${proto}//${window.location.host}/api/calls/ws?room=${encodeURIComponent(code)}`);
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      const wasReconnect = reconnectAttemptRef.current > 0;
+      reconnectAttemptRef.current = 0;
+      setConnectionState("connected");
+      if (wasReconnect) {
+        toast.success("Reconnected to call.");
+      }
+      ws.send(
+        JSON.stringify({
+          type: "join",
+          name: displayName,
+          email: isStaff ? userEmail : "",
+          role: isHost ? "host" : isStaff ? "teammate" : "guest",
+          audio: micOnRef.current,
+          video: camOnRef.current,
+          screen: screenOnRef.current,
+        }),
+      );
+      pingTimerRef.current = window.setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "ping" }));
+        }
+      }, 15_000);
+    };
+
+    ws.onmessage = (ev) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(String(ev.data));
+      } catch {
+        return;
+      }
+
+      if (msg.type === "pong") return;
+
+      if (msg.type === "welcome") {
+        const existing = Array.isArray(msg.peers) ? (msg.peers as Array<Omit<RemotePeer, "stream">>) : [];
+        setPeers(existing.map((p) => ({ ...p, stream: null })));
+        if (existing.length > 0) {
+          setSeenParticipants((prev) =>
+            Array.from(new Set([...prev, ...existing.map((p) => p.name)])),
+          );
+        }
+        return;
+      }
+
+      if (msg.type === "peer-joined" && msg.peer && typeof msg.peer === "object") {
+        const p = msg.peer as Omit<RemotePeer, "stream">;
+        setPeers((prev) => (prev.some((x) => x.id === p.id) ? prev : [...prev, { ...p, stream: null }]));
+        setSeenParticipants((prev) => Array.from(new Set([...prev, p.name])));
+        toast.info(`${p.name} joined the call`);
+        createPeerConnection(p.id, true);
+        return;
+      }
+
+      if (msg.type === "peer-left" && typeof msg.peerId === "string") {
+        cleanupPeer(msg.peerId);
+        setPeers((prev) => prev.filter((p) => p.id !== msg.peerId));
+        return;
+      }
+
+      if (msg.type === "peer-state" && typeof msg.peerId === "string") {
+        setPeers((prev) =>
+          prev.map((p) =>
+            p.id === msg.peerId
+              ? {
+                  ...p,
+                  audio: typeof msg.audio === "boolean" ? msg.audio : p.audio,
+                  video: typeof msg.video === "boolean" ? msg.video : p.video,
+                  screen: typeof msg.screen === "boolean" ? msg.screen : p.screen,
+                }
+              : p,
+          ),
+        );
+        return;
+      }
+
+      if (msg.type === "signal" && typeof msg.from === "string" && msg.data && typeof msg.data === "object") {
+        handleIncomingSignal(
+          msg.from,
+          msg.data as { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit },
+        );
+        return;
+      }
+
+      if (msg.type === "chat" && typeof msg.text === "string") {
+        const item: ChatMessage = {
+          id: String(msg.id || Date.now()),
+          peerId: String(msg.peerId || ""),
+          name: String(msg.name || "Participant"),
+          text: msg.text,
+          at: typeof msg.at === "number" ? msg.at : Date.now(),
+        };
+        setChatMessages((prev) => [...prev, item]);
+        if (!chatOpenRef.current) setChatUnread(true);
+        return;
+      }
+
+      if (msg.type === "call-ended") {
+        toast.info("The host ended this call.");
+        handleLeaveCall(false);
+      }
+    };
+
+    ws.onclose = () => {
+      if (pingTimerRef.current) {
+        window.clearInterval(pingTimerRef.current);
+        pingTimerRef.current = null;
+      }
+      if (intentionalLeaveRef.current || phaseRef.current !== "live") return;
+      cleanupAllPeers();
+      setConnectionState("reconnecting");
+      reconnectAttemptRef.current += 1;
+      const delay = Math.min(5000, 1000 * reconnectAttemptRef.current);
+      reconnectTimerRef.current = window.setTimeout(() => {
+        if (!intentionalLeaveRef.current && phaseRef.current === "live") {
+          connectLiveSocket(code);
+        }
+      }, delay);
+    };
+  }
+
   // Connect WebSocket signaling and enter live call
   async function handleStartCall() {
     if (!isStaff && !guestName.trim()) {
@@ -729,10 +1087,18 @@ export function CallStudio({
         return;
       }
 
+      // Close lobby presence watcher before upgrading into the live call
+      try {
+        peekWsRef.current?.close();
+      } catch {}
+      peekWsRef.current = null;
+
+      intentionalLeaveRef.current = false;
+      reconnectAttemptRef.current = 0;
       const now = Date.now();
       startedAtRef.current = now;
 
-      if (isStaff) {
+      if (isHost) {
         fetch(`/api/calls/${encodeURIComponent(code)}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -747,138 +1113,32 @@ export function CallStudio({
         fetch(`/api/calls/public/${encodeURIComponent(code)}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: guestName.trim() }),
+          body: JSON.stringify({ name: displayName }),
         }).catch(() => {});
       }
 
-      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(`${proto}//${window.location.host}/api/calls/ws?room=${encodeURIComponent(code)}`);
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        ws.send(
-          JSON.stringify({
-            type: "join",
-            name: displayName,
-            email: isStaff ? userEmail : "",
-            role: isStaff ? "host" : "guest",
-            audio: micOn,
-            video: camOn,
-            screen: screenOn,
-          }),
-        );
-      };
-
-      ws.onmessage = async (ev) => {
-        let msg: Record<string, unknown>;
-        try {
-          msg = JSON.parse(String(ev.data));
-        } catch {
-          return;
-        }
-
-        if (msg.type === "welcome") {
-          const existing = Array.isArray(msg.peers) ? (msg.peers as Array<Omit<RemotePeer, "stream">>) : [];
-          setPeers(existing.map((p) => ({ ...p, stream: null })));
-          if (existing.length > 0) {
-            setSeenParticipants((prev) =>
-              Array.from(new Set([...prev, ...existing.map((p) => p.name)])),
-            );
-          }
-          return;
-        }
-
-        if (msg.type === "peer-joined" && msg.peer && typeof msg.peer === "object") {
-          const p = msg.peer as Omit<RemotePeer, "stream">;
-          setPeers((prev) => (prev.some((x) => x.id === p.id) ? prev : [...prev, { ...p, stream: null }]));
-          setSeenParticipants((prev) => Array.from(new Set([...prev, p.name])));
-          toast.info(`${p.name} joined the call`);
-          createPeerConnection(p.id, true);
-          return;
-        }
-
-        if (msg.type === "peer-left" && typeof msg.peerId === "string") {
-          const pc = pcsRef.current.get(msg.peerId);
-          if (pc) {
-            try {
-              pc.close();
-            } catch {}
-            pcsRef.current.delete(msg.peerId);
-          }
-          recSourcesRef.current.get(msg.peerId)?.disconnect();
-          recSourcesRef.current.delete(msg.peerId);
-          setPeers((prev) => prev.filter((p) => p.id !== msg.peerId));
-          return;
-        }
-
-        if (msg.type === "peer-state" && typeof msg.peerId === "string") {
-          setPeers((prev) =>
-            prev.map((p) =>
-              p.id === msg.peerId
-                ? {
-                    ...p,
-                    audio: typeof msg.audio === "boolean" ? msg.audio : p.audio,
-                    video: typeof msg.video === "boolean" ? msg.video : p.video,
-                    screen: typeof msg.screen === "boolean" ? msg.screen : p.screen,
-                  }
-                : p,
-            ),
-          );
-          return;
-        }
-
-        if (msg.type === "signal" && typeof msg.from === "string" && msg.data && typeof msg.data === "object") {
-          const from = msg.from;
-          const data = msg.data as { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit };
-          const pc = createPeerConnection(from, false);
-          try {
-            if (data.sdp) {
-              await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
-              if (data.sdp.type === "offer") {
-                const answer = await pc.createAnswer();
-                await pc.setLocalDescription(answer);
-                sendWs({ type: "signal", to: from, data: { sdp: pc.localDescription } });
-              }
-            } else if (data.candidate) {
-              await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
-            }
-          } catch {
-            // ignore out-of-order ICE
-          }
-          return;
-        }
-
-        if (msg.type === "chat" && typeof msg.text === "string") {
-          const item: ChatMessage = {
-            id: String(msg.id || Date.now()),
-            peerId: String(msg.peerId || ""),
-            name: String(msg.name || "Participant"),
-            text: msg.text,
-            at: typeof msg.at === "number" ? msg.at : Date.now(),
-          };
-          setChatMessages((prev) => [...prev, item]);
-          if (!chatOpenRef.current) setChatUnread(true);
-          return;
-        }
-
-        if (msg.type === "call-ended") {
-          toast.info("The host ended this call.");
-          handleLeaveCall(false);
-        }
-      };
-
-      ws.onerror = () => {
-        toast.error("Live call connection interrupted. Check your network.");
-      };
-
-      startMixedRecording();
+      phaseRef.current = "live";
       setPhase("live");
+      setConnectionState("connected");
+      connectLiveSocket(code);
+      if (isHost) {
+        startMixedRecording();
+      }
     } finally {
       setStarting(false);
     }
   }
 
-  async function handleLeaveCall(endForAll = isStaff) {
+  async function handleLeaveCall(endForAll = isHost) {
+    intentionalLeaveRef.current = true;
+    if (pingTimerRef.current) {
+      window.clearInterval(pingTimerRef.current);
+      pingTimerRef.current = null;
+    }
+    if (reconnectTimerRef.current) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
     if (endForAll) {
       sendWs({ type: "end-call" });
     }
@@ -886,13 +1146,7 @@ export function CallStudio({
       wsRef.current?.close();
     } catch {}
     wsRef.current = null;
-    for (const pc of pcsRef.current.values()) {
-      try {
-        pc.close();
-      } catch {}
-    }
-    pcsRef.current.clear();
-    setPeers([]);
+    cleanupAllPeers();
 
     const durationSec = startedAtRef.current
       ? Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000))
@@ -908,8 +1162,12 @@ export function CallStudio({
     setCamOn(false);
     setScreenOn(false);
 
-    if (!isStaff) {
-      setPhase("ended");
+    if (!isHost) {
+      if (isStaff) {
+        router.push("/calls");
+      } else {
+        setPhase("ended");
+      }
       return;
     }
 
@@ -1097,7 +1355,7 @@ export function CallStudio({
               <span className="cs-brand-kicker">
                 {isStaff ? "Adonis Calls" : `${businessName} · Calls`}
               </span>
-              {isStaff ? (
+              {isHost ? (
                 <input
                   className="cs-title-input"
                   value={title}
@@ -1115,7 +1373,10 @@ export function CallStudio({
         <div className="cs-top-right">
           {phase === "live" && (
             <>
-              {isStaff && recordEnabled && (
+              {connectionState === "reconnecting" && (
+                <span className="cs-live-pill cs-live-pill--warn">Reconnecting...</span>
+              )}
+              {isHost && recordEnabled && (
                 <span className="cs-live-pill cs-live-pill--rec">
                   <span className="cs-rec-dot" />
                   REC
@@ -1288,8 +1549,50 @@ export function CallStudio({
             {/* Right column: Ready to start? */}
             <div className="cs-ready-col">
               <h1 className="cs-ready-title">
-                {isStaff ? "Ready to start?" : "Ready to join?"}
+                {isHost && lobbyPeers.length === 0 ? "Ready to start?" : "Ready to join?"}
               </h1>
+
+              {initialCall?.scheduledFor && (() => {
+                const slot = formatScheduledRange(initialCall.scheduledFor, initialCall.durationMin);
+                return (
+                  <div className="cs-sched-card">
+                    <div className="cs-sched-card-row">
+                      <Calendar size={14} style={{ color: "var(--accent, #5b95ff)", flexShrink: 0 }} />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="cs-sched-card-date">{slot.dateLabel}</div>
+                        <div className="cs-sched-card-time">
+                          {slot.timeRange} · {initialCall.durationMin ?? 30} min
+                        </div>
+                      </div>
+                      <a
+                        href={`/api/calls/public/${encodeURIComponent(initialCall.code)}/ics`}
+                        className="cs-sched-ics-btn"
+                        title="Add to calendar (.ics)"
+                      >
+                        <Download size={13} />
+                        <span>.ics</span>
+                      </a>
+                    </div>
+                    {initialCall.description && (
+                      <p className="cs-sched-card-desc">{initialCall.description}</p>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {lobbyPeers.length > 0 && (
+                <div className="cs-presence-pill" role="status">
+                  <span className="cs-presence-dot" aria-hidden />
+                  <span>
+                    {lobbyPeers.length === 1
+                      ? `${lobbyPeers[0].name} is in the call`
+                      : `${lobbyPeers.length} people in the call: ${lobbyPeers
+                          .slice(0, 2)
+                          .map((p) => p.name)
+                          .join(", ")}${lobbyPeers.length > 2 ? ` +${lobbyPeers.length - 2}` : ""}`}
+                  </span>
+                </div>
+              )}
 
               {isStaff ? (
                 <p className="cs-ready-sub">Joining as {userEmail}</p>
@@ -1320,7 +1623,13 @@ export function CallStudio({
                 onClick={handleStartCall}
               >
                 <PhoneCall size={15} />
-                <span>{starting ? "Starting..." : isStaff ? "Start call" : "Join call"}</span>
+                <span>
+                  {starting
+                    ? "Connecting..."
+                    : isHost && lobbyPeers.length === 0
+                      ? "Start call"
+                      : "Join call"}
+                </span>
               </button>
 
               <div>
@@ -1329,7 +1638,7 @@ export function CallStudio({
                     ? "Calls are recorded and transcribed for the organiser and Adonis participants."
                     : "Recording is off for this call. No audio or transcript will be saved."}
                 </p>
-                {isStaff && (
+                {isHost && (
                   <button
                     type="button"
                     className="cs-rec-toggle"
@@ -1358,7 +1667,11 @@ export function CallStudio({
                   <div className="cs-avatar-center">
                     <div className="cs-avatar-circle">{callInitials(displayName)}</div>
                     <span className="cs-avatar-sub">
-                      {peers.length === 0 ? "Waiting for others to join..." : "Camera is off"}
+                      {peers.length === 0
+                        ? !isHost && initialCall?.hostName
+                          ? `Waiting for ${initialCall.hostName} to join...`
+                          : "Waiting for others to join..."
+                        : "Camera is off"}
                     </span>
                   </div>
                 )}
@@ -1462,10 +1775,10 @@ export function CallStudio({
             <button
               type="button"
               className="cs-ctl cs-ctl--end"
-              onClick={() => handleLeaveCall(isStaff)}
+              onClick={() => handleLeaveCall(isHost)}
             >
               <PhoneOff size={16} />
-              <span>{isStaff ? "End call" : "Leave"}</span>
+              <span>{isHost ? "End call" : "Leave"}</span>
             </button>
           </div>
         </>

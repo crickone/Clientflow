@@ -261,6 +261,13 @@ const SUBPANEL_SECTIONS: Partial<Record<WorkspaceId, RawSubPanelSection[]>> = {
           requireCleanQuery: true,
         },
         {
+          href: "/calls?filter=upcoming",
+          label: "Upcoming",
+          iconKey: "calendar",
+          exact: true,
+          queryMatch: { filter: "upcoming" },
+        },
+        {
           href: "/calls?filter=transcripts",
           label: "Transcripts",
           iconKey: "transcript",

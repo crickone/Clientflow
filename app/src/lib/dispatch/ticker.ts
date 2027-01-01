@@ -33,6 +33,7 @@ import { dispatchDueCustomRoutines } from "@/lib/adonis/customRoutinesRunner";
 import { autoCompleteDueAppointments } from "@/lib/appointments/complete";
 import { completeExpiredCampaigns } from "@/lib/campaigns/store";
 import { runOutreachTickForTenant } from "@/lib/outreach/runner";
+import { dispatchDueCallReminders } from "@/lib/calls/calendarSync";
 import { runWithConcurrency } from "@/lib/jobs/queueModel";
 
 /**
@@ -82,6 +83,12 @@ export async function runDispatchForTenant(
   const summary = emptySummary();
   summary.tenants = 1;
   await runTenant(tenantId, baseUrl, summary);
+  // Scheduled Adonis video calls: send 15-minute reminders with the join link.
+  try {
+    await dispatchDueCallReminders(baseUrl);
+  } catch (err) {
+    console.error("[dispatch] scheduled call reminders failed:", err);
+  }
   return summary;
 }
 
@@ -269,6 +276,12 @@ export async function runDispatchOnce(): Promise<DispatchSummary> {
     await checkMetaCountsIfDue();
   } catch (err) {
     console.error("[dispatch] meta count check failed:", err);
+  }
+  // Scheduled Adonis video calls: send 15-minute reminders with the join link.
+  try {
+    await dispatchDueCallReminders(baseUrl);
+  } catch (err) {
+    console.error("[dispatch] scheduled call reminders failed:", err);
   }
   return summary;
 }

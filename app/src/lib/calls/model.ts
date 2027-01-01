@@ -2,19 +2,27 @@
  * Pure models and helpers for Adonis Calls (client + server safe).
  */
 
-export type VideoCallStatus = "lobby" | "live" | "ended";
+export type VideoCallStatus = "scheduled" | "lobby" | "live" | "ended";
+
+export const CALL_DURATIONS = [15, 30, 45, 60, 90] as const;
 
 export interface VideoCallRecord {
   code: string;
   tenantId: number;
   businessName: string;
   title: string;
+  description: string;
   hostName: string;
   hostEmail: string;
   status: VideoCallStatus;
   recordEnabled: boolean;
   guestAllowed: boolean;
   createdAt: number;
+  scheduledFor: number | null;
+  durationMin: number | null;
+  invitedEmails: string[];
+  calendarEventId: number | null;
+  reminderSentAt: number | null;
   startedAt: number | null;
   endedAt: number | null;
   durationSec: number | null;
@@ -30,11 +38,14 @@ export interface VideoCallRecord {
 export interface PublicCallInfo {
   code: string;
   title: string;
+  description: string;
   businessName: string;
   hostName: string;
   status: VideoCallStatus;
   recordEnabled: boolean;
   guestAllowed: boolean;
+  scheduledFor: number | null;
+  durationMin: number | null;
 }
 
 export interface CallTeammateOption {
@@ -137,5 +148,64 @@ export function parseSummaryJson(raw: string): { summary: string; actionItems: s
   return {
     summary: trimmed.slice(0, 1200),
     actionItems: [],
+  };
+}
+
+/** True when a call is scheduled and hasn't ended yet (includes up to 2h grace past start). */
+export function isUpcomingCall(
+  call: Pick<VideoCallRecord, "status" | "scheduledFor" | "durationMin">,
+  nowMs = Date.now(),
+): boolean {
+  if (call.status === "ended") return false;
+  if (call.status === "live") return Boolean(call.scheduledFor);
+  if (!call.scheduledFor) return false;
+  const durationMs = Math.max(15, call.durationMin ?? 30) * 60_000;
+  return call.scheduledFor + durationMs + 60 * 60_000 >= nowMs;
+}
+
+/** Compact relative countdown label for an upcoming scheduled call. */
+export function formatCountdownLabel(scheduledFor: number, nowMs = Date.now()): string {
+  const diffMin = Math.round((scheduledFor - nowMs) / 60_000);
+  if (diffMin <= -5) return "In progress";
+  if (diffMin <= 2) return "Starting now";
+  if (diffMin < 60) return `In ${diffMin} min`;
+  const diffHours = Math.round(diffMin / 60);
+  if (diffHours < 24) return `In ${diffHours}h`;
+  const diffDays = Math.round(diffHours / 24);
+  if (diffDays === 1) return "Tomorrow";
+  if (diffDays < 7) return `In ${diffDays} days`;
+  return `In ${Math.round(diffDays / 7)}w`;
+}
+
+/** Format date/time range cleanly in Ireland/UK timezone (or browser local when called on client). */
+export function formatScheduledRange(
+  scheduledFor: number,
+  durationMin: number | null | undefined,
+  timeZone?: string,
+): { dateLabel: string; timeRange: string; monthShort: string; dayNum: string } {
+  const start = new Date(scheduledFor);
+  const end = new Date(scheduledFor + Math.max(15, durationMin ?? 30) * 60_000);
+  const tzOpt = timeZone ? { timeZone } : {};
+  const dateLabel = new Intl.DateTimeFormat("en-IE", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...tzOpt,
+  }).format(start);
+  const fmtTime = new Intl.DateTimeFormat("en-IE", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    ...tzOpt,
+  });
+  const monthShort = new Intl.DateTimeFormat("en-IE", { month: "short", ...tzOpt })
+    .format(start)
+    .toUpperCase();
+  const dayNum = new Intl.DateTimeFormat("en-IE", { day: "2-digit", ...tzOpt }).format(start);
+  return {
+    dateLabel,
+    timeRange: `${fmtTime.format(start)} - ${fmtTime.format(end)}`,
+    monthShort,
+    dayNum,
   };
 }

@@ -14,19 +14,29 @@ export default async function GuestMeetPage(props: {
   const call = getPublicCallInfo(code);
   if (!call || !call.guestAllowed) notFound();
 
-  // Only grant host/staff mode if the signed-in user belongs to the tenant that owns this call.
+  // Only grant staff mode if the signed-in user belongs to the tenant that owns this call.
   const membership = getCurrentMembership();
-  const ownsCall = Boolean(membership && getCallForTenant(membership.tenant.id, code));
+  const tenantCall = membership ? getCallForTenant(membership.tenant.id, code) : null;
+  const ownsCall = Boolean(tenantCall);
+  const isHost = Boolean(
+    tenantCall &&
+      membership &&
+      tenantCall.hostEmail.trim().toLowerCase() === membership.user.email.trim().toLowerCase(),
+  );
 
   return (
     <CallStudio
       mode={ownsCall ? "staff" : "guest"}
+      isHost={isHost}
       initialCall={{
         code: call.code,
         title: call.title,
+        description: call.description,
         businessName: call.businessName,
         hostName: call.hostName,
         recordEnabled: call.recordEnabled,
+        scheduledFor: call.scheduledFor,
+        durationMin: call.durationMin,
       }}
       userName={membership ? (membership.user.name || membership.user.email).trim() : ""}
       userEmail={ownsCall && membership ? membership.user.email : ""}
