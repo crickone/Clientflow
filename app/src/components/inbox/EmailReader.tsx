@@ -200,16 +200,43 @@ export function EmailReader({
   );
 }
 
+function sendingDomainOf(messageId: string | null | undefined, fromEmail: string): string | null {
+  if (!messageId) return null;
+  const m = /@([a-z0-9.-]+)>/i.exec(messageId) ?? /@([a-z0-9.-]+)$/i.exec(messageId);
+  const msgDomain = m?.[1]?.toLowerCase() ?? null;
+  if (!msgDomain) return null;
+  const fromDomain = fromEmail.split("@")[1]?.toLowerCase() ?? "";
+  // Surface Mailgun / sending subdomains (e.g. mg.optimalhealthatinspire.ie)
+  // when they differ from the visible From domain so operators can see how it went out.
+  if (fromDomain && msgDomain !== fromDomain && msgDomain.endsWith(`.${fromDomain}`)) {
+    return msgDomain;
+  }
+  return null;
+}
+
 function EmailMessage({ m, expanded, onToggle }: { m: EmailMessageRow; expanded: boolean; onToggle: () => void }) {
   const out = m.direction === "out";
-  const from = out ? { name: "You", email: m.toEmail ?? "" } : displaySender(m.fromName, m.fromEmail);
+  const sender = displaySender(m.fromName, m.fromEmail);
+  const senderEmail = sender.email || (m.fromEmail ?? "").trim();
+  const displayName = out ? (m.fromName?.trim() || "You") : sender.name;
+  const viaDomain = out ? sendingDomainOf(m.gmailMessageId, senderEmail) : null;
+  const toEmail = (m.toEmail ?? "").trim();
+  const showAddrBesideName = Boolean(senderEmail && senderEmail.toLowerCase() !== displayName.toLowerCase());
+  const metaParts: string[] = [];
+  if (senderEmail) metaParts.push(`From ${senderEmail}`);
+  if (viaDomain) metaParts.push(`via ${viaDomain}`);
+  if (toEmail) metaParts.push(`To ${toEmail}`);
+
   return (
     <article className={`inbox-msg${expanded ? " is-open" : ""}`}>
       <button type="button" className="inbox-msg-head" onClick={onToggle} aria-expanded={expanded}>
-        <InboxAvatar name={out ? "You" : from.name} size={30} />
+        <InboxAvatar name={out ? "You" : sender.name} size={30} />
         <span className="inbox-msg-from">
-          <strong>{from.name}</strong>
-          <span>{out ? `to ${m.toEmail ?? ""}` : from.email}</span>
+          <span className="inbox-msg-from-top">
+            <strong>{displayName}</strong>
+            {showAddrBesideName && <span className="inbox-msg-addr">&lt;{senderEmail}&gt;</span>}
+          </span>
+          <span>{metaParts.join(" · ") || (out ? `To ${toEmail}` : senderEmail)}</span>
         </span>
         <span className="inbox-msg-time">{fullTime(m.internalDate)}</span>
       </button>

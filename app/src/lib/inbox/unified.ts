@@ -7,7 +7,15 @@ import { emailMessages } from "@/lib/db/schema";
 import { chatBucket, inboxChannel, listConversations, type ConvTag } from "@/lib/conversation";
 import { listRecentClientEmails } from "@/lib/clientEmail";
 import { listStoredReviews } from "@/lib/google/business";
-import { cleanSnippet, decodeEntities, displaySender, inboundEmailBucket, inUnreadView, type InboxBucket } from "./emailDisplay";
+import {
+  cleanSnippet,
+  decodeEntities,
+  displaySender,
+  inboundEmailBucket,
+  inUnreadView,
+  isAutomatedOutboundSubject,
+  type InboxBucket,
+} from "./emailDisplay";
 
 /**
  * One list for the whole inbox: email threads (two-way when Gmail/IMAP is
@@ -35,6 +43,10 @@ export type InboxItem = {
   outbound: boolean;
   /** True when the other party has written at least one inbound message on this thread. */
   hasInbound?: boolean;
+  /** True for outbound-only bulk broadcasts, automated nurture drips, and system-sent emails. */
+  isBulkAuto?: boolean;
+  /** Actual sender email address on the latest email message (including outbound "From" address). */
+  fromAddress?: string | null;
   messageCount: number;
   threadId: string | null;
   /** A member or lead this person matches, for the row chip and context card. inboxOnly: a conversation, not on the board. */
@@ -70,6 +82,51 @@ function contactIndex(): Map<string, InboxContact> {
   return map;
 }
 
+/**
+ * Normalized outbound subjects that represent bulk broadcasts or automated
+ * drips (sent to >= 3 distinct recipients, or matching a campaign / automation
+ * email subject). Single cheap SQL pass so manual 1-to-1 emails stay distinct
+ * from automated blasts even when an older send lacked an unsubscribe footer.
+ */
+function bulkOutboundSubjects(): Set<string> {
+  const out = new Set<string>();
+  try {
+    const repeated = db
+      .select({ subj: sql<string>`lower(trim(${emailMessages.subject}))` })
+      .from(emailMessages)
+      .where(and(eq(emailMessages.direction, "out"), isNotNull(emailMessages.subject)))
+      .groupBy(sql`lower(trim(${emailMessages.subject}))`)
+      .having(sql`count(distinct lower(trim(coalesce(${emailMessages.toEmail}, '')))) >= 3`)
+      .all();
+    for (const r of repeated) {
+      if (r.subj) out.add(decodeEntities(r.subj).trim().toLowerCase());
+    }
+  } catch {
+    // non-fatal
+  }
+  try {
+    for (const c of db.select({ subject: schema.emailCampaigns.subject }).from(schema.emailCampaigns).all()) {
+      const s = decodeEntities(c.subject ?? "").trim().toLowerCase();
+      if (s) out.add(s);
+    }
+  } catch {
+    // non-fatal
+  }
+  try {
+    const autoSubjs = db
+      .select({ subj: sql<string>`distinct lower(trim(${schema.automationQueue.subject}))` })
+      .from(schema.automationQueue)
+      .where(and(eq(schema.automationQueue.channel, "email"), isNotNull(schema.automationQueue.subject)))
+      .all();
+    for (const r of autoSubjs) {
+      if (r.subj) out.add(decodeEntities(r.subj).trim().toLowerCase());
+    }
+  } catch {
+    // non-fatal
+  }
+  return out;
+}
+
 function emailItems(index: ReturnType<typeof contactIndex>, maxThreads: number): InboxItem[] {
   const selectCols = {
     id: emailMessages.id,
@@ -86,6 +143,14 @@ function emailItems(index: ReturnType<typeof contactIndex>, maxThreads: number):
     // Bulk mail carries an unsubscribe link; precomputed at ingest into
     // `has_unsubscribe`, falling back to body inspection only for NULL rows.
     hasUnsubscribe: sql<number>`CASE WHEN ${emailMessages.hasUnsubscribe} IS NOT NULL THEN ${emailMessages.hasUnsubscribe} ELSE (instr(lower(coalesce(${emailMessages.bodyHtml}, '')), 'unsubscribe') > 0 or instr(lower(coalesce(${emailMessages.bodyText}, '')), 'unsubscribe') > 0) END`,
+  };
+
+  const bulkSubjects = bulkOutboundSubjects();
+  const isOutboundRowBulk = (r: { subject: string | null; hasUnsubscribe: number | boolean }) => {
+    if (r.hasUnsubscribe) return true;
+    const norm = decodeEntities(r.subject ?? "").trim().toLowerCase();
+    if (norm && bulkSubjects.has(norm)) return true;
+    return isAutomatedOutboundSubject(r.subject);
   };
 
   // Fetch recent inbound and outbound rows separately so automated outbound
@@ -106,16 +171,33 @@ function emailItems(index: ReturnType<typeof contactIndex>, maxThreads: number):
     .limit(maxThreads * 2)
     .all();
 
+  // If recent outbound history is saturated by bulk/automated drips, also pull
+  // recent manual 1-to-1 outbound rows so regular sent emails never disappear.
+  const manualInRecent = outboundRows.filter((r) => !isOutboundRowBulk(r)).length;
+  const extraManualOutbound =
+    manualInRecent < 40
+      ? db
+          .select(selectCols)
+          .from(emailMessages)
+          .where(and(eq(emailMessages.direction, "out"), sql`coalesce(${emailMessages.hasUnsubscribe}, 0) = 0`))
+          .orderBy(desc(emailMessages.internalDate))
+          .limit(300)
+          .all()
+          .filter((r) => !isOutboundRowBulk(r))
+          .slice(0, 80)
+      : [];
+
   const byId = new Map<number, (typeof inboundRows)[number]>();
   for (const r of inboundRows) byId.set(r.id, r);
   for (const r of outboundRows) byId.set(r.id, r);
+  for (const r of extraManualOutbound) byId.set(r.id, r);
   const rows = [...byId.values()].sort(
     (a, b) => (b.at?.getTime() ?? 0) - (a.at?.getTime() ?? 0),
   );
 
-  // Group newest-first rows into threads, reserving up to `maxThreads` slots
-  // for threads that include an inbound message and up to `maxThreads` for
-  // outbound-only threads so Sent never starves Inbox.
+  // Group newest-first rows into threads, reserving separate slots for inbound
+  // / two-way threads, manual 1-to-1 outbound threads, and recent bulk/auto
+  // outbound threads so automated drips never crowd out regular emails.
   const allGrouped = new Map<string, typeof rows>();
   for (const r of rows) {
     const key = r.threadId ?? `m${r.id}`;
@@ -124,42 +206,62 @@ function emailItems(index: ReturnType<typeof contactIndex>, maxThreads: number):
     else allGrouped.set(key, [r]);
   }
 
+  const maxManualOut = Math.max(40, Math.floor(maxThreads / 2));
+  const maxBulkOut = 80;
   const threads: Array<[string, typeof rows]> = [];
   let inCount = 0;
-  let outOnlyCount = 0;
+  let manualOutCount = 0;
+  let bulkOutCount = 0;
   for (const entry of allGrouped.entries()) {
-    const hasIn = entry[1].some((m) => m.direction === "in");
+    const msgs = entry[1];
+    const hasIn = msgs.some((m) => m.direction === "in");
     if (hasIn) {
       if (inCount >= maxThreads) continue;
       inCount++;
       threads.push(entry);
+    } else if (!isOutboundRowBulk(msgs[0]!)) {
+      if (manualOutCount >= maxManualOut) continue;
+      manualOutCount++;
+      threads.push(entry);
     } else {
-      if (outOnlyCount >= maxThreads) continue;
-      outOnlyCount++;
+      if (bulkOutCount >= maxBulkOut) continue;
+      bulkOutCount++;
       threads.push(entry);
     }
   }
 
   const out: InboxItem[] = [];
   for (const [key, msgs] of threads) {
-    const latest = msgs[0];
+    const latest = msgs[0]!;
     const lastIn = msgs.find((m) => m.direction === "in");
+    const hasOut = msgs.some((m) => m.direction === "out");
     // The other party: whoever wrote in, else whoever we wrote to.
     const party = lastIn
       ? displaySender(lastIn.fromName, lastIn.fromEmail)
       : displaySender(null, latest.toEmail);
-    const bucket = lastIn ? inboundEmailBucket(lastIn) : "people";
+    const bucket = lastIn
+      ? inboundEmailBucket({
+          fromName: lastIn.fromName,
+          fromEmail: lastIn.fromEmail,
+          hasUnsubscribe: lastIn.hasUnsubscribe,
+          subject: lastIn.subject,
+          isReply: hasOut,
+        })
+      : "people";
+    const isBulkAuto = !lastIn && isOutboundRowBulk(latest);
     const unread = msgs.some((m) => m.direction === "in" && !m.isRead);
     const matched = latest.clientId
       ? { type: "client" as const, id: latest.clientId }
       : (index.get(party.email) ?? null);
     const snippet = cleanSnippet(latest.snippet ?? "");
+    const senderAddr = displaySender(latest.fromName, latest.fromEmail).email || null;
     out.push({
       key: `email:${key}`,
       type: "email",
       channel: "email",
       name: party.name,
       address: party.email || null,
+      fromAddress: senderAddr,
       subject: decodeEntities(latest.subject ?? "").trim() || null,
       snippet: latest.direction === "out" ? `You: ${snippet}` : snippet,
       at: latest.at?.getTime() ?? 0,
@@ -168,6 +270,7 @@ function emailItems(index: ReturnType<typeof contactIndex>, maxThreads: number):
       bucket,
       outbound: latest.direction === "out",
       hasInbound: Boolean(lastIn),
+      isBulkAuto,
       messageCount: msgs.length,
       threadId: latest.threadId,
       contact: matched,
@@ -193,6 +296,7 @@ export function countUnreadEmailThreads(): number {
       threadId: emailMessages.gmailThreadId,
       fromEmail: emailMessages.fromEmail,
       fromName: emailMessages.fromName,
+      subject: emailMessages.subject,
       internalDate: emailMessages.internalDate,
       hasUnsubscribe: hasUnsubSql,
     })
@@ -206,7 +310,7 @@ export function countUnreadEmailThreads(): number {
   // threaded messages look up their latest inbound via idx_email_messages_thread.
   const latestByThread = new Map<
     string,
-    { fromEmail: string | null; fromName: string | null; hasUnsubscribe: number; at: number }
+    { fromEmail: string | null; fromName: string | null; subject: string | null; hasUnsubscribe: number; at: number }
   >();
   const threadIds = new Set<string>();
 
@@ -215,6 +319,7 @@ export function countUnreadEmailThreads(): number {
       latestByThread.set(`m${r.id}`, {
         fromEmail: r.fromEmail,
         fromName: r.fromName,
+        subject: r.subject,
         hasUnsubscribe: Number(r.hasUnsubscribe),
         at: r.internalDate?.getTime() ?? 0,
       });
@@ -233,6 +338,7 @@ export function countUnreadEmailThreads(): number {
           threadId: emailMessages.gmailThreadId,
           fromEmail: emailMessages.fromEmail,
           fromName: emailMessages.fromName,
+          subject: emailMessages.subject,
           internalDate: emailMessages.internalDate,
           hasUnsubscribe: hasUnsubSql,
         })
@@ -247,6 +353,7 @@ export function countUnreadEmailThreads(): number {
           latestByThread.set(m.threadId, {
             fromEmail: m.fromEmail,
             fromName: m.fromName,
+            subject: m.subject,
             hasUnsubscribe: Number(m.hasUnsubscribe),
             at,
           });

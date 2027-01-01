@@ -52,9 +52,13 @@ import { fullTime, initials, listTime } from "./format";
 import {
   extractReceiptAmount,
   filterInboxItems,
+  isBulkAutoItem,
+  isBulkEmailItem,
   isOtherItem,
   isPriorityItem,
   isReceiptItem,
+  isRegularEmailItem,
+  isSentItem,
   MACRO_ALL_VIEWS,
   MACRO_CHANNEL_VIEWS,
   MACRO_GROUP_ORDER,
@@ -62,11 +66,13 @@ import {
   MACRO_PRIMARY_VIEWS,
   macroTimeGroup,
   scorePriorityItem,
+  type EmailSubFilter,
   type InboxSubFilter,
   type InboxViewDef,
   type MacroTimeGroup,
   type PriorityMeta,
   type PrioritySortMode,
+  type StreamSubFilter,
 } from "./inboxModel";
 
 /**
@@ -150,6 +156,8 @@ export function UnifiedInbox({
     return open && open.bucket !== "people" ? open.bucket : "inbox";
   });
   const [subFilter, setSubFilter] = useState<InboxSubFilter>("people");
+  const [emailFilter, setEmailFilter] = useState<EmailSubFilter>("regular");
+  const [streamFilter, setStreamFilter] = useState<StreamSubFilter>("all");
   const [prioritySort, setPrioritySort] = useState<PrioritySortMode>("date");
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [query, setQuery] = useState("");
@@ -201,8 +209,17 @@ export function UnifiedInbox({
 
   const view = MACRO_ALL_VIEWS.find((v) => v.key === viewKey) ?? MACRO_PRIMARY_VIEWS[0]!;
   const visible = useMemo(
-    () => filterInboxItems(items, { viewKey, subFilter, prioritySort, query, now: nowMs }),
-    [items, viewKey, subFilter, prioritySort, query, nowMs],
+    () =>
+      filterInboxItems(items, {
+        viewKey,
+        subFilter,
+        emailFilter,
+        streamFilter,
+        prioritySort,
+        query,
+        now: nowMs,
+      }),
+    [items, viewKey, subFilter, emailFilter, streamFilter, prioritySort, query, nowMs],
   );
   const openItem = items.find((i) => i.key === openKey) ?? null;
 
@@ -213,7 +230,7 @@ export function UnifiedInbox({
         out[v.key] = 0;
         continue;
       }
-      const hits = items.filter(v.test);
+      const hits = items.filter(v.badgeTest ?? v.test);
       out[v.key] = v.countAll ? hits.length : hits.filter((i) => i.unread).length;
     }
     return out;
@@ -227,9 +244,40 @@ export function UnifiedInbox({
     };
   }, [items, nowMs]);
 
+  const emailSubCounts = useMemo(() => {
+    let regular = 0;
+    let bulk = 0;
+    let receipts = 0;
+    let other = 0;
+    let all = 0;
+    for (const i of items) {
+      if (i.channel !== "email") continue;
+      all++;
+      if (isRegularEmailItem(i)) regular++;
+      else if (isBulkEmailItem(i)) bulk++;
+      else if (isReceiptItem(i)) receipts++;
+      else if (isOtherItem(i)) other++;
+    }
+    return { regular, bulk, receipts, other, all };
+  }, [items]);
+
+  const streamSubCounts = useMemo(() => {
+    const base = viewKey === "sent" ? items.filter(isSentItem) : items;
+    let regular = 0;
+    let bulk = 0;
+    for (const i of base) {
+      if (isBulkAutoItem(i)) bulk++;
+      else regular++;
+    }
+    return { all: base.length, regular, bulk };
+  }, [items, viewKey]);
+
   const priorityMode = viewKey === "inbox" && subFilter === "priority" && !query.trim();
   const receiptsMode =
-    !query.trim() && (viewKey === "receipts" || (viewKey === "inbox" && subFilter === "receipts"));
+    !query.trim() &&
+    (viewKey === "receipts" ||
+      (viewKey === "inbox" && subFilter === "receipts") ||
+      (viewKey === "email" && emailFilter === "receipts"));
 
   const recentAddresses = useMemo(() => {
     const seen = new Set<string>();
@@ -443,6 +491,8 @@ export function UnifiedInbox({
   function setView(key: string) {
     setViewKey(key);
     setSubFilter("people");
+    setEmailFilter("regular");
+    setStreamFilter(key === "sent" ? "regular" : "all");
     setQuery("");
     setSearchOpen(false);
     setSelected(new Set());
@@ -677,6 +727,61 @@ export function UnifiedInbox({
                         </button>
                       </div>
                     )}
+
+                    {viewKey === "email" && !query.trim() && (
+                      <div className="inbox-subtabs" role="tablist" aria-label="Email filter">
+                        {(
+                          [
+                            ["regular", "Regular", emailSubCounts.regular],
+                            ["bulk", "Bulk & auto", emailSubCounts.bulk],
+                            ["receipts", "Receipts", emailSubCounts.receipts],
+                            ["other", "Promos & alerts", emailSubCounts.other],
+                            ["all", "All", emailSubCounts.all],
+                          ] as const
+                        ).map(([key, label, count]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            role="tab"
+                            aria-selected={emailFilter === key}
+                            className={`inbox-subtab${emailFilter === key ? " is-active" : ""}`}
+                            onClick={() => setEmailFilter(key)}
+                          >
+                            {label}
+                            {count > 0 && <span className="inbox-subtab-n tabular">{count}</span>}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {(viewKey === "all" || viewKey === "sent") && !query.trim() && (
+                      <div className="inbox-subtabs" role="tablist" aria-label={`${view.label} filter`}>
+                        {(viewKey === "sent"
+                          ? ([
+                              ["regular", "Regular", streamSubCounts.regular],
+                              ["bulk", "Bulk & auto", streamSubCounts.bulk],
+                              ["all", "All", streamSubCounts.all],
+                            ] as const)
+                          : ([
+                              ["all", "All", streamSubCounts.all],
+                              ["regular", "Regular", streamSubCounts.regular],
+                              ["bulk", "Bulk & auto", streamSubCounts.bulk],
+                            ] as const)
+                        ).map(([key, label, count]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            role="tab"
+                            aria-selected={streamFilter === key}
+                            className={`inbox-subtab${streamFilter === key ? " is-active" : ""}`}
+                            onClick={() => setStreamFilter(key)}
+                          >
+                            {label}
+                            {count > 0 && <span className="inbox-subtab-n tabular">{count}</span>}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="inbox-topbar-right">
@@ -787,15 +892,19 @@ export function UnifiedInbox({
                         ? "Nothing needs your attention right now."
                         : receiptsMode
                           ? "No incoming payment receipts found."
-                          : viewKey === "inbox" && subFilter === "other"
+                          : (viewKey === "inbox" && subFilter === "other") || (viewKey === "email" && emailFilter === "other")
                             ? "No newsletters or automated alerts here."
-                            : viewKey === "needs"
-                              ? "Nothing waiting on a reply."
-                              : viewKey === "unread"
-                                ? "All caught up."
-                                : viewKey === "sent"
-                                  ? "No sent messages yet."
-                                  : "Nothing here yet."}
+                            : (viewKey === "email" && emailFilter === "bulk") || ((viewKey === "all" || viewKey === "sent") && streamFilter === "bulk")
+                              ? "No bulk or automated emails here."
+                              : viewKey === "email" && emailFilter === "regular"
+                                ? "No regular 1-to-1 emails here yet."
+                                : viewKey === "needs"
+                                  ? "Nothing waiting on a reply."
+                                  : viewKey === "unread"
+                                    ? "All caught up."
+                                    : viewKey === "sent"
+                                      ? "No sent messages yet."
+                                      : "Nothing here yet."}
                   </div>
                 </div>
               ) : (
@@ -1002,7 +1111,7 @@ export function UnifiedInbox({
                       }
                     />
                   ) : (
-                    <SentEmail item={openItem} />
+                    <SentEmail item={openItem} fallbackFromEmail={connectedEmail} />
                   )}
                 </div>
 
@@ -1238,7 +1347,16 @@ function Row({
       </span>
 
       {/* Col 3: Sender */}
-      <span className="inbox-row-sender">
+      <span
+        className="inbox-row-sender"
+        title={
+          i.channel === "email" && i.outbound && i.fromAddress
+            ? `From ${i.fromAddress} -> To ${i.address ?? i.name}`
+            : i.address && i.address !== i.name
+              ? `${i.name} <${i.address}>`
+              : i.name
+        }
+      >
         <span className="inbox-row-name">{displayName}</span>
         {i.messageCount > 1 && <span className="inbox-row-n">{i.messageCount}</span>}
       </span>
@@ -1292,6 +1410,7 @@ function Row({
           <>
             {i.conv?.aiPriority === "high" && <span className="inbox-pill inbox-pill--urgent">Urgent</span>}
             {i.failed && <span className="inbox-pill inbox-pill--urgent">Not sent</span>}
+            {i.isBulkAuto && <span className="inbox-pill inbox-pill--auto">Auto</span>}
             {i.review && <Stars rating={i.review.rating} size={11} />}
             {i.contact && !i.contact.inboxOnly && (
               <span className={`inbox-pill inbox-pill--${i.contact.type}`}>
@@ -1324,7 +1443,8 @@ function Row({
   );
 }
 
-function SentEmail({ item }: { item: InboxItem }) {
+function SentEmail({ item, fallbackFromEmail }: { item: InboxItem; fallbackFromEmail: string | null }) {
+  const fromEmail = item.fromAddress || fallbackFromEmail;
   return (
     <div className="inbox-reader-body">
       <div className="inbox-reader-scroll">
@@ -1333,8 +1453,14 @@ function SentEmail({ item }: { item: InboxItem }) {
           <div className="inbox-msg-head" style={{ cursor: "default" }}>
             <InboxAvatar name="You" size={30} />
             <span className="inbox-msg-from">
-              <strong>You</strong>
-              <span>to {item.address}</span>
+              <span className="inbox-msg-from-top">
+                <strong>You</strong>
+                {fromEmail && <span className="inbox-msg-addr">&lt;{fromEmail}&gt;</span>}
+              </span>
+              <span>
+                {fromEmail ? `From ${fromEmail} · ` : ""}
+                To {item.address}
+              </span>
             </span>
             <span className="inbox-msg-time">{fullTime(item.at)}</span>
           </div>

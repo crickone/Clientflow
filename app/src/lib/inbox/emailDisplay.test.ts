@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 
-import { brandFromDomain, classifyEmail, cleanSnippet, decodeEntities, displaySender, inboundEmailBucket, inUnreadView, splitAddress } from "./emailDisplay";
+import { brandFromDomain, classifyEmail, cleanSnippet, decodeEntities, displaySender, inboundEmailBucket, inUnreadView, isAutomatedOutboundSubject, splitAddress } from "./emailDisplay";
 
 // Entities
 assert.equal(decodeEntities("there&#39;s still time"), "there's still time");
@@ -57,5 +57,44 @@ assert.equal(inUnreadView({ unread: true, bucket: "people" }), true);
 assert.equal(inUnreadView({ unread: false, bucket: "people" }), false);
 assert.equal(inUnreadView({ unread: true, bucket: "promotions" }), false);
 assert.equal(inUnreadView({ unread: true, bucket: "notifications" }), false);
+
+// Human replies to our nurture drips often quote our own Unsubscribe footer:
+// keep them in "people" instead of burying them in promotions.
+assert.equal(
+  inboundEmailBucket({
+    fromName: "Pat Power",
+    fromEmail: "papower86@yahoo.ie",
+    hasUnsubscribe: 1,
+    subject: "Re: A few sessions free next week",
+  }),
+  "people",
+);
+assert.equal(
+  inboundEmailBucket({
+    fromName: "Geraldine",
+    fromEmail: "geraldinebyrne@yahoo.co.uk",
+    hasUnsubscribe: 1,
+    subject: "A few sessions free next week",
+    isReply: true,
+  }),
+  "people",
+);
+// Automated senders stay in notifications even if subject starts with Re:
+assert.equal(
+  inboundEmailBucket({
+    fromName: null,
+    fromEmail: "noreply@simplybook.me",
+    hasUnsubscribe: 1,
+    subject: "Re: Booking alert",
+    isReply: true,
+  }),
+  "notifications",
+);
+
+// Automated outbound subject detection
+assert.equal(isAutomatedOutboundSubject("Your receipt R-000119 from Optimal Health"), true);
+assert.equal(isAutomatedOutboundSubject("Your Optimal Health gift voucher"), true);
+assert.equal(isAutomatedOutboundSubject("Thanks for getting in touch with Optimal Health"), true);
+assert.equal(isAutomatedOutboundSubject("Quick question about Friday"), false);
 
 console.log("emailDisplay: all checks passed.");

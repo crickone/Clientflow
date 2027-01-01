@@ -318,7 +318,7 @@ export function recordSentMessage(
         clientId: clientRow?.id ?? null,
         internalDate: new Date(),
         isRead: true,
-        hasUnsubscribe: 0,
+        hasUnsubscribe: /unsubscribe/i.test(opts.html) || /unsubscribe/i.test(text) ? 1 : 0,
       })
       .run();
   } catch (err) {

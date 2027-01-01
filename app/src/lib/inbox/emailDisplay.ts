@@ -140,16 +140,37 @@ const NOTIFY_ANYWHERE = /(?:no[-_.]?reply|notification|receipt|invoice|payment|b
 /** Senders that only ever send automated mail. */
 const NOTIFY_DOMAINS = /(?:^|\.)(?:facebookmail\.com|stripe\.com|paypal\.(?:com|ie|co\.uk)|accounts\.google\.com|intercom-mail\.com|mailchimpapp\.com)$/i;
 
+const REPLY_SUBJECT_RE = /^(?:re|fwd?):\s/i;
+
+/**
+ * System-sent automated outbound subjects (receipts, vouchers, booking
+ * confirmations, lead auto-responders, auth emails). Combined with repeated
+ * outbound subjects and unsubscribe footers to separate Bulk & auto sends from
+ * regular 1-to-1 human emails.
+ */
+const AUTOMATED_OUTBOUND_SUBJECT_RE =
+  /^(?:your receipt\b|your .+ gift voucher\b|you'?re booked in\b|thanks for getting in touch\b|confirming your\b|booking confirmation\b|appointment (?:confirmation|reminder)\b|reminder:\s|test email from\b|reset your password\b|welcome to\b|your .+ password\b)/i;
+
+export function isAutomatedOutboundSubject(subject: string | null | undefined): boolean {
+  const s = decodeEntities(subject ?? "").trim();
+  if (!s) return false;
+  return AUTOMATED_OUTBOUND_SUBJECT_RE.test(s);
+}
+
 /**
  * Which pile an email goes in. Anything we sent, or from a person, is
  * "people". Automated senders (noreply, notifications, receipts) are
- * "notifications". Bulk mail carrying an unsubscribe link is "promotions".
+ * "notifications". Bulk mail carrying an unsubscribe link is "promotions",
+ * EXCEPT real human replies (`isReply` or `Re:` subject) whose quoted footer
+ * merely echoed back our own unsubscribe link.
  */
 export function classifyEmail(input: {
   direction: "in" | "out";
   fromEmail: string;
   fromName: string | null;
   hasUnsubscribe: boolean;
+  subject?: string | null;
+  isReply?: boolean;
 }): InboxBucket {
   if (input.direction === "out") return "people";
   const local = input.fromEmail.split("@")[0] ?? "";
@@ -158,7 +179,8 @@ export function classifyEmail(input: {
   if (NOTIFY_LOCAL.test(local) || NOTIFY_ANYWHERE.test(local) || NOTIFY_DOMAINS.test(domain) || /\bno[-_ ]?reply\b/i.test(rawName)) {
     return "notifications";
   }
-  if (input.hasUnsubscribe) return "promotions";
+  const humanReply = Boolean(input.isReply || REPLY_SUBJECT_RE.test((input.subject ?? "").trim()));
+  if (input.hasUnsubscribe && !humanReply) return "promotions";
   return "people";
 }
 
@@ -170,6 +192,8 @@ export function inboundEmailBucket(lastIn: {
   fromName: string | null;
   fromEmail: string | null;
   hasUnsubscribe: boolean | number;
+  subject?: string | null;
+  isReply?: boolean;
 }): InboxBucket {
   const party = displaySender(lastIn.fromName, lastIn.fromEmail);
   return classifyEmail({
@@ -177,6 +201,8 @@ export function inboundEmailBucket(lastIn: {
     fromEmail: party.email,
     fromName: lastIn.fromName,
     hasUnsubscribe: !!lastIn.hasUnsubscribe,
+    subject: lastIn.subject,
+    isReply: lastIn.isReply,
   });
 }
 

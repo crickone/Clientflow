@@ -256,4 +256,60 @@ describe("Priority, People, Receipts, and Other classification", () => {
     assert.equal(isInboxItem(oneWayWhatsAppReminder), false);
     assert.equal(isSentItem(oneWayWhatsAppReminder), true);
   });
+
+  it("splits Email, All messages, and Sent into Regular vs Bulk & auto cleanly", () => {
+    const manualSent = makeItem({
+      key: "email:manual-out",
+      outbound: true,
+      hasInbound: false,
+      isBulkAuto: false,
+      subject: "Following up on your massage",
+    });
+    const bulkDrip = makeItem({
+      key: "email:bulk-drip",
+      outbound: true,
+      hasInbound: false,
+      isBulkAuto: true,
+      subject: "Still thinking about it?",
+    });
+    const items = [inboundClientEmail, manualSent, bulkDrip, stripeReceipt, promoBlast, urgentLead];
+
+    assert.deepEqual(
+      filterInboxItems(items, { viewKey: "email", emailFilter: "regular" }).map((i) => i.key),
+      ["email:in", "email:manual-out"],
+    );
+    assert.deepEqual(
+      filterInboxItems(items, { viewKey: "email", emailFilter: "bulk" }).map((i) => i.key),
+      ["email:bulk-drip"],
+    );
+    assert.deepEqual(
+      filterInboxItems(items, { viewKey: "email", emailFilter: "receipts" }).map((i) => i.key),
+      ["email:stripe"],
+    );
+    assert.deepEqual(
+      filterInboxItems(items, { viewKey: "email", emailFilter: "other" }).map((i) => i.key),
+      ["email:promo"],
+    );
+    assert.deepEqual(
+      filterInboxItems(items, { viewKey: "email", emailFilter: "all" }).map((i) => i.key),
+      ["email:in", "email:manual-out", "email:bulk-drip", "email:stripe", "email:promo"],
+    );
+
+    assert.deepEqual(
+      filterInboxItems(items, { viewKey: "all", streamFilter: "regular" }).map((i) => i.key),
+      ["email:in", "email:manual-out", "email:stripe", "email:promo", "conv:lead-1"],
+    );
+    assert.deepEqual(
+      filterInboxItems(items, { viewKey: "all", streamFilter: "bulk" }).map((i) => i.key),
+      ["email:bulk-drip"],
+    );
+    assert.deepEqual(
+      filterInboxItems(items, { viewKey: "sent", streamFilter: "regular" }).map((i) => i.key),
+      ["email:manual-out"],
+    );
+    assert.deepEqual(
+      filterInboxItems(items, { viewKey: "sent", streamFilter: "bulk" }).map((i) => i.key),
+      ["email:bulk-drip"],
+    );
+  });
 });

@@ -2,6 +2,8 @@ import { inUnreadView } from "@/lib/inbox/emailDisplay";
 import type { InboxChannel, InboxItem } from "@/lib/inbox/unified";
 
 export type InboxSubFilter = "priority" | "people" | "receipts" | "other";
+export type EmailSubFilter = "regular" | "bulk" | "receipts" | "other" | "all";
+export type StreamSubFilter = "all" | "regular" | "bulk";
 export type PrioritySortMode = "date" | "score";
 
 export type MacroTimeGroup =
@@ -60,6 +62,27 @@ export function macroTimeGroup(ms: number, now = Date.now()): MacroTimeGroup {
 }
 
 /**
+ * True for outbound-only bulk broadcasts, automated nurture drips, and
+ * system-sent transactional emails (with no human reply on the thread).
+ */
+export function isBulkAutoItem(i: InboxItem): boolean {
+  return Boolean(i.isBulkAuto);
+}
+
+/**
+ * True for regular 1-to-1 human emails (incoming real people, manual outbound
+ * emails, and any thread where a contact replied to an automated email).
+ */
+export function isRegularEmailItem(i: InboxItem): boolean {
+  return i.channel === "email" && i.bucket === "people" && !isBulkAutoItem(i);
+}
+
+/** True for outbound bulk/automated email threads. */
+export function isBulkEmailItem(i: InboxItem): boolean {
+  return i.channel === "email" && isBulkAutoItem(i);
+}
+
+/**
  * True when an item belongs in the combined real-people Inbox ("People"):
  * incoming and two-way conversations across Email, WhatsApp, Messenger,
  * Instagram, and Google reviews. Pure one-way outbound automated reminders and
@@ -67,7 +90,7 @@ export function macroTimeGroup(ms: number, now = Date.now()): MacroTimeGroup {
  */
 export function isInboxItem(i: InboxItem): boolean {
   if (i.bucket !== "people") return false;
-  if (i.type === "sent") return false;
+  if (i.type === "sent" || isBulkAutoItem(i)) return false;
   if (i.hasInbound === false && !i.unread && !i.needsReply) {
     return false;
   }
@@ -242,6 +265,8 @@ export interface InboxViewDef {
   label: string;
   channel?: InboxChannel;
   test: (i: InboxItem) => boolean;
+  /** Optional stricter predicate for the sidebar unread badge (e.g. Email counts only regular human unread). */
+  badgeTest?: (i: InboxItem) => boolean;
   /** Count every matching item (e.g. Unread / Needs reply / Receipts) instead of unread-only. */
   countAll?: boolean;
   /** Suppress the rail badge altogether (e.g. Sent). */
@@ -274,7 +299,11 @@ export const MACRO_CHANNEL_VIEWS: readonly InboxViewDef[] = (
   key: channel,
   label,
   channel,
-  test: (i: InboxItem) => i.channel === channel && i.bucket === "people",
+  test:
+    channel === "email"
+      ? (i: InboxItem) => i.channel === "email"
+      : (i: InboxItem) => i.channel === channel && i.bucket === "people",
+  badgeTest: channel === "email" ? isRegularEmailItem : undefined,
 }));
 
 export const MACRO_ALL_VIEWS: readonly InboxViewDef[] = [
@@ -299,6 +328,8 @@ export function filterInboxItems(
   opts: {
     viewKey: string;
     subFilter?: InboxSubFilter;
+    emailFilter?: EmailSubFilter;
+    streamFilter?: StreamSubFilter;
     prioritySort?: PrioritySortMode;
     query?: string;
     now?: number;
@@ -327,6 +358,23 @@ export function filterInboxItems(
       return items.filter(isOtherItem);
     }
     return items.filter(isInboxItem);
+  }
+
+  if (opts.viewKey === "email") {
+    const ef = opts.emailFilter ?? "regular";
+    if (ef === "regular") return items.filter(isRegularEmailItem);
+    if (ef === "bulk") return items.filter(isBulkEmailItem);
+    if (ef === "receipts") return items.filter(isReceiptItem);
+    if (ef === "other") return items.filter((i) => i.channel === "email" && isOtherItem(i));
+    return items.filter((i) => i.channel === "email");
+  }
+
+  if (opts.viewKey === "all" || opts.viewKey === "sent") {
+    const base = opts.viewKey === "sent" ? items.filter(isSentItem) : [...items];
+    const sf = opts.streamFilter ?? "all";
+    if (sf === "regular") return base.filter((i) => !isBulkAutoItem(i));
+    if (sf === "bulk") return base.filter(isBulkAutoItem);
+    return base;
   }
 
   const view = MACRO_ALL_VIEWS.find((v) => v.key === opts.viewKey) ?? MACRO_PRIMARY_VIEWS[0]!;
