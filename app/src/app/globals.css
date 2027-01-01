@@ -320,48 +320,88 @@ a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  /* Body font, sentence case. Uppercase monospace is the voice this system
-     uses for METADATA — eyebrows, labels, timestamps — and an action is not
-     metadata: caps destroy word shapes and mono widens every label by about a
-     fifth, so "I'll write it myself" was crossing half a screen. It also left
-     the CRM as the only surface still shouting, after the marketing site and
-     the platform console both moved to sentence case. */
+  gap: 6px;
   font-family: var(--font-body), system-ui, sans-serif;
   font-weight: 500;
-  letter-spacing: -0.005em;
-  border-radius: var(--radius);
+  letter-spacing: -0.004em;
+  border-radius: 8px;
   cursor: pointer;
   border: 1px solid transparent;
   white-space: nowrap;
-  transition: background 0.15s var(--ease), color 0.15s var(--ease),
-    border-color 0.15s var(--ease), box-shadow 0.15s var(--ease),
-    filter 0.15s var(--ease), transform 0.06s var(--ease);
+  transition: background-color 0.14s var(--ease), color 0.14s var(--ease),
+    border-color 0.14s var(--ease), box-shadow 0.14s var(--ease),
+    transform 0.08s var(--ease);
 }
 .btn:active:not(:disabled) { transform: translateY(1px); }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; filter: none; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; filter: none; }
 .btn--loading { cursor: progress; }
 
-/* Larger than before: 11–13px mono uppercase was compensating for how small
-   caps read. Sentence case at a normal size is easier and looks calmer. */
-.btn--sm { font-size: 13px; padding: 0 13px; height: 32px; }
-.btn--md { font-size: 14px; padding: 0 17px; height: 38px; }
-.btn--lg { font-size: 15px; padding: 0 21px; height: 44px; }
-.btn--icon { padding: 0; width: 36px; height: 36px; }
+.btn--sm { font-size: 12.5px; padding: 0 10px; height: 28px; border-radius: 7px; gap: 5px; }
+.btn--md { font-size: 13px; padding: 0 12px; height: 33px; border-radius: 8px; gap: 6px; }
+.btn--lg { font-size: 13.5px; padding: 0 16px; height: 38px; border-radius: 9px; gap: 7px; }
+.btn--icon { padding: 0; width: 32px; height: 32px; border-radius: 8px; }
 
-/* No glow. --accent-glow throws a 24px shadow under every primary, which on
-   light mode is a dark halo under a dark button. Brightness on hover instead
-   of opacity, so the label does not fade with the fill. */
-.btn--primary { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
-.btn--primary:hover:not(:disabled) { background: var(--accent-hover, var(--accent)); }
-.btn--secondary { background: var(--surface-2); color: var(--text-primary); border-color: var(--hairline); }
-.btn--secondary:hover:not(:disabled) { background: var(--surface-3); border-color: var(--hairline-strong); }
-.btn--outline { background: transparent; color: var(--text-primary); border-color: var(--hairline-strong); }
-.btn--outline:hover:not(:disabled) { background: var(--surface-2); }
+/* Macro-inspired quiet monochrome button hierarchy. */
+.btn--primary {
+  background: #242429;
+  color: var(--text-primary);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.28);
+  font-weight: 500;
+}
+.btn--primary:hover:not(:disabled) {
+  background: #2d2d33;
+  border-color: rgba(255, 255, 255, 0.24);
+}
+:root[data-theme="light"] .btn--primary {
+  background: #1d1c1a;
+  color: #ffffff;
+  border-color: #1d1c1a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+:root[data-theme="light"] .btn--primary:hover:not(:disabled) {
+  background: #2f2d2a;
+  border-color: #2f2d2a;
+}
+.btn--secondary {
+  background: var(--surface-1);
+  color: var(--text-primary);
+  border-color: var(--hairline);
+}
+.btn--secondary:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--hairline-strong);
+}
+.btn--outline {
+  background: transparent;
+  color: var(--text-secondary);
+  border-color: var(--hairline);
+}
+.btn--outline:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border-color: var(--hairline-strong);
+}
 .btn--ghost { background: transparent; color: var(--text-secondary); }
 .btn--ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--text-primary); }
-.btn--destructive { background: #dc2626; color: #ffffff; }
-.btn--destructive:hover:not(:disabled) { filter: brightness(1.1); }
+.btn--destructive {
+  background: rgba(248, 81, 73, 0.15);
+  color: var(--danger);
+  border-color: rgba(248, 81, 73, 0.34);
+}
+.btn--destructive:hover:not(:disabled) {
+  background: rgba(248, 81, 73, 0.24);
+  border-color: rgba(248, 81, 73, 0.5);
+}
+:root[data-theme="light"] .btn--destructive {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
+}
+:root[data-theme="light"] .btn--destructive:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
 
 /* Inputs: keep inline border/bg (unchanged look); add a focus glow + disabled
    state that the inline styles don't set (so no !important needed). */
@@ -1689,7 +1729,7 @@ a {
 .mdir-bar { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin-bottom: 12px; }
 .mdir-search { flex: 1 1 260px; max-width: 440px; min-width: 0; }
 .mdir-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-.mdir-chip { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border: 1px solid transparent; border-radius: var(--radius-field); background: var(--surface-2); color: var(--text-secondary); font-size: 13.5px; white-space: nowrap; text-decoration: none; transition: background-color 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease); }
+.mdir-chip { display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px; background: var(--surface-2); color: var(--text-secondary); font-size: 13px; white-space: nowrap; text-decoration: none; transition: background-color 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease); }
 .mdir-chip:hover { color: var(--text-primary); }
 .mdir-chip[aria-current="page"] { background: var(--bg); border-color: var(--hairline-strong); color: var(--text-primary); font-weight: 500; }
 .mdir-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -3527,35 +3567,7 @@ a.stat-row:hover .stat-label { color: var(--text-primary); }
 }
 
 /* --- Buttons ----------------------------------------------------------- */
-.btn {
-  transition: background-color 0.15s var(--ease), color 0.15s var(--ease),
-    border-color 0.15s var(--ease), box-shadow 0.15s var(--ease),
-    filter 0.15s var(--ease), transform 0.12s var(--ease), background-position 0s;
-}
-.btn:active:not(:disabled) { transform: translateY(1px) scale(0.98); }
-/* A band of light sweeps across a primary button on hover; it snaps back
-   unseen when the pointer leaves (background-position 0s above). */
-.btn--primary {
-  background-image: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.3) 50%, transparent 62%);
-  background-size: 260% 100%;
-  background-position: 130% 0;
-  background-repeat: no-repeat;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(0, 0, 0, 0.25);
-}
-.btn--primary:hover:not(:disabled) {
-  background-position: -30% 0;
-  transition: background-color 0.15s var(--ease), color 0.15s var(--ease),
-    box-shadow 0.15s var(--ease), filter 0.15s var(--ease),
-    transform 0.12s var(--ease), background-position 0.75s var(--ease);
-}
-:root[data-theme="light"] .btn--primary {
-  background-image: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.22) 50%, transparent 62%);
-}
-.btn--secondary,
-.btn--outline { box-shadow: var(--edge-light), 0 1px 2px rgba(0, 0, 0, 0.18); }
-@media (prefers-reduced-motion: reduce) {
-  .btn--primary:hover:not(:disabled) { background-position: 130% 0; }
-}
+.btn:active:not(:disabled) { transform: translateY(1px) scale(0.99); }
 
 /* --- Focus ------------------------------------------------------------- */
 /* The outline plus a soft halo, so the focused control is found at a glance. */
@@ -4583,21 +4595,21 @@ a.stat-row:hover .stat-label { color: var(--text-primary); }
   z-index: 45;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  height: 42px;
-  padding: 0 14px;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
   border-radius: 999px;
-  border: 1px solid var(--accent-ring);
+  border: 1px solid var(--hairline-strong);
   background: var(--surface-1);
   color: var(--text-primary);
-  box-shadow: var(--shadow-2);
-  font: 600 13px/1 var(--font-body), sans-serif;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--shadow-2);
+  font: 500 13px/1 var(--font-body), sans-serif;
   cursor: pointer;
   transition: transform 0.14s var(--ease), border-color 0.15s var(--ease), background 0.15s var(--ease);
 }
-.copilot-fab > :first-child { color: var(--accent-ink); }
+.copilot-fab > :first-child { color: var(--text-secondary); }
 .copilot-fab:hover {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--text-primary) 26%, transparent);
   background: var(--surface-2);
   transform: translateY(-1px);
 }
@@ -7581,10 +7593,6 @@ table.dt, .ib-table, .cy-phase-table {
   line-height: 1.35;
   white-space: nowrap;
 }
-.dt tbody tr:first-child td, .ib-table tbody tr:first-child td, .cy-phase-table tbody tr:first-child td { border-top: 0; }
-.dt tbody tr, .ib-table tbody tr { transition: background-color 0.12s ease; }
-.dt tbody tr:hover, .ib-table tbody tr:hover { background: var(--dt-row-hover); }
-.dt a { color: var(--text-primary); text-decoration: none; font-weight: 500; }
 .dt a:hover { text-decoration: underline; text-decoration-color: var(--hairline-strong); text-underline-offset: 3px; }
 .dt a.btn:hover { text-decoration: none; }
 .dt .btn--sm { height: 28px; padding: 0 9px; font-size: 12.5px; gap: 5px; }
@@ -12286,10 +12294,11 @@ table.dt, .ib-table, .cy-phase-table {
   height: 31px;
   padding: 0 11px;
   border-radius: 8px;
-  border: 1px solid var(--hairline-strong);
-  background: var(--surface-1);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: #242429;
   color: var(--text-primary);
-  font: 500 13.5px/1 var(--font-body), sans-serif;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  font: 500 13px/1 var(--font-body), sans-serif;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 130ms var(--ease), border-color 130ms var(--ease);
@@ -12297,7 +12306,20 @@ table.dt, .ib-table, .cy-phase-table {
 
 .inbox-top-pill:hover:not(:disabled),
 .inbox-top-new:hover {
-  background: var(--surface-2);
+  background: #2d2d33;
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+:root[data-theme="light"] .inbox-top-pill,
+:root[data-theme="light"] .inbox-top-new {
+  background: #1d1c1a;
+  color: #ffffff;
+  border-color: #1d1c1a;
+}
+
+:root[data-theme="light"] .inbox-top-pill:hover:not(:disabled),
+:root[data-theme="light"] .inbox-top-new:hover {
+  background: #2f2d2a;
 }
 
 .inbox-top-pill:disabled {
