@@ -5,6 +5,7 @@ export type NavIconKey =
   | "home"
   | "inbox"
   | "calls"
+  | "tasks"
   | "leads"
   | "people"
   | "contacts"
@@ -77,6 +78,7 @@ export const DASHBOARD_LINK_DEF: NavLinkDef = {
 export const NAV_TOP_DEFS: NavLinkDef[] = [
   { href: "/communication", label: "Inbox", iconKey: "inbox" },
   { href: "/calls", label: "Calls", iconKey: "calls" },
+  { href: "/tasks", label: "Tasks", iconKey: "tasks" },
   { href: "/leads", label: "Leads", iconKey: "leads" },
   { href: "/clients", label: "Clients", iconKey: "people", labelKey: "members" },
   { href: "/squads", label: "Squads", iconKey: "squads" },

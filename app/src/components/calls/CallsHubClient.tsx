@@ -123,6 +123,33 @@ export function CallsHubClient({
   const [openCode, setOpenCode] = React.useState<string | null>(initialOpenCode);
   const [copiedCode, setCopiedCode] = React.useState<string | null>(null);
   const [deletingCode, setDeletingCode] = React.useState<string | null>(null);
+  const [addedTasks, setAddedTasks] = React.useState<Record<string, boolean>>({});
+
+  async function addActionAsTask(callTitle: string, item: string, key: string) {
+    if (addedTasks[key]) return;
+    setAddedTasks((m) => ({ ...m, [key]: true }));
+    try {
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: item,
+          description: `From call: ${callTitle}`,
+          priority: "medium",
+          tags: ["call"],
+        }),
+      });
+      if (!res.ok) {
+        setAddedTasks((m) => ({ ...m, [key]: false }));
+        toast.error("Could not create task.");
+        return;
+      }
+      toast.success("Added to Tasks.");
+    } catch {
+      setAddedTasks((m) => ({ ...m, [key]: false }));
+      toast.error("Could not create task.");
+    }
+  }
 
   const visibleCalls = React.useMemo(
     () => (filter === "transcripts" ? calls.filter((c) => Boolean(c.transcript || c.summary)) : calls),
@@ -266,10 +293,26 @@ export function CallsHubClient({
               {activeCall.actionItems.length > 0 && (
                 <div>
                   <p className="ch-detail-section-label">Action items</p>
-                  <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 5, fontSize: 13.5, color: "var(--text-secondary)" }}>
-                    {activeCall.actionItems.map((item, i) => (
-                      <li key={i}>{item}</li>
-                    ))}
+                  <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6, fontSize: 13.5, color: "var(--text-secondary)" }}>
+                    {activeCall.actionItems.map((item, i) => {
+                      const key = `${activeCall.code}:${i}`;
+                      const done = Boolean(addedTasks[key]);
+                      return (
+                        <li key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                          <span>{item}</span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={done}
+                            onClick={() => addActionAsTask(activeCall.title, item, key)}
+                          >
+                            {done ? <Check size={12} /> : <Plus size={12} />}
+                            {done ? "Added" : "Task"}
+                          </Button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}

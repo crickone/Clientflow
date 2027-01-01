@@ -8,6 +8,7 @@ export type WorkspaceId =
   | "home"
   | "inbox"
   | "calls"
+  | "tasks"
   | "leads"
   | "clients"
   | "schedule"
@@ -120,6 +121,7 @@ export function resolveActiveWorkspace(pathname: string | null | undefined): Wor
   if (p === "/adonis" || p.startsWith("/adonis/")) return "adonis";
   if (p === "/communication" || p.startsWith("/communication/")) return "inbox";
   if (p === "/calls" || p.startsWith("/calls/")) return "calls";
+  if (p === "/tasks" || p.startsWith("/tasks/")) return "tasks";
   if (p === "/leads" || p.startsWith("/leads/")) return "leads";
   if (
     p === "/clients" ||
@@ -559,6 +561,17 @@ export function buildPrimaryRailWorkspaces(ctx: WorkspaceNavContext): RailWorksp
     hasShellSubPanel: true,
   });
 
+  // 3c. Tasks (TasksWorkspace renders its own dynamic Macro-style left panel with Projects)
+  items.push({
+    id: "tasks",
+    label: "Tasks",
+    href: "/tasks",
+    iconKey: "tasks",
+    badge: 0,
+    hasDot: false,
+    hasShellSubPanel: false,
+  });
+
   // 4. Leads
   if (pathAllowed(ctx.featureFlags, "/leads")) {
     const waiting = badges["/leads"] ?? 0;
@@ -674,6 +687,7 @@ export function buildSubPanelForWorkspace(
     workspaceId === "home" ||
     workspaceId === "adonis" ||
     workspaceId === "inbox" ||
+    workspaceId === "tasks" ||
     workspaceId === "guide"
   ) {
     return null;
