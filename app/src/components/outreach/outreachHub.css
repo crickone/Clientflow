@@ -1,0 +1,427 @@
+/* Corporate Outreach hub — Macro-minimal shell, empty state, and 2-step picker */
+
+.oh-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--bg);
+}
+
+.oh-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 24px;
+  border-bottom: 1px solid color-mix(in srgb, var(--hairline) 75%, transparent);
+  background: var(--bg);
+}
+
+.oh-topbar-left,
+.oh-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.oh-topbar-title {
+  margin: 0;
+  font: 600 15.5px/1 var(--font-body), sans-serif;
+  letter-spacing: -0.012em;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.oh-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 13.5px/1 var(--font-body), sans-serif;
+  cursor: pointer;
+  transition: background-color 130ms var(--ease), color 130ms var(--ease);
+}
+
+.oh-back-btn:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.oh-topbar-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--hairline);
+}
+
+.oh-step-pill {
+  font: 500 12px/1 var(--font-mono), ui-monospace, monospace;
+  color: var(--text-tertiary);
+}
+
+.oh-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 13px/1 var(--font-body), sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 130ms var(--ease), border-color 130ms var(--ease), color 130ms var(--ease);
+}
+
+.oh-tool-btn:hover {
+  background: var(--surface-2);
+  border-color: var(--hairline-strong);
+  color: var(--text-primary);
+}
+
+.oh-tool-btn--new {
+  background: var(--surface-1);
+  border-color: var(--hairline-strong);
+  color: var(--text-primary);
+}
+
+.oh-tool-btn--new:hover {
+  background: var(--surface-2);
+}
+
+.oh-tool-count {
+  font: 600 11px/1 var(--font-mono), ui-monospace, monospace;
+  color: var(--text-tertiary);
+}
+
+/* Centered Macro-style empty screen */
+.oh-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 32px 24px 76px;
+}
+
+.oh-empty-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 360px;
+}
+
+.oh-empty-graphic {
+  width: 196px;
+  height: 146px;
+  color: var(--text-primary);
+  margin-bottom: 14px;
+  user-select: none;
+}
+
+.oh-empty-title {
+  margin: 0;
+  font: 600 15.5px/1.3 var(--font-body), sans-serif;
+  letter-spacing: -0.014em;
+  color: var(--text-primary);
+}
+
+.oh-empty-sub {
+  margin: 7px 0 0;
+  font: 400 13.5px/1.5 var(--font-body), sans-serif;
+  color: var(--text-tertiary);
+}
+
+.oh-pill-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--text-primary);
+  color: var(--bg);
+  font: 550 13.5px/1 var(--font-body), sans-serif;
+  letter-spacing: -0.008em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 140ms var(--ease), transform 120ms var(--ease);
+}
+
+.oh-pill-cta:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.oh-pill-cta:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.oh-pill-cta:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.oh-empty-cta {
+  margin-top: 20px;
+}
+
+/* Step 2: Business selection screen */
+.oh-stage {
+  flex: 1;
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 28px 24px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.oh-stage--narrow {
+  max-width: 640px;
+}
+
+.oh-stage-head {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.oh-stage-title {
+  margin: 0;
+  font: 600 20px/1.25 var(--font-body), sans-serif;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.oh-stage-sub {
+  margin: 0;
+  font: 400 13.5px/1.5 var(--font-body), sans-serif;
+  color: var(--text-tertiary);
+}
+
+.oh-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.oh-preset-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 15px;
+  border-radius: 12px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-1);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+}
+
+.oh-preset-tile:hover {
+  border-color: var(--hairline-strong);
+  background: color-mix(in srgb, var(--surface-2) 60%, var(--surface-1));
+}
+
+.oh-preset-tile.is-selected {
+  border-color: var(--text-primary);
+  background: var(--surface-2);
+}
+
+.oh-preset-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.oh-preset-name {
+  font: 550 14px/1.3 var(--font-body), sans-serif;
+  color: var(--text-primary);
+  letter-spacing: -0.008em;
+}
+
+.oh-preset-check {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  display: inline-grid;
+  place-items: center;
+  color: transparent;
+  transition: background-color 130ms var(--ease), border-color 130ms var(--ease), color 130ms var(--ease);
+}
+
+.oh-preset-tile.is-selected .oh-preset-check {
+  border-color: var(--text-primary);
+  background: var(--text-primary);
+  color: var(--bg);
+}
+
+.oh-preset-kws {
+  font: 400 12.5px/1.45 var(--font-body), sans-serif;
+  color: var(--text-tertiary);
+}
+
+.oh-custom-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.oh-custom-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.oh-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.oh-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-2);
+  color: var(--text-primary);
+  font: 500 12.5px/1 var(--font-body), sans-serif;
+}
+
+.oh-chip button {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.oh-chip button:hover {
+  color: var(--text-primary);
+}
+
+.oh-stage-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.oh-foot-meta {
+  font: 400 13px/1.4 var(--font-body), sans-serif;
+  color: var(--text-tertiary);
+}
+
+.oh-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Quiet inline setup note */
+.oh-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  font: 400 13px/1.45 var(--font-body), sans-serif;
+}
+
+.oh-note a {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Campaigns list view (when >= 1 campaign exists) */
+.oh-list-wrap {
+  flex: 1;
+  width: 100%;
+  padding: 18px 24px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.oh-inline-stats {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  font: 400 13px/1 var(--font-body), sans-serif;
+  color: var(--text-tertiary);
+}
+
+.oh-inline-stats strong {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.oh-form-card {
+  display: grid;
+  gap: 18px;
+}
+
+.oh-form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.oh-form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 820px) {
+  .oh-preset-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .oh-topbar {
+    padding: 8px 14px;
+  }
+  .oh-stage,
+  .oh-list-wrap {
+    padding: 20px 14px 48px;
+  }
+  .oh-preset-grid,
+  .oh-form-grid-2,
+  .oh-form-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
