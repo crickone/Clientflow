@@ -6,6 +6,7 @@ import { listAdCampaigns } from "@/lib/ads/service";
 import { totalDailyBudget } from "@/lib/ads/spec";
 import { getCurrentMembership, requireAdminPage } from "@/lib/auth";
 import { getGrantInfo, listAdAccounts } from "@/lib/facebook/grants";
+import { metaUncountedEvents } from "@/lib/facebook/capi";
 import { isMetaConnected } from "@/lib/social/publisher";
 
 export const dynamic = "force-dynamic";
@@ -72,5 +73,7 @@ export default async function AdsPage(props: { searchParams?: Promise<{ range?: 
     };
   });
 
-  return <AdsHubClient overview={overview} campaigns={campaigns} />;
+  const metaNotCounting = metaUncountedEvents(tenantId);
+
+  return <AdsHubClient overview={overview} campaigns={campaigns} metaNotCounting={metaNotCounting} />;
 }

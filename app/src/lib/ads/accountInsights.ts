@@ -4,7 +4,7 @@ import { graph, type GraphOptions } from "@/lib/facebook/graph";
 import { getGrantToken, listAdAccounts } from "@/lib/facebook/grants";
 import { listAdCampaigns } from "@/lib/ads/service";
 import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
-import { leads, offerOrders, adCampaigns, settings } from "@/lib/db/schema";
+import { leads, offerOrders, voucherOrders, adCampaigns, settings } from "@/lib/db/schema";
 import { parseArrival } from "@/lib/arrival";
 import { and, eq, gte, like, lt, sql } from "drizzle-orm";
 import {
@@ -376,6 +376,18 @@ export function ownResults(tenantId: number, bounds: { from: number; to: number 
       const row = bump(id);
       row.sales++;
       row.revenue = Math.round((row.revenue + o.amountCents / 100) * 100) / 100;
+    }
+    const vOrders = tdb
+      .select({ arrival: voucherOrders.arrival, valueCents: voucherOrders.valueCents })
+      .from(voucherOrders)
+      .where(and(eq(voucherOrders.status, "paid"), gte(voucherOrders.paidAt, bounds.from), lt(voucherOrders.paidAt, bounds.to)))
+      .all();
+    for (const v of vOrders) {
+      const id = metaCampaignOf(parseArrival(v.arrival));
+      if (!id) continue;
+      const row = bump(id);
+      row.sales++;
+      row.revenue = Math.round((row.revenue + v.valueCents / 100) * 100) / 100;
     }
     const newLeads = tdb
       .select({ arrival: leads.arrival })

@@ -22,6 +22,7 @@ import { isModuleOn } from "@/lib/features";
 import { getFeatureFlagsForTenant, getThemeForTenant, readKey, setKey } from "@/lib/settings";
 import { getDesignSystemForTenant } from "@/lib/design/system";
 import { findSameClient } from "@/lib/people/clients";
+import type { Arrival } from "@/lib/arrival";
 import {
   CODE_ALPHABET,
   checkDeskContacts,
@@ -104,7 +105,7 @@ export function brandPaletteForTenant(tenantId: number): string[] {
 
 export function createPendingVoucherOrder(
   o: ValidOrder,
-  extra: { colourway: Colourway; stripeAccountId: string; siteId: number | null; siteUrl: string },
+  extra: { colourway: Colourway; stripeAccountId: string; siteId: number | null; siteUrl: string; arrival?: Arrival | null },
 ): VoucherOrder {
   const [row] = db
     .insert(voucherOrders)
@@ -127,6 +128,7 @@ export function createPendingVoucherOrder(
       stripeAccountId: extra.stripeAccountId,
       siteId: extra.siteId,
       siteUrl: extra.siteUrl,
+      arrival: extra.arrival ? JSON.stringify(extra.arrival) : null,
       createdAt: Date.now(),
     })
     .returning()

@@ -37,6 +37,7 @@ import { deliverGift, sendReceipt, voucherWhatsApp, type VoucherWhatsApp } from 
 import { recordMoney } from "@/lib/money/record";
 import { queueVoucherPurchase } from "@/lib/facebook/capi";
 import { externalIdFor } from "@/lib/facebook/capiModel";
+import { parseArrival } from "@/lib/arrival";
 
 export type FulfilStatus = "fulfilled" | "already" | "unpaid" | "not_found" | "mismatch";
 
@@ -227,6 +228,7 @@ export async function recordVoucherSaleOnCampaignBoard(
           phone: order.buyerPhone,
         },
         notes: `Bought a ${title} gift voucher online for ${order.recipientName} (${voucher.code}).`,
+        arrival: parseArrival(order.arrival),
         at: paidAt,
       });
       leadId = lead.id;

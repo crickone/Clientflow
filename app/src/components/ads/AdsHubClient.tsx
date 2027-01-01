@@ -338,13 +338,16 @@ function AccountPerformanceSection({
 export function AdsHubClient({
   overview,
   campaigns,
+  metaNotCounting = [],
 }: {
   overview: AdsOverview | null;
   campaigns: AdCampaignListItem[];
+  metaNotCounting?: string[];
 }) {
   const hasMetaRows = Boolean(
     overview?.accounts.some((a) => a.campaigns.length > 0 || a.quiet > 0 || a.error),
   );
+  const blockedSalesEvents = metaNotCounting.filter((e) => e === "Purchase" || e === "InitiateCheckout");
   const [tab, setTab] = React.useState<"meta" | "adonis">(hasMetaRows ? "meta" : "adonis");
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("all");
 
@@ -465,6 +468,17 @@ export function AdsHubClient({
 
           {tab === "meta" && overview ? (
             <div style={{ display: "grid", gap: 28 }}>
+              {blockedSalesEvents.length > 0 && (
+                <div className="ads-notice-banner" role="status">
+                  <span className="ads-notice-dot" aria-hidden />
+                  <span>
+                    <strong>Meta is not counting {blockedSalesEvents.join(" or ")} events on your Pixel</strong>{" "}
+                    (common on Health &amp; Wellness domains). Meta&apos;s Results column may show 0 purchases even
+                    when Adonis sends them. Real Stripe offer and gift voucher sales traced to ad links appear in the
+                    Sales column. Check Data Restrictions in Meta Events Manager.
+                  </span>
+                </div>
+              )}
               {overview.accounts.map((a) => (
                 <AccountPerformanceSection
                   key={a.adAccountId}

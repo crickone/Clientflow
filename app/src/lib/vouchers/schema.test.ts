@@ -50,7 +50,7 @@ const requireLocal = createRequire(import.meta.url);
     for (const c of ["source", "kind", "voucher_order_id", "message", "colourway", "view_token", "cancelled_at", "purchaser_phone", "recipient_phone"]) {
       assert.ok(cols("gift_vouchers").includes(c), `gift_vouchers.${c}`);
     }
-    for (const c of ["kind", "value_cents", "deliver_to", "deliver_on", "stripe_session_id", "site_url", "delivered_at", "delivery_error", "gift_voucher_id", "buyer_phone", "recipient_phone", "delivered_via"]) {
+    for (const c of ["kind", "value_cents", "deliver_to", "deliver_on", "stripe_session_id", "site_url", "delivered_at", "delivery_error", "gift_voucher_id", "buyer_phone", "recipient_phone", "delivered_via", "arrival"]) {
       assert.ok(cols("voucher_orders").includes(c), `voucher_orders.${c}`);
     }
     assert.deepEqual(cols("voucher_redemptions"), ["id", "voucher_id", "amount_eur", "appointment_id", "payment_id", "redeemed_by_user_id", "created_at"]);

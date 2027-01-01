@@ -296,6 +296,32 @@
   font: 400 13px/1.5 var(--font-body), sans-serif;
 }
 
+.ads-notice-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  font: 400 13px/1.5 var(--font-body), sans-serif;
+}
+
+.ads-notice-banner strong {
+  color: var(--text-primary);
+  font-weight: 550;
+}
+
+.ads-notice-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--warning, #f59e0b);
+  flex: none;
+  margin-top: 6px;
+}
+
 /* Macro-clean empty / connect state */
 .ads-empty {
   flex: 1;

@@ -4279,6 +4279,8 @@ export const voucherOrders = sqliteTable("voucher_orders", {
   deliveryError: text("delivery_error"),
   /** How the gift went or was tried: by email, by WhatsApp, or to the buyer's email to pass on. */
   deliveredVia: text("delivered_via", { enum: ["email", "whatsapp", "buyer"] }),
+  /** JSON Arrival (utm_source/utm_campaign/fbclid/referrer) from the buyer's visit, for ad attribution. */
+  arrival: text("arrival"),
   createdAt: integer("created_at").notNull(),
   paidAt: integer("paid_at"),
 });

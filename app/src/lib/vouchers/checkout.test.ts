@@ -100,8 +100,9 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     assert.equal(orders().length, 0);
     assert.equal(calls.length, 0);
 
-    // A good one.
-    r = await startVoucherCheckout(claim, draft);
+    // A good one (with ad arrival attribution).
+    const adArrival = { source: "facebook", medium: "paid", campaign: "120234567890123", click: "facebook" as const, landing: "/vouchers" };
+    r = await startVoucherCheckout(claim, draft, Date.now(), null, null, adArrival);
     assert.ok(r.ok && r.url === "https://checkout.stripe.test/cs_test_v1", "the Checkout address comes back");
     const [order] = orders();
     assert.equal(order!.status, "pending");
@@ -111,6 +112,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     assert.equal(order!.recipientPhone, "353870000001", "the recipient's phone is kept as digits");
     assert.equal(order!.buyerPhone, null, "no buyer phone given");
     assert.equal(JSON.parse(order!.colourway).id, "signature", "the card's colours are kept on the order");
+    assert.deepEqual(JSON.parse(order!.arrival!), adArrival, "ad arrival tags are kept on the voucher order");
     assert.equal(calls.length, 1);
     const call = calls[0]!;
     assert.equal(call.url, "http://stripe.test/v1/checkout/sessions");
@@ -169,6 +171,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   assert.ok(
     builderSrc.includes("order: draft"),
     "VoucherBuilder must send order: draft matching checkout route schema",
+  );
+  assert.ok(
+    builderSrc.includes("arrival: readArrival()"),
+    "VoucherBuilder must forward arrival attribution to /api/voucher-store/checkout",
   );
 
   console.log("vouchers checkout: token, order, Stripe call, refusals, client contract; all passed");

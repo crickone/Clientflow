@@ -3642,6 +3642,7 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       site_url TEXT NOT NULL,
       delivered_at INTEGER,
       delivery_error TEXT,
+      arrival TEXT,
       created_at INTEGER NOT NULL,
       paid_at INTEGER
     );
@@ -3745,6 +3746,7 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     addOrderColumn("buyer_phone", "buyer_phone TEXT");
     addOrderColumn("recipient_phone", "recipient_phone TEXT");
     addOrderColumn("delivered_via", "delivered_via TEXT");
+    addOrderColumn("arrival", "arrival TEXT");
   }
 
   // Dashboard slice 2: stamp each event recorder's start date once.

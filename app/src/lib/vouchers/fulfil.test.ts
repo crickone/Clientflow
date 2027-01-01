@@ -377,6 +377,32 @@ globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof f
     assert.equal(sarahAfter.pipelineId, mainBoard, "active clinical enquiry stays on Main pipeline");
     assert.equal(sarahAfter.stageId, mainBooked, "active clinical consultation stage is preserved");
     assert.match(sarahAfter.notes ?? "", /gift voucher online/i, "voucher purchase is noted on their card");
+
+    // Paid online voucher with Meta ad arrival is attributed in Ads ownResults (and removed if refunded).
+    const { ownResults } = requireLocal("../ads/accountInsights") as typeof import("../ads/accountInsights");
+    const META_VOUCHER_CAMPAIGN = "120239998877665";
+    const adVoucher = runWithTenant(tid, () => {
+      const row = store.createPendingVoucherOrder(
+        { ...base, buyerName: "Ciara Doyle", buyerEmail: "ciara.doyle@example.ie", deliverTo: "buyer", recipientEmail: null },
+        {
+          colourway,
+          stripeAccountId: accountId,
+          siteId: null,
+          siteUrl: "https://www.glow.ie",
+          arrival: { source: "facebook", medium: "paid", campaign: META_VOUCHER_CAMPAIGN, click: "facebook", landing: "/vouchers" },
+        },
+      );
+      n++;
+      store.setVoucherOrderSession(row.id, `cs_test_${n}`);
+      return { ...row, session: `cs_test_${n}`, pi: `pi_test_${n}` };
+    });
+    await fulfil.fulfilVoucherCheckout(tid, accountId, session(adVoucher), mailer, now);
+    const attributed = ownResults(tid, { from: now - 60_000, to: now + 60_000 }).get(META_VOUCHER_CAMPAIGN);
+    assert.equal(attributed?.sales, 1, "paid online voucher with Meta campaign arrival counts as 1 ad sale");
+    assert.equal(attributed?.revenue, 50, "paid online voucher revenue (€50) is attributed to the Meta campaign");
+    assert.equal(fulfil.refundVoucherOrder(tid, adVoucher.pi, now + 1000), true);
+    const afterRefund = ownResults(tid, { from: now - 60_000, to: now + 60_000 }).get(META_VOUCHER_CAMPAIGN);
+    assert.equal(afterRefund?.sales ?? 0, 0, "refunded voucher order no longer counts as an ad sale");
   });
 
   console.log("vouchers fulfil: one voucher per payment, delivery, refunds, webhook routing; all passed");

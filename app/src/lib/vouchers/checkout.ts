@@ -9,6 +9,7 @@ import { formatRegionalMoney, regionalDateIso } from "@/lib/locale/region";
 import { getTenantRegionFor } from "@/lib/locale/regionStore";
 import { queueFunnelEvent, rememberVoucherCheckoutContext } from "@/lib/facebook/capi";
 import type { AdContext } from "@/lib/facebook/capiModel";
+import type { Arrival } from "@/lib/arrival";
 import {
   colourwaysForStore,
   dublinDate,
@@ -45,6 +46,7 @@ export async function startVoucherCheckout(
   now = Date.now(),
   adContext: AdContext | null = null,
   checkoutEventId: string | null = null,
+  arrival: Arrival | null = null,
 ): Promise<CheckoutStart> {
   const conn = getStripeConnection(claim.tenantId);
   if (!conn || !canTakePayments(conn)) return { ok: false, error: "This business isn't taking payments online yet." };
@@ -70,6 +72,7 @@ export async function startVoucherCheckout(
       stripeAccountId: conn.accountId,
       siteId: claim.siteId,
       siteUrl: claim.siteUrl,
+      arrival,
     });
     const what = o.kind === "treatment" ? `${o.therapyName}` : formatRegionalMoney(o.valueCents, region);
     // Keep the buyer's consented ad context for server-side Purchase on Stripe

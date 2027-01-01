@@ -6,6 +6,7 @@ import { AlertCircle } from "lucide-react";
 
 import { RevealCard } from "@/components/vouchers/RevealCard";
 import { PaymentTrustBadges } from "@/components/vouchers/PaymentTrustBadges";
+import { readArrival } from "@/components/cms/arrivalClient";
 import {
   expiryDate,
   formatEuro,
@@ -176,7 +177,7 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
       const res = await fetch("/api/voucher-store/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: p.token, order: draft, eventId }),
+        body: JSON.stringify({ token: p.token, order: draft, eventId, arrival: readArrival() }),
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; url?: string; error?: string; field?: OrderDraftField } | null;
       if (res.ok && data?.ok && data.url) {
