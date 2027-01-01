@@ -10,12 +10,16 @@ import {
   Copy,
   Download,
   Image as ImageIcon,
+  Maximize2,
   MessageSquare,
   Mic,
   MicOff,
+  Minimize2,
+  MonitorOff,
   MonitorUp,
   PhoneCall,
   PhoneOff,
+  Pin,
   Send,
   UserPlus,
   Users,
@@ -80,10 +84,19 @@ export interface CallStudioProps {
 function RemoteVideoTile({
   peer,
   speakerId,
+  isSpotlight = false,
+  isCompact = false,
+  isPinned = false,
+  onTogglePin,
 }: {
   peer: RemotePeer;
   speakerId: string;
+  isSpotlight?: boolean;
+  isCompact?: boolean;
+  isPinned?: boolean;
+  onTogglePin?: () => void;
 }) {
+  const tileRef = React.useRef<HTMLDivElement | null>(null);
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
 
   React.useEffect(() => {
@@ -95,7 +108,7 @@ function RemoteVideoTile({
     } else {
       el.srcObject = null;
     }
-  }, [peer.stream, peer.video, peer.screen]);
+  }, [peer.stream, peer.video, peer.screen, isSpotlight, isCompact]);
 
   React.useEffect(() => {
     const el = videoRef.current as (HTMLVideoElement & { setSinkId?: (id: string) => Promise<void> }) | null;
@@ -106,8 +119,21 @@ function RemoteVideoTile({
 
   const showVideo = Boolean(peer.stream && (peer.video || peer.screen));
 
+  function toggleFullscreen() {
+    const el = tileRef.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) {
+      document.exitFullscreen?.().catch(() => {});
+    } else {
+      el.requestFullscreen?.().catch(() => {});
+    }
+  }
+
   return (
-    <div className={`cs-tile${peer.screen ? " cs-tile--screen" : ""}`}>
+    <div
+      ref={tileRef}
+      className={`cs-tile${peer.screen ? " cs-tile--screen" : ""}${isSpotlight ? " cs-tile--spotlight" : ""}${isCompact ? " cs-tile--thumb" : ""}`}
+    >
       {peer.stream && (
         <video
           ref={videoRef}
@@ -118,12 +144,48 @@ function RemoteVideoTile({
       )}
       {!showVideo && (
         <div className="cs-avatar-center">
-          <div className="cs-avatar-circle">{callInitials(peer.name || peer.email)}</div>
+          <div className={`cs-avatar-circle${isCompact ? " cs-avatar-circle--sm" : ""}`}>
+            {callInitials(peer.name || peer.email)}
+          </div>
           <span className="cs-avatar-sub">{peer.name}</span>
         </div>
       )}
+
+      {isSpotlight && peer.screen && (
+        <div className="cs-present-banner">
+          <MonitorUp size={13} />
+          <span>{peer.name} is sharing their screen</span>
+        </div>
+      )}
+
+      <div className="cs-tile-actions">
+        {onTogglePin && (
+          <button
+            type="button"
+            className={`cs-tile-act-btn${isPinned ? " is-active" : ""}`}
+            onClick={onTogglePin}
+            title={isPinned ? "Unpin from stage" : "Pin to main stage"}
+            aria-label={isPinned ? "Unpin from stage" : "Pin to main stage"}
+          >
+            {isPinned ? <Minimize2 size={13} /> : <Pin size={13} />}
+          </button>
+        )}
+        {isSpotlight && showVideo && (
+          <button
+            type="button"
+            className="cs-tile-act-btn"
+            onClick={toggleFullscreen}
+            title="Fullscreen"
+            aria-label="Fullscreen"
+          >
+            <Maximize2 size={13} />
+          </button>
+        )}
+      </div>
+
       <div className="cs-tile-foot">
         {!peer.audio && <MicOff size={13} style={{ color: "#f87171" }} />}
+        {peer.screen && <MonitorUp size={12.5} style={{ color: "var(--accent-ink, #88b4ff)" }} />}
         <span>{peer.name}</span>
       </div>
     </div>
@@ -178,8 +240,10 @@ export function CallStudio({
   const [selectedSpeaker, setSelectedSpeaker] = React.useState("");
   const [selectedCam, setSelectedCam] = React.useState("");
 
-  // Remote peers & chat
+  // Remote peers, spotlight pin & chat
   const [peers, setPeers] = React.useState<RemotePeer[]>([]);
+  const [pinnedId, setPinnedId] = React.useState<string | null>(null);
+  const [screenHasAudio, setScreenHasAudio] = React.useState(false);
   const [chatOpen, setChatOpen] = React.useState(false);
   const [chatMessages, setChatMessages] = React.useState<ChatMessage[]>([]);
   const [chatUnread, setChatUnread] = React.useState(false);
@@ -196,9 +260,11 @@ export function CallStudio({
   const [copiedLink, setCopiedLink] = React.useState(false);
 
   // Refs for WebRTC, Audio analyser, and mixed recorder
+  const localTileRef = React.useRef<HTMLDivElement | null>(null);
   const localVideoRef = React.useRef<HTMLVideoElement | null>(null);
   const localStreamRef = React.useRef<MediaStream | null>(null);
   const screenStreamRef = React.useRef<MediaStream | null>(null);
+  const screenAudioSendersRef = React.useRef<Map<string, RTCRtpSender>>(new Map());
   const wsRef = React.useRef<WebSocket | null>(null);
   const peekWsRef = React.useRef<WebSocket | null>(null);
   const pingTimerRef = React.useRef<number | null>(null);
@@ -345,9 +411,15 @@ export function CallStudio({
     el.srcObject = null;
   }, [camOn, screenOn]);
 
+  // Compute active presentation spotlight: explicit pin wins, else whoever is sharing screen
+  const activePinnedId =
+    pinnedId === "self" || (pinnedId && peers.some((p) => p.id === pinnedId)) ? pinnedId : null;
+  const autoScreenId = screenOn ? "self" : peers.find((p) => p.screen)?.id ?? null;
+  const spotlightId = activePinnedId ?? autoScreenId;
+
   React.useEffect(() => {
     syncLocalVideo();
-  }, [syncLocalVideo, phase]);
+  }, [syncLocalVideo, phase, spotlightId]);
 
   // Elapsed timer while live
   React.useEffect(() => {
@@ -701,34 +773,80 @@ export function CallStudio({
     }
   }
 
-  // Toggle screen sharing (live call)
+  async function stopScreenShareCleanup() {
+    screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+    screenStreamRef.current = null;
+    recSourcesRef.current.get("screen-audio")?.disconnect();
+    recSourcesRef.current.delete("screen-audio");
+    const camTrack = localStreamRef.current?.getVideoTracks()[0] ?? null;
+
+    for (const [peerId, pc] of pcsRef.current.entries()) {
+      const videoSender = pc.getSenders().find((sd) => sd.track?.kind === "video");
+      if (videoSender) await videoSender.replaceTrack(camTrack).catch(() => {});
+
+      const audioSender = screenAudioSendersRef.current.get(peerId);
+      if (audioSender) {
+        screenAudioSendersRef.current.delete(peerId);
+        try {
+          pc.removeTrack(audioSender);
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          sendWs({ type: "signal", to: peerId, data: { sdp: pc.localDescription } });
+        } catch {
+          // ignore renegotiation error on closing peer
+        }
+      }
+    }
+
+    setScreenOn(false);
+    setScreenHasAudio(false);
+    sendWs({ type: "state", screen: false });
+  }
+
+  // Toggle screen sharing (with optional tab/system audio + auto-spotlight presentation)
   async function toggleScreenShare() {
     if (screenOn) {
-      screenStreamRef.current?.getTracks().forEach((t) => t.stop());
-      screenStreamRef.current = null;
-      const camTrack = localStreamRef.current?.getVideoTracks()[0] ?? null;
-      for (const pc of pcsRef.current.values()) {
-        const sender = pc.getSenders().find((sd) => sd.track?.kind === "video");
-        if (sender) await sender.replaceTrack(camTrack).catch(() => {});
-      }
-      setScreenOn(false);
-      sendWs({ type: "state", screen: false });
+      await stopScreenShareCleanup();
       return;
     }
 
     try {
-      const screen = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      let screen: MediaStream;
+      try {
+        screen = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: 30 } },
+          audio: true,
+        });
+      } catch {
+        screen = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      }
+
       const screenTrack = screen.getVideoTracks()[0];
       if (!screenTrack) return;
+      const screenAudioTrack = screen.getAudioTracks()[0] ?? null;
+
       screenStreamRef.current = screen;
       setScreenOn(true);
+      setScreenHasAudio(Boolean(screenAudioTrack));
+      if (screenAudioTrack) {
+        addAudioTrackToMixer("screen-audio", screen);
+      }
 
       for (const [peerId, pc] of pcsRef.current.entries()) {
-        const sender = pc.getSenders().find((sd) => sd.track?.kind === "video");
-        if (sender) {
-          await sender.replaceTrack(screenTrack).catch(() => {});
+        let needsOffer = false;
+        const videoSender = pc.getSenders().find((sd) => sd.track?.kind === "video");
+        if (videoSender) {
+          await videoSender.replaceTrack(screenTrack).catch(() => {});
         } else {
           pc.addTrack(screenTrack, screen);
+          needsOffer = true;
+        }
+        if (screenAudioTrack) {
+          const sender = pc.addTrack(screenAudioTrack, screen);
+          screenAudioSendersRef.current.set(peerId, sender);
+          needsOffer = true;
+        }
+        if (needsOffer) {
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
           sendWs({ type: "signal", to: peerId, data: { sdp: pc.localDescription } });
@@ -737,14 +855,7 @@ export function CallStudio({
       sendWs({ type: "state", screen: true });
 
       screenTrack.onended = () => {
-        screenStreamRef.current = null;
-        const camTrack = localStreamRef.current?.getVideoTracks()[0] ?? null;
-        for (const pc of pcsRef.current.values()) {
-          const sender = pc.getSenders().find((sd) => sd.track?.kind === "video");
-          if (sender) sender.replaceTrack(camTrack).catch(() => {});
-        }
-        setScreenOn(false);
-        sendWs({ type: "state", screen: false });
+        void stopScreenShareCleanup();
       };
     } catch {
       // user cancelled picker
@@ -790,6 +901,7 @@ export function CallStudio({
     pendingIceRef.current.delete(peerId);
     signalChainRef.current.delete(peerId);
     remoteStreamsRef.current.delete(peerId);
+    screenAudioSendersRef.current.delete(peerId);
     recSourcesRef.current.get(peerId)?.disconnect();
     recSourcesRef.current.delete(peerId);
   }
@@ -822,6 +934,11 @@ export function CallStudio({
         const sender = pc.getSenders().find((s) => s.track?.kind === "video");
         if (sender) sender.replaceTrack(st).catch(() => {});
         else pc.addTrack(st, screenStreamRef.current);
+      }
+      const sa = screenStreamRef.current.getAudioTracks()[0];
+      if (sa) {
+        const sender = pc.addTrack(sa, screenStreamRef.current);
+        screenAudioSendersRef.current.set(peerId, sender);
       }
     }
 
@@ -1655,37 +1772,152 @@ export function CallStudio({
       ) : (
         /* Live In-Call Room */
         <>
-          <main className="cs-room-body">
-            <div className={`cs-room-stage ${gridClass}`}>
-              {/* Self tile */}
-              <div
-                className={`cs-tile${screenOn ? " cs-tile--screen" : " cs-tile--mirror"}`}
-              >
-                {camOn || screenOn ? (
-                  <video ref={localVideoRef} autoPlay muted playsInline />
+          {(() => {
+            const renderSelfTile = (isSpotlight: boolean, isCompact: boolean) => {
+              const toggleSelfFs = () => {
+                const el = localTileRef.current;
+                if (!el) return;
+                if (document.fullscreenElement === el) {
+                  document.exitFullscreen?.().catch(() => {});
+                } else {
+                  el.requestFullscreen?.().catch(() => {});
+                }
+              };
+              return (
+                <div
+                  ref={localTileRef}
+                  className={`cs-tile${screenOn ? " cs-tile--screen" : " cs-tile--mirror"}${isSpotlight ? " cs-tile--spotlight" : ""}${isCompact ? " cs-tile--thumb" : ""}`}
+                >
+                  {camOn || screenOn ? (
+                    <video ref={localVideoRef} autoPlay muted playsInline />
+                  ) : (
+                    <div className="cs-avatar-center">
+                      <div className={`cs-avatar-circle${isCompact ? " cs-avatar-circle--sm" : ""}`}>
+                        {callInitials(displayName)}
+                      </div>
+                      <span className="cs-avatar-sub">
+                        {peers.length === 0
+                          ? !isHost && initialCall?.hostName
+                            ? `Waiting for ${initialCall.hostName} to join...`
+                            : "Waiting for others to join..."
+                          : "Camera is off"}
+                      </span>
+                    </div>
+                  )}
+
+                  {screenOn && isSpotlight && (
+                    <div className="cs-present-banner cs-present-banner--self">
+                      <MonitorUp size={13} />
+                      <span>
+                        You are sharing your screen{screenHasAudio ? " · Tab audio on" : ""}
+                      </span>
+                      <button
+                        type="button"
+                        className="cs-present-stop"
+                        onClick={toggleScreenShare}
+                      >
+                        Stop sharing
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="cs-tile-actions">
+                    {totalTiles > 1 && (
+                      <button
+                        type="button"
+                        className={`cs-tile-act-btn${activePinnedId === "self" ? " is-active" : ""}`}
+                        onClick={() => setPinnedId((cur) => (cur === "self" ? null : "self"))}
+                        title={activePinnedId === "self" ? "Unpin from stage" : "Pin to main stage"}
+                        aria-label={activePinnedId === "self" ? "Unpin from stage" : "Pin to main stage"}
+                      >
+                        {activePinnedId === "self" ? <Minimize2 size={13} /> : <Pin size={13} />}
+                      </button>
+                    )}
+                    {isSpotlight && (camOn || screenOn) && (
+                      <button
+                        type="button"
+                        className="cs-tile-act-btn"
+                        onClick={toggleSelfFs}
+                        title="Fullscreen"
+                        aria-label="Fullscreen"
+                      >
+                        <Maximize2 size={13} />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="cs-tile-foot">
+                    {!micOn && <MicOff size={13} style={{ color: "#f87171" }} />}
+                    {screenOn && <MonitorUp size={12.5} style={{ color: "var(--accent-ink, #88b4ff)" }} />}
+                    <span>{displayName} (You)</span>
+                  </div>
+                </div>
+              );
+            };
+
+            const spotlightPeer =
+              spotlightId && spotlightId !== "self"
+                ? peers.find((p) => p.id === spotlightId) ?? null
+                : null;
+            const sidePeers = peers.filter((p) => p.id !== spotlightId);
+
+            return (
+              <main className="cs-room-body">
+                {spotlightId ? (
+                  <div className={`cs-stage-present${totalTiles === 1 ? " is-solo" : ""}`}>
+                    <div className="cs-present-main">
+                      {spotlightId === "self"
+                        ? renderSelfTile(true, false)
+                        : spotlightPeer && (
+                            <RemoteVideoTile
+                              key={spotlightPeer.id}
+                              peer={spotlightPeer}
+                              speakerId={selectedSpeaker}
+                              isSpotlight
+                              isPinned={activePinnedId === spotlightPeer.id}
+                              onTogglePin={() =>
+                                setPinnedId((cur) =>
+                                  cur === spotlightPeer.id ? null : spotlightPeer.id,
+                                )
+                              }
+                            />
+                          )}
+                    </div>
+
+                    {totalTiles > 1 && (
+                      <div className="cs-present-strip" aria-label="Participants">
+                        {spotlightId !== "self" && renderSelfTile(false, true)}
+                        {sidePeers.map((peer) => (
+                          <RemoteVideoTile
+                            key={peer.id}
+                            peer={peer}
+                            speakerId={selectedSpeaker}
+                            isCompact
+                            isPinned={activePinnedId === peer.id}
+                            onTogglePin={() =>
+                              setPinnedId((cur) => (cur === peer.id ? null : peer.id))
+                            }
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 ) : (
-                  <div className="cs-avatar-center">
-                    <div className="cs-avatar-circle">{callInitials(displayName)}</div>
-                    <span className="cs-avatar-sub">
-                      {peers.length === 0
-                        ? !isHost && initialCall?.hostName
-                          ? `Waiting for ${initialCall.hostName} to join...`
-                          : "Waiting for others to join..."
-                        : "Camera is off"}
-                    </span>
+                  <div className={`cs-room-stage ${gridClass}`}>
+                    {renderSelfTile(false, false)}
+                    {peers.map((peer) => (
+                      <RemoteVideoTile
+                        key={peer.id}
+                        peer={peer}
+                        speakerId={selectedSpeaker}
+                        isPinned={activePinnedId === peer.id}
+                        onTogglePin={() =>
+                          setPinnedId((cur) => (cur === peer.id ? null : peer.id))
+                        }
+                      />
+                    ))}
                   </div>
                 )}
-                <div className="cs-tile-foot">
-                  {!micOn && <MicOff size={13} style={{ color: "#f87171" }} />}
-                  <span>{displayName} (You)</span>
-                </div>
-              </div>
-
-              {/* Remote tiles */}
-              {peers.map((peer) => (
-                <RemoteVideoTile key={peer.id} peer={peer} speakerId={selectedSpeaker} />
-              ))}
-            </div>
 
             {chatOpen && (
               <aside className="cs-chat" aria-label="In-call chat">
@@ -1726,6 +1958,8 @@ export function CallStudio({
               </aside>
             )}
           </main>
+            );
+          })()}
 
           {/* Floating bottom controls dock */}
           <div className="cs-room-dock" role="toolbar" aria-label="Call controls">
@@ -1749,9 +1983,10 @@ export function CallStudio({
               type="button"
               className={`cs-ctl${screenOn ? " is-active" : ""}`}
               onClick={toggleScreenShare}
-              title={screenOn ? "Stop sharing screen" : "Share screen"}
+              title={screenOn ? "Stop sharing screen" : "Share screen (supports tab audio)"}
             >
-              <MonitorUp size={17} />
+              {screenOn ? <MonitorOff size={17} /> : <MonitorUp size={17} />}
+              {screenOn && <span style={{ fontSize: 13 }}>Stop share</span>}
             </button>
             <button
               type="button"
