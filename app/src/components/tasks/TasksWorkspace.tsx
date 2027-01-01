@@ -12,18 +12,24 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  FileText,
   Filter,
   FolderKanban,
   Layers,
   LayoutGrid,
   List,
+  Maximize2,
+  Minimize2,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
   Plus,
   Search,
+  Settings2,
+  Tag,
   Trash2,
-  UserCheck,
+  User,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -60,7 +66,7 @@ import {
 } from "@/lib/tasks/model";
 import "./tasks.css";
 
-/** Crisp Macro/Linear priority signal bars icon (Urgent !, High 3-bar, Medium 2-bar, Low 1-bar, None dashes). */
+/** Macro/Linear 3-bar signal strength priority icon. */
 function PriorityGlyph({ priority, size = 14 }: { priority: TaskPriority; size?: number }) {
   if (priority === "urgent") {
     return (
@@ -83,16 +89,16 @@ function PriorityGlyph({ priority, size = 14 }: { priority: TaskPriority; size?:
   const lit = priority === "high" ? 3 : priority === "medium" ? 2 : 1;
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>
-      <rect x="2.5" y="9.5" width="2.4" height="4" rx="0.8" fill="currentColor" fillOpacity={lit >= 1 ? 0.85 : 0.22} />
-      <rect x="6.8" y="6.5" width="2.4" height="7" rx="0.8" fill="currentColor" fillOpacity={lit >= 2 ? 0.85 : 0.22} />
-      <rect x="11.1" y="3.5" width="2.4" height="10" rx="0.8" fill="currentColor" fillOpacity={lit >= 3 ? 0.85 : 0.22} />
+      <rect x="2.5" y="9.5" width="2.4" height="4" rx="0.7" fill="currentColor" fillOpacity={lit >= 1 ? 0.85 : 0.22} />
+      <rect x="6.8" y="6.5" width="2.4" height="7" rx="0.7" fill="currentColor" fillOpacity={lit >= 2 ? 0.85 : 0.22} />
+      <rect x="11.1" y="3.5" width="2.4" height="10" rx="0.7" fill="currentColor" fillOpacity={lit >= 3 ? 0.85 : 0.22} />
     </svg>
   );
 }
 
 function IsometricTasksGraphic() {
   return (
-    <svg width="184" height="136" viewBox="0 0 200 148" fill="none" aria-hidden="true" style={{ color: "var(--text-primary)", marginBottom: 12 }}>
+    <svg width="176" height="130" viewBox="0 0 200 148" fill="none" aria-hidden="true" style={{ color: "var(--text-primary)", marginBottom: 12 }}>
       <path
         d="M80 54 Q86 51 92 54 L168 92 Q174 95 168 98 L120 122 Q114 125 108 122 L32 84 Q26 81 32 78 Z"
         stroke="currentColor"
@@ -113,6 +119,12 @@ function IsometricTasksGraphic() {
       </g>
     </svg>
   );
+}
+
+function addDaysIso(iso: string, days: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
 }
 
 interface GroupBucket {
@@ -148,6 +160,51 @@ const SELECT_FIELD_STYLE: React.CSSProperties = {
   outline: "none",
 };
 
+type OpenPopover =
+  | null
+  | { kind: "side-new" }
+  | { kind: "top-new" }
+  | { kind: "group" }
+  | { kind: "sort" }
+  | { kind: "due"; taskId: number }
+  | { kind: "project"; taskId: number }
+  | { kind: "assignee"; taskId: number }
+  | { kind: "priority"; taskId: number }
+  | { kind: "c-template" }
+  | { kind: "c-status" }
+  | { kind: "c-priority" }
+  | { kind: "c-assignee" }
+  | { kind: "c-due" }
+  | { kind: "c-project" }
+  | { kind: "c-tags" };
+
+const TASK_TEMPLATES = [
+  { id: "none", label: "No template", title: "", desc: "", tags: [] as string[] },
+  {
+    id: "followup",
+    label: "Client follow-up",
+    title: "Follow up with ",
+    desc: "Context:\nNext step:\nOutcome:",
+    tags: ["follow-up"],
+  },
+  {
+    id: "campaign",
+    label: "Campaign task",
+    title: "",
+    desc: "Offer / angle:\nAssets needed:\nLaunch date:",
+    tags: ["marketing"],
+  },
+  {
+    id: "ops",
+    label: "Operations checklist",
+    title: "",
+    desc: "What needs updating:\nOwner:\nDone when:",
+    tags: ["ops"],
+  },
+] as const;
+
+const QUICK_TAG_SUGGESTIONS = ["ops", "marketing", "follow-up", "docs", "admin", "urgent"];
+
 export function TasksWorkspace({
   initialTasks,
   initialProjects,
@@ -164,11 +221,33 @@ export function TasksWorkspace({
   // Navigation & view state
   const [panelCollapsed, setPanelCollapsed] = React.useState(false);
   const [navView, setNavView] = React.useState<TaskNavView>("my");
+  const [projectScope, setProjectScope] = React.useState<"my" | "all">("all");
   const [activeProjectId, setActiveProjectId] = React.useState<number | null>(null);
   const [viewMode, setViewMode] = React.useState<TaskViewMode>("list");
   const [groupBy, setGroupBy] = React.useState<TaskGroupBy>("priority");
   const [sortKey, setSortKey] = React.useState<TaskSortKey>("priority");
   const [sortDir, setSortDir] = React.useState<"asc" | "desc">("asc");
+
+  // Single active popover menu (closes cleanly on outside click or Escape)
+  const [popover, setPopover] = React.useState<OpenPopover>(null);
+
+  React.useEffect(() => {
+    if (!popover) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("[data-tk-pop]")) return;
+      setPopover(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPopover(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [popover]);
 
   // Filters & search
   const [filterOpen, setFilterOpen] = React.useState(false);
@@ -195,14 +274,20 @@ export function TasksWorkspace({
   const [subtaskDraft, setSubtaskDraft] = React.useState("");
 
   const [newTaskOpen, setNewTaskOpen] = React.useState(false);
+  const [composerExpanded, setComposerExpanded] = React.useState(false);
+  const [createMore, setCreateMore] = React.useState(false);
+  const [newTemplateId, setNewTemplateId] = React.useState<string>("none");
   const [newTitle, setNewTitle] = React.useState("");
   const [newDesc, setNewDesc] = React.useState("");
+  const [newStatus, setNewStatus] = React.useState<TaskStatus>("todo");
   const [newPriority, setNewPriority] = React.useState<TaskPriority>("medium");
   const [newDue, setNewDue] = React.useState("");
   const [newProjectId, setNewProjectId] = React.useState<number | null>(null);
   const [newAssigneeId, setNewAssigneeId] = React.useState<number | null>(currentUserId);
-  const [newTags, setNewTags] = React.useState("");
+  const [newTagsList, setNewTagsList] = React.useState<string[]>([]);
+  const [newTagInput, setNewTagInput] = React.useState("");
   const [creatingTask, setCreatingTask] = React.useState(false);
+  const composerTitleRef = React.useRef<HTMLInputElement>(null);
 
   const [newProjectOpen, setNewProjectOpen] = React.useState(false);
   const [projName, setProjName] = React.useState("");
@@ -210,7 +295,6 @@ export function TasksWorkspace({
   const [projDesc, setProjDesc] = React.useState("");
   const [creatingProject, setCreatingProject] = React.useState(false);
 
-  // Persist list/board preference
   React.useEffect(() => {
     try {
       const saved = localStorage.getItem("adonis-tasks-view");
@@ -229,6 +313,15 @@ export function TasksWorkspace({
     () => new Map(projects.map((p) => [p.id, p])),
     [projects],
   );
+
+  const visibleProjects = React.useMemo(() => {
+    if (projectScope === "all") return projects;
+    return projects.filter(
+      (p) =>
+        p.createdByUserId === currentUserId ||
+        tasks.some((t) => t.projectId === p.id && t.assigneeUserId === currentUserId),
+    );
+  }, [projects, projectScope, currentUserId, tasks]);
 
   const activeFilterCount =
     (priorityFilter !== "all" ? 1 : 0) +
@@ -267,9 +360,14 @@ export function TasksWorkspace({
   ]);
 
   const effectiveGroupBy: TaskGroupBy = navView === "team" && activeProjectId === null ? "assignee" : groupBy;
+  const hasNarrowFilter = Boolean(search.trim()) || priorityFilter !== "all" || statusFilter !== "all" || assigneeFilter !== "all";
 
   const groups: GroupBucket[] = React.useMemo(() => {
     if (effectiveGroupBy === "priority") {
+      // Macro always displays High / Medium / Low priority strips in List view
+      // (plus Urgent / No priority whenever they contain tasks) so the workspace
+      // layout is immediately visible and ready for inline task creation.
+      const baseVisible = new Set<TaskPriority>(["high", "medium", "low"]);
       const order: TaskPriority[] =
         viewMode === "board" ? ["urgent", "high", "medium", "low"] : ["urgent", "high", "medium", "low", "none"];
       return order
@@ -281,7 +379,12 @@ export function TasksWorkspace({
             viewMode === "board" && p === "low" ? t.priority === "low" || t.priority === "none" : t.priority === p,
           ),
         }))
-        .filter((g) => viewMode === "board" || g.tasks.length > 0 || quickAddGroup === g.id);
+        .filter((g) => {
+          if (viewMode === "board") return true;
+          if (g.tasks.length > 0 || quickAddGroup === g.id) return true;
+          if (!hasNarrowFilter && navView !== "done" && baseVisible.has(g.priority!)) return true;
+          return false;
+        });
     }
 
     if (effectiveGroupBy === "status") {
@@ -308,10 +411,9 @@ export function TasksWorkspace({
         projectId: null,
         tasks: filteredTasks.filter((t) => t.projectId === null),
       });
-      return buckets.filter((g) => viewMode === "board" || g.tasks.length > 0 || quickAddGroup === g.id);
+      return buckets.filter((g) => viewMode === "board" || g.tasks.length > 0 || quickAddGroup === g.id || !hasNarrowFilter);
     }
 
-    // Group by assignee
     const buckets: GroupBucket[] = members.map((m) => ({
       id: `user:${m.id}`,
       label: m.name,
@@ -324,18 +426,8 @@ export function TasksWorkspace({
       assigneeUserId: null,
       tasks: filteredTasks.filter((t) => t.assigneeUserId === null),
     });
-    return buckets.filter((g) => viewMode === "board" || g.tasks.length > 0 || quickAddGroup === g.id);
-  }, [effectiveGroupBy, filteredTasks, viewMode, projects, members, quickAddGroup]);
-
-  const myOpenCount = React.useMemo(
-    () =>
-      tasks.filter(
-        (t) =>
-          t.status !== "done" &&
-          (t.assigneeUserId === currentUserId || (t.assigneeUserId === null && t.createdByUserId === currentUserId)),
-      ).length,
-    [tasks, currentUserId],
-  );
+    return buckets.filter((g) => viewMode === "board" || g.tasks.length > 0 || quickAddGroup === g.id || !hasNarrowFilter);
+  }, [effectiveGroupBy, filteredTasks, viewMode, projects, members, quickAddGroup, hasNarrowFilter, navView]);
 
   const openTask = React.useMemo(
     () => (openTaskId ? tasks.find((t) => t.id === openTaskId) ?? null : null),
@@ -358,7 +450,9 @@ export function TasksWorkspace({
               ? "Team"
               : navView === "done"
                 ? "Completed"
-                : "Projects";
+                : projectScope === "my"
+                  ? "My projects"
+                  : "All projects";
 
   // ── Mutations ────────────────────────────────────────────────────────────
   async function patchTask(
@@ -375,7 +469,6 @@ export function TasksWorkspace({
       assigneeUserId: number | null;
     }>,
   ) {
-    // Optimistic update
     const prev = tasks;
     setTasks((cur) =>
       cur.map((t) => {
@@ -415,12 +508,6 @@ export function TasksWorkspace({
     }
   }
 
-  function cyclePriority(t: WorkspaceTask) {
-    const order: TaskPriority[] = ["urgent", "high", "medium", "low", "none"];
-    const next = order[(order.indexOf(t.priority) + 1) % order.length];
-    patchTask(t.id, { priority: next });
-  }
-
   function toggleTaskDone(t: WorkspaceTask) {
     const next: TaskStatus = t.status === "done" ? "todo" : "done";
     patchTask(t.id, { status: next });
@@ -440,8 +527,7 @@ export function TasksWorkspace({
           priority: group.priority ?? "medium",
           status: group.status ?? "todo",
           projectId: group.projectId !== undefined ? group.projectId : activeProjectId,
-          assigneeUserId:
-            group.assigneeUserId !== undefined ? group.assigneeUserId : currentUserId,
+          assigneeUserId: group.assigneeUserId !== undefined ? group.assigneeUserId : currentUserId,
           dueDate: navView === "week" ? todayIso : null,
         }),
       });
@@ -460,35 +546,58 @@ export function TasksWorkspace({
     }
   }
 
-  function openNewTaskDialog(defaults?: { priority?: TaskPriority; status?: TaskStatus }) {
+  function openNewTaskDialog(defaults?: {
+    priority?: TaskPriority;
+    status?: TaskStatus;
+    projectId?: number | null;
+    assigneeUserId?: number | null;
+  }) {
+    setPopover(null);
+    setNewTemplateId("none");
     setNewTitle("");
     setNewDesc("");
+    setNewStatus(defaults?.status ?? "todo");
     setNewPriority(defaults?.priority ?? "medium");
     setNewDue(navView === "week" ? todayIso : "");
-    setNewProjectId(activeProjectId);
-    setNewAssigneeId(currentUserId);
-    setNewTags("");
+    setNewProjectId(defaults?.projectId !== undefined ? defaults.projectId : activeProjectId);
+    setNewAssigneeId(defaults?.assigneeUserId !== undefined ? defaults.assigneeUserId : currentUserId);
+    setNewTagsList([]);
+    setNewTagInput("");
     setNewTaskOpen(true);
+    window.setTimeout(() => composerTitleRef.current?.focus(), 20);
   }
 
-  async function submitNewTask(e: React.FormEvent) {
-    e.preventDefault();
-    if (!newTitle.trim()) {
-      toast.error("Enter a task title.");
+  function clearComposerDraft() {
+    setNewTemplateId("none");
+    setNewTitle("");
+    setNewDesc("");
+    setNewStatus("todo");
+    setNewPriority("medium");
+    setNewDue("");
+    setNewProjectId(activeProjectId);
+    setNewAssigneeId(currentUserId);
+    setNewTagsList([]);
+    setNewTagInput("");
+    composerTitleRef.current?.focus();
+  }
+
+  async function submitNewTask(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!newTitle.trim() || creatingTask) {
+      if (!newTitle.trim()) toast.error("Enter a task title.");
       return;
     }
     setCreatingTask(true);
     try {
-      const tags = newTags
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const pendingTag = newTagInput.trim().toLowerCase();
+      const tags = Array.from(new Set([...newTagsList, ...(pendingTag ? [pendingTag] : [])]));
       const res = await fetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: newTitle.trim(),
           description: newDesc.trim(),
+          status: newStatus,
           priority: newPriority,
           dueDate: newDue || null,
           projectId: newProjectId,
@@ -502,8 +611,17 @@ export function TasksWorkspace({
         return;
       }
       setTasks((cur) => [data.task!, ...cur]);
-      setNewTaskOpen(false);
-      toast.success("Task created.");
+      setPopover(null);
+      if (createMore) {
+        setNewTitle("");
+        setNewDesc("");
+        setNewTagInput("");
+        toast.success("Task created.");
+        window.setTimeout(() => composerTitleRef.current?.focus(), 10);
+      } else {
+        setNewTaskOpen(false);
+        toast.success("Task created.");
+      }
     } catch {
       toast.error("Could not create task.");
     } finally {
@@ -608,13 +726,19 @@ export function TasksWorkspace({
     }
   }
 
+  const tomorrowIso = addDaysIso(todayIso, 1);
+  const nextWeekIso = addDaysIso(todayIso, 7);
+
   return (
     <div className={`tk-shell${panelCollapsed ? " is-panel-collapsed" : ""}`}>
-      {/* Macro-style contextual left sub-panel */}
+      {/* Macro-exact left sub-panel */}
       {!panelCollapsed && (
         <aside className="tk-side" aria-label="Tasks navigation">
           <div className="tk-side-head">
-            <span className="tk-side-title">Tasks</span>
+            <span className="tk-side-title-btn">
+              <span>Tasks</span>
+              <ChevronDown size={13} style={{ color: "var(--text-tertiary)" }} />
+            </span>
             <button
               type="button"
               className="macro-subpanel-icon-btn"
@@ -622,16 +746,50 @@ export function TasksWorkspace({
               aria-label="Hide tasks panel"
               title="Hide panel"
             >
-              <PanelLeftClose size={15} strokeWidth={1.75} />
+              <PanelLeftClose size={14} strokeWidth={1.75} />
             </button>
           </div>
 
-          <div className="tk-side-new-wrap">
-            <button type="button" className="tk-side-new" onClick={() => openNewTaskDialog()}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                <Plus size={14} strokeWidth={2} /> New
-              </span>
-            </button>
+          <div className="tk-side-new-wrap" data-tk-pop>
+            <div className="tk-side-new-split">
+              <button
+                type="button"
+                className="tk-side-new-main"
+                onClick={() => openNewTaskDialog()}
+              >
+                <Plus size={13} strokeWidth={2} />
+                <span>New</span>
+              </button>
+              <button
+                type="button"
+                className="tk-side-new-caret"
+                onClick={() =>
+                  setPopover((cur) => (cur?.kind === "side-new" ? null : { kind: "side-new" }))
+                }
+                aria-label="More create options"
+              >
+                <ChevronDown size={13} />
+              </button>
+            </div>
+            {popover?.kind === "side-new" && (
+              <div className="tk-popover" style={{ width: "calc(100% - 20px)", left: 10 }}>
+                <button type="button" className="tk-pop-item" onClick={() => openNewTaskDialog()}>
+                  <CheckSquare size={13} />
+                  <span>New task</span>
+                </button>
+                <button
+                  type="button"
+                  className="tk-pop-item"
+                  onClick={() => {
+                    setPopover(null);
+                    setNewProjectOpen(true);
+                  }}
+                >
+                  <FolderKanban size={13} />
+                  <span>New project</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <nav className="tk-side-nav">
@@ -644,9 +802,8 @@ export function TasksWorkspace({
                   setNavView("my");
                 }}
               >
-                <UserCheck size={15} strokeWidth={1.75} />
+                <User size={14} strokeWidth={1.75} />
                 <span className="tk-side-item-label">My tasks</span>
-                {myOpenCount > 0 && <span className="tk-side-item-n">{myOpenCount}</span>}
               </button>
               <button
                 type="button"
@@ -656,7 +813,7 @@ export function TasksWorkspace({
                   setNavView("all");
                 }}
               >
-                <CheckSquare size={15} strokeWidth={1.75} />
+                <CheckSquare size={14} strokeWidth={1.75} />
                 <span className="tk-side-item-label">All tasks</span>
               </button>
               <button
@@ -667,7 +824,7 @@ export function TasksWorkspace({
                   setNavView("created");
                 }}
               >
-                <Pencil size={15} strokeWidth={1.75} />
+                <Pencil size={14} strokeWidth={1.75} />
                 <span className="tk-side-item-label">Created by me</span>
               </button>
               <button
@@ -678,7 +835,7 @@ export function TasksWorkspace({
                   setNavView("done");
                 }}
               >
-                <CheckCircle2 size={15} strokeWidth={1.75} />
+                <CheckCircle2 size={14} strokeWidth={1.75} />
                 <span className="tk-side-item-label">Completed</span>
               </button>
             </div>
@@ -698,15 +855,27 @@ export function TasksWorkspace({
               </div>
               <button
                 type="button"
-                className={`tk-side-item${activeProjectId === null && navView === "projects" ? " is-active" : ""}`}
+                className={`tk-side-item${activeProjectId === null && navView === "projects" && projectScope === "my" ? " is-active" : ""}`}
                 onClick={() => {
                   setActiveProjectId(null);
+                  setProjectScope("my");
                   setNavView("projects");
                 }}
               >
-                <FolderKanban size={15} strokeWidth={1.75} />
+                <User size={14} strokeWidth={1.75} />
+                <span className="tk-side-item-label">My projects</span>
+              </button>
+              <button
+                type="button"
+                className={`tk-side-item${activeProjectId === null && navView === "projects" && projectScope === "all" ? " is-active" : ""}`}
+                onClick={() => {
+                  setActiveProjectId(null);
+                  setProjectScope("all");
+                  setNavView("projects");
+                }}
+              >
+                <FolderKanban size={14} strokeWidth={1.75} />
                 <span className="tk-side-item-label">All projects</span>
-                {projects.length > 0 && <span className="tk-side-item-n">{projects.length}</span>}
               </button>
               {projects.map((p) => {
                 const n = tasks.filter((t) => t.projectId === p.id && t.status !== "done").length;
@@ -740,7 +909,7 @@ export function TasksWorkspace({
                   setNavView("week");
                 }}
               >
-                <Clock size={15} strokeWidth={1.75} />
+                <Clock size={14} strokeWidth={1.75} />
                 <span className="tk-side-item-label">My week</span>
               </button>
               <button
@@ -751,7 +920,7 @@ export function TasksWorkspace({
                   setNavView("team");
                 }}
               >
-                <Users size={15} strokeWidth={1.75} />
+                <Users size={14} strokeWidth={1.75} />
                 <span className="tk-side-item-label">Team</span>
               </button>
             </div>
@@ -761,14 +930,16 @@ export function TasksWorkspace({
 
       {/* Main Content */}
       <div className="tk-main">
+        {/* Macro-exact seamless top header + borderless icon toolbar */}
         <header className="tk-topbar">
           <div className="tk-topbar-left">
             {panelCollapsed && (
               <button
                 type="button"
-                className="tk-tool"
+                className="tk-icon-btn"
                 onClick={() => setPanelCollapsed(false)}
                 aria-label="Show tasks panel"
+                title="Show panel"
               >
                 <PanelLeftOpen size={14} />
               </button>
@@ -784,84 +955,177 @@ export function TasksWorkspace({
           <div className="tk-topbar-right">
             {navView !== "projects" && (
               <>
-                <div className="tk-seg" role="tablist" aria-label="Layout">
+                <button
+                  type="button"
+                  className={`tk-icon-btn${viewMode === "list" ? " is-active" : ""}`}
+                  onClick={() => switchViewMode("list")}
+                  title="List view"
+                  aria-label="List view"
+                >
+                  <List size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={`tk-icon-btn${viewMode === "board" ? " is-active" : ""}`}
+                  onClick={() => switchViewMode("board")}
+                  title="Board view"
+                  aria-label="Board view"
+                >
+                  <LayoutGrid size={14} />
+                </button>
+
+                <span className="tk-topbar-sep" aria-hidden />
+
+                <button
+                  type="button"
+                  className={`tk-icon-btn${filterOpen || activeFilterCount > 0 ? " is-active" : ""}`}
+                  onClick={() => setFilterOpen((o) => !o)}
+                  title="Filter"
+                  aria-label="Filter tasks"
+                >
+                  <Filter size={13.5} />
+                  {activeFilterCount > 0 && <span className="tk-filter-pill">{activeFilterCount}</span>}
+                </button>
+
+                <div className="tk-pop-wrap" data-tk-pop>
                   <button
                     type="button"
-                    role="tab"
-                    aria-selected={viewMode === "list"}
-                    className={viewMode === "list" ? "is-active" : undefined}
-                    onClick={() => switchViewMode("list")}
-                    title="List"
+                    className={`tk-icon-btn${popover?.kind === "sort" ? " is-active" : ""}`}
+                    onClick={() =>
+                      setPopover((cur) => (cur?.kind === "sort" ? null : { kind: "sort" }))
+                    }
+                    title="Sort"
+                    aria-label="Sort tasks"
                   >
-                    <List size={14} />
+                    <ArrowUpDown size={13.5} />
                   </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={viewMode === "board"}
-                    className={viewMode === "board" ? "is-active" : undefined}
-                    onClick={() => switchViewMode("board")}
-                    title="Board"
-                  >
-                    <LayoutGrid size={14} />
-                  </button>
+                  {popover?.kind === "sort" && (
+                    <div className="tk-popover tk-popover--right">
+                      <div className="tk-pop-label">Sort by</div>
+                      {(
+                        [
+                          ["priority", "Priority"],
+                          ["dueDate", "Due date"],
+                          ["updatedAt", "Updated"],
+                          ["title", "Title"],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          className={`tk-pop-item${sortKey === key ? " is-selected" : ""}`}
+                          onClick={() => {
+                            toggleHeaderSort(key);
+                            setPopover(null);
+                          }}
+                        >
+                          <span style={{ flex: 1 }}>{label}</span>
+                          {sortKey === key &&
+                            (sortDir === "asc" ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
-                <button
-                  type="button"
-                  className={`tk-tool${filterOpen || activeFilterCount > 0 ? " is-active" : ""}`}
-                  onClick={() => setFilterOpen((o) => !o)}
-                  title="Filter tasks"
-                >
-                  <Filter size={13} />
-                  {activeFilterCount > 0 && <span className="tk-tool-badge">{activeFilterCount}</span>}
-                </button>
-
-                <label className="tk-tool" style={{ padding: "0 6px" }} title="Group by">
-                  <Layers size={13} />
-                  <select
-                    value={effectiveGroupBy}
-                    onChange={(e) => setGroupBy(e.target.value as TaskGroupBy)}
-                    aria-label="Group tasks by"
-                    style={{
-                      border: 0,
-                      background: "transparent",
-                      color: "inherit",
-                      font: "inherit",
-                      outline: "none",
-                      cursor: "pointer",
-                    }}
+                <div className="tk-pop-wrap" data-tk-pop>
+                  <button
+                    type="button"
+                    className={`tk-icon-btn${popover?.kind === "group" ? " is-active" : ""}`}
+                    onClick={() =>
+                      setPopover((cur) => (cur?.kind === "group" ? null : { kind: "group" }))
+                    }
+                    title={`Group by: ${effectiveGroupBy}`}
+                    aria-label="Group tasks"
                   >
-                    <option value="priority">Priority</option>
-                    <option value="status">Status</option>
-                    <option value="project">Project</option>
-                    <option value="assignee">Assignee</option>
-                  </select>
-                </label>
-
-                <button
-                  type="button"
-                  className="tk-tool"
-                  onClick={() => toggleHeaderSort(sortKey === "priority" ? "dueDate" : sortKey === "dueDate" ? "updatedAt" : "priority")}
-                  title={`Sorted by ${sortKey}`}
-                >
-                  <ArrowUpDown size={13} />
-                </button>
+                    <Layers size={13.5} />
+                  </button>
+                  {popover?.kind === "group" && (
+                    <div className="tk-popover tk-popover--right">
+                      <div className="tk-pop-label">Group by</div>
+                      {(
+                        [
+                          ["priority", "Priority"],
+                          ["status", "Status"],
+                          ["project", "Project"],
+                          ["assignee", "Assignee"],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          className={`tk-pop-item${effectiveGroupBy === key ? " is-selected" : ""}`}
+                          onClick={() => {
+                            setGroupBy(key);
+                            setPopover(null);
+                          }}
+                        >
+                          <span style={{ flex: 1 }}>{label}</span>
+                          {effectiveGroupBy === key && <Check size={12} />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </>
             )}
 
-            <button
-              type="button"
-              className="tk-tool tk-tool--new"
-              onClick={() => (navView === "projects" ? setNewProjectOpen(true) : openNewTaskDialog())}
-            >
-              <Plus size={13} />
-              <span>{navView === "projects" ? "New project" : "New"}</span>
-            </button>
+            <div className="tk-pop-wrap" data-tk-pop>
+              {navView === "projects" ? (
+                <button
+                  type="button"
+                  className="tk-new-btn"
+                  onClick={() => setNewProjectOpen(true)}
+                >
+                  <Plus size={13} />
+                  <span>New project</span>
+                </button>
+              ) : (
+                <div className="tk-new-split">
+                  <button
+                    type="button"
+                    className="tk-new-split-main"
+                    onClick={() => openNewTaskDialog()}
+                  >
+                    <Plus size={13} />
+                    <span>New</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="tk-new-split-caret"
+                    onClick={() =>
+                      setPopover((cur) => (cur?.kind === "top-new" ? null : { kind: "top-new" }))
+                    }
+                    aria-label="More create options"
+                  >
+                    <ChevronDown size={12} />
+                  </button>
+                </div>
+              )}
+              {popover?.kind === "top-new" && (
+                <div className="tk-popover tk-popover--right">
+                  <button type="button" className="tk-pop-item" onClick={() => openNewTaskDialog()}>
+                    <CheckSquare size={13} />
+                    <span>New task</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="tk-pop-item"
+                    onClick={() => {
+                      setPopover(null);
+                      setNewProjectOpen(true);
+                    }}
+                  >
+                    <FolderKanban size={13} />
+                    <span>New project</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
-            {navView !== "projects" && (
-              searchOpen ? (
-                <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+            {navView !== "projects" &&
+              (searchOpen ? (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 4 }}>
                   <input
                     className="tk-search-input"
                     value={search}
@@ -871,7 +1135,7 @@ export function TasksWorkspace({
                   />
                   <button
                     type="button"
-                    className="tk-tool"
+                    className="tk-icon-btn"
                     onClick={() => {
                       setSearch("");
                       setSearchOpen(false);
@@ -884,15 +1148,14 @@ export function TasksWorkspace({
               ) : (
                 <button
                   type="button"
-                  className="tk-tool"
+                  className="tk-icon-btn"
                   onClick={() => setSearchOpen(true)}
                   aria-label="Search tasks"
                   title="Search"
                 >
-                  <Search size={13} />
+                  <Search size={13.5} />
                 </button>
-              )
-            )}
+              ))}
           </div>
         </header>
 
@@ -967,7 +1230,7 @@ export function TasksWorkspace({
             {activeFilterCount > 0 && (
               <button
                 type="button"
-                className="tk-tool"
+                className="tk-icon-btn"
                 style={{ marginLeft: "auto" }}
                 onClick={() => {
                   setPriorityFilter("all");
@@ -985,12 +1248,12 @@ export function TasksWorkspace({
         {/* Main Workspace Canvas */}
         <div className="tk-scroll">
           {navView === "projects" && activeProjectId === null ? (
-            projects.length === 0 ? (
+            visibleProjects.length === 0 ? (
               <div className="tk-empty">
                 <div className="tk-empty-inner">
                   <IsometricTasksGraphic />
-                  <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600 }}>Create your first project</h2>
-                  <p style={{ margin: "7px 0 0", fontSize: 13.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+                  <h2 style={{ margin: 0, fontSize: 15, fontWeight: 550 }}>Create your first project</h2>
+                  <p style={{ margin: "7px 0 0", fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
                     Group tasks by campaign, launch, or area of the business.
                   </p>
                   <button type="button" className="tk-pill-cta" onClick={() => setNewProjectOpen(true)}>
@@ -999,7 +1262,7 @@ export function TasksWorkspace({
                 </div>
               </div>
             ) : (
-              <div className="dt-wrap">
+              <div className="dt-wrap" style={{ marginTop: 8 }}>
                 <table className="dt">
                   <thead>
                     <tr>
@@ -1011,7 +1274,7 @@ export function TasksWorkspace({
                     </tr>
                   </thead>
                   <tbody>
-                    {projects.map((p) => {
+                    {visibleProjects.map((p) => {
                       const openCount = tasks.filter((t) => t.projectId === p.id && t.status !== "done").length;
                       const doneCount = tasks.filter((t) => t.projectId === p.id && t.status === "done").length;
                       return (
@@ -1031,7 +1294,7 @@ export function TasksWorkspace({
                                 background: "transparent",
                                 padding: 0,
                                 color: "var(--text-primary)",
-                                font: "500 14px/1.2 var(--font-body), sans-serif",
+                                font: "500 13.5px/1.2 var(--font-body), sans-serif",
                                 cursor: "pointer",
                               }}
                             >
@@ -1060,7 +1323,7 @@ export function TasksWorkspace({
               </div>
             )
           ) : viewMode === "board" ? (
-            /* ── Board View (Macro 4-column Kanban) ── */
+            /* ── Board View (4-column Kanban) ── */
             <div className="tk-board">
               {groups.map((group) => (
                 <section
@@ -1073,10 +1336,7 @@ export function TasksWorkspace({
                   onDragLeave={() => {
                     if (dropColId === group.id) setDropColId(null);
                   }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    handleBoardDrop(group);
-                  }}
+                  onDrop={() => handleBoardDrop(group)}
                 >
                   <div className="tk-col-head">
                     <div className="tk-col-head-left">
@@ -1091,39 +1351,24 @@ export function TasksWorkspace({
                     <button
                       type="button"
                       className="tk-side-add-mini"
-                      onClick={() => {
-                        setQuickAddGroup(group.id);
-                        setQuickAddTitle("");
-                      }}
+                      onClick={() =>
+                        openNewTaskDialog({
+                          priority: group.priority,
+                          status: group.status,
+                        })
+                      }
                       aria-label={`Add task to ${group.label}`}
                     >
                       <Plus size={14} />
                     </button>
                   </div>
 
-                  {quickAddGroup === group.id && (
-                    <form onSubmit={(e) => submitQuickAdd(group, e)} className="tk-quick-add">
-                      <input
-                        value={quickAddTitle}
-                        onChange={(e) => setQuickAddTitle(e.target.value)}
-                        placeholder="Task title..."
-                        autoFocus
-                        onKeyDown={(e) => {
-                          if (e.key === "Escape") setQuickAddGroup(null);
-                        }}
-                      />
-                      <Button type="submit" size="sm" variant="outline" loading={savingQuick}>
-                        Add
-                      </Button>
-                    </form>
-                  )}
-
                   {group.tasks.length === 0 ? (
-                    <div className="tk-col-empty">No matching tasks</div>
+                    <div className="tk-col-empty">Drop tasks here</div>
                   ) : (
                     group.tasks.map((task) => {
-                      const overdue = isDueOverdue(task.dueDate, task.status, todayIso);
                       const proj = task.projectId ? projectById.get(task.projectId) : null;
+                      const overdue = isDueOverdue(task.dueDate, task.status, todayIso);
                       return (
                         <div
                           key={task.id}
@@ -1144,8 +1389,8 @@ export function TasksWorkspace({
                           </button>
 
                           {(task.tags.length > 0 || proj || task.dueDate) && (
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 5, alignItems: "center" }}>
-                              {task.tags.slice(0, 2).map((tag) => (
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                              {task.tags.map((tag) => (
                                 <span key={tag} className="tk-tag-pill">
                                   <span className="tk-tag-dot" style={{ background: tagColor(tag) }} />
                                   {tag}
@@ -1175,7 +1420,7 @@ export function TasksWorkspace({
                               onClick={() => toggleTaskDone(task)}
                               aria-label={task.status === "done" ? "Mark incomplete" : "Mark complete"}
                             >
-                              {task.status === "done" && <Check size={11} strokeWidth={3} />}
+                              {task.status === "done" && <Check size={10} strokeWidth={3} />}
                             </button>
                             {task.assigneeName && (
                               <span className="tk-avatar" title={task.assigneeName}>
@@ -1191,7 +1436,7 @@ export function TasksWorkspace({
               ))}
             </div>
           ) : (
-            /* ── List View (Macro grouped rows) ── */
+            /* ── List View (EXACT Macro grouped layout) ── */
             <>
               <div className="tk-list-head">
                 <button
@@ -1200,7 +1445,11 @@ export function TasksWorkspace({
                   onClick={() => toggleHeaderSort("title")}
                 >
                   <span>Task</span>
-                  {sortKey === "title" && (sortDir === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
+                  {sortKey === "title" ? (
+                    sortDir === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />
+                  ) : (
+                    <ArrowDown size={11} style={{ opacity: 0.45 }} />
+                  )}
                 </button>
                 <button
                   type="button"
@@ -1208,7 +1457,11 @@ export function TasksWorkspace({
                   onClick={() => toggleHeaderSort("dueDate")}
                 >
                   <span>Due date</span>
-                  {sortKey === "dueDate" && (sortDir === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
+                  {sortKey === "dueDate" ? (
+                    sortDir === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />
+                  ) : (
+                    <ArrowDown size={11} style={{ opacity: 0.45 }} />
+                  )}
                 </button>
                 <span>Project</span>
                 <span>Assignees</span>
@@ -1218,17 +1471,24 @@ export function TasksWorkspace({
                   onClick={() => toggleHeaderSort("updatedAt")}
                 >
                   <span>Updated</span>
-                  {sortKey === "updatedAt" && (sortDir === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
+                  {sortKey === "updatedAt" ? (
+                    sortDir === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />
+                  ) : (
+                    <ArrowDown size={11} style={{ opacity: 0.45 }} />
+                  )}
                 </button>
+                <span style={{ display: "inline-flex", justifyContent: "flex-end" }} aria-hidden>
+                  <UserPlus size={13} />
+                </span>
               </div>
 
               {groups.length === 0 ? (
                 <div className="tk-empty">
                   <div className="tk-empty-inner">
                     <IsometricTasksGraphic />
-                    <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600 }}>No tasks here yet</h2>
-                    <p style={{ margin: "7px 0 0", fontSize: 13.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
-                      Capture follow-ups, team jobs, and launch tasks in one clean workspace.
+                    <h2 style={{ margin: 0, fontSize: 15, fontWeight: 550 }}>No matching tasks</h2>
+                    <p style={{ margin: "7px 0 0", fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+                      Try clearing a filter or add a new task.
                     </p>
                     <button type="button" className="tk-pill-cta" onClick={() => openNewTaskDialog()}>
                       <Plus size={14} /> New task
@@ -1260,15 +1520,18 @@ export function TasksWorkspace({
                         <button
                           type="button"
                           className="tk-side-add-mini"
-                          onClick={() => {
-                            setCollapsedGroups((cur) => ({ ...cur, [group.id]: false }));
-                            setQuickAddGroup(group.id);
-                            setQuickAddTitle("");
-                          }}
+                          onClick={() =>
+                            openNewTaskDialog({
+                              priority: group.priority,
+                              status: group.status,
+                              projectId: group.projectId,
+                              assigneeUserId: group.assigneeUserId,
+                            })
+                          }
                           aria-label={`Add task to ${group.label}`}
                           title={`Add task to ${group.label}`}
                         >
-                          <Plus size={14} />
+                          <Plus size={13.5} />
                         </button>
                       </div>
 
@@ -1277,17 +1540,51 @@ export function TasksWorkspace({
                           {group.tasks.map((task) => {
                             const overdue = isDueOverdue(task.dueDate, task.status, todayIso);
                             const doneSub = task.subtasks.filter((s) => s.done).length;
+                            const proj = task.projectId ? projectById.get(task.projectId) : null;
+                            const dueOpen = popover?.kind === "due" && popover.taskId === task.id;
+                            const projOpen = popover?.kind === "project" && popover.taskId === task.id;
+                            const assigneeOpen = popover?.kind === "assignee" && popover.taskId === task.id;
+                            const prioOpen = popover?.kind === "priority" && popover.taskId === task.id;
+
                             return (
                               <div key={task.id} className="tk-row">
+                                {/* Col 1: Priority + Status + Title + flush-right Tags */}
                                 <div className="tk-row-main">
-                                  <button
-                                    type="button"
-                                    className="tk-prio-btn"
-                                    onClick={() => cyclePriority(task)}
-                                    title={`Priority: ${PRIORITY_META[task.priority].label} (click to cycle)`}
-                                  >
-                                    <PriorityGlyph priority={task.priority} size={14} />
-                                  </button>
+                                  <div className="tk-pop-wrap" data-tk-pop>
+                                    <button
+                                      type="button"
+                                      className="tk-prio-btn"
+                                      onClick={() =>
+                                        setPopover((cur) =>
+                                          cur?.kind === "priority" && cur.taskId === task.id
+                                            ? null
+                                            : { kind: "priority", taskId: task.id },
+                                        )
+                                      }
+                                      title={`Priority: ${PRIORITY_META[task.priority].label}`}
+                                    >
+                                      <PriorityGlyph priority={task.priority} size={14} />
+                                    </button>
+                                    {prioOpen && (
+                                      <div className="tk-popover">
+                                        {TASK_PRIORITIES.map((p) => (
+                                          <button
+                                            key={p}
+                                            type="button"
+                                            className={`tk-pop-item${task.priority === p ? " is-selected" : ""}`}
+                                            onClick={() => {
+                                              patchTask(task.id, { priority: p });
+                                              setPopover(null);
+                                            }}
+                                          >
+                                            <PriorityGlyph priority={p} size={13} />
+                                            <span style={{ flex: 1 }}>{PRIORITY_META[p].label}</span>
+                                            {task.priority === p && <Check size={12} />}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
 
                                   <button
                                     type="button"
@@ -1295,7 +1592,7 @@ export function TasksWorkspace({
                                     onClick={() => toggleTaskDone(task)}
                                     aria-label={task.status === "done" ? "Mark incomplete" : "Mark complete"}
                                   >
-                                    {task.status === "done" && <Check size={11} strokeWidth={3} />}
+                                    {task.status === "done" && <Check size={10} strokeWidth={3} />}
                                   </button>
 
                                   <button
@@ -1324,72 +1621,223 @@ export function TasksWorkspace({
                                   )}
                                 </div>
 
-                                {/* Inline Due Date */}
-                                <div className="tk-cell-control">
-                                  <Calendar size={12} style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
-                                  <input
-                                    type="date"
-                                    className={`tk-inline-date${overdue ? " is-overdue" : ""}`}
-                                    value={task.dueDate ?? ""}
-                                    onChange={(e) => patchTask(task.id, { dueDate: e.target.value || null })}
-                                    aria-label={`Due date for ${task.title}`}
-                                  />
-                                </div>
-
-                                {/* Inline Project */}
-                                <div className="tk-cell-control">
-                                  {task.projectId && projectById.get(task.projectId) && (
-                                    <span
-                                      className="tk-proj-dot"
-                                      style={{ background: projectById.get(task.projectId)!.color }}
-                                    />
-                                  )}
-                                  <select
-                                    className={`tk-inline-select${task.projectId == null ? " is-empty" : ""}`}
-                                    value={task.projectId == null ? "" : String(task.projectId)}
-                                    onChange={(e) =>
-                                      patchTask(task.id, {
-                                        projectId: e.target.value ? Number(e.target.value) : null,
-                                      })
+                                {/* Col 2: Clean Macro Due Date trigger + popover */}
+                                <div className="tk-pop-wrap" data-tk-pop>
+                                  <button
+                                    type="button"
+                                    className={`tk-cell-btn${!task.dueDate ? " is-empty" : ""}${overdue ? " is-overdue" : ""}`}
+                                    onClick={() =>
+                                      setPopover((cur) =>
+                                        dueOpen ? null : { kind: "due", taskId: task.id },
+                                      )
                                     }
-                                    aria-label={`Project for ${task.title}`}
                                   >
-                                    <option value="">Project</option>
-                                    {projects.map((p) => (
-                                      <option key={p.id} value={p.id}>
-                                        {p.name}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </div>
-
-                                {/* Inline Assignee */}
-                                <div className="tk-cell-control">
-                                  {task.assigneeName && (
-                                    <span className="tk-avatar">{taskInitials(task.assigneeName)}</span>
+                                    <Calendar size={12} style={{ flexShrink: 0 }} />
+                                    <span className="tk-cell-btn-text">
+                                      {task.dueDate ? formatShortDueDate(task.dueDate) : "Due Date"}
+                                    </span>
+                                    <ChevronDown size={11} className="tk-cell-chev" />
+                                  </button>
+                                  {dueOpen && (
+                                    <div className="tk-popover tk-popover--wide">
+                                      <button
+                                        type="button"
+                                        className="tk-pop-item"
+                                        onClick={() => {
+                                          patchTask(task.id, { dueDate: todayIso });
+                                          setPopover(null);
+                                        }}
+                                      >
+                                        <Calendar size={12} />
+                                        <span style={{ flex: 1 }}>Today</span>
+                                        <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                                          {formatShortDueDate(todayIso)}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="tk-pop-item"
+                                        onClick={() => {
+                                          patchTask(task.id, { dueDate: tomorrowIso });
+                                          setPopover(null);
+                                        }}
+                                      >
+                                        <Calendar size={12} />
+                                        <span style={{ flex: 1 }}>Tomorrow</span>
+                                        <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                                          {formatShortDueDate(tomorrowIso)}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="tk-pop-item"
+                                        onClick={() => {
+                                          patchTask(task.id, { dueDate: nextWeekIso });
+                                          setPopover(null);
+                                        }}
+                                      >
+                                        <Calendar size={12} />
+                                        <span style={{ flex: 1 }}>Next week</span>
+                                        <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                                          {formatShortDueDate(nextWeekIso)}
+                                        </span>
+                                      </button>
+                                      <div className="tk-pop-sep" />
+                                      <div className="tk-pop-date-row">
+                                        <input
+                                          type="date"
+                                          className="tk-pop-date-input"
+                                          value={task.dueDate ?? ""}
+                                          onChange={(e) => {
+                                            patchTask(task.id, { dueDate: e.target.value || null });
+                                            setPopover(null);
+                                          }}
+                                        />
+                                      </div>
+                                      {task.dueDate && (
+                                        <>
+                                          <div className="tk-pop-sep" />
+                                          <button
+                                            type="button"
+                                            className="tk-pop-item"
+                                            onClick={() => {
+                                              patchTask(task.id, { dueDate: null });
+                                              setPopover(null);
+                                            }}
+                                          >
+                                            <X size={12} />
+                                            <span>Clear due date</span>
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
                                   )}
-                                  <select
-                                    className={`tk-inline-select${task.assigneeUserId == null ? " is-empty" : ""}`}
-                                    value={task.assigneeUserId == null ? "" : String(task.assigneeUserId)}
-                                    onChange={(e) =>
-                                      patchTask(task.id, {
-                                        assigneeUserId: e.target.value ? Number(e.target.value) : null,
-                                      })
-                                    }
-                                    aria-label={`Assignee for ${task.title}`}
-                                  >
-                                    <option value="">Unassigned</option>
-                                    {members.map((m) => (
-                                      <option key={m.id} value={m.id}>
-                                        {shortFirstName(m.name)}
-                                      </option>
-                                    ))}
-                                  </select>
                                 </div>
 
-                                {/* Updated + Creator avatar */}
-                                <div className="tk-updated-cell">
-                                  <span>{formatCompactUpdated(task.updatedAt)}</span>
+                                {/* Col 3: Clean Macro Project trigger + popover */}
+                                <div className="tk-pop-wrap" data-tk-pop>
+                                  <button
+                                    type="button"
+                                    className={`tk-cell-btn${!proj ? " is-empty" : ""}`}
+                                    onClick={() =>
+                                      setPopover((cur) =>
+                                        projOpen ? null : { kind: "project", taskId: task.id },
+                                      )
+                                    }
+                                  >
+                                    {proj ? (
+                                      <span className="tk-proj-dot" style={{ background: proj.color }} />
+                                    ) : (
+                                      <Settings2 size={12} style={{ flexShrink: 0 }} />
+                                    )}
+                                    <span className="tk-cell-btn-text">{proj ? proj.name : "Project"}</span>
+                                    <ChevronDown size={11} className="tk-cell-chev" />
+                                  </button>
+                                  {projOpen && (
+                                    <div className="tk-popover tk-popover--wide">
+                                      <button
+                                        type="button"
+                                        className={`tk-pop-item${task.projectId == null ? " is-selected" : ""}`}
+                                        onClick={() => {
+                                          patchTask(task.id, { projectId: null });
+                                          setPopover(null);
+                                        }}
+                                      >
+                                        <span style={{ flex: 1 }}>No project</span>
+                                        {task.projectId == null && <Check size={12} />}
+                                      </button>
+                                      {projects.length > 0 && <div className="tk-pop-sep" />}
+                                      {projects.map((p) => (
+                                        <button
+                                          key={p.id}
+                                          type="button"
+                                          className={`tk-pop-item${task.projectId === p.id ? " is-selected" : ""}`}
+                                          onClick={() => {
+                                            patchTask(task.id, { projectId: p.id });
+                                            setPopover(null);
+                                          }}
+                                        >
+                                          <span className="tk-proj-dot" style={{ background: p.color }} />
+                                          <span style={{ flex: 1 }}>{p.name}</span>
+                                          {task.projectId === p.id && <Check size={12} />}
+                                        </button>
+                                      ))}
+                                      <div className="tk-pop-sep" />
+                                      <button
+                                        type="button"
+                                        className="tk-pop-item"
+                                        onClick={() => {
+                                          setPopover(null);
+                                          setNewProjectOpen(true);
+                                        }}
+                                      >
+                                        <Plus size={12} />
+                                        <span>New project</span>
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Col 4: Clean Macro Assignee trigger + popover */}
+                                <div className="tk-pop-wrap" data-tk-pop>
+                                  <button
+                                    type="button"
+                                    className={`tk-cell-btn${!task.assigneeName ? " is-empty" : ""}`}
+                                    onClick={() =>
+                                      setPopover((cur) =>
+                                        assigneeOpen ? null : { kind: "assignee", taskId: task.id },
+                                      )
+                                    }
+                                  >
+                                    {task.assigneeName ? (
+                                      <span className="tk-avatar">{taskInitials(task.assigneeName)}</span>
+                                    ) : (
+                                      <User size={12} style={{ flexShrink: 0 }} />
+                                    )}
+                                    <span className="tk-cell-btn-text">
+                                      {task.assigneeName ? shortFirstName(task.assigneeName) : "Unassigned"}
+                                    </span>
+                                    <ChevronDown size={11} className="tk-cell-chev" />
+                                  </button>
+                                  {assigneeOpen && (
+                                    <div className="tk-popover tk-popover--right tk-popover--wide">
+                                      <button
+                                        type="button"
+                                        className={`tk-pop-item${task.assigneeUserId == null ? " is-selected" : ""}`}
+                                        onClick={() => {
+                                          patchTask(task.id, { assigneeUserId: null });
+                                          setPopover(null);
+                                        }}
+                                      >
+                                        <User size={12} />
+                                        <span style={{ flex: 1 }}>Unassigned</span>
+                                        {task.assigneeUserId == null && <Check size={12} />}
+                                      </button>
+                                      <div className="tk-pop-sep" />
+                                      {members.map((m) => (
+                                        <button
+                                          key={m.id}
+                                          type="button"
+                                          className={`tk-pop-item${task.assigneeUserId === m.id ? " is-selected" : ""}`}
+                                          onClick={() => {
+                                            patchTask(task.id, { assigneeUserId: m.id });
+                                            setPopover(null);
+                                          }}
+                                        >
+                                          <span className="tk-avatar">{taskInitials(m.name)}</span>
+                                          <span style={{ flex: 1 }}>{shortFirstName(m.name)}</span>
+                                          {task.assigneeUserId === m.id && <Check size={12} />}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Col 5: Updated date */}
+                                <span className="tk-updated-text">{formatCompactUpdated(task.updatedAt)}</span>
+
+                                {/* Col 6: Far-right avatar */}
+                                <div className="tk-avatar-cell">
                                   <span className="tk-avatar" title={task.createdByName}>
                                     {taskInitials(task.createdByName)}
                                   </span>
@@ -1398,8 +1846,10 @@ export function TasksWorkspace({
                             );
                           })}
 
-                          {quickAddGroup === group.id && (
+                          {quickAddGroup === group.id ? (
                             <form onSubmit={(e) => submitQuickAdd(group, e)} className="tk-quick-add">
+                              {group.priority && <PriorityGlyph priority={group.priority} size={14} />}
+                              <span className="tk-check-btn" aria-hidden />
                               <input
                                 value={quickAddTitle}
                                 onChange={(e) => setQuickAddTitle(e.target.value)}
@@ -1413,10 +1863,10 @@ export function TasksWorkspace({
                                 Cancel
                               </Button>
                               <Button type="submit" size="sm" variant="outline" loading={savingQuick}>
-                                Add task
+                                Add
                               </Button>
                             </form>
-                          )}
+                          ) : null}
                         </div>
                       )}
                     </section>
@@ -1444,7 +1894,7 @@ export function TasksWorkspace({
                   className={`tk-check-btn${openTask.status === "done" ? " is-done" : openTask.status === "in_progress" ? " is-progress" : ""}`}
                   onClick={() => toggleTaskDone(openTask)}
                 >
-                  {openTask.status === "done" && <Check size={11} strokeWidth={3} />}
+                  {openTask.status === "done" && <Check size={10} strokeWidth={3} />}
                 </button>
                 <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
                   {STATUS_META[openTask.status].label}
@@ -1551,7 +2001,6 @@ export function TasksWorkspace({
                 </div>
               </div>
 
-              {/* Tags */}
               <div>
                 <Label>Tags</Label>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
@@ -1594,7 +2043,6 @@ export function TasksWorkspace({
                 </form>
               </div>
 
-              {/* Notes / Description */}
               <div>
                 <Label>Notes</Label>
                 <Textarea
@@ -1610,7 +2058,6 @@ export function TasksWorkspace({
                 />
               </div>
 
-              {/* Subtasks */}
               <div>
                 <Label>Subtasks</Label>
                 <div style={{ display: "grid", gap: 6, marginBottom: 8 }}>
@@ -1627,7 +2074,7 @@ export function TasksWorkspace({
                           })
                         }
                       >
-                        {st.done && <Check size={11} strokeWidth={3} />}
+                        {st.done && <Check size={10} strokeWidth={3} />}
                       </button>
                       <span
                         style={{
@@ -1684,114 +2131,518 @@ export function TasksWorkspace({
         </div>
       )}
 
-      {/* ── New Task Dialog ── */}
-      <Dialog open={newTaskOpen} onOpenChange={setNewTaskOpen}>
-        <DialogContent title="New task" width={520}>
-          <form onSubmit={submitNewTask} style={{ display: "grid", gap: 14 }}>
-            <div>
-              <Label htmlFor="nt-title">Task</Label>
-              <Input
-                id="nt-title"
+      {/* ── Macro-Exact New Task Composer Modal ── */}
+      {newTaskOpen && (
+        <div
+          className="tk-modal-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              setPopover(null);
+              setNewTaskOpen(false);
+            }
+          }}
+        >
+          <form
+            className={`tk-composer${composerExpanded ? " is-expanded" : ""}`}
+            onSubmit={submitNewTask}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                e.preventDefault();
+                void submitNewTask();
+              }
+              if (e.key === "Escape" && !popover) {
+                setNewTaskOpen(false);
+              }
+            }}
+          >
+            {/* Top utility row: template picker, Clear Draft, expand, close */}
+            <div className="tk-composer-top">
+              <div className="tk-pop-wrap" data-tk-pop>
+                <button
+                  type="button"
+                  className={`tk-composer-chip${popover?.kind === "c-template" ? " is-open" : ""}`}
+                  onClick={() =>
+                    setPopover((cur) => (cur?.kind === "c-template" ? null : { kind: "c-template" }))
+                  }
+                >
+                  <FileText size={12} />
+                  <span>{TASK_TEMPLATES.find((t) => t.id === newTemplateId)?.label ?? "No template"}</span>
+                  <ChevronDown size={11} className="tk-cell-chev" />
+                </button>
+                {popover?.kind === "c-template" && (
+                  <div className="tk-popover tk-popover--wide">
+                    {TASK_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        className={`tk-pop-item${newTemplateId === tpl.id ? " is-selected" : ""}`}
+                        onClick={() => {
+                          setNewTemplateId(tpl.id);
+                          if (tpl.title && !newTitle.trim()) setNewTitle(tpl.title);
+                          setNewDesc(tpl.desc);
+                          if (tpl.tags.length > 0) setNewTagsList([...tpl.tags]);
+                          setPopover(null);
+                          composerTitleRef.current?.focus();
+                        }}
+                      >
+                        <FileText size={12} />
+                        <span style={{ flex: 1 }}>{tpl.label}</span>
+                        {newTemplateId === tpl.id && <Check size={12} />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="tk-composer-top-right">
+                <button
+                  type="button"
+                  className="tk-composer-chip"
+                  onClick={clearComposerDraft}
+                >
+                  Clear Draft
+                </button>
+                <button
+                  type="button"
+                  className="tk-icon-btn"
+                  onClick={() => setComposerExpanded((x) => !x)}
+                  aria-label={composerExpanded ? "Collapse composer" : "Expand composer"}
+                  title={composerExpanded ? "Collapse" : "Expand"}
+                >
+                  {composerExpanded ? <Minimize2 size={13.5} /> : <Maximize2 size={13.5} />}
+                </button>
+                <button
+                  type="button"
+                  className="tk-icon-btn"
+                  onClick={() => {
+                    setPopover(null);
+                    setNewTaskOpen(false);
+                  }}
+                  aria-label="Close"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+
+            {/* Borderless title & description canvas */}
+            <div className="tk-composer-body">
+              <input
+                ref={composerTitleRef}
+                className="tk-composer-title"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="What needs to get done?"
+                placeholder="New task"
                 autoFocus
-                style={{ minHeight: 38, padding: "8px 12px", fontSize: 14 }}
               />
-            </div>
-
-            <div>
-              <Label htmlFor="nt-desc">Notes (optional)</Label>
-              <Textarea
-                id="nt-desc"
+              <textarea
+                className="tk-composer-desc"
                 value={newDesc}
                 onChange={(e) => setNewDesc(e.target.value)}
-                placeholder="Add details or links..."
-                style={{ minHeight: 82, padding: "8px 12px", fontSize: 13.5 }}
+                placeholder="Add description..."
               />
             </div>
 
-            <div className="tk-drawer-grid">
-              <div>
-                <Label>Priority</Label>
-                <select
-                  style={SELECT_FIELD_STYLE}
-                  value={newPriority}
-                  onChange={(e) => setNewPriority(e.target.value as TaskPriority)}
+            {/* Macro inline property pill strip */}
+            <div className="tk-composer-props">
+              {/* Status pill */}
+              <div className="tk-pop-wrap" data-tk-pop>
+                <button
+                  type="button"
+                  className={`tk-composer-chip is-set${popover?.kind === "c-status" ? " is-open" : ""}`}
+                  onClick={() =>
+                    setPopover((cur) => (cur?.kind === "c-status" ? null : { kind: "c-status" }))
+                  }
                 >
-                  {TASK_PRIORITIES.map((p) => (
-                    <option key={p} value={p}>
-                      {PRIORITY_META[p].label}
-                    </option>
-                  ))}
-                </select>
+                  <span
+                    className={`tk-check-btn${newStatus === "done" ? " is-done" : newStatus === "in_progress" ? " is-progress" : ""}`}
+                    style={{ width: 13, height: 13, pointerEvents: "none" }}
+                    aria-hidden
+                  >
+                    {newStatus === "done" && <Check size={8} strokeWidth={3} />}
+                  </span>
+                  <span>
+                    {newStatus === "todo"
+                      ? "Not Started"
+                      : newStatus === "in_progress"
+                        ? "In Progress"
+                        : "Done"}
+                  </span>
+                  <ChevronDown size={11} className="tk-cell-chev" />
+                </button>
+                {popover?.kind === "c-status" && (
+                  <div className="tk-popover">
+                    {(
+                      [
+                        ["todo", "Not Started"],
+                        ["in_progress", "In Progress"],
+                        ["done", "Done"],
+                      ] as const
+                    ).map(([st, label]) => (
+                      <button
+                        key={st}
+                        type="button"
+                        className={`tk-pop-item${newStatus === st ? " is-selected" : ""}`}
+                        onClick={() => {
+                          setNewStatus(st);
+                          setPopover(null);
+                        }}
+                      >
+                        <span style={{ flex: 1 }}>{label}</span>
+                        {newStatus === st && <Check size={12} />}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div>
-                <Label>Due date</Label>
-                <input
-                  type="date"
-                  style={SELECT_FIELD_STYLE}
-                  value={newDue}
-                  onChange={(e) => setNewDue(e.target.value)}
-                />
+              {/* Priority pill */}
+              <div className="tk-pop-wrap" data-tk-pop>
+                <button
+                  type="button"
+                  className={`tk-composer-chip is-set${popover?.kind === "c-priority" ? " is-open" : ""}`}
+                  onClick={() =>
+                    setPopover((cur) => (cur?.kind === "c-priority" ? null : { kind: "c-priority" }))
+                  }
+                >
+                  <PriorityGlyph priority={newPriority} size={13} />
+                  <span>{PRIORITY_META[newPriority].label}</span>
+                  <ChevronDown size={11} className="tk-cell-chev" />
+                </button>
+                {popover?.kind === "c-priority" && (
+                  <div className="tk-popover">
+                    {(["high", "medium", "low", "urgent", "none"] as const).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        className={`tk-pop-item${newPriority === p ? " is-selected" : ""}`}
+                        onClick={() => {
+                          setNewPriority(p);
+                          setPopover(null);
+                        }}
+                      >
+                        <PriorityGlyph priority={p} size={13} />
+                        <span style={{ flex: 1 }}>{PRIORITY_META[p].label}</span>
+                        {newPriority === p && <Check size={12} />}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div>
-                <Label>Project</Label>
-                <select
-                  style={SELECT_FIELD_STYLE}
-                  value={newProjectId == null ? "" : String(newProjectId)}
-                  onChange={(e) => setNewProjectId(e.target.value ? Number(e.target.value) : null)}
-                >
-                  <option value="">No project</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+              {/* Assignee pill */}
+              <div className="tk-pop-wrap" data-tk-pop>
+                {(() => {
+                  const selMember = newAssigneeId != null ? members.find((m) => m.id === newAssigneeId) : null;
+                  return (
+                    <button
+                      type="button"
+                      className={`tk-composer-chip${selMember ? " is-set" : ""}${popover?.kind === "c-assignee" ? " is-open" : ""}`}
+                      onClick={() =>
+                        setPopover((cur) => (cur?.kind === "c-assignee" ? null : { kind: "c-assignee" }))
+                      }
+                    >
+                      {selMember ? (
+                        <span className="tk-avatar" style={{ width: 17, height: 17, fontSize: 8.5 }}>
+                          {taskInitials(selMember.name)}
+                        </span>
+                      ) : (
+                        <User size={12} />
+                      )}
+                      <span>{selMember ? shortFirstName(selMember.name) : "Assignee"}</span>
+                      <ChevronDown size={11} className="tk-cell-chev" />
+                    </button>
+                  );
+                })()}
+                {popover?.kind === "c-assignee" && (
+                  <div className="tk-popover tk-popover--wide">
+                    <button
+                      type="button"
+                      className={`tk-pop-item${newAssigneeId == null ? " is-selected" : ""}`}
+                      onClick={() => {
+                        setNewAssigneeId(null);
+                        setPopover(null);
+                      }}
+                    >
+                      <User size={12} />
+                      <span style={{ flex: 1 }}>Unassigned</span>
+                      {newAssigneeId == null && <Check size={12} />}
+                    </button>
+                    <div className="tk-pop-sep" />
+                    {members.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`tk-pop-item${newAssigneeId === m.id ? " is-selected" : ""}`}
+                        onClick={() => {
+                          setNewAssigneeId(m.id);
+                          setPopover(null);
+                        }}
+                      >
+                        <span className="tk-avatar">{taskInitials(m.name)}</span>
+                        <span style={{ flex: 1 }}>{shortFirstName(m.name)}</span>
+                        {newAssigneeId === m.id && <Check size={12} />}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div>
-                <Label>Assignee</Label>
-                <select
-                  style={SELECT_FIELD_STYLE}
-                  value={newAssigneeId == null ? "" : String(newAssigneeId)}
-                  onChange={(e) => setNewAssigneeId(e.target.value ? Number(e.target.value) : null)}
+              {/* Due date pill */}
+              <div className="tk-pop-wrap" data-tk-pop>
+                <button
+                  type="button"
+                  className={`tk-composer-chip${newDue ? " is-set" : ""}${popover?.kind === "c-due" ? " is-open" : ""}`}
+                  onClick={() =>
+                    setPopover((cur) => (cur?.kind === "c-due" ? null : { kind: "c-due" }))
+                  }
                 >
-                  <option value="">Unassigned</option>
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
+                  <Calendar size={12} />
+                  <span>{newDue ? formatShortDueDate(newDue) : "Due"}</span>
+                  <ChevronDown size={11} className="tk-cell-chev" />
+                </button>
+                {popover?.kind === "c-due" && (
+                  <div className="tk-popover tk-popover--wide">
+                    <button
+                      type="button"
+                      className="tk-pop-item"
+                      onClick={() => {
+                        setNewDue(todayIso);
+                        setPopover(null);
+                      }}
+                    >
+                      <Calendar size={12} />
+                      <span style={{ flex: 1 }}>Today</span>
+                      <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                        {formatShortDueDate(todayIso)}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="tk-pop-item"
+                      onClick={() => {
+                        setNewDue(tomorrowIso);
+                        setPopover(null);
+                      }}
+                    >
+                      <Calendar size={12} />
+                      <span style={{ flex: 1 }}>Tomorrow</span>
+                      <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                        {formatShortDueDate(tomorrowIso)}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="tk-pop-item"
+                      onClick={() => {
+                        setNewDue(nextWeekIso);
+                        setPopover(null);
+                      }}
+                    >
+                      <Calendar size={12} />
+                      <span style={{ flex: 1 }}>Next week</span>
+                      <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                        {formatShortDueDate(nextWeekIso)}
+                      </span>
+                    </button>
+                    <div className="tk-pop-sep" />
+                    <div className="tk-pop-date-row">
+                      <input
+                        type="date"
+                        className="tk-pop-date-input"
+                        value={newDue}
+                        onChange={(e) => {
+                          setNewDue(e.target.value);
+                          setPopover(null);
+                        }}
+                      />
+                    </div>
+                    {newDue && (
+                      <>
+                        <div className="tk-pop-sep" />
+                        <button
+                          type="button"
+                          className="tk-pop-item"
+                          onClick={() => {
+                            setNewDue("");
+                            setPopover(null);
+                          }}
+                        >
+                          <X size={12} />
+                          <span>Clear due date</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Project pill */}
+              <div className="tk-pop-wrap" data-tk-pop>
+                {(() => {
+                  const selProj = newProjectId != null ? projectById.get(newProjectId) : null;
+                  return (
+                    <button
+                      type="button"
+                      className={`tk-composer-chip${selProj ? " is-set" : ""}${popover?.kind === "c-project" ? " is-open" : ""}`}
+                      onClick={() =>
+                        setPopover((cur) => (cur?.kind === "c-project" ? null : { kind: "c-project" }))
+                      }
+                    >
+                      {selProj ? (
+                        <span className="tk-proj-dot" style={{ background: selProj.color }} />
+                      ) : (
+                        <Settings2 size={12} />
+                      )}
+                      <span>{selProj ? selProj.name : "Project"}</span>
+                      <ChevronDown size={11} className="tk-cell-chev" />
+                    </button>
+                  );
+                })()}
+                {popover?.kind === "c-project" && (
+                  <div className="tk-popover tk-popover--wide">
+                    <button
+                      type="button"
+                      className={`tk-pop-item${newProjectId == null ? " is-selected" : ""}`}
+                      onClick={() => {
+                        setNewProjectId(null);
+                        setPopover(null);
+                      }}
+                    >
+                      <span style={{ flex: 1 }}>No project</span>
+                      {newProjectId == null && <Check size={12} />}
+                    </button>
+                    {projects.length > 0 && <div className="tk-pop-sep" />}
+                    {projects.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className={`tk-pop-item${newProjectId === p.id ? " is-selected" : ""}`}
+                        onClick={() => {
+                          setNewProjectId(p.id);
+                          setPopover(null);
+                        }}
+                      >
+                        <span className="tk-proj-dot" style={{ background: p.color }} />
+                        <span style={{ flex: 1 }}>{p.name}</span>
+                        {newProjectId === p.id && <Check size={12} />}
+                      </button>
+                    ))}
+                    <div className="tk-pop-sep" />
+                    <button
+                      type="button"
+                      className="tk-pop-item"
+                      onClick={() => {
+                        setPopover(null);
+                        setNewProjectOpen(true);
+                      }}
+                    >
+                      <Plus size={12} />
+                      <span>New project</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Tags pill */}
+              <div className="tk-pop-wrap" data-tk-pop>
+                <button
+                  type="button"
+                  className={`tk-composer-chip${newTagsList.length > 0 ? " is-set" : ""}${popover?.kind === "c-tags" ? " is-open" : ""}`}
+                  onClick={() =>
+                    setPopover((cur) => (cur?.kind === "c-tags" ? null : { kind: "c-tags" }))
+                  }
+                >
+                  {newTagsList.length > 0 ? (
+                    <>
+                      <span className="tk-tag-dot" style={{ background: tagColor(newTagsList[0]) }} />
+                      <span>
+                        {newTagsList[0]}
+                        {newTagsList.length > 1 ? ` +${newTagsList.length - 1}` : ""}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Tag size={12} />
+                      <span>Tags</span>
+                    </>
+                  )}
+                  <ChevronDown size={11} className="tk-cell-chev" />
+                </button>
+                {popover?.kind === "c-tags" && (
+                  <div className="tk-popover tk-popover--right tk-popover--wide">
+                    <div className="tk-pop-date-row">
+                      <input
+                        className="tk-pop-date-input"
+                        value={newTagInput}
+                        onChange={(e) => setNewTagInput(e.target.value)}
+                        placeholder="Add tag + Enter"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            const t = newTagInput.trim().toLowerCase();
+                            if (t) {
+                              setNewTagsList((cur) => Array.from(new Set([...cur, t])));
+                              setNewTagInput("");
+                            }
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="tk-pop-sep" />
+                    {QUICK_TAG_SUGGESTIONS.map((t) => {
+                      const active = newTagsList.includes(t);
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          className={`tk-pop-item${active ? " is-selected" : ""}`}
+                          onClick={() =>
+                            setNewTagsList((cur) =>
+                              cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t],
+                            )
+                          }
+                        >
+                          <span className="tk-tag-dot" style={{ background: tagColor(t) }} />
+                          <span style={{ flex: 1 }}>{t}</span>
+                          {active && <Check size={12} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
-            <div>
-              <Label htmlFor="nt-tags">Tags (optional, comma-separated)</Label>
-              <Input
-                id="nt-tags"
-                value={newTags}
-                onChange={(e) => setNewTags(e.target.value)}
-                placeholder="e.g. docs, marketing, front-desk"
-                style={{ minHeight: 36, padding: "6px 10px", fontSize: 13 }}
-              />
-            </div>
+            {/* Bottom bar: Create More switch + Create task button */}
+            <div className="tk-composer-foot">
+              <label className="tk-switch-label" onClick={() => setCreateMore((v) => !v)}>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={createMore}
+                  className={`tk-switch${createMore ? " is-on" : ""}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCreateMore((v) => !v);
+                  }}
+                >
+                  <span className="tk-switch-thumb" />
+                </button>
+                <span>Create More</span>
+              </label>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, paddingTop: 6 }}>
-              <Button type="button" variant="ghost" onClick={() => setNewTaskOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" loading={creatingTask}>
-                Create task
-              </Button>
+              <button
+                type="submit"
+                className="tk-composer-submit"
+                disabled={!newTitle.trim() || creatingTask}
+              >
+                {creatingTask ? "Creating..." : "Create task"}
+              </button>
             </div>
           </form>
-        </DialogContent>
-      </Dialog>
+        </div>
+      )}
 
       {/* ── New Project Dialog ── */}
       <Dialog open={newProjectOpen} onOpenChange={setNewProjectOpen}>
