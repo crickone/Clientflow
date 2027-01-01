@@ -1,7 +1,7 @@
 import "server-only";
 import { isTriggerEnabled } from "@/lib/automations/nurture";
 
-import { and, asc, desc, eq, like, or } from "drizzle-orm";
+import { and, asc, desc, eq, like, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { automationLog, automationMessages, automationTriggers, clients } from "@/lib/db/schema";
@@ -239,6 +239,107 @@ export interface ListSentOptions {
   q?: string | null;
 }
 
+export interface SentSummaryCounts {
+  total: number;
+  matchingTotal: number;
+  channels: {
+    all: number;
+    whatsapp: number;
+    email: number;
+    chat: number;
+    push: number;
+  };
+  statuses: {
+    all: number;
+    sent: number;
+    failed: number;
+  };
+  hasChat: boolean;
+  hasPush: boolean;
+}
+
+function buildSentSearchFilter(q?: string | null) {
+  const trimmed = q?.trim();
+  if (!trimmed) return null;
+  const pattern = `%${trimmed}%`;
+  return or(
+    like(automationLog.triggerName, pattern),
+    like(automationLog.triggerKey, pattern),
+    like(automationLog.subject, pattern),
+    like(automationLog.sentTo, pattern),
+    like(automationLog.body, pattern),
+    like(automationLog.error, pattern),
+  );
+}
+
+/** Faceted full-table counts for /automations/sent (channel + status pills across all rows, not just the loaded slice). */
+export function getSentSummaryCounts(opts?: {
+  channel?: string | null;
+  status?: string | null;
+  q?: string | null;
+}): SentSummaryCounts {
+  const searchFilter = buildSentSearchFilter(opts?.q);
+  const channelExpr = sql<string>`lower(coalesce(${automationLog.channel}, ''))`;
+  const statusExpr = sql<string>`lower(coalesce(${automationLog.status}, ''))`;
+
+  const base = db
+    .select({
+      channel: channelExpr,
+      status: statusExpr,
+      cnt: sql<number>`count(*)`,
+    })
+    .from(automationLog);
+
+  const rows = (searchFilter ? base.where(searchFilter) : base)
+    .groupBy(channelExpr, statusExpr)
+    .all();
+
+  const activeChannel = opts?.channel?.trim().toLowerCase() || "all";
+  const activeStatus = opts?.status?.trim().toLowerCase() || "all";
+  const channels = { all: 0, whatsapp: 0, email: 0, chat: 0, push: 0 };
+  const statuses = { all: 0, sent: 0, failed: 0 };
+  let total = 0;
+  let matchingTotal = 0;
+  let hasChat = false;
+  let hasPush = false;
+
+  for (const r of rows) {
+    const n = Number(r.cnt) || 0;
+    if (n <= 0) continue;
+    const ch =
+      r.channel === "client_chat"
+        ? "chat"
+        : r.channel === "client_push"
+          ? "push"
+          : r.channel;
+    const st = r.status === "failed" ? "failed" : "sent";
+    total += n;
+    if (ch === "chat") hasChat = true;
+    if (ch === "push") hasPush = true;
+
+    const statusMatches = activeStatus === "all" || activeStatus === st;
+    const channelMatches = activeChannel === "all" || activeChannel === ch;
+
+    if (statusMatches) {
+      channels.all += n;
+      if (ch === "whatsapp") channels.whatsapp += n;
+      else if (ch === "email") channels.email += n;
+      else if (ch === "chat") channels.chat += n;
+      else if (ch === "push") channels.push += n;
+    }
+    if (channelMatches) {
+      statuses.all += n;
+      if (st === "failed") statuses.failed += n;
+      else statuses.sent += n;
+    }
+    if (statusMatches && channelMatches) {
+      matchingTotal += n;
+    }
+  }
+
+  return { total, matchingTotal, channels, statuses, hasChat, hasPush };
+}
+
 /** Sent-automation log with pagination, channel/status/text filtering, and full delivery details. */
 export function listSent(opts?: ListSentOptions): SentRow[] {
   const limit = Math.max(1, Math.min(1000, Math.round(opts?.limit ?? 250)));
@@ -246,26 +347,26 @@ export function listSent(opts?: ListSentOptions): SentRow[] {
   const filters = [];
   const channel = opts?.channel?.trim().toLowerCase();
   if (channel && channel !== "all") {
-    filters.push(eq(automationLog.channel, channel));
+    if (channel === "chat") {
+      filters.push(sql`lower(coalesce(${automationLog.channel}, '')) in ('chat', 'client_chat')`);
+    } else if (channel === "push") {
+      filters.push(sql`lower(coalesce(${automationLog.channel}, '')) in ('push', 'client_push')`);
+    } else {
+      filters.push(sql`lower(coalesce(${automationLog.channel}, '')) = ${channel}`);
+    }
   }
   const status = opts?.status?.trim().toLowerCase();
   if (status && status !== "all") {
-    filters.push(eq(automationLog.status, status));
+    if (status === "failed") {
+      filters.push(sql`lower(coalesce(${automationLog.status}, '')) = 'failed'`);
+    } else if (status === "sent") {
+      filters.push(sql`lower(coalesce(${automationLog.status}, '')) != 'failed'`);
+    } else {
+      filters.push(sql`lower(coalesce(${automationLog.status}, '')) = ${status}`);
+    }
   }
-  const q = opts?.q?.trim();
-  if (q) {
-    const pattern = `%${q}%`;
-    filters.push(
-      or(
-        like(automationLog.triggerName, pattern),
-        like(automationLog.triggerKey, pattern),
-        like(automationLog.subject, pattern),
-        like(automationLog.sentTo, pattern),
-        like(automationLog.body, pattern),
-        like(automationLog.error, pattern),
-      ),
-    );
-  }
+  const searchFilter = buildSentSearchFilter(opts?.q);
+  if (searchFilter) filters.push(searchFilter);
 
   const base = db.select().from(automationLog);
   const query = filters.length > 0 ? base.where(and(...filters)) : base;

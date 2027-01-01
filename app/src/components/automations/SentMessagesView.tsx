@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -16,7 +16,7 @@ import {
   Zap,
 } from "lucide-react";
 
-import type { SentRow } from "@/lib/automations";
+import type { SentRow, SentSummaryCounts } from "@/lib/automations";
 
 import "./workflows.css";
 
@@ -52,6 +52,7 @@ function ChannelIcon({ channel }: { channel: string }) {
 
 export function SentMessagesView({
   sent,
+  summaryCounts,
   workflowLinks,
   hasMore,
   currentLimit,
@@ -60,6 +61,7 @@ export function SentMessagesView({
   initialQuery = "",
 }: {
   sent: SentRow[];
+  summaryCounts: SentSummaryCounts;
   workflowLinks: Record<string, { href: string; name: string }>;
   hasMore: boolean;
   currentLimit: number;
@@ -68,56 +70,95 @@ export function SentMessagesView({
   initialQuery?: string;
 }) {
   const router = useRouter();
-  const [channel, setChannel] = useState<ChannelFilter>(
-    (["all", "whatsapp", "email", "chat", "push"].includes(initialChannel) ? initialChannel : "all") as ChannelFilter,
-  );
-  const [status, setStatus] = useState<StatusFilter>(
-    (["all", "sent", "failed"].includes(initialStatus) ? initialStatus : "all") as StatusFilter,
-  );
+  const [isPending, startTransition] = useTransition();
+  const normalizedInitialChannel = (
+    ["all", "whatsapp", "email", "chat", "push"].includes(initialChannel) ? initialChannel : "all"
+  ) as ChannelFilter;
+  const normalizedInitialStatus = (
+    ["all", "sent", "failed"].includes(initialStatus) ? initialStatus : "all"
+  ) as StatusFilter;
+
+  const [channel, setChannel] = useState<ChannelFilter>(normalizedInitialChannel);
+  const [status, setStatus] = useState<StatusFilter>(normalizedInitialStatus);
   const [q, setQ] = useState(initialQuery);
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
 
-  const counts = useMemo(() => {
-    let whatsapp = 0;
-    let email = 0;
-    let failed = 0;
-    let ok = 0;
-    for (const r of sent) {
-      const ch = r.channel.toLowerCase();
-      if (ch === "whatsapp") whatsapp++;
-      else if (ch === "email") email++;
-      if (r.status === "failed") failed++;
-      else ok++;
-    }
-    return { total: sent.length, whatsapp, email, failed, ok };
-  }, [sent]);
+  useEffect(() => {
+    setChannel(normalizedInitialChannel);
+  }, [normalizedInitialChannel]);
 
-  const filtered = useMemo(() => {
-    const query = q.trim().toLowerCase();
-    return sent.filter((s) => {
-      if (channel !== "all" && s.channel.toLowerCase() !== channel) return false;
-      if (status !== "all" && s.status.toLowerCase() !== status) return false;
-      if (!query) return true;
-      return (
-        s.triggerName.toLowerCase().includes(query) ||
-        s.triggerKey.toLowerCase().includes(query) ||
-        (s.subject ?? "").toLowerCase().includes(query) ||
-        (s.sentTo ?? "").toLowerCase().includes(query) ||
-        (s.body ?? "").toLowerCase().includes(query) ||
-        (s.error ?? "").toLowerCase().includes(query)
-      );
+  useEffect(() => {
+    setStatus(normalizedInitialStatus);
+  }, [normalizedInitialStatus]);
+
+  useEffect(() => {
+    setQ(initialQuery);
+  }, [initialQuery]);
+
+  const buildUrl = useCallback(
+    (next: { channel?: ChannelFilter; status?: StatusFilter; q?: string; limit?: number }) => {
+      const ch = next.channel ?? channel;
+      const st = next.status ?? status;
+      const query = (next.q ?? q).trim();
+      const params = new URLSearchParams();
+      if (ch !== "all") params.set("channel", ch);
+      if (st !== "all") params.set("status", st);
+      if (query) params.set("q", query);
+      if (next.limit && next.limit !== 200) params.set("limit", String(next.limit));
+      const qs = params.toString();
+      return qs ? `/automations/sent?${qs}` : "/automations/sent";
+    },
+    [channel, status, q],
+  );
+
+  function selectChannel(nextChannel: ChannelFilter) {
+    setChannel(nextChannel);
+    setExpanded({});
+    const url = buildUrl({ channel: nextChannel, limit: 200 });
+    startTransition(() => {
+      router.push(url, { scroll: false });
     });
-  }, [sent, channel, status, q]);
+  }
+
+  function selectStatus(nextStatus: StatusFilter) {
+    setStatus(nextStatus);
+    setExpanded({});
+    const url = buildUrl({ status: nextStatus, limit: 200 });
+    startTransition(() => {
+      router.push(url, { scroll: false });
+    });
+  }
+
+  useEffect(() => {
+    const trimmed = q.trim();
+    if (trimmed === initialQuery.trim()) return;
+    const timer = setTimeout(() => {
+      const url = buildUrl({ q: trimmed, limit: 200 });
+      startTransition(() => {
+        router.replace(url, { scroll: false });
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [q, initialQuery, buildUrl, router]);
+
+  function submitSearchNow() {
+    const trimmed = q.trim();
+    if (trimmed === initialQuery.trim()) return;
+    const url = buildUrl({ q: trimmed, limit: 200 });
+    startTransition(() => {
+      router.replace(url, { scroll: false });
+    });
+  }
 
   const isFiltered = channel !== "all" || status !== "all" || q.trim().length > 0;
+  const remainingCount = Math.max(0, summaryCounts.matchingTotal - sent.length);
+  const canLoadMore = hasMore && currentLimit < 1000;
 
   function loadMore() {
-    const params = new URLSearchParams();
-    if (channel !== "all") params.set("channel", channel);
-    if (status !== "all") params.set("status", status);
-    if (q.trim()) params.set("q", q.trim());
-    params.set("limit", String(Math.min(1000, currentLimit + 200)));
-    router.push(`/automations/sent?${params.toString()}`);
+    const url = buildUrl({ limit: Math.min(1000, currentLimit + 200) });
+    startTransition(() => {
+      router.push(url, { scroll: false });
+    });
   }
 
   function resolveWorkflowLink(row: SentRow): { href: string; name: string } | null {
@@ -126,6 +167,18 @@ export function SentMessagesView({
       workflowLinks[`name:${row.triggerName.toLowerCase()}`] ||
       null
     );
+  }
+
+  const channelPills: Array<[ChannelFilter, string, number]> = [
+    ["all", "All channels", summaryCounts.channels.all],
+    ["whatsapp", "WhatsApp", summaryCounts.channels.whatsapp],
+    ["email", "Email", summaryCounts.channels.email],
+  ];
+  if (summaryCounts.hasChat || channel === "chat") {
+    channelPills.push(["chat", "Client chat", summaryCounts.channels.chat]);
+  }
+  if (summaryCounts.hasPush || channel === "push") {
+    channelPills.push(["push", "Push", summaryCounts.channels.push]);
   }
 
   return (
@@ -138,8 +191,13 @@ export function SentMessagesView({
           </Link>
           <h1 className="wf-topbar-title">Sent log</h1>
           <span className="wf-hint">
-            {counts.total} loaded{hasMore ? "+" : ""}
-            {counts.failed > 0 ? ` · ${counts.failed} failed` : ""}
+            {summaryCounts.matchingTotal > sent.length
+              ? `Showing ${sent.length.toLocaleString("en-IE")} of ${summaryCounts.matchingTotal.toLocaleString("en-IE")}`
+              : `${summaryCounts.matchingTotal.toLocaleString("en-IE")} ${summaryCounts.matchingTotal === 1 ? "message" : "messages"}`}
+            {status === "all" && summaryCounts.statuses.failed > 0
+              ? ` · ${summaryCounts.statuses.failed.toLocaleString("en-IE")} failed`
+              : ""}
+            {isPending ? " · Loading..." : ""}
           </span>
         </div>
         <div className="wf-topbar-right">
@@ -150,6 +208,9 @@ export function SentMessagesView({
               className="wf-search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") submitSearchNow();
+              }}
               placeholder="Search recipient, message, error..."
               aria-label="Search sent messages"
             />
@@ -160,22 +221,16 @@ export function SentMessagesView({
       <div className="wf-list-body">
         <div className="wf-toolbar">
           <div className="wf-pills" role="group" aria-label="Filter by channel">
-            {(
-              [
-                ["all", "All channels", counts.total],
-                ["whatsapp", "WhatsApp", counts.whatsapp],
-                ["email", "Email", counts.email],
-              ] as const
-            ).map(([key, label, cnt]) => (
+            {channelPills.map(([key, label, cnt]) => (
               <button
                 key={key}
                 type="button"
                 className="wf-pill"
                 data-active={channel === key}
-                onClick={() => setChannel(key)}
+                onClick={() => selectChannel(key)}
               >
                 <span>{label}</span>
-                <span className="wf-pill-count">{cnt}</span>
+                <span className="wf-pill-count">{cnt.toLocaleString("en-IE")}</span>
               </button>
             ))}
           </div>
@@ -183,9 +238,9 @@ export function SentMessagesView({
           <div className="wf-pills" role="group" aria-label="Filter by status">
             {(
               [
-                ["all", "All statuses", counts.total],
-                ["sent", "Sent", counts.ok],
-                ["failed", "Failed", counts.failed],
+                ["all", "All statuses", summaryCounts.statuses.all],
+                ["sent", "Sent", summaryCounts.statuses.sent],
+                ["failed", "Failed", summaryCounts.statuses.failed],
               ] as const
             ).map(([key, label, cnt]) => (
               <button
@@ -193,16 +248,16 @@ export function SentMessagesView({
                 type="button"
                 className="wf-pill"
                 data-active={status === key}
-                onClick={() => setStatus(key)}
+                onClick={() => selectStatus(key)}
               >
                 <span>{label}</span>
-                <span className="wf-pill-count">{cnt}</span>
+                <span className="wf-pill-count">{cnt.toLocaleString("en-IE")}</span>
               </button>
             ))}
           </div>
         </div>
 
-        <div className="wf-table-card">
+        <div className="wf-table-card" style={isPending ? { opacity: 0.6, transition: "opacity 120ms ease" } : undefined}>
           <table className="wf-table">
             <thead>
               <tr>
@@ -216,7 +271,7 @@ export function SentMessagesView({
               </tr>
             </thead>
             <tbody>
-              {filtered.map((s) => {
+              {sent.map((s) => {
                 const open = Boolean(expanded[s.id]);
                 const hasDetail = Boolean(s.body || s.error);
                 const wfLink = resolveWorkflowLink(s);
@@ -330,10 +385,10 @@ export function SentMessagesView({
                   </Fragment>
                 );
               })}
-              {filtered.length === 0 && (
+              {sent.length === 0 && (
                 <tr>
                   <td colSpan={7} style={{ textAlign: "center", padding: "36px 16px", color: "var(--text-tertiary)" }}>
-                    {sent.length === 0
+                    {summaryCounts.total === 0 && !q.trim()
                       ? "No messages have been sent via automation yet."
                       : isFiltered
                         ? "No sent messages match your active filters."
@@ -345,11 +400,16 @@ export function SentMessagesView({
           </table>
         </div>
 
-        {hasMore && (
+        {canLoadMore && (
           <div style={{ display: "flex", justifyContent: "center" }}>
-            <button type="button" className="wf-btn" onClick={loadMore}>
-              Load more messages
+            <button type="button" className="wf-btn" onClick={loadMore} disabled={isPending}>
+              Load more messages ({remainingCount.toLocaleString("en-IE")} remaining)
             </button>
+          </div>
+        )}
+        {hasMore && !canLoadMore && (
+          <div style={{ textAlign: "center" }} className="wf-hint">
+            Showing newest 1,000 matching messages. Narrow with channel, status, or search to find older entries.
           </div>
         )}
       </div>

@@ -1,5 +1,5 @@
 import { requireUser } from "@/lib/auth";
-import { listSent } from "@/lib/automations";
+import { getSentSummaryCounts, listSent } from "@/lib/automations";
 import { listWorkflows } from "@/lib/workflows/store";
 import { SentMessagesView } from "@/components/automations/SentMessagesView";
 
@@ -19,6 +19,7 @@ export default async function SentMessagesPage(props: {
   const fetched = listSent({ limit: limit + 1, channel, status, q });
   const hasMore = fetched.length > limit;
   const sent = hasMore ? fetched.slice(0, limit) : fetched;
+  const summaryCounts = getSentSummaryCounts({ channel, status, q });
 
   const workflows = listWorkflows();
   const workflowLinks: Record<string, { href: string; name: string }> = {};
@@ -34,6 +35,7 @@ export default async function SentMessagesPage(props: {
   return (
     <SentMessagesView
       sent={sent}
+      summaryCounts={summaryCounts}
       workflowLinks={workflowLinks}
       hasMore={hasMore}
       currentLimit={limit}
