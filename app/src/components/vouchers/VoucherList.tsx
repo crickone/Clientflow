@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowUpRight, Check, Copy, Search, Ticket } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, Check, Copy, Search, Ticket } from "lucide-react";
 
 import { Badge } from "@/components/ui/Badge";
 import { EmailVoucherDialog } from "@/components/vouchers/EmailVoucherDialog";
@@ -12,13 +12,17 @@ import {
   STATE_FILTERS,
   balanceOf,
   daysLeft,
+  defaultVoucherSortDir,
   filterVouchers,
+  sortVouchers,
   stateCounts,
   voucherState,
   type SourceFilter,
   type StateFilter,
   type VoucherFigures,
   type VoucherLike,
+  type VoucherSortDir,
+  type VoucherSortKey,
   type VoucherState,
 } from "@/lib/vouchers/listModel";
 
@@ -77,9 +81,23 @@ export function VoucherList({ vouchers, figures, today, help }: { vouchers: Vouc
   const [state, setState] = useState<StateFilter>("all");
   const [source, setSource] = useState<SourceFilter>("all");
   const [expiring, setExpiring] = useState(false);
+  const [sortKey, setSortKey] = useState<VoucherSortKey | null>(null);
+  const [sortDir, setSortDir] = useState<VoucherSortDir>("asc");
+
+  function toggleSort(key: VoucherSortKey) {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(defaultVoucherSortDir(key));
+    }
+  }
 
   const counts = useMemo(() => stateCounts(vouchers, today), [vouchers, today]);
-  const shown = useMemo(() => filterVouchers(vouchers, { today, state, source, expiring, q }), [vouchers, today, state, source, expiring, q]);
+  const shown = useMemo(() => {
+    const filtered = filterVouchers(vouchers, { today, state, source, expiring, q });
+    return sortVouchers(filtered, { today, key: sortKey, dir: sortDir });
+  }, [vouchers, today, state, source, expiring, q, sortKey, sortDir]);
   const hasOnline = vouchers.some((v) => v.source === "online");
 
   return (
@@ -145,12 +163,43 @@ export function VoucherList({ vouchers, figures, today, help }: { vouchers: Vouc
         <div className="vh-wrap">
           <div className="vh-list" role="table" aria-label="Gift vouchers">
             <div className="vh-row vh-head" role="row">
-              <span role="columnheader">For</span>
-              <span role="columnheader">Code</span>
-              <span role="columnheader">Treatment</span>
-              <span role="columnheader">Balance</span>
-              <span role="columnheader">Expires</span>
-              <span role="columnheader">Status</span>
+              {(
+                [
+                  ["for", "For"],
+                  ["code", "Code"],
+                  ["treatment", "Treatment"],
+                  ["balance", "Balance"],
+                  ["expires", "Expires"],
+                  ["status", "Status"],
+                ] as const
+              ).map(([key, label]) => {
+                const isActive = sortKey === key;
+                return (
+                  <span
+                    key={key}
+                    role="columnheader"
+                    aria-sort={isActive ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+                  >
+                    <button
+                      type="button"
+                      className={`vh-sort-btn mdir-sort-btn${isActive ? " is-active" : ""}`}
+                      onClick={() => toggleSort(key)}
+                      title={`Sort by ${label}`}
+                    >
+                      <span>{label}</span>
+                      {isActive ? (
+                        sortDir === "asc" ? (
+                          <ArrowUp size={12} strokeWidth={2} aria-hidden />
+                        ) : (
+                          <ArrowDown size={12} strokeWidth={2} aria-hidden />
+                        )
+                      ) : (
+                        <ArrowUpDown size={12} strokeWidth={1.6} className="mdir-sort-idle" aria-hidden />
+                      )}
+                    </button>
+                  </span>
+                );
+              })}
               <span role="columnheader" className="vh-sr">Actions</span>
             </div>
             {shown.map((v) => {

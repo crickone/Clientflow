@@ -9,6 +9,53 @@ import { phoneMatchesQuery } from "./model";
 export type VoucherState = "unused" | "part" | "used" | "expired" | "cancelled";
 export type StateFilter = "all" | VoucherState;
 export type SourceFilter = "all" | "online" | "staff";
+export type VoucherSortKey = "for" | "code" | "treatment" | "balance" | "expires" | "status";
+export type VoucherSortDir = "asc" | "desc";
+
+const STATUS_ORDER: Record<VoucherState, number> = {
+  unused: 0,
+  part: 1,
+  used: 2,
+  expired: 3,
+  cancelled: 4,
+};
+
+export function defaultVoucherSortDir(key: VoucherSortKey): VoucherSortDir {
+  return key === "balance" ? "desc" : "asc";
+}
+
+export function sortVouchers<T extends VoucherLike & { treatment?: { name: string } | null }>(
+  vouchers: readonly T[],
+  opts: { today: string; key: VoucherSortKey | null; dir: VoucherSortDir },
+): T[] {
+  if (!opts.key) return [...vouchers];
+  const mul = opts.dir === "asc" ? 1 : -1;
+  const key = opts.key;
+  const cmpStr = (a: string, b: string) => a.localeCompare(b, "en-IE", { sensitivity: "base", numeric: true });
+  return [...vouchers].sort((a, b) => {
+    let diff = 0;
+    if (key === "for") {
+      const na = (a.recipientName || a.buyerName || a.purchaserName || "").trim();
+      const nb = (b.recipientName || b.buyerName || b.purchaserName || "").trim();
+      diff = cmpStr(na, nb);
+    } else if (key === "code") {
+      diff = cmpStr(a.code, b.code);
+    } else if (key === "treatment") {
+      const ta = a.treatment?.name ?? "Any treatment";
+      const tb = b.treatment?.name ?? "Any treatment";
+      diff = cmpStr(ta, tb);
+    } else if (key === "balance") {
+      diff = Math.max(0, balanceOf(a)) - Math.max(0, balanceOf(b));
+      if (diff === 0) diff = a.valueEur - b.valueEur;
+    } else if (key === "expires") {
+      diff = cmpStr(a.expiryDate, b.expiryDate);
+    } else if (key === "status") {
+      diff = STATUS_ORDER[voucherState(a, opts.today)] - STATUS_ORDER[voucherState(b, opts.today)];
+    }
+    if (diff !== 0) return diff * mul;
+    return b.createdAt - a.createdAt;
+  });
+}
 
 export const STATE_FILTERS: { key: StateFilter; label: string }[] = [
   { key: "all", label: "All" },

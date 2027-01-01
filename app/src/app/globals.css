@@ -7522,6 +7522,8 @@ a.ct-sync-note { color: var(--text-secondary); }
 @container (min-width: 900px) {
   .vh-row { align-items: center; grid-template-columns: minmax(210px, 2.1fr) minmax(140px, 1.2fr) minmax(110px, 1fr) minmax(145px, 1.25fr) minmax(115px, 1fr) minmax(90px, 0.75fr) minmax(185px, auto); padding: 10px 16px; }
   .vh-head { display: grid; padding-top: 10px; padding-bottom: 10px; font-size: 12px; color: var(--text-tertiary); background: var(--surface-2); }
+  .vh-head > span[role="columnheader"] { display: flex; align-items: center; min-width: 0; }
+  .vh-sort-btn { background: transparent; border: 0; padding: 0; cursor: pointer; }
   .vh-head + .vh-row { border-top: 1px solid var(--hairline); }
   .vh-who, .vh-acts { grid-column: auto; }
   .vh-who { display: flex; align-items: center; gap: 7px; white-space: nowrap; overflow: hidden; }

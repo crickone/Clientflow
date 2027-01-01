@@ -1,6 +1,6 @@
 // Run: npm test -- src/lib/vouchers/listModel.test.ts
 import assert from "node:assert/strict";
-import { daysLeft, expiringSoon, filterVouchers, stateCounts, voucherFigures, voucherState, type VoucherLike } from "./listModel";
+import { daysLeft, defaultVoucherSortDir, expiringSoon, filterVouchers, sortVouchers, stateCounts, voucherFigures, voucherState, type VoucherLike } from "./listModel";
 
 let n = 0;
 const ok = (c: boolean, m: string) => {
@@ -51,5 +51,24 @@ ok(filterVouchers(all, { today: TODAY, q: "online buyer" }).map((x) => x.code).j
 ok(filterVouchers(all, { today: TODAY, q: "soon" }).map((x) => x.code).join() === "F", "search by recipient");
 const c = stateCounts(all, TODAY);
 ok(c.all === 6 && c.unused === 2 && c.part === 1 && c.used === 1 && c.expired === 1 && c.cancelled === 1, "counts per status");
+
+// Sortable column headers
+ok(defaultVoucherSortDir("balance") === "desc" && defaultVoucherSortDir("for") === "asc", "natural default sort dirs");
+ok(
+  sortVouchers(all, { today: TODAY, key: "code", dir: "desc" }).map((x) => x.code).join() === "F,E,D,C,B,A",
+  "sort by code desc",
+);
+ok(
+  sortVouchers([used, part, unused], { today: TODAY, key: "balance", dir: "desc" }).map((x) => x.code).join() === "A,B,C",
+  "sort by balance desc",
+);
+ok(
+  sortVouchers([unused, soon, expired], { today: TODAY, key: "expires", dir: "asc" }).map((x) => x.code).join() === "D,F,A",
+  "sort by expiry asc",
+);
+ok(
+  sortVouchers([cancelled, used, part, unused, expired], { today: TODAY, key: "status", dir: "asc" }).map((x) => x.code).join() === "A,B,C,D,E",
+  "sort by status order",
+);
 
 console.log(`voucher list: ${n} checks passed.`);

@@ -173,18 +173,20 @@ export const FINANCE_WIDGETS = {
   },
   "finance.packages": {
     href: moneyHref("packages"),
-    async load() {
-      return packageUse();
+    async load(ctx) {
+      const u = await packageUse();
+      const base = moneyHref("packages")(ctx);
+      return { ...u, baseHref: base };
     },
-    render: (u: Awaited<ReturnType<typeof packageUse>>) =>
+    render: (u: Awaited<ReturnType<typeof packageUse>> & { baseHref: string }) =>
       u.activeCount === 0 ? (
         noData("No active packages.")
       ) : (
         <BarListView
           rows={[
-            { label: "Average use", value: u.avgPct, display: `${u.avgPct}%` },
-            { label: "Sessions used", value: u.used, display: `${u.used} of ${u.sold} sold` },
-            { label: "Stalled packages", value: u.stalled, display: String(u.stalled) },
+            { label: "Average use", value: u.avgPct, display: `${u.avgPct}%`, href: u.baseHref },
+            { label: "Sessions used", value: u.used, display: `${u.used} of ${u.sold} sold`, href: `${u.baseHref}&filter=used` },
+            { label: "Stalled packages", value: u.stalled, display: String(u.stalled), href: `${u.baseHref}&filter=stalled` },
           ]}
           empty="No active packages."
         />

@@ -90,4 +90,54 @@ export function packageUsedPct(p: Pick<PackageCredit, "totalSessions" | "session
   return Math.round((Math.min(p.sessionsUsed, p.totalSessions) / p.totalSessions) * 100);
 }
 
+export const PACKAGE_USE_FILTERS = ["all", "used", "unused", "stalled"] as const;
+export type PackageUseFilter = (typeof PACKAGE_USE_FILTERS)[number];
+
+export function parsePackageUseFilter(v: unknown): PackageUseFilter {
+  return typeof v === "string" && (PACKAGE_USE_FILTERS as readonly string[]).includes(v)
+    ? (v as PackageUseFilter)
+    : "all";
+}
+
+function utcIsoDayOffset(nowMs: number, offsetDays: number): string {
+  const d = new Date(nowMs);
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Matches `packageUtilization()` in lib/queries.ts so the Stalled pill count
+ * always equals the dashboard's "Stalled packages" figure: active, under 50%
+ * used, bought at least 30 days ago, expiring within 60 days, and not expired.
+ */
+export function isPackageStalled(
+  p: Pick<PackageCredit, "totalSessions" | "sessionsUsed" | "purchaseDate" | "expiryDate">,
+  nowMs = Date.now(),
+): boolean {
+  if (p.totalSessions <= 0) return false;
+  const usagePct = p.sessionsUsed / p.totalSessions;
+  if (usagePct >= 0.5) return false;
+  const todayIso = utcIsoDayOffset(nowMs, 0);
+  const thirtyDaysAgoIso = utcIsoDayOffset(nowMs, -30);
+  const sixtyDaysOutIso = utcIsoDayOffset(nowMs, 60);
+  return p.purchaseDate <= thirtyDaysAgoIso && p.expiryDate <= sixtyDaysOutIso && p.expiryDate >= todayIso;
+}
+
+export function isPackageUsed(p: Pick<PackageCredit, "sessionsUsed">): boolean {
+  return p.sessionsUsed > 0;
+}
+
+export function isPackageUnused(p: Pick<PackageCredit, "sessionsUsed">): boolean {
+  return p.sessionsUsed <= 0;
+}
+
+export function filterActivePackages<
+  T extends Pick<PackageCredit, "totalSessions" | "sessionsUsed" | "purchaseDate" | "expiryDate">,
+>(pkgs: readonly T[], filter: PackageUseFilter, nowMs = Date.now()): T[] {
+  if (filter === "used") return pkgs.filter(isPackageUsed);
+  if (filter === "unused") return pkgs.filter(isPackageUnused);
+  if (filter === "stalled") return pkgs.filter((p) => isPackageStalled(p, nowMs));
+  return [...pkgs];
+}
+
 export type ServiceLine = { id: number; date: string; clientId: number; clientName: string; services: string; value: number };

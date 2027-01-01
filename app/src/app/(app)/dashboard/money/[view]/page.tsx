@@ -8,13 +8,19 @@ import { CATALOG_BY_KEY } from "@/lib/dashboard/catalog";
 import {
   NO_RANGE_VIEWS,
   VIEW_WIDGET,
+  filterActivePackages,
+  isPackageStalled,
+  isPackageUnused,
+  isPackageUsed,
   packageUsedPct,
   packageValueLeft,
   parseMoneyView,
+  parsePackageUseFilter,
   revenueLines,
   spendByClient,
   sumAmounts,
   type MoneyView,
+  type PackageUseFilter,
   type PaymentLine,
 } from "@/lib/dashboard/metrics/breakdown";
 import {
@@ -150,9 +156,54 @@ function RangeLinks({ view, range, tab }: { view: MoneyView; range: ResolvedRang
   );
 }
 
+function PackageFilterPills({
+  active,
+  counts,
+  range,
+  tab,
+}: {
+  active: PackageUseFilter;
+  counts: Record<PackageUseFilter, number>;
+  range: ResolvedRange;
+  tab: string;
+}) {
+  const baseQ = range.key === "custom" ? `range=custom&from=${range.fromIso}&to=${range.toIso}` : `range=${range.key}`;
+  const tabQ = tab ? `&tab=${tab}` : "";
+  const pills: Array<{ key: PackageUseFilter; label: string }> = [
+    { key: "all", label: "All" },
+    { key: "used", label: "Used" },
+    { key: "unused", label: "Unused" },
+    { key: "stalled", label: "Stalled" },
+  ];
+  return (
+    <div className="money-ranges" role="group" aria-label="Filter packages">
+      {pills.map((p) => {
+        const href =
+          p.key === "all"
+            ? `/dashboard/money/packages?${baseQ}${tabQ}`
+            : `/dashboard/money/packages?${baseQ}&filter=${p.key}${tabQ}`;
+        const isCurrent = active === p.key;
+        return (
+          <Link
+            key={p.key}
+            href={href}
+            className={`btn btn--sm ${isCurrent ? "btn--secondary" : "btn--ghost"}`}
+            aria-current={isCurrent ? "true" : undefined}
+          >
+            {p.label}
+            <span className="tabular" style={{ opacity: isCurrent ? 0.85 : 0.6, fontSize: 12 }}>
+              {counts[p.key]}
+            </span>
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
 export default async function MoneyBreakdownPage(props: {
   params: Promise<{ view: string }>;
-  searchParams: Promise<{ range?: string; from?: string; to?: string; tab?: string }>;
+  searchParams: Promise<{ range?: string; from?: string; to?: string; tab?: string; filter?: string }>;
 }) {
   const [{ view: rawView }, sp] = await Promise.all([props.params, props.searchParams]);
   const view = parseMoneyView(rawView);
@@ -168,7 +219,9 @@ export default async function MoneyBreakdownPage(props: {
   const today = tl.localDay(now.getTime());
   const range = resolveRange(parseRangeKey(sp.range) ?? "30d", now, { from: sp.from, to: sp.to });
   const tab = /^\d+$/.test(sp.tab ?? "") ? sp.tab! : "";
+  const pkgFilter = parsePackageUseFilter(sp.filter);
   const ranged = !NO_RANGE_VIEWS.includes(view);
+  let headerActionsExtra: React.ReactNode = null;
 
   let body: React.ReactNode;
   if (view === "payments" || view === "cash") {
@@ -441,8 +494,36 @@ export default async function MoneyBreakdownPage(props: {
     );
   } else {
     const pkgs = activePackages();
+    const nowMs = now.getTime();
     const sold = pkgs.reduce((s, p) => s + p.totalSessions, 0);
     const used = pkgs.reduce((s, p) => s + p.sessionsUsed, 0);
+    const pkgCounts: Record<PackageUseFilter, number> = {
+      all: pkgs.length,
+      used: pkgs.filter(isPackageUsed).length,
+      unused: pkgs.filter(isPackageUnused).length,
+      stalled: pkgs.filter((p) => isPackageStalled(p, nowMs)).length,
+    };
+    const filteredPkgs = filterActivePackages(pkgs, pkgFilter, nowMs);
+    const sectionTitles: Record<PackageUseFilter, string> = {
+      all: "Active packages",
+      used: "Used packages",
+      unused: "Unused packages",
+      stalled: "Stalled packages",
+    };
+    const sectionNotes: Partial<Record<PackageUseFilter, string>> = {
+      used: "Active packages with at least one session used.",
+      unused: "Active packages with zero sessions used so far.",
+      stalled: "Bought at least 30 days ago, under 50% used, and expiring within 60 days.",
+    };
+    const emptyText: Record<PackageUseFilter, string> = {
+      all: "No active packages.",
+      used: "No active packages have sessions used yet.",
+      unused: "Every active package has been started.",
+      stalled: "No stalled packages right now.",
+    };
+    headerActionsExtra = (
+      <PackageFilterPills active={pkgFilter} counts={pkgCounts} range={range} tab={tab} />
+    );
     body = (
       <>
         <Summary
@@ -450,15 +531,17 @@ export default async function MoneyBreakdownPage(props: {
             { label: "Active packages", value: String(pkgs.length) },
             { label: "Sessions used", value: `${used} of ${sold}` },
             { label: "Average use", value: sold ? `${Math.round((used / sold) * 1000) / 10}%` : "None" },
+            { label: "Stalled packages", value: String(pkgCounts.stalled) },
           ]}
         />
-        <Section title="Active packages">
+        <Section title={sectionTitles[pkgFilter]} note={sectionNotes[pkgFilter]}>
           <div className="dt-wrap">
             <table className="dt">
               <thead>
                 <tr>
                   <th>Client</th>
                   <th>Package</th>
+                  <th>Status</th>
                   <th className="dt-num">Used</th>
                   <th>Bought</th>
                   <th>Expires</th>
@@ -466,29 +549,73 @@ export default async function MoneyBreakdownPage(props: {
                 </tr>
               </thead>
               <tbody>
-                {pkgs.length === 0 ? (
+                {filteredPkgs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="dt-empty">No active packages.</td>
+                    <td colSpan={7} className="dt-empty">{emptyText[pkgFilter]}</td>
                   </tr>
                 ) : (
-                  pkgs.map((p) => (
-                    <tr key={p.id}>
-                      <td><ClientLink id={p.clientId} name={p.clientName} /></td>
-                      <td>{p.packageName}</td>
-                      <td className="dt-num dt-nowrap">
-                        <div className="dt-cell">
+                  filteredPkgs.map((p) => {
+                    const expired = p.expiryDate < today;
+                    const stalled = isPackageStalled(p, nowMs);
+                    const pct = packageUsedPct(p);
+                    const statusLabel = expired
+                      ? "Expired"
+                      : stalled
+                        ? "Stalled"
+                        : p.sessionsUsed >= p.totalSessions && p.totalSessions > 0
+                          ? "Complete"
+                          : p.sessionsUsed > 0
+                            ? "Used"
+                            : "Unused";
+                    const statusTone = expired
+                      ? "var(--text-tertiary)"
+                      : stalled
+                        ? "var(--warning, #f59e0b)"
+                        : statusLabel === "Complete"
+                          ? "var(--success, #22c55e)"
+                          : statusLabel === "Used"
+                            ? "var(--info, #5b95ff)"
+                            : "var(--text-secondary)";
+                    return (
+                      <tr key={p.id}>
+                        <td className="dt-nowrap"><ClientLink id={p.clientId} name={p.clientName} /></td>
+                        <td className="dt-nowrap">{p.packageName}</td>
+                        <td className="dt-nowrap">
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 6,
+                              fontSize: 12.5,
+                              fontWeight: 500,
+                              color: statusTone,
+                            }}
+                          >
+                            <span
+                              aria-hidden
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: "50%",
+                                background: statusTone,
+                              }}
+                            />
+                            {statusLabel}
+                          </span>
+                        </td>
+                        <td className="dt-num dt-nowrap">
                           <span className="dt-title">{p.sessionsUsed} of {p.totalSessions}</span>
-                          <span className="dt-meta" style={{ justifyContent: "flex-end" }}>{packageUsedPct(p)}%</span>
-                        </div>
-                      </td>
-                      <td className="dt-nowrap dt-muted">{isoDay(p.purchaseDate)}</td>
-                      <td className={`dt-nowrap${p.expiryDate < today ? " dt-muted" : ""}`}>
-                        {isoDay(p.expiryDate)}
-                        {p.expiryDate < today ? " (expired)" : ""}
-                      </td>
-                      <td className="dt-num dt-nowrap">{tl.formatMajor(p.expiryDate < today ? 0 : packageValueLeft(p))}</td>
-                    </tr>
-                  ))
+                          <span className="dt-muted" style={{ marginLeft: 8, fontSize: 12 }}>{pct}%</span>
+                        </td>
+                        <td className="dt-nowrap dt-muted">{isoDay(p.purchaseDate)}</td>
+                        <td className={`dt-nowrap${expired ? " dt-muted" : ""}`}>
+                          {isoDay(p.expiryDate)}
+                          {expired ? " (expired)" : ""}
+                        </td>
+                        <td className="dt-num dt-nowrap">{tl.formatMajor(expired ? 0 : packageValueLeft(p))}</td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -517,6 +644,7 @@ export default async function MoneyBreakdownPage(props: {
                 Payments & receipts ledger
               </Link>
             )}
+            {headerActionsExtra}
             {ranged ? <RangeLinks view={view} range={range} tab={tab} /> : null}
           </div>
         }
