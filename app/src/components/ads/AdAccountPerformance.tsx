@@ -64,12 +64,6 @@ export function AdAccountPerformance({ overview }: { overview: AdsOverview }) {
       {overview.accounts.map((a) => (
         <Account key={a.adAccountId} account={a} several={overview.accounts.length > 1} />
       ))}
-      <div className="adp-foot">
-        From Meta at {fetched}. Numbers can take a few hours to settle, as in Ads Manager. Sales and revenue are from Stripe, matched to campaigns by the ad link (ads made in Ads Manager count when their links carry utm_campaign={"{{campaign.id}}"}).{" "}
-        <Link href={`/marketing/ads?range=${overview.range.key}&fresh=1`} className="adp-refresh">
-          <RefreshCw size={12} /> Refresh
-        </Link>
-      </div>
     </section>
   );
 }
@@ -182,7 +176,7 @@ function Account({ account: a, several }: { account: AccountPerformance; several
         </div>
       )}
       {a.campaigns.length > 0 && a.quiet > 0 && (
-        <div className="adp-foot">
+        <div className="adp-caption">
           {a.quiet} paused or ended campaign{a.quiet === 1 ? "" : "s"} with no spend in this period {a.quiet === 1 ? "is" : "are"} not shown.
         </div>
       )}

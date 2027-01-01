@@ -6647,7 +6647,7 @@ textarea.ag-input { resize: vertical; line-height: 1.5; }
 .adp-link > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adp-link:hover { text-decoration: underline; }
 .adp-muted { color: var(--text-tertiary); font-size: 12px; }
-.adp-foot { font-size: 12.5px; color: var(--text-tertiary); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.adp-caption { font-size: 12.5px; color: var(--text-tertiary); }
 .adp-refresh { color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
 .adp-refresh:hover { color: var(--text-primary); }
 
