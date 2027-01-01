@@ -34,7 +34,7 @@ const requireLocal = createRequire(import.meta.url);
   const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
   const { getTenantCapCents, MONTHLY_CAP_CENTS } = requireLocal("./usage") as typeof import("./usage");
   const route = requireLocal("../../app/api/platform/tenants/[id]/[action]/route") as typeof import("../../app/api/platform/tenants/[id]/[action]/route");
-  const agentActions = requireLocal("../../app/agents/actions") as Record<string, unknown>;
+  const agentActions = requireLocal("../../app/(app)/agents/actions") as Record<string, unknown>;
 
   const slug = "ai-cap-console-test";
   const cleanup = () => {

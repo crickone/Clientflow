@@ -8,6 +8,8 @@ import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { resolvePublicSite, siteUrl } from "@/lib/cms/resolveHost";
 import { siteRequestHost } from "@/lib/cms/requestHost";
 import { CHROME_CONTENT_CSS, getSiteChrome } from "@/lib/cms/siteChrome";
+import { SiteBeacon } from "@/components/cms/SiteBeacon";
+import { SiteTracking } from "@/components/cms/SiteTracking";
 import { resolvePageContext, siteVerificationMeta } from "@/lib/cms/render";
 import { db } from "@/lib/db";
 import { therapies } from "@/lib/db/schema";
@@ -137,6 +139,12 @@ export default async function PublicClinicBookPage(props: Props) {
   );
   return (
     <>
+      <SiteTracking
+        siteSlug={resolved.site.slug}
+        pixelId={resolved.site.metaPixelId}
+        googleTagId={resolved.site.googleTagId}
+      />
+      <SiteBeacon />
       {chrome.head && <div dangerouslySetInnerHTML={{ __html: chrome.head }} />}
       <style dangerouslySetInnerHTML={{ __html: CHROME_CONTENT_CSS }} />
       {chrome.header && <div dangerouslySetInnerHTML={{ __html: chrome.header }} />}

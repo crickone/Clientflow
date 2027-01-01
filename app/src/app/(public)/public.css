@@ -1,0 +1,40 @@
+/* Minimal stylesheet for public client websites (/site/*) and public forms (/f/*).
+   Intentionally isolated from the 647 KB admin CRM globals.css so public landing
+   pages ship only their own bespoke styles plus these tiny shared utilities. */
+
+body {
+  margin: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Focus ring and field states for campaign SignupForm (.field) */
+.field::placeholder {
+  color: var(--text-tertiary, rgba(127, 127, 127, 0.7));
+}
+.field:hover:not(:disabled) {
+  background: var(--field-bg-focus, var(--bg, transparent));
+}
+.field:not(.field--error):hover:not(:disabled):not(:focus) {
+  border-color: var(--hairline-strong, currentColor) !important;
+}
+.field:focus,
+.field:focus-visible {
+  background: var(--field-bg-focus, var(--bg, transparent));
+  border-color: var(--hairline-strong, currentColor) !important;
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(127, 127, 127, 0.16));
+}
+.field:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

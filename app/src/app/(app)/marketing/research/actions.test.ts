@@ -41,7 +41,7 @@
 // runWithTenant IS still used for this test's OWN setup/assertions (seeding
 // + reading back the competitor row via lib/research/store.ts directly),
 // matching store.test.ts.
-import { tokenKey } from "../../../lib/security/tokenKey";
+import { tokenKey } from "../../../../lib/security/tokenKey";
 import assert from "node:assert/strict";
 import Module from "node:module";
 import { createRequire } from "node:module";
@@ -49,7 +49,7 @@ import fs from "node:fs";
 import path from "node:path";
 // Type-only — erased at compile time, so this never touches the
 // Module._load shim below the way a value import of "../../../lib/research/store" would.
-import type { CompetitorRow } from "../../../lib/research/store";
+import type { CompetitorRow } from "../../../../lib/research/store";
 
 let cookieToken: string | undefined;
 let sessionCookieName = ""; // filled in below once control.ts's real SESSION_COOKIE is known
@@ -87,12 +87,12 @@ const requireLocal = createRequire(import.meta.url);
 // has no "type": "module", so tsx/esbuild compiles .ts files to CJS, where
 // top-level await is unsupported (same reasoning as store.test.ts).
 (async () => {
-  const { controlSqlite, SESSION_COOKIE } = requireLocal("../../../lib/db/control") as
-    typeof import("../../../lib/db/control");
+  const { controlSqlite, SESSION_COOKIE } = requireLocal("../../../../lib/db/control") as
+    typeof import("../../../../lib/db/control");
   sessionCookieName = SESSION_COOKIE;
-  const { runWithTenant } = requireLocal("../../../lib/db/tenant") as typeof import("../../../lib/db/tenant");
-  const { upsertCompetitor, listCompetitors } = requireLocal("../../../lib/research/store") as
-    typeof import("../../../lib/research/store");
+  const { runWithTenant } = requireLocal("../../../../lib/db/tenant") as typeof import("../../../../lib/db/tenant");
+  const { upsertCompetitor, listCompetitors } = requireLocal("../../../../lib/research/store") as
+    typeof import("../../../../lib/research/store");
   const { linkCompetitorPageAction, unlinkCompetitorPageAction } = requireLocal("./actions") as
     typeof import("./actions");
 

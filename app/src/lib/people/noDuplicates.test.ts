@@ -106,13 +106,13 @@ const YEAR = 365 * 24 * 60 * 60 * 1000;
   const { saveStripeConnection, removeStripeConnection } = requireLocal("../stripe/connection") as typeof import("../stripe/connection");
   const store = requireLocal("../offers/store") as typeof import("../offers/store");
   const fulfil = requireLocal("../offers/fulfil") as typeof import("../offers/fulfil");
-  const clientActions = requireLocal("../../app/clients/actions") as typeof import("../../app/clients/actions");
-  const { importMembersAction } = requireLocal("../../app/clients/import/actions") as typeof import("../../app/clients/import/actions");
+  const clientActions = requireLocal("../../app/(app)/clients/actions") as typeof import("../../app/(app)/clients/actions");
+  const { importMembersAction } = requireLocal("../../app/(app)/clients/import/actions") as typeof import("../../app/(app)/clients/import/actions");
   const { executeTool } = requireLocal("../assistant/tools") as typeof import("../assistant/tools");
   const { setCallFlow } = requireLocal("../voice/flow") as typeof import("../voice/flow");
   const { bookConsultation } = requireLocal("../scheduling/bookConsultation") as typeof import("../scheduling/bookConsultation");
   const { setKey } = requireLocal("../settings") as typeof import("../settings");
-  const { addContactAsLeadAction } = requireLocal("../../app/contacts/actions") as typeof import("../../app/contacts/actions");
+  const { addContactAsLeadAction } = requireLocal("../../app/(app)/contacts/actions") as typeof import("../../app/(app)/contacts/actions");
 
   const s = h.makeScratchTenant("no-duplicates-test");
   const fake = h.installFakeTransport();

@@ -54,9 +54,9 @@ const requireLocal = createRequire(import.meta.url);
 const FAKE_IP = "10.99.0.1"; // one shared IP for this file — well under the route's rate limit (8/10min)
 
 (async () => {
-  const { controlSqlite } = requireLocal("../../../../lib/db/control") as typeof import("@/lib/db/control");
-  const { getTenantDbById } = requireLocal("../../../../lib/db/tenant") as typeof import("@/lib/db/tenant");
-  const { forms, formQuestions, formSubmissions } = requireLocal("../../../../lib/db/schema") as typeof import("@/lib/db/schema");
+  const { controlSqlite } = requireLocal("../../../../../lib/db/control") as typeof import("@/lib/db/control");
+  const { getTenantDbById } = requireLocal("../../../../../lib/db/tenant") as typeof import("@/lib/db/tenant");
+  const { forms, formQuestions, formSubmissions } = requireLocal("../../../../../lib/db/schema") as typeof import("@/lib/db/schema");
   const { POST } = requireLocal("./route") as typeof import("./route");
 
   // ── scratch tenant (control row + a real tenant db file) + a live contact form ──

@@ -16,11 +16,6 @@ import { join } from "node:path";
 /** Documents that deliberately have no palette. Reason required. */
 const NO_PALETTE: { marker: string; why: string }[] = [
   {
-    // <body>{children}</body> — the public CMS-served sites and form share links.
-    marker: "<body>{children}",
-    why: "public pages served to a tenant's visitors: no session, no app destinations, and the app's bundle has no business being there",
-  },
-  {
     marker: "<ClientAppFrame",
     why: "the client mobile app is a different product for members, not operators; the palette indexes the staff sidebar",
   },
@@ -28,9 +23,13 @@ const NO_PALETTE: { marker: string; why: string }[] = [
     marker: "is temporarily unavailable",
     why: "the client app's billing-paused screen: a member with no access, and nowhere to navigate to",
   },
+  {
+    marker: "is unavailable",
+    why: "the client app's module-disabled screen: a member with no access, and nowhere to navigate to",
+  },
 ];
 
-const src = readFileSync(join(process.cwd(), "src", "app", "layout.tsx"), "utf8");
+const src = readFileSync(join(process.cwd(), "src", "app", "(app)", "layout.tsx"), "utf8");
 
 /** Each `<body>` … `</body>` the layout can render. */
 function documents(source: string): string[] {
@@ -48,9 +47,10 @@ function documents(source: string): string[] {
 }
 
 const docs = documents(src);
-// Five today: public, Studio, the client app and its billing-paused screen
-// (each its own document), and the operator app.
-assert.ok(docs.length >= 5, `Expected 5+ documents in layout.tsx, found ${docs.length} — did the shape change?`);
+// Five today inside (app)/layout.tsx: Studio, the client app + its billing-paused
+// and module-off screens, and the operator app. Public /site and /f routes live in
+// their own isolated (public)/layout.tsx.
+assert.ok(docs.length >= 5, `Expected 5+ documents in (app)/layout.tsx, found ${docs.length} — did the shape change?`);
 
 const dead: string[] = [];
 for (const doc of docs) {

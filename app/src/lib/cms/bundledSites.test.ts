@@ -98,11 +98,11 @@ const siteRoutes = (function walk(dir: string): string[] {
     if (e.isDirectory()) return walk(full);
     return e.name === "page.tsx" ? [full] : [];
   });
-})(path.join(root, "src/app/site"));
+})(path.join(root, "src/app/(public)/site"));
 check("public site routes found", siteRoutes.length > 0);
 for (const file of siteRoutes) {
   const src = fs.readFileSync(file, "utf8");
-  const rel = path.relative(path.join(root, "src/app"), file);
+  const rel = path.relative(path.join(root, "src/app/(public)"), file);
   // A route that only redirects renders nothing to track.
   if (/permanentRedirect|\bredirect\(/.test(src) && !/pc\.template|<T /.test(src)) continue;
   // The campaign landing page renders its own surface, outside site chrome.

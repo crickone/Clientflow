@@ -9,14 +9,14 @@
 // converter's program and lines to check, without saving anything. Another
 // user, or another business, cannot read the job. The converter is a fake
 // here (no network, no paid model call).
-import { tokenKey } from "../../lib/security/tokenKey";
+import { tokenKey } from "../../../lib/security/tokenKey";
 import assert from "node:assert/strict";
 import Module from "node:module";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 
-import type { ImportResult } from "../../lib/workoutImport/model";
+import type { ImportResult } from "../../../lib/workoutImport/model";
 
 let cookieToken: string | undefined;
 let sessionCookieName = "";
@@ -59,13 +59,13 @@ mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
 const requireLocal = createRequire(import.meta.url);
 
 (async () => {
-  const { controlSqlite, SESSION_COOKIE } = requireLocal("../../lib/db/control") as typeof import("../../lib/db/control");
+  const { controlSqlite, SESSION_COOKIE } = requireLocal("../../../lib/db/control") as typeof import("../../../lib/db/control");
   sessionCookieName = SESSION_COOKIE;
-  const { getTenantDbById, runWithTenant } = requireLocal("../../lib/db/tenant") as typeof import("../../lib/db/tenant");
-  const { saveProgram, listPrograms } = requireLocal("../../lib/workout") as typeof import("../../lib/workout");
-  const { blankProgram } = requireLocal("../../lib/workoutModel") as typeof import("../../lib/workoutModel");
+  const { getTenantDbById, runWithTenant } = requireLocal("../../../lib/db/tenant") as typeof import("../../../lib/db/tenant");
+  const { saveProgram, listPrograms } = requireLocal("../../../lib/workout") as typeof import("../../../lib/workout");
+  const { blankProgram } = requireLocal("../../../lib/workoutModel") as typeof import("../../../lib/workoutModel");
   const { startBuildFromUploadAction, pollBuildFromUploadAction } = requireLocal("./actions") as typeof import("./actions");
-  const { getCurrentTenant } = requireLocal("../../lib/db/tenant") as typeof import("../../lib/db/tenant");
+  const { getCurrentTenant } = requireLocal("../../../lib/db/tenant") as typeof import("../../../lib/db/tenant");
   type Poll = Awaited<ReturnType<typeof pollBuildFromUploadAction>>;
   // Starts a build and polls it to the end (the client polls every 3 s; here every 5 ms).
   const build = async (programId: number): Promise<Poll> => {

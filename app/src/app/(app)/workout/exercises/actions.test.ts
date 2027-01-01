@@ -33,7 +33,7 @@
 // next/cache's revalidatePath is stubbed to a no-op (the real one throws
 // outside an actual Next request/build: "Invariant: static generation store
 // missing in revalidatePath").
-import { tokenKey } from "../../../lib/security/tokenKey";
+import { tokenKey } from "../../../../lib/security/tokenKey";
 import assert from "node:assert/strict";
 import Module from "node:module";
 import { createRequire } from "node:module";
@@ -74,8 +74,8 @@ const requireLocal = createRequire(import.meta.url);
 // has no "type": "module", so tsx/esbuild compiles .ts files to CJS, where
 // top-level await is unsupported (same reasoning as exerciseLibrary.test.ts).
 (async () => {
-  const { controlSqlite, SESSION_COOKIE } = requireLocal("../../../lib/db/control") as
-    typeof import("../../../lib/db/control");
+  const { controlSqlite, SESSION_COOKIE } = requireLocal("../../../../lib/db/control") as
+    typeof import("../../../../lib/db/control");
   sessionCookieName = SESSION_COOKIE;
   const { saveExerciseAction, deleteExerciseAction } = requireLocal("./actions") as typeof import("./actions");
 

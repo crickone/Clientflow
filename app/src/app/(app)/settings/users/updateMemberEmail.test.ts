@@ -29,10 +29,10 @@ const requireLocal = createRequire(import.meta.url);
 // has no "type": "module", so tsx/esbuild compiles .ts files to CJS, where
 // top-level await is unsupported (same reasoning as platform/auth.test.ts).
 (async () => {
-  const { controlSqlite } = requireLocal("../../../lib/db/control") as
-    typeof import("../../../lib/db/control");
-  const { applyMemberEmailUpdate } = requireLocal("../../../lib/users/emailUpdate") as
-    typeof import("../../../lib/users/emailUpdate");
+  const { controlSqlite } = requireLocal("../../../../lib/db/control") as
+    typeof import("../../../../lib/db/control");
+  const { applyMemberEmailUpdate } = requireLocal("../../../../lib/users/emailUpdate") as
+    typeof import("../../../../lib/users/emailUpdate");
 
   const slug = "clf-test-member-email-tenant";
   const emailA = "clf-test-member-email-a@x.ie"; // member of the tenant — the one we edit

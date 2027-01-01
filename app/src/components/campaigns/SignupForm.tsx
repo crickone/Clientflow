@@ -187,14 +187,11 @@ const labelStyle: React.CSSProperties = {
 };
 
 // Every field also carries className="field" (not just this inline style)
-// so it picks up globals.css's `.field:focus, .field:focus-visible` rule —
+// so it picks up the `.field:focus, .field:focus-visible` rule from
+// `(public)/public.css` (and `globals.css` inside admin previews) —
 // inline styles can't express pseudo-classes, and outline:none below with
 // no replacement focus ring would otherwise leave keyboard users with no
-// visible focus indicator. globals.css loads unconditionally on every
-// route (see app/layout.tsx's top-level `import "./globals.css"`), so this
-// class is available here even though the page never enters the admin
-// shell — same idiom components/ui/Input.tsx uses (`cn("field", className)`
-// alongside its own inline styles).
+// visible focus indicator.
 //
 // 16px input font-size is deliberate, not just "a bit bigger than the rest
 // of the form" — anything smaller makes iOS Safari auto-zoom the viewport on

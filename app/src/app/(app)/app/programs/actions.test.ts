@@ -37,14 +37,14 @@ mod._load = function (this: unknown, request: string, ...rest: unknown[]) {
 const requireLocal = createRequire(import.meta.url);
 
 (async () => {
-  const { controlSqlite } = requireLocal("../../../lib/db/control") as typeof import("../../../lib/db/control");
-  const { runWithTenant } = requireLocal("../../../lib/db/tenant") as typeof import("../../../lib/db/tenant");
-  const { db } = requireLocal("../../../lib/db") as typeof import("../../../lib/db");
-  const { clients } = requireLocal("../../../lib/db/schema") as typeof import("../../../lib/db/schema");
-  const en = requireLocal("../../../lib/programs/enrolments") as typeof import("../../../lib/programs/enrolments");
-  const cp = requireLocal("../../../lib/programs/coachPrograms") as typeof import("../../../lib/programs/coachPrograms");
-  const mp = requireLocal("../../../lib/programs/memberPrograms") as typeof import("../../../lib/programs/memberPrograms");
-  const { blankMemberTemplate } = requireLocal("../../../lib/programs/memberTemplate") as typeof import("../../../lib/programs/memberTemplate");
+  const { controlSqlite } = requireLocal("../../../../lib/db/control") as typeof import("../../../../lib/db/control");
+  const { runWithTenant } = requireLocal("../../../../lib/db/tenant") as typeof import("../../../../lib/db/tenant");
+  const { db } = requireLocal("../../../../lib/db") as typeof import("../../../../lib/db");
+  const { clients } = requireLocal("../../../../lib/db/schema") as typeof import("../../../../lib/db/schema");
+  const en = requireLocal("../../../../lib/programs/enrolments") as typeof import("../../../../lib/programs/enrolments");
+  const cp = requireLocal("../../../../lib/programs/coachPrograms") as typeof import("../../../../lib/programs/coachPrograms");
+  const mp = requireLocal("../../../../lib/programs/memberPrograms") as typeof import("../../../../lib/programs/memberPrograms");
+  const { blankMemberTemplate } = requireLocal("../../../../lib/programs/memberTemplate") as typeof import("../../../../lib/programs/memberTemplate");
   const actions = requireLocal("./actions") as typeof import("./actions");
   const built = requireLocal("./built/actions") as typeof import("./built/actions");
 
@@ -63,8 +63,8 @@ const requireLocal = createRequire(import.meta.url);
     }
   };
 
-  type Template = import("../../../lib/programs/types").ProgramTemplate;
-  type Exercise = import("../../../lib/programs/types").ExerciseRx;
+  type Template = import("../../../../lib/programs/types").ProgramTemplate;
+  type Exercise = import("../../../../lib/programs/types").ExerciseRx;
   const staff = { kind: "staff" as const, userId: 1, name: "Coach Ann" };
   const squat: Exercise = { name: "Back squat", lift: "squat", sets: [{ kind: "pct", pct: 0.8, reps: 3, rest: 180 }], rule: { kind: "percent" } };
   const bench: Exercise = { name: "Bench press", sets: [{ kind: "fixed", reps: 5, rest: 120 }], rule: { kind: "linear", incKg: 2.5, deloadAfter: 3, startKg: 60 } };

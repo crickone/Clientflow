@@ -63,7 +63,7 @@ const requireLocal = createRequire(import.meta.url);
   const { setSchedulingMode } = requireLocal("../settings") as typeof import("@/lib/settings");
   const { bookAppointment } = requireLocal("../appointments/book") as typeof import("@/lib/appointments/book");
   const { bookConsultation } = requireLocal("../scheduling/bookConsultation") as typeof import("@/lib/scheduling/bookConsultation");
-  const { quickAddClientAction } = requireLocal("../../app/clients/actions") as typeof import("@/app/clients/actions");
+  const { quickAddClientAction } = requireLocal("../../app/(app)/clients/actions") as typeof import("@/app/clients/actions");
 
   const slug = "assistant-writes-test";
   const tenantDir = path.join(process.cwd(), "data", "tenants", slug);

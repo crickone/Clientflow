@@ -3,10 +3,10 @@ import "server-only";
 import { graph, type GraphOptions } from "@/lib/facebook/graph";
 import { getGrantToken, listAdAccounts } from "@/lib/facebook/grants";
 import { listAdCampaigns } from "@/lib/ads/service";
-import { getTenantDbById } from "@/lib/db/tenant";
-import { leads, offerOrders, adCampaigns } from "@/lib/db/schema";
+import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
+import { leads, offerOrders, adCampaigns, settings } from "@/lib/db/schema";
 import { parseArrival } from "@/lib/arrival";
-import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { and, eq, gte, like, lt, sql } from "drizzle-orm";
 import {
   costPer,
   numbersOf,
@@ -82,8 +82,44 @@ export interface AdsOverview {
   fetchedAt: number;
 }
 
-const TTL_MS = 2 * 60 * 1000;
-const cache = new Map<string, AdsOverview>();
+const TTL_MS = 10 * 60 * 1000;
+const STALE_MAX_MS = 24 * 60 * 60 * 1000;
+const PERSIST_PREFIX = "ads_overview_cache_v1:";
+
+const gAds = globalThis as unknown as {
+  __adonisAdsOverviewCache?: Map<string, AdsOverview>;
+  __adonisAdsOverviewInflight?: Map<string, Promise<AdsOverview>>;
+};
+const cache = (gAds.__adonisAdsOverviewCache ??= new Map<string, AdsOverview>());
+const inflight = (gAds.__adonisAdsOverviewInflight ??= new Map<string, Promise<AdsOverview>>());
+
+function loadPersistedOverview(tenantId: number, key: string): AdsOverview | null {
+  try {
+    const tdb = getTenantDbById(tenantId);
+    const row = tdb.select().from(settings).where(eq(settings.key, `${PERSIST_PREFIX}${key}`)).get();
+    if (!row) return null;
+    const parsed = JSON.parse(row.value) as AdsOverview;
+    if (!parsed || typeof parsed.fetchedAt !== "number" || !Array.isArray(parsed.accounts)) return null;
+    if (Date.now() - parsed.fetchedAt > STALE_MAX_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function savePersistedOverview(tenantId: number, key: string, overview: AdsOverview): void {
+  try {
+    const tdb = getTenantDbById(tenantId);
+    const value = JSON.stringify(overview);
+    tdb
+      .insert(settings)
+      .values({ key: `${PERSIST_PREFIX}${key}`, value })
+      .onConflictDoUpdate({ target: settings.key, set: { value } })
+      .run();
+  } catch {
+    // best-effort snapshot cache
+  }
+}
 
 export function invalidateAdsOverviewCache(tenantId?: number) {
   if (tenantId == null) {
@@ -93,6 +129,12 @@ export function invalidateAdsOverviewCache(tenantId?: number) {
   const prefix = `${tenantId}:`;
   for (const k of cache.keys()) {
     if (k.startsWith(prefix)) cache.delete(k);
+  }
+  try {
+    const tdb = getTenantDbById(tenantId);
+    tdb.delete(settings).where(like(settings.key, `${PERSIST_PREFIX}${prefix}%`)).run();
+  } catch {
+    // best-effort
   }
 }
 
@@ -242,44 +284,73 @@ export async function getAdsOverview(tenantId: number, rangeKey: string | null |
   if (!token || accounts.length === 0) return null;
 
   const key = `${tenantId}:${range.key}:${accounts.map((a) => a.adAccountId).join(",")}`;
-  const hit = cache.get(key);
+  let hit = cache.get(key);
+  if (!opts.fresh && !hit) {
+    const persisted = loadPersistedOverview(tenantId, key);
+    if (persisted) {
+      cache.set(key, persisted);
+      hit = persisted;
+    }
+  }
   if (!opts.fresh && hit && Date.now() - hit.fetchedAt < TTL_MS) return hit;
 
-  // Campaigns launched from AdonisAgent open their own page here.
-  const builtHere = new Map<string, number>();
-  for (const c of listAdCampaigns()) if (c.metaIds.campaignId) builtHere.set(c.metaIds.campaignId, c.id);
+  const fetchLive = (): Promise<AdsOverview> => {
+    const running = inflight.get(key);
+    if (running) return running;
+    const p = runWithTenant(tenantId, async () => {
+      // Campaigns launched from AdonisAgent open their own page here.
+      const builtHere = new Map<string, number>();
+      for (const c of listAdCampaigns()) if (c.metaIds.campaignId) builtHere.set(c.metaIds.campaignId, c.id);
 
-  const ours = ownResults(tenantId, rangeBounds(range.key, Date.now()));
-  const overview: AdsOverview = {
-    range: { key: range.key, label: range.label },
-    accounts: await Promise.all(accounts.map((a) => accountPerformance(tenantId, a, token, range.preset, builtHere, ours))),
-    fetchedAt: Date.now(),
-  };
-  // Keep local ad_campaigns status aligned when a campaign was paused or resumed in Meta Ads Manager.
-  try {
-    const tdb = getTenantDbById(tenantId);
-    for (const acc of overview.accounts) {
-      if (acc.error) continue;
-      for (const row of acc.campaigns) {
-        const localId = builtHere.get(row.id);
-        if (!localId) continue;
-        const nextStatus =
-          row.state === "paused" ? "paused"
-          : row.state === "active" || row.state === "in_review" || row.state === "rejected" ? "active"
-          : null;
-        if (!nextStatus) continue;
-        tdb
-          .update(adCampaigns)
-          .set({ status: nextStatus, updatedAt: new Date() })
-          .where(and(eq(adCampaigns.id, localId), eq(adCampaigns.status, nextStatus === "paused" ? "active" : "paused")))
-          .run();
+      const ours = ownResults(tenantId, rangeBounds(range.key, Date.now()));
+      const overview: AdsOverview = {
+        range: { key: range.key, label: range.label },
+        accounts: await Promise.all(accounts.map((a) => accountPerformance(tenantId, a, token, range.preset, builtHere, ours))),
+        fetchedAt: Date.now(),
+      };
+      // Keep local ad_campaigns status aligned when a campaign was paused or resumed in Meta Ads Manager.
+      try {
+        const tdb = getTenantDbById(tenantId);
+        for (const acc of overview.accounts) {
+          if (acc.error) continue;
+          for (const row of acc.campaigns) {
+            const localId = builtHere.get(row.id);
+            if (!localId) continue;
+            const nextStatus =
+              row.state === "paused" ? "paused"
+              : row.state === "active" || row.state === "in_review" || row.state === "rejected" ? "active"
+              : null;
+            if (!nextStatus) continue;
+            tdb
+              .update(adCampaigns)
+              .set({ status: nextStatus, updatedAt: new Date() })
+              .where(and(eq(adCampaigns.id, localId), eq(adCampaigns.status, nextStatus === "paused" ? "active" : "paused")))
+              .run();
+          }
+        }
+      } catch {
+        // best-effort status sync
       }
-    }
-  } catch {
-    // best-effort status sync
+      if (overview.accounts.every((a) => !a.error)) {
+        cache.set(key, overview);
+        savePersistedOverview(tenantId, key, overview);
+      }
+      return overview;
+    }).finally(() => inflight.delete(key));
+    inflight.set(key, p);
+    return p;
+  };
+
+  // Stale-while-revalidate on normal page loads: return last known overview
+  // immediately and refresh Meta in the background so /marketing/ads stays snappy.
+  if (!opts.fresh && hit) {
+    void fetchLive().catch((err) => {
+      console.error(`[ads] background overview refresh for tenant ${tenantId} failed:`, err);
+    });
+    return hit;
   }
-  if (overview.accounts.every((a) => !a.error)) cache.set(key, overview);
-  return overview;
+
+  return fetchLive();
 }
 
 /**

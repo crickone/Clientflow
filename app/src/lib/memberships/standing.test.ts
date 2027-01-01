@@ -129,7 +129,7 @@ const requireLocal = createRequire(import.meta.url);
     emailMembershipSwitchLinkAction,
     sendBulkBillingSetupEmailsAction,
     sendBulkMembershipSwitchEmailsAction,
-  } = requireLocal("../../app/memberships/actions") as typeof import("../../app/memberships/actions");
+  } = requireLocal("../../app/(app)/memberships/actions") as typeof import("../../app/(app)/memberships/actions");
   const { MEMBERSHIP_TOOLS } = requireLocal(
     "../agents/tools.memberships",
   ) as typeof import("../agents/tools.memberships");

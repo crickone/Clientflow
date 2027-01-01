@@ -75,11 +75,11 @@ import "@/lib/voice/runner";
 import "@/lib/dispatch/ticker";
 // Hourly health snapshots + platform alert sync for the console (Tier 1).
 import "@/lib/platform/healthScheduler";
-import { CHROME_FONT_VARS, MEMBER_FONT_VARS } from "./fonts";
-import { STUDIO_FONT_VARS } from "./studioFonts";
+import { CHROME_FONT_VARS, MEMBER_FONT_VARS } from "../fonts";
+import { STUDIO_FONT_VARS } from "../studioFonts";
 import { TOOL_STEP_LABELS } from "@/lib/assistant/tools";
 import { transcribeConfigured } from "@/lib/ai/voiceTranscribe";
-import "./globals.css";
+import "../globals.css";
 
 // The platform's own icon, for the admin screens. Set here rather than as an
 // app/icon.svg file: a file icon outranks every page's own `icons`, which put
@@ -135,13 +135,10 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  // Render WITHOUT the admin shell for: public CMS-served sites (/site/*), public
-  // form share links (/f/<slug> — Batch 4c), and the full-screen visual editor
-  // (/cms/<slug>/studio). The studio still enforces admin auth in its own page;
-  // the public routes are allow-listed in middleware. Without this, an anonymous
-  // visitor hitting a share link would be wrapped in the logged-out admin
-  // sidebar chrome (and getCurrentTenant() below would resolve the unrelated
-  // DEFAULT tenant) instead of seeing a standalone branded form.
+  // Render WITHOUT the admin shell for the full-screen visual editor
+  // (/cms/<slug>/studio). Public CMS-served sites (/site/*) and public form
+  // share links (/f/*) live in their own isolated `(public)` root layout so
+  // they never load the admin CSS/JS bundle.
   const pathname = (await headers()).get("x-pathname") ?? "";
   // A business's domain reaching us through the Worker is live; the member
   // app's emailed links switch to it (lib/clientAppHost.ts).
@@ -150,13 +147,6 @@ export default async function RootLayout({
   // handed to the sidebar so a switched-off module is not offered either.
   let featureFlags: FeatureFlags = {};
   const isStudio = /^\/cms\/[^/]+\/studio(\/|$)/.test(pathname);
-  if (pathname.startsWith("/site/") || pathname.startsWith("/f/")) {
-    return (
-      <html lang="en" className={FONT_VARS}>
-        <body>{children}</body>
-      </html>
-    );
-  }
 
   // The Studio visual editor is also a "bare" route (no admin sidebar/topbar —
   // see above), but unlike /site and /f it's an authenticated, admin-only

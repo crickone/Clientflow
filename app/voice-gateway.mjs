@@ -70,7 +70,27 @@ const server = http.createServer((req, res) => {
       headers: fwdHeaders,
     },
     (proxyRes) => {
-      res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
+      const outHeaders = { ...proxyRes.headers };
+      const publicCacheSignal = outHeaders["x-adonis-public-cache"];
+      delete outHeaders["x-adonis-public-cache"];
+
+      // Upgrade cache headers ONLY for verified HTTP 200 public CMS HTML pages
+      // that carry no Set-Cookie. Middleware already excludes /book, /vouchers,
+      // /c/*, /v/*, previews, Studio edit mode, cookies, and RSC fetches.
+      const ct = String(outHeaders["content-type"] || "").toLowerCase();
+      if (
+        publicCacheSignal === "1" &&
+        proxyRes.statusCode === 200 &&
+        (req.method === "GET" || req.method === "HEAD") &&
+        ct.includes("text/html") &&
+        !outHeaders["set-cookie"]
+      ) {
+        outHeaders["cache-control"] = "public, max-age=0, must-revalidate";
+        outHeaders["cdn-cache-control"] = "public, s-maxage=60, stale-while-revalidate=300";
+        outHeaders["cloudflare-cdn-cache-control"] = "public, s-maxage=60, stale-while-revalidate=300";
+      }
+
+      res.writeHead(proxyRes.statusCode ?? 502, outHeaders);
       proxyRes.pipe(res);
     },
   );

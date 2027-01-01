@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { parseSiteHosts } from "@/lib/cms/siteHostsEnv";
 import { PROXIED_SITE_SLUG, PROXY_KEY_HEADER, SITE_HOST_HEADER, trustedProxyHost } from "@/lib/cms/proxyHost";
 import { previewHost, shouldSendToPreview } from "@/lib/cms/previewHost";
+import { isPublicSiteHtmlCacheable, PUBLIC_CACHE_SIGNAL_HEADER } from "@/lib/cms/publicCachePolicy";
 
 // "/open" is the platform "Open business" token handoff: pre-session (no
 // cookie yet when it's first hit) but does nothing without a valid one-time
@@ -117,6 +118,25 @@ function handle(req: NextRequest, scriptPolicy: string | null) {
     requestHeaders.set("x-forwarded-host", proxiedHost);
   }
   const pass = () => NextResponse.next({ request: { headers: requestHeaders } });
+  const markPublicCache = (res: NextResponse, rewrittenSitePath: string) => {
+    if (
+      isPublicSiteHtmlCacheable({
+        method: req.method,
+        rewrittenSitePath,
+        searchParams: req.nextUrl.searchParams,
+        hasStaffCookie: req.cookies.has("clientflow_session"),
+        hasClientCookie: req.cookies.has("cf_client_session"),
+        hasRscOrPrefetchHeader: Boolean(
+          req.headers.get("rsc") ||
+            req.headers.get("next-router-prefetch") ||
+            req.headers.get("next-router-segment-prefetch"),
+        ),
+      })
+    ) {
+      res.headers.set(PUBLIC_CACHE_SIGNAL_HEADER, "1");
+    }
+    return res;
+  };
 
   // Static assets, Next internals, favicon, public files — always allowed.
   if (
@@ -163,7 +183,10 @@ function handle(req: NextRequest, scriptPolicy: string | null) {
     // the ORIGINAL path ("/privacy") it took the admin branch and sent every
     // signed-out visitor on a mapped domain to /login. Hand it the rewritten one.
     requestHeaders.set("x-pathname", url.pathname);
-    return NextResponse.rewrite(url, { request: { headers: requestHeaders } });
+    return markPublicCache(
+      NextResponse.rewrite(url, { request: { headers: requestHeaders } }),
+      url.pathname,
+    );
   }
 
   // Site previews (`/site/<slug>/...`) are served from a separate origin that
@@ -186,8 +209,10 @@ function handle(req: NextRequest, scriptPolicy: string | null) {
   }
 
   // Public CMS-served site + its media/sitemap/robots — unauthenticated.
+  if (pathname.startsWith("/site/")) {
+    return markPublicCache(pass(), pathname);
+  }
   if (
-    pathname.startsWith("/site/") ||
     pathname.startsWith("/site-media/") ||
     pathname.startsWith("/library-media/") || // shared media library (global)
     pathname === "/sitemap.xml" ||
